@@ -1,4 +1,4 @@
-"""Benchmark PRICE_PANEL_SOURCE=off vs summary_table on real backtest cases."""
+"""Benchmark PRICE_PANEL_SOURCE modes on real backtest cases."""
 from __future__ import annotations
 
 import argparse
@@ -59,7 +59,15 @@ def _case_output_path(out_dir: Path, *, strategy: str, mode: str, repeat_index: 
     return out_dir / f"{_strategy_label(strategy)}__{_mode_label(mode, inject_rank=inject_rank)}__run{repeat_index}.json"
 
 
-def _profile_command(args: argparse.Namespace, *, strategy: str, offset_days: int, json_out: Path) -> list[str]:
+def _profile_command(
+    args: argparse.Namespace,
+    *,
+    strategy: str,
+    offset_days: int,
+    json_out: Path,
+    panel_source: str,
+    panel_inject_market_rank: bool,
+) -> list[str]:
     cmd = [
         sys.executable,
         str(ROOT / "tools" / "profile_backtest.py"),
@@ -79,6 +87,18 @@ def _profile_command(args: argparse.Namespace, *, strategy: str, offset_days: in
         str(offset_days),
         "--json-out",
         str(json_out),
+        "--panel-source",
+        str(panel_source),
+        "--panel-table",
+        str(args.panel_table),
+        "--panel-path",
+        str(args.panel_path),
+        "--panel-batch-codes",
+        str(args.panel_batch_codes),
+        "--panel-read-workers",
+        str(args.panel_read_workers),
+        "--panel-inject-market-rank",
+        "1" if bool(panel_inject_market_rank) else "0",
     ]
     if args.no_build_topn_trade_segments:
         cmd.append("--no-build-topn-trade-segments")
@@ -105,13 +125,16 @@ def _run_profile_case(
         inject_rank=inject_rank,
     )
     env = os.environ.copy()
-    env["PRICE_PANEL_SOURCE"] = mode
-    env["PRICE_PANEL_TABLE"] = args.panel_table
-    env["PRICE_PANEL_BATCH_CODES"] = str(args.panel_batch_codes)
-    env["PRICE_PANEL_INJECT_MARKET_RANK"] = "1" if inject_rank else "0"
     env["RUN_QUIET"] = "1"
 
-    cmd = _profile_command(args, strategy=strategy, offset_days=offset_days, json_out=json_out)
+    cmd = _profile_command(
+        args,
+        strategy=strategy,
+        offset_days=offset_days,
+        json_out=json_out,
+        panel_source=mode,
+        panel_inject_market_rank=bool(inject_rank),
+    )
     started = perf_counter()
     completed = subprocess.run(
         cmd,
@@ -134,6 +157,7 @@ def _run_profile_case(
         {
             "panel_source": mode,
             "panel_table": args.panel_table,
+            "panel_path": args.panel_path,
             "panel_batch_codes": int(args.panel_batch_codes),
             "panel_inject_market_rank": bool(inject_rank),
             "strategy_label": _strategy_label(strategy),
@@ -184,6 +208,29 @@ def _stage_value(payload: dict[str, Any], key: str) -> float | None:
     return float(value)
 
 
+def _summarize_stage_timings(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    keys = sorted(
+        {
+            str(key)
+            for run in runs
+            for key in (run.get("stage_timings_sec") or {}).keys()
+            if isinstance(run.get("stage_timings_sec"), dict)
+        },
+        key=str.casefold,
+    )
+    return {
+        key: _stats(
+            [
+                float(value)
+                for run in runs
+                for value in [_stage_value(run, key)]
+                if value is not None
+            ]
+        )
+        for key in keys
+    }
+
+
 def _summarize_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "elapsed_sec": _stats([float(run.get("elapsed_sec", 0.0) or 0.0) for run in runs]),
@@ -196,6 +243,7 @@ def _summarize_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
                 if value is not None
             ]
         ),
+        "stage_timings_sec": _summarize_stage_timings(runs),
         "signal_stock_count_values": sorted({int(run.get("signal_stock_count", 0) or 0) for run in runs}),
         "final_net_value_values": sorted(
             {
@@ -284,7 +332,7 @@ def _mode_plan(args: argparse.Namespace) -> list[tuple[str, bool]]:
     modes: list[tuple[str, bool]] = []
     for mode in _split_csv(args.modes):
         normalized = mode.strip().lower()
-        if normalized in {"off", "summary_table", "auto"}:
+        if normalized in {"off", "summary_table", "parquet", "auto"}:
             modes.append((normalized, False))
         elif normalized in {"summary_table_inject_rank", "inject_rank"}:
             modes.append(("summary_table", True))
@@ -299,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
+            "  python tools/benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
             "  python tools/benchmark_panel_fastpath.py --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80\n"
         ),
     )
@@ -311,9 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--n-jobs", default="1")
     parser.add_argument("--offset-days", type=int, default=20)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--modes", default="off,summary_table", help="Comma-separated: off,summary_table,auto,summary_table_inject_rank.")
+    parser.add_argument("--modes", default="off,summary_table", help="Comma-separated: off,summary_table,parquet,auto,summary_table_inject_rank.")
     parser.add_argument("--panel-table", default="stock_daily_all")
+    parser.add_argument("--panel-path", default="data/panel_cache/stock_daily")
     parser.add_argument("--panel-batch-codes", type=int, default=0)
+    parser.add_argument("--panel-read-workers", type=int, default=1)
     parser.add_argument("--out-dir", default="output/tools/panel_benchmark")
     parser.add_argument("--json-out", default="", help="Summary JSON path; defaults to <out-dir>/summary.json.")
     parser.add_argument("--tolerance", type=float, default=1e-10, help="final_net_value absolute tolerance.")

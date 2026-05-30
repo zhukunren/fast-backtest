@@ -80,6 +80,7 @@ class PerformanceConfig:
 class PanelConfig:
     source: str
     table: str
+    path: str
     batch_codes: int
     read_workers: int
     inject_market_rank: bool

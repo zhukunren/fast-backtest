@@ -41,7 +41,7 @@
 - 单票 / 批量 / 指标热路径已拆成 orchestration + helper：`engine_one_stock_*`、`engine_batch_*`、`engine_metrics_*` 负责承接数据读取、worker 生命周期、trade/equity/stats fastpath 等细节
 - 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `slot_broker` / `broker`）
 - 策略元信息驱动：`sort_spec`、横截面市场排名、指数/板块择时、组合维度、净值/回撤风控
-- 列式总表快路径实施中：`stock_daily_all` 可作为批量行情 panel 来源，并支持策略可选 `build_panel_features(panel)` 在拆分单股前计算横截面与共享单股指标；并行 panel 模式会使用共享内存 cache 支持 `loky` 多进程。进阶策略也可用 `build_panel_signals(panel)` 直接输出全市场信号，跳过逐股 `trade_function()`；详见 `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md`
+- Parquet panel 数据层实施中：本地 `data/panel_cache/stock_daily` 可作为批量行情 panel 主来源，MySQL `stock_daily_all` 保留为迁移/兼容入口；策略可选 `build_panel_features(panel)` / `build_panel_signals(panel)` 在全市场 panel 上计算横截面指标和信号；详见 `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md`
 - 板块择时语义已收口：`require_board_member=False` 仅表示“显式 `board_index_codes` 集合的日级开关”；`use_board_timing=True` 且 `require_board_member=False` 时必须显式配置 `board_index_codes`，且全部板块构建失败会直接中断，不再静默放行
 - 策略目录分层已固定：`strategies/builtin/` 为生产基线，`strategies/generated/` 为待验真策略，`strategies/validated/` 为已通过协议验真的策略
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
@@ -71,12 +71,21 @@ pip install -r requirements.txt
 
 `python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留默认 traceback + 非零退出。默认引擎为 V2；如需回滚到 V1，可设置 `RUN_ENGINE=v1` 或 `[run] engine=v1`。
 
-V1 批量回测可显式启用 `stock_daily_all` panel 快路径。推荐写入 `config.ini`：
+V1 批量回测可显式启用 Parquet panel 快路径。推荐先构建本地列式数据集：
+
+```powershell
+python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify
+python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --incremental-days 10 --verify
+python tools/update_panel_cache.py
+```
+
+然后写入 `config.ini`：
 
 ```ini
 [panel]
-source = summary_table
+source = auto
 table = stock_daily_all
+path = data/panel_cache/stock_daily
 batch_codes = 0
 inject_market_rank = 0
 ```
@@ -84,14 +93,14 @@ inject_market_rank = 0
 也可以用环境变量临时覆盖：
 
 ```powershell
-$env:PRICE_PANEL_SOURCE="summary_table"
-$env:PRICE_PANEL_TABLE="stock_daily_all"
-$env:PRICE_PANEL_BATCH_CODES="250"
-$env:PRICE_PANEL_READ_WORKERS="8"
+$env:PRICE_PANEL_SOURCE="parquet"
+$env:PRICE_PANEL_PATH="data/panel_cache/stock_daily"
 python main.py
 ```
 
-策略可选实现 `build_panel_features(panel)`，在引擎拆分单股并调用旧 `trade_function(df)` 前计算横截面与共享单股指标。若策略实现 `build_panel_signals(panel)`，可直接生成全市场信号并跳过逐股 `trade_function()`；大股票池推荐设置 `PRICE_PANEL_BATCH_CODES` 和 `PRICE_PANEL_READ_WORKERS` 并发读取总表。
+策略可选实现 `build_panel_features(panel)`，在引擎拆分单股并调用旧 `trade_function(df)` 前计算横截面与共享单股指标。若策略实现 `build_panel_signals(panel)`，可直接生成全市场信号并跳过逐股 `trade_function()`。默认 `source=auto` 会优先使用本地 Parquet panel，缺失或校验失败时回退旧路径；`source=summary_table` 仍可用于读取 MySQL 总表，但不再作为主要性能优化方向。
+
+当前真实策略验证中，`strategies/generated/codex_2024_2026_qualified_reclaim_chase.py` 的 Parquet panel signals 路径相对旧路径 median 提升约 `2.26x`；`strategies/generated/codex_cross_sectional_momentum_rank.py` 已迁移到 `build_panel_features(panel)` + `build_panel_signals(panel)`，横截面策略路径相对旧路径 median 提升约 `14.92x`，且 `final_net_value` 与 `signal_stock_count` 保持一致。
 
 真实策略性能对比可运行：
 

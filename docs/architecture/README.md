@@ -5,6 +5,8 @@
 ## 当前生效文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前真实架构，持续维护）
+- `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md`（当前新增数据层计划：MySQL 退为迁移/兼容入口，本地 Parquet panel 作为 V1 批量回测主数据源，保留 `build_panel_features(panel)` / `build_panel_signals(panel)` 策略接口）
+- `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md`（MySQL `stock_daily_all` panel 快路径执行记录，现作为 Parquet 迁移前置和兼容路径参考）
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`（仓库瘦身边界：入口收口、子系统状态标注与防回潮规则）
 - `docs/architecture/SLOT_BROKER_IMPLEMENTATION_PLAN_2026-04-16.md`（`slot_broker` 新模式实施方案：保留槽位资金语义并补券商账单产物，现已扩展到 Web risk-order 视图、真实策略验收记录，以及审查后回修的仓位上限 / 账单排序口径）
 - `docs/architecture/WEB_DAILY_HOLDINGS_REVIEW_PLAN_2026-04-17.md`（Web 每日持仓回看实施方案：先接入策略库详情页，再扩充字段，补齐 broker 与通用导出口径，并追加历史表 + CSV/Excel 导出交互、券商式日级账户摘要、成本价 / 浮动盈亏 / 已实现盈亏口径、当日成交调仓摘要与股票/槽位汇总视图，以及后续“只读新版 payload + 初始焦点日优先定位到最近非空持仓日”的收口修正、无效缓存提示、导出链路回修、缩放股数回填、有效股数 / 原始股数拆分与风控缩放标签、最近一轮摘要去重与策略库缓存安全加固，以及最新一轮普通/专业模式降认知负担改造）

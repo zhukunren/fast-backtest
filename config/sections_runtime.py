@@ -343,6 +343,8 @@ def _normalize_panel_source(raw: str) -> str:
         "summary": "summary_table",
         "summary_table": "summary_table",
         "panel": "summary_table",
+        "parquet": "parquet",
+        "columnar": "parquet",
         "auto": "auto",
     }
     return aliases.get(value, "off")
@@ -367,6 +369,14 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
         fallback="stock_daily_all",
         default="stock_daily_all",
     )
+    path = _pick_section_text(
+        parser,
+        "panel",
+        "path",
+        env="PRICE_PANEL_PATH",
+        fallback="data/panel_cache/stock_daily",
+        default="data/panel_cache/stock_daily",
+    )
     batch_codes = _pick_section_int(
         parser,
         "panel",
@@ -386,6 +396,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
     return PanelConfig(
         source=source,
         table=table,
+        path=path,
         batch_codes=max(0, int(batch_codes)),
         read_workers=max(1, int(read_workers)),
         inject_market_rank=_pick_section_bool(

@@ -63,6 +63,14 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
         run=SimpleNamespace(build_topn_trade_segments_report=False),
         joblib=SimpleNamespace(n_jobs=2),
         performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
+        panel=SimpleNamespace(
+            source="off",
+            table="stock_daily_all",
+            path="data/panel_cache/stock_daily",
+            batch_codes=0,
+            read_workers=1,
+            inject_market_rank=False,
+        ),
         strategy=SimpleNamespace(module="strategies.generated.demo"),
         mysql=SimpleNamespace(stock_db="stock_data_qfq"),
     )
@@ -129,6 +137,12 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
             "start_date": "",
             "end_date": "",
             "n_jobs": "",
+            "panel_source": "parquet",
+            "panel_table": "stock_daily_all",
+            "panel_path": "data/panel_cache/stock_daily",
+            "panel_batch_codes": 250,
+            "panel_read_workers": 4,
+            "panel_inject_market_rank": True,
             "strategy_module": "",
             "build_topn_trade_segments": True,
             "jit": "",
@@ -137,6 +151,10 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
 
     assert calls["overrides"]["run.profile_timing"] is True
     assert calls["overrides"]["run.build_topn_trade_segments_report"] is True
+    assert calls["overrides"]["panel.source"] == "parquet"
+    assert calls["overrides"]["panel.batch_codes"] == 250
+    assert calls["overrides"]["panel.read_workers"] == 4
+    assert calls["overrides"]["panel.inject_market_rank"] is True
     assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
     assert payload["case"] == "mysql_real"
     assert payload["stock_count"] == 2

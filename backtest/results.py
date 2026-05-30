@@ -32,6 +32,7 @@ class BatchBacktestResult:
     signal_frames: dict[str, pd.DataFrame] | None = None
     price_frames: dict[str, pd.DataFrame] | None = None
     skipped: list[dict[str, object]] | None = None
+    stage_timings_sec: dict[str, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)

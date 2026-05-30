@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import builtins
 from dataclasses import replace
@@ -590,6 +591,82 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
     assert result.signal_frames["BBB.SZ"]["direction"].tolist() == ["buy"]
     assert result.price_frames["BBB.SZ"]["direction"].tolist() == ["buy", "sell"]
     assert result.signal_frames["BBB.SZ"]["score"].tolist() == [3.0]
+
+
+def test_run_backtest_all_stocks_auto_reads_parquet_panel_signals(tmp_path, monkeypatch):
+    cfg = _make_cfg()
+    cfg.panel = SimpleNamespace(
+        source="auto",
+        table="stock_daily_all",
+        path=str(tmp_path / "stock_daily"),
+        batch_codes=0,
+        read_workers=1,
+        inject_market_rank=False,
+    )
+    panel_path = tmp_path / "stock_daily"
+    year_dir = panel_path / "year=2024"
+    year_dir.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [1.0, 1.1],
+            "high": [1.2, 1.3],
+            "low": [0.9, 1.0],
+            "close": [10.0, 11.0],
+            "volume": [100.0, 120.0],
+            "score": [3.0, 1.0],
+        }
+    ).to_parquet(year_dir / "part-00000.parquet", index=False)
+    (tmp_path / "stock_daily.manifest.json").write_text(
+        json.dumps(
+            {
+                "rows": 2,
+                "stocks": 1,
+                "min_trade_date": "2024-01-02",
+                "max_trade_date": "2024-01-03",
+                "duplicate_keys": 0,
+                "columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "score", "year"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    def _build_panel_signals(raw: pd.DataFrame) -> pd.DataFrame:
+        out = raw.copy()
+        out["direction"] = ""
+        out.loc[out["trade_date"].eq(pd.Timestamp("2024-01-02")), "direction"] = "buy"
+        out.loc[out["trade_date"].eq(pd.Timestamp("2024-01-03")), "direction"] = "sell"
+        return out
+
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+        strategy=SimpleNamespace(build_panel_signals=_build_panel_signals),
+    )
+
+    monkeypatch.delenv("PRICE_PANEL_SOURCE", raising=False)
+    with patch(
+        "backtest.engine_batch_worker.backtest_one_stock",
+        side_effect=AssertionError("panel signal fast path should skip per-stock backtest"),
+    ):
+        result = run_backtest_all_stocks(
+            "20240102",
+            "20240103",
+            trade_func=lambda df: df,
+            execution_policy=ctx.execution_policy,
+            compute_metrics_override=False,
+            ctx=ctx,
+        )
+
+    assert [row["stock_code"] for row in result.summaries] == ["AAA.SZ"]
+    assert result.signal_frames["AAA.SZ"]["direction"].tolist() == ["buy"]
+    assert result.price_frames["AAA.SZ"]["direction"].tolist() == ["buy", "sell"]
 
 
 def test_run_backtest_all_stocks_panel_preload_features_reach_trade_function(monkeypatch):

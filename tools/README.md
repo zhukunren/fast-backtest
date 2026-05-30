@@ -67,18 +67,37 @@ python tools/<script>.py --help
     ```
   - `mysql_real` 会从 MySQL `stock_db` 的真实行情表枚举股票代码；也可用 `--stock-codes 300001.SZ,300002.SZ` 显式指定。`--stock-limit 0` 表示不限数量。
 - `tools/benchmark_panel_fastpath.py`
-  - 用途：基于真实 MySQL 回测，多轮对比 `PRICE_PANEL_SOURCE=off` 与 `summary_table` 的一致性和性能。
+  - 用途：基于真实回测，多轮对比 `PRICE_PANEL_SOURCE=off`、`summary_table`、`parquet` 的一致性和性能。
+  - 现在通过 `profile_backtest.py` 的显式 `--panel-source/--panel-path/...` 参数传递 panel 配置，不再依赖子进程环境变量。
   - 常用：
     ```powershell
     python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429 --n-jobs 1
     python tools/benchmark_panel_fastpath.py --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --repeats 3
     ```
   - 输出位于 `output/tools/panel_benchmark/`，包含每轮 profile JSON、汇总 JSON、median/p95 和 `final_net_value`/`signal_stock_count` 一致性检查。
-  - 大股票池 panel 总表读取可配合：
+  - MySQL 总表大股票池读取可配合：
     ```powershell
     $env:PRICE_PANEL_BATCH_CODES="250"
     $env:PRICE_PANEL_READ_WORKERS="8"
     ```
+- `tools/build_panel_parquet.py`
+  - 用途：从 MySQL `stock_daily_all` 迁移生成本地 Parquet panel 数据集，作为后续回测主数据源。
+  - 常用：
+    ```powershell
+    python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify
+    python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --incremental-days 10 --verify
+    python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily.parquet --replace --verify
+    ```
+  - 每次写出会在数据集旁生成 `*.manifest.json`，记录 schema、行数、股票数、日期范围和刷新窗口；`data/panel_cache/` 是本地生成数据，默认不提交。
+- `tools/update_panel_cache.py`
+  - 用途：日常刷新本地 Parquet panel 的薄入口，默认等价于从 `stock_daily_all` 刷新最近 10 个自然日、按年分区并校验。
+  - 常用：
+    ```powershell
+    python tools/update_panel_cache.py
+    python tools/update_panel_cache.py --end-date 20260429 --dry-run
+    python tools/update_panel_cache.py --incremental-days 30
+    ```
+  - 需要全量重建时仍使用 `tools/build_panel_parquet.py --replace`，避免日常命令误覆盖完整数据集。
 - `tools/prewarm_price_l2_cache.py`
   - 用途：从本地 `*_data.csv` 预热并验证 Parquet L2 行情缓存
   - 常用：

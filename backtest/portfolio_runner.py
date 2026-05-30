@@ -52,6 +52,12 @@ class StageTimer:
     def snapshot(self) -> dict[str, float]:
         return {name: float(self.times[name]) for name in sorted(self.times.keys())}
 
+    def add_many(self, timings: dict[str, float] | None) -> None:
+        if not (self.enabled and isinstance(timings, dict)):
+            return
+        for name, value in timings.items():
+            self.times[str(name)] = self.times.get(str(name), 0.0) + float(value)
+
 
 def _extract_signal_codes(items: list[object]) -> list[str]:
     codes: list[str] = []
@@ -291,6 +297,7 @@ class SignalPipelineRunner:
                 ctx=self.ctx,
             )
         results = list(batch_result.summaries)
+        self.timer.add_many(getattr(batch_result, "stage_timings_sec", None))
         signal_frames = batch_result.signal_frames
         backtest_summary_df = batch_result.summary_df
 

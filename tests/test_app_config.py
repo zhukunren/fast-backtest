@@ -252,7 +252,7 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[panel]\nsource = summary\nbatch_codes = 250\ninject_market_rank = 0\n",
+        "[panel]\nsource = summary\npath = data/panel_cache/test_stock_daily\nbatch_codes = 250\ninject_market_rank = 0\n",
         encoding="utf-8",
     )
 
@@ -264,5 +264,6 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
 
     assert cfg.panel.source == "summary_table"
     assert cfg.panel.table == "stock_daily_all_env"
+    assert cfg.panel.path == "data/panel_cache/test_stock_daily"
     assert cfg.panel.batch_codes == 250
     assert cfg.panel.inject_market_rank is False

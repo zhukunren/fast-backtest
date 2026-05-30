@@ -206,6 +206,18 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
         overrides["joblib.n_jobs"] = int(options["n_jobs"])
     if options.get("offset_days") is not None:
         overrides["backtest.offset_days"] = int(options["offset_days"])
+    if options.get("panel_source"):
+        overrides["panel.source"] = str(options["panel_source"])
+    if options.get("panel_table"):
+        overrides["panel.table"] = str(options["panel_table"])
+    if options.get("panel_path"):
+        overrides["panel.path"] = str(options["panel_path"])
+    if options.get("panel_batch_codes") is not None:
+        overrides["panel.batch_codes"] = int(options["panel_batch_codes"])
+    if options.get("panel_read_workers") is not None:
+        overrides["panel.read_workers"] = int(options["panel_read_workers"])
+    if options.get("panel_inject_market_rank") is not None:
+        overrides["panel.inject_market_rank"] = bool(options["panel_inject_market_rank"])
     build_topn = options.get("build_topn_trade_segments")
     if build_topn is not None:
         overrides["run.build_topn_trade_segments_report"] = bool(build_topn)
@@ -281,6 +293,12 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "state_machine_jit": bool(cfg.performance.state_machine_jit),
             "net_value_jit": bool(cfg.performance.net_value_jit),
             "mysql_stock_db": str(cfg.mysql.stock_db),
+            "panel_source": str(getattr(cfg.panel, "source", "")),
+            "panel_table": str(getattr(cfg.panel, "table", "")),
+            "panel_path": str(getattr(cfg.panel, "path", "")),
+            "panel_batch_codes": int(getattr(cfg.panel, "batch_codes", 0) or 0),
+            "panel_read_workers": int(getattr(cfg.panel, "read_workers", 1) or 1),
+            "panel_inject_market_rank": bool(getattr(cfg.panel, "inject_market_rank", False)),
         },
     )
 
@@ -312,6 +330,20 @@ def _profile_options_from_args(args: argparse.Namespace) -> dict[str, object]:
         "offset_days": _parse_optional_int(
             args.offset_days or os.environ.get("PROFILE_MYSQL_OFFSET_DAYS"),
             minimum=0,
+        ),
+        "panel_source": args.panel_source or os.environ.get("PRICE_PANEL_SOURCE", ""),
+        "panel_table": args.panel_table or os.environ.get("PRICE_PANEL_TABLE", ""),
+        "panel_path": args.panel_path or os.environ.get("PRICE_PANEL_PATH", ""),
+        "panel_batch_codes": _parse_optional_int(
+            args.panel_batch_codes or os.environ.get("PRICE_PANEL_BATCH_CODES"),
+            minimum=0,
+        ),
+        "panel_read_workers": _parse_optional_int(
+            args.panel_read_workers or os.environ.get("PRICE_PANEL_READ_WORKERS"),
+            minimum=1,
+        ),
+        "panel_inject_market_rank": _parse_optional_bool(
+            args.panel_inject_market_rank or os.environ.get("PRICE_PANEL_INJECT_MARKET_RANK")
         ),
         "strategy_module": args.strategy_module or os.environ.get("PROFILE_MYSQL_STRATEGY_MODULE", ""),
         "build_topn_trade_segments": build_topn_cli,
@@ -346,6 +378,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stock-codes", default="", help="mysql_real: 逗号分隔股票代码；传入后不枚举 MySQL 表。")
     parser.add_argument("--n-jobs", default="", help="mysql_real: 覆盖 joblib n_jobs。")
     parser.add_argument("--offset-days", default="", help="mysql_real: 覆盖 backtest.offset_days。")
+    parser.add_argument("--panel-source", default="", help="mysql_real: 覆盖 panel.source，支持 off/summary_table/parquet/auto。")
+    parser.add_argument("--panel-table", default="", help="mysql_real: 覆盖 panel.table。")
+    parser.add_argument("--panel-path", default="", help="mysql_real: 覆盖 panel.path。")
+    parser.add_argument("--panel-batch-codes", default="", help="mysql_real: 覆盖 panel.batch_codes。")
+    parser.add_argument("--panel-read-workers", default="", help="mysql_real: 覆盖 panel.read_workers。")
+    parser.add_argument("--panel-inject-market-rank", default="", help="mysql_real: 覆盖 panel.inject_market_rank，0/1。")
     parser.add_argument("--strategy-module", default="", help="mysql_real: 覆盖策略模块路径。")
     parser.add_argument(
         "--build-topn-trade-segments",

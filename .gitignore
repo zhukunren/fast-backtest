@@ -81,6 +81,7 @@ projects/engine_v2/projects/engine_v2/pytest-cache-files-*/
 *.csv
 *.xlsx
 *.xls
+data/panel_cache/
 
 # 示例数据（需要纳入版本控制）
 !data/sample/

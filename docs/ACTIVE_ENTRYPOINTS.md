@@ -19,6 +19,7 @@ python tools/run_curated_regression.py --group gate
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
 python tools/data_quality_audit.py --target local-source
+python tools/update_panel_cache.py
 ```
 
 ## When To Use Which Tool
@@ -26,4 +27,5 @@ python tools/data_quality_audit.py --target local-source
 - Change trading, merge, execution, or cache behavior: run `tools/run_curated_regression.py --group gate`.
 - Change core local hot paths: run `tools/hotpath_smoke.py`.
 - Change data-source parsing or fallback behavior: run `tools/data_quality_audit.py`.
+- Refresh V1 Parquet panel data before real backtests: run `tools/update_panel_cache.py`.
 - Change strategy protocol or promotion rules: read `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` first.

@@ -3,10 +3,12 @@ Batch backtest orchestration.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 import sys
 import time
 
+import numpy as np
 import pandas as pd
 
 from core.exceptions import ConfigurationError
@@ -27,9 +29,11 @@ from core.shared_price_cache import SharedPriceFrameCache
 from core.trade_state_machine import apply_trade_state_machine
 from data import (
     PANEL_SOURCE_AUTO,
+    PANEL_SOURCE_PARQUET,
     PANEL_SOURCE_SUMMARY_TABLE,
     compute_trade_date_offset,
     panel_batch_codes_from_env,
+    panel_path_from_env,
     panel_source_from_env,
     preload_ohlcv_frames,
     preload_panel_ohlcv_result,
@@ -202,10 +206,12 @@ def _try_preload_panel_price_cache(
     strategy,
     columns=None,
 ):
+    timings: dict[str, float] | None = {} if bool(getattr(cfg.run, "profile_timing", False)) else None
     panel_source = panel_source_from_env(cfg)
-    if panel_source not in {PANEL_SOURCE_SUMMARY_TABLE, PANEL_SOURCE_AUTO}:
+    if panel_source not in {PANEL_SOURCE_SUMMARY_TABLE, PANEL_SOURCE_PARQUET, PANEL_SOURCE_AUTO}:
         return None
     summary_table = summary_table_from_env(cfg=cfg)
+    panel_path = panel_path_from_env(cfg=cfg)
 
     try:
         preload_start = time.perf_counter()
@@ -220,22 +226,29 @@ def _try_preload_panel_price_cache(
             cfg=cfg,
         )
         preload_sec = time.perf_counter() - preload_start
+        if timings is not None:
+            timings["batch_panel_preload"] = preload_sec
+            for name, value in sorted((getattr(result, "stage_timings_sec", None) or {}).items()):
+                timings[f"batch_{name}"] = float(value)
     except Exception as exc:
         if panel_source == PANEL_SOURCE_AUTO:
-            log_warn(f"PRICE_PANEL_SOURCE=auto 读取 summary table 失败，回退旧行情读取路径: {exc}")
+            log_warn(f"PRICE_PANEL_SOURCE=auto 读取 panel 失败，回退旧行情读取路径: {exc}")
             return None
         raise
 
     if not result.frames_by_stock:
         if panel_source == PANEL_SOURCE_AUTO:
-            log_warn("PRICE_PANEL_SOURCE=auto 未从 summary table 读取到行情，回退旧行情读取路径。")
+            log_warn("PRICE_PANEL_SOURCE=auto 未从 panel 读取到行情，回退旧行情读取路径。")
             return None
-        raise ConfigurationError("PRICE_PANEL_SOURCE=summary_table 未读取到任何行情。")
+        raise ConfigurationError(f"PRICE_PANEL_SOURCE={panel_source} 未读取到任何行情。")
 
+    source_detail = summary_table if panel_source == PANEL_SOURCE_SUMMARY_TABLE else panel_path
     log_info(
-        f"PRICE_PANEL_SOURCE={panel_source} 已从 {summary_table} 预加载行情: "
+        f"PRICE_PANEL_SOURCE={panel_source} 已从 {source_detail} 预加载行情: "
         f"stocks={len(result.frames_by_stock)} rows={len(result.panel)} elapsed_sec={preload_sec:.3f}"
     )
+    if timings is not None:
+        result = replace(result, stage_timings_sec=timings)
     return result
 
 
@@ -311,7 +324,12 @@ def _price_frame_with_panel_directions(
     price_df: pd.DataFrame,
     signal_frame: pd.DataFrame,
 ) -> pd.DataFrame:
-    out = price_df.copy()
+    price_cols = [
+        col
+        for col in (COL_TRADE_DATE, COL_STOCK_CODE, "stock_name", "open", "close", "high", "low", SIGNAL_COL_DIRECTION, "volume")
+        if col in price_df.columns
+    ]
+    out = price_df.loc[:, price_cols].copy()
     if out.empty:
         return out
     if SIGNAL_COL_DIRECTION not in out.columns:
@@ -348,26 +366,42 @@ def _apply_panel_raw_signals(
     if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(signal_panel.columns):
         return signal_panel, {"shift": 0, "shift_fail": 0}
 
-    work = signal_panel.copy()
-    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="raise").dt.normalize()
-    work[COL_STOCK_CODE] = work[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    work = signal_panel
     semantics = resolve_execution_semantics(execution_policy)
     start_eval = resolved_window[2] if resolved_window is not None else None
     end_eval = resolved_window[3] if resolved_window is not None else None
-    eval_mask = None
+    candidate_buy = work[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool, copy=True)
     if start_eval is not None and end_eval is not None:
-        eval_mask = (work[COL_TRADE_DATE] >= start_eval) & (work[COL_TRADE_DATE] <= end_eval)
+        candidate_inside = ((work[COL_TRADE_DATE] >= start_eval) & (work[COL_TRADE_DATE] <= end_eval)).to_numpy(
+            dtype=bool,
+            copy=False,
+        )
+        candidate_buy &= candidate_inside
+        if not semantics.allow_terminal_buy:
+            candidate_buy &= (~work[COL_TRADE_DATE].eq(end_eval).to_numpy(dtype=bool, copy=False))
+    if not bool(candidate_buy.any()):
+        return work.iloc[0:0].copy(), {"shift": 0, "shift_fail": 0}
+
+    candidate_codes = set(work.loc[candidate_buy, COL_STOCK_CODE].dropna().unique().tolist())
+    if not candidate_codes:
+        return work.iloc[0:0].copy(), {"shift": 0, "shift_fail": 0}
+
+    work = (
+        work.loc[work[COL_STOCK_CODE].isin(candidate_codes)]
+        .sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort")
+        .reset_index(drop=True)
+    )
 
     out_frames: list[pd.DataFrame] = []
     total_shift = 0
     total_shift_fail = 0
     for _code, group in work.groupby(COL_STOCK_CODE, sort=False):
-        group = group.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
         buy_raw = group[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
         sell_raw = group[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
         if getattr(group, "empty", True):
             continue
-        if eval_mask is not None:
+        inside = None
+        if start_eval is not None and end_eval is not None:
             inside = (
                 (group[COL_TRADE_DATE] >= start_eval)
                 & (group[COL_TRADE_DATE] <= end_eval)
@@ -377,6 +411,8 @@ def _apply_panel_raw_signals(
             if not semantics.allow_terminal_buy:
                 end_mask = group[COL_TRADE_DATE].eq(end_eval).to_numpy(dtype=bool)
                 buy_raw = buy_raw & (~end_mask)
+        if not bool(buy_raw.any()):
+            continue
         buy_trade, sell_trade = apply_trade_state_machine(
             buy_raw,
             sell_raw,
@@ -388,21 +424,25 @@ def _apply_panel_raw_signals(
             aggregate_t1_stats=True,
             cfg=cfg,
         )
-        group[SIGNAL_COL_BUY_RAW] = buy_raw
-        group[SIGNAL_COL_SELL_RAW] = sell_raw
-        group[SIGNAL_COL_BUY] = buy_trade
-        group[SIGNAL_COL_SELL] = sell_trade
-        directions = pd.Series("", index=group.index, dtype=object)
-        directions.loc[buy_trade] = DIRECTION_BUY
-        directions.loc[sell_trade] = DIRECTION_SELL
+        if not bool(buy_trade.any()):
+            continue
+        event_mask = buy_trade | sell_trade
+        if inside is not None:
+            event_mask = event_mask & inside
+        if not bool(event_mask.any()):
+            continue
+        group = group.loc[event_mask].copy()
+        group[SIGNAL_COL_BUY_RAW] = buy_raw[event_mask]
+        group[SIGNAL_COL_SELL_RAW] = sell_raw[event_mask]
+        group[SIGNAL_COL_BUY] = buy_trade[event_mask]
+        group[SIGNAL_COL_SELL] = sell_trade[event_mask]
+        filtered_buy_trade = buy_trade[event_mask]
+        filtered_sell_trade = sell_trade[event_mask]
+        directions = np.full(len(group), "", dtype=object)
+        directions[filtered_buy_trade] = DIRECTION_BUY
+        directions[filtered_sell_trade] = DIRECTION_SELL
         group[SIGNAL_COL_DIRECTION] = directions
-        if eval_mask is not None:
-            group = group.loc[
-                (group[COL_TRADE_DATE] >= start_eval)
-                & (group[COL_TRADE_DATE] <= end_eval)
-            ].reset_index(drop=True)
-        if not group.empty:
-            out_frames.append(group)
+        out_frames.append(group)
 
     try:
         from core.trade_state_machine import get_t1_stats
@@ -431,9 +471,19 @@ def _build_panel_signal_batch_result(
     execution_policy,
     resolved_window,
     cfg,
+    base_stage_timings: dict[str, float] | None = None,
 ) -> BatchBacktestResult:
+    timings = dict(base_stage_timings or {})
+    total_start = time.perf_counter()
     if signal_panel is None or signal_panel.empty:
-        return BatchBacktestResult(summaries=[], summary_df=None, signal_frames=None, price_frames=None)
+        timings["batch_panel_signal_total"] = time.perf_counter() - total_start
+        return BatchBacktestResult(
+            summaries=[],
+            summary_df=None,
+            signal_frames=None,
+            price_frames=None,
+            stage_timings_sec=timings or None,
+        )
     required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
     missing = sorted(required - set(signal_panel.columns), key=str.casefold)
     if missing:
@@ -459,30 +509,42 @@ def _build_panel_signal_batch_result(
     allowed_codes = set(_normalized_nonempty_stock_codes(stock_code_list))
     if allowed_codes:
         work = work.loc[work[COL_STOCK_CODE].isin(allowed_codes)].copy()
+    apply_start = time.perf_counter()
     work, t1_stats = _apply_panel_raw_signals(
         work,
         execution_policy=execution_policy,
         resolved_window=resolved_window,
         cfg=cfg,
     )
+    timings["batch_panel_apply_raw_signals"] = time.perf_counter() - apply_start
     buy_mask = work[SIGNAL_COL_DIRECTION].eq(DIRECTION_BUY)
     if not bool(buy_mask.any()):
-        return BatchBacktestResult(summaries=[], summary_df=None, signal_frames=None, price_frames=None)
+        timings["batch_panel_signal_total"] = time.perf_counter() - total_start
+        return BatchBacktestResult(
+            summaries=[],
+            summary_df=None,
+            signal_frames=None,
+            price_frames=None,
+            stage_timings_sec=timings or None,
+        )
 
-    signal_codes = sorted(work.loc[buy_mask, COL_STOCK_CODE].dropna().unique().tolist(), key=str.casefold)
+    work = work.sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort").reset_index(drop=True)
     signal_frames: dict[str, pd.DataFrame] = {}
     price_frames: dict[str, pd.DataFrame] = {}
     summaries: list[dict[str, object]] = []
-    grouped = work.groupby(COL_STOCK_CODE, sort=False)
-    for code in signal_codes:
+    split_start = time.perf_counter()
+    for code, frame in work.groupby(COL_STOCK_CODE, sort=False):
         if code not in price_frames_by_stock:
             continue
-        frame = grouped.get_group(code).sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        buy_frame = frame.loc[frame[SIGNAL_COL_DIRECTION].eq(DIRECTION_BUY)].reset_index(drop=True)
+        frame = frame.reset_index(drop=True)
+        frame_buy_mask = frame[SIGNAL_COL_DIRECTION].eq(DIRECTION_BUY)
+        if not bool(frame_buy_mask.any()):
+            continue
+        buy_frame = frame.loc[frame_buy_mask].reset_index(drop=True)
         buy_frame = _attach_panel_signal_industry(buy_frame, stock_industry_map=stock_industry_map)
         signal_frames[code] = buy_frame
         price_frames[code] = _price_frame_with_panel_directions(price_frames_by_stock[code], frame)
-        buy_cnt = int(frame[SIGNAL_COL_DIRECTION].eq(DIRECTION_BUY).sum())
+        buy_cnt = int(frame_buy_mask.sum())
         sell_cnt = int(frame[SIGNAL_COL_DIRECTION].eq(DIRECTION_SELL).sum())
         summaries.append(
             {
@@ -499,12 +561,23 @@ def _build_panel_signal_batch_result(
         )
 
     if not signal_frames:
-        return BatchBacktestResult(summaries=[], summary_df=None, signal_frames=None, price_frames=None)
+        timings["batch_panel_signal_split"] = time.perf_counter() - split_start
+        timings["batch_panel_signal_total"] = time.perf_counter() - total_start
+        return BatchBacktestResult(
+            summaries=[],
+            summary_df=None,
+            signal_frames=None,
+            price_frames=None,
+            stage_timings_sec=timings or None,
+        )
+    timings["batch_panel_signal_split"] = time.perf_counter() - split_start
+    timings["batch_panel_signal_total"] = time.perf_counter() - total_start
     return BatchBacktestResult(
         summaries=summaries,
         summary_df=pd.DataFrame(summaries),
         signal_frames=signal_frames,
         price_frames=price_frames,
+        stage_timings_sec=timings or None,
     )
 
 
@@ -523,6 +596,20 @@ def run_backtest_all_stocks(
     if ctx is None:
         raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
     cfg = ctx.cfg
+    profile_timing = bool(getattr(cfg.run, "profile_timing", False))
+    stage_timings: dict[str, float] = {}
+
+    def _record_stage(name: str, elapsed: float) -> None:
+        if profile_timing:
+            stage_timings[name] = stage_timings.get(name, 0.0) + float(elapsed)
+
+    def _merge_stage_timings(prefix: str, timings: dict[str, float] | None) -> None:
+        if not profile_timing or not isinstance(timings, dict):
+            return
+        for name, value in sorted(timings.items()):
+            key = name if not prefix else f"{prefix}{name}"
+            stage_timings[key] = stage_timings.get(key, 0.0) + float(value)
+
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
@@ -587,6 +674,7 @@ def run_backtest_all_stocks(
     panel_start_read = resolved_window[0] if resolved_window is not None else start_time
     panel_end_read = resolved_window[1] if resolved_window is not None else end_time
     if price_cache is None:
+        panel_start = time.perf_counter()
         panel_preload = _try_preload_panel_price_cache(
             cfg=cfg,
             stock_code_list=stock_code_list,
@@ -595,7 +683,9 @@ def run_backtest_all_stocks(
             strategy=serial_strategy,
             columns=getattr(worker_spec, "price_columns", None),
         )
+        _record_stage("batch_panel_preload_call", time.perf_counter() - panel_start)
         if panel_preload is not None:
+            _merge_stage_timings("", getattr(panel_preload, "stage_timings_sec", None))
             panel_feature_source = panel_preload.panel
             panel_codes = _normalized_nonempty_stock_codes(panel_preload.frames_by_stock.keys())
             missing_panel_codes = sorted(
@@ -614,10 +704,12 @@ def run_backtest_all_stocks(
                     for code in stock_code_list
                     if code in stock_industry_map
                 }
+            signal_start = time.perf_counter()
             signal_panel = _build_panel_signals_if_available(
                 panel_feature_source,
                 strategy=serial_strategy,
             )
+            _record_stage("batch_panel_build_signals", time.perf_counter() - signal_start)
             if signal_panel is not None:
                 log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
                 return _build_panel_signal_batch_result(
@@ -628,7 +720,9 @@ def run_backtest_all_stocks(
                     execution_policy=execution_policy,
                     resolved_window=resolved_window,
                     cfg=cfg,
+                    base_stage_timings=stage_timings,
                 )
+            adapt_start = time.perf_counter()
             price_cache, owned_shared_cache = _adapt_panel_price_cache(
                 panel_preload.frames_by_stock,
                 start_date=panel_start_read,
@@ -636,6 +730,7 @@ def run_backtest_all_stocks(
                 n_jobs=int(cfg.joblib.n_jobs or 1),
                 cfg=cfg,
             )
+            _record_stage("batch_panel_adapt_price_cache", time.perf_counter() - adapt_start)
         if price_cache is not None:
             batch_plan = _build_batch_plan(
                 stock_code_list=stock_code_list,
@@ -825,6 +920,7 @@ def run_backtest_all_stocks(
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
+    run_start = time.perf_counter()
     if batch_plan.should_run_serial:
         results_iter = _run_serial_results()
     else:
@@ -839,6 +935,7 @@ def run_backtest_all_stocks(
             run_parallel_results=_run_parallel_results,
             run_serial_results=_run_serial_results,
         )
+    collect_start = time.perf_counter()
 
     for item in results_iter:
         if isinstance(item, dict) and item.get("_skip_reason"):
@@ -862,6 +959,8 @@ def run_backtest_all_stocks(
         else:
             _collect_t1(item)
             all_results.append(item)
+    _record_stage("batch_collect_results", time.perf_counter() - collect_start)
+    _record_stage("batch_worker_run_total", time.perf_counter() - run_start)
 
     log_info("[OK] 批量回测完成")
 
@@ -942,12 +1041,18 @@ def run_backtest_all_stocks(
         )
 
     df_summary = pd.DataFrame(all_results) if all_results else None
+    if profile_timing:
+        log_info(
+            "[PROFILE_DETAIL] batch_counts "
+            f"results={len(all_results)} skipped={len(skip_items)} signal_frames={len(signal_frames)}"
+        )
     result = BatchBacktestResult(
         summaries=all_results,
         summary_df=df_summary,
         signal_frames=signal_frames or None,
         price_frames=price_frames or None,
         skipped=skip_items or None,
+        stage_timings_sec=stage_timings or None,
     )
     if owned_shared_cache is not None:
         try:

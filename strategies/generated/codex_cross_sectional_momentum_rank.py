@@ -3,6 +3,18 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from core.constants import (
+    COL_STOCK_CODE,
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
+    DIRECTION_NONE,
+    DIRECTION_SELL,
+    SIGNAL_COL_BUY,
+    SIGNAL_COL_BUY_RAW,
+    SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL,
+    SIGNAL_COL_SELL_RAW,
+)
 from strategies.base import BaseStrategy
 from core.signal_guardrails import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
@@ -23,6 +35,15 @@ class Strategy(BaseStrategy):
             "enable_dd": False,
         },
     }
+    FEATURE_COLUMNS = (
+        "cross_section_score",
+        "mom_20",
+        "mom_60",
+        "ma_20",
+        "ma_60",
+        "volume_ratio_20",
+    )
+    RANK_COLUMNS = ("market_rank", "market_rank_count", "market_pct_rank")
 
     @staticmethod
     def _attach_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -68,15 +89,7 @@ class Strategy(BaseStrategy):
         return self._attach_cross_section_score(panel)
 
     def build_market_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        required_feature_cols = {
-            "cross_section_score",
-            "mom_20",
-            "mom_60",
-            "ma_20",
-            "ma_60",
-            "volume_ratio_20",
-        }
-        if not required_feature_cols.issubset(df.columns):
+        if not set(self.FEATURE_COLUMNS).issubset(df.columns):
             df = self._attach_time_series_features(df)
             df = self._attach_cross_section_score(df)
         return df.loc[
@@ -84,12 +97,7 @@ class Strategy(BaseStrategy):
             [
                 "trade_date",
                 "stock_code",
-                "cross_section_score",
-                "mom_20",
-                "mom_60",
-                "ma_20",
-                "ma_60",
-                "volume_ratio_20",
+                *self.FEATURE_COLUMNS,
             ],
         ].copy()
 
@@ -101,15 +109,8 @@ class Strategy(BaseStrategy):
             raw = pd.Series(default, index=df.index)
         return pd.to_numeric(raw, errors="coerce")
 
-    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        required_feature_cols = {
-            "cross_section_score",
-            "mom_20",
-            "mom_60",
-            "ma_20",
-            "ma_60",
-            "volume_ratio_20",
-        }
+    def _ensure_feature_columns(self, df: pd.DataFrame) -> pd.DataFrame:
+        required_feature_cols = set(self.FEATURE_COLUMNS)
         if not required_feature_cols.issubset(df.columns):
             feature_df = self.build_market_features(df)
             drop_cols = [col for col in required_feature_cols if col in df.columns]
@@ -117,7 +118,9 @@ class Strategy(BaseStrategy):
                 df = df.drop(columns=drop_cols)
             df = df.merge(feature_df, on=["trade_date", "stock_code"], how="left", sort=False)
         df["cross_section_score"] = pd.to_numeric(df["cross_section_score"], errors="coerce").fillna(-1e9).astype(float)
+        return df
 
+    def _ensure_single_stock_rank_columns(self, df: pd.DataFrame) -> pd.DataFrame:
         rank_count = self._numeric_series(df, "market_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
         market_rank = self._numeric_series(df, "market_rank", 1.0).fillna(rank_count + 1.0)
         if "market_rank" not in df.columns:
@@ -126,7 +129,44 @@ class Strategy(BaseStrategy):
             df["market_rank_count"] = rank_count
         if "market_pct_rank" not in df.columns:
             df["market_pct_rank"] = (market_rank / rank_count).clip(lower=0.0, upper=1.0)
+        return df
 
+    def _attach_panel_rank_columns(self, panel: pd.DataFrame) -> pd.DataFrame:
+        out = panel.copy()
+        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+        out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+        out["cross_section_score"] = pd.to_numeric(out["cross_section_score"], errors="coerce").fillna(-1e9).astype(float)
+
+        drop_cols = [col for col in self.RANK_COLUMNS if col in out.columns]
+        if drop_cols:
+            out = out.drop(columns=drop_cols)
+
+        rank_source = out.loc[:, [COL_TRADE_DATE, COL_STOCK_CODE, "cross_section_score"]].copy()
+        rank_source = rank_source.sort_values(
+            [COL_TRADE_DATE, "cross_section_score", COL_STOCK_CODE],
+            ascending=[True, False, True],
+            kind="mergesort",
+        ).reset_index(drop=True)
+        grouped = rank_source.groupby(COL_TRADE_DATE, sort=False)
+        counts = grouped[COL_STOCK_CODE].transform("size").astype("int64")
+        ranks = grouped.cumcount().astype("int64") + 1
+        rank_source["market_rank"] = ranks
+        rank_source["market_rank_count"] = counts
+        rank_source["market_pct_rank"] = ranks.astype("float64") / counts.astype("float64")
+
+        out["__row_order__"] = range(len(out))
+        out = out.merge(
+            rank_source.loc[:, [COL_TRADE_DATE, COL_STOCK_CODE, *self.RANK_COLUMNS]],
+            on=[COL_TRADE_DATE, COL_STOCK_CODE],
+            how="left",
+            sort=False,
+        )
+        out = out.sort_values("__row_order__", kind="mergesort").reset_index(drop=True)
+        return out.drop(columns=["__row_order__"])
+
+    def _signal_conditions(self, df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+        rank_count = self._numeric_series(df, "market_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
+        market_rank = self._numeric_series(df, "market_rank", 1.0).fillna(rank_count + 1.0)
         buy_rank_cutoff = (rank_count * 0.15).clip(lower=1.0)
         hold_rank_cutoff = (rank_count * 0.35).clip(lower=1.0)
 
@@ -138,7 +178,54 @@ class Strategy(BaseStrategy):
 
         buy_cond = top_rank & trend_ok & momentum_ok & liquidity_ok
         sell_cond = (~still_competitive) | (df["close"] < df["ma_20"]) | (df["mom_20"] < -0.05) | (df["ma_20"] < df["ma_60"])
+        return buy_cond.fillna(False), sell_cond.fillna(False)
 
-        df = finalize_signals(df, buy_cond.fillna(False), sell_cond.fillna(False))
+    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+        df = self._ensure_feature_columns(df)
+        df = self._ensure_single_stock_rank_columns(df)
+        buy_cond, sell_cond = self._signal_conditions(df)
+
+        df = finalize_signals(df, buy_cond, sell_cond)
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df
+
+    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+        if not set(self.FEATURE_COLUMNS).issubset(panel.columns):
+            out = self.build_panel_features(panel)
+        else:
+            out = panel.sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort").reset_index(drop=True).copy()
+        out = self._ensure_feature_columns(out)
+        out = self._attach_panel_rank_columns(out)
+        buy_cond, sell_cond = self._signal_conditions(out)
+
+        buy_raw = buy_cond.to_numpy(dtype=bool, copy=False)
+        sell_raw = sell_cond.to_numpy(dtype=bool, copy=False)
+        out[SIGNAL_COL_BUY_RAW] = buy_raw
+        out[SIGNAL_COL_SELL_RAW] = sell_raw
+        out[SIGNAL_COL_BUY] = buy_raw
+        out[SIGNAL_COL_SELL] = sell_raw
+        direction_arr = np.full(len(out), DIRECTION_NONE, dtype=object)
+        direction_arr[buy_raw] = DIRECTION_BUY
+        direction_arr[sell_raw] = DIRECTION_SELL
+        out[SIGNAL_COL_DIRECTION] = direction_arr
+
+        validate_sort_spec_columns(out, self.STRATEGY_META.get("sort_spec"))
+        keep_cols = [
+            COL_TRADE_DATE,
+            COL_STOCK_CODE,
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            *self.FEATURE_COLUMNS,
+            *self.RANK_COLUMNS,
+            SIGNAL_COL_BUY_RAW,
+            SIGNAL_COL_SELL_RAW,
+            SIGNAL_COL_BUY,
+            SIGNAL_COL_SELL,
+            SIGNAL_COL_DIRECTION,
+        ]
+        if "stock_name" in out.columns:
+            keep_cols.insert(2, "stock_name")
+        return out.loc[:, [col for col in keep_cols if col in out.columns]].copy()

@@ -4,7 +4,10 @@ Panel price reader backed by the all-stock summary table.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import os
+from pathlib import Path
+import time
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
@@ -23,8 +26,10 @@ PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
 PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
 
 DEFAULT_SUMMARY_TABLE = "stock_daily_all"
+DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily"
 PANEL_SOURCE_OFF = "off"
 PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
+PANEL_SOURCE_PARQUET = "parquet"
 PANEL_SOURCE_AUTO = "auto"
 _PANEL_SOURCE_ALIASES = {
     "": PANEL_SOURCE_OFF,
@@ -40,6 +45,8 @@ _PANEL_SOURCE_ALIASES = {
     "summary": PANEL_SOURCE_SUMMARY_TABLE,
     "summary_table": PANEL_SOURCE_SUMMARY_TABLE,
     "panel": PANEL_SOURCE_SUMMARY_TABLE,
+    "parquet": PANEL_SOURCE_PARQUET,
+    "columnar": PANEL_SOURCE_PARQUET,
     "auto": PANEL_SOURCE_AUTO,
 }
 
@@ -50,6 +57,7 @@ _BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close
 class PanelPreloadResult:
     panel: pd.DataFrame
     frames_by_stock: dict[str, pd.DataFrame]
+    stage_timings_sec: dict[str, float] | None = None
 
 
 def _cfg_panel(cfg=None):
@@ -74,6 +82,13 @@ def summary_table_from_env(default: str = DEFAULT_SUMMARY_TABLE, cfg=None) -> st
     if panel is not None and hasattr(panel, "table"):
         return str(getattr(panel, "table", "") or default).strip() or default
     return str(os.environ.get("PRICE_PANEL_TABLE") or default).strip() or default
+
+
+def panel_path_from_env(default: str = DEFAULT_PANEL_PARQUET_PATH, cfg=None) -> str:
+    panel = _cfg_panel(cfg)
+    if panel is not None and hasattr(panel, "path"):
+        return str(getattr(panel, "path", "") or default).strip() or default
+    return str(os.environ.get("PRICE_PANEL_PATH") or default).strip() or default
 
 
 def panel_batch_codes_from_env(default: int = 0, cfg=None) -> int:
@@ -228,12 +243,14 @@ def _available_panel_columns(
 def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
+    out = df.copy()
+    if "stock_code" not in out.columns and "ts_code" in out.columns:
+        out["stock_code"] = out["ts_code"]
     required = {"trade_date", "stock_code"}
-    missing = sorted(required - set(df.columns), key=str.casefold)
+    missing = sorted(required - set(out.columns), key=str.casefold)
     if missing:
         raise DataValidationError(f"panel 行情缺少列: {missing}")
 
-    out = df.copy()
     out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
     out["trade_date"] = _coerce_trade_date_series(out["trade_date"])
     if out["trade_date"].isna().any():
@@ -320,6 +337,289 @@ def read_price_panel_from_summary_table(
     return _normalize_panel_frame(pd.concat(frames, ignore_index=True))
 
 
+def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg=None) -> Path:
+    raw = str(raw_path or panel_path_from_env(cfg=cfg)).strip()
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    repo_root = getattr(cfg, "repo_root", None)
+    if repo_root is None:
+        paths = getattr(cfg, "paths", None)
+        repo_root = getattr(paths, "repo_root", None)
+    base = Path(repo_root) if repo_root is not None else Path.cwd()
+    return (base / path).resolve()
+
+
+def _panel_manifest_path(panel_path: Path) -> Path:
+    if panel_path.suffix.lower() == ".parquet":
+        return panel_path.with_suffix(".manifest.json")
+    return panel_path.with_name(f"{panel_path.name}.manifest.json")
+
+
+def _load_panel_manifest(panel_path: Path) -> dict[str, object] | None:
+    manifest_path = _panel_manifest_path(panel_path)
+    if not manifest_path.exists():
+        return None
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise DataValidationError(f"Parquet panel manifest 无法读取: {manifest_path}; {exc}") from exc
+    if not isinstance(payload, dict):
+        raise DataValidationError(f"Parquet panel manifest 格式无效: {manifest_path}")
+    return payload
+
+
+def _validate_panel_manifest(
+    panel_path: Path,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    required_columns: list[str],
+) -> None:
+    manifest = _load_panel_manifest(panel_path)
+    if manifest is None:
+        raise DataValidationError(f"Parquet panel 缺少 manifest: {_panel_manifest_path(panel_path)}")
+    duplicate_keys = int(manifest.get("duplicate_keys") or 0)
+    if duplicate_keys:
+        raise DataValidationError(f"Parquet panel manifest 显示存在重复主键: {duplicate_keys}")
+    rows = int(manifest.get("rows") or 0)
+    stocks = int(manifest.get("stocks") or 0)
+    if rows <= 0 or stocks <= 0:
+        raise DataValidationError(f"Parquet panel manifest 行数/股票数无效: rows={rows} stocks={stocks}")
+    columns = {str(col).strip().casefold() for col in manifest.get("columns") or []}
+    missing = [col for col in required_columns if col.casefold() not in columns]
+    if missing:
+        raise DataValidationError(f"Parquet panel manifest 缺少请求列: {missing}")
+
+    min_ts = _parse_date_yyyymmdd_or_iso(manifest.get("min_trade_date"))
+    max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if start_ts is not None and min_ts is not None and min_ts > start_ts:
+        raise DataValidationError(
+            f"Parquet panel manifest 起始日期不足: min_trade_date={min_ts.date()} start_date={start_ts.date()}"
+        )
+    if start_ts is not None and max_ts is not None and max_ts < start_ts:
+        raise DataValidationError(
+            f"Parquet panel manifest 已过期: max_trade_date={max_ts.date()} start_date={start_ts.date()}"
+        )
+
+
+def _filter_panel_frame(
+    panel: pd.DataFrame,
+    *,
+    stock_codes: list[str],
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> pd.DataFrame:
+    if panel.empty:
+        return panel
+    out = panel
+    if stock_codes:
+        code_set = set(stock_codes)
+        out = out[out["stock_code"].isin(code_set)]
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if start_ts is not None:
+        out = out[out["trade_date"].ge(start_ts)]
+    if end_ts is not None:
+        out = out[out["trade_date"].le(end_ts)]
+    return out
+
+
+def _read_parquet_with_pyarrow_dataset(
+    *,
+    panel_path: Path,
+    columns: list[str],
+    stock_codes: list[str],
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> pd.DataFrame:
+    import pyarrow as pa
+    import pyarrow.dataset as ds
+
+    dataset = ds.dataset(str(panel_path), format="parquet", partitioning="hive")
+    schema_names = set(dataset.schema.names)
+    requested = [col for col in columns if col in schema_names]
+    if len(requested) != len(columns):
+        if "volume" not in columns or "vol" not in schema_names:
+            missing = sorted(set(columns) - schema_names, key=str.casefold)
+            raise DataValidationError(f"Parquet panel 缺少请求列: {missing}")
+        requested = ["vol" if col == "volume" and col not in schema_names else col for col in columns]
+
+    filters = []
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if "year" in schema_names and (start_ts is not None or end_ts is not None):
+        if start_ts is not None:
+            filters.append(ds.field("year") >= int(start_ts.year))
+        if end_ts is not None:
+            filters.append(ds.field("year") <= int(end_ts.year))
+    if "trade_date" in schema_names and (start_ts is not None or end_ts is not None):
+        trade_date_type = dataset.schema.field("trade_date").type
+        if pa.types.is_timestamp(trade_date_type):
+            if start_ts is not None:
+                filters.append(ds.field("trade_date") >= pa.scalar(start_ts.to_pydatetime(), type=trade_date_type))
+            if end_ts is not None:
+                filters.append(ds.field("trade_date") <= pa.scalar(end_ts.to_pydatetime(), type=trade_date_type))
+        elif pa.types.is_date(trade_date_type):
+            if start_ts is not None:
+                filters.append(ds.field("trade_date") >= pa.scalar(start_ts.date(), type=trade_date_type))
+            if end_ts is not None:
+                filters.append(ds.field("trade_date") <= pa.scalar(end_ts.date(), type=trade_date_type))
+        elif pa.types.is_string(trade_date_type):
+            if start_ts is not None:
+                filters.append(ds.field("trade_date") >= start_ts.strftime("%Y%m%d"))
+            if end_ts is not None:
+                filters.append(ds.field("trade_date") <= end_ts.strftime("%Y%m%d"))
+
+    filter_expr = None
+    for expr in filters:
+        filter_expr = expr if filter_expr is None else filter_expr & expr
+
+    table = dataset.to_table(columns=requested, filter=filter_expr)
+    if table.num_rows == 0:
+        return pd.DataFrame(columns=columns)
+    return table.to_pandas()
+
+
+def _read_parquet_with_pandas(
+    *,
+    panel_path: Path,
+    columns: list[str],
+) -> pd.DataFrame:
+    try:
+        return pd.read_parquet(panel_path, columns=columns)
+    except ValueError as exc:
+        if "volume" not in columns:
+            raise DataValidationError(f"Parquet panel 缺少请求列或无法读取: {panel_path}; {exc}") from exc
+        fallback_columns = ["vol" if col == "volume" else col for col in columns]
+        try:
+            return pd.read_parquet(panel_path, columns=fallback_columns)
+        except Exception as fallback_exc:
+            raise DataValidationError(
+                f"Parquet panel 缺少请求列或无法读取: {panel_path}; {fallback_exc}"
+            ) from fallback_exc
+
+
+def read_price_panel_from_parquet(
+    stock_codes: Iterable[str],
+    *,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    columns: Iterable[str] | None = None,
+    path: str | os.PathLike[str] | None = None,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+) -> pd.DataFrame:
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    codes = _clean_stock_codes(stock_codes)
+    if not codes:
+        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
+
+    panel_path = _resolve_panel_path(path, cfg=cfg)
+    if not panel_path.exists():
+        raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
+
+    requested = _normalize_requested_columns(columns)
+    _validate_panel_manifest(
+        panel_path,
+        start_date=start_date,
+        end_date=end_date,
+        required_columns=requested,
+    )
+    try:
+        raw = _read_parquet_with_pyarrow_dataset(
+            panel_path=panel_path,
+            columns=requested,
+            stock_codes=codes,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ImportError as exc:
+        raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {exc}") from exc
+    except DataValidationError:
+        raise
+    except Exception as exc:
+        try:
+            raw = _read_parquet_with_pandas(panel_path=panel_path, columns=requested)
+        except ImportError as import_exc:
+            raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {import_exc}") from import_exc
+        except DataValidationError:
+            raise
+        except Exception as fallback_exc:
+            raise DataSourceError(f"读取 Parquet panel 失败: {panel_path}; {fallback_exc}") from fallback_exc
+
+    if raw.empty:
+        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
+    panel = _normalize_panel_frame(raw)
+    return _normalize_panel_frame(
+        _filter_panel_frame(
+            panel,
+            stock_codes=codes,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    )
+
+
+def read_price_panel(
+    stock_codes: Iterable[str],
+    *,
+    source: str | None = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    columns: Iterable[str] | None = None,
+    table_name: str | None = None,
+    path: str | os.PathLike[str] | None = None,
+    batch_codes: int | None = None,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+) -> pd.DataFrame:
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    panel_source = panel_source_from_env(cfg) if source is None else _PANEL_SOURCE_ALIASES.get(str(source).strip().lower(), PANEL_SOURCE_OFF)
+    if panel_source == PANEL_SOURCE_PARQUET:
+        return read_price_panel_from_parquet(
+            stock_codes,
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+            path=path,
+            cfg=cfg,
+        )
+    if panel_source == PANEL_SOURCE_AUTO:
+        panel_path = _resolve_panel_path(path, cfg=cfg)
+        if panel_path.exists():
+            return read_price_panel_from_parquet(
+                stock_codes,
+                start_date=start_date,
+                end_date=end_date,
+                columns=columns,
+                path=panel_path,
+                cfg=cfg,
+            )
+        return read_price_panel_from_summary_table(
+            stock_codes,
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+            table_name=table_name,
+            batch_codes=batch_codes,
+            cfg=cfg,
+        )
+    if panel_source == PANEL_SOURCE_SUMMARY_TABLE:
+        return read_price_panel_from_summary_table(
+            stock_codes,
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+            table_name=table_name,
+            batch_codes=batch_codes,
+            cfg=cfg,
+        )
+    raise DataSourceError(f"未启用 panel source，无法读取 panel: {panel_source}")
+
+
 def split_panel_by_stock(panel: pd.DataFrame) -> dict[str, pd.DataFrame]:
     if panel is None or panel.empty:
         return {}
@@ -385,8 +685,10 @@ def preload_panel_ohlcv_result(
     strategy=None,
     cfg=None,
     config_loader: ConfigLoader | None = None,
-) -> dict[str, pd.DataFrame]:
-    panel = read_price_panel_from_summary_table(
+) -> PanelPreloadResult:
+    timings: dict[str, float] = {}
+    started = time.perf_counter()
+    panel = read_price_panel(
         stock_codes,
         start_date=start_date,
         end_date=end_date,
@@ -396,8 +698,17 @@ def preload_panel_ohlcv_result(
         cfg=cfg,
         config_loader=config_loader,
     )
+    timings["panel_read_price_panel"] = time.perf_counter() - started
+
+    started = time.perf_counter()
     panel = _build_panel_features_if_available(panel, strategy=strategy)
-    return PanelPreloadResult(panel=panel, frames_by_stock=split_panel_by_stock(panel))
+    timings["panel_build_features"] = time.perf_counter() - started
+
+    started = time.perf_counter()
+    frames = split_panel_by_stock(panel)
+    timings["panel_split_by_stock"] = time.perf_counter() - started
+
+    return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)
 
 
 def preload_panel_ohlcv_frames(
@@ -427,18 +738,24 @@ def preload_panel_ohlcv_frames(
 
 __all__ = [
     "DEFAULT_SUMMARY_TABLE",
+    "DEFAULT_PANEL_PARQUET_PATH",
     "PANEL_SOURCE_AUTO",
     "PANEL_SOURCE_OFF",
+    "PANEL_SOURCE_PARQUET",
     "PANEL_SOURCE_SUMMARY_TABLE",
     "PanelPreloadResult",
     "_build_panel_features_if_available",
     "_build_panel_signals_if_available",
+    "_panel_manifest_path",
     "panel_batch_codes_from_env",
     "panel_enabled_from_env",
+    "panel_path_from_env",
     "panel_read_workers_from_env",
     "panel_source_from_env",
     "preload_panel_ohlcv_frames",
     "preload_panel_ohlcv_result",
+    "read_price_panel",
+    "read_price_panel_from_parquet",
     "read_price_panel_from_summary_table",
     "split_panel_by_stock",
     "summary_table_from_env",
