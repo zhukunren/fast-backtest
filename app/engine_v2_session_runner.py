@@ -11,7 +11,19 @@ import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError
 from core.price_data_errors import is_expected_missing_price_data_error
-from data import get_all_stocks, get_trade_days_cached, read_ohlcv_from_mysql
+from data import (
+    PANEL_SOURCE_AUTO,
+    PANEL_SOURCE_OFF,
+    get_all_stocks,
+    get_trade_days_cached,
+    panel_batch_codes_from_env,
+    panel_path_from_env,
+    panel_source_from_env,
+    read_ohlcv_from_mysql,
+    read_price_panel,
+    split_panel_by_stock,
+    summary_table_from_env,
+)
 
 from .runtime import RuntimeContext
 
@@ -65,14 +77,23 @@ class V2PriceFrameLoadResult:
     requested_universe: tuple[str, ...]
     loaded_universe: tuple[str, ...]
     skipped: tuple[Mapping[str, str], ...] = ()
+    source: str = "mysql_per_symbol"
+    fallback_reason: str = ""
+    panel_rows: int = 0
 
     def diagnostics(self) -> dict[str, Any]:
-        return {
+        payload = {
+            "v2_native_price_frame_source": self.source,
             "v2_native_price_frame_requested_count": len(self.requested_universe),
             "v2_native_price_frame_loaded_count": len(self.loaded_universe),
             "v2_native_price_frame_skipped_count": len(self.skipped),
             "v2_native_price_frame_skipped": [dict(item) for item in self.skipped],
         }
+        if self.fallback_reason:
+            payload["v2_native_price_frame_fallback_reason"] = self.fallback_reason
+        if self.panel_rows:
+            payload["v2_native_price_frame_panel_rows"] = int(self.panel_rows)
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,16 +269,74 @@ def load_engine_v2_price_frames(
 ) -> V2PriceFrameLoadResult:
     read_start, read_end = _resolve_engine_v2_price_read_window(cfg)
     read_cfg = _with_engine_v2_required_daily_fields(cfg, spec=spec, rule_profile=rule_profile)
+    panel_source = panel_source_from_env(cfg)
+    requested_universe = tuple(sorted((_normalize_engine_v2_symbol(code) for code in universe if str(code or "").strip()), key=str.casefold))
+
+    if panel_source == PANEL_SOURCE_AUTO and _engine_v2_local_price_env_enabled():
+        return _load_engine_v2_price_frames_from_mysql(
+            read_cfg,
+            requested_universe,
+            read_start=read_start,
+            read_end=read_end,
+            fallback_reason="panel_auto_skipped_for_local_price_source",
+        )
+
+    if panel_source != PANEL_SOURCE_OFF:
+        try:
+            panel_result = _load_engine_v2_price_frames_from_panel(
+                read_cfg,
+                requested_universe,
+                read_start=read_start,
+                read_end=read_end,
+                spec=spec,
+                rule_profile=rule_profile,
+                panel_source=panel_source,
+            )
+        except Exception as exc:
+            if panel_source != PANEL_SOURCE_AUTO:
+                raise
+            fallback_reason = f"panel_error: {exc}"
+        else:
+            if panel_result.frames:
+                return panel_result
+            if panel_source != PANEL_SOURCE_AUTO:
+                raise DataSourceError(f"PRICE_PANEL_SOURCE={panel_source} did not load any Engine V2 price frames.")
+            fallback_reason = "panel_empty"
+
+        return _load_engine_v2_price_frames_from_mysql(
+            read_cfg,
+            requested_universe,
+            read_start=read_start,
+            read_end=read_end,
+            fallback_reason=fallback_reason,
+        )
+
+    return _load_engine_v2_price_frames_from_mysql(
+        read_cfg,
+        requested_universe,
+        read_start=read_start,
+        read_end=read_end,
+    )
+
+
+def _load_engine_v2_price_frames_from_mysql(
+    cfg: object,
+    universe: tuple[str, ...],
+    *,
+    read_start: str,
+    read_end: str,
+    fallback_reason: str = "",
+) -> V2PriceFrameLoadResult:
     frames: dict[str, pd.DataFrame] = {}
     skipped: list[Mapping[str, str]] = []
 
-    for symbol in sorted(universe, key=str.casefold):
+    for symbol in tuple(sorted(universe, key=str.casefold)):
         try:
             raw = read_ohlcv_from_mysql(
                 symbol,
                 start_date=read_start,
                 end_date=read_end,
-                cfg=read_cfg,
+                cfg=cfg,
             )
             prepared = prepare_engine_v2_price_frame(symbol=symbol, frame=raw)
         except Exception as exc:
@@ -278,6 +357,73 @@ def load_engine_v2_price_frames(
         requested_universe=tuple(sorted(universe, key=str.casefold)),
         loaded_universe=loaded_universe,
         skipped=tuple(skipped),
+        source="mysql_per_symbol",
+        fallback_reason=fallback_reason,
+    )
+
+
+def _load_engine_v2_price_frames_from_panel(
+    cfg: object,
+    universe: tuple[str, ...],
+    *,
+    read_start: str,
+    read_end: str,
+    spec: object | None,
+    rule_profile: object | None,
+    panel_source: str,
+) -> V2PriceFrameLoadResult:
+    if not universe:
+        raise DataSourceError("Engine V2 cannot load panel prices for an empty universe.")
+
+    panel = read_price_panel(
+        universe,
+        source=panel_source,
+        start_date=read_start,
+        end_date=read_end,
+        columns=_engine_v2_required_price_daily_fields(spec=spec, rule_profile=rule_profile),
+        table_name=summary_table_from_env(cfg=cfg),
+        path=panel_path_from_env(cfg=cfg),
+        batch_codes=panel_batch_codes_from_env(cfg=cfg),
+        cfg=cfg,
+    )
+    if panel.empty:
+        return V2PriceFrameLoadResult(
+            frames={},
+            requested_universe=tuple(sorted(universe, key=str.casefold)),
+            loaded_universe=(),
+            skipped=tuple({"symbol": symbol, "reason": "missing_price"} for symbol in sorted(universe, key=str.casefold)),
+            source=f"panel:{panel_source}",
+        )
+
+    frames: dict[str, pd.DataFrame] = {}
+    skipped: list[Mapping[str, str]] = []
+    requested = {symbol.casefold(): symbol for symbol in sorted(universe, key=str.casefold)}
+    panel_frames = split_panel_by_stock(panel)
+    skipped_symbols: set[str] = set()
+
+    for panel_symbol, raw in sorted(panel_frames.items(), key=lambda item: str(item[0]).casefold()):
+        symbol = requested.get(str(panel_symbol).casefold(), _normalize_engine_v2_symbol(panel_symbol))
+        if str(symbol).casefold() not in requested:
+            continue
+        prepared = prepare_engine_v2_price_frame(symbol=symbol, frame=raw)
+        if prepared.empty:
+            skipped.append({"symbol": symbol, "reason": "empty_price_frame"})
+            skipped_symbols.add(symbol)
+            continue
+        frames[symbol] = prepared
+
+    for symbol in sorted(universe, key=str.casefold):
+        if symbol not in frames and symbol not in skipped_symbols:
+            skipped.append({"symbol": symbol, "reason": "missing_price"})
+
+    loaded_universe = tuple(sorted(frames, key=str.casefold))
+    return V2PriceFrameLoadResult(
+        frames=frames,
+        requested_universe=tuple(sorted(universe, key=str.casefold)),
+        loaded_universe=loaded_universe,
+        skipped=tuple(skipped),
+        source=f"panel:{panel_source}",
+        panel_rows=int(len(panel)),
     )
 
 
@@ -698,6 +844,14 @@ def _trade_dates_from_price_frames(price_frames: Mapping[str, pd.DataFrame]) -> 
     if not dates:
         raise DataSourceError("Engine V2 could not resolve non-empty trade dates.")
     return tuple(sorted(dates, key=str.casefold))
+
+
+def _normalize_engine_v2_symbol(value: object) -> str:
+    return str(value or "").strip().upper()
+
+
+def _engine_v2_local_price_env_enabled() -> bool:
+    return bool(str(os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR") or "").strip())
 
 
 def _normalize_date(value: object) -> str:

@@ -20,6 +20,7 @@ Current source of truth:
 - `docs/ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md` - AI-readable rule DSL contract, portfolio rule families, and implementation boundary for generated combination/trading rules.
 - `docs/ENGINE_V2_FIXED_SLOT_SIZING_IMPLEMENTATION_2026-05-20.md` - fixed-slot TopN sizing correction from portfolio equity with live buying-power cap, plus side-specific `buy_timing/sell_timing` implementation notes.
 - `docs/ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md` - production `grid_rebalance` rule implementation, including base entry, grid add/reduce, add-count metadata, and fixed-slot capacity handling.
+- `docs/ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - current performance implementation for reusing the root panel / Parquet price layer in the native V2 runner.
 - `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required V2 change workflow.
 - `docs/README.md` - compact current docs index.
 - `docs/ARCHIVE_INDEX.md` - historical audit index for older plans and records.

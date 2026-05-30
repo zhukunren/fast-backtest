@@ -5,11 +5,14 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
+import app.engine_v2_session_runner as engine_v2_session_runner
 from app.backtest_session_service import run_backtest_session
 from app.engine_v2_session_runner import (
     EngineV2SessionResult,
+    load_engine_v2_price_frames,
     run_engine_v2_session,
     resolve_engine_v2_universe,
 )
@@ -26,6 +29,20 @@ from tests_support.v2_runtime_smoke import (
 
 
 pytestmark = pytest.mark.integration
+
+
+def _v2_price_load_spec() -> StrategySpec:
+    return StrategySpec(
+        top_n=1,
+        sort_spec=(("score", False),),
+        price_columns=("open", "high", "low", "close", "volume"),
+        use_index_timing=False,
+        use_board_timing=False,
+        board_index_codes=(),
+        require_board_member=False,
+        portfolio_num_j=1,
+        portfolio_num_i=1,
+    )
 
 
 def test_run_backtest_session_v2_returns_native_engine_v2_result(tmp_path: Path) -> None:
@@ -51,6 +68,189 @@ def test_resolve_engine_v2_universe_prefers_local_price_files(tmp_path: Path) ->
         cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
 
         assert resolve_engine_v2_universe(cfg) == (OFFLINE_SMOKE_STOCK_CODE,)
+
+
+def test_load_engine_v2_price_frames_uses_panel_source_and_records_missing_symbols(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with offline_runtime_env(tmp_path, engine="v2"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+        cfg = replace(
+            cfg,
+            backtest=replace(cfg.backtest, offset_days=0),
+            panel=replace(cfg.panel, source="parquet"),
+            mysql=replace(cfg.mysql, daily_fields=("volume",)),
+        )
+        calls: dict[str, object] = {}
+
+        def _fake_read_price_panel(stock_codes, **kwargs):
+            calls["stock_codes"] = tuple(stock_codes)
+            calls["source"] = kwargs.get("source")
+            calls["columns"] = tuple(kwargs.get("columns") or ())
+            return pd.DataFrame(
+                {
+                    "trade_date": ["20250103", "20250102"],
+                    "stock_code": ["aaa.sz", "AAA.SZ"],
+                    "open": [11.0, 10.0],
+                    "high": [11.5, 10.5],
+                    "low": [10.5, 9.5],
+                    "close": [11.2, 10.2],
+                    "volume": [1200, 1000],
+                }
+            )
+
+        monkeypatch.setattr(engine_v2_session_runner, "read_price_panel", _fake_read_price_panel)
+        monkeypatch.setattr(
+            engine_v2_session_runner,
+            "read_ohlcv_from_mysql",
+            lambda *args, **kwargs: pytest.fail("panel source should not fall back to per-symbol mysql"),
+        )
+
+        result = load_engine_v2_price_frames(
+            cfg,
+            ("bbb.sz", "aaa.sz"),
+            spec=_v2_price_load_spec(),
+        )
+
+    assert calls["stock_codes"] == ("AAA.SZ", "BBB.SZ")
+    assert calls["source"] == "parquet"
+    assert "volume" in calls["columns"]
+    assert result.source == "panel:parquet"
+    assert result.loaded_universe == ("AAA.SZ",)
+    assert result.requested_universe == ("AAA.SZ", "BBB.SZ")
+    assert result.skipped == ({"symbol": "BBB.SZ", "reason": "missing_price"},)
+    frame = result.frames["AAA.SZ"]
+    assert frame["trade_date"].tolist() == [pd.Timestamp("2025-01-02"), pd.Timestamp("2025-01-03")]
+    assert frame["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+    assert frame["direction"].tolist() == ["", ""]
+    assert result.diagnostics()["v2_native_price_frame_source"] == "panel:parquet"
+    assert result.diagnostics()["v2_native_price_frame_panel_rows"] == 2
+
+
+def test_load_engine_v2_price_frames_auto_falls_back_to_mysql(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with offline_runtime_env(tmp_path, engine="v2"):
+        monkeypatch.delenv("LOCAL_DATA_DIR", raising=False)
+        monkeypatch.delenv("SAMPLE_DATA_DIR", raising=False)
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+        cfg = replace(
+            cfg,
+            backtest=replace(cfg.backtest, offset_days=0),
+            panel=replace(cfg.panel, source="auto"),
+            mysql=replace(cfg.mysql, daily_fields=("volume",)),
+        )
+        mysql_calls: list[str] = []
+
+        def _fake_read_ohlcv_from_mysql(symbol, **kwargs):
+            mysql_calls.append(symbol)
+            return pd.DataFrame(
+                {
+                    "trade_date": ["20250102"],
+                    "stock_code": [symbol],
+                    "open": [10.0],
+                    "high": [10.5],
+                    "low": [9.5],
+                    "close": [10.2],
+                    "volume": [1000],
+                }
+            )
+
+        monkeypatch.setattr(
+            engine_v2_session_runner,
+            "read_price_panel",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("panel unavailable")),
+        )
+        monkeypatch.setattr(engine_v2_session_runner, "read_ohlcv_from_mysql", _fake_read_ohlcv_from_mysql)
+
+        result = load_engine_v2_price_frames(
+            cfg,
+            ("aaa.sz",),
+            spec=_v2_price_load_spec(),
+        )
+
+    assert mysql_calls == ["AAA.SZ"]
+    assert result.source == "mysql_per_symbol"
+    assert result.fallback_reason.startswith("panel_error: panel unavailable")
+    assert result.loaded_universe == ("AAA.SZ",)
+    assert result.diagnostics()["v2_native_price_frame_fallback_reason"].startswith("panel_error:")
+
+
+def test_load_engine_v2_price_frames_off_skips_panel_reader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with offline_runtime_env(tmp_path, engine="v2"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+        cfg = replace(
+            cfg,
+            backtest=replace(cfg.backtest, offset_days=0),
+            panel=replace(cfg.panel, source="off"),
+            mysql=replace(cfg.mysql, daily_fields=("volume",)),
+        )
+
+        def _fake_read_ohlcv_from_mysql(symbol, **kwargs):
+            return pd.DataFrame(
+                {
+                    "trade_date": ["20250102"],
+                    "stock_code": [symbol],
+                    "open": [10.0],
+                    "high": [10.5],
+                    "low": [9.5],
+                    "close": [10.2],
+                    "volume": [1000],
+                }
+            )
+
+        monkeypatch.setattr(
+            engine_v2_session_runner,
+            "read_price_panel",
+            lambda *args, **kwargs: pytest.fail("panel reader should be skipped when source=off"),
+        )
+        monkeypatch.setattr(engine_v2_session_runner, "read_ohlcv_from_mysql", _fake_read_ohlcv_from_mysql)
+
+        result = load_engine_v2_price_frames(
+            cfg,
+            ("aaa.sz",),
+            spec=_v2_price_load_spec(),
+        )
+
+    assert result.source == "mysql_per_symbol"
+    assert result.loaded_universe == ("AAA.SZ",)
+    assert result.fallback_reason == ""
+
+
+def test_load_engine_v2_price_frames_non_auto_panel_error_does_not_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with offline_runtime_env(tmp_path, engine="v2"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+        cfg = replace(
+            cfg,
+            backtest=replace(cfg.backtest, offset_days=0),
+            panel=replace(cfg.panel, source="parquet"),
+            mysql=replace(cfg.mysql, daily_fields=("volume",)),
+        )
+        monkeypatch.setattr(
+            engine_v2_session_runner,
+            "read_price_panel",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("panel unavailable")),
+        )
+        monkeypatch.setattr(
+            engine_v2_session_runner,
+            "read_ohlcv_from_mysql",
+            lambda *args, **kwargs: pytest.fail("non-auto panel error should not fall back"),
+        )
+
+        with pytest.raises(RuntimeError, match="panel unavailable"):
+            load_engine_v2_price_frames(
+                cfg,
+                ("aaa.sz",),
+                spec=_v2_price_load_spec(),
+            )
 
 
 def test_run_engine_v2_session_accepts_native_v2_strategy(tmp_path: Path) -> None:
