@@ -35,6 +35,7 @@ from .engine_batch_worker import (
     _run_batch_single_stock_worker,
     _worker_df_cache_limit,
 )
+from .engine_batch_collect import BatchResultAccumulator, _unique_warmup_shortfalls
 from .results import BatchBacktestResult
 
 _PANEL_SOURCE_AUTO = "auto"
@@ -49,22 +50,6 @@ def __getattr__(name: str):
         globals()[name] = SharedPriceFrameCache
         return SharedPriceFrameCache
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
-    uniq: dict[str, dict] = {}
-    for group in groups:
-        for item in group:
-            if not isinstance(item, dict):
-                continue
-            info = item.get("_warmup_shortfall")
-            if not info:
-                continue
-            code = str(info.get("stock_code") or "")
-            if not code:
-                code = f"UNKNOWN_{len(uniq)}"
-            uniq[code] = info
-    return list(uniq.values())
 
 
 def _run_parallel_results_with_fallback(
@@ -589,24 +574,7 @@ def run_backtest_all_stocks(
         market_rank_store=worker_market_rank_store,
     )
 
-    skip_items = []
-    all_results = []
-    signal_frames: dict[str, pd.DataFrame] = {}
-    price_frames: dict[str, pd.DataFrame] = {}
-    t1_total_shift = 0
-    t1_total_fail = 0
-    t1_stock_cnt = 0
-
-    def _collect_t1(summary: object) -> None:
-        nonlocal t1_total_shift, t1_total_fail, t1_stock_cnt
-        if not isinstance(summary, dict):
-            return
-        shift = int(summary.pop("_t1_shift_cnt", 0) or 0)
-        fail = int(summary.pop("_t1_shift_fail_cnt", 0) or 0)
-        if shift or fail:
-            t1_total_shift += shift
-            t1_total_fail += fail
-            t1_stock_cnt += 1
+    accumulator = BatchResultAccumulator()
 
     quiet_run = bool(cfg.run.quiet) or not sys.stdout.isatty()
 
@@ -698,122 +666,18 @@ def run_backtest_all_stocks(
     collect_start = time.perf_counter()
 
     for item in results_iter:
-        if isinstance(item, dict) and item.get("_skip_reason"):
-            skip_items.append(item)
-            continue
-        if item is None:
-            continue
-
-        if fast_pipeline and isinstance(item, dict) and "summary" in item:
-            summary = item["summary"]
-            _collect_t1(summary)
-            all_results.append(summary)
-            sig = item.get("signal_df")
-            if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                signal_code = item.get("stock_code") or sig["stock_code"].iloc[0]
-                signal_frames[signal_code] = sig
-            price_df = item.get("price_df")
-            if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                price_code = item.get("stock_code")
-                price_frames[price_code] = price_df
-        else:
-            _collect_t1(item)
-            all_results.append(item)
+        accumulator.collect(item, fast_pipeline=fast_pipeline)
     _record_stage("batch_collect_results", time.perf_counter() - collect_start)
     _record_stage("batch_worker_run_total", time.perf_counter() - run_start)
 
     log_info("[OK] 批量回测完成")
 
-    if skip_items:
-        from collections import Counter
-
-        reason_counts = Counter([s.get("_skip_reason", "unknown") for s in skip_items])
-        parts = [f"{k}={v}" for k, v in sorted(reason_counts.items())]
-        log_info(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
-
-        errors = [s for s in skip_items if s.get("_skip_error")]
-        if errors:
-            log_info("[DIAG] 读取失败样例:")
-            for row in errors[:5]:
-                log_info(f"[DIAG] - {row.get('stock_code')}: {row.get('_skip_error')}")
-
-    if t1_total_shift or t1_total_fail:
-        log_info(
-            f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
-        )
-
-    if offset_days > 0 and (not bool(cfg.run.quiet)):
-        warmup_shortfalls = _unique_warmup_shortfalls(all_results, skip_items)
-        if warmup_shortfalls:
-            pre_counts = [int(i.get("pre_count", 0) or 0) for i in warmup_shortfalls]
-            min_pre = min(pre_counts)
-            max_pre = max(pre_counts)
-            avg_pre = sum(pre_counts) / len(pre_counts)
-            items_sorted = sorted(warmup_shortfalls, key=lambda x: int(x.get("pre_count", 0) or 0))
-            log_warn(
-                f"[WARN] 预热不足汇总：{len(warmup_shortfalls)}只股票 pre_count<offset_days={offset_days} "
-                f"(min/mean/max={min_pre}/{avg_pre:.1f}/{max_pre})"
-            )
-            for info in items_sorted[:5]:
-                code = info.get("stock_code") or "UNKNOWN"
-                pre_cnt = info.get("pre_count")
-                start_str = info.get("actual_start") or ""
-                end_str = info.get("actual_end") or ""
-                range_str = f"{start_str}~{end_str}" if start_str and end_str else "UNKNOWN"
-                log_warn(f"[WARN] - {code}: pre_count={pre_cnt}, range={range_str}")
-
-    timing_stats = {
-        "read": {"sum": 0.0, "cnt": 0},
-        "trade_func": {"sum": 0.0, "cnt": 0},
-        "state_machine": {"sum": 0.0, "cnt": 0},
-    }
-
-    def _collect_timing(summary: object) -> None:
-        if not isinstance(summary, dict):
-            return
-        for key, bucket in (
-            ("_t_read_sec", "read"),
-            ("_t_trade_func_sec", "trade_func"),
-            ("_t_state_machine_sec", "state_machine"),
-        ):
-            value = summary.get(key)
-            if value is not None:
-                timing_stats[bucket]["sum"] += float(value)
-                timing_stats[bucket]["cnt"] += 1
-
-    for item in all_results:
-        _collect_timing(item)
-    for item in skip_items:
-        _collect_timing(item)
-
-    if any(stats["cnt"] > 0 for stats in timing_stats.values()):
-        read_cnt = timing_stats["read"]["cnt"]
-        trade_cnt = timing_stats["trade_func"]["cnt"]
-        state_cnt = timing_stats["state_machine"]["cnt"]
-        read_avg = timing_stats["read"]["sum"] / read_cnt if read_cnt else 0.0
-        trade_avg = timing_stats["trade_func"]["sum"] / trade_cnt if trade_cnt else 0.0
-        state_avg = timing_stats["state_machine"]["sum"] / state_cnt if state_cnt else 0.0
-        log_info(
-            "[PROFILE_DETAIL] per_stock_avg "
-            f"read={read_avg:.4f}s(n={read_cnt}) "
-            f"trade_func={trade_avg:.4f}s(n={trade_cnt}) "
-            f"state_machine={state_avg:.4f}s(n={state_cnt})"
-        )
-
-    df_summary = pd.DataFrame(all_results) if all_results else None
-    if profile_timing:
-        log_info(
-            "[PROFILE_DETAIL] batch_counts "
-            f"results={len(all_results)} skipped={len(skip_items)} signal_frames={len(signal_frames)}"
-        )
-    result = BatchBacktestResult(
-        summaries=all_results,
-        summary_df=df_summary,
-        signal_frames=signal_frames or None,
-        price_frames=price_frames or None,
-        skipped=skip_items or None,
-        stage_timings_sec=stage_timings or None,
+    accumulator.log_diagnostics(
+        offset_days=offset_days,
+        quiet=bool(cfg.run.quiet),
+        profile_timing=profile_timing,
     )
+    result = accumulator.to_batch_result(stage_timings=stage_timings)
     if owned_shared_cache is not None:
         try:
             owned_shared_cache.cleanup()

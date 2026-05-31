@@ -44,6 +44,9 @@ The accepted implementation path is incremental:
 - Split panel-level `build_panel_signals(panel)` result assembly from
   `backtest/engine_batch.py` into `backtest/engine_batch_panel.py`, keeping
   `run_backtest_all_stocks(...)` as the public facade.
+- Split batch result collection, skip diagnostics, T+1 aggregation, profile
+  detail logging, and `BatchBacktestResult` construction into
+  `backtest/engine_batch_collect.py`.
 - Left special cases in place:
   - tolerant date parsing with `errors="coerce"`;
   - bottom-level helper implementations;
@@ -93,8 +96,8 @@ Performance status after the 2026-06-01 cleanup:
   `SharedPriceFrameCache` are now loaded lazily on the branches that need them.
 - `data/__init__.py` is a lazy facade, so simple calendar imports no longer
   pull in panel modules through `data_loader`.
-- `python tools/perf_smoke.py --repeat-runs 3` still fails against the old
-  2026-05-04 baseline: latest median compare `0.112s` versus baseline
+- `python tools/perf_smoke.py --repeat-runs 5` still fails against the old
+  2026-05-04 baseline: latest median compare `0.102s` versus baseline
   `0.075s` with a 20% tolerance. Do not rebaseline without a focused
   performance review.
 - `python tools/hotpath_smoke.py --repeat 9` also passes.

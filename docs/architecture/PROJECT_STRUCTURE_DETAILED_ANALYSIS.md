@@ -77,18 +77,20 @@ loader 支持 V1 的 `class Strategy(BaseStrategy)` 模块，也支持 V2-native
 
 `backtest/engine_batch.py` 曾接近千行。这个问题成立，但不适合一次性重写。
 本轮已先将 panel 级 `build_panel_signals(panel)` 结果组装逻辑拆到
-`backtest/engine_batch_panel.py`，保留 `run_backtest_all_stocks(...)` 公开门面不变。
+`backtest/engine_batch_panel.py`，并把批量结果收集、skip 诊断、T+1 汇总、
+profile 明细日志与 `BatchBacktestResult` 构造拆到
+`backtest/engine_batch_collect.py`。`run_backtest_all_stocks(...)` 公开门面保持不变。
 
 拆分后当前大致行数：
 
-- `backtest/engine_batch.py`：约 725 行；
+- `backtest/engine_batch.py`：约 628 行；
 - `backtest/engine_batch_panel.py`：约 299 行。
+- `backtest/engine_batch_collect.py`：约 156 行。
 
 后续更安全的拆分候选：
 
 - panel 预加载和 fallback；
 - batch 调度和 backend 选择；
-- skipped / diagnostics 聚合；
 - `BatchBacktestResult` 构造。
 
 拆分时应保留 `run_backtest_all_stocks(...)` 作为公开门面，直到内部调用全部迁移完成。
@@ -164,6 +166,9 @@ loader 支持 V1 的 `class Strategy(BaseStrategy)` 模块，也支持 V2-native
 - 补强了 `tests/test_import_boundaries.py`，新增目录扫描式架构边界测试。
 - 将 `backtest/engine_batch.py` 中的 panel 信号结果组装职责拆到
   `backtest/engine_batch_panel.py`，保留 `run_backtest_all_stocks(...)` 公开入口不变。
+- 将 `backtest/engine_batch.py` 中的批量结果收集、skip 诊断、T+1 汇总、
+  profile 明细日志和 `BatchBacktestResult` 构造拆到
+  `backtest/engine_batch_collect.py`。
 - AI `BacktestExecutor` 主回测不再强制覆盖为 `run.engine=v1`。
 - AI V2 session result 已适配回现有 `PortfolioRunResult` 调用契约。
 - market-state artifact 输出测试显式隔离 `RUN_QUIET` / `TAG_LOG_PATH`，避免 stdout 断言受前序测试影响。
@@ -226,8 +231,8 @@ python tools/hotpath_smoke.py
 
 当前门禁状态：
 
-- `python tools/perf_smoke.py --repeat-runs 3`：相对 2026-05-04 旧基线仍失败；
-  最新 median compare `0.112s`，基线 `0.075s`，20% 容差上限约 `0.090s`。
+- `python tools/perf_smoke.py --repeat-runs 5`：相对 2026-05-04 旧基线仍失败；
+  最新 median compare `0.102s`，基线 `0.075s`，20% 容差上限约 `0.090s`。
 - 同机 A/B 显示本轮清债相对上个提交没有性能回退：干净 `HEAD=76534d3`
   median compare `0.472s`（离线 smoke 命中 panel auto fallback），当前工作区
   median compare `0.112s`。

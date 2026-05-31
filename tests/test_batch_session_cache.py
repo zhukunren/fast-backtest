@@ -31,6 +31,7 @@ from backtest.engine_batch import (
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
+from backtest.engine_batch_collect import BatchResultAccumulator
 from backtest.engine_batch_support import (
     BatchBackendPolicy,
     _build_batch_plan,
@@ -1188,6 +1189,41 @@ def test_unique_warmup_shortfalls_keeps_latest_per_code_and_preserves_blank_entr
         {"stock_code": "BBB.SZ", "pre_count": 3},
         {"stock_code": "", "pre_count": 5},
     ]
+
+
+def test_batch_result_accumulator_collects_fast_payload_and_builds_result() -> None:
+    signal_df = pd.DataFrame({"stock_code": ["AAA.SZ"], "direction": ["buy"]})
+    price_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [10.0]})
+    skip_item = {"stock_code": "BBB.SZ", "_skip_reason": "empty_price", "_skip_error": "missing"}
+    accumulator = BatchResultAccumulator()
+
+    accumulator.collect(
+        {
+            "stock_code": "AAA.SZ",
+            "summary": {
+                "stock_code": "AAA.SZ",
+                "买入信号数": 1,
+                "_t1_shift_cnt": 2,
+                "_t1_shift_fail_cnt": 1,
+            },
+            "signal_df": signal_df,
+            "price_df": price_df,
+        },
+        fast_pipeline=True,
+    )
+    accumulator.collect(skip_item, fast_pipeline=True)
+
+    result = accumulator.to_batch_result(stage_timings={"batch_collect_results": 0.01})
+
+    assert accumulator.t1_total_shift == 2
+    assert accumulator.t1_total_fail == 1
+    assert accumulator.t1_stock_cnt == 1
+    assert result.summaries == [{"stock_code": "AAA.SZ", "买入信号数": 1}]
+    assert result.summary_df is not None
+    assert result.signal_frames == {"AAA.SZ": signal_df}
+    assert result.price_frames == {"AAA.SZ": price_df}
+    assert result.skipped == [skip_item]
+    assert result.stage_timings_sec == {"batch_collect_results": 0.01}
 
 
 def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
