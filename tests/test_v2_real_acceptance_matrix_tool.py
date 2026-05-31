@@ -104,6 +104,27 @@ def test_classify_engine_pair_marks_v2_blocker() -> None:
     assert comparison["classification"] == "v2_blocker"
 
 
+def test_classify_engine_runs_accepts_v2_only_completed() -> None:
+    tool = _load_tool_module()
+
+    comparison = tool.classify_engine_runs(
+        runs={
+            "v2": {
+                "status": "completed",
+                "stage_diagnostics": {"v2_native_price_frame_skipped_count": 1},
+            }
+        },
+        engines=("v2",),
+    )
+    summary = tool._summarize_cases([{"comparison": comparison}])
+
+    assert comparison["classification"] == "v2_only_completed"
+    assert comparison["v1_status"] == "not_requested"
+    assert "v2_io_skip_diagnostics" in comparison["flags"]
+    assert summary["v2_only_completed"] == 1
+    assert tool.matrix_exit_code(summary) == 0
+
+
 def test_parse_windows_accepts_documented_forms() -> None:
     tool = _load_tool_module()
 
@@ -185,6 +206,7 @@ def test_real_matrix_records_v2_rule_module(monkeypatch, tmp_path: Path) -> None
 
     runs = payload["cases"][0]["runs"]
     assert payload["v2_rule_module"] == "strategies.templates.v2_rule_template"
+    assert payload["summary"]["v2_only_completed"] == 0
     assert runs["v2"]["v2_rule_module"] == "strategies.templates.v2_rule_template"
     assert "v2_rule_module" not in runs["v1"]
 

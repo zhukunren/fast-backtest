@@ -165,11 +165,52 @@ def classify_engine_pair(
     return comparison
 
 
+def classify_engine_runs(
+    *,
+    runs: Mapping[str, Mapping[str, Any]],
+    engines: tuple[str, ...],
+    net_value_tolerance: float = 1e-6,
+    max_drawdown_tolerance: float = 1e-6,
+    trade_count_tolerance: float = 0.0,
+) -> dict[str, Any]:
+    """Classify either a V1/V2 pair or a deliberate V2-only matrix case."""
+
+    engine_set = {str(engine).lower() for engine in engines}
+    if engine_set == {"v2"}:
+        v2 = runs.get("v2")
+        if v2 is None:
+            return {"classification": "incomplete_matrix", "reason": "missing_v2_record"}
+        status = str(v2.get("status") or "")
+        comparison: dict[str, Any] = {
+            "classification": "pending",
+            "v2_status": status,
+            "v1_status": "not_requested",
+            "v2_price_frame_skipped_count": _price_skip_count(v2),
+            "flags": [],
+        }
+        if status != "completed":
+            comparison["classification"] = "v2_blocker" if status == "failed" else "engine_failure"
+            return comparison
+        if comparison["v2_price_frame_skipped_count"]:
+            comparison["flags"].append("v2_io_skip_diagnostics")
+        comparison["classification"] = "v2_only_completed"
+        return comparison
+
+    return classify_engine_pair(
+        v2=runs.get("v2"),
+        v1=runs.get("v1"),
+        net_value_tolerance=net_value_tolerance,
+        max_drawdown_tolerance=max_drawdown_tolerance,
+        trade_count_tolerance=trade_count_tolerance,
+    )
+
+
 def _summarize_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     classifications = [str(case.get("comparison", {}).get("classification") or "unknown") for case in cases]
     return {
         "case_count": len(cases),
         "completed_pairs": sum(1 for item in classifications if item.startswith("completed_")),
+        "v2_only_completed": classifications.count("v2_only_completed"),
         "within_tolerance": classifications.count("completed_within_tolerance"),
         "semantic_gaps": classifications.count("completed_with_semantic_gap"),
         "v2_blockers": classifications.count("v2_blocker"),
@@ -219,9 +260,9 @@ def run_matrix(
             )
             runs[engine] = session_run.record
             print(f"[matrix] done engine={engine} status={runs[engine].get('status')}")
-        comparison = classify_engine_pair(
-            v2=runs.get("v2"),
-            v1=runs.get("v1"),
+        comparison = classify_engine_runs(
+            runs=runs,
+            engines=engines,
             net_value_tolerance=net_value_tolerance,
             max_drawdown_tolerance=max_drawdown_tolerance,
             trade_count_tolerance=trade_count_tolerance,

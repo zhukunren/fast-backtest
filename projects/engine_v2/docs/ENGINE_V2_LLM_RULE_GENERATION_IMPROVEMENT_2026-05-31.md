@@ -126,6 +126,8 @@ python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:2025043
 
 `--v2-rule-module` 只注入 V2 run 的 `run.v2_rule_module`，V1 控制组保持原配置；报告顶层会记录 `v2_rule_module`，每个 V2 run record 也会记录同一字段，方便追溯 LLM 生成规则的真实回测验收。
 
+当 `--engines v2` 单独运行时，真实矩阵会把成功案例分类为 `v2_only_completed`，退出码为 0；只有显式请求 `v2,v1` 时才要求成对 comparison。
+
 ## 进度
 
 - [x] 文档落盘。
@@ -169,3 +171,9 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 ```
 
 结果：`completed=4`，`total_orders=8`，`total_fills=8`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix_with_template.json`。
+
+```powershell
+python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_real_acceptance_rule_template.json
+```
+
+结果：`v2_only_completed=1`，`v2_blockers=0`，`engine_failures=0`，`incomplete_matrix=0`。报告已写入 `output/tools/v2_real_acceptance_rule_template.json`。
