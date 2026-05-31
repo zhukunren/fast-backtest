@@ -8,7 +8,7 @@
 
 1. `ENGINE_V2_ADAPTER_STRUCTURE_CLEANUP_IMPLEMENTATION_2026-05-18.md` - **当前结构清理主线**：同步规则 runtime 命名，并拆出 production adapter 子包。
 2. `ENGINE_V2_PRODUCTION_ROLLOUT_IMPLEMENTATION_2026-05-18.md` - **当前 rollout implementation 主线**：执行 production IO、calendar / corporate action、broker rule、observability、approval 与 default entrypoint cutover 的真实实现。
-3. `ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md` - **LLM 规则生成完善记录**：将 `score_weighted_topn`、持仓天数退出、止盈止损退出、移动止损和卖出后同标的冷却期接入 production compiler，并固定 AI 只输出 JSON overrides 的机器可读契约。
+3. `ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md` - **LLM 规则生成完善记录**：将 `score_weighted_topn`、持仓天数退出、止盈止损退出、移动止损和卖出后同标的冷却期接入 production compiler，并固定 AI 只输出 JSON overrides 的机器可读 capability registry / authoring contract。
 4. `ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md` - **AI 组合/交易规则 DSL 设计**：冻结“AI 只读模板生成规则配置、V2 编译器负责校验和落地”的边界；当前 production 已实现 `topn_equal_weight`、`score_weighted_topn`、`sequential_entry`、`grid_rebalance` 四类 long-only portfolio family，其余加仓/再平衡/risk overlay family 仍是 planned。
 5. `ENGINE_V2_FIXED_SLOT_SIZING_IMPLEMENTATION_2026-05-20.md` - **固定槽位 sizing 与成交时点修复**：修正 V2 默认 TopN 等权从“当天入选数等分现金”到“按模板 `max_positions` 固定槽位切分组合权益，并受 live buying power 约束”；production 模板已支持 `buy_timing=next_open + sell_timing=signal_close`，三窗口 TopN overlap 全部对齐，剩余差异下沉到 `ledger_or_net_value_gap`。
 6. `ENGINE_V2_SEQUENTIAL_ENTRY_RULE_IMPLEMENTATION_2026-05-20.md` - **逐笔建仓规则实现**：把 `sequential_entry` 从 AI DSL planned family 提升为 production 可编译组合规则；第一版只实现逐笔建仓，不开放加仓和再平衡。

@@ -14,6 +14,7 @@ from .catalog import (
     resolve_rule_profile_spec,
 )
 from .authoring_contract import build_ai_rule_authoring_contract
+from .capabilities import build_rule_capability_registry
 from .compiler import build_broker_rule_profile, compile_rule_profile
 from .explain import diff_rule_profiles, summarize_rule_profile
 from .models import (
@@ -88,6 +89,7 @@ __all__ = [
     "build_rule_profile_approval_event",
     "build_rule_profile_snapshot",
     "build_rule_approval_timeline",
+    "build_rule_capability_registry",
     "build_rule_registry_index",
     "build_rule_storage_layout",
     "build_rule_repository_actor",

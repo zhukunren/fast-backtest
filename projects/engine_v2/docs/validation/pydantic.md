@@ -88,11 +88,14 @@ cooldown_after_exit_days = non-negative integer, 0 disables same-symbol cooldown
 
 ## 机器可读契约
 
+`build_rule_capability_registry()` 是规则能力清单的 canonical 机器可读入口，包含可输出 section、portfolio family、字段状态、字段说明和 production 约束；`build_ai_rule_authoring_contract()` 会嵌入该 registry，并补充生成器需要的示例与全局约束。schema / semantic / compiler 仍是最终执行校验边界，registry 只描述可生成能力，不替代 runtime validation。
+
 AI 生成器应读取：
 
 ```python
-from engine_v2.rules import build_ai_rule_authoring_contract
+from engine_v2.rules import build_ai_rule_authoring_contract, build_rule_capability_registry
 
+registry = build_rule_capability_registry()
 contract = build_ai_rule_authoring_contract()
 ```
 

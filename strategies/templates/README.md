@@ -7,6 +7,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 - `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `projects.factor_research.factorlab.bridge` instead of being hardcoded inside the strategy.
 - `v2_panel_strategy_template.py`: V2-native signal template; LLM should implement panel features and `build_v2_signals(panel)` here.
 - `v2_rule_template.py`: V2 trading-rule template; LLM should edit only `RuleProfileSpec` rules here, such as `score_weighted_topn`, `managed_exit_mode`, `trailing_stop_pct`, `cooldown_after_exit_days`, costs, settlement, and execution timing.
+- `v2_rule_trailing_cooldown_template.py`: V2 acceptance-oriented rule template using `score_weighted_topn`, `trailing_stop_pct=0.10`, and `cooldown_after_exit_days=3`.
 - Both V1 signal templates include optional full-market cross-sectional rank support through `use_market_rank` and `build_market_features(df)`.
 - Strategies may also expose optional `build_panel_features(panel)` for the `stock_daily_all` panel fast path; it computes shared single-stock and cross-sectional columns before the engine splits the panel back into per-stock `trade_function(df)` inputs. Advanced strategies may expose `build_panel_signals(panel)` to return final `direction` rows directly and skip per-stock `trade_function()`.
 - Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).

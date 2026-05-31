@@ -18,14 +18,15 @@ LLM 生成规则的目标是：
 
 ## 已实施
 
-### 1. 机器可读 authoring contract
+### 1. 机器可读 capability registry / authoring contract
 
-`build_ai_rule_authoring_contract()` 增加 `output_contract`，固定 AI 输出边界：
+`build_rule_capability_registry()` 是 V2 规则能力清单的机器可读源头，`build_ai_rule_authoring_contract()` 会嵌入该 registry，并继续提供示例和全局约束，固定 AI 输出边界：
 
 - 顶层只能是 `portfolio`、`execution`、`fees_taxes` 等允许 section。
 - 禁止输出 `metadata`。
 - production 只能使用 `status=implemented` 的字段和值。
-- contract 暴露 implemented / planned 的 portfolio family、字段说明、约束和示例。
+- registry 暴露 implemented / planned 的 portfolio family、字段说明和约束。
+- contract 暴露 registry、生产编译器入口和可编译示例。
 
 ### 2. 规则族扩展
 
@@ -160,6 +161,12 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 ```
 
 `--rule-module` 支持仓库内 `.py` 路径或可 import 的模块名。矩阵会保留内置三类 production case，并额外追加 `external_rule_profile`，用于确认该模块可被 root loader 加载、通过 schema / semantic validation、编译并在 synthetic market 上完成下单/成交链路。
+
+移动止损/冷却期的专用规则模块为：
+
+```powershell
+python tools\v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_trailing_cooldown_template --window 20250401:20250430 --json-out output\tools\v2_rule_validation\trailing_cooldown_pipeline.json
+```
 
 对已有规则模块运行真实数据 V2 验收：
 
