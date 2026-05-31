@@ -118,6 +118,14 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 
 `--rule-module` 支持仓库内 `.py` 路径或可 import 的模块名。矩阵会保留内置三类 production case，并额外追加 `external_rule_profile`，用于确认该模块可被 root loader 加载、通过 schema / semantic validation、编译并在 synthetic market 上完成下单/成交链路。
 
+对已有规则模块运行真实数据 V2 验收：
+
+```powershell
+python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_real_acceptance_rule_template.json
+```
+
+`--v2-rule-module` 只注入 V2 run 的 `run.v2_rule_module`，V1 控制组保持原配置；报告顶层会记录 `v2_rule_module`，每个 V2 run record 也会记录同一字段，方便追溯 LLM 生成规则的真实回测验收。
+
 ## 进度
 
 - [x] 文档落盘。
@@ -129,6 +137,7 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 - [x] 增加 `tools/v2_rule_acceptance_matrix.py` 快速验收矩阵。
 - [x] `tools/v2_rule_acceptance_matrix.py` 支持外部 `--rule-module`。
 - [x] `ai.cli --v2-rule` 默认执行生成后 runtime smoke，并支持输出 smoke JSON。
+- [x] `tools/v2_real_acceptance_matrix.py` 支持 `--v2-rule-module`，可对生成规则运行真实数据矩阵。
 - [x] 运行验证并记录结果。
 
 ## 验证记录

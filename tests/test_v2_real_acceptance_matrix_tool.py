@@ -120,6 +120,75 @@ def test_matrix_exit_code_fails_on_any_blocking_summary() -> None:
     assert tool.matrix_exit_code({"v2_blockers": 0, "engine_failures": 1}) == 1
 
 
+def test_acceptance_support_applies_v2_rule_module_only_to_v2() -> None:
+    support = _load_support_module()
+    case = support.AcceptanceCase(
+        strategy="strategies.generated.demo",
+        start_time="20250101",
+        end_time="20250131",
+    )
+    case_root = ROOT / "output" / "unit"
+
+    v2_overrides = support.run_overrides(
+        case=case,
+        engine="v2",
+        case_root=case_root,
+        v2_rule_module="strategies.templates.v2_rule_template",
+    )
+    v1_overrides = support.run_overrides(
+        case=case,
+        engine="v1",
+        case_root=case_root,
+        v2_rule_module="strategies.templates.v2_rule_template",
+    )
+
+    assert v2_overrides["run.v2_rule_module"] == "strategies.templates.v2_rule_template"
+    assert "run.v2_rule_module" not in v1_overrides
+
+
+def test_real_matrix_records_v2_rule_module(monkeypatch, tmp_path: Path) -> None:
+    tool = _load_tool_module()
+
+    def _fake_run_case_engine(*, case, engine, output_dir, verbose, v2_rule_module="", keep_outcome=False):
+        del output_dir, verbose, keep_outcome
+        record = {
+            "engine": engine,
+            "status": "completed",
+            "strategy": case.strategy,
+            "start_time": case.start_time,
+            "end_time": case.end_time,
+            "metrics": {
+                "final_net_value": 1.0,
+                "max_drawdown": 0.0,
+                "diagnostic_trade_count": 1,
+                "diagnostic_fill_count": 1,
+            },
+            "stage_diagnostics": {},
+        }
+        if engine == "v2":
+            record["v2_rule_module"] = v2_rule_module
+        return SimpleNamespace(record=record)
+
+    monkeypatch.setattr(tool, "run_case_engine", _fake_run_case_engine)
+
+    payload = tool.run_matrix(
+        strategy="strategies.generated.demo",
+        windows=(("20250101", "20250131"),),
+        engines=("v2", "v1"),
+        output_dir=tmp_path,
+        verbose=False,
+        net_value_tolerance=1e-6,
+        max_drawdown_tolerance=1e-6,
+        trade_count_tolerance=0.0,
+        v2_rule_module="strategies.templates.v2_rule_template",
+    )
+
+    runs = payload["cases"][0]["runs"]
+    assert payload["v2_rule_module"] == "strategies.templates.v2_rule_template"
+    assert runs["v2"]["v2_rule_module"] == "strategies.templates.v2_rule_template"
+    assert "v2_rule_module" not in runs["v1"]
+
+
 def test_acceptance_support_reads_native_v2_session_result() -> None:
     support = _load_support_module()
     run_result = SimpleNamespace(

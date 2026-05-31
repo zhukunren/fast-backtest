@@ -199,8 +199,10 @@ def run_matrix(
     net_value_tolerance: float,
     max_drawdown_tolerance: float,
     trade_count_tolerance: float,
+    v2_rule_module: str = "",
 ) -> dict[str, Any]:
     output_dir = Path(output_dir).resolve()
+    v2_rule_module = str(v2_rule_module or "").strip()
     cases: list[dict[str, Any]] = []
     for start_time, end_time in windows:
         case = AcceptanceCase(strategy=strategy, start_time=start_time, end_time=end_time)
@@ -208,7 +210,13 @@ def run_matrix(
         print(f"[matrix] case={case.case_id}")
         for engine in engines:
             print(f"[matrix] running engine={engine} window={start_time}-{end_time}")
-            session_run = run_case_engine(case=case, engine=engine, output_dir=output_dir, verbose=verbose)
+            session_run = run_case_engine(
+                case=case,
+                engine=engine,
+                output_dir=output_dir,
+                verbose=verbose,
+                v2_rule_module=v2_rule_module,
+            )
             runs[engine] = session_run.record
             print(f"[matrix] done engine={engine} status={runs[engine].get('status')}")
         comparison = classify_engine_pair(
@@ -236,6 +244,7 @@ def run_matrix(
         "generated_at": iso_now(),
         "strategy": strategy,
         "engines": list(engines),
+        "v2_rule_module": v2_rule_module,
         "windows": [{"start_time": start, "end_time": end} for start, end in windows],
         "summary": _summarize_cases(cases),
         "cases": cases,
@@ -264,6 +273,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--net-value-tolerance", type=float, default=1e-6)
     parser.add_argument("--max-drawdown-tolerance", type=float, default=1e-6)
     parser.add_argument("--trade-count-tolerance", type=float, default=0.0)
+    parser.add_argument(
+        "--v2-rule-module",
+        default="",
+        help="Optional V2 RuleProfileSpec module/path applied only to V2 runs.",
+    )
     return parser.parse_args()
 
 
@@ -281,6 +295,7 @@ def main() -> int:
         net_value_tolerance=float(args.net_value_tolerance),
         max_drawdown_tolerance=float(args.max_drawdown_tolerance),
         trade_count_tolerance=float(args.trade_count_tolerance),
+        v2_rule_module=str(args.v2_rule_module or ""),
     )
     json_out = Path(args.json_out) if args.json_out else output_dir / "v2_real_acceptance_matrix.json"
     write_json(json_out, payload)

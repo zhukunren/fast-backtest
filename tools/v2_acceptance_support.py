@@ -332,8 +332,14 @@ def issue_types(report: Any) -> list[str]:
     return sorted(set(out), key=str.casefold)
 
 
-def run_overrides(*, case: AcceptanceCase, engine: str, case_root: Path) -> dict[str, Any]:
-    return {
+def run_overrides(
+    *,
+    case: AcceptanceCase,
+    engine: str,
+    case_root: Path,
+    v2_rule_module: str = "",
+) -> dict[str, Any]:
+    overrides: dict[str, Any] = {
         "run.engine": engine,
         "run.run_mode": "curve",
         "run.quiet": True,
@@ -357,6 +363,9 @@ def run_overrides(*, case: AcceptanceCase, engine: str, case_root: Path) -> dict
         "paths.return_date_with_returns": case_root / "return_date_with_returns",
         "paths.net_value_unique_date": case_root / "net_value_unique_date",
     }
+    if engine == "v2" and str(v2_rule_module or "").strip():
+        overrides["run.v2_rule_module"] = str(v2_rule_module).strip()
+    return overrides
 
 
 @contextmanager
@@ -391,13 +400,22 @@ def run_case_engine(
     output_dir: Path,
     verbose: bool,
     keep_outcome: bool = False,
+    v2_rule_module: str = "",
 ) -> SessionRun:
     from app.backtest_session_service import run_backtest_session
     from config import apply_config_overrides, config_cache_scope, get_config
 
     case_root = Path(output_dir) / case.case_id / engine
     base_cfg = get_config(reload=True)
-    cfg = apply_config_overrides(base_cfg, run_overrides(case=case, engine=engine, case_root=case_root))
+    cfg = apply_config_overrides(
+        base_cfg,
+        run_overrides(
+            case=case,
+            engine=engine,
+            case_root=case_root,
+            v2_rule_module=v2_rule_module,
+        ),
+    )
     bootstrap = CapturingRuntimeBootstrapService()
     raw_print = print if verbose else (lambda *args, **kwargs: None)
     started = perf_counter()
@@ -409,6 +427,8 @@ def run_case_engine(
         "end_time": case.end_time,
         "output_root": str(case_root),
     }
+    if engine == "v2" and str(v2_rule_module or "").strip():
+        record["v2_rule_module"] = str(v2_rule_module).strip()
 
     try:
         with metadata_env_scope(), config_cache_scope(cfg):

@@ -128,6 +128,13 @@ python tools/<script>.py --help
     python tools/v2_rule_acceptance_matrix.py
     python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
     ```
+- `tools/v2_real_acceptance_matrix.py`
+  - 用途：通过 root session 入口运行真实数据 V1/V2 或 V2-only 验收矩阵；可用 `--v2-rule-module` 给 V2 run 注入交易规则模块，V1 控制组不受影响。
+  - 常用：
+    ```powershell
+    python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
+    python tools/v2_real_acceptance_matrix.py --engines v2,v1 --v2-rule-module strategies.templates.v2_rule_template --output-dir output/tools/v2_real_acceptance_rule_template
+    ```
 
 ### 策略 / 信号
 
