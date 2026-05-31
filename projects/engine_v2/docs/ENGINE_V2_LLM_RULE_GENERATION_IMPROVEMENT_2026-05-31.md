@@ -269,3 +269,21 @@ python tools\v2_rule_validation_pipeline.py --rule-module strategies.templates.v
 ```
 
 结果：pipeline `status=completed`；synthetic smoke completed；真实 V2 acceptance `v2_only_completed=1`。报告已写入 `output/tools/v2_rule_validation/template_pipeline.json`。
+
+2026-05-31 自然语言生成三类 advanced rule 并跑真实 V2 验收：
+
+```powershell
+python tools\v2_rule_validation_pipeline.py --request "最多持仓4只，按TopN等权建仓；已有持仓盈利超过5%且当天仍有买入信号时，按单槽位资金25%金字塔加仓，最多加仓2次；卖出信号正常退出。" --name v2_rule_pyramid_add_generated --output-rule output\app\ai_runs\v2_rules\v2_rule_pyramid_add_generated.py --skip-real --json-out output\tools\v2_rule_validation\pyramid_add_generated_skip_real.json
+python tools\v2_rule_validation_pipeline.py --request "最多持仓4只，按TopN信号形成目标组合；每天信号触发后把入选股票调整到等权目标仓位，仓位偏离组合权益2%以上才调仓；允许部分减仓和增持，不做加仓计数。" --name v2_rule_rebalance_to_target_generated --output-rule output\app\ai_runs\v2_rules\v2_rule_rebalance_to_target_generated.py --skip-real --json-out output\tools\v2_rule_validation\rebalance_to_target_generated_skip_real.json
+python tools\v2_rule_validation_pipeline.py --request "最多持仓4只，按TopN等权建仓；当组合从历史峰值回撤达到10%时，触发风控覆盖，对所有现有多头持仓减仓50%；平时仍按普通TopN买入和卖出信号执行。" --name v2_rule_risk_overlay_reduce_generated --output-rule output\app\ai_runs\v2_rules\v2_rule_risk_overlay_reduce_generated.py --skip-real --json-out output\tools\v2_rule_validation\risk_overlay_reduce_generated_skip_real.json
+```
+
+结果：三条自然语言请求均由 `V2RuleGenerator` 生成 approved `RuleProfileSpec`，并通过 synthetic smoke。生成的规则分别为 `policy=pyramid_add`、`policy=rebalance_to_target`、`policy=risk_overlay_reduce`。
+
+```powershell
+python tools\v2_rule_validation_pipeline.py --rule-module output\app\ai_runs\v2_rules\v2_rule_pyramid_add_generated.py --name v2_rule_pyramid_add_generated --window 20250401:20250430 --json-out output\tools\v2_rule_validation\pyramid_add_generated_pipeline.json
+python tools\v2_rule_validation_pipeline.py --rule-module output\app\ai_runs\v2_rules\v2_rule_rebalance_to_target_generated.py --name v2_rule_rebalance_to_target_generated --window 20250401:20250430 --json-out output\tools\v2_rule_validation\rebalance_to_target_generated_pipeline.json
+python tools\v2_rule_validation_pipeline.py --rule-module output\app\ai_runs\v2_rules\v2_rule_risk_overlay_reduce_generated.py --name v2_rule_risk_overlay_reduce_generated --window 20250401:20250430 --json-out output\tools\v2_rule_validation\risk_overlay_reduce_generated_pipeline.json
+```
+
+结果：三条规则均 `status=completed`；synthetic summary 均为 `orders=2`、`fills=2`、`rejections=0`；真实 V2 acceptance 均为 `v2_only_completed=1`、`v2_blockers=0`、`engine_failures=0`。
