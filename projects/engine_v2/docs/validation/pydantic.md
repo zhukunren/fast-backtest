@@ -1,7 +1,7 @@
 # Engine V2 Rule Profile Validation
 
 **文档状态**: active validation note
-**日期**: 2026-05-20
+**日期**: 2026-05-20；更新：2026-05-31
 **范围**: AI generated rule profile DSL / `engine_v2.rules`
 
 ## 校验分层
@@ -15,7 +15,7 @@ V2 规则模板当前没有使用 Pydantic model 承载，而是使用 `RuleProf
    校验跨字段语义，例如 `max_positions >= top_n`、`fixed_slots` 必须搭配 `exit_releases_slot`、long-only 不能启用 short borrow。
 
 3. `compile_rule_profile()` / `enforce_runtime_surface_approval()`
-   校验 production runtime 只接受已实现 rule family。planned rule family 可以作为 draft DSL 表达，但不能进入 production compiler。
+   校验 production runtime 只接受已实现 rule family。draft-only rule family 可以进入 schema authoring surface，但不能进入 production compiler。
 
 ## AI Rule DSL 字段
 
@@ -38,6 +38,11 @@ V2 规则模板当前没有使用 Pydantic model 承载，而是使用 `RuleProf
 - `grid_step_pct`
 - `grid_add_pct`
 - `grid_reduce_pct`
+- `pyramid_step_pct`
+- `pyramid_add_pct`
+- `rebalance_tolerance_pct`
+- `risk_drawdown_pct`
+- `risk_reduce_pct`
 - `managed_exit_mode`
 - `hold_n_days`
 - `take_profit_pct`
@@ -48,23 +53,23 @@ V2 规则模板当前没有使用 Pydantic model 承载，而是使用 `RuleProf
 当前 production 可编译组合为：
 
 ```text
-policy = topn_equal_weight | score_weighted_topn | sequential_entry | grid_rebalance
-entry_mode = batch_topn | sequential_entry | grid_rebalance
+policy = topn_equal_weight | score_weighted_topn | sequential_entry | grid_rebalance | pyramid_add | rebalance_to_target | risk_overlay_reduce
+entry_mode = batch_topn | sequential_entry | grid_rebalance | pyramid_add | rebalance_to_target
 sizing_method = equal_weight
 cash_allocation = buying_power_equal_weight
-add_position_mode = disabled | grid
-max_add_count = 0 for disabled, non-negative for grid
+add_position_mode = disabled | grid | pyramid
+max_add_count = 0 for disabled, positive for pyramid, non-negative for grid
 add_sizing_mode = same_as_entry | fixed_pct
-reduce_mode = signal_exit | grid
-rebalance_mode = disabled | grid
+reduce_mode = signal_exit | grid | partial_reduce | risk_overlay
+rebalance_mode = disabled | grid | signal_triggered
 managed_exit_mode = disabled | hold_n_days | take_profit_stop_loss | hold_n_days_or_take_profit_stop_loss
 trailing_stop_pct = non-negative number, 0 disables trailing stop
 cooldown_after_exit_days = non-negative integer, 0 disables same-symbol cooldown
 ```
 
-`score_weighted_topn`、`sequential_entry` 与 `grid_rebalance` 已进入 production compiler。`pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 等 family 已进入 authoring contract，但状态仍是 `planned`。它们可用于 AI draft 表达，不可进入 production runtime。
+`score_weighted_topn`、`sequential_entry`、`grid_rebalance`、`pyramid_add`、`rebalance_to_target` 与 `risk_overlay_reduce` 已进入 production compiler。`signal_passthrough` 等 draft-only family 仍可进入 authoring contract，但不可进入 production runtime。
 
-`topn_equal_weight` 的 production sizing 语义为固定槽位等权：单笔入场目标预算使用 `portfolio_equity / max_positions`，不是 `buying_power / 当天实际入选数量`，同时仍受 live buying power 上限约束。`score_weighted_topn` 仍先取 TopN，但按正 signal score 分配当前 active slot budget。`sequential_entry` 保持逐笔建仓语义，按剩余候选数量逐笔分配当前 buying power。`grid_rebalance` 第一版为 long-only 状态型规则：无持仓先建基础仓；已有持仓时，当前价低于 `cost_basis * (1 - grid_step_pct)` 加仓，高于 `cost_basis * (1 + grid_step_pct)` 减仓，未触发阈值则在 portfolio 阶段记录 `grid_no_trigger`。
+`topn_equal_weight` 的 production sizing 语义为固定槽位等权：单笔入场目标预算使用 `portfolio_equity / max_positions`，不是 `buying_power / 当天实际入选数量`，同时仍受 live buying power 上限约束。`score_weighted_topn` 仍先取 TopN，但按正 signal score 分配当前 active slot budget。`sequential_entry` 保持逐笔建仓语义，按剩余候选数量逐笔分配当前 buying power。`grid_rebalance` 第一版为 long-only 状态型规则：无持仓先建基础仓；已有持仓时，当前价低于 `cost_basis * (1 - grid_step_pct)` 加仓，高于 `cost_basis * (1 + grid_step_pct)` 减仓，未触发阈值则在 portfolio 阶段记录 `grid_no_trigger`。`pyramid_add` 只对已有盈利持仓加仓，当前 close 达到 `cost_basis * (1 + pyramid_step_pct)` 后按基础槽位预算的 `pyramid_add_pct` 加仓，并受 `max_add_count` 限制。`rebalance_to_target` 根据当日入选 TopN 生成等权目标，超过 `rebalance_tolerance_pct` 后发出增持或部分减持订单。`risk_overlay_reduce` 在 interleaved runner 注入的组合回撤达到 `risk_drawdown_pct` 后，对现有 long 持仓按 `risk_reduce_pct` 减仓，同时保留显式退出信号优先级。
 
 `managed_exit_mode` 是组合规则外层退出 overlay，在每日组合构建前读取真实持仓上下文并追加 `exit_long` intent：`hold_n_days` 按交易日持仓天数退出；`take_profit_stop_loss` 使用同日 close 与持仓 `cost_basis` 判断止盈/止损；`hold_n_days_or_take_profit_stop_loss` 任一条件触发即退出。`disabled` 时 `hold_n_days/take_profit_pct/stop_loss_pct` 必须全部为 0。`trailing_stop_pct` 是独立 overlay，正数时使用 `PositionLot.open_date` 至 `context_trade_date` 的最高 close 作为 trailing high，触发时写入 `managed_exit_reasons=("trailing_stop",)`。`cooldown_after_exit_days` 是独立入场过滤 overlay，正整数时根据 `PortfolioContext.metadata["last_exit_dates_by_symbol"]` 拒绝冷却期内同标的 `long` intent，并生成 `reason_code="cooldown_after_exit"` 的 portfolio 拒单。
 

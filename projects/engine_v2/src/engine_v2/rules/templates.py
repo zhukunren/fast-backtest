@@ -22,15 +22,17 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 # - execution.timing 是全局兼容字段；buy_timing/sell_timing 是买卖侧真实成交时点。
 # - 当前 production 已实现 buy_timing=next_open；sell_timing 支持 next_open / signal_close。
 # - portfolio.policy 当前支持 topn_equal_weight / score_weighted_topn /
-#   sequential_entry / grid_rebalance。
-# - portfolio.entry_mode 当前 production 支持 batch_topn / sequential_entry / grid_rebalance。
+#   sequential_entry / grid_rebalance / pyramid_add / rebalance_to_target /
+#   risk_overlay_reduce。
+# - portfolio.entry_mode 当前 production 支持 batch_topn / sequential_entry /
+#   grid_rebalance / pyramid_add / rebalance_to_target。
 # - portfolio.sizing_method 当前只支持 equal_weight。
 # - portfolio.cash_allocation 当前只支持 buying_power_equal_weight。
 #   topn_equal_weight 会按固定槽位 max_positions 从组合权益切分目标预算，
 #   再受当前 buying power 上限约束，不按当天实际入选数量放大单票仓位。
-# - portfolio.add_position_mode 当前 production 支持 disabled / grid。
-# - portfolio.reduce_mode 当前 production 支持 signal_exit / grid。
-# - portfolio.rebalance_mode 当前 production 支持 disabled / grid。
+# - portfolio.add_position_mode 当前 production 支持 disabled / grid / pyramid。
+# - portfolio.reduce_mode 当前 production 支持 signal_exit / grid / partial_reduce / risk_overlay。
+# - portfolio.rebalance_mode 当前 production 支持 disabled / grid / signal_triggered。
 # - portfolio.managed_exit_mode 当前 production 支持 disabled / hold_n_days /
 #   take_profit_stop_loss / hold_n_days_or_take_profit_stop_loss。
 # - portfolio.trailing_stop_pct 和 cooldown_after_exit_days 是独立 overlay 参数；
@@ -114,7 +116,8 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # - allow_position_expansion=false 时 max_positions 必须 >= top_n。
         # - fixed_slots 必须搭配 exit_releases_slot。
         # - production compiler 当前接受 topn_equal_weight、score_weighted_topn、
-        #   sequential_entry 与 grid_rebalance。
+        #   sequential_entry、grid_rebalance、pyramid_add、rebalance_to_target
+        #   与 risk_overlay_reduce。
         # - managed_exit_mode=disabled 时，hold_n_days/take_profit_pct/stop_loss_pct 必须为 0。
         # ==========================================================
         portfolio={

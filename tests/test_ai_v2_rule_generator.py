@@ -267,31 +267,38 @@ def test_v2_rule_generator_rejects_current_v1_only_legacy_fields() -> None:
         generator.generate("精确生成V1 legacy round_robin槽位、T+1顺延。")
 
 
-def test_v2_rule_generator_rejects_planned_rule_family() -> None:
+def test_v2_rule_generator_builds_pyramid_add_rule_profile() -> None:
     response = json.dumps(
         {
             "portfolio": {
                 "policy": "pyramid_add",
-                "entry_mode": "sequential_entry",
+                "entry_mode": "pyramid_add",
                 "top_n": 4,
                 "max_positions": 4,
                 "sizing_method": "equal_weight",
                 "cash_allocation": "buying_power_equal_weight",
-                "allow_position_expansion": True,
-                "entry_capacity_mode": "unbounded",
-                "replacement_policy": "none",
+                "allow_position_expansion": False,
+                "entry_capacity_mode": "fixed_slots",
+                "replacement_policy": "exit_releases_slot",
                 "add_position_mode": "pyramid",
                 "max_add_count": 2,
-                "add_sizing_mode": "decay",
-                "reduce_mode": "partial_reduce",
-                "rebalance_mode": "signal_triggered",
+                "add_sizing_mode": "fixed_pct",
+                "reduce_mode": "signal_exit",
+                "rebalance_mode": "disabled",
+                "pyramid_step_pct": 0.05,
+                "pyramid_add_pct": 0.25,
             }
         }
     )
     generator = V2RuleGenerator(DummyLLMClient(response), repo_root=Path(__file__).resolve().parents[1])
 
-    with pytest.raises(ValueError, match="Unsupported production portfolio rule"):
-        generator.generate("盈利后金字塔加仓。")
+    result = generator.generate("盈利后金字塔加仓。", owner="test_ai")
+    manifest = result["compiled_rules"].audit_manifest["portfolio_policy"]
+
+    assert manifest["policy"] == "pyramid_add"
+    assert manifest["add_position_mode"] == "pyramid"
+    assert manifest["pyramid_step_pct"] == pytest.approx(0.05)
+    assert manifest["pyramid_add_pct"] == pytest.approx(0.25)
 
 
 def test_write_rule_module_round_trips_through_root_loader(tmp_path: Path) -> None:

@@ -41,7 +41,9 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
         "trailing_stop_cooldown_profile_example": _trailing_stop_cooldown_profile_example(),
         "sequential_entry_profile_example": _sequential_entry_profile_example(),
         "grid_rebalance_profile_example": _grid_rebalance_profile_example(),
-        "planned_profile_example": _planned_pyramid_add_profile_example(),
+        "pyramid_add_profile_example": _pyramid_add_profile_example(),
+        "rebalance_to_target_profile_example": _rebalance_to_target_profile_example(),
+        "risk_overlay_reduce_profile_example": _risk_overlay_reduce_profile_example(),
     }
 
 
@@ -237,7 +239,7 @@ def _grid_rebalance_profile_example() -> dict[str, Any]:
     }
 
 
-def _planned_pyramid_add_profile_example() -> dict[str, Any]:
+def _pyramid_add_profile_example() -> dict[str, Any]:
     return {
         "execution": {
             "timing": "next_open",
@@ -246,17 +248,51 @@ def _planned_pyramid_add_profile_example() -> dict[str, Any]:
         },
         "portfolio": {
             "policy": "pyramid_add",
-            "entry_mode": "sequential_entry",
+            "entry_mode": "pyramid_add",
             "top_n": 4,
             "max_positions": 4,
             "sizing_method": "equal_weight",
             "cash_allocation": "buying_power_equal_weight",
-            "allow_position_expansion": True,
-            "entry_capacity_mode": "unbounded",
-            "replacement_policy": "none",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
             "add_position_mode": "pyramid",
             "max_add_count": 2,
-            "add_sizing_mode": "decay",
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
+            "pyramid_step_pct": 0.05,
+            "pyramid_add_pct": 0.25,
+        },
+    }
+
+
+def _rebalance_to_target_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "rebalance_to_target",
+            "entry_mode": "rebalance_to_target",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
             "reduce_mode": "partial_reduce",
             "rebalance_mode": "signal_triggered",
             "managed_exit_mode": "disabled",
@@ -265,6 +301,41 @@ def _planned_pyramid_add_profile_example() -> dict[str, Any]:
             "stop_loss_pct": 0.0,
             "trailing_stop_pct": 0.0,
             "cooldown_after_exit_days": 0,
+            "rebalance_tolerance_pct": 0.02,
+        },
+    }
+
+
+def _risk_overlay_reduce_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "risk_overlay_reduce",
+            "entry_mode": "batch_topn",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "risk_overlay",
+            "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
+            "risk_drawdown_pct": 0.10,
+            "risk_reduce_pct": 0.50,
         },
     }
 

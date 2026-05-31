@@ -93,20 +93,20 @@ def test_rule_profile_schema_rejects_negative_min_commission() -> None:
         validate_rule_profile_schema(invalid)
 
 
-def test_rule_profile_schema_accepts_planned_portfolio_family_in_draft() -> None:
+def test_rule_profile_schema_accepts_draft_only_portfolio_modes() -> None:
     spec = build_cn_a_share_cash_v1_template()
     draft = replace(spec, metadata=replace(spec.metadata, approval_status="draft", approved_by=None, approval_note=None))
     planned = replace(
         draft,
         portfolio={
             **dict(draft.portfolio),
-            "policy": "sequential_entry",
-            "entry_mode": "sequential_entry",
-            "add_position_mode": "pyramid",
+            "policy": "signal_passthrough",
+            "entry_mode": "signal_passthrough",
+            "add_position_mode": "allow_same_symbol",
             "max_add_count": 2,
             "add_sizing_mode": "decay",
             "reduce_mode": "partial_reduce",
-            "rebalance_mode": "signal_triggered",
+            "rebalance_mode": "periodic",
         },
     )
 
@@ -159,6 +159,74 @@ def test_rule_profile_schema_accepts_grid_rebalance_fields() -> None:
     )
 
     result = validate_rule_profile_schema(grid)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_accepts_pyramid_add_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    pyramid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "pyramid_add",
+            "entry_mode": "pyramid_add",
+            "add_position_mode": "pyramid",
+            "max_add_count": 2,
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+            "pyramid_step_pct": 0.05,
+            "pyramid_add_pct": 0.25,
+        },
+    )
+
+    result = validate_rule_profile_schema(pyramid)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_accepts_rebalance_to_target_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    rebalance = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "rebalance_to_target",
+            "entry_mode": "rebalance_to_target",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "partial_reduce",
+            "rebalance_mode": "signal_triggered",
+            "rebalance_tolerance_pct": 0.02,
+        },
+    )
+
+    result = validate_rule_profile_schema(rebalance)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_accepts_risk_overlay_reduce_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    risk_overlay = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "risk_overlay_reduce",
+            "entry_mode": "batch_topn",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "risk_overlay",
+            "rebalance_mode": "disabled",
+            "risk_drawdown_pct": 0.10,
+            "risk_reduce_pct": 0.50,
+        },
+    )
+
+    result = validate_rule_profile_schema(risk_overlay)
 
     assert result["status"] == "ok"
 
@@ -281,6 +349,28 @@ def test_rule_profile_schema_rejects_invalid_grid_reduce_pct() -> None:
     )
 
     with pytest.raises(InvalidEngineRequestError, match="grid_reduce_pct"):
+        validate_rule_profile_schema(invalid)
+
+
+def test_rule_profile_schema_rejects_invalid_risk_reduce_pct() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "risk_overlay_reduce",
+            "entry_mode": "batch_topn",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "risk_overlay",
+            "rebalance_mode": "disabled",
+            "risk_drawdown_pct": 0.10,
+            "risk_reduce_pct": 1.25,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="risk_reduce_pct"):
         validate_rule_profile_schema(invalid)
 
 

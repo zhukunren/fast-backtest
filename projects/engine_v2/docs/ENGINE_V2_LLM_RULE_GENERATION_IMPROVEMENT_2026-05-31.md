@@ -12,7 +12,7 @@ LLM 生成规则的目标是：
 
 1. AI 只输出 JSON overrides，不输出引擎 Python 代码。
 2. 规则模板能表达常见交易规则，不限于 V1 固定槽位滚动。
-3. schema / semantic / compiler 三层都能拒绝越界字段和 planned family。
+3. schema / semantic / compiler 三层都能拒绝越界字段和 draft-only family。
 4. 生产规则必须能在订单、拒单和 audit manifest 中追溯来源。
 5. 策略模板和规则模板成对工作：策略决定何时发信号，规则决定如何建仓、退出、成交和记账。
 
@@ -25,7 +25,7 @@ LLM 生成规则的目标是：
 - 顶层只能是 `portfolio`、`execution`、`fees_taxes` 等允许 section。
 - 禁止输出 `metadata`。
 - production 只能使用 `status=implemented` 的字段和值。
-- registry 暴露 implemented / planned 的 portfolio family、字段说明和约束。
+- registry 暴露 implemented / planned 的 portfolio family、字段说明和约束；production 只接受 implemented。
 - contract 暴露 registry、生产编译器入口和可编译示例。
 
 ### 2. 规则族扩展
@@ -34,6 +34,12 @@ LLM 生成规则的目标是：
 
 - `score_weighted_topn`
   先按 score 取 TopN，再按正 signal score 分配 active slot budget。总预算仍受 `max_positions` 固定槽位和 live buying power 约束。
+- `pyramid_add`
+  对已有盈利持仓按阈值加仓，使用 `max_add_count` 控制同标的最多加仓次数。
+- `rebalance_to_target`
+  对当日入选 TopN 计算等权目标仓位，超出容忍带后增持或部分减持。
+- `risk_overlay_reduce`
+  读取 interleaved runner 注入的组合回撤上下文，触发后按比例减仓。
 
 新增 production 可编译 managed exit overlay：
 
@@ -61,6 +67,11 @@ managed exit 在每日组合构建前，根据当前真实持仓、`context_trad
 "stop_loss_pct": 0.0,
 "trailing_stop_pct": 0.0,
 "cooldown_after_exit_days": 0,
+"pyramid_step_pct": 0.05,
+"pyramid_add_pct": 0.25,
+"rebalance_tolerance_pct": 0.02,
+"risk_drawdown_pct": 0.10,
+"risk_reduce_pct": 0.50,
 ```
 
 约束：
@@ -71,6 +82,10 @@ managed exit 在每日组合构建前，根据当前真实持仓、`context_trad
 - `hold_n_days_or_take_profit_stop_loss` 同时需要 `hold_n_days > 0` 和至少一个止盈/止损阈值。
 - `trailing_stop_pct=0` 表示关闭移动止损；正数表示回撤比例。
 - `cooldown_after_exit_days=0` 表示关闭卖出后冷却；正整数表示冷却交易日数。
+- `policy=pyramid_add` 要求 `entry_mode=pyramid_add`、`add_position_mode=pyramid`、`add_sizing_mode=fixed_pct`、`reduce_mode=signal_exit`、`rebalance_mode=disabled` 且 `max_add_count > 0`。
+- `policy=rebalance_to_target` 要求 `entry_mode=rebalance_to_target`、禁用加仓、`reduce_mode=partial_reduce`、`rebalance_mode=signal_triggered`。
+- `policy=risk_overlay_reduce` 要求 `entry_mode=batch_topn`、禁用加仓、`reduce_mode=risk_overlay`、`rebalance_mode=disabled`。
+- `risk_reduce_pct` 必须在 `(0, 1]` 内；`rebalance_tolerance_pct` 非负；`pyramid_step_pct/pyramid_add_pct/risk_drawdown_pct` 为正数。
 
 ## LLM 生成示例
 
@@ -142,6 +157,9 @@ AI 应输出：
 
 - authoring contract 暴露新 family 与示例，示例可编译。
 - `score_weighted_topn` 的订单权重按 score 分配。
+- `pyramid_add` 能对已有盈利持仓生成加仓订单并透传 `pyramid_add_count` 元数据。
+- `rebalance_to_target` 能生成目标权重增持/部分减持订单。
+- `risk_overlay_reduce` 能在组合回撤触发后生成结构化减仓订单。
 - managed exit 能根据持仓天数、止盈、止损、移动止损生成退出订单。
 - cooldown overlay 能把卖出后冷却期内的同标的重入信号转为结构化拒单。
 - compiler 能把新字段写入 audit manifest。
@@ -191,6 +209,7 @@ python tools\v2_rule_validation_pipeline.py --rule-module strategies.templates.v
 - [x] 文档落盘。
 - [x] schema 增加字段与枚举。
 - [x] portfolio policy 增加 `ScoreWeightedTopNPortfolioPolicy`。
+- [x] portfolio policy 增加 `PyramidAddPortfolioPolicy`、`RebalanceToTargetPortfolioPolicy`、`RiskOverlayReducePortfolioPolicy`。
 - [x] portfolio policy 增加 `ManagedExitPortfolioPolicy`。
 - [x] compiler 接入新 policy 与 managed exit wrapper。
 - [x] authoring contract、模板和测试更新。
@@ -211,11 +230,19 @@ python -m pytest projects\engine_v2\tests\test_portfolio_policy.py projects\engi
 
 结果：`83 passed in 0.91s`。
 
+2026-05-31 V2 advanced rule family 追加验证：
+
+```powershell
+python -m pytest projects\engine_v2\tests\test_portfolio_policy.py projects\engine_v2\tests\test_rule_profile_schema.py projects\engine_v2\tests\test_rule_profile_semantics.py projects\engine_v2\tests\test_rule_profile_compiler.py projects\engine_v2\tests\test_rule_profile_ai_contract.py tests\test_ai_v2_rule_generator.py tests\test_v2_rule_acceptance_matrix.py tests\test_documentation_contracts.py -q
+```
+
+结果：`116 passed in 1.95s`。
+
 ```powershell
 python tools\v2_rule_acceptance_matrix.py --json-out output\tools\v2_rule_acceptance_matrix.json
 ```
 
-结果：`completed=3`，`total_orders=6`，`total_fills=6`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix.json`。
+结果：`completed=8`，`total_orders=21`，`total_fills=21`，`total_rejections=3`。报告已写入 `output/tools/v2_rule_acceptance_matrix.json`。
 
 2026-05-31 追加闭环验证：
 
@@ -229,7 +256,7 @@ python -m pytest tests\test_v2_rule_acceptance_matrix.py tests\test_ai_v2_rule_g
 python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_rule_acceptance_matrix_with_template.json
 ```
 
-结果：`completed=4`，`total_orders=8`，`total_fills=8`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix_with_template.json`。
+结果：`completed=9`，`total_orders=23`，`total_fills=23`，`total_rejections=3`。报告已写入 `output/tools/v2_rule_acceptance_matrix_with_template.json`。
 
 ```powershell
 python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_real_acceptance_rule_template.json

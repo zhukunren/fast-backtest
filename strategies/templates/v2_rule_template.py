@@ -75,24 +75,32 @@ def build_rule_profile() -> RuleProfileSpec:
         # ==========================================================
         # 组合规则（决定如何建仓、加仓、减仓、再平衡）
         # 字段说明：
-        # - policy: topn_equal_weight / score_weighted_topn / sequential_entry / grid_rebalance。
-        # - entry_mode: batch_topn / sequential_entry / grid_rebalance。
+        # - policy: topn_equal_weight / score_weighted_topn / sequential_entry /
+        #   grid_rebalance / pyramid_add / rebalance_to_target / risk_overlay_reduce。
+        # - entry_mode: batch_topn / sequential_entry / grid_rebalance /
+        #   pyramid_add / rebalance_to_target。
         # - top_n: 每个交易日最多接收多少个入场候选。
         # - max_positions: 最大同时持仓数，也是等权预算分母。
-        # - add_position_mode: disabled / grid。
-        # - reduce_mode: signal_exit / grid。
-        # - rebalance_mode: disabled / grid。
+        # - add_position_mode: disabled / grid / pyramid。
+        # - reduce_mode: signal_exit / grid / partial_reduce / risk_overlay。
+        # - rebalance_mode: disabled / grid / signal_triggered。
         # - managed_exit_mode: disabled / hold_n_days / take_profit_stop_loss /
         #   hold_n_days_or_take_profit_stop_loss。
         # - hold_n_days/take_profit_pct/stop_loss_pct: 持仓天数、止盈、止损退出参数。
         # - trailing_stop_pct: 移动止损阈值；0.1 表示从持仓以来最高 close 回撤 10% 退出。
         # - cooldown_after_exit_days: 卖出后多少个交易日内拒绝同标的再次买入。
         # - grid_step_pct/grid_add_pct/grid_reduce_pct: 网格加减仓参数。
+        # - pyramid_step_pct/pyramid_add_pct: 盈利金字塔加仓参数。
+        # - rebalance_tolerance_pct: 目标权重再平衡容忍带。
+        # - risk_drawdown_pct/risk_reduce_pct: 回撤触发减仓参数。
         # 约束：
         # - allow_position_expansion=False 时 max_positions >= top_n。
         # - fixed_slots 必须搭配 replacement_policy=exit_releases_slot。
-        # - 非网格策略保持 add_position_mode=disabled、max_add_count=0。
+        # - 非加仓策略保持 add_position_mode=disabled、max_add_count=0。
         # - 网格策略需同时设置 policy/entry_mode/reduce_mode/rebalance_mode 为 grid。
+        # - 金字塔加仓需 policy/entry_mode=pyramid_add，add_position_mode=pyramid。
+        # - 目标权重再平衡需 policy/entry_mode=rebalance_to_target，reduce_mode=partial_reduce。
+        # - 回撤风控减仓需 policy=risk_overlay_reduce，reduce_mode=risk_overlay。
         # - managed_exit_mode=disabled 时，hold_n_days/take_profit_pct/stop_loss_pct 必须为 0。
         # ==========================================================
         portfolio={
@@ -119,6 +127,11 @@ def build_rule_profile() -> RuleProfileSpec:
             "grid_step_pct": 0.05,
             "grid_add_pct": 0.25,
             "grid_reduce_pct": 0.25,
+            "pyramid_step_pct": 0.05,
+            "pyramid_add_pct": 0.25,
+            "rebalance_tolerance_pct": 0.02,
+            "risk_drawdown_pct": 0.10,
+            "risk_reduce_pct": 0.50,
         },
         # ==========================================================
         # 执行规则（决定信号如何变成成交）

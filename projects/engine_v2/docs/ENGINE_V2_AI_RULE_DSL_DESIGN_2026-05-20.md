@@ -12,7 +12,7 @@ V2 的规则模板要达到和 `strategies/templates/template.py` 类似的使�
 
 ## 当前事实
 
-当前已可执行的 long-only 组合规则有两条主线：
+当前已可执行的 long-only 组合规则包含 TopN、逐笔建仓、网格、金字塔加仓、目标权重再平衡和回撤风控减仓：
 
 ```text
 portfolio.policy = topn_equal_weight
@@ -35,7 +35,7 @@ portfolio.add_position_mode = disabled
 portfolio.rebalance_mode = disabled
 ```
 
-`topn_equal_weight` 支持 TopN 等权建仓、最大持仓数、卖出释放槽位、逐笔订单执行和逐笔拒单诊断；它按固定 `max_positions` 槽位分母分配 buying power，例如 `max_positions=4` 时每个新入场候选约 25% 仓位，不按当天实际入选数量放大单票仓位。`score_weighted_topn` 在同一固定槽位预算内按信号分数分配入场预算。`sequential_entry` 支持按信号排序逐笔建仓，每笔使用当下剩余 buying power 重新 sizing。持仓天数、止盈、止损退出已通过 managed exit overlay 进入 production；逐笔加仓、分批减仓和周期再平衡仍未进入 production。
+`topn_equal_weight` 支持 TopN 等权建仓、最大持仓数、卖出释放槽位、逐笔订单执行和逐笔拒单诊断；它按固定 `max_positions` 槽位分母分配 buying power，例如 `max_positions=4` 时每个新入场候选约 25% 仓位，不按当天实际入选数量放大单票仓位。`score_weighted_topn` 在同一固定槽位预算内按信号分数分配入场预算。`sequential_entry` 支持按信号排序逐笔建仓，每笔使用当下剩余 buying power 重新 sizing。`grid_rebalance`、`pyramid_add`、`rebalance_to_target` 与 `risk_overlay_reduce` 已进入 production compiler，用于表达状态型加仓、目标权重调整和组合回撤减仓。持仓天数、止盈、止损退出已通过 managed exit overlay 进入 production。
 
 ## 当前实施入口
 
@@ -53,7 +53,7 @@ CLI 可直接输出同一份 JSON 契约：
 python -m engine_v2.rules.cli show-authoring-contract
 ```
 
-该契约是模板的机器可读版本，包含字段说明、允许值、当前可编译状态、planned 规则族和示例 rule profile。`src/engine_v2/rules/templates.py` 保留人工阅读注释，`src/engine_v2/rules/schema.py` 和 `src/engine_v2/rules/validators.py` 负责把契约落成可校验边界。
+该契约是模板的机器可读版本，包含字段说明、允许值、当前可编译状态、draft-only 规则族和示例 rule profile。`src/engine_v2/rules/templates.py` 保留人工阅读注释，`src/engine_v2/rules/schema.py` 和 `src/engine_v2/rules/validators.py` 负责把契约落成可校验边界。
 
 ## 设计原则
 
@@ -86,9 +86,9 @@ python -m engine_v2.rules.cli show-authoring-contract
 | `score_weighted_topn` | implemented | TopN 入场后按信号分数分配 active slot budget |
 | `sequential_entry` | implemented | 按信号顺序逐笔建仓，逐笔消耗现金 |
 | `signal_passthrough` | partial | 信号直接指定订单数量，主要用于测试和高级策略 |
-| `pyramid_add` | planned | 盈利或信号增强后金字塔加仓 |
-| `rebalance_to_target` | planned | 周期性或信号触发再平衡到目标权重 |
-| `risk_overlay_reduce` | planned | 风控触发减仓或清仓 |
+| `pyramid_add` | implemented | 盈利持仓触发金字塔加仓 |
+| `rebalance_to_target` | implemented | 信号触发再平衡到目标权重 |
+| `risk_overlay_reduce` | implemented | 组合回撤风控触发减仓 |
 
 ## 建议的 AI 生成字段
 
@@ -118,16 +118,16 @@ portfolio = {
 当前代码已把 `entry_mode`、`add_position_mode`、`max_add_count`、`add_sizing_mode`、`reduce_mode`、`rebalance_mode` 纳入 schema，用于表达 AI 生成的组合规则意图。production compiler 接受当前已实现组合：
 
 ```text
-policy = topn_equal_weight | score_weighted_topn | sequential_entry
-entry_mode = batch_topn | sequential_entry
-add_position_mode = disabled
-add_sizing_mode = same_as_entry
-reduce_mode = signal_exit
-rebalance_mode = disabled
+policy = topn_equal_weight | score_weighted_topn | sequential_entry | grid_rebalance | pyramid_add | rebalance_to_target | risk_overlay_reduce
+entry_mode = batch_topn | sequential_entry | grid_rebalance | pyramid_add | rebalance_to_target
+add_position_mode = disabled | grid | pyramid
+add_sizing_mode = same_as_entry | fixed_pct
+reduce_mode = signal_exit | grid | partial_reduce | risk_overlay
+rebalance_mode = disabled | grid | signal_triggered
 managed_exit_mode = disabled | hold_n_days | take_profit_stop_loss | hold_n_days_or_take_profit_stop_loss
 ```
 
-planned 规则族可以进入 draft 规则表达，但不能进入 production runtime。
+draft-only 规则族可以进入 draft 规则表达，但不能进入 production runtime。
 
 ## 已实现字段
 
@@ -167,16 +167,17 @@ planned 规则族可以进入 draft 规则表达，但不能进入 production ru
 
 1. 增加 machine-readable AI rule authoring contract。
 2. 扩展 `portfolio` schema，增加 entry/add/reduce/rebalance 字段。
-3. 扩展 validators，禁止 planned family 被 production 编译误用。
-4. 扩展 compiler，显式编译当前 production 组合并拒绝 planned 组合。
+3. 扩展 validators，禁止 draft-only family 被 production 编译误用。
+4. 扩展 compiler，显式编译当前 production 组合并拒绝 draft-only 组合。
 5. 增加 `pyramid_add` policy family。
 6. 增加 `rebalance_to_target` policy family。
-7. 把 AI 规则生成入口改为读取 machine-readable contract，而不是硬编码字段。
+7. 增加 `risk_overlay_reduce` policy family。
+8. 把 AI 规则生成入口改为读取 machine-readable contract，而不是硬编码字段。
 
 ## 验收
 
 - AI 读取模板契约后能生成合法 rule profile。
 - 非法字段和非法组合被 schema/semantic validation 拒绝。
 - implemented family 可以被 `compile_rule_profile()` 编译。
-- planned family 只能生成 draft，不允许进入 production runtime。
+- draft-only family 只能生成 draft，不允许进入 production runtime。
 - 每个订单、成交和拒单能在 diagnostics 中回溯到关键规则字段。

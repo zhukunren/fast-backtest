@@ -659,7 +659,7 @@ class LongOnlyNextOpenExecutionPolicy(
             metadata["limit_price"] = float(order.limit_price)
         if order.metadata:
             for key, value in order.metadata.items():
-                if str(key).startswith("grid_"):
+                if str(key).startswith(("grid_", "pyramid_")):
                     metadata[str(key)] = value
             initial_order_requested_quantity = order.metadata.get("initial_order_requested_quantity")
             if initial_order_requested_quantity is not None:

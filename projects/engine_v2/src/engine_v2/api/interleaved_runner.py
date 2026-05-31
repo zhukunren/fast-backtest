@@ -182,6 +182,7 @@ def _build_context_for_date(
             "context_fill_count": len(prefix_evaluation.fills),
             "context_rejection_count": len(prefix_evaluation.rejections),
             "last_exit_dates_by_symbol": _last_exit_dates_by_symbol(prefix_evaluation.fills),
+            **_ledger_curve_metadata(prefix_evaluation.ledger, snapshot=snapshot),
             **_snapshot_metadata(snapshot),
         },
     )
@@ -347,6 +348,7 @@ class _IncrementalContextState:
                 "context_fill_count": len(self.fills),
                 "context_rejection_count": len(self.rejections) + len(portfolio_rejections),
                 "last_exit_dates_by_symbol": _last_exit_dates_by_symbol(self.fills),
+                **_ledger_curve_metadata(self.ledger, snapshot=snapshot),
                 **_snapshot_metadata(snapshot),
             },
         )
@@ -1194,6 +1196,28 @@ def _snapshot_metadata(snapshot: DailyLedgerSnapshot | None) -> dict[str, object
         "context_ledger_buying_power": float(snapshot.buying_power),
         "context_ledger_margin_loan": float(snapshot.margin_loan),
         "context_ledger_margin_headroom": float(snapshot.margin_headroom),
+    }
+
+
+def _ledger_curve_metadata(
+    ledger: Sequence[DailyLedgerSnapshot],
+    *,
+    snapshot: DailyLedgerSnapshot | None,
+) -> dict[str, object]:
+    if snapshot is None:
+        return {
+            "context_peak_equity": None,
+            "context_drawdown_pct": 0.0,
+        }
+    peak_equity = max((float(row.equity) for row in ledger), default=float(snapshot.equity))
+    peak_equity = max(float(peak_equity), float(snapshot.equity))
+    if peak_equity <= 0:
+        drawdown_pct = 0.0
+    else:
+        drawdown_pct = max(0.0, (peak_equity - float(snapshot.equity)) / peak_equity)
+    return {
+        "context_peak_equity": float(peak_equity),
+        "context_drawdown_pct": float(drawdown_pct),
     }
 
 

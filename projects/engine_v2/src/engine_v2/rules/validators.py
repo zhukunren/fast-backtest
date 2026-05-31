@@ -161,7 +161,20 @@ def validate_rule_profile_schema(spec: RuleProfileSpec) -> dict[str, Any]:
         _portfolio_field(spec, "cooldown_after_exit_days"),
         "portfolio.cooldown_after_exit_days",
     )
+    _require_positive_number(_portfolio_field(spec, "pyramid_step_pct"), "portfolio.pyramid_step_pct")
+    _require_positive_number(_portfolio_field(spec, "pyramid_add_pct"), "portfolio.pyramid_add_pct")
+    _require_non_negative_number(
+        _portfolio_field(spec, "rebalance_tolerance_pct"),
+        "portfolio.rebalance_tolerance_pct",
+    )
+    _require_positive_number(_portfolio_field(spec, "risk_drawdown_pct"), "portfolio.risk_drawdown_pct")
+    _require_positive_number(_portfolio_field(spec, "risk_reduce_pct"), "portfolio.risk_reduce_pct")
+    if float(_portfolio_field(spec, "risk_reduce_pct")) > 1.0:
+        raise InvalidEngineRequestError("portfolio.risk_reduce_pct must be less than or equal to 1.")
     _validate_grid_schema_constraints(spec)
+    _validate_pyramid_schema_constraints(spec)
+    _validate_rebalance_schema_constraints(spec)
+    _validate_risk_overlay_schema_constraints(spec)
     _validate_add_position_schema_constraints(spec)
     _validate_managed_exit_schema_constraints(spec)
     _validate_enum_sequence(
@@ -309,6 +322,9 @@ def validate_rule_profile_semantics(
             )
     _validate_add_position_schema_constraints(spec)
     _validate_grid_schema_constraints(spec)
+    _validate_pyramid_schema_constraints(spec)
+    _validate_rebalance_schema_constraints(spec)
+    _validate_risk_overlay_schema_constraints(spec)
     _validate_managed_exit_schema_constraints(spec)
     _validate_portfolio_policy_entry_mode(spec)
 
@@ -426,6 +442,106 @@ def _validate_grid_schema_constraints(spec: RuleProfileSpec) -> None:
         raise InvalidEngineRequestError("portfolio.grid_reduce_pct must be less than or equal to 1.")
 
 
+def _validate_pyramid_schema_constraints(spec: RuleProfileSpec) -> None:
+    policy = str(spec.portfolio.get("policy"))
+    if policy != "pyramid_add":
+        return
+    if _portfolio_field(spec, "entry_mode") != "pyramid_add":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.entry_mode='pyramid_add'."
+        )
+    if _portfolio_field(spec, "add_position_mode") != "pyramid":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.add_position_mode='pyramid'."
+        )
+    if _portfolio_field(spec, "add_sizing_mode") != "fixed_pct":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.add_sizing_mode='fixed_pct'."
+        )
+    if _portfolio_field(spec, "reduce_mode") != "signal_exit":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.reduce_mode='signal_exit'."
+        )
+    if _portfolio_field(spec, "rebalance_mode") != "disabled":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.rebalance_mode='disabled'."
+        )
+    if int(_portfolio_field(spec, "max_add_count")) <= 0:
+        raise InvalidEngineRequestError(
+            "portfolio.policy='pyramid_add' requires portfolio.max_add_count > 0."
+        )
+    _require_positive_number(_portfolio_field(spec, "pyramid_step_pct"), "portfolio.pyramid_step_pct")
+    _require_positive_number(_portfolio_field(spec, "pyramid_add_pct"), "portfolio.pyramid_add_pct")
+
+
+def _validate_rebalance_schema_constraints(spec: RuleProfileSpec) -> None:
+    policy = str(spec.portfolio.get("policy"))
+    if policy != "rebalance_to_target":
+        return
+    if _portfolio_field(spec, "entry_mode") != "rebalance_to_target":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.entry_mode='rebalance_to_target'."
+        )
+    if _portfolio_field(spec, "add_position_mode") != "disabled":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.add_position_mode='disabled'."
+        )
+    if int(_portfolio_field(spec, "max_add_count")) != 0:
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.max_add_count=0."
+        )
+    if _portfolio_field(spec, "add_sizing_mode") != "same_as_entry":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.add_sizing_mode='same_as_entry'."
+        )
+    if _portfolio_field(spec, "reduce_mode") != "partial_reduce":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.reduce_mode='partial_reduce'."
+        )
+    if _portfolio_field(spec, "rebalance_mode") != "signal_triggered":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='rebalance_to_target' requires portfolio.rebalance_mode='signal_triggered'."
+        )
+    _require_non_negative_number(
+        _portfolio_field(spec, "rebalance_tolerance_pct"),
+        "portfolio.rebalance_tolerance_pct",
+    )
+
+
+def _validate_risk_overlay_schema_constraints(spec: RuleProfileSpec) -> None:
+    policy = str(spec.portfolio.get("policy"))
+    if policy != "risk_overlay_reduce":
+        return
+    if _portfolio_field(spec, "entry_mode") != "batch_topn":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.entry_mode='batch_topn'."
+        )
+    if _portfolio_field(spec, "add_position_mode") != "disabled":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.add_position_mode='disabled'."
+        )
+    if int(_portfolio_field(spec, "max_add_count")) != 0:
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.max_add_count=0."
+        )
+    if _portfolio_field(spec, "add_sizing_mode") != "same_as_entry":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.add_sizing_mode='same_as_entry'."
+        )
+    if _portfolio_field(spec, "reduce_mode") != "risk_overlay":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.reduce_mode='risk_overlay'."
+        )
+    if _portfolio_field(spec, "rebalance_mode") != "disabled":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='risk_overlay_reduce' requires portfolio.rebalance_mode='disabled'."
+        )
+    _require_positive_number(_portfolio_field(spec, "risk_drawdown_pct"), "portfolio.risk_drawdown_pct")
+    _require_positive_number(_portfolio_field(spec, "risk_reduce_pct"), "portfolio.risk_reduce_pct")
+    if float(_portfolio_field(spec, "risk_reduce_pct")) > 1.0:
+        raise InvalidEngineRequestError("portfolio.risk_reduce_pct must be less than or equal to 1.")
+
+
 def _validate_managed_exit_schema_constraints(spec: RuleProfileSpec) -> None:
     mode = str(_portfolio_field(spec, "managed_exit_mode"))
     hold_n_days = int(_portfolio_field(spec, "hold_n_days"))
@@ -474,6 +590,9 @@ def _validate_portfolio_policy_entry_mode(spec: RuleProfileSpec) -> None:
         "score_weighted_topn": "batch_topn",
         "sequential_entry": "sequential_entry",
         "grid_rebalance": "grid_rebalance",
+        "pyramid_add": "pyramid_add",
+        "rebalance_to_target": "rebalance_to_target",
+        "risk_overlay_reduce": "batch_topn",
     }
     expected_entry_mode = allowed_pairs.get(policy)
     if expected_entry_mode is None:

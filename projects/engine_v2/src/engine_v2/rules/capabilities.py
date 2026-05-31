@@ -52,16 +52,19 @@ _PORTFOLIO_RULE_FAMILIES: dict[str, dict[str, Any]] = {
         "compiled_policy": "MaxPositionsPortfolioPolicy(GridRebalancePortfolioPolicy)",
     },
     "pyramid_add": {
-        "status": "planned",
+        "status": "implemented",
         "description": "Add to existing winners or strengthening signals under max add count and size constraints.",
+        "compiled_policy": "MaxPositionsPortfolioPolicy(PyramidAddPortfolioPolicy)",
     },
     "rebalance_to_target": {
-        "status": "planned",
+        "status": "implemented",
         "description": "Rebalance existing holdings toward target weights on a schedule or signal trigger.",
+        "compiled_policy": "MaxPositionsPortfolioPolicy(RebalanceToTargetPortfolioPolicy)",
     },
     "risk_overlay_reduce": {
-        "status": "planned",
+        "status": "implemented",
         "description": "Reduce or clear positions when a risk overlay fires.",
+        "compiled_policy": "MaxPositionsPortfolioPolicy(RiskOverlayReducePortfolioPolicy(TopNEqualWeightPortfolioPolicy))",
     },
 }
 
@@ -69,7 +72,15 @@ _PORTFOLIO_RULE_FAMILIES: dict[str, dict[str, Any]] = {
 _PORTFOLIO_FIELDS: dict[str, dict[str, Any]] = {
     "policy": {
         "status": "implemented",
-        "allowed_values": ("topn_equal_weight", "score_weighted_topn", "sequential_entry", "grid_rebalance"),
+        "allowed_values": (
+            "topn_equal_weight",
+            "score_weighted_topn",
+            "sequential_entry",
+            "grid_rebalance",
+            "pyramid_add",
+            "rebalance_to_target",
+            "risk_overlay_reduce",
+        ),
         "description": "Portfolio policy family compiled by the current production runtime.",
     },
     "top_n": {
@@ -109,13 +120,20 @@ _PORTFOLIO_FIELDS: dict[str, dict[str, Any]] = {
     },
     "entry_mode": {
         "status": "implemented",
-        "allowed_values": ("batch_topn", "sequential_entry", "grid_rebalance", "signal_passthrough"),
+        "allowed_values": (
+            "batch_topn",
+            "sequential_entry",
+            "grid_rebalance",
+            "pyramid_add",
+            "rebalance_to_target",
+            "signal_passthrough",
+        ),
         "description": "High-level entry construction mode; signal_passthrough remains draft-only.",
     },
     "add_position_mode": {
         "status": "implemented",
         "allowed_values": ("disabled", "grid", "allow_same_symbol", "pyramid"),
-        "description": "Same-symbol add-position mode; grid is production-ready, other add modes are draft-only.",
+        "description": "Same-symbol add-position mode; grid and pyramid are production-ready.",
     },
     "max_add_count": {
         "status": "implemented",
@@ -130,12 +148,12 @@ _PORTFOLIO_FIELDS: dict[str, dict[str, Any]] = {
     "reduce_mode": {
         "status": "implemented",
         "allowed_values": ("signal_exit", "grid", "partial_reduce", "risk_overlay"),
-        "description": "How positions are reduced before full exit; grid is production-ready, other reduce modes are draft-only.",
+        "description": "How positions are reduced before full exit; grid, partial_reduce, and risk_overlay are production-ready.",
     },
     "rebalance_mode": {
         "status": "implemented",
         "allowed_values": ("disabled", "grid", "periodic", "signal_triggered"),
-        "description": "Portfolio rebalance trigger mode; grid is production-ready, schedule-based modes are draft-only.",
+        "description": "Portfolio rebalance trigger mode; grid and signal_triggered are production-ready, schedule-based mode is draft-only.",
     },
     "managed_exit_mode": {
         "status": "implemented",
@@ -187,15 +205,43 @@ _PORTFOLIO_FIELDS: dict[str, dict[str, Any]] = {
         "type": "positive_number_lte_1",
         "description": "Fraction of current position quantity sold when grid reduce triggers.",
     },
+    "pyramid_step_pct": {
+        "status": "implemented",
+        "type": "positive_number",
+        "description": "Existing-position profit threshold above cost basis before pyramid add can fire.",
+    },
+    "pyramid_add_pct": {
+        "status": "implemented",
+        "type": "positive_number",
+        "description": "Fraction of one base slot budget used when pyramid add triggers.",
+    },
+    "rebalance_tolerance_pct": {
+        "status": "implemented",
+        "type": "non_negative_number",
+        "description": "Portfolio-equity tolerance band before rebalance_to_target emits increase/reduce orders.",
+    },
+    "risk_drawdown_pct": {
+        "status": "implemented",
+        "type": "positive_number",
+        "description": "Portfolio drawdown threshold that triggers risk_overlay_reduce.",
+    },
+    "risk_reduce_pct": {
+        "status": "implemented",
+        "type": "positive_number_lte_1",
+        "description": "Fraction of each existing long position reduced when risk overlay fires.",
+    },
 }
 
 
 _PORTFOLIO_CONSTRAINTS = (
-    "policy must be topn_equal_weight, score_weighted_topn, sequential_entry, or grid_rebalance.",
+    "policy must be topn_equal_weight, score_weighted_topn, sequential_entry, grid_rebalance, pyramid_add, rebalance_to_target, or risk_overlay_reduce.",
     "policy=topn_equal_weight requires entry_mode=batch_topn.",
     "policy=score_weighted_topn requires entry_mode=batch_topn.",
     "policy=sequential_entry requires entry_mode=sequential_entry.",
     "policy=grid_rebalance requires entry_mode=grid_rebalance, add_position_mode=grid, add_sizing_mode=fixed_pct, reduce_mode=grid, rebalance_mode=grid.",
+    "policy=pyramid_add requires entry_mode=pyramid_add, add_position_mode=pyramid, add_sizing_mode=fixed_pct, reduce_mode=signal_exit, rebalance_mode=disabled, and max_add_count > 0.",
+    "policy=rebalance_to_target requires entry_mode=rebalance_to_target, add_position_mode=disabled, reduce_mode=partial_reduce, and rebalance_mode=signal_triggered.",
+    "policy=risk_overlay_reduce requires entry_mode=batch_topn, add_position_mode=disabled, reduce_mode=risk_overlay, and rebalance_mode=disabled.",
     "sizing_method must be equal_weight.",
     "cash_allocation must be buying_power_equal_weight.",
     "topn_equal_weight entry sizing uses portfolio_equity/max_positions as the target budget, not same-day selected_count.",
@@ -209,6 +255,9 @@ _PORTFOLIO_CONSTRAINTS = (
     "managed_exit_mode=hold_n_days_or_take_profit_stop_loss requires hold_n_days > 0 and take_profit_pct > 0 or stop_loss_pct > 0.",
     "trailing_stop_pct=0 disables trailing stop; positive values use close history from PositionLot.open_date through context_trade_date.",
     "cooldown_after_exit_days=0 disables same-symbol re-entry cooldown.",
+    "pyramid_step_pct and pyramid_add_pct are used only by policy=pyramid_add.",
+    "rebalance_tolerance_pct is used only by policy=rebalance_to_target.",
+    "risk_drawdown_pct and risk_reduce_pct are used only by policy=risk_overlay_reduce.",
 )
 
 

@@ -9,6 +9,9 @@ from engine_v2.portfolio import (
     GridRebalancePortfolioPolicy,
     ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    PyramidAddPortfolioPolicy,
+    RebalanceToTargetPortfolioPolicy,
+    RiskOverlayReducePortfolioPolicy,
     ScoreWeightedTopNPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
@@ -160,6 +163,11 @@ def _portfolio_policy_manifest(spec: RuleProfileSpec) -> dict[str, Any]:
         "grid_step_pct": float(_portfolio_field(spec, "grid_step_pct")),
         "grid_add_pct": float(_portfolio_field(spec, "grid_add_pct")),
         "grid_reduce_pct": float(_portfolio_field(spec, "grid_reduce_pct")),
+        "pyramid_step_pct": float(_portfolio_field(spec, "pyramid_step_pct")),
+        "pyramid_add_pct": float(_portfolio_field(spec, "pyramid_add_pct")),
+        "rebalance_tolerance_pct": float(_portfolio_field(spec, "rebalance_tolerance_pct")),
+        "risk_drawdown_pct": float(_portfolio_field(spec, "risk_drawdown_pct")),
+        "risk_reduce_pct": float(_portfolio_field(spec, "risk_reduce_pct")),
         "buy_timing": _execution_buy_timing(spec),
         "sell_timing": _execution_sell_timing(spec),
     }
@@ -189,6 +197,33 @@ def _build_inner_portfolio_policy(spec: RuleProfileSpec) -> Any:
             grid_add_pct=float(_portfolio_field(spec, "grid_add_pct")),
             grid_reduce_pct=float(_portfolio_field(spec, "grid_reduce_pct")),
             max_add_count=int(_portfolio_field(spec, "max_add_count")),
+        )
+    if policy_name == "pyramid_add":
+        return PyramidAddPortfolioPolicy(
+            **common,
+            sizing_denominator=max_positions,
+            pyramid_step_pct=float(_portfolio_field(spec, "pyramid_step_pct")),
+            pyramid_add_pct=float(_portfolio_field(spec, "pyramid_add_pct")),
+            max_add_count=int(_portfolio_field(spec, "max_add_count")),
+        )
+    if policy_name == "rebalance_to_target":
+        return RebalanceToTargetPortfolioPolicy(
+            **common,
+            sizing_denominator=max_positions,
+            rebalance_tolerance_pct=float(_portfolio_field(spec, "rebalance_tolerance_pct")),
+        )
+    if policy_name == "risk_overlay_reduce":
+        inner = TopNEqualWeightPortfolioPolicy(**common, sizing_denominator=max_positions)
+        return RiskOverlayReducePortfolioPolicy(
+            inner=inner,
+            risk_drawdown_pct=float(_portfolio_field(spec, "risk_drawdown_pct")),
+            risk_reduce_pct=float(_portfolio_field(spec, "risk_reduce_pct")),
+            lot_size=int(spec.execution.get("lot_size", 1)),
+            commission_rate=float(spec.fees_taxes.get("commission_rate", 0.0)),
+            min_commission=float(spec.fees_taxes.get("min_commission", 0.0)),
+            stamp_duty_rate=float(spec.fees_taxes.get("stamp_duty_rate", 0.0)),
+            slippage_bps=float(spec.execution.get("slippage_bps", 0.0)),
+            sell_timing=_execution_sell_timing(spec),
         )
     if policy_name == "score_weighted_topn":
         return ScoreWeightedTopNPortfolioPolicy(**common, sizing_denominator=max_positions)

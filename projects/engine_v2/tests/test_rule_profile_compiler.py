@@ -10,6 +10,9 @@ from engine_v2.portfolio import (
     GridRebalancePortfolioPolicy,
     ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    PyramidAddPortfolioPolicy,
+    RebalanceToTargetPortfolioPolicy,
+    RiskOverlayReducePortfolioPolicy,
     ScoreWeightedTopNPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
@@ -146,14 +149,14 @@ def test_compiler_maps_min_commission_to_runtime_components() -> None:
     assert bundle.audit_manifest["broker_rule_profile"]["min_commission"] == pytest.approx(5.0)
 
 
-def test_compiler_rejects_planned_portfolio_family() -> None:
+def test_compiler_rejects_unsupported_signal_passthrough_family() -> None:
     spec = build_cn_a_share_cash_v1_template()
     planned = replace(
         spec,
         portfolio={
             **dict(spec.portfolio),
-            "policy": "pyramid_add",
-            "entry_mode": "sequential_entry",
+            "policy": "signal_passthrough",
+            "entry_mode": "signal_passthrough",
         },
     )
 
@@ -216,6 +219,76 @@ def test_compiler_builds_score_weighted_topn_portfolio_policy() -> None:
     assert isinstance(bundle.portfolio_policy.inner, ScoreWeightedTopNPortfolioPolicy)
     assert bundle.portfolio_policy.inner.sizing_denominator == 4
     assert bundle.audit_manifest["portfolio_policy"]["policy"] == "score_weighted_topn"
+
+
+def test_compiler_builds_pyramid_add_portfolio_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    pyramid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "pyramid_add",
+            "entry_mode": "pyramid_add",
+            "add_position_mode": "pyramid",
+            "max_add_count": 2,
+            "add_sizing_mode": "fixed_pct",
+            "pyramid_step_pct": 0.05,
+            "pyramid_add_pct": 0.25,
+        },
+    )
+
+    bundle = compile_rule_profile(pyramid, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, PyramidAddPortfolioPolicy)
+    assert bundle.portfolio_policy.inner.max_add_count == 2
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "pyramid_add"
+    assert bundle.audit_manifest["portfolio_policy"]["pyramid_add_pct"] == pytest.approx(0.25)
+
+
+def test_compiler_builds_rebalance_to_target_portfolio_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    rebalance = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "rebalance_to_target",
+            "entry_mode": "rebalance_to_target",
+            "reduce_mode": "partial_reduce",
+            "rebalance_mode": "signal_triggered",
+            "rebalance_tolerance_pct": 0.02,
+        },
+    )
+
+    bundle = compile_rule_profile(rebalance, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, RebalanceToTargetPortfolioPolicy)
+    assert bundle.portfolio_policy.inner.rebalance_tolerance_pct == pytest.approx(0.02)
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "rebalance_to_target"
+
+
+def test_compiler_builds_risk_overlay_reduce_portfolio_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    risk = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "risk_overlay_reduce",
+            "entry_mode": "batch_topn",
+            "reduce_mode": "risk_overlay",
+            "risk_drawdown_pct": 0.10,
+            "risk_reduce_pct": 0.50,
+        },
+    )
+
+    bundle = compile_rule_profile(risk, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, RiskOverlayReducePortfolioPolicy)
+    assert bundle.portfolio_policy.inner.risk_drawdown_pct == pytest.approx(0.10)
+    assert bundle.portfolio_policy.inner.risk_reduce_pct == pytest.approx(0.50)
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "risk_overlay_reduce"
 
 
 def test_compiler_wraps_managed_exit_policy() -> None:

@@ -46,7 +46,7 @@ v2_rule_module = strategies/templates/v2_rule_template.py
 
 - 根项目 native runner 当前只允许编译出可用 `portfolio_policy` 的模板进入执行。
 - `long_short` 的 execution/accounting 已在 V2 内部具备基础能力，但根项目 native runner 的 long-short portfolio policy 尚未产品化；因此 long-short 模板会被明确拒绝，而不是静默降级。
-- planned family 仍由 `RuleProfileSpec` 校验层识别，但 production runtime 只执行已产品化的 long-only family：`topn_equal_weight`、`sequential_entry`、`grid_rebalance`。
+- draft-only family 仍由 `RuleProfileSpec` 校验层识别，但 production runtime 只执行已产品化的 long-only family：`topn_equal_weight`、`score_weighted_topn`、`sequential_entry`、`grid_rebalance`、`pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce`。
 
 ## 验证
 

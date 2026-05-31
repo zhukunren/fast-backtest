@@ -1285,6 +1285,736 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
 
 
 @dataclass(slots=True)
+class PyramidAddPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
+    """Add to existing winners when same-symbol signal remains in the TopN set."""
+
+    pyramid_step_pct: float = 0.05
+    pyramid_add_pct: float = 0.25
+    max_add_count: int = 1
+
+    def __post_init__(self) -> None:
+        TopNEqualWeightPortfolioPolicy.__post_init__(self)
+        if self.pyramid_step_pct <= 0:
+            raise InvalidEngineRequestError("PyramidAddPortfolioPolicy.pyramid_step_pct must be positive.")
+        if self.pyramid_add_pct <= 0:
+            raise InvalidEngineRequestError("PyramidAddPortfolioPolicy.pyramid_add_pct must be positive.")
+        if self.max_add_count <= 0:
+            raise InvalidEngineRequestError("PyramidAddPortfolioPolicy.max_add_count must be positive.")
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[Order, ...]:
+        normalized = self.intent_normalizer.normalize(intents)
+        if not normalized:
+            return PortfolioBuildResult()
+
+        orders: list[Order] = []
+        rejections: list[OrderRejection] = []
+        order_index = 1
+        cash_state = _initial_sizing_cash_state(policy=self, context=context)
+        position_qty = _aggregate_long_positions(context)
+        position_cost_basis = _aggregate_long_position_cost_basis(context)
+        add_counts = _aggregate_pyramid_add_counts(context)
+
+        for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
+            day_intents = list(grouped)
+            cash_state, order_index = _append_signal_exit_orders(
+                policy=self,
+                trade_date=trade_date,
+                day_intents=day_intents,
+                context=context,
+                cash_state=cash_state,
+                position_qty=position_qty,
+                orders=orders,
+                order_index=order_index,
+            )
+            selected = self.rank_policy.select(day_intents)
+            if not selected:
+                continue
+            entry_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.BUY,
+            )
+            cash_state = cash_state.roll_to(entry_sizing_cash_date)
+            day_budget_base = _topn_budget_base(
+                context=context,
+                cash_state=cash_state,
+                use_equity=self.sizing_policy.denominator is not None,
+            )
+            base_weight = 1.0 / float(self.sizing_policy.denominator or max(1, len(selected)))
+
+            for intent in selected:
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="pyramid_add")
+                candidate_order_id = _make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index)
+                held_quantity = position_qty.get(intent.symbol, 0.0)
+                cost_basis = position_cost_basis.get(intent.symbol)
+                current_price = self._lookup_current_reference_price(
+                    symbol=intent.symbol,
+                    trade_date=trade_date,
+                    context=context,
+                )
+                if current_price is None:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_price_proxy",
+                            message="No same-day pyramid reference price was available.",
+                            metadata={
+                                "intent_score": intent.score,
+                                "entry_mode": "pyramid_add",
+                                "pyramid_step_pct": self.pyramid_step_pct,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                if held_quantity <= 0:
+                    budget = min(day_budget_base * base_weight, cash_state.buying_power)
+                    quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
+                    estimated_cash_cost = self._estimate_buy_order_cost(
+                        reference_price=current_price,
+                        quantity=quantity,
+                    )
+                    if quantity <= 0:
+                        rejections.append(
+                            _build_portfolio_rejection(
+                                order_id=candidate_order_id,
+                                trade_date=trade_date,
+                                symbol=intent.symbol,
+                                requested_quantity=0.0,
+                                reason_code="insufficient_cash",
+                                message="Pyramid base-entry budget was insufficient for the minimum trade lot.",
+                                metadata={
+                                    "budget": budget,
+                                    "price_proxy": current_price,
+                                    "order_sequence": order_index,
+                                    "entry_mode": "pyramid_add",
+                                    "pyramid_action": "base_entry",
+                                    "sizing_cash_date": entry_sizing_cash_date,
+                                    "sizing_buying_power_before": cash_state.buying_power,
+                                },
+                            )
+                        )
+                        order_index += 1
+                        continue
+                    cash_state_before = cash_state
+                    cash_state = cash_state.spend(amount=estimated_cash_cost)
+                    position_qty[intent.symbol] = held_quantity + quantity
+                    position_cost_basis[intent.symbol] = current_price
+                    orders.append(
+                        Order(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            side=ExecutionSide.BUY,
+                            quantity=quantity,
+                            order_type=order_request.order_type,
+                            tif=order_request.tif,
+                            limit_price=order_request.limit_price,
+                            reason=order_request.reason,
+                            metadata={
+                                "order_sequence": order_index,
+                                "intent_score": intent.score,
+                                "price_proxy": current_price,
+                                "price_proxy_timing": self.reference_price_col,
+                                "target_weight": base_weight,
+                                "reserved_cash": estimated_cash_cost,
+                                "estimated_cash_cost": estimated_cash_cost,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "entry_mode": "pyramid_add",
+                                "pyramid_action": "base_entry",
+                                "pyramid_step_pct": self.pyramid_step_pct,
+                                "pyramid_add_pct": self.pyramid_add_pct,
+                                "source": "pyramid_add_policy",
+                                **_cash_state_metadata(prefix="sizing", before=cash_state_before, after=cash_state),
+                                **order_request.metadata,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                if cost_basis is None or cost_basis <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_cost_basis",
+                            message="Pyramid add requires positive cost_basis for existing positions.",
+                            metadata={"entry_mode": "pyramid_add", "held_quantity": held_quantity},
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                add_trigger_price = cost_basis * (1.0 + self.pyramid_step_pct)
+                add_count_before = add_counts.get(intent.symbol, 0)
+                if current_price < add_trigger_price:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="pyramid_no_trigger",
+                            message="Pyramid add trigger was not crossed.",
+                            metadata={
+                                "entry_mode": "pyramid_add",
+                                "pyramid_action": "add",
+                                "held_quantity": held_quantity,
+                                "cost_basis": cost_basis,
+                                "pyramid_reference_price": current_price,
+                                "pyramid_add_trigger_price": add_trigger_price,
+                                "pyramid_add_count_before": add_count_before,
+                                "max_add_count": self.max_add_count,
+                                "pyramid_step_pct": self.pyramid_step_pct,
+                                "pyramid_add_pct": self.pyramid_add_pct,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                if add_count_before >= self.max_add_count:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="pyramid_max_add_count_reached",
+                            message="Pyramid add trigger fired but max_add_count was already reached.",
+                            metadata={
+                                "entry_mode": "pyramid_add",
+                                "pyramid_action": "add",
+                                "held_quantity": held_quantity,
+                                "cost_basis": cost_basis,
+                                "pyramid_reference_price": current_price,
+                                "pyramid_add_trigger_price": add_trigger_price,
+                                "pyramid_add_count_before": add_count_before,
+                                "max_add_count": self.max_add_count,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                budget = min(day_budget_base * base_weight * self.pyramid_add_pct, cash_state.buying_power)
+                quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
+                estimated_cash_cost = self._estimate_buy_order_cost(reference_price=current_price, quantity=quantity)
+                if quantity <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="insufficient_cash",
+                            message="Pyramid add budget was insufficient for the minimum trade lot.",
+                            metadata={
+                                "budget": budget,
+                                "price_proxy": current_price,
+                                "order_sequence": order_index,
+                                "entry_mode": "pyramid_add",
+                                "pyramid_action": "add",
+                                "pyramid_add_trigger_price": add_trigger_price,
+                                "pyramid_add_count_before": add_count_before,
+                                "max_add_count": self.max_add_count,
+                                "cost_basis": cost_basis,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "sizing_buying_power_before": cash_state.buying_power,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                cash_state_before = cash_state
+                cash_state = cash_state.spend(amount=estimated_cash_cost)
+                position_qty[intent.symbol] = held_quantity + quantity
+                position_cost_basis[intent.symbol] = (
+                    (held_quantity * cost_basis) + (quantity * current_price)
+                ) / (held_quantity + quantity)
+                add_counts[intent.symbol] = add_count_before + 1
+                orders.append(
+                    Order(
+                        order_id=candidate_order_id,
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        side=ExecutionSide.BUY,
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "intent_score": intent.score,
+                            "price_proxy": current_price,
+                            "price_proxy_timing": self.reference_price_col,
+                            "target_weight": base_weight * self.pyramid_add_pct,
+                            "reserved_cash": estimated_cash_cost,
+                            "estimated_cash_cost": estimated_cash_cost,
+                            "sizing_cash_date": entry_sizing_cash_date,
+                            "entry_mode": "pyramid_add",
+                            "pyramid_action": "add",
+                            "pyramid_step_pct": self.pyramid_step_pct,
+                            "pyramid_add_pct": self.pyramid_add_pct,
+                            "pyramid_add_trigger_price": add_trigger_price,
+                            "pyramid_add_count_before": add_count_before,
+                            "pyramid_add_count_after": add_counts[intent.symbol],
+                            "max_add_count": self.max_add_count,
+                            "cost_basis": cost_basis,
+                            "source": "pyramid_add_policy",
+                            **_cash_state_metadata(prefix="sizing", before=cash_state_before, after=cash_state),
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
+
+    def _lookup_current_reference_price(
+        self,
+        *,
+        symbol: str,
+        trade_date: str,
+        context: PortfolioContext,
+    ) -> float | None:
+        return GridRebalancePortfolioPolicy._lookup_current_reference_price(
+            self,
+            symbol=symbol,
+            trade_date=trade_date,
+            context=context,
+        )
+
+
+@dataclass(slots=True)
+class RebalanceToTargetPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
+    """Rebalance TopN candidates and existing holdings toward equal target weights."""
+
+    rebalance_tolerance_pct: float = 0.02
+
+    def __post_init__(self) -> None:
+        TopNEqualWeightPortfolioPolicy.__post_init__(self)
+        if self.rebalance_tolerance_pct < 0:
+            raise InvalidEngineRequestError(
+                "RebalanceToTargetPortfolioPolicy.rebalance_tolerance_pct must be non-negative."
+            )
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[Order, ...]:
+        normalized = self.intent_normalizer.normalize(intents)
+        if not normalized:
+            return PortfolioBuildResult()
+
+        orders: list[Order] = []
+        rejections: list[OrderRejection] = []
+        order_index = 1
+        cash_state = _initial_sizing_cash_state(policy=self, context=context)
+        position_qty = _aggregate_long_positions(context)
+
+        for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
+            day_intents = list(grouped)
+            cash_state, order_index = _append_signal_exit_orders(
+                policy=self,
+                trade_date=trade_date,
+                day_intents=day_intents,
+                context=context,
+                cash_state=cash_state,
+                position_qty=position_qty,
+                orders=orders,
+                order_index=order_index,
+            )
+            selected = self.rank_policy.select(day_intents)
+            if not selected:
+                continue
+            selected_symbols = {intent.symbol for intent in selected}
+            all_symbols = sorted(set(position_qty) | selected_symbols, key=str.casefold)
+            reference_prices: dict[str, float] = {}
+            missing_symbols: list[str] = []
+            for symbol in all_symbols:
+                current_price = self._lookup_current_reference_price(
+                    symbol=symbol,
+                    trade_date=trade_date,
+                    context=context,
+                )
+                if current_price is None:
+                    missing_symbols.append(symbol)
+                    continue
+                reference_prices[symbol] = current_price
+            if missing_symbols:
+                for symbol in missing_symbols:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                            trade_date=trade_date,
+                            symbol=symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_price_proxy",
+                            message="No same-day rebalance reference price was available.",
+                            metadata={"entry_mode": "rebalance_to_target"},
+                        )
+                    )
+                    order_index += 1
+                continue
+
+            entry_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.BUY,
+            )
+            exit_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.SELL,
+            )
+            cash_state = cash_state.roll_to(min(entry_sizing_cash_date, exit_sizing_cash_date))
+            equity = max(float(context.equity if context.equity is not None else cash_state.buying_power), 0.0)
+            if equity <= 0:
+                continue
+            target_weight = 1.0 / float(self.sizing_policy.denominator or max(1, len(selected)))
+            target_values = {intent.symbol: equity * target_weight for intent in selected}
+
+            for symbol in all_symbols:
+                held_quantity = position_qty.get(symbol, 0.0)
+                current_price = reference_prices[symbol]
+                current_value = held_quantity * current_price
+                target_value = target_values.get(symbol, 0.0)
+                drift = current_value - target_value
+                tolerance_value = equity * float(self.rebalance_tolerance_pct)
+                if abs(drift) <= tolerance_value:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                            trade_date=trade_date,
+                            symbol=symbol,
+                            requested_quantity=0.0,
+                            reason_code="rebalance_within_tolerance",
+                            message="Rebalance drift was within tolerance.",
+                            metadata={
+                                "entry_mode": "rebalance_to_target",
+                                "rebalance_action": "hold",
+                                "current_value": current_value,
+                                "target_value": target_value,
+                                "rebalance_tolerance_pct": self.rebalance_tolerance_pct,
+                                "rebalance_tolerance_value": tolerance_value,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                if drift > 0:
+                    quantity = self._round_down_to_lot(drift / current_price)
+                    if quantity <= 0:
+                        rejections.append(
+                            _build_portfolio_rejection(
+                                order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                                trade_date=trade_date,
+                                symbol=symbol,
+                                requested_quantity=0.0,
+                                reason_code="rebalance_reduce_below_lot",
+                                message="Rebalance reduce quantity was below one lot.",
+                                metadata={
+                                    "entry_mode": "rebalance_to_target",
+                                    "rebalance_action": "reduce",
+                                    "current_value": current_value,
+                                    "target_value": target_value,
+                                },
+                            )
+                        )
+                        order_index += 1
+                        continue
+                    quantity = min(quantity, held_quantity)
+                    order_request = _signal_order_request_for_symbol(
+                        day_intents=day_intents,
+                        symbol=symbol,
+                        default_reason="rebalance_reduce",
+                    )
+                    sell_net_estimate = self._estimate_sell_order_net(reference_price=current_price, quantity=quantity)
+                    cash_state_before = cash_state
+                    cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
+                    position_qty[symbol] = max(0.0, held_quantity - quantity)
+                    orders.append(
+                        Order(
+                            order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                            trade_date=trade_date,
+                            symbol=symbol,
+                            side=ExecutionSide.SELL,
+                            quantity=quantity,
+                            order_type=order_request.order_type,
+                            tif=order_request.tif,
+                            limit_price=order_request.limit_price,
+                            reason=order_request.reason,
+                            metadata={
+                                "order_sequence": order_index,
+                                "price_proxy": current_price,
+                                "price_proxy_timing": self.reference_price_col,
+                                "estimated_cash_release": sell_net_estimate,
+                                "sizing_cash_date": exit_sizing_cash_date,
+                                "entry_mode": "rebalance_to_target",
+                                "rebalance_action": "reduce",
+                                "current_value": current_value,
+                                "target_value": target_value,
+                                "target_weight": target_weight if symbol in selected_symbols else 0.0,
+                                "rebalance_tolerance_pct": self.rebalance_tolerance_pct,
+                                "source": "rebalance_to_target_policy",
+                                **_cash_state_metadata(prefix="sizing", before=cash_state_before, after=cash_state),
+                                **order_request.metadata,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                cash_state = cash_state.roll_to(entry_sizing_cash_date)
+                buy_budget = min(abs(drift), cash_state.buying_power)
+                quantity = self._shares_from_budget(budget=buy_budget, reference_price=current_price)
+                estimated_cash_cost = self._estimate_buy_order_cost(reference_price=current_price, quantity=quantity)
+                if quantity <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                            trade_date=trade_date,
+                            symbol=symbol,
+                            requested_quantity=0.0,
+                            reason_code="insufficient_cash",
+                            message="Rebalance buy budget was insufficient for the minimum trade lot.",
+                            metadata={
+                                "budget": buy_budget,
+                                "price_proxy": current_price,
+                                "order_sequence": order_index,
+                                "entry_mode": "rebalance_to_target",
+                                "rebalance_action": "increase",
+                                "current_value": current_value,
+                                "target_value": target_value,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "sizing_buying_power_before": cash_state.buying_power,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+                order_request = _signal_order_request_for_symbol(
+                    day_intents=day_intents,
+                    symbol=symbol,
+                    default_reason="rebalance_increase",
+                )
+                cash_state_before = cash_state
+                cash_state = cash_state.spend(amount=estimated_cash_cost)
+                position_qty[symbol] = held_quantity + quantity
+                orders.append(
+                    Order(
+                        order_id=_make_order_id(trade_date=trade_date, symbol=symbol, index=order_index),
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        side=ExecutionSide.BUY,
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "price_proxy": current_price,
+                            "price_proxy_timing": self.reference_price_col,
+                            "target_weight": target_weight,
+                            "budget": buy_budget,
+                            "reserved_cash": estimated_cash_cost,
+                            "estimated_cash_cost": estimated_cash_cost,
+                            "sizing_cash_date": entry_sizing_cash_date,
+                            "entry_mode": "rebalance_to_target",
+                            "rebalance_action": "increase",
+                            "current_value": current_value,
+                            "target_value": target_value,
+                            "rebalance_tolerance_pct": self.rebalance_tolerance_pct,
+                            "source": "rebalance_to_target_policy",
+                            **_cash_state_metadata(prefix="sizing", before=cash_state_before, after=cash_state),
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
+
+    def _lookup_current_reference_price(
+        self,
+        *,
+        symbol: str,
+        trade_date: str,
+        context: PortfolioContext,
+    ) -> float | None:
+        return GridRebalancePortfolioPolicy._lookup_current_reference_price(
+            self,
+            symbol=symbol,
+            trade_date=trade_date,
+            context=context,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RiskOverlayReducePortfolioPolicy:
+    """Reduce existing positions when portfolio drawdown crosses a threshold, otherwise delegate."""
+
+    inner: Any
+    risk_drawdown_pct: float = 0.10
+    risk_reduce_pct: float = 0.50
+    lot_size: int = 100
+    sell_timing: str = "next_open"
+    commission_rate: float = 0.0
+    min_commission: float = 0.0
+    stamp_duty_rate: float = 0.0
+    slippage_bps: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.risk_drawdown_pct <= 0:
+            raise InvalidEngineRequestError("RiskOverlayReducePortfolioPolicy.risk_drawdown_pct must be positive.")
+        if self.risk_reduce_pct <= 0 or self.risk_reduce_pct > 1:
+            raise InvalidEngineRequestError("RiskOverlayReducePortfolioPolicy.risk_reduce_pct must be in (0, 1].")
+        if self.lot_size <= 0:
+            raise InvalidEngineRequestError("RiskOverlayReducePortfolioPolicy.lot_size must be positive.")
+        normalized_sell_timing = _normalize_portfolio_execution_timing(
+            self.sell_timing,
+            field_name="RiskOverlayReducePortfolioPolicy.sell_timing",
+            allowed=("next_open", "signal_close"),
+        )
+        object.__setattr__(self, "sell_timing", normalized_sell_timing)
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> PortfolioBuildResult:
+        if not self._risk_triggered(context=context):
+            return _normalize_portfolio_build_result(self.inner.build_orders(intents=intents, context=context))
+
+        helper = TopNEqualWeightPortfolioPolicy(
+            top_n=1,
+            lot_size=self.lot_size,
+            commission_rate=self.commission_rate,
+            min_commission=self.min_commission,
+            stamp_duty_rate=self.stamp_duty_rate,
+            slippage_bps=self.slippage_bps,
+            sell_timing=self.sell_timing,
+        )
+        trade_date = _context_trade_date(context) or _first_intent_trade_date(intents) or str(context.run_spec.start_date)
+        exit_sizing_cash_date = helper._estimated_execution_date(
+            trade_date=trade_date,
+            context=context,
+            side=ExecutionSide.SELL,
+        )
+        orders: list[Order] = []
+        rejections: list[OrderRejection] = []
+        position_qty = _aggregate_long_positions(context)
+        cash_state = _initial_sizing_cash_state(policy=helper, context=context)
+        risk_peak_equity = _resolve_context_float(context, "context_peak_equity", "portfolio_peak_equity")
+        current_equity = _resolve_context_float(context, "context_ledger_equity", "portfolio_equity")
+        risk_drawdown = _resolve_context_float(context, "context_drawdown_pct", "portfolio_drawdown_pct")
+        order_index = 1
+        cash_state, order_index = _append_signal_exit_orders(
+            policy=helper,
+            trade_date=trade_date,
+            day_intents=tuple(intent for intent in intents if getattr(intent, "trade_date", None) == trade_date),
+            context=context,
+            cash_state=cash_state,
+            position_qty=position_qty,
+            orders=orders,
+            order_index=order_index,
+        )
+        for symbol in sorted(position_qty, key=str.casefold):
+            held_quantity = position_qty[symbol]
+            raw_quantity = held_quantity * float(self.risk_reduce_pct)
+            quantity = helper._round_down_to_lot(raw_quantity)
+            candidate_order_id = _make_order_id(trade_date=trade_date, symbol=symbol, index=order_index)
+            if quantity <= 0:
+                rejections.append(
+                    _build_portfolio_rejection(
+                        order_id=candidate_order_id,
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        requested_quantity=0.0,
+                        reason_code="risk_reduce_below_lot",
+                        message="Risk overlay reduce quantity was below one lot.",
+                        metadata={
+                            "entry_mode": "batch_topn",
+                            "risk_overlay_action": "reduce",
+                            "held_quantity": held_quantity,
+                            "risk_reduce_pct": self.risk_reduce_pct,
+                            "source": "risk_overlay_reduce_policy",
+                        },
+                    )
+                )
+                order_index += 1
+                continue
+            sell_price = helper._lookup_price_proxy(
+                symbol=symbol,
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.SELL,
+            )
+            sell_net_estimate = (
+                helper._estimate_sell_order_net(reference_price=sell_price, quantity=quantity)
+                if sell_price is not None
+                else None
+            )
+            orders.append(
+                Order(
+                    order_id=candidate_order_id,
+                    trade_date=trade_date,
+                    symbol=symbol,
+                    side=ExecutionSide.SELL,
+                    quantity=quantity,
+                    reason="risk_overlay_reduce",
+                    metadata={
+                        "order_sequence": order_index,
+                        "price_proxy": sell_price,
+                        "price_proxy_timing": helper._proxy_timing(side=ExecutionSide.SELL),
+                        "estimated_cash_release": sell_net_estimate,
+                        "sizing_cash_date": exit_sizing_cash_date,
+                        "entry_mode": "batch_topn",
+                        "risk_overlay_action": "reduce",
+                        "risk_drawdown_pct": self.risk_drawdown_pct,
+                        "risk_reduce_pct": self.risk_reduce_pct,
+                        "risk_peak_equity": risk_peak_equity,
+                        "risk_current_equity": current_equity,
+                        "risk_current_drawdown_pct": risk_drawdown,
+                        "source": "risk_overlay_reduce_policy",
+                    },
+                )
+            )
+            order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
+
+    def _risk_triggered(self, *, context: PortfolioContext) -> bool:
+        raw_drawdown = _resolve_context_float(context, "context_drawdown_pct", "portfolio_drawdown_pct")
+        if raw_drawdown is not None:
+            drawdown = abs(float(raw_drawdown))
+            return drawdown >= float(self.risk_drawdown_pct)
+        peak_equity = _resolve_context_float(context, "context_peak_equity", "portfolio_peak_equity")
+        current_equity = _resolve_context_float(context, "context_ledger_equity", "portfolio_equity")
+        if peak_equity is None or current_equity is None:
+            return False
+        if peak_equity <= 0:
+            return False
+        drawdown = max(0.0, float(peak_equity - current_equity) / float(peak_equity))
+        return drawdown >= float(self.risk_drawdown_pct)
+
+
+@dataclass(slots=True)
 class SignalPassthroughPortfolioPolicy:
     """
     Minimal portfolio policy that preserves exact order instructions from signal metadata.
@@ -1630,6 +2360,27 @@ def _aggregate_grid_add_counts(context: PortfolioContext) -> dict[str, int]:
     return counts
 
 
+def _aggregate_pyramid_add_counts(context: PortfolioContext) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for lot in context.existing_positions:
+        if lot.side is not PositionSide.LONG:
+            raise InvalidEngineRequestError("Phase 4 portfolio policy only supports long existing positions.")
+        metadata = lot.metadata if isinstance(lot.metadata, Mapping) else {}
+        raw_count = metadata.get("pyramid_add_count")
+        if raw_count is None:
+            raw_count = metadata.get("pyramid_add_count_after")
+        if raw_count is None:
+            continue
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError) as exc:
+            raise InvalidEngineRequestError("PositionLot.metadata.pyramid_add_count must be an integer.") from exc
+        if count < 0:
+            raise InvalidEngineRequestError("PositionLot.metadata.pyramid_add_count must be non-negative.")
+        counts[lot.symbol] = max(counts.get(lot.symbol, 0), count)
+    return counts
+
+
 def _topn_budget_base(
     *,
     context: PortfolioContext,
@@ -1648,6 +2399,146 @@ def _normalize_portfolio_build_result(result: PortfolioBuildResult | Sequence[Or
     if isinstance(result, PortfolioBuildResult):
         return result
     return PortfolioBuildResult(orders=tuple(result))
+
+
+def _initial_sizing_cash_state(
+    *,
+    policy: TopNEqualWeightPortfolioPolicy,
+    context: PortfolioContext,
+) -> "_PortfolioSizingCashState":
+    max_margin_loan = resolve_max_margin_loan(run_spec=context.run_spec, override=None)
+    margin_buffer_ratio = resolve_margin_buffer_ratio(run_spec=context.run_spec, override=None)
+    settled_cash = float(context.run_spec.initial_cash if context.cash is None else context.cash)
+    margin_headroom = (
+        float(context.margin_headroom)
+        if context.margin_headroom is not None
+        else effective_max_margin_loan(
+            max_margin_loan=max_margin_loan,
+            margin_buffer_ratio=margin_buffer_ratio,
+        )
+    )
+    return _PortfolioSizingCashState(
+        settled_cash=settled_cash,
+        pending_proceeds=tuple(context.pending_proceeds),
+        margin_headroom=margin_headroom,
+        margin_debt=float(context.margin_debt),
+        trade_dates=policy._calendar_trade_dates(context=context),
+        settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
+    )
+
+
+def _append_signal_exit_orders(
+    *,
+    policy: TopNEqualWeightPortfolioPolicy,
+    trade_date: str,
+    day_intents: Sequence[SignalIntent],
+    context: PortfolioContext,
+    cash_state: "_PortfolioSizingCashState",
+    position_qty: dict[str, float],
+    orders: list[Order],
+    order_index: int,
+) -> tuple["_PortfolioSizingCashState", int]:
+    exit_sizing_cash_date = policy._estimated_execution_date(
+        trade_date=trade_date,
+        context=context,
+        side=ExecutionSide.SELL,
+    )
+    cash_state = cash_state.roll_to(exit_sizing_cash_date)
+    exit_intents = sorted(
+        (intent for intent in day_intents if intent.side.value == "exit_long"),
+        key=lambda item: item.symbol,
+    )
+    for intent in exit_intents:
+        quantity = position_qty.get(intent.symbol, 0.0)
+        if quantity <= 0:
+            continue
+        order_request = _resolve_signal_order_request(intent=intent, default_reason="signal_exit")
+        reference_price = policy._lookup_price_proxy(
+            symbol=intent.symbol,
+            trade_date=trade_date,
+            context=context,
+            side=ExecutionSide.SELL,
+        )
+        sell_net_estimate = (
+            policy._estimate_sell_order_net(reference_price=reference_price, quantity=quantity)
+            if reference_price is not None
+            else None
+        )
+        position_qty[intent.symbol] = 0.0
+        cash_state_before = cash_state
+        if sell_net_estimate is not None:
+            cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
+        orders.append(
+            Order(
+                order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
+                trade_date=trade_date,
+                symbol=intent.symbol,
+                side=ExecutionSide.SELL,
+                quantity=quantity,
+                order_type=order_request.order_type,
+                tif=order_request.tif,
+                limit_price=order_request.limit_price,
+                reason=order_request.reason,
+                metadata={
+                    "order_sequence": order_index,
+                    "intent_score": intent.score,
+                    "price_proxy": reference_price,
+                    "price_proxy_timing": policy._proxy_timing(side=ExecutionSide.SELL),
+                    "estimated_cash_release": sell_net_estimate,
+                    "sizing_cash_date": exit_sizing_cash_date,
+                    **_cash_state_metadata(prefix="sizing", before=cash_state_before, after=cash_state),
+                    "source": policy._metadata_source(),
+                    **order_request.metadata,
+                },
+            )
+        )
+        order_index += 1
+    return cash_state, order_index
+
+
+def _signal_order_request_for_symbol(
+    *,
+    day_intents: Sequence[SignalIntent],
+    symbol: str,
+    default_reason: str,
+) -> "_SignalOrderRequest":
+    for intent in day_intents:
+        if intent.symbol == symbol:
+            return _resolve_signal_order_request(intent=intent, default_reason=default_reason)
+    return _SignalOrderRequest(
+        order_type=OrderType.MARKET,
+        tif=TimeInForce.DAY,
+        limit_price=None,
+        reason=default_reason,
+        metadata={},
+    )
+
+
+def _first_intent_trade_date(intents: Sequence[IntentLike]) -> str | None:
+    for intent in intents:
+        trade_date = getattr(intent, "trade_date", None)
+        if trade_date is not None and str(trade_date).strip():
+            return pd.Timestamp(str(trade_date)).strftime("%Y-%m-%d")
+    return None
+
+
+def _resolve_context_float(context: PortfolioContext, *keys: str) -> float | None:
+    if not isinstance(context.metadata, Mapping):
+        return None
+    for key in keys:
+        if key not in context.metadata:
+            continue
+        value = context.metadata[key]
+        if value is None:
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError) as exc:
+            raise InvalidEngineRequestError(f"PortfolioContext.metadata.{key} must be numeric.") from exc
+        if pd.isna(numeric):
+            continue
+        return numeric
+    return None
 
 
 def _context_trade_date(context: PortfolioContext) -> str | None:
@@ -2139,6 +3030,9 @@ def _optional_lower_text(value: object, *, normalize_case: bool = True) -> str |
 __all__ = [
     "GridRebalancePortfolioPolicy",
     "ManagedExitPortfolioPolicy",
+    "PyramidAddPortfolioPolicy",
+    "RebalanceToTargetPortfolioPolicy",
+    "RiskOverlayReducePortfolioPolicy",
     "ScoreWeightedTopNPortfolioPolicy",
     "SequentialEntryPortfolioPolicy",
     "SignalPassthroughPortfolioPolicy",

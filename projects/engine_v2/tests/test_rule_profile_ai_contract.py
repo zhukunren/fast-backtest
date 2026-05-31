@@ -47,14 +47,19 @@ def test_ai_rule_authoring_contract_exposes_portfolio_rule_families() -> None:
     assert contract["portfolio_rule_families"]["score_weighted_topn"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["sequential_entry"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["grid_rebalance"]["status"] == "implemented"
-    assert contract["portfolio_rule_families"]["pyramid_add"]["status"] == "planned"
+    assert contract["portfolio_rule_families"]["pyramid_add"]["status"] == "implemented"
+    assert contract["portfolio_rule_families"]["rebalance_to_target"]["status"] == "implemented"
+    assert contract["portfolio_rule_families"]["risk_overlay_reduce"]["status"] == "implemented"
     assert "buy_timing" in contract["sections"]["execution"]["implemented_fields"]
     assert "sell_timing" in contract["sections"]["execution"]["implemented_fields"]
     assert contract["sections"]["portfolio"]["fields"]["managed_exit_mode"]["status"] == "implemented"
     assert contract["sections"]["portfolio"]["fields"]["trailing_stop_pct"]["status"] == "implemented"
     assert contract["sections"]["portfolio"]["fields"]["cooldown_after_exit_days"]["status"] == "implemented"
+    assert contract["sections"]["portfolio"]["fields"]["pyramid_step_pct"]["status"] == "implemented"
+    assert contract["sections"]["portfolio"]["fields"]["rebalance_tolerance_pct"]["status"] == "implemented"
+    assert contract["sections"]["portfolio"]["fields"]["risk_drawdown_pct"]["status"] == "implemented"
     assert "metadata" in contract["output_contract"]["forbidden_top_level_sections"]
-    assert contract["planned_profile_example"]["portfolio"]["policy"] == "pyramid_add"
+    assert contract["pyramid_add_profile_example"]["portfolio"]["policy"] == "pyramid_add"
 
 
 def test_rule_capability_registry_is_independent_copy() -> None:
@@ -66,6 +71,7 @@ def test_rule_capability_registry_is_independent_copy() -> None:
     assert second["sections"]["portfolio"]["fields"]["policy"]["status"] == "implemented"
     assert "trailing_stop_pct" in second["sections"]["portfolio"]["fields"]
     assert "cooldown_after_exit_days" in second["sections"]["portfolio"]["fields"]
+    assert "risk_reduce_pct" in second["sections"]["portfolio"]["fields"]
 
 
 def test_ai_rule_authoring_contract_implemented_example_is_compilable() -> None:
@@ -181,6 +187,33 @@ def test_ai_rule_authoring_contract_trailing_stop_cooldown_example_is_compilable
     assert bundle.audit_manifest["portfolio_policy"]["policy"] == "score_weighted_topn"
     assert bundle.audit_manifest["portfolio_policy"]["trailing_stop_pct"] == pytest.approx(0.10)
     assert bundle.audit_manifest["portfolio_policy"]["cooldown_after_exit_days"] == 3
+
+
+@pytest.mark.parametrize(
+    ("example_key", "expected_policy"),
+    (
+        ("pyramid_add_profile_example", "pyramid_add"),
+        ("rebalance_to_target_profile_example", "rebalance_to_target"),
+        ("risk_overlay_reduce_profile_example", "risk_overlay_reduce"),
+    ),
+)
+def test_ai_rule_authoring_contract_new_rule_examples_are_compilable(
+    example_key: str,
+    expected_policy: str,
+) -> None:
+    contract = build_ai_rule_authoring_contract()
+    example = contract[example_key]
+    draft = build_ai_draft_rule_profile(
+        template_id="cn_a_share_cash_v1",
+        owner="ai_generator",
+        overrides=example,
+    )
+
+    result = validate_rule_profile_schema(draft)
+    bundle = compile_rule_profile(draft, runtime_mode="long_only")
+
+    assert result["status"] == "ok"
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == expected_policy
 
 
 def test_ai_contract_can_override_portfolio_rules_with_template_constraints() -> None:

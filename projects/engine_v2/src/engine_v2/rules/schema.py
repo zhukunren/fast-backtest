@@ -36,6 +36,11 @@ RULE_PROFILE_SECTION_KEYS: dict[str, tuple[str, ...]] = {
         "grid_step_pct",
         "grid_add_pct",
         "grid_reduce_pct",
+        "pyramid_step_pct",
+        "pyramid_add_pct",
+        "rebalance_tolerance_pct",
+        "risk_drawdown_pct",
+        "risk_reduce_pct",
     ),
     "execution": (
         "timing",
@@ -149,43 +154,49 @@ RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES = (
     "score_weighted_topn",
     "sequential_entry",
     "grid_rebalance",
-)
-RULE_PROFILE_PLANNED_PORTFOLIO_POLICIES = (
-    "signal_passthrough",
     "pyramid_add",
     "rebalance_to_target",
     "risk_overlay_reduce",
+)
+RULE_PROFILE_PLANNED_PORTFOLIO_POLICIES = (
+    "signal_passthrough",
 )
 RULE_PROFILE_ALLOWED_PORTFOLIO_POLICIES = (
     *RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES,
     *RULE_PROFILE_PLANNED_PORTFOLIO_POLICIES,
 )
-RULE_PROFILE_IMPLEMENTED_ENTRY_MODES = ("batch_topn", "sequential_entry", "grid_rebalance")
+RULE_PROFILE_IMPLEMENTED_ENTRY_MODES = (
+    "batch_topn",
+    "sequential_entry",
+    "grid_rebalance",
+    "pyramid_add",
+    "rebalance_to_target",
+)
 RULE_PROFILE_PLANNED_ENTRY_MODES = ("signal_passthrough",)
 RULE_PROFILE_ALLOWED_ENTRY_MODES = (
     *RULE_PROFILE_IMPLEMENTED_ENTRY_MODES,
     *RULE_PROFILE_PLANNED_ENTRY_MODES,
 )
-RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES = ("disabled", "grid")
-RULE_PROFILE_PLANNED_ADD_POSITION_MODES = ("allow_same_symbol", "pyramid")
+RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES = ("disabled", "grid", "pyramid")
+RULE_PROFILE_PLANNED_ADD_POSITION_MODES = ("allow_same_symbol",)
 RULE_PROFILE_ALLOWED_ADD_POSITION_MODES = (
     *RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES,
     *RULE_PROFILE_PLANNED_ADD_POSITION_MODES,
 )
 RULE_PROFILE_IMPLEMENTED_ADD_SIZING_MODES = ("same_as_entry", "fixed_pct")
-RULE_PROFILE_PLANNED_ADD_SIZING_MODES = ("fixed_cash", "fixed_pct", "decay")
+RULE_PROFILE_PLANNED_ADD_SIZING_MODES = ("fixed_cash", "decay")
 RULE_PROFILE_ALLOWED_ADD_SIZING_MODES = (
     *RULE_PROFILE_IMPLEMENTED_ADD_SIZING_MODES,
     *RULE_PROFILE_PLANNED_ADD_SIZING_MODES,
 )
-RULE_PROFILE_IMPLEMENTED_REDUCE_MODES = ("signal_exit", "grid")
-RULE_PROFILE_PLANNED_REDUCE_MODES = ("partial_reduce", "risk_overlay")
+RULE_PROFILE_IMPLEMENTED_REDUCE_MODES = ("signal_exit", "grid", "partial_reduce", "risk_overlay")
+RULE_PROFILE_PLANNED_REDUCE_MODES: tuple[str, ...] = ()
 RULE_PROFILE_ALLOWED_REDUCE_MODES = (
     *RULE_PROFILE_IMPLEMENTED_REDUCE_MODES,
     *RULE_PROFILE_PLANNED_REDUCE_MODES,
 )
-RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES = ("disabled", "grid")
-RULE_PROFILE_PLANNED_REBALANCE_MODES = ("periodic", "signal_triggered")
+RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES = ("disabled", "grid", "signal_triggered")
+RULE_PROFILE_PLANNED_REBALANCE_MODES = ("periodic",)
 RULE_PROFILE_ALLOWED_REBALANCE_MODES = (
     *RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
     *RULE_PROFILE_PLANNED_REBALANCE_MODES,
@@ -217,6 +228,11 @@ RULE_PROFILE_PORTFOLIO_FIELD_DEFAULTS = {
     "grid_step_pct": 0.05,
     "grid_add_pct": 0.25,
     "grid_reduce_pct": 0.25,
+    "pyramid_step_pct": 0.05,
+    "pyramid_add_pct": 0.25,
+    "rebalance_tolerance_pct": 0.02,
+    "risk_drawdown_pct": 0.10,
+    "risk_reduce_pct": 0.50,
 }
 
 RULE_PROFILE_ALLOWED_RUNTIME_ENTRY_SURFACES = (

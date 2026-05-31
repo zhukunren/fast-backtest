@@ -14,8 +14,11 @@ def open_long_lot(*, fill: Fill) -> PositionLot:
     """Create a new long lot from a buy fill."""
     metadata = {"source_fill_id": fill.fill_id}
     metadata.update({key: value for key, value in fill.metadata.items() if str(key).startswith("grid_")})
+    metadata.update({key: value for key, value in fill.metadata.items() if str(key).startswith("pyramid_")})
     if "grid_add_count_after" in metadata:
         metadata["grid_add_count"] = metadata["grid_add_count_after"]
+    if "pyramid_add_count_after" in metadata:
+        metadata["pyramid_add_count"] = metadata["pyramid_add_count_after"]
     return PositionLot(
         symbol=fill.symbol,
         side=PositionSide.LONG,

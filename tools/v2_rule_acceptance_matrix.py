@@ -53,7 +53,7 @@ def _market_data() -> MarketDataBundle:
             {
                 "trade_date": dates,
                 "open": [10.0, 10.0, 12.0, 10.0],
-                "close": [10.0, 12.0, 10.5, 10.5],
+                "close": [10.0, 12.0, 10.5, 8.0],
                 "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
             }
         ),
@@ -62,6 +62,14 @@ def _market_data() -> MarketDataBundle:
                 "trade_date": dates,
                 "open": [20.0, 20.0, 20.0, 20.0],
                 "close": [20.0, 20.0, 20.0, 20.0],
+                "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
+            }
+        ),
+        "CCC.SZ": pd.DataFrame(
+            {
+                "trade_date": dates,
+                "open": [8.0, 8.0, 8.0, 8.0],
+                "close": [8.0, 8.0, 8.0, 8.0],
                 "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
             }
         ),
@@ -76,7 +84,7 @@ def _run_spec() -> RunSpec:
     return RunSpec(
         start_date="2024-01-02",
         end_date="2024-01-05",
-        universe=("AAA.SZ", "BBB.SZ"),
+        universe=("AAA.SZ", "BBB.SZ", "CCC.SZ"),
         benchmark=None,
         frequency=Frequency.DAILY,
         execution_timing=ExecutionTiming.NEXT_OPEN,
@@ -102,6 +110,29 @@ def _cooldown_intents() -> tuple[SignalIntent, ...]:
     return (
         *_base_intents(),
         SignalIntent("2024-01-05", "AAA.SZ", IntentSide.LONG, 3.0),
+    )
+
+
+def _pyramid_intents() -> tuple[SignalIntent, ...]:
+    return (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-04", "AAA.SZ", IntentSide.LONG, 3.0),
+    )
+
+
+def _rebalance_intents() -> tuple[SignalIntent, ...]:
+    return (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-03", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-03", "BBB.SZ", IntentSide.LONG, 1.0),
+    )
+
+
+def _risk_overlay_intents() -> tuple[SignalIntent, ...]:
+    return (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-03", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-05", "CCC.SZ", IntentSide.LONG, 9.0),
     )
 
 
@@ -135,6 +166,9 @@ def _run_compiled_case(case_id: str, bundle: Any, *, intents: tuple[SignalIntent
                 "source": order.metadata.get("source"),
                 "target_weight": order.metadata.get("target_weight"),
                 "managed_exit_reasons": order.metadata.get("managed_exit_reasons"),
+                "pyramid_action": order.metadata.get("pyramid_action"),
+                "rebalance_action": order.metadata.get("rebalance_action"),
+                "risk_overlay_action": order.metadata.get("risk_overlay_action"),
             }
             for order in result.orders
         ],
@@ -162,7 +196,15 @@ def _run_compiled_case(case_id: str, bundle: Any, *, intents: tuple[SignalIntent
 
 
 def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, Any]:
-    intents = _cooldown_intents() if case_id == "cooldown_after_exit" else None
+    intents = None
+    if case_id == "cooldown_after_exit":
+        intents = _cooldown_intents()
+    elif case_id == "pyramid_add":
+        intents = _pyramid_intents()
+    elif case_id == "rebalance_to_target":
+        intents = _rebalance_intents()
+    elif case_id == "risk_overlay_reduce":
+        intents = _risk_overlay_intents()
     return _run_compiled_case(case_id, _compile(portfolio_overrides), intents=intents)
 
 
@@ -221,6 +263,38 @@ def run_matrix(
                 "managed_exit_mode": "hold_n_days",
                 "hold_n_days": 1,
                 "cooldown_after_exit_days": 2,
+            },
+        ),
+        (
+            "pyramid_add",
+            {
+                "policy": "pyramid_add",
+                "entry_mode": "pyramid_add",
+                "add_position_mode": "pyramid",
+                "max_add_count": 2,
+                "add_sizing_mode": "fixed_pct",
+                "pyramid_step_pct": 0.04,
+                "pyramid_add_pct": 1.0,
+            },
+        ),
+        (
+            "rebalance_to_target",
+            {
+                "policy": "rebalance_to_target",
+                "entry_mode": "rebalance_to_target",
+                "reduce_mode": "partial_reduce",
+                "rebalance_mode": "signal_triggered",
+                "rebalance_tolerance_pct": 0.0,
+            },
+        ),
+        (
+            "risk_overlay_reduce",
+            {
+                "policy": "risk_overlay_reduce",
+                "entry_mode": "batch_topn",
+                "reduce_mode": "risk_overlay",
+                "risk_drawdown_pct": 0.01,
+                "risk_reduce_pct": 0.50,
             },
         ),
     ]

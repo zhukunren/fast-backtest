@@ -15,6 +15,9 @@ from engine_v2.portfolio import (
     IntentNormalizer,
     ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    PyramidAddPortfolioPolicy,
+    RebalanceToTargetPortfolioPolicy,
+    RiskOverlayReducePortfolioPolicy,
     ScoreWeightedTopNPortfolioPolicy,
     PortfolioContext,
     SequentialEntryPortfolioPolicy,
@@ -1015,6 +1018,141 @@ def test_grid_rebalance_portfolio_policy_respects_max_add_count_from_position_me
     assert result.rejections[0].reason_code == "grid_max_add_count_reached"
     assert result.rejections[0].metadata["grid_add_count_before"] == 1
     assert result.rejections[0].metadata["max_add_count"] == 1
+
+
+def test_pyramid_add_portfolio_policy_adds_when_price_breaks_profit_step() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=1_000.0, equity=1_200.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 11.0
+
+    result = PyramidAddPortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        pyramid_step_pct=0.05,
+        pyramid_add_pct=0.25,
+        max_add_count=2,
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "buy", 6.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["source"] == "pyramid_add_policy"
+    assert result.orders[0].metadata["pyramid_action"] == "add"
+    assert result.orders[0].metadata["pyramid_add_count_after"] == 1
+    assert result.orders[0].metadata["pyramid_add_trigger_price"] == pytest.approx(10.5)
+
+
+def test_rebalance_to_target_portfolio_policy_reduces_and_increases_to_targets() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=120.0,
+            cost_basis=10.0,
+        ),
+        PositionLot(
+            symbol="BBB.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=10.0,
+            cost_basis=20.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=1_000.0, equity=2_000.0)
+
+    result = RebalanceToTargetPortfolioPolicy(
+        top_n=2,
+        lot_size=1,
+        sizing_denominator=2,
+        rebalance_tolerance_pct=0.0,
+        sell_timing="signal_close",
+    ).build_orders(
+        intents=(
+            SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),
+            SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
+        ),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 20.0),
+        ("BBB.SZ", "buy", 40.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["source"] == "rebalance_to_target_policy"
+    assert result.orders[0].metadata["rebalance_action"] == "reduce"
+    assert result.orders[1].metadata["rebalance_action"] == "increase"
+    assert result.orders[1].metadata["target_weight"] == pytest.approx(0.5)
+
+
+def test_risk_overlay_reduce_policy_reduces_positions_on_drawdown_trigger() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+        PositionLot(
+            symbol="BBB.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=40.0,
+            cost_basis=20.0,
+        ),
+    )
+    base_context = _make_context(existing_positions=existing, cash=0.0, equity=900.0)
+    context = PortfolioContext(
+        run_spec=base_context.run_spec,
+        market_data=base_context.market_data,
+        existing_positions=base_context.existing_positions,
+        cash=base_context.cash,
+        pending_proceeds=base_context.pending_proceeds,
+        margin_headroom=base_context.margin_headroom,
+        margin_debt=base_context.margin_debt,
+        equity=base_context.equity,
+        metadata={
+            "context_trade_date": "2024-01-02",
+            "context_peak_equity": 1_000.0,
+            "context_ledger_equity": 850.0,
+            "context_drawdown_pct": 0.15,
+        },
+    )
+
+    result = RiskOverlayReducePortfolioPolicy(
+        inner=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1),
+        risk_drawdown_pct=0.10,
+        risk_reduce_pct=0.50,
+        lot_size=1,
+        sell_timing="signal_close",
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "CCC.SZ", IntentSide.LONG, 3.0),),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 50.0),
+        ("BBB.SZ", "sell", 20.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].reason == "risk_overlay_reduce"
+    assert result.orders[0].metadata["source"] == "risk_overlay_reduce_policy"
+    assert result.orders[0].metadata["risk_current_drawdown_pct"] == pytest.approx(0.15)
 
 
 def test_max_positions_policy_rejects_new_entries_when_capacity_is_full() -> None:
