@@ -21,7 +21,8 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 # - runtime_scope 当前支持 long_only / long_short。
 # - execution.timing 是全局兼容字段；buy_timing/sell_timing 是买卖侧真实成交时点。
 # - 当前 production 已实现 buy_timing=next_open；sell_timing 支持 next_open / signal_close。
-# - portfolio.policy 当前支持 topn_equal_weight / sequential_entry / grid_rebalance。
+# - portfolio.policy 当前支持 topn_equal_weight / score_weighted_topn /
+#   sequential_entry / grid_rebalance。
 # - portfolio.entry_mode 当前 production 支持 batch_topn / sequential_entry / grid_rebalance。
 # - portfolio.sizing_method 当前只支持 equal_weight。
 # - portfolio.cash_allocation 当前只支持 buying_power_equal_weight。
@@ -30,6 +31,8 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 # - portfolio.add_position_mode 当前 production 支持 disabled / grid。
 # - portfolio.reduce_mode 当前 production 支持 signal_exit / grid。
 # - portfolio.rebalance_mode 当前 production 支持 disabled / grid。
+# - portfolio.managed_exit_mode 当前 production 支持 disabled / hold_n_days /
+#   take_profit_stop_loss / hold_n_days_or_take_profit_stop_loss。
 # - margin.enabled=false 时，所有 margin 金额/比例字段必须为 0。
 # - short_borrow.enabled=false 时，short borrow 利率和字段名必须为空或 0。
 # - long_only runtime 不能开启 short_borrow。
@@ -101,10 +104,14 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # - add_sizing_mode: 加仓 sizing 口径；disabled 模式保留 same_as_entry。
         # - reduce_mode: 减仓/退出模式；signal_exit=按策略退出信号卖出。
         # - rebalance_mode: 再平衡模式；disabled=不做组合再平衡。
+        # - managed_exit_mode: 规则管理退出；可按持仓交易日数、止盈/止损触发。
+        # - hold_n_days/take_profit_pct/stop_loss_pct: managed_exit 参数。
         # 约束：
         # - allow_position_expansion=false 时 max_positions 必须 >= top_n。
         # - fixed_slots 必须搭配 exit_releases_slot。
-        # - production compiler 当前接受 topn_equal_weight、sequential_entry 与 grid_rebalance。
+        # - production compiler 当前接受 topn_equal_weight、score_weighted_topn、
+        #   sequential_entry 与 grid_rebalance。
+        # - managed_exit_mode=disabled 时，hold_n_days/take_profit_pct/stop_loss_pct 必须为 0。
         # ==========================================================
         portfolio={
             "policy": "topn_equal_weight",
@@ -121,6 +128,10 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
             "add_sizing_mode": "same_as_entry",
             "reduce_mode": "signal_exit",
             "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
         },
         # ==========================================================
         # 执行规则（execution）

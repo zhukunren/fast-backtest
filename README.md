@@ -13,6 +13,7 @@
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
 - `projects/engine_v2/docs/ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md`（V2 主项目 consumer cutover：session selector、AI / validation / Web execution runtime smoke、rollback gate、默认 interleaved cutover 与 post-cutover 性能观测）
+- `projects/engine_v2/docs/ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md`（V2 LLM 规则生成完善：JSON overrides 契约、`score_weighted_topn`、持仓天数退出、止盈止损退出）
 - `projects/engine_v2/docs/ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md`（V2 网格再平衡规则：`cn_a_share_grid_v1` 模板、阈值加仓/减仓与 DSL 编译闭环）
 - `projects/engine_v2/docs/README.md`（V2 当前文档索引）
 - `docs/validation/strategy_validation.md`（策略验真）

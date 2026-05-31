@@ -27,6 +27,10 @@ RULE_PROFILE_SECTION_KEYS: dict[str, tuple[str, ...]] = {
         "add_sizing_mode",
         "reduce_mode",
         "rebalance_mode",
+        "managed_exit_mode",
+        "hold_n_days",
+        "take_profit_pct",
+        "stop_loss_pct",
         "grid_step_pct",
         "grid_add_pct",
         "grid_reduce_pct",
@@ -138,7 +142,12 @@ RULE_PROFILE_ALLOWED_RUNTIME_MODE = ("long_only", "long_short")
 RULE_PROFILE_ALLOWED_APPROVAL_STATUS = ("draft", "approved", "deprecated")
 RULE_PROFILE_ALLOWED_MISSING_POLICY = ("reject", "allow", "ignore")
 RULE_PROFILE_ALLOWED_DEPTH_MODE = ("single_level", "multi_level")
-RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES = ("topn_equal_weight", "sequential_entry", "grid_rebalance")
+RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES = (
+    "topn_equal_weight",
+    "score_weighted_topn",
+    "sequential_entry",
+    "grid_rebalance",
+)
 RULE_PROFILE_PLANNED_PORTFOLIO_POLICIES = (
     "signal_passthrough",
     "pyramid_add",
@@ -179,6 +188,17 @@ RULE_PROFILE_ALLOWED_REBALANCE_MODES = (
     *RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
     *RULE_PROFILE_PLANNED_REBALANCE_MODES,
 )
+RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES = (
+    "disabled",
+    "hold_n_days",
+    "take_profit_stop_loss",
+    "hold_n_days_or_take_profit_stop_loss",
+)
+RULE_PROFILE_PLANNED_MANAGED_EXIT_MODES: tuple[str, ...] = ()
+RULE_PROFILE_ALLOWED_MANAGED_EXIT_MODES = (
+    *RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES,
+    *RULE_PROFILE_PLANNED_MANAGED_EXIT_MODES,
+)
 RULE_PROFILE_PORTFOLIO_FIELD_DEFAULTS = {
     "entry_mode": "batch_topn",
     "add_position_mode": "disabled",
@@ -186,6 +206,10 @@ RULE_PROFILE_PORTFOLIO_FIELD_DEFAULTS = {
     "add_sizing_mode": "same_as_entry",
     "reduce_mode": "signal_exit",
     "rebalance_mode": "disabled",
+    "managed_exit_mode": "disabled",
+    "hold_n_days": 0,
+    "take_profit_pct": 0.0,
+    "stop_loss_pct": 0.0,
     "grid_step_pct": 0.05,
     "grid_add_pct": 0.25,
     "grid_reduce_pct": 0.25,
@@ -207,6 +231,7 @@ __all__ = [
     "RULE_PROFILE_ALLOWED_ADD_SIZING_MODES",
     "RULE_PROFILE_ALLOWED_ENTRY_MODES",
     "RULE_PROFILE_ALLOWED_MISSING_POLICY",
+    "RULE_PROFILE_ALLOWED_MANAGED_EXIT_MODES",
     "RULE_PROFILE_ALLOWED_ORDER_TYPES",
     "RULE_PROFILE_ALLOWED_PORTFOLIO_POLICIES",
     "RULE_PROFILE_ALLOWED_REBALANCE_MODES",
@@ -220,6 +245,7 @@ __all__ = [
     "RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES",
     "RULE_PROFILE_IMPLEMENTED_ADD_SIZING_MODES",
     "RULE_PROFILE_IMPLEMENTED_ENTRY_MODES",
+    "RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES",
     "RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES",
     "RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES",
     "RULE_PROFILE_IMPLEMENTED_REDUCE_MODES",
@@ -227,6 +253,7 @@ __all__ = [
     "RULE_PROFILE_PLANNED_ADD_POSITION_MODES",
     "RULE_PROFILE_PLANNED_ADD_SIZING_MODES",
     "RULE_PROFILE_PLANNED_ENTRY_MODES",
+    "RULE_PROFILE_PLANNED_MANAGED_EXIT_MODES",
     "RULE_PROFILE_PLANNED_PORTFOLIO_POLICIES",
     "RULE_PROFILE_PLANNED_REBALANCE_MODES",
     "RULE_PROFILE_PLANNED_REDUCE_MODES",

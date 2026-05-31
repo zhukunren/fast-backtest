@@ -8,7 +8,9 @@ from engine_v2.accounting import LongOnlyAccountingPolicy, LongShortAccountingPo
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy, LongShortNextOpenExecutionPolicy, TradabilityGuard
 from engine_v2.portfolio import (
     GridRebalancePortfolioPolicy,
+    ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    ScoreWeightedTopNPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
 )
@@ -51,6 +53,7 @@ def test_compiler_returns_runtime_bundle_with_expected_sections() -> None:
     assert bundle.audit_manifest["portfolio_policy"]["sell_timing"] == "signal_close"
     assert bundle.audit_manifest["portfolio_policy"]["add_position_mode"] == "disabled"
     assert bundle.audit_manifest["portfolio_policy"]["rebalance_mode"] == "disabled"
+    assert bundle.audit_manifest["portfolio_policy"]["managed_exit_mode"] == "disabled"
     assert bundle.validation_summary["schema"]["status"] == "ok"
     assert bundle.validation_summary["semantics"]["status"] == "ok"
     assert bundle.validation_summary["compatibility"]["status"] == "ok"
@@ -194,6 +197,51 @@ def test_compiler_builds_grid_rebalance_portfolio_policy() -> None:
     assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "grid_rebalance"
     assert bundle.audit_manifest["portfolio_policy"]["add_position_mode"] == "grid"
     assert bundle.audit_manifest["portfolio_policy"]["rebalance_mode"] == "grid"
+
+
+def test_compiler_builds_score_weighted_topn_portfolio_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    weighted = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "score_weighted_topn",
+            "entry_mode": "batch_topn",
+        },
+    )
+
+    bundle = compile_rule_profile(weighted, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, ScoreWeightedTopNPortfolioPolicy)
+    assert bundle.portfolio_policy.inner.sizing_denominator == 4
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "score_weighted_topn"
+
+
+def test_compiler_wraps_managed_exit_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    managed = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "hold_n_days_or_take_profit_stop_loss",
+            "hold_n_days": 10,
+            "take_profit_pct": 0.15,
+            "stop_loss_pct": 0.08,
+        },
+    )
+
+    bundle = compile_rule_profile(managed, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, ManagedExitPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner.inner, TopNEqualWeightPortfolioPolicy)
+    assert bundle.audit_manifest["portfolio_policy"]["managed_exit_mode"] == (
+        "hold_n_days_or_take_profit_stop_loss"
+    )
+    assert bundle.audit_manifest["portfolio_policy"]["hold_n_days"] == 10
+    assert bundle.audit_manifest["portfolio_policy"]["take_profit_pct"] == pytest.approx(0.15)
+    assert bundle.audit_manifest["portfolio_policy"]["stop_loss_pct"] == pytest.approx(0.08)
 
 
 def test_compiler_applies_defaults_for_legacy_portfolio_fields() -> None:

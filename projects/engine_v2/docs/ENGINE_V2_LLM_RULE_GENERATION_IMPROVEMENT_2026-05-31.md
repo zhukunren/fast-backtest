@@ -1,0 +1,131 @@
+# Engine V2 LLM Rule Generation Improvement
+
+**文档状态**: completed implementation record  
+**日期**: 2026-05-31  
+**范围**: V2 独立 rule DSL、AI 生成闭环、生产可编译交易规则族
+
+## 目标
+
+V2 不再适配旧策略 `trade_function(df)` 的交易规则写法。策略文件只负责把全市场 panel 转成 `SignalIntent`，交易规则由 `RuleProfileSpec` 描述，再由 `compile_rule_profile()` 编译成 runtime policy。
+
+LLM 生成规则的目标是：
+
+1. AI 只输出 JSON overrides，不输出引擎 Python 代码。
+2. 规则模板能表达常见交易规则，不限于 V1 固定槽位滚动。
+3. schema / semantic / compiler 三层都能拒绝越界字段和 planned family。
+4. 生产规则必须能在订单、拒单和 audit manifest 中追溯来源。
+5. 策略模板和规则模板成对工作：策略决定何时发信号，规则决定如何建仓、退出、成交和记账。
+
+## 已实施
+
+### 1. 机器可读 authoring contract
+
+`build_ai_rule_authoring_contract()` 增加 `output_contract`，固定 AI 输出边界：
+
+- 顶层只能是 `portfolio`、`execution`、`fees_taxes` 等允许 section。
+- 禁止输出 `metadata`。
+- production 只能使用 `status=implemented` 的字段和值。
+- contract 暴露 implemented / planned 的 portfolio family、字段说明、约束和示例。
+
+### 2. 规则族扩展
+
+新增 production 可编译 portfolio family：
+
+- `score_weighted_topn`
+  先按 score 取 TopN，再按正 signal score 分配 active slot budget。总预算仍受 `max_positions` 固定槽位和 live buying power 约束。
+
+新增 production 可编译 managed exit overlay：
+
+- `managed_exit_mode=hold_n_days`
+- `managed_exit_mode=take_profit_stop_loss`
+- `managed_exit_mode=hold_n_days_or_take_profit_stop_loss`
+
+managed exit 在每日组合构建前，根据当前真实持仓、`context_trade_date`、同日 close、`PositionLot.open_date` 和 `PositionLot.cost_basis` 追加 `exit_long` intent，再交给底层组合 policy 统一出卖单。
+
+### 3. 规则字段
+
+`portfolio` 新增字段：
+
+```python
+"managed_exit_mode": "disabled",
+"hold_n_days": 0,
+"take_profit_pct": 0.0,
+"stop_loss_pct": 0.0,
+```
+
+约束：
+
+- `disabled` 时上述三个参数必须为 0。
+- `hold_n_days` 需要 `hold_n_days > 0`。
+- `take_profit_stop_loss` 至少需要 `take_profit_pct > 0` 或 `stop_loss_pct > 0`。
+- `hold_n_days_or_take_profit_stop_loss` 同时需要 `hold_n_days > 0` 和至少一个止盈/止损阈值。
+
+## LLM 生成示例
+
+用户需求：“按信号分数加权买入 Top4，最多持仓 4 只，持仓 10 个交易日或盈利 15% 或亏损 8% 卖出。”
+
+AI 应输出：
+
+```json
+{
+  "portfolio": {
+    "policy": "score_weighted_topn",
+    "entry_mode": "batch_topn",
+    "top_n": 4,
+    "max_positions": 4,
+    "sizing_method": "equal_weight",
+    "cash_allocation": "buying_power_equal_weight",
+    "allow_position_expansion": false,
+    "entry_capacity_mode": "fixed_slots",
+    "replacement_policy": "exit_releases_slot",
+    "add_position_mode": "disabled",
+    "max_add_count": 0,
+    "add_sizing_mode": "same_as_entry",
+    "reduce_mode": "signal_exit",
+    "rebalance_mode": "disabled",
+    "managed_exit_mode": "hold_n_days_or_take_profit_stop_loss",
+    "hold_n_days": 10,
+    "take_profit_pct": 0.15,
+    "stop_loss_pct": 0.08
+  }
+}
+```
+
+策略模板仍只负责产生 `side=long` / `side=exit_long` / `score`。如果策略不产生卖出信号，managed exit 也可以独立生成退出 intent。
+
+## 验收
+
+本轮应覆盖：
+
+- authoring contract 暴露新 family 与示例，示例可编译。
+- `score_weighted_topn` 的订单权重按 score 分配。
+- managed exit 能根据持仓天数、止盈、止损生成退出订单。
+- compiler 能把新字段写入 audit manifest。
+- AI generator 能生成包含新规则的 approved profile 并编译。
+
+## 进度
+
+- [x] 文档落盘。
+- [x] schema 增加字段与枚举。
+- [x] portfolio policy 增加 `ScoreWeightedTopNPortfolioPolicy`。
+- [x] portfolio policy 增加 `ManagedExitPortfolioPolicy`。
+- [x] compiler 接入新 policy 与 managed exit wrapper。
+- [x] authoring contract、模板和测试更新。
+- [x] 增加 `tools/v2_rule_acceptance_matrix.py` 快速验收矩阵。
+- [x] 运行验证并记录结果。
+
+## 验证记录
+
+2026-05-31：
+
+```powershell
+python -m pytest projects\engine_v2\tests\test_portfolio_policy.py projects\engine_v2\tests\test_rule_profile_schema.py projects\engine_v2\tests\test_rule_profile_compiler.py projects\engine_v2\tests\test_rule_profile_ai_contract.py tests\test_ai_v2_rule_generator.py tests\test_v2_rule_acceptance_matrix.py -q
+```
+
+结果：`83 passed in 0.91s`。
+
+```powershell
+python tools\v2_rule_acceptance_matrix.py --json-out output\tools\v2_rule_acceptance_matrix.json
+```
+
+结果：`completed=3`，`total_orders=6`，`total_fills=6`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix.json`。

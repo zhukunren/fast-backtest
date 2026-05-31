@@ -12,6 +12,7 @@ from engine_v2.rules.schema import (
     RULE_PROFILE_ALLOWED_BUY_TIMING,
     RULE_PROFILE_ALLOWED_DEPTH_MODE,
     RULE_PROFILE_ALLOWED_ENTRY_MODES,
+    RULE_PROFILE_ALLOWED_MANAGED_EXIT_MODES,
     RULE_PROFILE_ALLOWED_MISSING_POLICY,
     RULE_PROFILE_ALLOWED_ORDER_TYPES,
     RULE_PROFILE_ALLOWED_PORTFOLIO_POLICIES,
@@ -25,6 +26,7 @@ from engine_v2.rules.schema import (
     RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES,
     RULE_PROFILE_IMPLEMENTED_ADD_SIZING_MODES,
     RULE_PROFILE_IMPLEMENTED_ENTRY_MODES,
+    RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES,
     RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES,
     RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
     RULE_PROFILE_IMPLEMENTED_REDUCE_MODES,
@@ -142,11 +144,21 @@ def validate_rule_profile_schema(spec: RuleProfileSpec) -> dict[str, Any]:
         value=_portfolio_field(spec, "rebalance_mode"),
         allowed=RULE_PROFILE_ALLOWED_REBALANCE_MODES,
     )
+    _validate_enum_value(
+        section="portfolio",
+        field_name="managed_exit_mode",
+        value=_portfolio_field(spec, "managed_exit_mode"),
+        allowed=RULE_PROFILE_ALLOWED_MANAGED_EXIT_MODES,
+    )
     _require_positive_int(spec.portfolio.get("top_n"), "portfolio.top_n")
     _require_positive_int(spec.portfolio.get("max_positions"), "portfolio.max_positions")
     _require_non_negative_int(_portfolio_field(spec, "max_add_count"), "portfolio.max_add_count")
+    _require_non_negative_int(_portfolio_field(spec, "hold_n_days"), "portfolio.hold_n_days")
+    _require_non_negative_number(_portfolio_field(spec, "take_profit_pct"), "portfolio.take_profit_pct")
+    _require_non_negative_number(_portfolio_field(spec, "stop_loss_pct"), "portfolio.stop_loss_pct")
     _validate_grid_schema_constraints(spec)
     _validate_add_position_schema_constraints(spec)
+    _validate_managed_exit_schema_constraints(spec)
     _validate_enum_sequence(
         section="execution",
         field_name="supported_order_types",
@@ -292,6 +304,7 @@ def validate_rule_profile_semantics(
             )
     _validate_add_position_schema_constraints(spec)
     _validate_grid_schema_constraints(spec)
+    _validate_managed_exit_schema_constraints(spec)
     _validate_portfolio_policy_entry_mode(spec)
 
     return {
@@ -408,11 +421,52 @@ def _validate_grid_schema_constraints(spec: RuleProfileSpec) -> None:
         raise InvalidEngineRequestError("portfolio.grid_reduce_pct must be less than or equal to 1.")
 
 
+def _validate_managed_exit_schema_constraints(spec: RuleProfileSpec) -> None:
+    mode = str(_portfolio_field(spec, "managed_exit_mode"))
+    hold_n_days = int(_portfolio_field(spec, "hold_n_days"))
+    take_profit_pct = float(_portfolio_field(spec, "take_profit_pct"))
+    stop_loss_pct = float(_portfolio_field(spec, "stop_loss_pct"))
+    if mode == "disabled":
+        if hold_n_days != 0:
+            raise InvalidEngineRequestError(
+                "portfolio.managed_exit_mode='disabled' requires portfolio.hold_n_days=0."
+            )
+        if take_profit_pct != 0.0:
+            raise InvalidEngineRequestError(
+                "portfolio.managed_exit_mode='disabled' requires portfolio.take_profit_pct=0."
+            )
+        if stop_loss_pct != 0.0:
+            raise InvalidEngineRequestError(
+                "portfolio.managed_exit_mode='disabled' requires portfolio.stop_loss_pct=0."
+            )
+        return
+    if mode == "hold_n_days" and hold_n_days <= 0:
+        raise InvalidEngineRequestError(
+            "portfolio.managed_exit_mode='hold_n_days' requires portfolio.hold_n_days > 0."
+        )
+    if mode == "take_profit_stop_loss" and take_profit_pct <= 0 and stop_loss_pct <= 0:
+        raise InvalidEngineRequestError(
+            "portfolio.managed_exit_mode='take_profit_stop_loss' requires take_profit_pct or stop_loss_pct."
+        )
+    if mode == "hold_n_days_or_take_profit_stop_loss":
+        if hold_n_days <= 0:
+            raise InvalidEngineRequestError(
+                "portfolio.managed_exit_mode='hold_n_days_or_take_profit_stop_loss' requires "
+                "portfolio.hold_n_days > 0."
+            )
+        if take_profit_pct <= 0 and stop_loss_pct <= 0:
+            raise InvalidEngineRequestError(
+                "portfolio.managed_exit_mode='hold_n_days_or_take_profit_stop_loss' requires "
+                "take_profit_pct or stop_loss_pct."
+            )
+
+
 def _validate_portfolio_policy_entry_mode(spec: RuleProfileSpec) -> None:
     policy = str(spec.portfolio.get("policy"))
     entry_mode = str(_portfolio_field(spec, "entry_mode"))
     allowed_pairs = {
         "topn_equal_weight": "batch_topn",
+        "score_weighted_topn": "batch_topn",
         "sequential_entry": "sequential_entry",
         "grid_rebalance": "grid_rebalance",
     }
@@ -551,6 +605,11 @@ def _require_production_compilable_portfolio_rules(spec: RuleProfileSpec) -> Non
             "rebalance_mode",
             _portfolio_field(spec, "rebalance_mode"),
             RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
+        ),
+        (
+            "managed_exit_mode",
+            _portfolio_field(spec, "managed_exit_mode"),
+            RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES,
         ),
     )
     for field_name, value, allowed in checks:

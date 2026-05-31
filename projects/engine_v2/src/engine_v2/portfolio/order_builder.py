@@ -27,7 +27,7 @@ from engine_v2.portfolio.context import PortfolioContext
 from .normalizer import IntentNormalizer
 from .protocols import PortfolioBuildResult
 from .rankers import TopNRankPolicy
-from .sizers import EqualWeightSizingPolicy
+from .sizers import EqualWeightSizingPolicy, ScoreWeightedSizingPolicy
 
 
 @dataclass(slots=True)
@@ -187,7 +187,7 @@ class TopNEqualWeightPortfolioPolicy:
                                 before=cash_state_before,
                                 after=cash_state,
                             ),
-                            "source": "topn_equal_weight_policy",
+                            "source": self._metadata_source(),
                             **order_request.metadata,
                         },
                     )
@@ -329,7 +329,7 @@ class TopNEqualWeightPortfolioPolicy:
                                 before=cash_state_before,
                                 after=cash_state,
                             ),
-                            "source": "topn_equal_weight_policy",
+                            "source": self._metadata_source(),
                             **order_request.metadata,
                         },
                     )
@@ -504,6 +504,9 @@ class TopNEqualWeightPortfolioPolicy:
         resolved = tuple(sorted(pd.Timestamp(value).strftime("%Y-%m-%d") for value in dates))
         self._calendar_trade_dates_cache[cache_key] = resolved
         return resolved
+
+    def _metadata_source(self) -> str:
+        return "topn_equal_weight_policy"
 
 
 @dataclass(slots=True)
@@ -761,6 +764,26 @@ class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                 order_index += 1
 
         return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
+
+
+@dataclass(slots=True)
+class ScoreWeightedTopNPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
+    """Select TopN entry intents and size them by positive signal score."""
+
+    sizing_policy: ScoreWeightedSizingPolicy = field(default_factory=ScoreWeightedSizingPolicy)
+
+    def __post_init__(self) -> None:
+        gross_weight = float(getattr(self.sizing_policy, "gross_weight", 1.0))
+        score_floor = float(getattr(self.sizing_policy, "score_floor", 0.0))
+        TopNEqualWeightPortfolioPolicy.__post_init__(self)
+        self.sizing_policy = ScoreWeightedSizingPolicy(
+            gross_weight=gross_weight,
+            denominator=self.sizing_denominator,
+            score_floor=score_floor,
+        )
+
+    def _metadata_source(self) -> str:
+        return "score_weighted_topn_policy"
 
 
 @dataclass(slots=True)
@@ -1344,6 +1367,151 @@ class SignalPassthroughPortfolioPolicy:
         return PortfolioBuildResult(orders=tuple(orders))
 
 
+@dataclass(frozen=True, slots=True)
+class ManagedExitPortfolioPolicy:
+    """Append rule-managed long exits before delegating to a portfolio policy."""
+
+    inner: Any
+    managed_exit_mode: str = "disabled"
+    hold_n_days: int = 0
+    take_profit_pct: float = 0.0
+    stop_loss_pct: float = 0.0
+
+    def __post_init__(self) -> None:
+        allowed_modes = {
+            "disabled",
+            "hold_n_days",
+            "take_profit_stop_loss",
+            "hold_n_days_or_take_profit_stop_loss",
+        }
+        if self.managed_exit_mode not in allowed_modes:
+            raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.managed_exit_mode is unsupported.")
+        if self.hold_n_days < 0:
+            raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.hold_n_days must be non-negative.")
+        if self.take_profit_pct < 0:
+            raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.take_profit_pct must be non-negative.")
+        if self.stop_loss_pct < 0:
+            raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.stop_loss_pct must be non-negative.")
+        if self.managed_exit_mode in {"hold_n_days", "hold_n_days_or_take_profit_stop_loss"}:
+            if self.hold_n_days <= 0:
+                raise InvalidEngineRequestError(
+                    "ManagedExitPortfolioPolicy.hold_n_days must be positive for hold-day exits."
+                )
+        if self.managed_exit_mode in {"take_profit_stop_loss", "hold_n_days_or_take_profit_stop_loss"}:
+            if self.take_profit_pct <= 0 and self.stop_loss_pct <= 0:
+                raise InvalidEngineRequestError(
+                    "ManagedExitPortfolioPolicy requires take_profit_pct or stop_loss_pct for profit/loss exits."
+                )
+        if self.managed_exit_mode == "disabled":
+            if self.hold_n_days or self.take_profit_pct or self.stop_loss_pct:
+                raise InvalidEngineRequestError(
+                    "ManagedExitPortfolioPolicy disabled mode requires all managed-exit parameters to be zero."
+                )
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> PortfolioBuildResult:
+        if self.managed_exit_mode == "disabled" or not context.existing_positions:
+            return _normalize_portfolio_build_result(self.inner.build_orders(intents=intents, context=context))
+
+        normalized_existing = tuple(intents)
+        synthetic_exits = self._build_managed_exit_intents(
+            intents=normalized_existing,
+            context=context,
+        )
+        if not synthetic_exits:
+            return _normalize_portfolio_build_result(self.inner.build_orders(intents=normalized_existing, context=context))
+        return _normalize_portfolio_build_result(
+            self.inner.build_orders(
+                intents=(*normalized_existing, *synthetic_exits),
+                context=context,
+            )
+        )
+
+    def _build_managed_exit_intents(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[SignalIntent, ...]:
+        context_trade_date = _context_trade_date(context)
+        if context_trade_date is None:
+            return ()
+        explicit_exit_symbols = {
+            intent.symbol
+            for intent in intents
+            if isinstance(intent, SignalIntent)
+            and intent.trade_date == context_trade_date
+            and intent.side is IntentSide.EXIT_LONG
+        }
+
+        reasons_by_symbol: dict[str, set[str]] = {}
+        for lot in sorted(context.existing_positions, key=lambda item: (item.symbol, item.open_date)):
+            if lot.side is not PositionSide.LONG:
+                raise InvalidEngineRequestError("ManagedExitPortfolioPolicy only supports long positions.")
+            if lot.symbol in explicit_exit_symbols:
+                continue
+            reasons = self._exit_reasons_for_lot(lot=lot, trade_date=context_trade_date, context=context)
+            if not reasons:
+                continue
+            bucket = reasons_by_symbol.setdefault(lot.symbol, set())
+            bucket.update(reasons)
+        synthetic: list[SignalIntent] = []
+        reason_order = ("hold_n_days", "take_profit", "stop_loss")
+        for symbol in sorted(reasons_by_symbol, key=str.casefold):
+            reasons = tuple(reason for reason in reason_order if reason in reasons_by_symbol[symbol])
+            synthetic.append(
+                SignalIntent(
+                    trade_date=context_trade_date,
+                    symbol=symbol,
+                    side=IntentSide.EXIT_LONG,
+                    score=float(1_000_000.0 + len(reasons)),
+                    metadata={
+                        "requested_reason": "managed_exit",
+                        "managed_exit_mode": self.managed_exit_mode,
+                        "managed_exit_reasons": tuple(reasons),
+                        "hold_n_days": int(self.hold_n_days),
+                        "take_profit_pct": float(self.take_profit_pct),
+                        "stop_loss_pct": float(self.stop_loss_pct),
+                        "managed_exit_source": "managed_exit_portfolio_policy",
+                    },
+                )
+            )
+        return tuple(synthetic)
+
+    def _exit_reasons_for_lot(
+        self,
+        *,
+        lot: PositionLot,
+        trade_date: str,
+        context: PortfolioContext,
+    ) -> tuple[str, ...]:
+        reasons: list[str] = []
+        if self.managed_exit_mode in {"hold_n_days", "hold_n_days_or_take_profit_stop_loss"}:
+            holding_days = _holding_trade_days(
+                open_date=lot.open_date,
+                trade_date=trade_date,
+                context=context,
+            )
+            if holding_days >= self.hold_n_days:
+                reasons.append("hold_n_days")
+
+        if self.managed_exit_mode in {"take_profit_stop_loss", "hold_n_days_or_take_profit_stop_loss"}:
+            reference_price = _lookup_same_day_close(symbol=lot.symbol, trade_date=trade_date, context=context)
+            cost_basis = float(lot.cost_basis)
+            if cost_basis <= 0:
+                raise InvalidEngineRequestError("ManagedExitPortfolioPolicy requires positive cost_basis.")
+            if self.take_profit_pct > 0 and reference_price >= cost_basis * (1.0 + self.take_profit_pct):
+                reasons.append("take_profit")
+            if self.stop_loss_pct > 0 and reference_price <= cost_basis * (1.0 - self.stop_loss_pct):
+                reasons.append("stop_loss")
+
+        return tuple(reasons)
+
+
 def _aggregate_long_positions(context: PortfolioContext) -> dict[str, float]:
     quantities: dict[str, float] = {}
     for lot in context.existing_positions:
@@ -1402,6 +1570,60 @@ def _topn_budget_base(
             return 0.0
         return max(0.0, equity) + max(0.0, cash_state.margin_headroom)
     return cash_state.buying_power
+
+
+def _normalize_portfolio_build_result(result: PortfolioBuildResult | Sequence[Order]) -> PortfolioBuildResult:
+    if isinstance(result, PortfolioBuildResult):
+        return result
+    return PortfolioBuildResult(orders=tuple(result))
+
+
+def _context_trade_date(context: PortfolioContext) -> str | None:
+    raw = context.metadata.get("context_trade_date") if isinstance(context.metadata, Mapping) else None
+    if raw is None or str(raw).strip() == "":
+        return None
+    return pd.Timestamp(str(raw)).strftime("%Y-%m-%d")
+
+
+def _holding_trade_days(*, open_date: str, trade_date: str, context: PortfolioContext) -> int:
+    trade_dates = _resolve_calendar_trade_dates(context=context)
+    if not trade_dates:
+        opened = pd.Timestamp(open_date)
+        current = pd.Timestamp(trade_date)
+        if current < opened:
+            return 0
+        return int((current - opened).days)
+    open_stamp = pd.Timestamp(open_date).strftime("%Y-%m-%d")
+    current_stamp = pd.Timestamp(trade_date).strftime("%Y-%m-%d")
+    return sum(1 for item in trade_dates if open_stamp < item <= current_stamp)
+
+
+def _lookup_same_day_close(*, symbol: str, trade_date: str, context: PortfolioContext) -> float:
+    frame = context.market_data.prices.frames.get(symbol)
+    if not isinstance(frame, pd.DataFrame):
+        raise InvalidEngineRequestError(f"Missing price frame for symbol={symbol!r}.")
+    if "trade_date" not in frame.columns:
+        raise InvalidEngineRequestError(f"Price frame for symbol={symbol!r} missing 'trade_date'.")
+    if "close" not in frame.columns:
+        raise InvalidEngineRequestError(f"Price frame for symbol={symbol!r} missing 'close'.")
+    normalized = frame
+    if not is_datetime64_any_dtype(frame["trade_date"]):
+        normalized = frame.copy()
+        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+    if not normalized["trade_date"].is_monotonic_increasing:
+        normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    dates = pd.DatetimeIndex(normalized["trade_date"])
+    target = pd.Timestamp(trade_date)
+    position = int(dates.searchsorted(target, side="left"))
+    if position >= len(normalized) or dates[position] != target:
+        raise InvalidEngineRequestError(
+            f"No same-day close price was available for symbol={symbol!r} trade_date={trade_date!r}."
+        )
+    return _coerce_positive_price(
+        price=normalized["close"].iloc[position],
+        symbol=symbol,
+        column="close",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1538,6 +1760,16 @@ def _resolve_signal_order_request(*, intent: SignalIntent, default_reason: str) 
         )
 
     request_metadata: dict[str, Any] = {}
+    for metadata_key in (
+        "managed_exit_mode",
+        "managed_exit_reasons",
+        "hold_n_days",
+        "take_profit_pct",
+        "stop_loss_pct",
+        "managed_exit_source",
+    ):
+        if metadata_key in metadata:
+            request_metadata[metadata_key] = metadata[metadata_key]
     if requested_order_type is not None:
         request_metadata["requested_order_type"] = requested_order_type.value
     if requested_tif is not None:
@@ -1781,6 +2013,8 @@ def _optional_lower_text(value: object, *, normalize_case: bool = True) -> str |
 
 __all__ = [
     "GridRebalancePortfolioPolicy",
+    "ManagedExitPortfolioPolicy",
+    "ScoreWeightedTopNPortfolioPolicy",
     "SequentialEntryPortfolioPolicy",
     "SignalPassthroughPortfolioPolicy",
     "TopNEqualWeightPortfolioPolicy",

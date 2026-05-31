@@ -1,0 +1,196 @@
+"""Run a deterministic Engine V2 rule DSL acceptance matrix."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Sequence
+
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE_V2_SRC = ROOT / "projects" / "engine_v2" / "src"
+if str(ENGINE_V2_SRC) not in sys.path:
+    sys.path.insert(0, str(ENGINE_V2_SRC))
+
+from engine_v2.accounting import LongOnlyAccountingPolicy  # noqa: E402
+from engine_v2.api import EngineRequest, RunSpec, run_backtest_v2_interleaved  # noqa: E402
+from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar  # noqa: E402
+from engine_v2.domain import ExecutionTiming, Frequency, IntentSide, SignalIntent  # noqa: E402
+from engine_v2.rules import build_cn_a_share_cash_v1_template, compile_rule_profile  # noqa: E402
+
+
+@dataclass(frozen=True, slots=True)
+class FixedIntentStrategy:
+    intents: tuple[SignalIntent, ...]
+
+    def generate_intents(
+        self,
+        *,
+        run_spec: RunSpec,
+        market_data: MarketDataBundle,
+    ) -> Sequence[SignalIntent]:
+        del run_spec, market_data
+        return self.intents
+
+
+def _market_data() -> MarketDataBundle:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"])
+    frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": dates,
+                "open": [10.0, 10.0, 10.0, 12.0],
+                "close": [10.0, 10.0, 12.0, 12.0],
+                "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": dates,
+                "open": [20.0, 20.0, 20.0, 20.0],
+                "close": [20.0, 20.0, 20.0, 20.0],
+                "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
+            }
+        ),
+    }
+    return MarketDataBundle(
+        prices=PricePanel(frames=frames),
+        calendar=TradingCalendar(tuple(pd.Timestamp(item).strftime("%Y-%m-%d") for item in dates)),
+    )
+
+
+def _run_spec() -> RunSpec:
+    return RunSpec(
+        start_date="2024-01-02",
+        end_date="2024-01-05",
+        universe=("AAA.SZ", "BBB.SZ"),
+        benchmark=None,
+        frequency=Frequency.DAILY,
+        execution_timing=ExecutionTiming.NEXT_OPEN,
+        initial_cash=10_000.0,
+        sell_cash_settlement_lag=1,
+    )
+
+
+def _compile(overrides: dict[str, Any]):
+    base = build_cn_a_share_cash_v1_template()
+    profile = replace(base, portfolio={**dict(base.portfolio), **dict(overrides)})
+    return compile_rule_profile(profile, runtime_mode="long_only")
+
+
+def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, Any]:
+    bundle = _compile(portfolio_overrides)
+    run_spec = _run_spec()
+    market_data = _market_data()
+    request = EngineRequest(
+        run_spec=run_spec,
+        strategy=FixedIntentStrategy(
+            (
+                SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+                SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
+            )
+        ),
+        market_data=market_data,
+        portfolio_policy=bundle.portfolio_policy,
+        execution_policy=bundle.execution_policy,
+        accounting_policy=bundle.accounting_policy if bundle.accounting_policy else LongOnlyAccountingPolicy(),
+        metadata={"case_id": case_id},
+    )
+    result = run_backtest_v2_interleaved(request)
+    return {
+        "case_id": case_id,
+        "status": "completed",
+        "portfolio_policy": bundle.audit_manifest["portfolio_policy"],
+        "order_count": len(result.orders),
+        "fill_count": len(result.fills),
+        "rejection_count": len(result.rejections),
+        "orders": [
+            {
+                "trade_date": order.trade_date,
+                "symbol": order.symbol,
+                "side": order.side.value,
+                "quantity": float(order.quantity),
+                "reason": order.reason,
+                "source": order.metadata.get("source"),
+                "target_weight": order.metadata.get("target_weight"),
+                "managed_exit_reasons": order.metadata.get("managed_exit_reasons"),
+            }
+            for order in result.orders
+        ],
+        "fills": [
+            {
+                "trade_date": fill.trade_date,
+                "symbol": fill.symbol,
+                "side": fill.side.value,
+                "quantity": float(fill.quantity),
+                "price": float(fill.price),
+            }
+            for fill in result.fills
+        ],
+    }
+
+
+def run_matrix() -> dict[str, Any]:
+    cases = [
+        (
+            "topn_equal_weight_default",
+            {},
+        ),
+        (
+            "score_weighted_topn",
+            {
+                "policy": "score_weighted_topn",
+                "entry_mode": "batch_topn",
+            },
+        ),
+        (
+            "managed_exit_take_profit",
+            {
+                "managed_exit_mode": "take_profit_stop_loss",
+                "take_profit_pct": 0.15,
+                "stop_loss_pct": 0.08,
+            },
+        ),
+    ]
+    records = [_run_case(case_id, overrides) for case_id, overrides in cases]
+    return {
+        "artifact_type": "engine_v2_rule_acceptance_matrix",
+        "schema_version": 1,
+        "case_count": len(records),
+        "summary": {
+            "completed": sum(1 for item in records if item["status"] == "completed"),
+            "total_orders": sum(int(item["order_count"]) for item in records),
+            "total_fills": sum(int(item["fill_count"]) for item in records),
+            "total_rejections": sum(int(item["rejection_count"]) for item in records),
+        },
+        "cases": records,
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run Engine V2 rule DSL acceptance cases.")
+    parser.add_argument(
+        "--json-out",
+        default=str(ROOT / "output" / "tools" / "v2_rule_acceptance_matrix.json"),
+        help="Path for the JSON report.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    payload = run_matrix()
+    output = Path(args.json_out)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    print(f"[v2-rule-matrix] report={output}")
+    print(json.dumps(payload["summary"], ensure_ascii=True, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

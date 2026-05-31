@@ -5,6 +5,8 @@ This folder contains canonical templates used for AI or manual strategy creation
 ## Templates
 - `template.py`: TopN derived from portfolio 5x2 starter with clear `<editable>` blocks.
 - `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `projects.factor_research.factorlab.bridge` instead of being hardcoded inside the strategy.
+- `v2_panel_strategy_template.py`: V2-native signal template; LLM should implement panel features and `build_v2_signals(panel)` here.
+- `v2_rule_template.py`: V2 trading-rule template; LLM should edit only `RuleProfileSpec` rules here, such as `score_weighted_topn`, `managed_exit_mode`, costs, settlement, and execution timing.
 - Both V1 signal templates include optional full-market cross-sectional rank support through `use_market_rank` and `build_market_features(df)`.
 - Strategies may also expose optional `build_panel_features(panel)` for the `stock_daily_all` panel fast path; it computes shared single-stock and cross-sectional columns before the engine splits the panel back into per-stock `trade_function(df)` inputs. Advanced strategies may expose `build_panel_signals(panel)` to return final `direction` rows directly and skip per-stock `trade_function()`.
 - Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).
@@ -43,6 +45,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 - `sort_spec` is required; its columns must exist in the returned df and be numeric.
 - For full-market rank, set `use_market_rank=True`, keep `market_rank_feature_col` aligned with `build_market_features()`, and use `sort_spec=["+market_rank"]` or another configured rank column.
 - For panel fast path, keep `trade_function(df)` single-stock compatible. It may read columns produced by `build_panel_features(panel)`, such as `ma5`, `ma10`, or `volume_rank_pct`, but should not require a full-market dataframe. Use `build_panel_signals(panel)` only when the strategy can produce final `direction`/`score` for all stocks at panel level.
+- For V2-native strategy generation, keep signal logic in `v2_panel_strategy_template.py` and trading rules in `v2_rule_template.py`. Do not put `trade_function`, `STRATEGY_META`, or signal generation into a V2 rule module.
 - Strategies must output `buy_signal_raw/sell_signal_raw`; the engine will derive final signals.
 - `build_time_ok(stock_code)` should return an index df with `time_ok`, and `apply_timing_filter` aligns it to the stock df.
 - Execution semantics: buy at next-day open, sell at signal-day close; next-day sell signals are shifted to avoid T+1 violations.

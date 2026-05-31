@@ -163,6 +163,55 @@ def test_rule_profile_schema_accepts_grid_rebalance_fields() -> None:
     assert result["status"] == "ok"
 
 
+def test_rule_profile_schema_accepts_managed_exit_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    managed = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "hold_n_days_or_take_profit_stop_loss",
+            "hold_n_days": 10,
+            "take_profit_pct": 0.15,
+            "stop_loss_pct": 0.08,
+        },
+    )
+
+    result = validate_rule_profile_schema(managed)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_rejects_disabled_managed_exit_with_params() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 10,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="hold_n_days"):
+        validate_rule_profile_schema(invalid)
+
+
+def test_rule_profile_schema_rejects_take_profit_stop_loss_without_thresholds() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "take_profit_stop_loss",
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="take_profit_pct"):
+        validate_rule_profile_schema(invalid)
+
+
 def test_rule_profile_schema_rejects_disabled_add_with_nonzero_add_count() -> None:
     spec = build_cn_a_share_cash_v1_template()
     invalid = replace(

@@ -5,6 +5,8 @@ from .context import PortfolioContext
 from .normalizer import IntentNormalizer
 from .order_builder import (
     GridRebalancePortfolioPolicy,
+    ManagedExitPortfolioPolicy,
+    ScoreWeightedTopNPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     SignalPassthroughPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
@@ -18,10 +20,12 @@ __all__ = [
     "EqualWeightSizingPolicy",
     "GridRebalancePortfolioPolicy",
     "IntentNormalizer",
+    "ManagedExitPortfolioPolicy",
     "MaxPositionsPortfolioPolicy",
     "PortfolioBuildResult",
     "PortfolioContext",
     "PortfolioPolicy",
+    "ScoreWeightedTopNPortfolioPolicy",
     "SequentialEntryPortfolioPolicy",
     "SignalPassthroughPortfolioPolicy",
     "TopNEqualWeightPortfolioPolicy",

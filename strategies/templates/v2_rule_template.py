@@ -75,19 +75,23 @@ def build_rule_profile() -> RuleProfileSpec:
         # ==========================================================
         # 组合规则（决定如何建仓、加仓、减仓、再平衡）
         # 字段说明：
-        # - policy: topn_equal_weight / sequential_entry / grid_rebalance。
+        # - policy: topn_equal_weight / score_weighted_topn / sequential_entry / grid_rebalance。
         # - entry_mode: batch_topn / sequential_entry / grid_rebalance。
         # - top_n: 每个交易日最多接收多少个入场候选。
         # - max_positions: 最大同时持仓数，也是等权预算分母。
         # - add_position_mode: disabled / grid。
         # - reduce_mode: signal_exit / grid。
         # - rebalance_mode: disabled / grid。
+        # - managed_exit_mode: disabled / hold_n_days / take_profit_stop_loss /
+        #   hold_n_days_or_take_profit_stop_loss。
+        # - hold_n_days/take_profit_pct/stop_loss_pct: 持仓天数、止盈、止损退出参数。
         # - grid_step_pct/grid_add_pct/grid_reduce_pct: 网格加减仓参数。
         # 约束：
         # - allow_position_expansion=False 时 max_positions >= top_n。
         # - fixed_slots 必须搭配 replacement_policy=exit_releases_slot。
         # - 非网格策略保持 add_position_mode=disabled、max_add_count=0。
         # - 网格策略需同时设置 policy/entry_mode/reduce_mode/rebalance_mode 为 grid。
+        # - managed_exit_mode=disabled 时，hold_n_days/take_profit_pct/stop_loss_pct 必须为 0。
         # ==========================================================
         portfolio={
             "policy": "topn_equal_weight",
@@ -104,6 +108,10 @@ def build_rule_profile() -> RuleProfileSpec:
             "add_sizing_mode": "same_as_entry",
             "reduce_mode": "signal_exit",
             "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
             "grid_step_pct": 0.05,
             "grid_add_pct": 0.25,
             "grid_reduce_pct": 0.25,

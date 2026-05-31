@@ -13,7 +13,9 @@ from engine_v2.portfolio import (
     EqualWeightSizingPolicy,
     GridRebalancePortfolioPolicy,
     IntentNormalizer,
+    ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    ScoreWeightedTopNPortfolioPolicy,
     PortfolioContext,
     SequentialEntryPortfolioPolicy,
     SignalPassthroughPortfolioPolicy,
@@ -135,6 +137,32 @@ def test_topn_rank_policy_and_equal_weight_sizer_are_deterministic() -> None:
 
     assert [intent.symbol for intent in selected] == ["AAA.SZ", "BBB.SZ"]
     assert weights == {"AAA.SZ": 0.5, "BBB.SZ": 0.5}
+
+
+def test_score_weighted_topn_portfolio_policy_sizes_by_signal_score() -> None:
+    context = _make_context(
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+        cash=1_000.0,
+        equity=1_000.0,
+    )
+    intents = (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
+    )
+
+    result = ScoreWeightedTopNPortfolioPolicy(top_n=2, lot_size=1, sizing_denominator=2).build_orders(
+        intents=intents,
+        context=context,
+    )
+
+    assert [(order.symbol, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", 75.0),
+        ("BBB.SZ", 12.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["target_weight"] == pytest.approx(0.75)
+    assert result.orders[1].metadata["target_weight"] == pytest.approx(0.25)
+    assert result.orders[0].metadata["source"] == "score_weighted_topn_policy"
 
 
 def test_topn_equal_weight_portfolio_policy_builds_entry_and_exit_orders() -> None:
@@ -1123,3 +1151,80 @@ def test_max_positions_policy_preserves_inner_topn_ordering() -> None:
     assert len(result.rejections) == 1
     assert result.rejections[0].symbol == "BBB.SZ"
     assert result.rejections[0].reason_code == "max_positions_reached"
+
+
+def test_managed_exit_policy_exits_after_holding_days() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=0.0, equity=1_100.0)
+    context = PortfolioContext(
+        run_spec=context.run_spec,
+        market_data=context.market_data,
+        existing_positions=context.existing_positions,
+        cash=context.cash,
+        pending_proceeds=context.pending_proceeds,
+        margin_headroom=context.margin_headroom,
+        margin_debt=context.margin_debt,
+        equity=context.equity,
+        metadata={"context_trade_date": "2024-01-02"},
+    )
+    policy = ManagedExitPortfolioPolicy(
+        inner=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1, sell_timing="signal_close"),
+        managed_exit_mode="hold_n_days",
+        hold_n_days=1,
+    )
+
+    result = policy.build_orders(intents=(), context=context)
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 100.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].reason == "managed_exit"
+    assert result.orders[0].metadata["managed_exit_mode"] == "hold_n_days"
+    assert result.orders[0].metadata["managed_exit_reasons"] == ("hold_n_days",)
+
+
+def test_managed_exit_policy_exits_on_take_profit_or_stop_loss() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=0.0, equity=1_200.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 12.0
+    context = PortfolioContext(
+        run_spec=context.run_spec,
+        market_data=context.market_data,
+        existing_positions=context.existing_positions,
+        cash=context.cash,
+        pending_proceeds=context.pending_proceeds,
+        margin_headroom=context.margin_headroom,
+        margin_debt=context.margin_debt,
+        equity=context.equity,
+        metadata={"context_trade_date": "2024-01-02"},
+    )
+    policy = ManagedExitPortfolioPolicy(
+        inner=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1, sell_timing="signal_close"),
+        managed_exit_mode="take_profit_stop_loss",
+        take_profit_pct=0.15,
+        stop_loss_pct=0.08,
+    )
+
+    result = policy.build_orders(intents=(), context=context)
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 100.0),
+    ]
+    assert result.orders[0].metadata["managed_exit_reasons"] == ("take_profit",)

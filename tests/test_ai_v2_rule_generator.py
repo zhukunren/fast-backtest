@@ -160,6 +160,48 @@ def test_v2_rule_generator_can_generate_current_v1_default_rule_profile_subset()
     assert bundle.run_spec_overrides["sell_cash_settlement_lag"] == 1
 
 
+def test_v2_rule_generator_builds_score_weighted_managed_exit_rule_profile() -> None:
+    response = json.dumps(
+        {
+            "portfolio": {
+                "policy": "score_weighted_topn",
+                "entry_mode": "batch_topn",
+                "top_n": 4,
+                "max_positions": 4,
+                "sizing_method": "equal_weight",
+                "cash_allocation": "buying_power_equal_weight",
+                "allow_position_expansion": False,
+                "entry_capacity_mode": "fixed_slots",
+                "replacement_policy": "exit_releases_slot",
+                "add_position_mode": "disabled",
+                "max_add_count": 0,
+                "add_sizing_mode": "same_as_entry",
+                "reduce_mode": "signal_exit",
+                "rebalance_mode": "disabled",
+                "managed_exit_mode": "hold_n_days_or_take_profit_stop_loss",
+                "hold_n_days": 10,
+                "take_profit_pct": 0.15,
+                "stop_loss_pct": 0.08,
+            }
+        }
+    )
+    generator = V2RuleGenerator(DummyLLMClient(response), repo_root=Path(__file__).resolve().parents[1])
+
+    result = generator.generate(
+        "按分数加权Top4建仓，最多4只，持仓10天或止盈15%或止损8%卖出。",
+        owner="test_ai",
+    )
+
+    profile = result["approved_profile"]
+    manifest = result["compiled_rules"].audit_manifest["portfolio_policy"]
+    assert profile.portfolio["policy"] == "score_weighted_topn"
+    assert manifest["policy"] == "score_weighted_topn"
+    assert manifest["managed_exit_mode"] == "hold_n_days_or_take_profit_stop_loss"
+    assert manifest["hold_n_days"] == 10
+    assert manifest["take_profit_pct"] == pytest.approx(0.15)
+    assert manifest["stop_loss_pct"] == pytest.approx(0.08)
+
+
 def test_v2_rule_generator_rejects_current_v1_only_legacy_fields() -> None:
     response = json.dumps(
         {

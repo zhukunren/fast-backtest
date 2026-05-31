@@ -7,7 +7,9 @@ from engine_v2.accounting import LongOnlyAccountingPolicy, LongShortAccountingPo
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy, LongShortNextOpenExecutionPolicy, TradabilityGuard
 from engine_v2.portfolio import (
     GridRebalancePortfolioPolicy,
+    ManagedExitPortfolioPolicy,
     MaxPositionsPortfolioPolicy,
+    ScoreWeightedTopNPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
 )
@@ -20,6 +22,7 @@ from engine_v2.rules.schema import (
     RULE_PROFILE_IMPLEMENTED_ADD_POSITION_MODES,
     RULE_PROFILE_IMPLEMENTED_ADD_SIZING_MODES,
     RULE_PROFILE_IMPLEMENTED_ENTRY_MODES,
+    RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES,
     RULE_PROFILE_IMPLEMENTED_PORTFOLIO_POLICIES,
     RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
     RULE_PROFILE_IMPLEMENTED_REDUCE_MODES,
@@ -115,6 +118,7 @@ def _compile_portfolio_policy(spec: RuleProfileSpec) -> Any:
 
     _require_compiler_supported_portfolio_rules(spec)
     inner = _build_inner_portfolio_policy(spec)
+    inner = _wrap_managed_exit_policy(spec, inner)
     return MaxPositionsPortfolioPolicy(
         inner=inner,
         max_positions=int(spec.portfolio.get("max_positions", spec.portfolio.get("top_n", 1))),
@@ -147,6 +151,10 @@ def _portfolio_policy_manifest(spec: RuleProfileSpec) -> dict[str, Any]:
         "add_sizing_mode": str(_portfolio_field(spec, "add_sizing_mode")),
         "reduce_mode": str(_portfolio_field(spec, "reduce_mode")),
         "rebalance_mode": str(_portfolio_field(spec, "rebalance_mode")),
+        "managed_exit_mode": str(_portfolio_field(spec, "managed_exit_mode")),
+        "hold_n_days": int(_portfolio_field(spec, "hold_n_days")),
+        "take_profit_pct": float(_portfolio_field(spec, "take_profit_pct")),
+        "stop_loss_pct": float(_portfolio_field(spec, "stop_loss_pct")),
         "grid_step_pct": float(_portfolio_field(spec, "grid_step_pct")),
         "grid_add_pct": float(_portfolio_field(spec, "grid_add_pct")),
         "grid_reduce_pct": float(_portfolio_field(spec, "grid_reduce_pct")),
@@ -180,7 +188,22 @@ def _build_inner_portfolio_policy(spec: RuleProfileSpec) -> Any:
             grid_reduce_pct=float(_portfolio_field(spec, "grid_reduce_pct")),
             max_add_count=int(_portfolio_field(spec, "max_add_count")),
         )
+    if policy_name == "score_weighted_topn":
+        return ScoreWeightedTopNPortfolioPolicy(**common, sizing_denominator=max_positions)
     return TopNEqualWeightPortfolioPolicy(**common, sizing_denominator=max_positions)
+
+
+def _wrap_managed_exit_policy(spec: RuleProfileSpec, inner: Any) -> Any:
+    managed_exit_mode = str(_portfolio_field(spec, "managed_exit_mode"))
+    if managed_exit_mode == "disabled":
+        return inner
+    return ManagedExitPortfolioPolicy(
+        inner=inner,
+        managed_exit_mode=managed_exit_mode,
+        hold_n_days=int(_portfolio_field(spec, "hold_n_days")),
+        take_profit_pct=float(_portfolio_field(spec, "take_profit_pct")),
+        stop_loss_pct=float(_portfolio_field(spec, "stop_loss_pct")),
+    )
 
 
 def _require_compiler_supported_portfolio_rules(spec: RuleProfileSpec) -> None:
@@ -202,6 +225,11 @@ def _require_compiler_supported_portfolio_rules(spec: RuleProfileSpec) -> None:
             "rebalance_mode",
             _portfolio_field(spec, "rebalance_mode"),
             RULE_PROFILE_IMPLEMENTED_REBALANCE_MODES,
+        ),
+        (
+            "managed_exit_mode",
+            _portfolio_field(spec, "managed_exit_mode"),
+            RULE_PROFILE_IMPLEMENTED_MANAGED_EXIT_MODES,
         ),
     )
     for field_name, value, allowed in checks:

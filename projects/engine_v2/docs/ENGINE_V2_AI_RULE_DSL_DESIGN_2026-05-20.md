@@ -35,7 +35,7 @@ portfolio.add_position_mode = disabled
 portfolio.rebalance_mode = disabled
 ```
 
-`topn_equal_weight` 支持 TopN 等权建仓、最大持仓数、卖出释放槽位、逐笔订单执行和逐笔拒单诊断；它按固定 `max_positions` 槽位分母分配 buying power，例如 `max_positions=4` 时每个新入场候选约 25% 仓位，不按当天实际入选数量放大单票仓位。`sequential_entry` 支持按信号排序逐笔建仓，每笔使用当下剩余 buying power 重新 sizing。逐笔加仓、分批减仓和再平衡仍未进入 production。
+`topn_equal_weight` 支持 TopN 等权建仓、最大持仓数、卖出释放槽位、逐笔订单执行和逐笔拒单诊断；它按固定 `max_positions` 槽位分母分配 buying power，例如 `max_positions=4` 时每个新入场候选约 25% 仓位，不按当天实际入选数量放大单票仓位。`score_weighted_topn` 在同一固定槽位预算内按信号分数分配入场预算。`sequential_entry` 支持按信号排序逐笔建仓，每笔使用当下剩余 buying power 重新 sizing。持仓天数、止盈、止损退出已通过 managed exit overlay 进入 production；逐笔加仓、分批减仓和周期再平衡仍未进入 production。
 
 ## 当前实施入口
 
@@ -83,6 +83,7 @@ python -m engine_v2.rules.cli show-authoring-contract
 | family | 状态 | 用途 |
 |---|---|---|
 | `topn_equal_weight` | implemented | 当前默认，TopN 等权建仓 |
+| `score_weighted_topn` | implemented | TopN 入场后按信号分数分配 active slot budget |
 | `sequential_entry` | implemented | 按信号顺序逐笔建仓，逐笔消耗现金 |
 | `signal_passthrough` | partial | 信号直接指定订单数量，主要用于测试和高级策略 |
 | `pyramid_add` | planned | 盈利或信号增强后金字塔加仓 |
@@ -107,18 +108,23 @@ portfolio = {
     "add_sizing_mode": "same_as_entry",
     "reduce_mode": "signal_exit",
     "rebalance_mode": "disabled",
+    "managed_exit_mode": "disabled",
+    "hold_n_days": 0,
+    "take_profit_pct": 0.0,
+    "stop_loss_pct": 0.0,
 }
 ```
 
 当前代码已把 `entry_mode`、`add_position_mode`、`max_add_count`、`add_sizing_mode`、`reduce_mode`、`rebalance_mode` 纳入 schema，用于表达 AI 生成的组合规则意图。production compiler 接受当前已实现组合：
 
 ```text
-policy = topn_equal_weight | sequential_entry
+policy = topn_equal_weight | score_weighted_topn | sequential_entry
 entry_mode = batch_topn | sequential_entry
 add_position_mode = disabled
 add_sizing_mode = same_as_entry
 reduce_mode = signal_exit
 rebalance_mode = disabled
+managed_exit_mode = disabled | hold_n_days | take_profit_stop_loss | hold_n_days_or_take_profit_stop_loss
 ```
 
 planned 规则族可以进入 draft 规则表达，但不能进入 production runtime。

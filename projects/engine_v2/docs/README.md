@@ -8,21 +8,22 @@
 
 1. `ENGINE_V2_ADAPTER_STRUCTURE_CLEANUP_IMPLEMENTATION_2026-05-18.md` - **当前结构清理主线**：同步规则 runtime 命名，并拆出 production adapter 子包。
 2. `ENGINE_V2_PRODUCTION_ROLLOUT_IMPLEMENTATION_2026-05-18.md` - **当前 rollout implementation 主线**：执行 production IO、calendar / corporate action、broker rule、observability、approval 与 default entrypoint cutover 的真实实现。
-3. `ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md` - **AI 组合/交易规则 DSL 设计**：冻结“AI 只读模板生成规则配置、V2 编译器负责校验和落地”的边界；当前 production 已实现 `topn_equal_weight`、`sequential_entry`、`grid_rebalance` 三类 long-only portfolio family，其余加仓/再平衡/risk overlay family 仍是 planned。
-4. `ENGINE_V2_FIXED_SLOT_SIZING_IMPLEMENTATION_2026-05-20.md` - **固定槽位 sizing 与成交时点修复**：修正 V2 默认 TopN 等权从“当天入选数等分现金”到“按模板 `max_positions` 固定槽位切分组合权益，并受 live buying power 约束”；production 模板已支持 `buy_timing=next_open + sell_timing=signal_close`，三窗口 TopN overlap 全部对齐，剩余差异下沉到 `ledger_or_net_value_gap`。
-5. `ENGINE_V2_SEQUENTIAL_ENTRY_RULE_IMPLEMENTATION_2026-05-20.md` - **逐笔建仓规则实现**：把 `sequential_entry` 从 AI DSL planned family 提升为 production 可编译组合规则；第一版只实现逐笔建仓，不开放加仓和再平衡。
-6. `ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md` - **网格再平衡规则实现**：把 `grid_rebalance` 提升为 production 可编译 portfolio family，支持基础建仓、阈值加仓、阈值减仓、`max_add_count` 计数透传和固定槽位部分减仓容量保护。
-7. `validation/pydantic.md` - **规则 DSL 校验协议**：记录 `RuleProfileSpec` schema / semantic / production compiler 三层校验，以及 AI rule DSL 已进入 schema 但 planned family 不可进入 production runtime 的边界。
-8. `ENGINE_V2_RULE_PROFILE_PRODUCTIZATION_IMPLEMENTATION_2026-05-18.md` - **规则生成产品化实现**：规则领域层、模板、校验、catalog、explain、编译器与单入口 runtime 接线已落地；已扩展 portfolio section，并完成 long-only `topn_equal_weight`、`sequential_entry`、`grid_rebalance` 模板到 `PortfolioPolicy` 的编译闭环，production request builder 的 long-only portfolio policy 已从 compiled bundle 获取；AI draft / explain / diff 已覆盖 portfolio 规则；后续目标已登记 interleaved runtime，用于承接依赖真实 ledger state 的组合规则。
-9. `ENGINE_V2_NATIVE_PANEL_STRATEGY_IMPLEMENTATION_2026-05-31.md` - **当前 V2 原生策略主线**：把 legacy strategy adapter 降级为 fallback，新增 LLM 模板友好的 panel signals -> intents 原生路径，并继续让交易规则通过 RuleProfileSpec 编译。
-10. `ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - **已完成 V2 行情性能主线**：让 root native runner 复用 V1 panel / Parquet 行情读取层，减少逐股 MySQL 读取耗时，同时保持 V2 engine 语义不变。
-11. `ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - **当前主项目 consumer cutover 主线**：根项目默认引擎仍为 `run.engine=v2`，V1 通过 `RUN_ENGINE=v1` / `[run] engine=v1` 显式 rollback；当前 live V2 入口已从历史 root V2 request mapper 解耦，`app/session_engine_selector.py` 直接调度 `app/engine_v2_session_runner.py`，由该 runner 独立解析 universe、加载/规范化 price frames、构造原生 `EngineRequest` 并返回 `EngineV2SessionResult` + 原生 `RunResult`；V1 仍返回 `PortfolioRunResult`。历史 mapper、parity 和性能记录继续作为审计资料保留，不再代表当前主执行边界。
-12. `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段（rollout_gate_ready）、Gate状态、时间线、下一步行动。
-13. `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
-14. `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
-15. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
-16. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则，包含优先采用干净方案、避免以最小修改累积技术债和结构债。
-17. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+3. `ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md` - **LLM 规则生成完善记录**：将 `score_weighted_topn`、持仓天数退出、止盈止损退出接入 production compiler，并固定 AI 只输出 JSON overrides 的机器可读契约。
+4. `ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md` - **AI 组合/交易规则 DSL 设计**：冻结“AI 只读模板生成规则配置、V2 编译器负责校验和落地”的边界；当前 production 已实现 `topn_equal_weight`、`score_weighted_topn`、`sequential_entry`、`grid_rebalance` 四类 long-only portfolio family，其余加仓/再平衡/risk overlay family 仍是 planned。
+5. `ENGINE_V2_FIXED_SLOT_SIZING_IMPLEMENTATION_2026-05-20.md` - **固定槽位 sizing 与成交时点修复**：修正 V2 默认 TopN 等权从“当天入选数等分现金”到“按模板 `max_positions` 固定槽位切分组合权益，并受 live buying power 约束”；production 模板已支持 `buy_timing=next_open + sell_timing=signal_close`，三窗口 TopN overlap 全部对齐，剩余差异下沉到 `ledger_or_net_value_gap`。
+6. `ENGINE_V2_SEQUENTIAL_ENTRY_RULE_IMPLEMENTATION_2026-05-20.md` - **逐笔建仓规则实现**：把 `sequential_entry` 从 AI DSL planned family 提升为 production 可编译组合规则；第一版只实现逐笔建仓，不开放加仓和再平衡。
+7. `ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md` - **网格再平衡规则实现**：把 `grid_rebalance` 提升为 production 可编译 portfolio family，支持基础建仓、阈值加仓、阈值减仓、`max_add_count` 计数透传和固定槽位部分减仓容量保护。
+8. `validation/pydantic.md` - **规则 DSL 校验协议**：记录 `RuleProfileSpec` schema / semantic / production compiler 三层校验，以及 AI rule DSL 已进入 schema 但 planned family 不可进入 production runtime 的边界。
+9. `ENGINE_V2_RULE_PROFILE_PRODUCTIZATION_IMPLEMENTATION_2026-05-18.md` - **规则生成产品化实现**：规则领域层、模板、校验、catalog、explain、编译器与单入口 runtime 接线已落地；已扩展 portfolio section，并完成 long-only `topn_equal_weight`、`sequential_entry`、`grid_rebalance` 模板到 `PortfolioPolicy` 的编译闭环，production request builder 的 long-only portfolio policy 已从 compiled bundle 获取；AI draft / explain / diff 已覆盖 portfolio 规则；后续目标已登记 interleaved runtime，用于承接依赖真实 ledger state 的组合规则。
+10. `ENGINE_V2_NATIVE_PANEL_STRATEGY_IMPLEMENTATION_2026-05-31.md` - **当前 V2 原生策略主线**：把 legacy strategy adapter 降级为 fallback，新增 LLM 模板友好的 panel signals -> intents 原生路径，并继续让交易规则通过 RuleProfileSpec 编译。
+11. `ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - **已完成 V2 行情性能主线**：让 root native runner 复用 V1 panel / Parquet 行情读取层，减少逐股 MySQL 读取耗时，同时保持 V2 engine 语义不变。
+12. `ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - **当前主项目 consumer cutover 主线**：根项目默认引擎仍为 `run.engine=v2`，V1 通过 `RUN_ENGINE=v1` / `[run] engine=v1` 显式 rollback；当前 live V2 入口已从历史 root V2 request mapper 解耦，`app/session_engine_selector.py` 直接调度 `app/engine_v2_session_runner.py`，由该 runner 独立解析 universe、加载/规范化 price frames、构造原生 `EngineRequest` 并返回 `EngineV2SessionResult` + 原生 `RunResult`；V1 仍返回 `PortfolioRunResult`。历史 mapper、parity 和性能记录继续作为审计资料保留，不再代表当前主执行边界。
+13. `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段（rollout_gate_ready）、Gate状态、时间线、下一步行动。
+14. `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
+15. `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
+16. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
+17. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则，包含优先采用干净方案、避免以最小修改累积技术债和结构债。
+18. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 近期已完成主线
 

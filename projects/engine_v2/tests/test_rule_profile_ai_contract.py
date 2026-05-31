@@ -39,11 +39,14 @@ def test_ai_rule_authoring_contract_exposes_portfolio_rule_families() -> None:
     assert contract["current_default_template_id"] == "cn_a_share_cash_v1"
     assert contract["current_default_portfolio_family"] == "topn_equal_weight"
     assert contract["portfolio_rule_families"]["topn_equal_weight"]["status"] == "implemented"
+    assert contract["portfolio_rule_families"]["score_weighted_topn"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["sequential_entry"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["grid_rebalance"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["pyramid_add"]["status"] == "planned"
     assert "buy_timing" in contract["sections"]["execution"]["implemented_fields"]
     assert "sell_timing" in contract["sections"]["execution"]["implemented_fields"]
+    assert contract["sections"]["portfolio"]["fields"]["managed_exit_mode"]["status"] == "implemented"
+    assert "metadata" in contract["output_contract"]["forbidden_top_level_sections"]
     assert contract["planned_profile_example"]["portfolio"]["policy"] == "pyramid_add"
 
 
@@ -108,6 +111,40 @@ def test_ai_rule_authoring_contract_grid_example_is_compilable() -> None:
     assert bundle.audit_manifest["portfolio_policy"]["policy"] == "grid_rebalance"
     assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "grid_rebalance"
     assert bundle.audit_manifest["portfolio_policy"]["grid_step_pct"] == pytest.approx(0.05)
+
+
+def test_ai_rule_authoring_contract_score_weighted_example_is_compilable() -> None:
+    contract = build_ai_rule_authoring_contract()
+    example = contract["score_weighted_topn_profile_example"]
+    draft = build_ai_draft_rule_profile(
+        template_id="cn_a_share_cash_v1",
+        owner="ai_generator",
+        overrides=example,
+    )
+
+    result = validate_rule_profile_schema(draft)
+    bundle = compile_rule_profile(draft, runtime_mode="long_only")
+
+    assert result["status"] == "ok"
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "score_weighted_topn"
+
+
+def test_ai_rule_authoring_contract_managed_exit_example_is_compilable() -> None:
+    contract = build_ai_rule_authoring_contract()
+    example = contract["managed_exit_profile_example"]
+    draft = build_ai_draft_rule_profile(
+        template_id="cn_a_share_cash_v1",
+        owner="ai_generator",
+        overrides=example,
+    )
+
+    result = validate_rule_profile_schema(draft)
+    bundle = compile_rule_profile(draft, runtime_mode="long_only")
+
+    assert result["status"] == "ok"
+    assert bundle.audit_manifest["portfolio_policy"]["managed_exit_mode"] == (
+        "hold_n_days_or_take_profit_stop_loss"
+    )
 
 
 def test_ai_contract_can_override_portfolio_rules_with_template_constraints() -> None:

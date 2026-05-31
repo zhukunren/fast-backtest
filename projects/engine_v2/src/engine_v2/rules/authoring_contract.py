@@ -20,6 +20,24 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
         "production_compiler": "engine_v2.rules.compile_rule_profile",
         "current_default_template_id": "cn_a_share_cash_v1",
         "current_default_portfolio_family": "topn_equal_weight",
+        "output_contract": {
+            "root_type": "json_object",
+            "allowed_top_level_sections": (
+                "portfolio",
+                "execution",
+                "tradability",
+                "fees_taxes",
+                "settlement",
+                "margin",
+                "short_borrow",
+                "order_controls",
+                "liquidity",
+                "observability",
+                "compatibility",
+            ),
+            "forbidden_top_level_sections": ("metadata",),
+            "production_rule": "Use only fields and values whose status is implemented.",
+        },
         "field_status_values": ("implemented", "partial", "planned"),
         "rule_family_status_values": ("implemented", "partial", "planned"),
         "global_constraints": (
@@ -33,6 +51,11 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                 "status": "implemented",
                 "description": "Select TopN entry intents and allocate target budget from portfolio equity by fixed max_positions slots.",
                 "compiled_policy": "MaxPositionsPortfolioPolicy(TopNEqualWeightPortfolioPolicy)",
+            },
+            "score_weighted_topn": {
+                "status": "implemented",
+                "description": "Select TopN entry intents and allocate the active slot budget proportionally to positive signal scores.",
+                "compiled_policy": "MaxPositionsPortfolioPolicy(ScoreWeightedTopNPortfolioPolicy)",
             },
             "signal_passthrough": {
                 "status": "partial",
@@ -68,7 +91,12 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                 "fields": {
                     "policy": {
                         "status": "implemented",
-                        "allowed_values": ("topn_equal_weight", "sequential_entry", "grid_rebalance"),
+                        "allowed_values": (
+                            "topn_equal_weight",
+                            "score_weighted_topn",
+                            "sequential_entry",
+                            "grid_rebalance",
+                        ),
                         "description": "Portfolio policy family compiled by the current production runtime.",
                     },
                     "top_n": {
@@ -136,6 +164,31 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                         "allowed_values": ("disabled", "grid", "periodic", "signal_triggered"),
                         "description": "Portfolio rebalance trigger mode; grid is production-ready, schedule-based modes are draft-only.",
                     },
+                    "managed_exit_mode": {
+                        "status": "implemented",
+                        "allowed_values": (
+                            "disabled",
+                            "hold_n_days",
+                            "take_profit_stop_loss",
+                            "hold_n_days_or_take_profit_stop_loss",
+                        ),
+                        "description": "Rule-managed exit overlay appended before portfolio construction.",
+                    },
+                    "hold_n_days": {
+                        "status": "implemented",
+                        "type": "non_negative_int",
+                        "description": "Exit an existing long position after this many trading days when managed_exit_mode uses hold-day exits.",
+                    },
+                    "take_profit_pct": {
+                        "status": "implemented",
+                        "type": "non_negative_number",
+                        "description": "Exit when same-day close is at least cost_basis * (1 + take_profit_pct).",
+                    },
+                    "stop_loss_pct": {
+                        "status": "implemented",
+                        "type": "non_negative_number",
+                        "description": "Exit when same-day close is at most cost_basis * (1 - stop_loss_pct).",
+                    },
                     "grid_step_pct": {
                         "status": "implemented",
                         "type": "positive_number",
@@ -153,8 +206,9 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                     },
                 },
                 "implemented_constraints": (
-                    "policy must be topn_equal_weight, sequential_entry, or grid_rebalance.",
+                    "policy must be topn_equal_weight, score_weighted_topn, sequential_entry, or grid_rebalance.",
                     "policy=topn_equal_weight requires entry_mode=batch_topn.",
+                    "policy=score_weighted_topn requires entry_mode=batch_topn.",
                     "policy=sequential_entry requires entry_mode=sequential_entry.",
                     "policy=grid_rebalance requires entry_mode=grid_rebalance, add_position_mode=grid, add_sizing_mode=fixed_pct, reduce_mode=grid, rebalance_mode=grid.",
                     "sizing_method must be equal_weight.",
@@ -164,6 +218,10 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                     "entry_capacity_mode=fixed_slots requires replacement_policy=exit_releases_slot.",
                     "add_position_mode=disabled requires max_add_count=0 and add_sizing_mode=same_as_entry.",
                     "rebalance_mode=disabled or grid is production-compilable.",
+                    "managed_exit_mode=disabled requires hold_n_days=0, take_profit_pct=0, and stop_loss_pct=0.",
+                    "managed_exit_mode=hold_n_days requires hold_n_days > 0.",
+                    "managed_exit_mode=take_profit_stop_loss requires take_profit_pct > 0 or stop_loss_pct > 0.",
+                    "managed_exit_mode=hold_n_days_or_take_profit_stop_loss requires hold_n_days > 0 and take_profit_pct > 0 or stop_loss_pct > 0.",
                 ),
             },
             "execution": {
@@ -227,6 +285,8 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
             },
         },
         "implemented_profile_example": _topn_equal_weight_profile_example(),
+        "score_weighted_topn_profile_example": _score_weighted_topn_profile_example(),
+        "managed_exit_profile_example": _managed_exit_profile_example(),
         "sequential_entry_profile_example": _sequential_entry_profile_example(),
         "grid_rebalance_profile_example": _grid_rebalance_profile_example(),
         "planned_profile_example": _planned_pyramid_add_profile_example(),
@@ -255,7 +315,71 @@ def _topn_equal_weight_profile_example() -> dict[str, Any]:
             "add_sizing_mode": "same_as_entry",
             "reduce_mode": "signal_exit",
             "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
         }
+    }
+
+
+def _score_weighted_topn_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "score_weighted_topn",
+            "entry_mode": "batch_topn",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
+        },
+    }
+
+
+def _managed_exit_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "topn_equal_weight",
+            "entry_mode": "batch_topn",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+            "managed_exit_mode": "hold_n_days_or_take_profit_stop_loss",
+            "hold_n_days": 10,
+            "take_profit_pct": 0.15,
+            "stop_loss_pct": 0.08,
+        },
     }
 
 
@@ -278,6 +402,10 @@ def _sequential_entry_profile_example() -> dict[str, Any]:
             "add_sizing_mode": "same_as_entry",
             "reduce_mode": "signal_exit",
             "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
         }
     }
 
@@ -304,6 +432,10 @@ def _grid_rebalance_profile_example() -> dict[str, Any]:
             "add_sizing_mode": "fixed_pct",
             "reduce_mode": "grid",
             "rebalance_mode": "grid",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
             "grid_step_pct": 0.05,
             "grid_add_pct": 0.25,
             "grid_reduce_pct": 0.25,
@@ -333,6 +465,10 @@ def _planned_pyramid_add_profile_example() -> dict[str, Any]:
             "add_sizing_mode": "decay",
             "reduce_mode": "partial_reduce",
             "rebalance_mode": "signal_triggered",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
         },
     }
 
