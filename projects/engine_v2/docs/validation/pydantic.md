@@ -97,3 +97,26 @@ CLI 等价入口：
 ```powershell
 python -m engine_v2.rules.cli show-authoring-contract
 ```
+
+## 生成后 runtime smoke
+
+AI 生成的 V2 规则模块不直接进入主回测。固定闭环为：
+
+1. LLM 只输出 JSON overrides。
+2. `V2RuleGenerator` 合成 `RuleProfileSpec`，并通过 schema / semantic / compiler 校验。
+3. `ai.cli --v2-rule` 写出单文件规则模块。
+4. 默认执行 `run_rule_profile_smoke()`，在 deterministic synthetic market 上完成 portfolio -> order -> execution -> accounting 链路。
+
+命令入口：
+
+```powershell
+python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
+```
+
+已有规则模块可直接进入验收矩阵：
+
+```powershell
+python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
+```
+
+`--rule-module` 接受可 import 模块名或仓库内 `.py` 路径；loader 会拒绝包含 `trade_function`、`Strategy`、`generate_intents` 等信号策略入口的文件，避免把信号策略误当交易规则模板。

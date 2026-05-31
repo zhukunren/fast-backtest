@@ -12,6 +12,7 @@ from ai.v2_rule_generator import (
 )
 from ai.cli import _path_to_module
 from app.engine_v2_rule_loader import load_engine_v2_rule_profile
+from tools.v2_rule_acceptance_matrix import run_rule_profile_smoke
 
 
 pytestmark = pytest.mark.unit
@@ -279,6 +280,31 @@ def test_write_rule_module_round_trips_through_root_loader(tmp_path: Path) -> No
     assert loaded.metadata.template_id == "cn_a_share_cash_v1"
     assert loaded.metadata.approval_status == "approved"
     assert loaded.portfolio["policy"] == "topn_equal_weight"
+
+
+def test_generated_v2_rule_profile_passes_runtime_smoke() -> None:
+    response = json.dumps(
+        {
+            "portfolio": {
+                "policy": "score_weighted_topn",
+                "entry_mode": "batch_topn",
+                "top_n": 4,
+                "max_positions": 4,
+                "managed_exit_mode": "take_profit_stop_loss",
+                "take_profit_pct": 0.15,
+                "stop_loss_pct": 0.08,
+            }
+        }
+    )
+    generator = V2RuleGenerator(DummyLLMClient(response), repo_root=Path(__file__).resolve().parents[1])
+
+    result = generator.generate("按分数加权Top4，止盈15%，止损8%。", owner="test_ai")
+    record = run_rule_profile_smoke(result["approved_profile"], rule_reference="generated_unit_rule")
+
+    assert record["status"] == "completed"
+    assert record["rule_reference"] == "generated_unit_rule"
+    assert record["portfolio_policy"]["policy"] == "score_weighted_topn"
+    assert record["rule_profile_summary"]["portfolio_policy"] == "score_weighted_topn"
 
 
 def test_cli_path_to_module_only_returns_importable_module_paths() -> None:

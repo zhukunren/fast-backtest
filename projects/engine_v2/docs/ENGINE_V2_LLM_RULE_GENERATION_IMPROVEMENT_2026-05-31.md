@@ -102,6 +102,21 @@ AI 应输出：
 - managed exit 能根据持仓天数、止盈、止损生成退出订单。
 - compiler 能把新字段写入 audit manifest。
 - AI generator 能生成包含新规则的 approved profile 并编译。
+- AI CLI 生成规则后默认执行 deterministic runtime smoke；如需只生成文件，可显式加 `--skip-v2-rule-validation`。
+
+生成并验收单个 V2 规则模块：
+
+```powershell
+python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，最多持仓4只，持仓10个交易日或盈利15%或亏损8%卖出。" --v2-rule-validation-json-out output\tools\score_weighted_exit_rule_smoke.json
+```
+
+对已有规则模块运行矩阵验收：
+
+```powershell
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_rule_acceptance_matrix_with_template.json
+```
+
+`--rule-module` 支持仓库内 `.py` 路径或可 import 的模块名。矩阵会保留内置三类 production case，并额外追加 `external_rule_profile`，用于确认该模块可被 root loader 加载、通过 schema / semantic validation、编译并在 synthetic market 上完成下单/成交链路。
 
 ## 进度
 
@@ -112,6 +127,8 @@ AI 应输出：
 - [x] compiler 接入新 policy 与 managed exit wrapper。
 - [x] authoring contract、模板和测试更新。
 - [x] 增加 `tools/v2_rule_acceptance_matrix.py` 快速验收矩阵。
+- [x] `tools/v2_rule_acceptance_matrix.py` 支持外部 `--rule-module`。
+- [x] `ai.cli --v2-rule` 默认执行生成后 runtime smoke，并支持输出 smoke JSON。
 - [x] 运行验证并记录结果。
 
 ## 验证记录
@@ -129,3 +146,17 @@ python tools\v2_rule_acceptance_matrix.py --json-out output\tools\v2_rule_accept
 ```
 
 结果：`completed=3`，`total_orders=6`，`total_fills=6`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix.json`。
+
+2026-05-31 追加闭环验证：
+
+```powershell
+python -m pytest tests\test_v2_rule_acceptance_matrix.py tests\test_ai_v2_rule_generator.py -q
+```
+
+结果：`12 passed in 0.92s`。
+
+```powershell
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output\tools\v2_rule_acceptance_matrix_with_template.json
+```
+
+结果：`completed=4`，`total_orders=8`，`total_fills=8`，`total_rejections=1`。报告已写入 `output/tools/v2_rule_acceptance_matrix_with_template.json`。

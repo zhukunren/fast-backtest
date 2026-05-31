@@ -121,6 +121,13 @@ python tools/<script>.py --help
     python tools/check_summary_table_indexes.py --table stock_daily_all --json-out output/tools/panel_benchmark/summary_table_indexes.json
     python tools/check_summary_table_indexes.py --table stock_daily_all --apply
     ```
+- `tools/v2_rule_acceptance_matrix.py`
+  - 用途：对 Engine V2 rule DSL 运行 deterministic runtime smoke；可追加校验一个已有 `RuleProfileSpec` 规则模块。
+  - 常用：
+    ```powershell
+    python tools/v2_rule_acceptance_matrix.py
+    python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
+    ```
 
 ### 策略 / 信号
 
@@ -153,6 +160,13 @@ python tools/<script>.py --help
   - 常用：
     ```powershell
     python tools/benchmark_ai_models.py --max-iters 2 --candidate-count 3
+    ```
+- `python -m ai.cli --v2-rule`
+  - 用途：按自然语言生成 Engine V2 规则模块。AI 只生成 JSON overrides，本地会编译为 `RuleProfileSpec`，写出 `.py` 后默认执行 runtime smoke。
+  - 常用：
+    ```powershell
+    python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
+    python -m ai.cli --v2-rule --name draft_rule --request "保持默认A股TopN规则。" --skip-v2-rule-validation
     ```
 - 因子工具已迁入独立项目：`projects/factor_research/tools/evaluate_factor.py`
   - 用途：评估单个因子模块并输出结果 JSON

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -130,6 +131,15 @@ def main() -> int:
         help="V2 规则模块输出路径，默认 output/ai_runs/v2_rules/<name>.py",
     )
     parser.add_argument(
+        "--skip-v2-rule-validation",
+        action="store_true",
+        help="跳过 V2 规则生成后的本地 runtime smoke 校验",
+    )
+    parser.add_argument(
+        "--v2-rule-validation-json-out",
+        help="V2 规则生成后 smoke 校验报告输出路径，默认不落盘",
+    )
+    parser.add_argument(
         "--candidate-count",
         type=int,
         help="每轮候选数（默认使用配置 ai.candidates_per_iter）",
@@ -188,6 +198,22 @@ def main() -> int:
                 owner="ai_cli",
             )
             written = write_rule_module(result["approved_profile"], output_path)
+            validation = None
+            if not args.skip_v2_rule_validation:
+                from tools.v2_rule_acceptance_matrix import run_rule_profile_smoke
+
+                validation = run_rule_profile_smoke(
+                    result["approved_profile"],
+                    case_id="generated_rule_profile",
+                    rule_reference=str(written),
+                )
+                if args.v2_rule_validation_json_out:
+                    validation_path = Path(args.v2_rule_validation_json_out)
+                    validation_path.parent.mkdir(parents=True, exist_ok=True)
+                    validation_path.write_text(
+                        json.dumps(validation, ensure_ascii=False, indent=2, sort_keys=True),
+                        encoding="utf-8",
+                    )
         except Exception as e:
             print(f"[错误] V2规则生成失败: {e}")
             return 1
@@ -196,6 +222,15 @@ def main() -> int:
         print(f"  rule_module_path: {written}")
         print(f"  template_id: {result['approved_profile'].metadata.template_id}")
         print(f"  portfolio_policy: {result['approved_profile'].portfolio.get('policy')}")
+        if validation is not None:
+            print(
+                "  validation: "
+                f"orders={validation['order_count']}, "
+                f"fills={validation['fill_count']}, "
+                f"rejections={validation['rejection_count']}"
+            )
+            if args.v2_rule_validation_json_out:
+                print(f"  validation_report: {args.v2_rule_validation_json_out}")
         module_name = _path_to_module(written)
         rule_reference = module_name or str(written)
         print(f"  V2_RULE_MODULE={rule_reference}")

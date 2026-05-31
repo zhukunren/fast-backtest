@@ -109,6 +109,13 @@ python main.py
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429 --n-jobs 1 --strategy-offsets codex_cross_sectional_momentum_rank=80
 ```
 
+V2 交易规则可由 LLM 在模板约束下生成，信号策略与交易规则保持分离。生成规则模块后默认执行本地 runtime smoke：
+
+```powershell
+python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
+python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
+```
+
 ### 离线样例（无需 DB/Tushare）
 ```powershell
 python tests/test_offline_smoke.py

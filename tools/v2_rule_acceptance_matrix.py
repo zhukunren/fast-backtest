@@ -13,6 +13,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE_V2_SRC = ROOT / "projects" / "engine_v2" / "src"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 if str(ENGINE_V2_SRC) not in sys.path:
     sys.path.insert(0, str(ENGINE_V2_SRC))
 
@@ -20,7 +22,14 @@ from engine_v2.accounting import LongOnlyAccountingPolicy  # noqa: E402
 from engine_v2.api import EngineRequest, RunSpec, run_backtest_v2_interleaved  # noqa: E402
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar  # noqa: E402
 from engine_v2.domain import ExecutionTiming, Frequency, IntentSide, SignalIntent  # noqa: E402
-from engine_v2.rules import build_cn_a_share_cash_v1_template, compile_rule_profile  # noqa: E402
+from engine_v2.rules import (  # noqa: E402
+    RuleProfileSpec,
+    build_cn_a_share_cash_v1_template,
+    compile_rule_profile,
+    summarize_rule_profile,
+    validate_rule_profile_schema,
+    validate_rule_profile_semantics,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,8 +91,7 @@ def _compile(overrides: dict[str, Any]):
     return compile_rule_profile(profile, runtime_mode="long_only")
 
 
-def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, Any]:
-    bundle = _compile(portfolio_overrides)
+def _run_compiled_case(case_id: str, bundle: Any) -> dict[str, Any]:
     run_spec = _run_spec()
     market_data = _market_data()
     request = EngineRequest(
@@ -134,7 +142,32 @@ def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, An
     }
 
 
-def run_matrix() -> dict[str, Any]:
+def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, Any]:
+    return _run_compiled_case(case_id, _compile(portfolio_overrides))
+
+
+def run_rule_profile_smoke(
+    profile: RuleProfileSpec,
+    *,
+    case_id: str = "external_rule_profile",
+    rule_reference: str | None = None,
+) -> dict[str, Any]:
+    """Validate and execute one deterministic runtime smoke for a rule profile."""
+
+    validate_rule_profile_schema(profile)
+    validate_rule_profile_semantics(profile, runtime_mode=profile.metadata.runtime_scope)
+    bundle = compile_rule_profile(profile, runtime_mode=profile.metadata.runtime_scope)
+    record = _run_compiled_case(case_id, bundle)
+    record["rule_reference"] = rule_reference or ""
+    record["rule_profile_summary"] = summarize_rule_profile(profile)
+    return record
+
+
+def run_matrix(
+    *,
+    rule_profile: RuleProfileSpec | None = None,
+    rule_reference: str | None = None,
+) -> dict[str, Any]:
     cases = [
         (
             "topn_equal_weight_default",
@@ -157,6 +190,14 @@ def run_matrix() -> dict[str, Any]:
         ),
     ]
     records = [_run_case(case_id, overrides) for case_id, overrides in cases]
+    if rule_profile is not None:
+        records.append(
+            run_rule_profile_smoke(
+                rule_profile,
+                case_id="external_rule_profile",
+                rule_reference=rule_reference,
+            )
+        )
     return {
         "artifact_type": "engine_v2_rule_acceptance_matrix",
         "schema_version": 1,
@@ -178,12 +219,22 @@ def parse_args() -> argparse.Namespace:
         default=str(ROOT / "output" / "tools" / "v2_rule_acceptance_matrix.json"),
         help="Path for the JSON report.",
     )
+    parser.add_argument(
+        "--rule-module",
+        default="",
+        help="Optional V2 rule profile module name or repo-local .py path to include in the matrix.",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    payload = run_matrix()
+    rule_profile = None
+    if args.rule_module:
+        from app.engine_v2_rule_loader import load_engine_v2_rule_profile
+
+        rule_profile = load_engine_v2_rule_profile(args.rule_module, repo_root=ROOT)
+    payload = run_matrix(rule_profile=rule_profile, rule_reference=args.rule_module or None)
     output = Path(args.json_out)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
@@ -194,3 +245,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+__all__ = ["run_matrix", "run_rule_profile_smoke"]
