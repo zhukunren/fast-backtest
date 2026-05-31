@@ -135,6 +135,14 @@ python tools/<script>.py --help
     python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
     python tools/v2_real_acceptance_matrix.py --engines v2,v1 --v2-rule-module strategies.templates.v2_rule_template --output-dir output/tools/v2_real_acceptance_rule_template
     ```
+- `tools/v2_rule_validation_pipeline.py`
+  - 用途：一键验收 V2 规则模块，串起 `RuleProfileSpec` 加载/生成、synthetic runtime smoke 和真实 V2 acceptance。
+  - 常用：
+    ```powershell
+    python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output/tools/v2_rule_validation/template_pipeline.json
+    python tools/v2_rule_validation_pipeline.py --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --name score_weighted_exit --window 20250401:20250430
+    python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --skip-real
+    ```
 
 ### 策略 / 信号
 

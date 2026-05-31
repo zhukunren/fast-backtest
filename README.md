@@ -115,6 +115,7 @@ V2 交易规则可由 LLM 在模板约束下生成，信号策略与交易规则
 python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
 python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
 python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
+python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output/tools/v2_rule_validation/template_pipeline.json
 ```
 
 ### 离线样例（无需 DB/Tushare）

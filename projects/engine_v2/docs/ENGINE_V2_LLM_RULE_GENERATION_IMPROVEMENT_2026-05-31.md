@@ -128,6 +128,14 @@ python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:2025043
 
 当 `--engines v2` 单独运行时，真实矩阵会把成功案例分类为 `v2_only_completed`，退出码为 0；只有显式请求 `v2,v1` 时才要求成对 comparison。
 
+推荐的一键闭环入口：
+
+```powershell
+python tools\v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output\tools\v2_rule_validation\template_pipeline.json
+```
+
+该入口会先做 synthetic runtime smoke，再用同一个 `RuleProfileSpec` 模块运行真实 V2 acceptance，并输出 pipeline summary JSON。也可以用 `--request "..." --name ...` 让工具先调用 LLM 生成规则模块，再进入同一验收链。
+
 ## 进度
 
 - [x] 文档落盘。
@@ -140,6 +148,7 @@ python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:2025043
 - [x] `tools/v2_rule_acceptance_matrix.py` 支持外部 `--rule-module`。
 - [x] `ai.cli --v2-rule` 默认执行生成后 runtime smoke，并支持输出 smoke JSON。
 - [x] `tools/v2_real_acceptance_matrix.py` 支持 `--v2-rule-module`，可对生成规则运行真实数据矩阵。
+- [x] 增加 `tools/v2_rule_validation_pipeline.py`，串起规则模块、synthetic smoke 与真实 V2 acceptance。
 - [x] 运行验证并记录结果。
 
 ## 验证记录
@@ -177,3 +186,9 @@ python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:2025043
 ```
 
 结果：`v2_only_completed=1`，`v2_blockers=0`，`engine_failures=0`，`incomplete_matrix=0`。报告已写入 `output/tools/v2_real_acceptance_rule_template.json`。
+
+```powershell
+python tools\v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output\tools\v2_rule_validation\template_pipeline.json
+```
+
+结果：pipeline `status=completed`；synthetic smoke completed；真实 V2 acceptance `v2_only_completed=1`。报告已写入 `output/tools/v2_rule_validation/template_pipeline.json`。
