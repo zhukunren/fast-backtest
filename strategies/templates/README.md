@@ -7,6 +7,10 @@ This folder contains canonical templates used for AI or manual strategy creation
 - `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `projects.factor_research.factorlab.bridge` instead of being hardcoded inside the strategy.
 - `v2_panel_strategy_template.py`: V2-native signal template; LLM should implement panel features and `build_v2_signals(panel)` here.
 - `v2_rule_template.py`: V2 trading-rule template; LLM should edit only `RuleProfileSpec` rules here, such as `score_weighted_topn`, `pyramid_add`, `rebalance_to_target`, `risk_overlay_reduce`, `managed_exit_mode`, `trailing_stop_pct`, `cooldown_after_exit_days`, costs, settlement, and execution timing.
+- `v2_rule_topn_equal_weight_template.py`: V2 acceptance-oriented rule template using fixed-slot TopN equal weight.
+- `v2_rule_score_weighted_topn_template.py`: V2 acceptance-oriented rule template using score-weighted TopN sizing.
+- `v2_rule_sequential_entry_template.py`: V2 acceptance-oriented rule template using sequential entry.
+- `v2_rule_grid_rebalance_template.py`: V2 acceptance-oriented rule template using grid rebalance.
 - `v2_rule_trailing_cooldown_template.py`: V2 acceptance-oriented rule template using `score_weighted_topn`, `trailing_stop_pct=0.10`, and `cooldown_after_exit_days=3`.
 - `v2_rule_pyramid_add_template.py`: V2 acceptance-oriented rule template using `pyramid_add`, `pyramid_step_pct=0.05`, `pyramid_add_pct=0.25`, and `max_add_count=2`.
 - `v2_rule_rebalance_to_target_template.py`: V2 acceptance-oriented rule template using `rebalance_to_target` with `rebalance_tolerance_pct=0.02`.
@@ -50,6 +54,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 - For full-market rank, set `use_market_rank=True`, keep `market_rank_feature_col` aligned with `build_market_features()`, and use `sort_spec=["+market_rank"]` or another configured rank column.
 - For panel fast path, keep `trade_function(df)` single-stock compatible. It may read columns produced by `build_panel_features(panel)`, such as `ma5`, `ma10`, or `volume_rank_pct`, but should not require a full-market dataframe. Use `build_panel_signals(panel)` only when the strategy can produce final `direction`/`score` for all stocks at panel level.
 - For V2-native strategy generation, keep signal logic in `v2_panel_strategy_template.py` and trading rules in `v2_rule_template.py`. Do not put `trade_function`, `STRATEGY_META`, or signal generation into a V2 rule module.
+- V2 signal modules may define `STRATEGY_META`, `build_panel_features(panel)`, and `build_v2_signals(panel)` only; use `tools/v2_signal_acceptance_matrix.py` before real回测.
 - Strategies must output `buy_signal_raw/sell_signal_raw`; the engine will derive final signals.
 - `build_time_ok(stock_code)` should return an index df with `time_ok`, and `apply_timing_filter` aligns it to the stock df.
 - Execution semantics: buy at next-day open, sell at signal-day close; next-day sell signals are shifted to avoid T+1 violations.

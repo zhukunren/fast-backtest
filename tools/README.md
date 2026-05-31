@@ -143,12 +143,31 @@ python tools/<script>.py --help
     python tools/v2_rule_validation_pipeline.py --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --name score_weighted_exit --window 20250401:20250430
     python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --skip-real
     ```
+- `tools/v2_signal_acceptance_matrix.py`
+  - 用途：对 V2-native `build_v2_signals(panel)` 策略做 synthetic panel smoke，验证模块加载、静态约束、事件列、side、score 与 `SignalIntent` 转换。
+  - 常用：
+    ```powershell
+    python tools/v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output/tools/v2_signal_acceptance_matrix.json
+    ```
 - `tools/v2_native_rule_combo_matrix.py`
-  - 用途：一键验收 V2-native `build_v2_signals(panel)` 信号模板与多个 V2 rule template 的组合链路；默认跑 `v2_panel_strategy_template` 搭配 `pyramid_add` / `rebalance_to_target` / `risk_overlay_reduce` 三条 tracked 规则模板。
+  - 用途：一键验收 V2-native `build_v2_signals(panel)` 信号模板与多个 V2 rule template 的组合链路；默认跑 `v2_panel_strategy_template` 搭配七条 tracked production-family 规则模板。
   - 常用：
     ```powershell
     python tools/v2_native_rule_combo_matrix.py --json-out output/tools/v2_native_rule_combo_matrix/matrix.json --output-dir output/tools/v2_native_rule_combo_matrix/runs
     python tools/v2_native_rule_combo_matrix.py --rule-module strategies.templates.v2_rule_pyramid_add_template --window 20250401:20250430
+    ```
+- `tools/v2_strategy_rule_validation_pipeline.py`
+  - 用途：一键验收 V2 signal strategy + RuleProfile 组合；可接收已有模块，也可用自然语言分别生成 signal/rule 后跑 synthetic smoke 和可选真实组合验收。
+  - 常用：
+    ```powershell
+    python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
+    python tools/v2_strategy_rule_validation_pipeline.py --signal-request "MA5大于MA10且成交量排名前20%买入。" --rule-request "最多持仓4只，按TopN等权买入。" --name ma_volume_topn --skip-real
+    ```
+- `tools/v2_stage_perf_report.py`
+  - 用途：读取 `v2_real_acceptance_matrix.py` 或组合矩阵内的真实验收报告，汇总 V2 stage timings、intent/order/fill/rejection 和行情加载诊断。
+  - 常用：
+    ```powershell
+    python tools/v2_stage_perf_report.py output/tools/v2_real_acceptance_rule_template.json --json-out output/tools/v2_stage_perf_report.json
     ```
 
 ### 策略 / 信号

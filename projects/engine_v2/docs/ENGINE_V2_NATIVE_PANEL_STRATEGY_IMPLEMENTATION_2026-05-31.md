@@ -227,13 +227,30 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 python tools\v2_native_rule_combo_matrix.py --json-out output\tools\v2_native_rule_combo_matrix\matrix.json --output-dir output\tools\v2_native_rule_combo_matrix\runs
 ```
 
-该工具复用 `v2_real_acceptance_matrix.py`，默认固定 `strategies.templates.v2_panel_strategy_template`，并依次搭配 `pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 三份 tracked rule template。2026-05-31 真实数据验收结果：`rule_count=3`，`completed_rule_count=3`，`failed_rule_count=0`，`case_count=3`，`total_orders=105`，`total_fills=105`，`total_rejections=155`。
+该工具复用 `v2_real_acceptance_matrix.py`，默认固定 `strategies.templates.v2_panel_strategy_template`。第一版已验证 `pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 三份 tracked rule template，2026-05-31 真实数据验收结果：`rule_count=3`，`completed_rule_count=3`，`failed_rule_count=0`，`case_count=3`，`total_orders=105`，`total_fills=105`，`total_rejections=155`。后续工具默认覆盖已产品化的七类 long-only portfolio family：`topn_equal_weight`、`score_weighted_topn`、`sequential_entry`、`grid_rebalance`、`pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce`。
 
 | rule module | policy | orders / fills / rejections | total sec |
 | --- | --- | ---: | ---: |
 | `strategies.templates.v2_rule_pyramid_add_template` | `pyramid_add` | 24 / 24 / 73 | 7.8480 |
 | `strategies.templates.v2_rule_rebalance_to_target_template` | `rebalance_to_target` | 59 / 59 / 62 | 8.8897 |
 | `strategies.templates.v2_rule_risk_overlay_reduce_template` | `risk_overlay_reduce` | 22 / 22 / 20 | 7.0482 |
+
+## 2026-05-31 Signal + Rule 生成验收闭环
+
+新增 V2 signal strategy 生成与验收入口：
+
+```powershell
+python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output\tools\ma_volume_signal_smoke.json
+python tools\v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output\tools\v2_signal_acceptance_matrix.json
+python tools\v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
+```
+
+边界：
+
+- `ai.v2_signal_generator.V2SignalGenerator` 允许 LLM 输出受限 Python signal 模块，但禁止 `class Strategy`、`trade_function`、危险导入、文件/网络访问和明显负向 `shift()`。
+- `tools/v2_signal_acceptance_matrix.py` 用 synthetic panel 验证模块加载、`build_v2_signals(panel)`、事件列、side、score 与 `SignalIntent` 转换。
+- `tools/v2_strategy_rule_validation_pipeline.py` 将 signal synthetic smoke、rule synthetic smoke 和可选真实 signal+rule combo 串成一个报告。
+- `tools/v2_stage_perf_report.py` 从真实 matrix JSON 汇总 V2 stage timings，用于后续定位 signal 生成、行情加载与 interleaved runtime 热点。
 
 ## 完成状态
 

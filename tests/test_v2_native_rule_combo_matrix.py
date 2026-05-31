@@ -57,15 +57,15 @@ def test_v2_native_rule_combo_matrix_runs_default_rule_modules(monkeypatch, tmp_
     assert payload["strategy"] == tool.DEFAULT_STRATEGY
     assert payload["rule_modules"] == list(tool.DEFAULT_RULE_MODULES)
     assert payload["summary"] == {
-        "rule_count": 3,
-        "completed_rule_count": 3,
+        "rule_count": 7,
+        "completed_rule_count": 7,
         "failed_rule_count": 0,
-        "case_count": 3,
-        "total_orders": 6,
-        "total_fills": 6,
-        "total_rejections": 3,
+        "case_count": 7,
+        "total_orders": 14,
+        "total_fills": 14,
+        "total_rejections": 7,
     }
-    assert len(calls) == 3
+    assert len(calls) == 7
     assert calls[0]["engines"] == ("v2",)
     assert calls[0]["windows"] == tool.DEFAULT_WINDOWS
     assert calls[0]["strategy"] == tool.DEFAULT_STRATEGY

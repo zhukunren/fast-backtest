@@ -109,14 +109,17 @@ python main.py
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429 --n-jobs 1 --strategy-offsets codex_cross_sectional_momentum_rank=80
 ```
 
-V2 交易规则可由 LLM 在模板约束下生成，信号策略与交易规则保持分离。生成规则模块后默认执行本地 runtime smoke：
+V2 信号策略与交易规则可由 LLM 在模板约束下分离生成。信号策略输出 `build_v2_signals(panel)` 事件行，交易规则输出 `RuleProfileSpec`：
 
 ```powershell
+python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output/tools/ma_volume_signal_smoke.json
 python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
+python tools/v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output/tools/v2_signal_acceptance_matrix.json
 python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
 python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
 python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output/tools/v2_rule_validation/template_pipeline.json
 python tools/v2_native_rule_combo_matrix.py --json-out output/tools/v2_native_rule_combo_matrix/matrix.json --output-dir output/tools/v2_native_rule_combo_matrix/runs
+python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
 ```
 
 ### 离线样例（无需 DB/Tushare）

@@ -132,3 +132,22 @@ python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 ```
 
 `--rule-module` 接受可 import 模块名或仓库内 `.py` 路径；loader 会拒绝包含 `trade_function`、`Strategy`、`generate_intents` 等信号策略入口的文件，避免把信号策略误当交易规则模板。
+
+## V2 signal 策略生成校验
+
+V2 signal 策略与交易规则分离。规则生成仍只允许 JSON overrides；signal 生成允许 LLM 输出受限 Python module，但必须满足以下边界：
+
+- 必须导出 `STRATEGY_META`、`build_panel_features(panel)`、`build_v2_signals(panel)`。
+- 不允许定义 `class Strategy`、`trade_function`、文件/网络/进程相关导入或明显未来函数，例如负向 `shift()`。
+- `build_v2_signals(panel)` 至少返回 `trade_date`、`stock_code`、`side`、`score`，且 `side` 使用 `long` / `exit_long`。
+- 合成验收通过 `tools/v2_signal_acceptance_matrix.py` 完成，它会加载模块、构造 synthetic panel、转换为 `SignalIntent` 并检查排序、side 与 numeric score。
+
+命令入口：
+
+```powershell
+python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output/tools/ma_volume_signal_smoke.json
+python tools/v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output/tools/v2_signal_acceptance_matrix.json
+python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
+```
+
+`tools/v2_strategy_rule_validation_pipeline.py` 是 signal+rule 联合验收入口：先跑 signal synthetic smoke，再跑 rule synthetic smoke，最后可选择真实 V2 combo acceptance。

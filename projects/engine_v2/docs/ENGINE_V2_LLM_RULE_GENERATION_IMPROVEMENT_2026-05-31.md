@@ -313,3 +313,13 @@ python tools\v2_native_rule_combo_matrix.py --json-out output\tools\v2_native_ru
 ```
 
 该入口用于固定一个 V2-native signal template，同时批量跑多份 `RuleProfileSpec` 模板。2026-05-31 tracked templates 验收结果：`rule_count=3`，`completed_rule_count=3`，`failed_rule_count=0`，`case_count=3`，`total_orders=105`，`total_fills=105`，`total_rejections=155`。
+
+2026-05-31 signal+rule 生成验收闭环补充：
+
+```powershell
+python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output\tools\ma_volume_signal_smoke.json
+python tools\v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output\tools\v2_signal_acceptance_matrix.json
+python tools\v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
+```
+
+新增边界：LLM 规则生成仍只输出 JSON overrides；LLM 信号生成允许输出受限 Python module，但必须通过 `ai.v2_signal_generator.validate_signal_strategy_code()` 与 `tools/v2_signal_acceptance_matrix.py`。`tools/v2_strategy_rule_validation_pipeline.py` 是后续“生成 signal + 生成 rule + synthetic/real 验收”的统一入口。

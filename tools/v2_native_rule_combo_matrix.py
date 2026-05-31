@@ -26,6 +26,10 @@ from tools.v2_real_acceptance_matrix import (  # noqa: E402
 
 DEFAULT_STRATEGY = "strategies.templates.v2_panel_strategy_template"
 DEFAULT_RULE_MODULES = (
+    "strategies.templates.v2_rule_topn_equal_weight_template",
+    "strategies.templates.v2_rule_score_weighted_topn_template",
+    "strategies.templates.v2_rule_sequential_entry_template",
+    "strategies.templates.v2_rule_grid_rebalance_template",
     "strategies.templates.v2_rule_pyramid_add_template",
     "strategies.templates.v2_rule_rebalance_to_target_template",
     "strategies.templates.v2_rule_risk_overlay_reduce_template",
@@ -191,7 +195,7 @@ def parse_args() -> argparse.Namespace:
         "--rule-module",
         action="append",
         default=[],
-        help="Repeatable or comma-separated V2 rule module. Defaults to the three advanced templates.",
+        help="Repeatable or comma-separated V2 rule module. Defaults to tracked production-family templates.",
     )
     parser.add_argument(
         "--window",

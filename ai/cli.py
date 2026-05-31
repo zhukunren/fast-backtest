@@ -19,6 +19,7 @@ from .constraint_parser import ConstraintParser
 from .iteration_engine import IterationEngine
 from .client_factory import build_llm_client
 from .path_utils import sanitize_strategy_name
+from .v2_signal_generator import V2SignalGenerator, write_signal_module
 from .v2_rule_generator import V2RuleGenerator, write_rule_module
 
 
@@ -120,6 +121,20 @@ def main() -> int:
     parser.add_argument("--promote", action="store_true", help="成功后提升到builtin")
     parser.add_argument("--update-config", action="store_true", help="更新config.ini")
     parser.add_argument("--optimize", action="store_true", help="启用VIP约束优化模式")
+    parser.add_argument("--v2-signal", action="store_true", help="生成 Engine V2 原生 panel 信号策略模块")
+    parser.add_argument(
+        "--v2-signal-output",
+        help="V2 信号策略输出路径，默认 output/ai_runs/v2_signals/<name>.py",
+    )
+    parser.add_argument(
+        "--skip-v2-signal-validation",
+        action="store_true",
+        help="跳过 V2 信号策略生成后的本地 synthetic 校验",
+    )
+    parser.add_argument(
+        "--v2-signal-validation-json-out",
+        help="V2 信号策略生成后 synthetic 校验报告输出路径，默认不落盘",
+    )
     parser.add_argument("--v2-rule", action="store_true", help="生成 Engine V2 交易规则模块")
     parser.add_argument(
         "--v2-rule-template-id",
@@ -177,6 +192,54 @@ def main() -> int:
     except Exception as e:
         print(f"[错误] 初始化AI客户端失败: {e}")
         return 1
+
+    if args.v2_signal:
+        safe_name = sanitize_strategy_name(args.name, default="ai_v2_signal_strategy")
+        output_path = (
+            Path(args.v2_signal_output)
+            if args.v2_signal_output
+            else Path(cfg.ai.output_dir) / "v2_signals" / f"{safe_name}.py"
+        )
+        try:
+            generator = V2SignalGenerator(
+                client,
+                temperature=cfg.ai.temperature,
+                max_tokens=cfg.ai.max_tokens,
+            )
+            result = generator.generate(request, name=safe_name)
+            written = write_signal_module(result["code"], output_path)
+            validation = None
+            if not args.skip_v2_signal_validation:
+                from tools.v2_signal_acceptance_matrix import run_signal_acceptance_matrix
+
+                strategy_reference = _path_to_module(written) or str(written)
+                validation = run_signal_acceptance_matrix(strategy=strategy_reference)
+                if args.v2_signal_validation_json_out:
+                    validation_path = Path(args.v2_signal_validation_json_out)
+                    validation_path.parent.mkdir(parents=True, exist_ok=True)
+                    validation_path.write_text(
+                        json.dumps(validation, ensure_ascii=False, indent=2, sort_keys=True),
+                        encoding="utf-8",
+                    )
+        except Exception as e:
+            print(f"[错误] V2信号策略生成失败: {e}")
+            return 1
+
+        print("[OK] V2信号策略生成完成")
+        print(f"  signal_module_path: {written}")
+        module_name = _path_to_module(written)
+        strategy_reference = module_name or str(written)
+        print(f"  STRATEGY_MODULE={strategy_reference}")
+        if validation is not None:
+            print(
+                "  validation: "
+                f"completed={validation['summary']['completed']}, "
+                f"failed={validation['summary']['failed']}, "
+                f"intents={validation['summary']['total_intents']}"
+            )
+            if args.v2_signal_validation_json_out:
+                print(f"  validation_report: {args.v2_signal_validation_json_out}")
+        return 0
 
     if args.v2_rule:
         safe_name = sanitize_strategy_name(args.name, default="ai_v2_rule")
