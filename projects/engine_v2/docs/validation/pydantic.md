@@ -151,3 +151,11 @@ python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategie
 ```
 
 `tools/v2_strategy_rule_validation_pipeline.py` 是 signal+rule 联合验收入口：先跑 signal synthetic smoke，再跑 rule synthetic smoke，最后可选择真实 V2 combo acceptance。
+
+批量 LLM 生成验收入口：
+
+```powershell
+python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --case-id ma_volume_topn_equal_weight
+```
+
+`docs/validation/v2_llm_generation_cases.json` 是当前 V2 signal+rule 自然语言生成回归集；工具默认只跑 synthetic smoke，显式加 `--real` 后才运行真实 V2 combo acceptance。

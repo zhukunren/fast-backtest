@@ -7,6 +7,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `docs/ACTIVE_ENTRYPOINTS.md` - Short daily entry map for current docs and verification commands.
 - `docs/handbook.md` - Practical handbook for run flow, config, commands, output conventions, the strategy-local indicator rule, full-market cross-sectional rank precompute contract, the dedicated `[portfolio_signal_allocation]` config group for slot rotation and same-day candidate diversification including beginner-friendly concentration-reduction guidance, the current `signal_close` deferred-sell semantics, the `next_open` same-day candidate backfill semantics now aligned between slot-like engines and `broker`, the current capital-allocation / slot-semantics differences between slot-like engines and `broker`, the slot-like rolling `max_single_position_pct` semantics, and the `slot_broker` statement-output contract including synthetic risk orders/fills.
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - Current architecture map; treat this as the source of truth for code structure.
+- `docs/architecture/PROJECT_STRUCTURE_REVIEW_2026-05-31.md` - Triage record for the 2026-05-31 structure review: documents which findings were accepted, which actions were completed, and which broad refactors remain deferred.
 - `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md` - Active plan to reduce database maintenance cost by moving the V1 panel fast path to a local Parquet columnar dataset, while keeping MySQL `stock_daily_all` as migration/fallback input and preserving `build_panel_features(panel)` / `build_panel_signals(panel)` strategy hooks.
 - `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md` - Active plan for the `stock_daily_all` panel fast path: summary-table panel preload, optional `build_panel_features(panel)` and `build_panel_signals(panel)` hooks, shared-memory panel cache for parallel `loky`, `[panel]` config, legacy `trade_function(df)` compatibility, benchmark tooling, rollout flags, and validation plan.
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - Repository slimness boundary: current bloat assessment, seven cleanup boundaries, and anti-bloat documentation rules.
@@ -39,6 +40,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `docs/ai/README.md` - AI strategy generation workflow and Web-layer entrypoints.
 - `docs/validation/README.md` - Validation documentation index.
 - `docs/validation/pydantic.md` - Runtime/Pydantic validation guidance, including the Web strategy-library V2 API `{ ok, data, error, meta }` envelope and a pointer to Engine V2 `RuleProfileSpec` DSL validation.
+- `docs/validation/v2_llm_generation_cases.json` - V2 signal+rule LLM generation acceptance cases used by `tools/v2_llm_generation_acceptance.py`.
 - `docs/validation/strategy_validation.md` - Strategy validation protocol and report workflow.
 - `projects/factor_research/README.md` - Standalone factor research project entrypoint.
 - `projects/factor_research/factor_research_plan.md` - Factor-oriented research direction and experiment framing.

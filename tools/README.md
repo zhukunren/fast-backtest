@@ -163,6 +163,13 @@ python tools/<script>.py --help
     python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
     python tools/v2_strategy_rule_validation_pipeline.py --signal-request "MA5大于MA10且成交量排名前20%买入。" --rule-request "最多持仓4只，按TopN等权买入。" --name ma_volume_topn --skip-real
     ```
+- `tools/v2_llm_generation_acceptance.py`
+  - 用途：批量读取 `docs/validation/v2_llm_generation_cases.json`，逐条调用 signal+rule 联合 pipeline，形成 LLM 生成成功率和质量门槛报告；默认只跑 synthetic smoke，显式加 `--real` 后才跑真实 V2 combo acceptance。
+  - 常用：
+    ```powershell
+    python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --case-id ma_volume_topn_equal_weight
+    python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --real --case-id ma_volume_topn_equal_weight
+    ```
 - `tools/v2_stage_perf_report.py`
   - 用途：读取 `v2_real_acceptance_matrix.py` 或组合矩阵内的真实验收报告，汇总 V2 stage timings、intent/order/fill/rejection 和行情加载诊断。
   - 常用：
