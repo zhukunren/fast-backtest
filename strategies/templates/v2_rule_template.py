@@ -85,6 +85,8 @@ def build_rule_profile() -> RuleProfileSpec:
         # - managed_exit_mode: disabled / hold_n_days / take_profit_stop_loss /
         #   hold_n_days_or_take_profit_stop_loss。
         # - hold_n_days/take_profit_pct/stop_loss_pct: 持仓天数、止盈、止损退出参数。
+        # - trailing_stop_pct: 移动止损阈值；0.1 表示从持仓以来最高 close 回撤 10% 退出。
+        # - cooldown_after_exit_days: 卖出后多少个交易日内拒绝同标的再次买入。
         # - grid_step_pct/grid_add_pct/grid_reduce_pct: 网格加减仓参数。
         # 约束：
         # - allow_position_expansion=False 时 max_positions >= top_n。
@@ -112,6 +114,8 @@ def build_rule_profile() -> RuleProfileSpec:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
             "grid_step_pct": 0.05,
             "grid_add_pct": 0.25,
             "grid_reduce_pct": 0.25,

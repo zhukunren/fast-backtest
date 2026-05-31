@@ -155,6 +155,8 @@ def _portfolio_policy_manifest(spec: RuleProfileSpec) -> dict[str, Any]:
         "hold_n_days": int(_portfolio_field(spec, "hold_n_days")),
         "take_profit_pct": float(_portfolio_field(spec, "take_profit_pct")),
         "stop_loss_pct": float(_portfolio_field(spec, "stop_loss_pct")),
+        "trailing_stop_pct": float(_portfolio_field(spec, "trailing_stop_pct")),
+        "cooldown_after_exit_days": int(_portfolio_field(spec, "cooldown_after_exit_days")),
         "grid_step_pct": float(_portfolio_field(spec, "grid_step_pct")),
         "grid_add_pct": float(_portfolio_field(spec, "grid_add_pct")),
         "grid_reduce_pct": float(_portfolio_field(spec, "grid_reduce_pct")),
@@ -195,7 +197,9 @@ def _build_inner_portfolio_policy(spec: RuleProfileSpec) -> Any:
 
 def _wrap_managed_exit_policy(spec: RuleProfileSpec, inner: Any) -> Any:
     managed_exit_mode = str(_portfolio_field(spec, "managed_exit_mode"))
-    if managed_exit_mode == "disabled":
+    trailing_stop_pct = float(_portfolio_field(spec, "trailing_stop_pct"))
+    cooldown_after_exit_days = int(_portfolio_field(spec, "cooldown_after_exit_days"))
+    if managed_exit_mode == "disabled" and trailing_stop_pct <= 0 and cooldown_after_exit_days <= 0:
         return inner
     return ManagedExitPortfolioPolicy(
         inner=inner,
@@ -203,6 +207,8 @@ def _wrap_managed_exit_policy(spec: RuleProfileSpec, inner: Any) -> Any:
         hold_n_days=int(_portfolio_field(spec, "hold_n_days")),
         take_profit_pct=float(_portfolio_field(spec, "take_profit_pct")),
         stop_loss_pct=float(_portfolio_field(spec, "stop_loss_pct")),
+        trailing_stop_pct=trailing_stop_pct,
+        cooldown_after_exit_days=cooldown_after_exit_days,
     )
 
 

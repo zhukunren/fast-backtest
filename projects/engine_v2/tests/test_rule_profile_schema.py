@@ -181,6 +181,40 @@ def test_rule_profile_schema_accepts_managed_exit_fields() -> None:
     assert result["status"] == "ok"
 
 
+def test_rule_profile_schema_accepts_trailing_stop_and_cooldown_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    managed = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "disabled",
+            "trailing_stop_pct": 0.10,
+            "cooldown_after_exit_days": 3,
+        },
+    )
+
+    result = validate_rule_profile_schema(managed)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_rejects_negative_trailing_stop_and_cooldown_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid_trailing_stop = replace(
+        spec,
+        portfolio={**dict(spec.portfolio), "trailing_stop_pct": -0.01},
+    )
+    invalid_cooldown = replace(
+        spec,
+        portfolio={**dict(spec.portfolio), "cooldown_after_exit_days": -1},
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="trailing_stop_pct"):
+        validate_rule_profile_schema(invalid_trailing_stop)
+    with pytest.raises(InvalidEngineRequestError, match="cooldown_after_exit_days"):
+        validate_rule_profile_schema(invalid_cooldown)
+
+
 def test_rule_profile_schema_rejects_disabled_managed_exit_with_params() -> None:
     spec = build_cn_a_share_cash_v1_template()
     invalid = replace(

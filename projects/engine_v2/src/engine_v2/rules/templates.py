@@ -33,6 +33,8 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 # - portfolio.rebalance_mode 当前 production 支持 disabled / grid。
 # - portfolio.managed_exit_mode 当前 production 支持 disabled / hold_n_days /
 #   take_profit_stop_loss / hold_n_days_or_take_profit_stop_loss。
+# - portfolio.trailing_stop_pct 和 cooldown_after_exit_days 是独立 overlay 参数；
+#   默认 0，设置为正值后分别启用移动止损和卖出后冷却期。
 # - margin.enabled=false 时，所有 margin 金额/比例字段必须为 0。
 # - short_borrow.enabled=false 时，short borrow 利率和字段名必须为空或 0。
 # - long_only runtime 不能开启 short_borrow。
@@ -106,6 +108,8 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # - rebalance_mode: 再平衡模式；disabled=不做组合再平衡。
         # - managed_exit_mode: 规则管理退出；可按持仓交易日数、止盈/止损触发。
         # - hold_n_days/take_profit_pct/stop_loss_pct: managed_exit 参数。
+        # - trailing_stop_pct: 移动止损阈值；0.1 表示从持仓以来最高 close 回撤 10% 退出。
+        # - cooldown_after_exit_days: 卖出后多少个交易日内拒绝同标的再次买入。
         # 约束：
         # - allow_position_expansion=false 时 max_positions 必须 >= top_n。
         # - fixed_slots 必须搭配 exit_releases_slot。
@@ -132,6 +136,8 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
         },
         # ==========================================================
         # 执行规则（execution）

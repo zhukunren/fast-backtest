@@ -189,6 +189,16 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                         "type": "non_negative_number",
                         "description": "Exit when same-day close is at most cost_basis * (1 - stop_loss_pct).",
                     },
+                    "trailing_stop_pct": {
+                        "status": "implemented",
+                        "type": "non_negative_number",
+                        "description": "Exit when same-day close falls below the highest close since entry by this percentage.",
+                    },
+                    "cooldown_after_exit_days": {
+                        "status": "implemented",
+                        "type": "non_negative_int",
+                        "description": "Reject new long entry intents for the same symbol for this many trading days after an exit fill.",
+                    },
                     "grid_step_pct": {
                         "status": "implemented",
                         "type": "positive_number",
@@ -218,10 +228,12 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                     "entry_capacity_mode=fixed_slots requires replacement_policy=exit_releases_slot.",
                     "add_position_mode=disabled requires max_add_count=0 and add_sizing_mode=same_as_entry.",
                     "rebalance_mode=disabled or grid is production-compilable.",
-                    "managed_exit_mode=disabled requires hold_n_days=0, take_profit_pct=0, and stop_loss_pct=0.",
+                    "managed_exit_mode=disabled requires hold_n_days=0, take_profit_pct=0, and stop_loss_pct=0; trailing_stop_pct and cooldown_after_exit_days can still be used as independent overlays.",
                     "managed_exit_mode=hold_n_days requires hold_n_days > 0.",
                     "managed_exit_mode=take_profit_stop_loss requires take_profit_pct > 0 or stop_loss_pct > 0.",
                     "managed_exit_mode=hold_n_days_or_take_profit_stop_loss requires hold_n_days > 0 and take_profit_pct > 0 or stop_loss_pct > 0.",
+                    "trailing_stop_pct=0 disables trailing stop; positive values use close history from PositionLot.open_date through context_trade_date.",
+                    "cooldown_after_exit_days=0 disables same-symbol re-entry cooldown.",
                 ),
             },
             "execution": {
@@ -287,6 +299,7 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
         "implemented_profile_example": _topn_equal_weight_profile_example(),
         "score_weighted_topn_profile_example": _score_weighted_topn_profile_example(),
         "managed_exit_profile_example": _managed_exit_profile_example(),
+        "trailing_stop_cooldown_profile_example": _trailing_stop_cooldown_profile_example(),
         "sequential_entry_profile_example": _sequential_entry_profile_example(),
         "grid_rebalance_profile_example": _grid_rebalance_profile_example(),
         "planned_profile_example": _planned_pyramid_add_profile_example(),
@@ -319,6 +332,8 @@ def _topn_equal_weight_profile_example() -> dict[str, Any]:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
         }
     }
 
@@ -349,6 +364,8 @@ def _score_weighted_topn_profile_example() -> dict[str, Any]:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
         },
     }
 
@@ -379,6 +396,40 @@ def _managed_exit_profile_example() -> dict[str, Any]:
             "hold_n_days": 10,
             "take_profit_pct": 0.15,
             "stop_loss_pct": 0.08,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
+        },
+    }
+
+
+def _trailing_stop_cooldown_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "score_weighted_topn",
+            "entry_mode": "batch_topn",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+            "managed_exit_mode": "disabled",
+            "hold_n_days": 0,
+            "take_profit_pct": 0.0,
+            "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.10,
+            "cooldown_after_exit_days": 3,
         },
     }
 
@@ -406,6 +457,8 @@ def _sequential_entry_profile_example() -> dict[str, Any]:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
         }
     }
 
@@ -436,6 +489,8 @@ def _grid_rebalance_profile_example() -> dict[str, Any]:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
             "grid_step_pct": 0.05,
             "grid_add_pct": 0.25,
             "grid_reduce_pct": 0.25,
@@ -469,6 +524,8 @@ def _planned_pyramid_add_profile_example() -> dict[str, Any]:
             "hold_n_days": 0,
             "take_profit_pct": 0.0,
             "stop_loss_pct": 0.0,
+            "trailing_stop_pct": 0.0,
+            "cooldown_after_exit_days": 0,
         },
     }
 

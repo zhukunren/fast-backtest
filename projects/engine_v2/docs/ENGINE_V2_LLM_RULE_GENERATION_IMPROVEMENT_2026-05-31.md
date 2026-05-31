@@ -42,6 +42,13 @@ LLM 生成规则的目标是：
 
 managed exit 在每日组合构建前，根据当前真实持仓、`context_trade_date`、同日 close、`PositionLot.open_date` 和 `PositionLot.cost_basis` 追加 `exit_long` intent，再交给底层组合 policy 统一出卖单。
 
+新增两个 production 可编译 overlay 参数：
+
+- `trailing_stop_pct`
+  设置为正数后启用移动止损，使用 `PositionLot.open_date` 到 `context_trade_date` 之间的最高 close 作为 trailing high，同日 close 回撤达到阈值时追加 `managed_exit_reasons=("trailing_stop",)`。
+- `cooldown_after_exit_days`
+  设置为正整数后启用同标的重入冷却期。interleaved runner 会在 `PortfolioContext.metadata["last_exit_dates_by_symbol"]` 中传递最近卖出成交日期，portfolio overlay 会对冷却期内的 `long` intent 生成 `reason_code="cooldown_after_exit"` 拒单。
+
 ### 3. 规则字段
 
 `portfolio` 新增字段：
@@ -51,14 +58,18 @@ managed exit 在每日组合构建前，根据当前真实持仓、`context_trad
 "hold_n_days": 0,
 "take_profit_pct": 0.0,
 "stop_loss_pct": 0.0,
+"trailing_stop_pct": 0.0,
+"cooldown_after_exit_days": 0,
 ```
 
 约束：
 
-- `disabled` 时上述三个参数必须为 0。
+- `disabled` 时 `hold_n_days/take_profit_pct/stop_loss_pct` 必须为 0；`trailing_stop_pct` 和 `cooldown_after_exit_days` 是独立 overlay，仍可启用。
 - `hold_n_days` 需要 `hold_n_days > 0`。
 - `take_profit_stop_loss` 至少需要 `take_profit_pct > 0` 或 `stop_loss_pct > 0`。
 - `hold_n_days_or_take_profit_stop_loss` 同时需要 `hold_n_days > 0` 和至少一个止盈/止损阈值。
+- `trailing_stop_pct=0` 表示关闭移动止损；正数表示回撤比例。
+- `cooldown_after_exit_days=0` 表示关闭卖出后冷却；正整数表示冷却交易日数。
 
 ## LLM 生成示例
 
@@ -93,13 +104,45 @@ AI 应输出：
 
 策略模板仍只负责产生 `side=long` / `side=exit_long` / `score`。如果策略不产生卖出信号，managed exit 也可以独立生成退出 intent。
 
+用户需求：“按信号分数加权买入 Top4，回撤 10% 移动止损，卖出后 3 个交易日不重新买入同一只股票。”
+
+AI 应输出：
+
+```json
+{
+  "portfolio": {
+    "policy": "score_weighted_topn",
+    "entry_mode": "batch_topn",
+    "top_n": 4,
+    "max_positions": 4,
+    "sizing_method": "equal_weight",
+    "cash_allocation": "buying_power_equal_weight",
+    "allow_position_expansion": false,
+    "entry_capacity_mode": "fixed_slots",
+    "replacement_policy": "exit_releases_slot",
+    "add_position_mode": "disabled",
+    "max_add_count": 0,
+    "add_sizing_mode": "same_as_entry",
+    "reduce_mode": "signal_exit",
+    "rebalance_mode": "disabled",
+    "managed_exit_mode": "disabled",
+    "hold_n_days": 0,
+    "take_profit_pct": 0.0,
+    "stop_loss_pct": 0.0,
+    "trailing_stop_pct": 0.10,
+    "cooldown_after_exit_days": 3
+  }
+}
+```
+
 ## 验收
 
 本轮应覆盖：
 
 - authoring contract 暴露新 family 与示例，示例可编译。
 - `score_weighted_topn` 的订单权重按 score 分配。
-- managed exit 能根据持仓天数、止盈、止损生成退出订单。
+- managed exit 能根据持仓天数、止盈、止损、移动止损生成退出订单。
+- cooldown overlay 能把卖出后冷却期内的同标的重入信号转为结构化拒单。
 - compiler 能把新字段写入 audit manifest。
 - AI generator 能生成包含新规则的 approved profile 并编译。
 - AI CLI 生成规则后默认执行 deterministic runtime smoke；如需只生成文件，可显式加 `--skip-v2-rule-validation`。

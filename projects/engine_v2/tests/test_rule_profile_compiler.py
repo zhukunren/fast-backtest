@@ -244,6 +244,29 @@ def test_compiler_wraps_managed_exit_policy() -> None:
     assert bundle.audit_manifest["portfolio_policy"]["stop_loss_pct"] == pytest.approx(0.08)
 
 
+def test_compiler_wraps_trailing_stop_and_cooldown_policy() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    managed = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "managed_exit_mode": "disabled",
+            "trailing_stop_pct": 0.10,
+            "cooldown_after_exit_days": 3,
+        },
+    )
+
+    bundle = compile_rule_profile(managed, runtime_mode="long_only")
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, ManagedExitPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner.inner, TopNEqualWeightPortfolioPolicy)
+    assert bundle.portfolio_policy.inner.trailing_stop_pct == pytest.approx(0.10)
+    assert bundle.portfolio_policy.inner.cooldown_after_exit_days == 3
+    assert bundle.audit_manifest["portfolio_policy"]["trailing_stop_pct"] == pytest.approx(0.10)
+    assert bundle.audit_manifest["portfolio_policy"]["cooldown_after_exit_days"] == 3
+
+
 def test_compiler_applies_defaults_for_legacy_portfolio_fields() -> None:
     spec = build_cn_a_share_cash_v1_template()
     legacy = replace(

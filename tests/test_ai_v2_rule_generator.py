@@ -203,6 +203,31 @@ def test_v2_rule_generator_builds_score_weighted_managed_exit_rule_profile() -> 
     assert manifest["stop_loss_pct"] == pytest.approx(0.08)
 
 
+def test_v2_rule_generator_builds_trailing_stop_cooldown_rule_profile() -> None:
+    response = json.dumps(
+        {
+            "portfolio": {
+                "policy": "score_weighted_topn",
+                "entry_mode": "batch_topn",
+                "top_n": 4,
+                "max_positions": 4,
+                "managed_exit_mode": "disabled",
+                "trailing_stop_pct": 0.10,
+                "cooldown_after_exit_days": 3,
+            }
+        }
+    )
+    generator = V2RuleGenerator(DummyLLMClient(response), repo_root=Path(__file__).resolve().parents[1])
+
+    result = generator.generate("按分数加权Top4，回撤10%移动止损，卖出后3个交易日不重入。", owner="test_ai")
+
+    manifest = result["compiled_rules"].audit_manifest["portfolio_policy"]
+    assert manifest["policy"] == "score_weighted_topn"
+    assert manifest["managed_exit_mode"] == "disabled"
+    assert manifest["trailing_stop_pct"] == pytest.approx(0.10)
+    assert manifest["cooldown_after_exit_days"] == 3
+
+
 def test_v2_rule_generator_rejects_current_v1_only_legacy_fields() -> None:
     response = json.dumps(
         {

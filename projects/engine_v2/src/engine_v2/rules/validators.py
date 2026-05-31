@@ -156,6 +156,11 @@ def validate_rule_profile_schema(spec: RuleProfileSpec) -> dict[str, Any]:
     _require_non_negative_int(_portfolio_field(spec, "hold_n_days"), "portfolio.hold_n_days")
     _require_non_negative_number(_portfolio_field(spec, "take_profit_pct"), "portfolio.take_profit_pct")
     _require_non_negative_number(_portfolio_field(spec, "stop_loss_pct"), "portfolio.stop_loss_pct")
+    _require_non_negative_number(_portfolio_field(spec, "trailing_stop_pct"), "portfolio.trailing_stop_pct")
+    _require_non_negative_int(
+        _portfolio_field(spec, "cooldown_after_exit_days"),
+        "portfolio.cooldown_after_exit_days",
+    )
     _validate_grid_schema_constraints(spec)
     _validate_add_position_schema_constraints(spec)
     _validate_managed_exit_schema_constraints(spec)

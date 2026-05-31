@@ -1228,3 +1228,88 @@ def test_managed_exit_policy_exits_on_take_profit_or_stop_loss() -> None:
         ("AAA.SZ", "sell", 100.0),
     ]
     assert result.orders[0].metadata["managed_exit_reasons"] == ("take_profit",)
+
+
+def test_managed_exit_policy_exits_on_trailing_stop() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-02",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=0.0, equity=1_050.0)
+    context.market_data.prices.frames["AAA.SZ"] = pd.DataFrame(
+        {
+            "trade_date": [
+                pd.Timestamp("2024-01-02"),
+                pd.Timestamp("2024-01-03"),
+                pd.Timestamp("2024-01-04"),
+            ],
+            "close": [10.0, 12.0, 10.5],
+            "open": [10.0, 12.0, 10.5],
+        }
+    )
+    context = PortfolioContext(
+        run_spec=context.run_spec,
+        market_data=MarketDataBundle(
+            prices=context.market_data.prices,
+            calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+        ),
+        existing_positions=context.existing_positions,
+        cash=context.cash,
+        pending_proceeds=context.pending_proceeds,
+        margin_headroom=context.margin_headroom,
+        margin_debt=context.margin_debt,
+        equity=context.equity,
+        metadata={"context_trade_date": "2024-01-04"},
+    )
+    policy = ManagedExitPortfolioPolicy(
+        inner=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1, sell_timing="signal_close"),
+        managed_exit_mode="disabled",
+        trailing_stop_pct=0.10,
+    )
+
+    result = policy.build_orders(intents=(), context=context)
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 100.0),
+    ]
+    assert result.orders[0].metadata["managed_exit_reasons"] == ("trailing_stop",)
+    assert result.orders[0].metadata["trailing_stop_pct"] == pytest.approx(0.10)
+
+
+def test_managed_exit_policy_rejects_entries_during_cooldown() -> None:
+    context = _make_context(cash=1_000.0, equity=1_000.0)
+    context = PortfolioContext(
+        run_spec=context.run_spec,
+        market_data=context.market_data,
+        existing_positions=context.existing_positions,
+        cash=context.cash,
+        pending_proceeds=context.pending_proceeds,
+        margin_headroom=context.margin_headroom,
+        margin_debt=context.margin_debt,
+        equity=context.equity,
+        metadata={
+            "context_trade_date": "2024-01-02",
+            "last_exit_dates_by_symbol": {"AAA.SZ": "2024-01-01"},
+        },
+    )
+    intents = (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 10.0),
+        SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 5.0),
+    )
+    policy = ManagedExitPortfolioPolicy(
+        inner=TopNEqualWeightPortfolioPolicy(top_n=2, lot_size=1),
+        cooldown_after_exit_days=2,
+    )
+
+    result = policy.build_orders(intents=intents, context=context)
+
+    assert [order.symbol for order in result.orders] == ["BBB.SZ"]
+    assert len(result.rejections) == 1
+    assert result.rejections[0].symbol == "AAA.SZ"
+    assert result.rejections[0].reason_code == "cooldown_after_exit"
+    assert result.rejections[0].metadata["last_exit_date"] == "2024-01-01"

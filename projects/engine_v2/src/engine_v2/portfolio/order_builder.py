@@ -1369,13 +1369,15 @@ class SignalPassthroughPortfolioPolicy:
 
 @dataclass(frozen=True, slots=True)
 class ManagedExitPortfolioPolicy:
-    """Append rule-managed long exits before delegating to a portfolio policy."""
+    """Apply rule-managed long exits and entry cooldown before delegating."""
 
     inner: Any
     managed_exit_mode: str = "disabled"
     hold_n_days: int = 0
     take_profit_pct: float = 0.0
     stop_loss_pct: float = 0.0
+    trailing_stop_pct: float = 0.0
+    cooldown_after_exit_days: int = 0
 
     def __post_init__(self) -> None:
         allowed_modes = {
@@ -1392,6 +1394,12 @@ class ManagedExitPortfolioPolicy:
             raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.take_profit_pct must be non-negative.")
         if self.stop_loss_pct < 0:
             raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.stop_loss_pct must be non-negative.")
+        if self.trailing_stop_pct < 0:
+            raise InvalidEngineRequestError("ManagedExitPortfolioPolicy.trailing_stop_pct must be non-negative.")
+        if self.cooldown_after_exit_days < 0:
+            raise InvalidEngineRequestError(
+                "ManagedExitPortfolioPolicy.cooldown_after_exit_days must be non-negative."
+            )
         if self.managed_exit_mode in {"hold_n_days", "hold_n_days_or_take_profit_stop_loss"}:
             if self.hold_n_days <= 0:
                 raise InvalidEngineRequestError(
@@ -1405,7 +1413,7 @@ class ManagedExitPortfolioPolicy:
         if self.managed_exit_mode == "disabled":
             if self.hold_n_days or self.take_profit_pct or self.stop_loss_pct:
                 raise InvalidEngineRequestError(
-                    "ManagedExitPortfolioPolicy disabled mode requires all managed-exit parameters to be zero."
+                    "ManagedExitPortfolioPolicy disabled mode requires hold/profit/loss parameters to be zero."
                 )
 
     def build_orders(
@@ -1414,22 +1422,78 @@ class ManagedExitPortfolioPolicy:
         intents: Sequence[IntentLike],
         context: PortfolioContext,
     ) -> PortfolioBuildResult:
-        if self.managed_exit_mode == "disabled" or not context.existing_positions:
-            return _normalize_portfolio_build_result(self.inner.build_orders(intents=intents, context=context))
-
         normalized_existing = tuple(intents)
-        synthetic_exits = self._build_managed_exit_intents(
+        filtered_intents, cooldown_rejections = self._filter_cooldown_intents(
             intents=normalized_existing,
             context=context,
         )
-        if not synthetic_exits:
-            return _normalize_portfolio_build_result(self.inner.build_orders(intents=normalized_existing, context=context))
-        return _normalize_portfolio_build_result(
-            self.inner.build_orders(
-                intents=(*normalized_existing, *synthetic_exits),
+        synthetic_exits = (
+            self._build_managed_exit_intents(
+                intents=filtered_intents,
                 context=context,
             )
+            if self._has_active_exit_overlay() and context.existing_positions
+            else ()
         )
+        result = _normalize_portfolio_build_result(
+            self.inner.build_orders(intents=(*filtered_intents, *synthetic_exits), context=context)
+        )
+        if not cooldown_rejections:
+            return result
+        return PortfolioBuildResult(
+            orders=result.orders,
+            rejections=(*cooldown_rejections, *result.rejections),
+        )
+
+    def _has_active_exit_overlay(self) -> bool:
+        return self.managed_exit_mode != "disabled" or self.trailing_stop_pct > 0
+
+    def _filter_cooldown_intents(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[tuple[IntentLike, ...], tuple[OrderRejection, ...]]:
+        if self.cooldown_after_exit_days <= 0:
+            return tuple(intents), ()
+        exit_dates = _resolve_recent_exit_dates_by_symbol(context=context)
+        if not exit_dates:
+            return tuple(intents), ()
+        context_trade_date = _context_trade_date(context)
+        filtered: list[IntentLike] = []
+        rejections: list[OrderRejection] = []
+        for index, intent in enumerate(intents, start=1):
+            if not isinstance(intent, SignalIntent) or intent.side is not IntentSide.LONG:
+                filtered.append(intent)
+                continue
+            lookup_key = intent.symbol.casefold()
+            last_exit_date = exit_dates.get(lookup_key)
+            if last_exit_date is None:
+                filtered.append(intent)
+                continue
+            trade_date = context_trade_date or pd.Timestamp(intent.trade_date).strftime("%Y-%m-%d")
+            elapsed_days = _holding_trade_days(open_date=last_exit_date, trade_date=trade_date, context=context)
+            if elapsed_days > self.cooldown_after_exit_days:
+                filtered.append(intent)
+                continue
+            rejections.append(
+                _build_portfolio_rejection(
+                    order_id=f"cooldown:{trade_date}:{intent.symbol}:{index}",
+                    trade_date=trade_date,
+                    symbol=intent.symbol,
+                    requested_quantity=0.0,
+                    reason_code="cooldown_after_exit",
+                    message="Entry intent was rejected by cooldown_after_exit_days.",
+                    metadata={
+                        "intent_score": float(intent.score),
+                        "last_exit_date": last_exit_date,
+                        "cooldown_after_exit_days": int(self.cooldown_after_exit_days),
+                        "cooldown_elapsed_trade_days": int(elapsed_days),
+                        "source": "managed_exit_portfolio_policy",
+                    },
+                )
+            )
+        return tuple(filtered), tuple(rejections)
 
     def _build_managed_exit_intents(
         self,
@@ -1460,7 +1524,7 @@ class ManagedExitPortfolioPolicy:
             bucket = reasons_by_symbol.setdefault(lot.symbol, set())
             bucket.update(reasons)
         synthetic: list[SignalIntent] = []
-        reason_order = ("hold_n_days", "take_profit", "stop_loss")
+        reason_order = ("hold_n_days", "take_profit", "stop_loss", "trailing_stop")
         for symbol in sorted(reasons_by_symbol, key=str.casefold):
             reasons = tuple(reason for reason in reason_order if reason in reasons_by_symbol[symbol])
             synthetic.append(
@@ -1476,6 +1540,8 @@ class ManagedExitPortfolioPolicy:
                         "hold_n_days": int(self.hold_n_days),
                         "take_profit_pct": float(self.take_profit_pct),
                         "stop_loss_pct": float(self.stop_loss_pct),
+                        "trailing_stop_pct": float(self.trailing_stop_pct),
+                        "cooldown_after_exit_days": int(self.cooldown_after_exit_days),
                         "managed_exit_source": "managed_exit_portfolio_policy",
                     },
                 )
@@ -1508,6 +1574,12 @@ class ManagedExitPortfolioPolicy:
                 reasons.append("take_profit")
             if self.stop_loss_pct > 0 and reference_price <= cost_basis * (1.0 - self.stop_loss_pct):
                 reasons.append("stop_loss")
+
+        if self.trailing_stop_pct > 0:
+            reference_price = _lookup_same_day_close(symbol=lot.symbol, trade_date=trade_date, context=context)
+            trailing_high = _lookup_trailing_high_close(lot=lot, trade_date=trade_date, context=context)
+            if reference_price <= trailing_high * (1.0 - self.trailing_stop_pct):
+                reasons.append("trailing_stop")
 
         return tuple(reasons)
 
@@ -1624,6 +1696,57 @@ def _lookup_same_day_close(*, symbol: str, trade_date: str, context: PortfolioCo
         symbol=symbol,
         column="close",
     )
+
+
+def _lookup_trailing_high_close(*, lot: PositionLot, trade_date: str, context: PortfolioContext) -> float:
+    candidates: list[float] = []
+    metadata = lot.metadata if isinstance(lot.metadata, Mapping) else {}
+    for key in ("trailing_high_price", "highest_price_since_entry", "highest_close_since_entry"):
+        if key not in metadata:
+            continue
+        candidates.append(_coerce_positive_price(price=metadata[key], symbol=lot.symbol, column=key))
+
+    frame = context.market_data.prices.frames.get(lot.symbol)
+    if not isinstance(frame, pd.DataFrame):
+        raise InvalidEngineRequestError(f"Missing price frame for symbol={lot.symbol!r}.")
+    if "trade_date" not in frame.columns:
+        raise InvalidEngineRequestError(f"Price frame for symbol={lot.symbol!r} missing 'trade_date'.")
+    if "close" not in frame.columns:
+        raise InvalidEngineRequestError(f"Price frame for symbol={lot.symbol!r} missing 'close'.")
+    normalized = frame
+    if not is_datetime64_any_dtype(frame["trade_date"]):
+        normalized = frame.copy()
+        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+    if not normalized["trade_date"].is_monotonic_increasing:
+        normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    open_date = pd.Timestamp(lot.open_date)
+    current_date = pd.Timestamp(trade_date)
+    mask = (normalized["trade_date"] >= open_date) & (normalized["trade_date"] <= current_date)
+    close_values = pd.to_numeric(normalized.loc[mask, "close"], errors="raise")
+    if not close_values.empty:
+        candidates.append(_coerce_positive_price(price=float(close_values.max()), symbol=lot.symbol, column="close"))
+    if not candidates:
+        raise InvalidEngineRequestError(
+            f"ManagedExitPortfolioPolicy requires close history for trailing stop symbol={lot.symbol!r}."
+        )
+    return max(candidates)
+
+
+def _resolve_recent_exit_dates_by_symbol(*, context: PortfolioContext) -> dict[str, str]:
+    if not isinstance(context.metadata, Mapping):
+        return {}
+    for key in ("last_exit_dates_by_symbol", "recent_exit_dates_by_symbol", "cooldown_exit_dates_by_symbol"):
+        raw = context.metadata.get(key)
+        if not isinstance(raw, Mapping):
+            continue
+        resolved: dict[str, str] = {}
+        for symbol, exit_date in raw.items():
+            symbol_text = str(symbol).strip()
+            if not symbol_text or exit_date is None or str(exit_date).strip() == "":
+                continue
+            resolved[symbol_text.casefold()] = pd.Timestamp(str(exit_date)).strftime("%Y-%m-%d")
+        return resolved
+    return {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1766,6 +1889,8 @@ def _resolve_signal_order_request(*, intent: SignalIntent, default_reason: str) 
         "hold_n_days",
         "take_profit_pct",
         "stop_loss_pct",
+        "trailing_stop_pct",
+        "cooldown_after_exit_days",
         "managed_exit_source",
     ):
         if metadata_key in metadata:

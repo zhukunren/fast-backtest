@@ -52,8 +52,8 @@ def _market_data() -> MarketDataBundle:
         "AAA.SZ": pd.DataFrame(
             {
                 "trade_date": dates,
-                "open": [10.0, 10.0, 10.0, 12.0],
-                "close": [10.0, 10.0, 12.0, 12.0],
+                "open": [10.0, 10.0, 12.0, 10.0],
+                "close": [10.0, 12.0, 10.5, 10.5],
                 "volume": [100_000.0, 100_000.0, 100_000.0, 100_000.0],
             }
         ),
@@ -91,17 +91,26 @@ def _compile(overrides: dict[str, Any]):
     return compile_rule_profile(profile, runtime_mode="long_only")
 
 
-def _run_compiled_case(case_id: str, bundle: Any) -> dict[str, Any]:
+def _base_intents() -> tuple[SignalIntent, ...]:
+    return (
+        SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
+        SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
+    )
+
+
+def _cooldown_intents() -> tuple[SignalIntent, ...]:
+    return (
+        *_base_intents(),
+        SignalIntent("2024-01-05", "AAA.SZ", IntentSide.LONG, 3.0),
+    )
+
+
+def _run_compiled_case(case_id: str, bundle: Any, *, intents: tuple[SignalIntent, ...] | None = None) -> dict[str, Any]:
     run_spec = _run_spec()
     market_data = _market_data()
     request = EngineRequest(
         run_spec=run_spec,
-        strategy=FixedIntentStrategy(
-            (
-                SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 3.0),
-                SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
-            )
-        ),
+        strategy=FixedIntentStrategy(intents or _base_intents()),
         market_data=market_data,
         portfolio_policy=bundle.portfolio_policy,
         execution_policy=bundle.execution_policy,
@@ -129,6 +138,16 @@ def _run_compiled_case(case_id: str, bundle: Any) -> dict[str, Any]:
             }
             for order in result.orders
         ],
+        "rejections": [
+            {
+                "trade_date": rejection.trade_date,
+                "symbol": rejection.symbol,
+                "side": rejection.side.value,
+                "reason_code": rejection.reason_code,
+                "source": rejection.metadata.get("source"),
+            }
+            for rejection in result.rejections
+        ],
         "fills": [
             {
                 "trade_date": fill.trade_date,
@@ -143,7 +162,8 @@ def _run_compiled_case(case_id: str, bundle: Any) -> dict[str, Any]:
 
 
 def _run_case(case_id: str, portfolio_overrides: dict[str, Any]) -> dict[str, Any]:
-    return _run_compiled_case(case_id, _compile(portfolio_overrides))
+    intents = _cooldown_intents() if case_id == "cooldown_after_exit" else None
+    return _run_compiled_case(case_id, _compile(portfolio_overrides), intents=intents)
 
 
 def run_rule_profile_smoke(
@@ -186,6 +206,21 @@ def run_matrix(
                 "managed_exit_mode": "take_profit_stop_loss",
                 "take_profit_pct": 0.15,
                 "stop_loss_pct": 0.08,
+            },
+        ),
+        (
+            "trailing_stop",
+            {
+                "managed_exit_mode": "disabled",
+                "trailing_stop_pct": 0.10,
+            },
+        ),
+        (
+            "cooldown_after_exit",
+            {
+                "managed_exit_mode": "hold_n_days",
+                "hold_n_days": 1,
+                "cooldown_after_exit_days": 2,
             },
         ),
     ]

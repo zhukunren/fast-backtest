@@ -181,6 +181,7 @@ def _build_context_for_date(
             "context_order_count": len(orders),
             "context_fill_count": len(prefix_evaluation.fills),
             "context_rejection_count": len(prefix_evaluation.rejections),
+            "last_exit_dates_by_symbol": _last_exit_dates_by_symbol(prefix_evaluation.fills),
             **_snapshot_metadata(snapshot),
         },
     )
@@ -345,6 +346,7 @@ class _IncrementalContextState:
                 "context_order_count": len(orders),
                 "context_fill_count": len(self.fills),
                 "context_rejection_count": len(self.rejections) + len(portfolio_rejections),
+                "last_exit_dates_by_symbol": _last_exit_dates_by_symbol(self.fills),
                 **_snapshot_metadata(snapshot),
             },
         )
@@ -894,6 +896,18 @@ def _flatten_position_lots(open_lots: Mapping[str, Sequence[PositionLot]]) -> tu
     for symbol in sorted(open_lots, key=str.casefold):
         lots.extend(open_lots[symbol])
     return tuple(lots)
+
+
+def _last_exit_dates_by_symbol(fills: Sequence[Fill]) -> dict[str, str]:
+    exits: dict[str, str] = {}
+    for fill in sorted(fills, key=lambda item: (str(item.trade_date), str(item.symbol))):
+        if fill.side is not ExecutionSide.SELL:
+            continue
+        symbol = str(fill.symbol).strip()
+        if not symbol:
+            continue
+        exits[symbol] = pd.Timestamp(str(fill.trade_date)).strftime("%Y-%m-%d")
+    return exits
 
 
 def _cash_settlement_date(*, trade_date: str, trade_dates: Sequence[str], settlement_lag: int) -> str | None:
