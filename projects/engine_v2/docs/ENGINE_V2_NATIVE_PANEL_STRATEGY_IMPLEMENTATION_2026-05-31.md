@@ -121,8 +121,9 @@ Root runner 已支持 `run.v2_rule_module`，加载策略时不需要知道组�
 - [x] `strategies.strategy_loader.load_strategy(..., engine="v2")` 支持原生 V2 模块，不强制 `BaseStrategy`。
 - [x] 增加 V2 原生 panel 策略模板样例。
 - [x] 增加 unit / integration tests。
-- [ ] 跑真实 V2 回测，记录 native path 耗时。
-- [ ] 更新文档状态并提交。
+- [x] 跑真实 V2 回测，记录 native path 耗时。
+- [x] 增加 tracked V2 advanced rule templates，与 native panel signal template 组合验收。
+- [x] 更新文档状态并提交。
 
 ## 验证计划
 
@@ -190,8 +191,36 @@ python -m pytest tests\test_generated_reclaim_chase_panel_features.py -q
 - 原生策略若仍在 `build_v2_signals(panel)` 中输出全量日线，intent 转换会继续浪费时间；模板必须强调只输出事件行。
 - `build_panel_features(panel)` 如果用 pandas groupby rolling，仍可能成为策略自身热点；这是策略模板优化问题，不应回退到 legacy adapter。
 - V2 完全独立后，和 V1 的收益曲线不再是强一致性目标；验收应分别覆盖 V2 策略事件正确性、规则模板正确性和执行记账正确性。
-- V2 规则模板第一阶段已支持 TopN / sequential / grid，但更复杂规则仍需要后续 family 扩展。
+- V2 规则模板已支持 TopN / sequential / grid / pyramid add / target rebalance / risk overlay reduce；后续扩展应优先来自真实生成失败案例。
+
+## 2026-05-31 V2-native Strategy + Rule Profile 组合验收
+
+本轮把 `strategies/templates/v2_panel_strategy_template.py` 作为 V2-native 信号模板，只负责 `build_v2_signals(panel)`，分别搭配三份 tracked 交易规则模板验证“策略信号与交易规则分离”：
+
+```powershell
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_pyramid_add_template --json-out output\tools\v2_native_rule_combo\pyramid_add_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\pyramid_add_template_real
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_rebalance_to_target_template --json-out output\tools\v2_native_rule_combo\rebalance_to_target_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\rebalance_to_target_template_real
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_risk_overlay_reduce_template --json-out output\tools\v2_native_rule_combo\risk_overlay_reduce_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\risk_overlay_reduce_template_real
+```
+
+结果：三组均 `classification=v2_only_completed`，`v2_blockers=0`，`engine_failures=0`，`v2_native_price_frame_source=panel:auto`，loaded / skipped = `1444 / 501`，panel rows = `382946`。
+
+| rule module | policy | intents | orders / fills / rejections | total sec | run engine sec |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `strategies.templates.v2_rule_pyramid_add_template` | `pyramid_add` | 19803 | 24 / 24 / 73 | 34.6143 | 15.8612 |
+| `strategies.templates.v2_rule_rebalance_to_target_template` | `rebalance_to_target` | 19803 | 59 / 59 / 62 | 51.0665 | 27.5848 |
+| `strategies.templates.v2_rule_risk_overlay_reduce_template` | `risk_overlay_reduce` | 19803 | 22 / 22 / 20 | 35.8365 | 16.9898 |
+
+补充 synthetic 验证：
+
+```powershell
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_pyramid_add_template --json-out output\tools\v2_native_rule_combo\pyramid_add_template_synthetic.json
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_rebalance_to_target_template --json-out output\tools\v2_native_rule_combo\rebalance_to_target_template_synthetic.json
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_risk_overlay_reduce_template --json-out output\tools\v2_native_rule_combo\risk_overlay_reduce_template_synthetic.json
+```
+
+三条 synthetic matrix 均 `completed=9`，`total_orders=23`，`total_fills=23`，`total_rejections=3`。
 
 ## 完成状态
 
-本轮实现完成，待提交。
+本轮实现与 V2-native + RuleProfile 组合验收完成。

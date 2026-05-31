@@ -287,3 +287,21 @@ python tools\v2_rule_validation_pipeline.py --rule-module output\app\ai_runs\v2_
 ```
 
 结果：三条规则均 `status=completed`；synthetic summary 均为 `orders=2`、`fills=2`、`rejections=0`；真实 V2 acceptance 均为 `v2_only_completed=1`、`v2_blockers=0`、`engine_failures=0`。
+
+2026-05-31 tracked advanced rule templates 与 V2-native signal template 组合验收：
+
+```powershell
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_pyramid_add_template --json-out output\tools\v2_native_rule_combo\pyramid_add_template_synthetic.json
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_rebalance_to_target_template --json-out output\tools\v2_native_rule_combo\rebalance_to_target_template_synthetic.json
+python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_risk_overlay_reduce_template --json-out output\tools\v2_native_rule_combo\risk_overlay_reduce_template_synthetic.json
+```
+
+结果：三条 tracked rule template 均 `completed=9`，`total_orders=23`，`total_fills=23`，`total_rejections=3`。
+
+```powershell
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_pyramid_add_template --json-out output\tools\v2_native_rule_combo\pyramid_add_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\pyramid_add_template_real
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_rebalance_to_target_template --json-out output\tools\v2_native_rule_combo\rebalance_to_target_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\rebalance_to_target_template_real
+python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_risk_overlay_reduce_template --json-out output\tools\v2_native_rule_combo\risk_overlay_reduce_template_real_acceptance.json --output-dir output\tools\v2_native_rule_combo\risk_overlay_reduce_template_real
+```
+
+结果：三组 `V2-native build_v2_signals(panel) + RuleProfileSpec` 真实验收均 `v2_only_completed=1`、`v2_blockers=0`、`engine_failures=0`。订单 / 成交 / 拒单分别为：`pyramid_add=24/24/73`、`rebalance_to_target=59/59/62`、`risk_overlay_reduce=22/22/20`。

@@ -8,6 +8,9 @@ This folder contains canonical templates used for AI or manual strategy creation
 - `v2_panel_strategy_template.py`: V2-native signal template; LLM should implement panel features and `build_v2_signals(panel)` here.
 - `v2_rule_template.py`: V2 trading-rule template; LLM should edit only `RuleProfileSpec` rules here, such as `score_weighted_topn`, `pyramid_add`, `rebalance_to_target`, `risk_overlay_reduce`, `managed_exit_mode`, `trailing_stop_pct`, `cooldown_after_exit_days`, costs, settlement, and execution timing.
 - `v2_rule_trailing_cooldown_template.py`: V2 acceptance-oriented rule template using `score_weighted_topn`, `trailing_stop_pct=0.10`, and `cooldown_after_exit_days=3`.
+- `v2_rule_pyramid_add_template.py`: V2 acceptance-oriented rule template using `pyramid_add`, `pyramid_step_pct=0.05`, `pyramid_add_pct=0.25`, and `max_add_count=2`.
+- `v2_rule_rebalance_to_target_template.py`: V2 acceptance-oriented rule template using `rebalance_to_target` with `rebalance_tolerance_pct=0.02`.
+- `v2_rule_risk_overlay_reduce_template.py`: V2 acceptance-oriented rule template using `risk_overlay_reduce` with `risk_drawdown_pct=0.10` and `risk_reduce_pct=0.50`.
 - Both V1 signal templates include optional full-market cross-sectional rank support through `use_market_rank` and `build_market_features(df)`.
 - Strategies may also expose optional `build_panel_features(panel)` for the `stock_daily_all` panel fast path; it computes shared single-stock and cross-sectional columns before the engine splits the panel back into per-stock `trade_function(df)` inputs. Advanced strategies may expose `build_panel_signals(panel)` to return final `direction` rows directly and skip per-stock `trade_function()`.
 - Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).

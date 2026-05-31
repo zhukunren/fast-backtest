@@ -24,6 +24,26 @@ def test_load_engine_v2_rule_profile_accepts_single_file_template() -> None:
     assert profile.portfolio["policy"] == "topn_equal_weight"
 
 
+@pytest.mark.parametrize(
+    ("module_name", "expected_policy"),
+    [
+        ("strategies.templates.v2_rule_pyramid_add_template", "pyramid_add"),
+        ("strategies.templates.v2_rule_rebalance_to_target_template", "rebalance_to_target"),
+        ("strategies.templates.v2_rule_risk_overlay_reduce_template", "risk_overlay_reduce"),
+    ],
+)
+def test_load_engine_v2_rule_profile_accepts_advanced_rule_templates(
+    module_name: str,
+    expected_policy: str,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+
+    profile = load_engine_v2_rule_profile(module_name, repo_root=repo_root)
+
+    assert profile.metadata.runtime_scope == "long_only"
+    assert profile.portfolio["policy"] == expected_policy
+
+
 def test_load_engine_v2_rule_profile_rejects_signal_strategy_module() -> None:
     repo_root = Path(__file__).resolve().parents[1]
 
