@@ -331,4 +331,4 @@ python tools\v2_llm_generation_acceptance.py --cases docs\validation\v2_llm_gene
 python tools\v2_llm_generation_acceptance.py --cases docs\validation\v2_llm_generation_cases.json --real --case-id ma_volume_topn_equal_weight
 ```
 
-`docs/validation/v2_llm_generation_cases.json` 固定 10 条 signal request + rule request 覆盖样例，覆盖横截面成交量/成交额排名、均线、突破、RSI、布林带、grid、pyramid、target rebalance、risk overlay、移动止损、冷却期、持仓天数、止盈止损等常见生成场景。`tools/v2_llm_generation_acceptance.py` 默认只跑 synthetic smoke，显式加 `--real` 才进入真实 V2 combo acceptance；质量门槛默认要求选中 case 全部 `status=completed`。
+`docs/validation/v2_llm_generation_cases.json` 固定 10 条 signal request + rule request 覆盖样例，覆盖横截面成交量/成交额排名、均线、突破、RSI、布林带、grid、pyramid、target rebalance、risk overlay、移动止损、冷却期、持仓天数、止盈止损等常见生成场景。`tools/v2_llm_generation_acceptance.py` 默认只跑 synthetic smoke，显式加 `--real` 才进入真实 V2 combo acceptance；质量门槛默认要求选中 case 全部 `status=completed`。case 的 `expected` 字段会进入 `expectation_check`：校验生成 `RuleProfileSpec.portfolio` 中的 policy / managed exit / overlay 参数，并在 `requires_cross_section=true` 时检查 signal 模块中存在按 `trade_date` 的横截面 groupby 特征。

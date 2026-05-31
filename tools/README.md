@@ -164,7 +164,7 @@ python tools/<script>.py --help
     python tools/v2_strategy_rule_validation_pipeline.py --signal-request "MA5大于MA10且成交量排名前20%买入。" --rule-request "最多持仓4只，按TopN等权买入。" --name ma_volume_topn --skip-real
     ```
 - `tools/v2_llm_generation_acceptance.py`
-  - 用途：批量读取 `docs/validation/v2_llm_generation_cases.json`，逐条调用 signal+rule 联合 pipeline，形成 LLM 生成成功率和质量门槛报告；默认只跑 synthetic smoke，显式加 `--real` 后才跑真实 V2 combo acceptance。
+  - 用途：批量读取 `docs/validation/v2_llm_generation_cases.json`，逐条调用 signal+rule 联合 pipeline，形成 LLM 生成成功率和质量门槛报告；`expected` 会校验生成规则的 portfolio 字段以及横截面 signal 代码特征；默认只跑 synthetic smoke，显式加 `--real` 后才跑真实 V2 combo acceptance。
   - 常用：
     ```powershell
     python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --case-id ma_volume_topn_equal_weight

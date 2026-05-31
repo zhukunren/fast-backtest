@@ -2,16 +2,21 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 import traceback
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ENGINE_V2_SRC = ROOT / "projects" / "engine_v2" / "src"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+if str(ENGINE_V2_SRC) not in sys.path:
+    sys.path.insert(0, str(ENGINE_V2_SRC))
 
 from tools.v2_acceptance_support import iso_now, json_safe, parse_engines, parse_windows, slugify, write_json  # noqa: E402
 from tools.v2_strategy_rule_validation_pipeline import (  # noqa: E402
@@ -118,19 +123,25 @@ def _run_one_case(
             verbose_real=verbose_real,
         )
         write_json(report_path, json_safe(payload))
+        expectation_check = _check_case_expectations(case=case, payload=payload)
         phase_statuses = {
             name: phase.get("status", "")
             for name, phase in payload.get("phases", {}).items()
             if isinstance(phase, Mapping)
         }
+        phase_statuses["expectation_check"] = expectation_check["status"]
+        status = str(payload.get("status", "failed"))
+        if expectation_check["status"] == "failed":
+            status = "failed"
         return {
             "case_id": case_id,
-            "status": str(payload.get("status", "failed")),
+            "status": status,
             "description": str(case.get("description", "")),
             "expected": json_safe(case.get("expected", {})),
             "strategy_reference": payload.get("strategy_reference", ""),
             "rule_reference": payload.get("rule_reference", ""),
             "phase_statuses": phase_statuses,
+            "expectation_check": expectation_check,
             "pipeline_report": str(report_path),
             "pipeline_summary": _compact_pipeline_summary(payload),
         }
@@ -161,6 +172,125 @@ def _compact_pipeline_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(combo, Mapping):
         out["combo"] = json_safe(combo.get("summary", {"status": combo.get("status", "")}))
     return out
+
+
+def _check_case_expectations(*, case: Mapping[str, Any], payload: Mapping[str, Any]) -> dict[str, Any]:
+    expected = case.get("expected", {})
+    if not isinstance(expected, Mapping) or not expected:
+        return {"status": "completed", "issues": [], "actual": {}}
+
+    issues: list[str] = []
+    actual: dict[str, Any] = {}
+    rule_expected = {
+        str(key): value
+        for key, value in expected.items()
+        if str(key) not in {"requires_cross_section"}
+    }
+    if rule_expected:
+        try:
+            profile = _load_rule_profile_from_pipeline_payload(payload)
+            portfolio = dict(getattr(profile, "portfolio", {}) or {})
+            for key, expected_value in rule_expected.items():
+                field = "policy" if key == "portfolio_policy" else key
+                actual_value = portfolio.get(field)
+                actual[key] = json_safe(actual_value)
+                if not _expected_value_matches(actual_value, expected_value):
+                    issues.append(
+                        f"expected {key}={expected_value!r}, got {actual_value!r}"
+                    )
+        except Exception as exc:
+            issues.append(f"rule_profile_expectation_error: {type(exc).__name__}: {exc}")
+
+    if bool(expected.get("requires_cross_section", False)):
+        signal_path = _pipeline_artifact_path(payload, "signal_module_path")
+        if signal_path is None:
+            issues.append("expected cross-sectional signal code but signal_module_path is missing")
+        else:
+            try:
+                code = signal_path.read_text(encoding="utf-8")
+                is_cross_sectional = _signal_code_looks_cross_sectional(code)
+                actual["requires_cross_section"] = is_cross_sectional
+                if not is_cross_sectional:
+                    issues.append(
+                        "expected cross-sectional signal code using trade_date groupby/rank features"
+                    )
+            except Exception as exc:
+                issues.append(f"signal_expectation_error: {type(exc).__name__}: {exc}")
+
+    return {
+        "status": "completed" if not issues else "failed",
+        "issues": issues,
+        "actual": json_safe(actual),
+    }
+
+
+def _load_rule_profile_from_pipeline_payload(payload: Mapping[str, Any]) -> Any:
+    reference = _pipeline_artifact_path(payload, "rule_module_path")
+    if reference is not None:
+        return _load_rule_profile_from_path(reference)
+    raw_reference = str(payload.get("rule_reference") or "").strip()
+    if not raw_reference:
+        raise ValueError("pipeline payload has no rule_reference or rule_module_path")
+    if _looks_like_path(raw_reference):
+        return _load_rule_profile_from_path(Path(raw_reference))
+    from app.engine_v2_rule_loader import load_engine_v2_rule_profile
+
+    return load_engine_v2_rule_profile(raw_reference, repo_root=ROOT)
+
+
+def _pipeline_artifact_path(payload: Mapping[str, Any], key: str) -> Path | None:
+    artifacts = payload.get("artifacts", {})
+    if not isinstance(artifacts, Mapping):
+        return None
+    raw = str(artifacts.get(key) or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = ROOT / path
+    return path
+
+
+def _load_rule_profile_from_path(path: Path) -> Any:
+    resolved = Path(path).resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(str(resolved))
+    module_name = f"_v2_llm_rule_expectation_{abs(hash(resolved))}"
+    spec = importlib.util.spec_from_file_location(module_name, resolved)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot import rule module: {resolved}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return _resolve_rule_profile(module, reference=str(resolved))
+
+
+def _resolve_rule_profile(module: ModuleType, *, reference: str) -> Any:
+    builder = getattr(module, "build_rule_profile", None)
+    if callable(builder):
+        return builder()
+    for attr_name in ("RuleProfile", "RULE_PROFILE"):
+        if hasattr(module, attr_name):
+            return getattr(module, attr_name)
+    raise ValueError(f"rule module {reference!r} has no build_rule_profile(), RuleProfile, or RULE_PROFILE")
+
+
+def _looks_like_path(reference: str) -> bool:
+    return reference.endswith(".py") or "/" in reference or "\\" in reference
+
+
+def _expected_value_matches(actual: Any, expected: Any) -> bool:
+    if isinstance(expected, float):
+        try:
+            return abs(float(actual) - expected) <= 1e-9
+        except (TypeError, ValueError):
+            return False
+    return actual == expected
+
+
+def _signal_code_looks_cross_sectional(code: str) -> bool:
+    normalized = "".join(str(code or "").lower().split())
+    return "groupby(\"trade_date\")" in normalized or "groupby('trade_date')" in normalized
 
 
 def _summarize_records(records: list[dict[str, Any]], *, min_success_rate: float) -> dict[str, Any]:

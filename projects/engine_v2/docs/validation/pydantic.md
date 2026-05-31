@@ -158,4 +158,4 @@ python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategie
 python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --case-id ma_volume_topn_equal_weight
 ```
 
-`docs/validation/v2_llm_generation_cases.json` 是当前 V2 signal+rule 自然语言生成回归集；工具默认只跑 synthetic smoke，显式加 `--real` 后才运行真实 V2 combo acceptance。
+`docs/validation/v2_llm_generation_cases.json` 是当前 V2 signal+rule 自然语言生成回归集；工具默认只跑 synthetic smoke，显式加 `--real` 后才运行真实 V2 combo acceptance。每条 case 的 `expected` 会作为语义门槛进入 `expectation_check`，覆盖生成规则的 `portfolio.policy`、managed exit / overlay 参数，以及横截面 signal 代码是否包含按 `trade_date` 的 groupby 特征。
