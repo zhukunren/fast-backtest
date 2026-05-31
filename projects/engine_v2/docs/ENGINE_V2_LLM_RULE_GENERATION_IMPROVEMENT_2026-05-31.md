@@ -305,3 +305,11 @@ python tools\v2_real_acceptance_matrix.py --strategy strategies.templates.v2_pan
 ```
 
 结果：三组 `V2-native build_v2_signals(panel) + RuleProfileSpec` 真实验收均 `v2_only_completed=1`、`v2_blockers=0`、`engine_failures=0`。订单 / 成交 / 拒单分别为：`pyramid_add=24/24/73`、`rebalance_to_target=59/59/62`、`risk_overlay_reduce=22/22/20`。
+
+新增一键组合矩阵工具：
+
+```powershell
+python tools\v2_native_rule_combo_matrix.py --json-out output\tools\v2_native_rule_combo_matrix\matrix.json --output-dir output\tools\v2_native_rule_combo_matrix\runs
+```
+
+该入口用于固定一个 V2-native signal template，同时批量跑多份 `RuleProfileSpec` 模板。2026-05-31 tracked templates 验收结果：`rule_count=3`，`completed_rule_count=3`，`failed_rule_count=0`，`case_count=3`，`total_orders=105`，`total_fills=105`，`total_rejections=155`。

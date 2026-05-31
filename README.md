@@ -116,6 +116,7 @@ python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权
 python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_rule_acceptance_matrix_with_template.json
 python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
 python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output/tools/v2_rule_validation/template_pipeline.json
+python tools/v2_native_rule_combo_matrix.py --json-out output/tools/v2_native_rule_combo_matrix/matrix.json --output-dir output/tools/v2_native_rule_combo_matrix/runs
 ```
 
 ### 离线样例（无需 DB/Tushare）

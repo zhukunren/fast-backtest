@@ -143,6 +143,13 @@ python tools/<script>.py --help
     python tools/v2_rule_validation_pipeline.py --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --name score_weighted_exit --window 20250401:20250430
     python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --skip-real
     ```
+- `tools/v2_native_rule_combo_matrix.py`
+  - 用途：一键验收 V2-native `build_v2_signals(panel)` 信号模板与多个 V2 rule template 的组合链路；默认跑 `v2_panel_strategy_template` 搭配 `pyramid_add` / `rebalance_to_target` / `risk_overlay_reduce` 三条 tracked 规则模板。
+  - 常用：
+    ```powershell
+    python tools/v2_native_rule_combo_matrix.py --json-out output/tools/v2_native_rule_combo_matrix/matrix.json --output-dir output/tools/v2_native_rule_combo_matrix/runs
+    python tools/v2_native_rule_combo_matrix.py --rule-module strategies.templates.v2_rule_pyramid_add_template --window 20250401:20250430
+    ```
 
 ### 策略 / 信号
 

@@ -221,6 +221,20 @@ python tools\v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 
 三条 synthetic matrix 均 `completed=9`，`total_orders=23`，`total_fills=23`，`total_rejections=3`。
 
+新增一键组合矩阵入口：
+
+```powershell
+python tools\v2_native_rule_combo_matrix.py --json-out output\tools\v2_native_rule_combo_matrix\matrix.json --output-dir output\tools\v2_native_rule_combo_matrix\runs
+```
+
+该工具复用 `v2_real_acceptance_matrix.py`，默认固定 `strategies.templates.v2_panel_strategy_template`，并依次搭配 `pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 三份 tracked rule template。2026-05-31 真实数据验收结果：`rule_count=3`，`completed_rule_count=3`，`failed_rule_count=0`，`case_count=3`，`total_orders=105`，`total_fills=105`，`total_rejections=155`。
+
+| rule module | policy | orders / fills / rejections | total sec |
+| --- | --- | ---: | ---: |
+| `strategies.templates.v2_rule_pyramid_add_template` | `pyramid_add` | 24 / 24 / 73 | 7.8480 |
+| `strategies.templates.v2_rule_rebalance_to_target_template` | `rebalance_to_target` | 59 / 59 / 62 | 8.8897 |
+| `strategies.templates.v2_rule_risk_overlay_reduce_template` | `risk_overlay_reduce` | 22 / 22 / 20 | 7.0482 |
+
 ## 完成状态
 
 本轮实现与 V2-native + RuleProfile 组合验收完成。
