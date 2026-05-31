@@ -22,6 +22,7 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from core.exceptions import DataValidationError, StrategyError
+from core.invariants import ensure_trade_date_normalized
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.strategy_spec import StrategySpec
 from core.trade_state_machine import apply_trade_state_machine as _apply_trade_state_machine
@@ -54,8 +55,7 @@ def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.D
     out = df
     td = out[COL_TRADE_DATE]
     if not pd.api.types.is_datetime64_any_dtype(td):
-        out = df.copy()
-        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+        out = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
         td = out[COL_TRADE_DATE]
 
     if td.isna().any():

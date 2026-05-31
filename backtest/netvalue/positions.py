@@ -18,6 +18,7 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_warn
+from core.invariants import ensure_trade_date_normalized
 from core.reset_registry import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns
 from core.normalizers import normalize_direction_series
@@ -167,10 +168,8 @@ def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
 def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) -> pd.DataFrame:
     out = df.copy()
     if date_col in out.columns:
+        out = ensure_trade_date_normalized(out, col=date_col)
         date_series = out[date_col]
-        if not pd.api.types.is_datetime64_any_dtype(date_series):
-            out[date_col] = pd.to_datetime(out[date_col], errors="raise").dt.normalize()
-            date_series = out[date_col]
         if not date_series.is_monotonic_increasing:
             out = out.sort_values(date_col, kind="mergesort")
         if not isinstance(out.index, pd.RangeIndex):
@@ -1519,11 +1518,11 @@ def add_position_and_returns_cash(
     df["trade_return"] = sim["trade_return"]
     slot_fills_df = pd.DataFrame(sim.get("fill_events", []))
     if not slot_fills_df.empty:
-        slot_fills_df["trade_date"] = pd.to_datetime(slot_fills_df["trade_date"], errors="raise").dt.normalize()
+        slot_fills_df = ensure_trade_date_normalized(slot_fills_df, col="trade_date")
     df.attrs["slot_fills_df"] = slot_fills_df
     slot_orders_df = pd.DataFrame(sim.get("order_events", []))
     if not slot_orders_df.empty:
-        slot_orders_df["trade_date"] = pd.to_datetime(slot_orders_df["trade_date"], errors="raise").dt.normalize()
+        slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
     df.attrs["slot_orders_df"] = slot_orders_df
 
     if cost_enabled:

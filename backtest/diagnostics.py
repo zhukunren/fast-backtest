@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from core.invariants import ensure_trade_date_normalized
+
 from .results import PortfolioArtifacts, compute_max_drawdown
 
 
@@ -36,7 +38,7 @@ def _normalize_dates(df: pd.DataFrame, *, column: str = "trade_date") -> pd.Data
     if df is None or df.empty or column not in df.columns:
         return df
     out = df.copy()
-    out[column] = pd.to_datetime(out[column], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col=column)
     if not out[column].is_monotonic_increasing:
         out = out.sort_values(column, kind="mergesort").reset_index(drop=True)
     elif not isinstance(out.index, pd.RangeIndex):
@@ -182,13 +184,13 @@ def _align_slot_net_values(
     if not processed_dfs:
         return None, {}
     if isinstance(merged_df, pd.DataFrame) and not merged_df.empty and "trade_date" in merged_df.columns:
-        days_idx = pd.DatetimeIndex(pd.to_datetime(merged_df["trade_date"], errors="raise").dt.normalize())
+        days_idx = pd.DatetimeIndex(ensure_trade_date_normalized(merged_df, col="trade_date")["trade_date"])
     else:
         all_dates: list[pd.Timestamp] = []
         for df in processed_dfs.values():
             if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns:
                 continue
-            all_dates.extend(pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().tolist())
+            all_dates.extend(ensure_trade_date_normalized(df, col="trade_date")["trade_date"].tolist())
         if not all_dates:
             return None, {}
         days_idx = pd.DatetimeIndex(sorted(pd.unique(pd.Index(all_dates))))
@@ -544,7 +546,7 @@ def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[st
 def _extract_trade_dates(merged_df: pd.DataFrame | None) -> pd.DatetimeIndex | None:
     if not isinstance(merged_df, pd.DataFrame) or merged_df.empty or "trade_date" not in merged_df.columns:
         return None
-    return pd.DatetimeIndex(pd.to_datetime(merged_df["trade_date"], errors="raise").dt.normalize())
+    return pd.DatetimeIndex(ensure_trade_date_normalized(merged_df, col="trade_date")["trade_date"])
 
 
 def _build_report_core(

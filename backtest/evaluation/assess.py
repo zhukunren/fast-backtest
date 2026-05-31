@@ -6,6 +6,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from core.portfolio_engine import is_slot_like_portfolio_engine, normalize_portfolio_engine
 
@@ -39,7 +40,8 @@ def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp
         weights = pd.to_numeric(daily_df["utilization_rate"], errors="coerce").fillna(1.0)
     else:
         weights = pd.Series(1.0, index=daily_df.index, dtype="float64")
-    trade_dates = pd.to_datetime(daily_df["trade_date"], errors="raise").dt.normalize()
+    normalized_daily = ensure_trade_date_normalized(daily_df, col="trade_date")
+    trade_dates = normalized_daily["trade_date"]
     weights = weights.clip(lower=0.0)
     return {d: float(w) for d, w in zip(trade_dates.tolist(), weights.tolist())}
 
@@ -298,7 +300,7 @@ def build_assess_trades_from_broker_fills(fills_df: pd.DataFrame, *, logger=None
         raise DataValidationError(f"broker assess 缺少 fills 列: {missing}")
 
     norm = fills_df.copy()
-    norm["trade_date"] = pd.to_datetime(norm["trade_date"], errors="raise").dt.normalize()
+    norm = ensure_trade_date_normalized(norm, col="trade_date")
     norm["stock_code"] = norm["stock_code"].astype(str).str.strip()
     norm["side"] = norm["side"].astype(str).str.strip().str.lower()
     norm["qty"] = pd.to_numeric(norm["qty"], errors="coerce").fillna(0.0)
@@ -433,8 +435,8 @@ def build_assess_trades_from_broker_fills(fills_df: pd.DataFrame, *, logger=None
     if not trades:
         return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
     out = pd.DataFrame(trades)
-    out["买入日"] = pd.to_datetime(out["买入日"], errors="raise").dt.normalize()
-    out["卖出日"] = pd.to_datetime(out["卖出日"], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col="买入日")
+    out = ensure_trade_date_normalized(out, col="卖出日")
     out["盈亏"] = pd.to_numeric(out["盈亏"], errors="coerce").fillna(0.0)
     return out.sort_values(["买入日", "stock_code", "卖出日"], kind="mergesort").reset_index(drop=True)
 

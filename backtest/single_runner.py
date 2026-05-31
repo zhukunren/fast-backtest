@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from backtest.netvalue.plot import show_plotly_figure
 from core.strategy_protocol import StrategyLike, TradeFunction
@@ -50,7 +51,7 @@ def run_single_stock(
         raise DataValidationError("single 模式缺少 equity_curve.equity，无法生成净值曲线。")
 
     if "trade_date" in equity_curve.columns:
-        trade_date = pd.to_datetime(equity_curve["trade_date"], errors="raise").dt.normalize()
+        trade_date = ensure_trade_date_normalized(equity_curve, col="trade_date")["trade_date"]
     elif isinstance(equity_curve.index, pd.DatetimeIndex):
         trade_date = pd.to_datetime(equity_curve.index, errors="raise").normalize()
     else:
@@ -85,7 +86,7 @@ def _plot_single_stock_outputs(
 ) -> None:
     if "equity" in equity_curve.columns:
         if "trade_date" in equity_curve.columns:
-            trade_dates = pd.to_datetime(equity_curve["trade_date"], errors="raise").dt.normalize()
+            trade_dates = ensure_trade_date_normalized(equity_curve, col="trade_date")["trade_date"]
         elif isinstance(equity_curve.index, pd.DatetimeIndex):
             trade_dates = pd.to_datetime(equity_curve.index, errors="raise").normalize()
         else:
@@ -113,7 +114,7 @@ def _plot_single_stock_outputs(
         return
 
     sig_df = price_df.copy()
-    sig_df["trade_date"] = pd.to_datetime(sig_df["trade_date"], errors="raise").dt.normalize()
+    sig_df = ensure_trade_date_normalized(sig_df, col="trade_date")
     sig_df = sig_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
     for col in ("open", "high", "low", "close"):
         sig_df[col] = pd.to_numeric(sig_df[col], errors="coerce")

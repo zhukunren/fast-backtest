@@ -71,6 +71,36 @@ def _is_ignored_source_scan_path(path: Path) -> bool:
     return False
 
 
+def _module_matches_prefix(module: str, prefix: str) -> bool:
+    return module == prefix or module.startswith(f"{prefix}.")
+
+
+def _assert_no_forbidden_import_prefixes(
+    *,
+    base_dirs: tuple[str, ...],
+    forbidden_prefixes: tuple[str, ...],
+) -> None:
+    violations: list[str] = []
+    for dirname in base_dirs:
+        base = ROOT / dirname
+        if not base.is_dir():
+            continue
+        files = sorted(
+            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)),
+            key=lambda p: str(p).casefold(),
+        )
+        for path in files:
+            imported = _imported_modules(path)
+            forbidden = sorted(
+                module
+                for module in imported
+                if any(_module_matches_prefix(module, prefix) for prefix in forbidden_prefixes)
+            )
+            if forbidden:
+                violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
+    assert violations == []
+
+
 def _run_python_json(script: str) -> dict[str, object]:
     completed = subprocess.run(
         [sys.executable, "-c", script],
@@ -111,6 +141,27 @@ def test_factorlab_bridge_has_no_static_factors_imports():
 def test_factorlab_runner_has_no_static_factors_imports():
     imported = _imported_modules(ROOT / "projects" / "factor_research" / "factorlab" / "runner.py")
     assert all(not module == "projects.factor_research.factors" for module in imported)
+
+
+def test_core_layer_has_no_static_upper_layer_imports():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("core",),
+        forbidden_prefixes=("app", "ai", "backtest", "web"),
+    )
+
+
+def test_data_layer_has_no_static_strategy_imports():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("data",),
+        forbidden_prefixes=("strategies",),
+    )
+
+
+def test_domain_layers_do_not_depend_on_application_entrypoints():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("backtest", "data", "strategies"),
+        forbidden_prefixes=("app", "ai", "web"),
+    )
 
 
 def test_non_research_code_has_no_static_research_imports():

@@ -5,6 +5,7 @@ from collections import defaultdict
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
+from core.invariants import ensure_trade_date_normalized
 
 from .broker.engine import _max_affordable_buy_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
@@ -68,7 +69,7 @@ def _normalize_slot_fill_frame(slot_id: str, df: pd.DataFrame | None) -> pd.Data
         return pd.DataFrame()
     out = df.copy()
     out["slot_id"] = str(slot_id)
-    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col="trade_date")
     if "source" not in out.columns:
         out["source"] = "strategy"
     if "_slot_event_seq" not in out.columns:
@@ -81,7 +82,7 @@ def _normalize_slot_order_frame(slot_id: str, df: pd.DataFrame | None) -> pd.Dat
         return pd.DataFrame()
     out = df.copy()
     out["slot_id"] = str(slot_id)
-    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col="trade_date")
     if "source" not in out.columns:
         out["source"] = "strategy"
     if "_slot_event_seq" not in out.columns:
@@ -96,7 +97,7 @@ def build_slot_broker_risk_orders(risk_fills_df: pd.DataFrame | None) -> pd.Data
         return pd.DataFrame(columns=_ORDER_COLUMNS)
     work = risk_fills_df.copy()
     if "trade_date" in work.columns:
-        work["trade_date"] = pd.to_datetime(work["trade_date"], errors="raise").dt.normalize()
+        work = ensure_trade_date_normalized(work, col="trade_date")
     if "source" not in work.columns:
         work["source"] = "risk"
     work["filled_qty"] = pd.to_numeric(work.get("qty"), errors="coerce").fillna(0).astype(int)
@@ -295,7 +296,7 @@ def _build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[st
     """
     out: dict[pd.Timestamp, dict[str, dict[str, float | int]]] = {}
     work = df.copy()
-    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="raise").dt.normalize()
+    work = ensure_trade_date_normalized(work, col=COL_TRADE_DATE)
     for row in work.itertuples(index=False):
         trade_date = pd.Timestamp(getattr(row, COL_TRADE_DATE)).normalize()
         stock_code = str(getattr(row, "stock_code", "") or "").strip()

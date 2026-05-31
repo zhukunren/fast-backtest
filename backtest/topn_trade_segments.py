@@ -7,6 +7,7 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 
 from .evaluation.trade_segment_summary import build_trade_segments_summary_df
 
@@ -51,14 +52,7 @@ def normalize_topn_signal_df(
         raise DataValidationError("TopN 信号缺少 trade_date/stock_code 列。")
 
     out = df.copy()
-    out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
-    if out[COL_TRADE_DATE].isna().any():
-        bad = (
-            out.loc[out[COL_TRADE_DATE].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]]
-            .head(5)
-            .to_dict(orient="records")
-        )
-        raise DataValidationError(f"输入 df.trade_date 存在 NaT（示例：{bad}）")
+    out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
 
     out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
     if drop_empty_codes:
@@ -83,7 +77,7 @@ def finalize_topn_trade_segments_df(trades_df: pd.DataFrame | None) -> pd.DataFr
         return empty_topn_trade_segments_df()
 
     out = pd.DataFrame(trades_df).copy()
-    out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
     out["buy_date"] = pd.to_datetime(out["buy_date"], errors="coerce").dt.normalize()
     out["sell_date"] = pd.to_datetime(out["sell_date"], errors="coerce").dt.normalize()
     out["trade_return"] = pd.to_numeric(out["trade_return"], errors="coerce").fillna(0.0)

@@ -73,6 +73,15 @@ def _with_local_test_env():
         yield
 
 
+def _get_local_test_cfg():
+    from config import apply_config_overrides, get_config
+
+    return apply_config_overrides(
+        get_config(reload=True),
+        {"mysql.daily_fields": ()},
+    )
+
+
 def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
@@ -124,7 +133,14 @@ def test_data_loading() -> None:
     from data import read_ohlcv_from_mysql
 
     with _with_local_test_env():
-        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240301")
+        cfg = _get_local_test_cfg()
+        df = read_ohlcv_from_mysql(
+            "300001.SZ",
+            "stock",
+            start_date="20240101",
+            end_date="20240301",
+            cfg=cfg,
+        )
         assert not df.empty, "DataFrame should not be empty"
         assert "close" in df.columns, "Should have 'close' column"
         print(f"   Data loaded: {len(df)} rows")
@@ -134,13 +150,19 @@ def test_data_loading() -> None:
 def test_trade_function() -> None:
     """测试交易策略函数"""
     print("5. Testing trade function...")
-    from config import get_config
     from data import read_ohlcv_from_mysql
     from strategies import load_strategy
+
     with _with_local_test_env():
-        cfg = get_config(reload=True)
+        cfg = _get_local_test_cfg()
         strategy = load_strategy(cfg.strategy.module)
-        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240628")
+        df = read_ohlcv_from_mysql(
+            "300001.SZ",
+            "stock",
+            start_date="20240101",
+            end_date="20240628",
+            cfg=cfg,
+        )
         df_result = strategy.trade_function(df)
 
         assert "direction" in df_result.columns, "Should have 'direction' column"

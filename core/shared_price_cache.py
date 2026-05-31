@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError, PriceDataError
+from core.invariants import ensure_trade_date_normalized
 from core.price_frame_cache import normalize_price_cache_code, normalized_price_cache_codes
 
 
@@ -52,7 +53,8 @@ def _iter_shared_extra_numeric_columns(df: pd.DataFrame) -> list[str]:
 def _build_shared_array(df: pd.DataFrame, *, stock_code: str) -> tuple[np.ndarray, str | None]:
     if "trade_date" not in df.columns:
         raise DataValidationError(f"{stock_code}: 共享缓存缺少 trade_date 列。")
-    trade_dates = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    normalized_df = ensure_trade_date_normalized(df, col="trade_date")
+    trade_dates = normalized_df["trade_date"]
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）")

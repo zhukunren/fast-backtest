@@ -16,6 +16,7 @@ from core.constants import (
     DEFAULT_LOT_SIZE,
 )
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.logging import get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
 from core.price_cache import PriceDataCache
@@ -53,7 +54,8 @@ def _require_fraction(value: object, *, name: str) -> float:
 
 
 def _build_price_meta(df_price: pd.DataFrame) -> dict[str, Any]:
-    dates = pd.to_datetime(df_price[COL_TRADE_DATE], errors="raise").dt.normalize().to_numpy(dtype="datetime64[ns]")
+    df_price = ensure_trade_date_normalized(df_price, col=COL_TRADE_DATE)
+    dates = df_price[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]")
     meta: dict[str, Any] = {
         "dates": dates,
         "open": pd.to_numeric(df_price["open"], errors="coerce").to_numpy(dtype="float64", copy=False),
@@ -943,7 +945,7 @@ def run_broker_portfolio(
         )
 
     df_out = pd.DataFrame(daily_rows)
-    df_out[COL_TRADE_DATE] = pd.to_datetime(df_out[COL_TRADE_DATE], errors="raise").dt.normalize()
+    df_out = ensure_trade_date_normalized(df_out, col=COL_TRADE_DATE)
     df_out = df_out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     df_out["net_value"] = df_out["equity"] / float(cfg.portfolio.initial_capital)
     df_out["daily_return"] = _daily_return_from_net_value(df_out["net_value"])
@@ -964,7 +966,7 @@ def run_broker_portfolio(
         if not fills_df.empty and {"trade_date", "side"}.issubset(fills_df.columns):
             fill_dates = pd.to_datetime(fills_df["trade_date"], errors="coerce").dt.normalize()
             fill_side = fills_df["side"].astype(str).str.strip().str.lower()
-            trade_dates = pd.to_datetime(df_out[COL_TRADE_DATE], errors="raise").dt.normalize()
+            trade_dates = df_out[COL_TRADE_DATE]
             buy_dates = set(fill_dates.loc[fill_side.eq("buy")].dropna().tolist())
             sell_dates = set(fill_dates.loc[fill_side.eq("sell")].dropna().tolist())
             prev_pos_arr = np.roll(pos_arr, 1)

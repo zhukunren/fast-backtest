@@ -9,7 +9,7 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
-from core.invariants import assert_direction_values
+from core.invariants import assert_direction_values, ensure_trade_date_normalized
 from core.normalizers import dedup_by_date_code, normalize_direction_series
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 
@@ -67,13 +67,11 @@ def _normalize_primary_signal_df(
     assume_sorted_date_code = bool(signal_attrs.get(SIGNAL_SORTED_DATE_CODE_ATTR, False))
     out = signal_df
 
-    if not pd.api.types.is_datetime64_any_dtype(out[COL_TRADE_DATE]):
-        out = out.copy()
-        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+    normalized_out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
+    if normalized_out is not out:
+        out = normalized_out
         assume_normalized = False
         assume_sorted_date_code = False
-    if out[COL_TRADE_DATE].isna().any():
-        raise DataValidationError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
 
     if SIGNAL_COL_DIRECTION in out.columns and not assume_normalized:
         if out is signal_df:

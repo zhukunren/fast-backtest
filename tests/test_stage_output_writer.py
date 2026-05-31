@@ -253,6 +253,8 @@ def test_artifact_output_writer_preserves_empty_topn_schema_from_candidates(tmp_
 
 
 def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.setenv("RUN_QUIET", "0")
+    monkeypatch.delenv("TAG_LOG_PATH", raising=False)
     monkeypatch.setattr(
         "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
         lambda payload, *, cfg=None: {},

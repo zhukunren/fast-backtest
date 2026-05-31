@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
 
 from .execution_semantics import resolve_execution_semantics, resolve_trade_flags
@@ -401,11 +402,7 @@ def apply_risk_control(
     out = df.copy()
 
     if COL_TRADE_DATE in out.columns:
-        if not pd.api.types.is_datetime64_any_dtype(out[COL_TRADE_DATE]):
-            out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
-        if out[COL_TRADE_DATE].isna().any():
-            bad = out.loc[out[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
-            raise DataValidationError(f"trade_date 存在 NaT（示例：{bad}）")
+        out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
         if not out[COL_TRADE_DATE].is_monotonic_increasing:
             out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 

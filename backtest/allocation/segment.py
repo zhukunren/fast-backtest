@@ -113,10 +113,10 @@ def build_trade_windows_from_signals(
     norm = _normalize_segment_price_df(price_df, stock_code=code or "UNKNOWN", preprocessed=preprocessed)
     if window_end is not None:
         window_end_ts = pd.Timestamp(window_end).normalize()
-        date_mask = pd.to_datetime(norm[COL_TRADE_DATE], errors="raise").dt.normalize().le(window_end_ts)
+        date_mask = norm[COL_TRADE_DATE].le(window_end_ts)
         if not bool(date_mask.all()):
             norm = norm.loc[date_mask].reset_index(drop=True)
-    dates = pd.to_datetime(norm[COL_TRADE_DATE], errors="raise").dt.normalize()
+    dates = norm[COL_TRADE_DATE]
     date_to_idx = {pd.Timestamp(d).normalize(): idx for idx, d in enumerate(dates.tolist())}
     semantics = resolve_execution_semantics(execution_policy)
 

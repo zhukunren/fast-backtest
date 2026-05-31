@@ -5,6 +5,7 @@
 ## 当前生效文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前真实架构，持续维护）
+- `docs/architecture/PROJECT_STRUCTURE_REVIEW_2026-05-31.md`（2026-05-31 结构审查核验与处理记录；当前架构事实仍以 `CURRENT_ARCHITECTURE.md` 为准，原始详细分析见 `PROJECT_STRUCTURE_DETAILED_ANALYSIS.md`）
 - `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md`（当前新增数据层计划：MySQL 退为迁移/兼容入口，本地 Parquet panel 作为 V1 批量回测主数据源，保留 `build_panel_features(panel)` / `build_panel_signals(panel)` 策略接口）
 - `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md`（MySQL `stock_daily_all` panel 快路径执行记录，现作为 Parquet 迁移前置和兼容路径参考）
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`（仓库瘦身边界：入口收口、子系统状态标注与防回潮规则）

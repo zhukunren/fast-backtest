@@ -6,6 +6,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 
 
 _TRADE_COLS = ["stock_code", "买入日", "卖出日", "盈亏"]
@@ -37,7 +38,7 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
         raise DataValidationError("build_trade_segments_from_processed_df 缺少 trade_date 列。")
 
     norm = processed_df.copy()
-    norm["trade_date"] = pd.to_datetime(norm["trade_date"], errors="raise").dt.normalize()
+    norm = ensure_trade_date_normalized(norm, col="trade_date")
     if not norm["trade_date"].is_monotonic_increasing:
         norm = norm.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
     elif not isinstance(norm.index, pd.RangeIndex):
@@ -118,8 +119,8 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
     if not trades:
         return empty_trade_segments_df()
     out = pd.DataFrame(trades)
-    out["买入日"] = pd.to_datetime(out["买入日"], errors="raise").dt.normalize()
-    out["卖出日"] = pd.to_datetime(out["卖出日"], errors="raise").dt.normalize()
+    out = ensure_trade_date_normalized(out, col="买入日")
+    out = ensure_trade_date_normalized(out, col="卖出日")
     out["盈亏"] = pd.to_numeric(out["盈亏"], errors="coerce").fillna(0.0)
     return out.sort_values(["买入日", "stock_code", "卖出日"], kind="mergesort").reset_index(drop=True)
 

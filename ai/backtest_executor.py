@@ -38,7 +38,7 @@ from app.backtest_session_service import run_backtest_session_with_overrides
 from app.diagnostics.multi_start import build_multi_start_rerun_cfg, resolve_multi_start_report_kwargs
 from app.session_metadata import read_session_meta_reason
 from backtest.diagnostics import build_backtest_diagnostic_report
-from backtest.results import PortfolioRunResult
+from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
 from config import get_config
 from core.market_timing import clear_timing_cache
 from .logger import get_logger
@@ -62,6 +62,27 @@ class BacktestExecutor:
 
     def get_run_result(self) -> Optional[PortfolioRunResult]:
         return self._run_result
+
+    def _portfolio_result_from_session_result(self, result: object) -> PortfolioRunResult:
+        if isinstance(result, PortfolioRunResult):
+            return result
+        merged_df = _engine_v2_net_value_frame(result)
+        if merged_df is None or merged_df.empty:
+            raise ValueError("Engine V2 session result does not expose a non-empty net value curve.")
+        diagnostics = _engine_v2_diagnostics(result)
+        artifacts = PortfolioArtifacts(
+            stage=PortfolioStageResult(
+                merged_df=merged_df,
+                diagnostics=diagnostics,
+            )
+        )
+        signal_stock_count = _engine_v2_signal_stock_count(result)
+        return PortfolioRunResult.from_data(
+            mode="curve",
+            data=merged_df,
+            artifacts=artifacts,
+            signal_stock_count=signal_stock_count,
+        )
 
     def get_diagnostic_report(self) -> Optional[dict]:
         report = self._diagnostic_report
@@ -152,15 +173,15 @@ class BacktestExecutor:
                     "strategy.module": strategy_module,
                     "backtest.start_time": start_time,
                     "backtest.end_time": end_time,
-                    "run.engine": "v1",
                 },
                 raw_print=lambda *args, **kwargs: None,
                 print_summary=False,
             )
-            run_result = outcome.result
-            if run_result is None:
+            session_result = outcome.result
+            if session_result is None:
                 reason = read_session_meta_reason(outcome.ctx.meta)
                 raise RuntimeError(reason)
+            run_result = self._portfolio_result_from_session_result(session_result)
         except Exception as e:
             import traceback as _tb
             tb_str = _tb.format_exc()
@@ -214,3 +235,70 @@ class BacktestExecutor:
 
         self.logger.info("回测完成: rows=%s", len(merged_df))
         return merged_df
+
+
+def _engine_v2_net_value_frame(result: object) -> pd.DataFrame | None:
+    run_result = getattr(result, "run_result", result)
+    diagnostics = getattr(run_result, "diagnostics", {}) or {}
+    curve = diagnostics.get("curve") if isinstance(diagnostics, dict) else None
+    if isinstance(curve, list) and curve:
+        rows = []
+        for item in curve:
+            if not isinstance(item, dict):
+                continue
+            trade_date = item.get("trade_date")
+            equity = item.get("equity")
+            if trade_date is None or equity is None:
+                continue
+            rows.append(
+                {
+                    "trade_date": pd.Timestamp(str(trade_date)),
+                    "sum_net_value": _engine_v2_net_value_from_equity(run_result, equity),
+                    "equity": float(equity),
+                }
+            )
+        if rows:
+            return pd.DataFrame(rows)
+
+    ledger = tuple(getattr(run_result, "ledger", ()) or ())
+    if not ledger:
+        return None
+    rows = []
+    for snapshot in sorted(ledger, key=lambda item: str(getattr(item, "trade_date", ""))):
+        equity = float(getattr(snapshot, "equity", 0.0) or 0.0)
+        rows.append(
+            {
+                "trade_date": pd.Timestamp(str(getattr(snapshot, "trade_date", "") or "")),
+                "sum_net_value": _engine_v2_net_value_from_equity(run_result, equity),
+                "equity": equity,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _engine_v2_diagnostics(result: object) -> dict:
+    diagnostics = dict(getattr(result, "diagnostics", {}) or {})
+    if "production_runner_mode" not in diagnostics and "root_v2_runner_mode" in diagnostics:
+        diagnostics["production_runner_mode"] = diagnostics["root_v2_runner_mode"]
+    return diagnostics
+
+
+def _engine_v2_net_value_from_equity(run_result: object, equity: object) -> float:
+    request = getattr(run_result, "request", None)
+    run_spec = getattr(request, "run_spec", None)
+    initial_cash = float(getattr(run_spec, "initial_cash", 0.0) or 0.0)
+    return float(equity) / initial_cash if initial_cash else 0.0
+
+
+def _engine_v2_signal_stock_count(result: object) -> int:
+    run_result = getattr(result, "run_result", result)
+    diagnostics = getattr(run_result, "diagnostics", {}) or {}
+    if isinstance(diagnostics, dict):
+        count = diagnostics.get("v2_native_price_frame_loaded_count")
+        if count is not None:
+            return int(count)
+    request = getattr(run_result, "request", None)
+    market_data = getattr(request, "market_data", None)
+    universe_info = getattr(market_data, "universe_info", None)
+    symbols = getattr(universe_info, "symbols", ()) or ()
+    return len(tuple(symbols))

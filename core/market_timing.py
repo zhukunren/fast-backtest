@@ -9,6 +9,7 @@ from typing import Callable, Optional, Set, Tuple
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
+from core.invariants import ensure_trade_date_normalized
 from core.reset_registry import register_reset_callback
 from core.timing_flags import coerce_timing_flag_series as _coerce_timing_flag_series
 
@@ -123,7 +124,7 @@ def _normalize_timing_frame(index_df: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
 
     normalized = index_df.loc[:, [COL_TRADE_DATE, "time_ok"]].copy()
-    normalized[COL_TRADE_DATE] = pd.to_datetime(normalized[COL_TRADE_DATE], errors="raise").dt.normalize()
+    normalized = ensure_trade_date_normalized(normalized, col=COL_TRADE_DATE)
     normalized = normalized.sort_values(COL_TRADE_DATE, kind="mergesort")
     normalized["time_ok"] = _coerce_timing_flag_series(normalized["time_ok"], column_name="time_ok").to_numpy(
         dtype=bool

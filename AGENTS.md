@@ -27,6 +27,14 @@
 ## 3. 测试与回归建议
 
 - 修改合并/交易逻辑后，必须提供**可复现验证**
+- 本项目性能敏感；每次代码或架构修改后必须运行性能测试：
+  ```
+  python tools/perf_smoke.py
+  ```
+- 若改动触及热路径、行情切片、缓存、状态机、净值、批量调度或 panel 路径，还需补充：
+  ```
+  python tools/hotpath_smoke.py
+  ```
 - 推荐固定日期切片对比：
   ```
   python tools/check_topn_slice.py --date 2025-05-16 --top 10

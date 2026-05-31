@@ -10,6 +10,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info, log_warn
 from core.portfolio_engine import is_slot_like_portfolio_engine, normalize_portfolio_engine
 
@@ -75,7 +76,7 @@ def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
     if df is None or df.empty:
         return []
     if "trade_date" in df.columns:
-        dates = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        dates = ensure_trade_date_normalized(df, col="trade_date")["trade_date"]
     else:
         dates = pd.Series(pd.to_datetime(df.index, errors="raise").normalize())
     util_col = None
@@ -197,6 +198,7 @@ def _prepare_merge_source_frame(name: str, df: pd.DataFrame) -> tuple[pd.DataFra
     # Drop attrs so later pd.concat() does not compare DataFrame-valued attrs
     # copied from slot_broker processed frames (risk fills/orders).
     temp.attrs = {}
+    temp = ensure_trade_date_normalized(temp, col=COL_TRADE_DATE)
     temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise").ffill().fillna(1.0)
     if util_col is None:
         temp["utilization_rate"] = 0.0
@@ -231,14 +233,9 @@ def _resolve_trailing_price_tail_end(df: pd.DataFrame) -> pd.Timestamp | None:
         return None
     if "open" not in df.columns and "close" not in df.columns:
         return None
-    temp = df
-    series = temp[COL_TRADE_DATE]
-    if not pd.api.types.is_datetime64_any_dtype(series):
+    temp = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    if temp is df:
         temp = df.copy()
-        temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
-    else:
-        temp = df.copy()
-        temp[COL_TRADE_DATE] = pd.to_datetime(series, errors="raise").dt.normalize()
     if not temp[COL_TRADE_DATE].is_monotonic_increasing:
         temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     open_valid = (
@@ -346,10 +343,7 @@ def merge_net_value_result_from_trading_dfs(
     def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
             return df
-        temp = df
-        if not pd.api.types.is_datetime64_any_dtype(temp[COL_TRADE_DATE]):
-            temp = df.copy()
-            temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
+        temp = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
         if not temp[COL_TRADE_DATE].is_monotonic_increasing:
             temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
         elif not isinstance(temp.index, pd.RangeIndex):
@@ -371,9 +365,8 @@ def merge_net_value_result_from_trading_dfs(
     for name, df in processed.items():
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
             continue
-        series = df[COL_TRADE_DATE]
-        if not pd.api.types.is_datetime64_any_dtype(series):
-            series = pd.to_datetime(series, errors="raise").dt.normalize()
+        normalized_df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+        series = normalized_df[COL_TRADE_DATE]
         if series.isna().any():
             raise DataValidationError(f"{name}: processed.trade_date 存在 NaT，无法对齐净值窗口。")
         processed_days_idx = pd.DatetimeIndex(sorted(series.unique()))

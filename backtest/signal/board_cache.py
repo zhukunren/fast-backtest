@@ -9,6 +9,7 @@ from collections.abc import Callable
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.invariants import ensure_trade_date_normalized
 from core.reset_registry import register_reset_callback
 from core.timing_flags import coerce_timing_flag_series
 
@@ -110,13 +111,14 @@ def _build_board_time_series(board_df: pd.DataFrame, *, board_code: str) -> pd.S
     if value_col not in board_df.columns:
         raise DataValidationError(f"板块指数缺少列 board_time_ok/time_ok: {board_code}")
 
+    normalized = ensure_trade_date_normalized(board_df, col=COL_TRADE_DATE)
     out = pd.Series(
         coerce_timing_flag_series(
             board_df[value_col],
             column_name=value_col,
             error_cls=DataValidationError,
         ).to_numpy(dtype=bool),
-        index=pd.to_datetime(board_df[COL_TRADE_DATE], errors="raise").dt.normalize(),
+        index=normalized[COL_TRADE_DATE],
     )
     return out[~out.index.duplicated(keep="last")]
 

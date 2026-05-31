@@ -13,6 +13,7 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.exceptions import DataValidationError, TradeSegmentError
+from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info, log_warn
 from core.price_cache import PriceDataCache
 
@@ -111,7 +112,7 @@ def build_all_trade_segments(
     grouped = temp.groupby(COL_STOCK_CODE, sort=False)
     for stock_code, grp in sorted(grouped, key=lambda kv: str(kv[0]).casefold()):
         code = str(stock_code).strip()
-        signal_dates = pd.to_datetime(grp[COL_TRADE_DATE], errors="raise").dt.normalize().tolist()
+        signal_dates = grp[COL_TRADE_DATE].tolist()
         try:
             price_df = _load_price_df(code)
             if price_df is None or price_df.empty:
@@ -198,7 +199,7 @@ def build_all_trade_segments(
         if missing:
             raise DataValidationError(f"all_trade_dates 缺少列 {missing}（请检查交易段拼接输出）。")
         all_trade_dates = all_trade_dates[base_cols]
-        all_trade_dates[COL_TRADE_DATE] = pd.to_datetime(all_trade_dates[COL_TRADE_DATE], errors="raise").dt.normalize()
+        all_trade_dates = ensure_trade_date_normalized(all_trade_dates, col=COL_TRADE_DATE)
         all_trade_dates = all_trade_dates.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
     topn_trade_segments_df = finalize_topn_trade_segments_df(pd.DataFrame(trade_rows))
@@ -206,7 +207,7 @@ def build_all_trade_segments(
 
     report_df = pd.DataFrame(report_rows)
     if not report_df.empty and COL_TRADE_DATE in report_df.columns:
-        report_df[COL_TRADE_DATE] = pd.to_datetime(report_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        report_df = ensure_trade_date_normalized(report_df, col=COL_TRADE_DATE)
         report_df = report_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
     report_path = os.path.join(output_dir, "all_trade_dates_report.csv")
 

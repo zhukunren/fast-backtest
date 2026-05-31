@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
+from core.invariants import ensure_trade_date_normalized
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -24,7 +25,7 @@ def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
             break
 
     if date_col is not None:
-        df[date_col] = pd.to_datetime(df[date_col], errors="raise").dt.normalize()
+        df = ensure_trade_date_normalized(df, col=date_col)
         if df[date_col].isna().any():
             bad = df.loc[df[date_col].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"{date_col} has invalid dates: {bad}")
@@ -33,7 +34,8 @@ def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
 
     df = df.reset_index(drop=False)
     idx_col = df.columns[0]
-    df[COL_TRADE_DATE] = pd.to_datetime(df[idx_col], errors="raise").dt.normalize()
+    df[COL_TRADE_DATE] = df[idx_col]
+    df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
     if df[COL_TRADE_DATE].isna().any():
         bad = df.loc[df[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
         raise ValueError(f"index dates invalid: {bad}")

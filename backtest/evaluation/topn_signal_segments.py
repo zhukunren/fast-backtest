@@ -81,7 +81,7 @@ def evaluate_topn_signal_trade_segments(
             skipped += int(len(grp))
             continue
 
-        signal_dates = pd.to_datetime(grp[COL_TRADE_DATE], errors="raise").dt.normalize().tolist()
+        signal_dates = grp[COL_TRADE_DATE].tolist()
         try:
             windows_df, missing_dates, no_next_bar_dates, suppressed_dates = build_trade_windows_from_signals(
                 price_df,

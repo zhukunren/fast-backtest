@@ -42,17 +42,24 @@ def ensure_trade_date_normalized(
     series = df[col]
     if pd.api.types.is_datetime64_any_dtype(series):
         # Fast path: already datetime64 — skip copy and conversion.
-        # Trade dates in this pipeline are always day-level (no time component)
-        # after the initial parse from MySQL/CSV. Verify with a sample check.
-        if series.isna().any():
+        # Trade dates in this pipeline are usually day-level after initial
+        # parsing. Avoid constructing a full normalized Series unless an
+        # intraday timestamp is actually present.
+        if bool(getattr(series, "hasnans", False)):
             bad = df.loc[series.isna(), [col]].head(5).to_dict(orient="records")
             raise DataValidationError(f"{col} 存在 NaT：{bad}")
         if len(series) > 0:
-            normalized = series.dt.normalize()
-            if not bool(series.eq(normalized).all()):
+            tz = getattr(series.dt, "tz", None)
+            if tz is None:
+                values = series.to_numpy(dtype="datetime64[ns]", copy=False).astype("int64", copy=False)
+                has_intraday_time = bool((values % 86_400_000_000_000 != 0).any())
+            else:
+                normalized = series.dt.normalize()
+                has_intraday_time = not bool(series.eq(normalized).all())
+            if has_intraday_time:
                 # Any intraday timestamp must be normalized before date joins.
                 out = df.copy()
-                out[col] = normalized
+                out[col] = series.dt.normalize()
                 if require_unique and out[col].duplicated().any():
                     dup = out.loc[out[col].duplicated(), col].unique()[:5]
                     raise DataValidationError(f"{col} 存在重复：{dup}")
@@ -64,7 +71,7 @@ def ensure_trade_date_normalized(
     # Slow path: non-datetime dtype — full conversion needed
     out = df.copy()
     out[col] = pd.to_datetime(out[col], errors="raise").dt.normalize()
-    if out[col].isna().any():
+    if bool(getattr(out[col], "hasnans", False)):
         bad = out.loc[out[col].isna(), [col]].head(5).to_dict(orient="records")
         raise DataValidationError(f"{col} 存在 NaT：{bad}")
     if require_unique and out[col].duplicated().any():

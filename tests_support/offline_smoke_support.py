@@ -43,6 +43,7 @@ def _build_env_overrides(sample_dir: Path, *, profile_timing: bool = False) -> d
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
         "N_JOBS": "1",
+        "PRICE_PANEL_SOURCE": "off",
         "OFFSET_DAYS": "0",
         "CHECK_TRADE_CALENDAR": "0",
         "PORTFOLIO_ENGINE": "legacy",
