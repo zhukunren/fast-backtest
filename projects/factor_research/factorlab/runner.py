@@ -483,9 +483,9 @@ class FactorResearchRunner:
                 price_cache.cleanup()
 
     def _build_price_cache(self, request: FactorEvaluationRequest, stock_codes: list[str]):
-        from core.shared_price_cache import SharedPriceFrameCache
+        from data.shared_price_cache import build_shared_price_frame_cache_from_mysql
 
-        return SharedPriceFrameCache.from_mysql(
+        return build_shared_price_frame_cache_from_mysql(
             stock_codes,
             start_date=request.start_time,
             end_date=request.end_time,

@@ -47,6 +47,16 @@ The accepted implementation path is incremental:
 - Split batch result collection, skip diagnostics, T+1 aggregation, profile
   detail logging, and `BatchBacktestResult` construction into
   `backtest/engine_batch_collect.py`.
+- Removed the remaining confirmed reverse dependencies from `core` to `data`
+  by moving timing/index readers and shared-price MySQL construction into
+  `data.timing_readers` and `data.shared_price_cache`.
+- Removed `data` layer runtime `get_config()` fallback. Data readers now
+  require explicit `cfg` or an explicitly supplied `config_loader`.
+- Removed implicit config fallback from timing caches and market-rule helpers.
+  Timing/board caches now require explicit cache instances and cache scopes;
+  `BacktestContext` owns the run-scoped caches used by the V1 signal pipeline.
+- Removed reset-registry callbacks for timing/board caches because those caches
+  are no longer module-level runtime globals in the main path.
 - Left special cases in place:
   - tolerant date parsing with `errors="coerce"`;
   - bottom-level helper implementations;
@@ -65,6 +75,10 @@ The accepted implementation path is incremental:
 - Introducing a dependency-injection container.
 - Adding a new data-source factory layer.
 - Renaming public modules for naming consistency.
+- Updating historical `research/` scripts that still import removed timing
+  helper names from `core.market_timing`. Active `strategies/`,
+  `web/strategy_library/`, `web/library.py`, and factor runner paths have been
+  migrated and are guarded by import-boundary tests.
 
 These are still candidates for a planned refactor, but should be handled under
 the structural-debt guidelines and with import-boundary evidence.
@@ -78,6 +92,7 @@ python -m pytest tests/test_batch_session_cache.py tests/test_import_boundaries.
 python -m pytest tests/test_price_frame_cache.py tests/test_market_timing.py tests/test_signal_processor_topn.py tests/test_import_boundaries.py -q
 python -m pytest tests/test_import_boundaries.py tests/test_batch_session_cache.py tests/test_signal_processor_topn.py -q
 python -m pytest tests/test_run_modes.py tests/test_topn_signal_segments.py tests/test_topn_trade_segments_summary.py tests/test_backtest_diagnostics.py -q
+python -m pytest tests/test_market_timing.py tests/test_signal_processor_topn.py tests/test_runtime_reset.py tests/test_market_rules.py tests/test_import_boundaries.py -q
 python tests/test_offline_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 python tools/perf_smoke.py

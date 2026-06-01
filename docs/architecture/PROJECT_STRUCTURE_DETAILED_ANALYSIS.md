@@ -108,12 +108,17 @@ profile 明细日志与 `BatchBacktestResult` 构造拆到
 - `core.strategy_runtime` 没有静态 `backtest` 导入，只动态加载策略 loader。
 - `core.shared_price_cache` 有一个 fallback 读取路径会延迟导入 data 层能力；这是需要关注的边界，
   但不是原报告所说的 `core <-> backtest` 静态循环。
+- 2026-06-01 后，`core.shared_price_cache` 已删除 MySQL 构建入口；该能力移至
+  `data.shared_price_cache.build_shared_price_frame_cache_from_mysql(...)`。
+  `core.market_timing` 也不再动态导入 `data` 或 `config`，仅保留择时对齐、缓存类型与纯计算辅助。
 
 建议姿态：
 
 - 不在没有兼容层和 import-boundary 测试的情况下移动公共 `core.*` 模块。
 - 优先在现有模块内部收窄 helper，而不是先搬目录。
 - 未来任何迁移都应以 `tests/test_import_boundaries.py` 为护栏。
+- 新代码不得在 `core/` 内新增对 `data` 的静态或动态依赖；数据读取应放在 `data/`
+  或更高层 orchestration 中。
 
 本轮已把 `tests/test_import_boundaries.py` 从部分单点断言扩展为扫描式边界约束：
 
@@ -169,6 +174,12 @@ profile 明细日志与 `BatchBacktestResult` 构造拆到
 - 将 `backtest/engine_batch.py` 中的批量结果收集、skip 诊断、T+1 汇总、
   profile 明细日志和 `BatchBacktestResult` 构造拆到
   `backtest/engine_batch_collect.py`。
+- 清理确认存在的边界债：
+  - `core` 不再导入/动态导入 `data`；
+  - `data` 运行时不再调用全局 `get_config()`；
+  - timing/board cache 不再依赖模块级默认全局实例；
+  - `resolve_main_limit_percent(...)` 不再回退全局配置，必须显式传 `cfg`
+    或直接传 `limit_up_pct`。
 - AI `BacktestExecutor` 主回测不再强制覆盖为 `run.engine=v1`。
 - AI V2 session result 已适配回现有 `PortfolioRunResult` 调用契约。
 - market-state artifact 输出测试显式隔离 `RUN_QUIET` / `TAG_LOG_PATH`，避免 stdout 断言受前序测试影响。
@@ -185,6 +196,10 @@ profile 明细日志与 `BatchBacktestResult` 构造拆到
 - 新增统一 data-source factory 层；
 - 大规模模块重命名；
 - 在当前依赖文件之外推进项目打包改造。
+- 批量修复所有历史 `research/` 旧实验脚本里的旧 timing/helper 导入。
+  本轮已更新活跃 `strategies/`、`web/strategy_library/`、`web/library.py`
+  与 factor runner，并用 import-boundary 测试禁止活跃入口继续引用已删除 API；
+  `research/` 历史脚本仍应在再次启用前迁移或归档。
 
 ## 后续执行准则
 

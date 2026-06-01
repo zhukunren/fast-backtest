@@ -3,14 +3,13 @@ Signal processing shared helpers.
 """
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable
 
 import pandas as pd
 
+from core.exceptions import ConfigurationError
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-from core.reset_registry import register_reset_callback
 from core.timing_flags import coerce_timing_flag_series
 
 from core.constants import COL_TRADE_DATE
@@ -47,38 +46,17 @@ class BoardTimeCache:
     def size(self) -> int:
         return len(self._cache)
 
-
-_BOARD_TIME_CACHE_STATE = BoardTimeCache()
-
-
 def create_board_time_cache() -> BoardTimeCache:
     """Create an isolated board-time cache for tests or explicit embedding."""
     return BoardTimeCache()
 
 
-def _load_get_config():
-    config_module = importlib.import_module("config")
-    get_config = getattr(config_module, "get_config", None)
-    if not callable(get_config):
-        raise RuntimeError("config.get_config 不可用。")
-    return get_config
-
-
 def _resolve_board_time_cache_key_scope(
     cache_key_scope: tuple[str, str, int] | None = None,
 ) -> tuple[str, str, int]:
-    if cache_key_scope is not None:
-        start_time, end_time, offset_days = cache_key_scope
-        return str(start_time), str(end_time), int(offset_days or 0)
-    try:
-        cfg = _load_get_config()()
-        start_time = str(cfg.backtest.start_time)
-        end_time = str(cfg.backtest.end_time)
-        offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    except Exception:
-        start_time = ""
-        end_time = ""
-        offset_days = 0
+    if cache_key_scope is None:
+        raise ConfigurationError("board timing cache 需要显式传入 cache_key_scope。")
+    start_time, end_time, offset_days = cache_key_scope
     return start_time, end_time, offset_days
 
 
@@ -127,8 +105,8 @@ def get_board_time_series_cached(
     build_board_time_ok,
     board_code: str,
     *,
-    cache: BoardTimeCache | None = None,
-    cache_key_scope: tuple[str, str, int] | None = None,
+    cache: BoardTimeCache,
+    cache_key_scope: tuple[str, str, int],
 ) -> pd.Series:
     """
     Cache board timing series by (callable identity, board code).
@@ -137,29 +115,19 @@ def get_board_time_series_cached(
     only `board_code`, so different strategies can reuse their own board timing
     results without accidentally sharing precomputed frames across strategies.
     """
-    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
-    return cache_state.get_or_build(
+    return cache.get_or_build(
         build_board_time_ok,
         board_code,
         cache_key_scope=cache_key_scope,
     )
 
 
-def clear_board_time_cache(*, cache: BoardTimeCache | None = None) -> None:
-    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
-    cache_state.clear()
+def clear_board_time_cache(*, cache: BoardTimeCache) -> None:
+    cache.clear()
 
 
-def get_board_time_cache_size(*, cache: BoardTimeCache | None = None) -> int:
-    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
-    return cache_state.size()
-
-
-register_reset_callback(
-    "backtest.signal.board_cache.clear_board_time_cache",
-    clear_board_time_cache,
-    default=True,
-)
+def get_board_time_cache_size(*, cache: BoardTimeCache) -> int:
+    return cache.size()
 
 
 __all__ = [

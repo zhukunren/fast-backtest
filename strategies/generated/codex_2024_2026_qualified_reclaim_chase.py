@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from data.timing_readers import (
+    read_board_index_for_timing,
+    read_index_for_timing,
+)
+
 from functools import lru_cache
 import os
 
@@ -13,10 +18,8 @@ from core.dataframe_utils import (
     validate_required_columns,
 )
 from core.market_timing import (
-    _should_apply_timing_in_trade_func,
     apply_timing_filter,
-    read_board_index_cached,
-    read_index_cached,
+    create_index_timing_cache,
 )
 from core.constants import (
     DIRECTION_BUY,
@@ -149,14 +152,16 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            cfg=cfg,
         )
 
-    index_df = read_index_cached(
+    index_df = read_index_for_timing(
         "399006.SZ",
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "high", "low", "open"],
+        cfg=cfg,
     )
     if index_df is None or index_df.empty:
         raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -208,14 +213,16 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=board_code,
+            cfg=cfg,
         )
 
-    idx_df = read_board_index_cached(
+    idx_df = read_board_index_for_timing(
         board_code,
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "open", "high", "low"],
+        cfg=cfg,
     )
     if idx_df is None or idx_df.empty:
         raise ValueError(f"board index data empty: {board_code}")
@@ -447,6 +454,9 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 
 
 def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    from config import get_config
+
+    cfg = get_config()
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
         panel = build_panel_features(panel)
     out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
@@ -462,7 +472,7 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     name_series = out["stock_name"] if "stock_name" in out.columns else None
     limit_pct = infer_limit_percent_series(
         out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent(),
+        base_main_pct=resolve_main_limit_percent(cfg=cfg),
         name_series=name_series,
     ).to_numpy(dtype="float64", copy=False)
     next_up_limit_ok = next_open_chg_pct < limit_pct
@@ -555,7 +565,9 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         df,
         build_time_ok=build_time_ok,
         use_index_timing=bool(STRATEGY_META.get("use_index_timing", False)),
-        apply_filter=_should_apply_timing_in_trade_func(),
+        apply_filter=False,
+        timing_cache=create_index_timing_cache(),
+        cache_key_scope=("trade_function", "trade_function", 0),
     )
 
     buy_cond, sell_cond, score = _build_raw_signal_conditions(df)

@@ -26,6 +26,14 @@
 - `data.mysql_support.clear_mysql_engine_cache` 已接入 runtime reset，MySQL engine cache 不再只能靠测试直接清字典；`mysql_engine_cache_snapshot()` / `mysql_config_diagnostics()` 提供不连接 DB 的脱敏诊断。
 - `core/price_cache.py` 与 `core/shared_price_cache.py` 已共用 `core/price_frame_cache.py` 的代码规范化、日期切片和 normalized 标记 helper；两类缓存都暴露可诊断的 slice/available-codes 表面。
 
+2026-06-01 补充执行记录：
+
+- 结构边界清理已把 `core -> data/config` 反向依赖移除；数据访问职责落在 `data.timing_readers`、`data.shared_price_cache`、`data.market_data` 与 `data.market_panel`，`core` 不再静态或动态导入 `data/config`。
+- 配置依赖型数据入口已收口为显式 `cfg` 关键字参数，且不再提供 `cfg=None` 默认值；`read_ohlcv_from_mysql()`、`read_daily_from_mysql()`、panel reader、benchmark enrichment、MySQL diagnostics、trade-calendar offset/cache、`get_all_stocks()` 等入口均由 `tests/test_import_boundaries.py::test_config_dependent_data_entrypoints_require_explicit_cfg` 冻结。
+- `data` 层继续禁止 `config` 静态导入和 `get_config()` 调用；需要延迟加载配置的测试/工具必须显式传 `cfg=None, config_loader=...`，不能由数据层自行回退全局配置。
+- 纯环境变量/default helper 仍可保留 `cfg=None`，例如 panel source/path/read-workers 解析函数；这些函数不触发配置加载，也不是数据源读取入口。
+- timing/board 运行态缓存已由 `BacktestContext` 显式持有；仍保留的进程级 cache（如 MySQL engine cache、trade-calendar 默认 cache）必须接入 reset registry 或暴露独立 cache/state 参数。
+
 ---
 
 ## 1. 本轮硬约束

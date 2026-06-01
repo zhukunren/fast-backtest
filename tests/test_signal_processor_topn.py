@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.signal.processor import _resolve_board_timing_runtime, _resolve_index_timing_mask, run_signal_pipeline
 from core.exceptions import DataValidationError
+from core.market_timing import create_index_timing_cache
 
 
 pytestmark = pytest.mark.integration
@@ -258,6 +259,7 @@ def test_resolve_index_timing_mask_builds_time_ok_and_returns_resolved_strategy(
                 strategy=None,
                 trade_func=None,
                 cfg=_make_cfg(),
+                timing_cache=create_index_timing_cache(),
             )
 
     assert resolve_calls == ["resolve"]
@@ -482,7 +484,7 @@ def test_run_signal_pipeline_keeps_running_when_some_boards_fail_but_some_succee
             "backtest.signal.processor.resolve_strategy",
             return_value=_TimingStrategy(),
         ):
-            with patch("core.market_timing.get_board_members", return_value={"AAA.SZ"}):
+            with patch("backtest.signal.processor.get_board_members", return_value={"AAA.SZ"}):
                 result = run_signal_pipeline(
                     signal_frames=_single_signal_frames(),
                     return_data=True,

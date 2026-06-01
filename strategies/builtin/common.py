@@ -22,7 +22,6 @@ from core.market_rules import (
     infer_limit_percent_series,
     is_st_name,
     is_st_stock,
-    resolve_main_limit_percent,
 )
 
 _NUMERIC_COLS = ("open", "high", "low", "close", "volume")
@@ -85,6 +84,8 @@ def finalize_signals(
     df: pd.DataFrame,
     buy_cond: pd.Series,
     sell_cond: pd.Series,
+    *,
+    base_main_pct: float = 9.8,
 ) -> pd.DataFrame:
     """
     最终化信号，添加涨停保护过滤
@@ -124,7 +125,6 @@ def finalize_signals(
 
     code_series = df[COL_STOCK_CODE]
     name_series = df["stock_name"] if "stock_name" in df.columns else None
-    base_main_pct = resolve_main_limit_percent()
     single_stock = len(df) <= 1 or code_series.eq(code_series.iloc[0]).all()
     if single_stock:
         code_val = str(code_series.iloc[0]).strip().upper() if len(code_series) else ""

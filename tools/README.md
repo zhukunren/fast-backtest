@@ -13,6 +13,14 @@ python tools/<script>.py --help
 
 ### 回归 / 冒烟
 
+- `tools/quality_gate.py`
+  - 用途：统一质量门禁入口，串起编译、结构边界测试、离线 smoke、策略静态检查、数据质量 audit，并可在 `--profile full` 时追加真实回测矩阵；性能检查由 `perf_smoke` / `hotpath_smoke` 作为显式步骤接入。
+  - 常用：
+    ```powershell
+    python tools/quality_gate.py --dry-run
+    python tools/quality_gate.py --profile quick --skip-perf
+    python tools/quality_gate.py --profile full --json-out output/tools/quality_gate/full.json
+    ```
 - `tools/ci_smoke.py`
   - 用途：本地轻量 CI 冒烟，顺序执行 `compileall`、离线 smoke、curated gate、`pytest -q`
   - 常用：
@@ -47,6 +55,13 @@ python tools/<script>.py --help
     python tools/perf_smoke.py
     python tools/perf_smoke.py --repeat-runs 3
     python tools/perf_smoke.py --update-baseline
+    ```
+- `tools/performance_budget.py`
+  - 用途：读取 `perf_smoke.py` / `profile_backtest.py` 的 JSON 输出，与耗时预算或 baseline 比较；适合在 PR evidence 中固定性能预算。
+  - 常用：
+    ```powershell
+    python tools/performance_budget.py --report output/tools/perf_smoke/perf_smoke_latest.json --baseline tools/perf_baseline.json
+    python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
     ```
 - `tools/hotpath_smoke.py`
   - 用途：无 DB 的核心局部热路径计时，覆盖价格规范化、日期切片、共享缓存切片、Parquet L2 读取，并与 `tools/hotpath_baseline.json` 比较
@@ -135,6 +150,13 @@ python tools/<script>.py --help
     python tools/v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --v2-rule-module strategies.templates.v2_rule_template --json-out output/tools/v2_real_acceptance_rule_template.json
     python tools/v2_real_acceptance_matrix.py --engines v2,v1 --v2-rule-module strategies.templates.v2_rule_template --output-dir output/tools/v2_real_acceptance_rule_template
     ```
+- `tools/real_backtest_acceptance_matrix.py`
+  - 用途：项目级真实回测验收矩阵，在 `v2_real_acceptance_matrix.py` 之上增加 strategy set 与 `PRICE_PANEL_SOURCE` 维度，用于固定真实策略、真实窗口、panel on/off 的质量门禁。
+  - 常用：
+    ```powershell
+    python tools/real_backtest_acceptance_matrix.py --engines v2 --window 20250401:20250430 --panel-sources off --json-out output/tools/real_backtest_acceptance/matrix.json
+    python tools/real_backtest_acceptance_matrix.py --engines v2,v1 --panel-sources off,parquet --strategy strategies/generated/codex_2024_2026_qualified_reclaim_chase.py
+    ```
 - `tools/v2_rule_validation_pipeline.py`
   - 用途：一键验收 V2 规则模块，串起 `RuleProfileSpec` 加载/生成、synthetic runtime smoke 和真实 V2 acceptance。
   - 常用：
@@ -192,6 +214,14 @@ python tools/<script>.py --help
     ```powershell
     python tools/validate_strategy.py
     python tools/validate_strategy.py --module strategies.generated.demo
+    ```
+- `tools/strategy_static_check.py`
+  - 用途：对 LLM/template 生成策略做无执行 AST 静态检查，覆盖必需函数、禁止 `get_config()`、rolling/shift 前排序、`direction` 常量合法性等模板红线。
+  - 常用：
+    ```powershell
+    python tools/strategy_static_check.py strategies/templates/v2_panel_strategy_template.py strategies/templates/factor_driven_template.py
+    python tools/strategy_static_check.py strategies/generated/demo.py --json-out output/tools/strategy_static/demo.json
+    python tools/strategy_static_check.py strategies/generated/legacy_demo.py --allow-get-config
     ```
 - `tools/check_topn_slice.py`
   - 用途：查看 `merged_signals.csv` 在指定交易日的 TopN 切片

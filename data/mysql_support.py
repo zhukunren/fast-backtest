@@ -4,13 +4,14 @@ MySQL support helpers for data layer.
 from __future__ import annotations
 
 import configparser
+from dataclasses import dataclass
 import logging
 import re
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote_plus
 
-from config import MysqlConfig, get_config
-from core.exceptions import DataSourceError, DataValidationError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 from core.reset_registry import register_reset_callback
 
 
@@ -26,11 +27,35 @@ _MYSQL_URL_PASSWORD_RE = re.compile(r"((?:mysql(?:\+[A-Za-z0-9_]+)?://)[^:\s/@]+
 ConfigLoader = Callable[[], object]
 
 
-def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+@dataclass(frozen=True)
+class MysqlConnectionConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    charset: str
+    stock_db: str
+    index_db: str
+    ths_index_db: str
+    ths_index_member_db: str
+    driver: str
+    daily_fields: tuple[str, ...] = ()
+
+    def sqlalchemy_url(self, db_name: str) -> str:
+        driver = (self.driver or "").strip() or "pymysql"
+        user_q = quote_plus(self.user or "")
+        pwd = self.password or ""
+        pwd_q = quote_plus(pwd) if pwd else ""
+        auth = f"{user_q}:{pwd_q}" if pwd else f"{user_q}"
+        return f"mysql+{driver}://{auth}@{self.host}:{self.port}/{db_name}?charset={self.charset}"
+
+
+def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     if cfg is not None:
         return cfg
-    loader = config_loader or get_config
-    return loader()
+    if config_loader is not None:
+        return config_loader()
+    raise ConfigurationError("data.mysql_support 需要显式传入 cfg。")
 
 
 def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
@@ -72,11 +97,11 @@ def mysql_engine_cache_snapshot() -> dict[str, Any]:
 
 def mysql_config_diagnostics(
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, Any]:
     """Return a redacted MySQL config diagnostic payload without opening a connection."""
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     mysql = cfg.mysql
     return {
         "host": str(getattr(mysql, "host", "")),
@@ -123,14 +148,14 @@ def _is_access_denied(err_msg: str) -> bool:
     return "access denied" in err_msg.lower()
 
 
-def _mysql_credentials_match(primary_cfg: MysqlConfig, fallback_cfg: MysqlConfig) -> bool:
+def _mysql_credentials_match(primary_cfg: object, fallback_cfg: object) -> bool:
     return (
-        str(primary_cfg.user) == str(fallback_cfg.user)
-        and str(primary_cfg.password) == str(fallback_cfg.password)
+        str(getattr(primary_cfg, "user", "")) == str(getattr(fallback_cfg, "user", ""))
+        and str(getattr(primary_cfg, "password", "")) == str(getattr(fallback_cfg, "password", ""))
     )
 
 
-def _load_mysql_cfg_from_files() -> MysqlConfig | None:
+def _load_mysql_cfg_from_files() -> MysqlConnectionConfig | None:
     """
     Load MySQL config directly from config.ini/config.local.ini.
     Used as fallback when env-overridden credentials are denied.
@@ -167,7 +192,7 @@ def _load_mysql_cfg_from_files() -> MysqlConfig | None:
     ths_index_member_db = _get("ths_index_member_db", "ths_index_member")
     driver = _get("driver", "pymysql")
 
-    return MysqlConfig(
+    return MysqlConnectionConfig(
         host=host,
         port=port,
         user=user,
@@ -184,7 +209,7 @@ def _load_mysql_cfg_from_files() -> MysqlConfig | None:
 def _get_mysql_engine(
     db_name: str,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ):
     """
@@ -197,7 +222,7 @@ def _get_mysql_engine(
     failures trigger the local-config fallback path; other SQLAlchemy errors
     fail fast with contextual db/url information.
     """
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     url = cfg.mysql.sqlalchemy_url(db_name)
     safe_url = _redact_mysql_url_passwords(url)
 
@@ -211,7 +236,7 @@ def _get_mysql_engine(
     except Exception as exc:
         raise DataSourceError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
 
-    def _build_engine(mysql_cfg: MysqlConfig):
+    def _build_engine(mysql_cfg: object):
         return create_engine(
             mysql_cfg.sqlalchemy_url(db_name),
             pool_pre_ping=True,
@@ -269,6 +294,7 @@ register_reset_callback(
 
 
 __all__ = [
+    "MysqlConnectionConfig",
     "TableNotFoundError",
     "clear_mysql_engine_cache",
     "mysql_config_diagnostics",

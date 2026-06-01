@@ -10,20 +10,24 @@ from typing import TYPE_CHECKING
 from core.runtime_cache import create_runtime_cache
 
 if TYPE_CHECKING:
-    from config import AppConfig
     from core.execution_policy import ExecutionPolicy
+    from core.market_timing import BoardMemberCache, IndexTimingCache
     from core.runtime_cache import RuntimeCache
     from core.strategy_protocol import StrategyLike
     from core.strategy_spec import RiskControlSpec, StrategySpec
+    from backtest.signal.board_cache import BoardTimeCache
 
 
 @dataclass(frozen=True)
 class BacktestContext:
-    cfg: AppConfig
+    cfg: object
     spec: StrategySpec
     execution_policy: ExecutionPolicy
     risk_cfg: RiskControlSpec | None
     runtime_cache: RuntimeCache
+    timing_cache: IndexTimingCache
+    board_member_cache: BoardMemberCache
+    board_time_cache: BoardTimeCache
     price_cache: object | None = None
     stock_code_list: tuple[str, ...] | None = None
     strategy: StrategyLike | None = None
@@ -37,17 +41,24 @@ class BacktestContext:
 
 def create_backtest_context(
     *,
-    cfg: AppConfig,
+    cfg: object,
     spec: StrategySpec,
     execution_policy: ExecutionPolicy,
     risk_cfg: RiskControlSpec | None = None,
     runtime_cache: RuntimeCache | None = None,
+    timing_cache: IndexTimingCache | None = None,
+    board_member_cache: BoardMemberCache | None = None,
+    board_time_cache: BoardTimeCache | None = None,
     price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
     strategy: StrategyLike | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
 ) -> BacktestContext:
+    from backtest.signal.board_cache import create_board_time_cache
+    from core.market_timing import create_index_timing_cache
+    from data.timing_readers import create_board_member_cache
+
     resolved_runtime_cache = runtime_cache if runtime_cache is not None else create_runtime_cache()
     return BacktestContext(
         cfg=cfg,
@@ -55,6 +66,9 @@ def create_backtest_context(
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
         runtime_cache=resolved_runtime_cache,
+        timing_cache=timing_cache if timing_cache is not None else create_index_timing_cache(),
+        board_member_cache=board_member_cache if board_member_cache is not None else create_board_member_cache(),
+        board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
         price_cache=price_cache,
         stock_code_list=stock_code_list,
         strategy=strategy,

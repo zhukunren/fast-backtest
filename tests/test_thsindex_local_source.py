@@ -36,6 +36,7 @@ def test_read_thsindex_local_source_normalizes_code_and_volume_aliases(tmp_path:
             start_date="20240101",
             end_date="20240131",
             columns=["trade_date", "ths_index_code", "close", "volume"],
+            cfg=None,
         )
 
     assert df.columns.tolist() == ["trade_date", "ths_index_code", "close", "volume"]
@@ -60,6 +61,7 @@ def test_read_thsindex_local_source_accepts_ts_code_alias(tmp_path: Path) -> Non
         df = read_thsindex_daily_from_mysql(
             "883300.TI",
             columns=["trade_date", "ths_index_code", "close"],
+            cfg=None,
         )
 
     assert df.columns.tolist() == ["trade_date", "ths_index_code", "close"]

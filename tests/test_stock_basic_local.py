@@ -59,7 +59,7 @@ def test_get_all_stocks_local_normalizes_ts_code_and_name_aliases(tmp_path: Path
     ).to_csv(local_dir / "stock_basic.csv", index=False)
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
-        df = get_all_stocks()
+        df = get_all_stocks(cfg=None)
 
     assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
     assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
@@ -73,7 +73,7 @@ def test_get_all_stocks_local_rejects_missing_normalized_columns(tmp_path: Path)
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataValidationError, match="stock_basic.csv 缺少列"):
-            get_all_stocks()
+            get_all_stocks(cfg=None)
 
 
 def test_get_all_stocks_local_requires_stock_basic_csv_path(tmp_path: Path) -> None:
@@ -82,7 +82,7 @@ def test_get_all_stocks_local_requires_stock_basic_csv_path(tmp_path: Path) -> N
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataSourceError, match="stock_basic.csv 不存在") as exc_info:
-            get_all_stocks()
+            get_all_stocks(cfg=None)
 
     assert str(local_dir / "stock_basic.csv") in str(exc_info.value)
 
@@ -141,7 +141,7 @@ def test_get_all_stocks_tushare_accepts_injected_config_loader() -> None:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
         mp.setitem(sys.modules, "tushare", fake_tushare)
-        df = get_all_stocks(config_loader=lambda: cfg)
+        df = get_all_stocks(cfg=None, config_loader=lambda: cfg)
 
     assert seen_token == ["loader-token"]
     assert df["stock_code"].tolist() == ["AAA.SZ"]

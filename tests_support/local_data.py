@@ -6,6 +6,27 @@ from pathlib import Path
 import pandas as pd
 
 
+def build_standard_price_frame(
+    *,
+    stock_code: str = "AAA.SZ",
+    periods: int = 3,
+    start: str = "2024-01-02",
+    stock_name: str | None = "Alpha",
+) -> pd.DataFrame:
+    trade_days = pd.bdate_range(start=start, periods=int(periods))
+    base = [10.0 + index for index in range(int(periods))]
+    return build_price_frame(
+        trade_days,
+        stock_code=stock_code,
+        stock_name=stock_name,
+        open_=base,
+        high=[value + 0.5 for value in base],
+        low=[value - 0.5 for value in base],
+        close=[value + 0.2 for value in base],
+        volume=[1000 + index * 100 for index in range(int(periods))],
+    )
+
+
 def build_price_frame(
     trade_days: Iterable[object],
     *,
@@ -63,4 +84,4 @@ def write_local_market_dataset(
     )
 
 
-__all__ = ["build_price_frame", "write_local_market_dataset"]
+__all__ = ["build_price_frame", "build_standard_price_frame", "write_local_market_dataset"]

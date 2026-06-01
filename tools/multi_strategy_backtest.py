@@ -37,7 +37,7 @@ os.environ["FAST_PIPELINE"] = "1"
 import config.app_config as app_config_module
 from config import get_config
 from data import compute_trade_date_offset
-from core.shared_price_cache import SharedPriceFrameCache
+from data.shared_price_cache import build_shared_price_frame_cache_from_mysql
 from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
@@ -49,7 +49,6 @@ from core.strategy_spec import get_strategy_runtime_specs
 from backtest.engine_batch_worker import _suppress_strategy_module_warnings
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from strategies import load_strategy
-from core.market_timing import clear_timing_cache
 
 
 # ===== 用户配置区域 =====
@@ -272,7 +271,7 @@ def _build_batch_session_plan(cfg, *, target_count: int) -> BatchSessionPlan:
 def _load_price_cache(plan: BatchSessionPlan, *, cfg) -> SharedPriceFrameCache | None:
     if not plan.preload_prices or not plan.stock_code_list:
         return None
-    return SharedPriceFrameCache.from_mysql(
+    return build_shared_price_frame_cache_from_mysql(
         plan.stock_code_list,
         start_date=plan.start_time_read,
         end_date=plan.end_time_read,
@@ -553,7 +552,6 @@ def run_one(
         git_snapshot=None,
     )
     stable_output = _metadata_output_root(base_output, cleanup_output=cleanup_output)
-    clear_timing_cache()
 
     runtime_cache = create_runtime_cache()
     cfg = None

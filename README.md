@@ -242,6 +242,8 @@ python -m integrations.agent_runtime.cli backtest `
 
 ### 一键冒烟 / CI
 ```powershell
+python tools/quality_gate.py --dry-run
+python tools/quality_gate.py --profile quick --skip-perf
 python tools/ci_smoke.py
 ```
 
@@ -251,6 +253,14 @@ python tools/run_curated_regression.py --group all
 ```
 
 仅运行某一组时可使用 `--group unit|integration|e2e`，如需查看底层 pytest 命令可加 `--dry-run`。
+
+### 真实回测验收 / 策略静态检查
+```powershell
+python tools/real_backtest_acceptance_matrix.py --engines v2 --window 20250401:20250430 --panel-sources off --json-out output/tools/real_backtest_acceptance/matrix.json
+python tools/strategy_static_check.py strategies/templates/v2_panel_strategy_template.py strategies/templates/factor_driven_template.py
+```
+
+`quality_gate.py --profile full` 会把真实回测矩阵纳入门禁；日常本地快速检查建议先用 `--profile quick --skip-perf`。
 
 ### AI 模型基准评测
 ```powershell
@@ -327,6 +337,8 @@ python tools/benchmark_ai_models.py `
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
 - 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，先做 1 次 warmup 再记录测量值，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时；存在 structured profile 时会优先用 `profile.elapsed_sec` 做基线比较；可用 `--warmup-runs 0` 关闭 warmup）
 - 局部热路径：`python tools/hotpath_smoke.py --case price_slice,shared_slice,parquet_l2_roundtrip` 可验证日期切片、共享缓存切片与 Parquet L2 读取开销
+- 性能预算：`python tools/performance_budget.py --report <perf-or-profile.json> --baseline tools/perf_baseline.json` 可把耗时预算作为结构化 gate。
+- LLM/template 策略静态检查：`python tools/strategy_static_check.py <strategy.py>`，用于提前拦截缺失 `trade_function()`、策略内 `get_config()`、rolling/shift 前未排序和非法 `direction` 常量；legacy 策略迁移审计可显式加 `--allow-get-config`。
 
 ---
 

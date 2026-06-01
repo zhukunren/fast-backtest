@@ -10,10 +10,9 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 import pandas as pd
-from config import get_config
 
 from core.dataframe_schema import normalize_price_frame
-from core.exceptions import DataSourceError, DataValidationError, PriceCacheError, PriceDataError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceCacheError, PriceDataError
 from core.price_l2_cache import (
     PriceParquetL2Cache,
     default_price_l2_cache_dir,
@@ -62,11 +61,12 @@ if hasattr(errno, "EIO"):
     _SERIOUS_L2_ERRNOS.add(errno.EIO)
 
 
-def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     if cfg is not None:
         return cfg
-    loader = config_loader or get_config
-    return loader()
+    if config_loader is not None:
+        return config_loader()
+    raise ConfigurationError("data.market_data 需要显式传入 cfg。")
 
 
 def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
@@ -434,7 +434,7 @@ def _l2_frame_covers_window(
 
 
 def _build_local_l2_cache_bundle(
-    cfg=None,
+    cfg,
     *,
     config_loader: ConfigLoader | None = None,
 ) -> tuple[PriceParquetL2Cache | None, bool, bool]:
@@ -442,7 +442,7 @@ def _build_local_l2_cache_bundle(
     write_l2 = price_l2_cache_write_enabled_from_env(default=use_l2)
     if not use_l2 and not write_l2:
         return None, False, False
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
 
 
@@ -578,7 +578,7 @@ def _try_read_local_ohlcv_frame(
     start_date: Optional[str],
     end_date: Optional[str],
     base_cols: list[str],
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame | None:
     local_dir = _get_local_data_dir()
@@ -1009,7 +1009,7 @@ def read_daily_from_mysql(
     end_date: Optional[str] = None,
     columns: Optional[list[str]] = None,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
@@ -1024,7 +1024,7 @@ def read_daily_from_mysql(
     if local_df is not None:
         return local_df
 
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
     engine, where, params = _build_mysql_read_runtime(
@@ -1072,7 +1072,7 @@ def read_thsindex_daily_from_mysql(
     end_date: Optional[str] = None,
     columns: Optional[list[str]] = None,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
@@ -1093,7 +1093,7 @@ def read_thsindex_daily_from_mysql(
         return local_df
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     db_name = cfg.mysql.ths_index_db
 
     engine, where, params = _build_mysql_read_runtime(
@@ -1161,13 +1161,13 @@ def _ensure_thsindex_member_mysql_table_exists(
 def read_thsindex_member_from_mysql(
     ths_index_code: str,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     table_name = _thsindex_member_table_name(ths_index_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
 
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     db_name = cfg.mysql.ths_index_member_db
     engine = _require_mysql_engine(
         db_name,
@@ -1231,7 +1231,7 @@ def read_ohlcv_from_mysql(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
@@ -1242,7 +1242,7 @@ def read_ohlcv_from_mysql(
     `stock_name` availability so older schemas do not break the main strategy
     path.
     """
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     base_cols = _resolve_ohlcv_base_columns(cfg)
 
     local_df = _try_read_local_ohlcv_frame(
@@ -1294,7 +1294,7 @@ def probe_ohlcv_availability(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, bool]:
     """
@@ -1314,7 +1314,7 @@ def probe_ohlcv_availability(
             end_date=end_date,
         )
 
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
     engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
@@ -1381,7 +1381,7 @@ def preload_ohlcv_frames(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
     allow_missing: bool = True,
     progress_desc: str | None = None,

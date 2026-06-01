@@ -55,12 +55,15 @@ def _load_default_d2_readers(project_root: Path):
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
     try:
+        from config import get_config
         from data import get_all_stocks, read_ohlcv_from_mysql
     except Exception as exc:
         raise RuntimeError(f"main project data readers are unavailable: {exc}") from exc
 
+    cfg = get_config(reload=True)
+
     def _stock_universe_reader():
-        return get_all_stocks()
+        return get_all_stocks(cfg=cfg)
 
     def _ohlcv_reader(symbol_code: str, start_date: str, end_date: str, columns):
         return read_ohlcv_from_mysql(
@@ -68,6 +71,7 @@ def _load_default_d2_readers(project_root: Path):
             "stock",
             start_date=start_date,
             end_date=end_date,
+            cfg=cfg,
         )
 
     return _stock_universe_reader, _ohlcv_reader

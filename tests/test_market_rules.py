@@ -55,7 +55,7 @@ def test_infer_limit_series_with_registered_codes() -> None:
 def test_resolve_main_limit_percent_accepts_injected_config_loader() -> None:
     cfg = SimpleNamespace(trade_constraints=SimpleNamespace(limit_up_pct=0.123))
 
-    assert np.isclose(resolve_main_limit_percent(config_loader=lambda: cfg), 12.3)
+    assert np.isclose(resolve_main_limit_percent(cfg=cfg), 12.3)
 
 
 def main() -> int:

@@ -657,7 +657,7 @@ def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "",
     benchmark_payload = (
         build_benchmark_curves_from_net_value_payload(nv_data, cfg=cfg)
         if cfg is not None
-        else build_benchmark_curves_from_net_value_payload(nv_data)
+        else {}
     )
     if benchmark_payload:
         nv_data = {**nv_data, **benchmark_payload}

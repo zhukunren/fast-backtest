@@ -23,6 +23,7 @@ from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, no
 from core.strategy_spec import validate_board_timing_config
 from core.strategy_runtime import resolve_strategy
 from core.timing_flags import coerce_timing_flag_series
+from data.timing_readers import get_all_board_codes, get_board_members
 
 from .board_cache import build_board_time_cache_scope, get_board_time_series_cached
 from ..context import BacktestContext
@@ -117,6 +118,7 @@ def _resolve_index_timing_mask(
     strategy=None,
     trade_func=None,
     cfg=None,
+    timing_cache=None,
 ) -> tuple[pd.Series, object | None]:
     if "time_ok" in df_temp.columns:
         return (
@@ -137,7 +139,11 @@ def _resolve_index_timing_mask(
         raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
     from core.market_timing import apply_timing_filter, build_timing_cache_scope
 
-    cache_key_scope = build_timing_cache_scope(cfg) if cfg is not None else None
+    if cfg is None:
+        raise DataValidationError("指数择时过滤需要显式传入 cfg。")
+    if timing_cache is None:
+        raise DataValidationError("指数择时过滤需要显式传入 timing_cache。")
+    cache_key_scope = build_timing_cache_scope(cfg)
 
     return (
         apply_timing_filter(
@@ -145,6 +151,7 @@ def _resolve_index_timing_mask(
             build_time_ok=build_time_ok,
             use_index_timing=True,
             apply_filter=True,
+            timing_cache=timing_cache,
             cache_key_scope=cache_key_scope,
         ),
         strategy_obj,
@@ -195,6 +202,8 @@ def _apply_board_filters(
     strategy=None,
     trade_func=None,
     cfg=None,
+    board_time_cache=None,
+    board_member_cache=None,
     logger=None,
 ) -> pd.DataFrame:
     _validate_board_timing_runtime_contract(spec)
@@ -204,14 +213,16 @@ def _apply_board_filters(
     board_failures: list[str] = []
     board_codes = list(spec.board_index_codes)
     if not board_codes and (spec.use_board_timing or spec.require_board_member):
-        from core.market_timing import get_all_board_codes
-
-        board_codes = list(get_all_board_codes())
+        if board_member_cache is None:
+            raise DataValidationError("板块过滤需要显式传入 board_member_cache。")
+        board_codes = list(get_all_board_codes(cache=board_member_cache))
     if not board_codes:
         return df_temp
 
     date_series = df_temp[COL_TRADE_DATE]
-    board_cache_scope = build_board_time_cache_scope(cfg) if cfg is not None else None
+    if cfg is None:
+        raise DataValidationError("板块过滤需要显式传入 cfg。")
+    board_cache_scope = build_board_time_cache_scope(cfg)
     reuse_precomputed_board_time, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
         df_temp,
         board_codes=board_codes,
@@ -238,9 +249,12 @@ def _apply_board_filters(
             day_keep = pd.Series(False, index=unique_days)
             for code in board_codes:
                 try:
+                    if board_time_cache is None:
+                        raise DataValidationError("板块择时过滤需要显式传入 board_time_cache。")
                     board_series = get_board_time_series_cached(
                         build_board_time_ok,
                         code,
+                        cache=board_time_cache,
                         cache_key_scope=board_cache_scope,
                     )
                 except Exception as _e:
@@ -257,15 +271,15 @@ def _apply_board_filters(
             )
     else:
         if spec.require_board_member:
-            from core.market_timing import get_board_members
-
+            if board_member_cache is None:
+                raise DataValidationError("板块成分过滤需要显式传入 board_member_cache。")
             stock_codes_upper = df_temp[COL_STOCK_CODE].astype(str).str.upper()
         true_mask = pd.Series(True, index=df_temp.index)
 
         for code in board_codes:
             try:
                 if spec.require_board_member:
-                    members = get_board_members(code)
+                    members = get_board_members(code, cache=board_member_cache)
                     member_mask = stock_codes_upper.isin(members)
                 else:
                     member_mask = true_mask
@@ -279,9 +293,12 @@ def _apply_board_filters(
                     else:
                         if build_board_time_ok is None:
                             raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                        if board_time_cache is None:
+                            raise DataValidationError("板块择时过滤需要显式传入 board_time_cache。")
                         board_series = get_board_time_series_cached(
                             build_board_time_ok,
                             code,
+                            cache=board_time_cache,
                             cache_key_scope=board_cache_scope,
                         )
                         time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
@@ -377,6 +394,9 @@ def _prepare_buy_signal_pool(
     execution_policy=None,
     runtime_cache=None,
     trade_func=None,
+    timing_cache=None,
+    board_time_cache=None,
+    board_member_cache=None,
     logger=None,
 ) -> pd.DataFrame:
     if df is None or df.empty:
@@ -424,6 +444,7 @@ def _prepare_buy_signal_pool(
             strategy=strategy_obj,
             trade_func=trade_func,
             cfg=cfg,
+            timing_cache=timing_cache,
         )
         removed = len(df_temp) - int(timing_ok.sum())
         df_temp = df_temp.loc[timing_ok]
@@ -435,6 +456,8 @@ def _prepare_buy_signal_pool(
         strategy=strategy_obj,
         trade_func=trade_func,
         cfg=cfg,
+        board_time_cache=board_time_cache,
+        board_member_cache=board_member_cache,
         logger=logger,
     )
 
@@ -595,6 +618,23 @@ def run_signal_pipeline(
     if cfg is None or spec is None:
         raise DataValidationError("run_signal_pipeline 需要显式传入 cfg/spec（或提供包含 cfg/spec 的 ctx）。")
     strategy = strategy or getattr(ctx, "strategy", None)
+    timing_cache = getattr(ctx, "timing_cache", None)
+    board_time_cache = getattr(ctx, "board_time_cache", None)
+    board_member_cache = getattr(ctx, "board_member_cache", None)
+    if timing_cache is None and bool(getattr(spec, "use_index_timing", False)):
+        from core.market_timing import create_index_timing_cache
+
+        timing_cache = create_index_timing_cache()
+    if board_time_cache is None and bool(getattr(spec, "use_board_timing", False)):
+        from .board_cache import create_board_time_cache
+
+        board_time_cache = create_board_time_cache()
+    if board_member_cache is None and (
+        bool(getattr(spec, "use_board_timing", False)) or bool(getattr(spec, "require_board_member", False))
+    ):
+        from data.timing_readers import create_board_member_cache
+
+        board_member_cache = create_board_member_cache()
     fast_pipeline = is_fast_pipeline(cfg)
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
@@ -633,6 +673,9 @@ def run_signal_pipeline(
         execution_policy=getattr(ctx, "execution_policy", None),
         runtime_cache=getattr(ctx, "runtime_cache", None),
         trade_func=trade_func,
+        timing_cache=timing_cache,
+        board_time_cache=board_time_cache,
+        board_member_cache=board_member_cache,
         logger=logger,
     )
     df_sorted, df_candidates, df_top10_per_day, sort_cols, sort_asc, candidate_n = _sort_and_select_topn(

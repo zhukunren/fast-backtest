@@ -30,7 +30,7 @@ def test_get_trade_calendar_reads_local_csv_with_trade_date_alias_and_sorts(tmp_
     pd.DataFrame({"trade_date": ["20240103", "20240102"]}).to_csv(local_dir / "trade_calendar.csv", index=False)
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
-        cal = get_trade_calendar("20240101", "20240131")
+        cal = get_trade_calendar("20240101", "20240131", cfg=None)
 
     assert cal["cal_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
 
@@ -42,7 +42,7 @@ def test_get_trade_calendar_rejects_local_csv_without_supported_date_column(tmp_
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataValidationError, match="trade_calendar.csv 缺少 cal_date 列"):
-            get_trade_calendar("20240101", "20240131")
+            get_trade_calendar("20240101", "20240131", cfg=None)
 
 
 def test_get_trade_calendar_reads_local_csv_with_date_alias(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ def test_get_trade_calendar_reads_local_csv_with_date_alias(tmp_path: Path) -> N
     pd.DataFrame({"date": ["20240105", "20240102", "20240103"]}).to_csv(local_dir / "trade_calendar.csv", index=False)
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
-        cal = get_trade_calendar("20240101", "20240131")
+        cal = get_trade_calendar("20240101", "20240131", cfg=None)
 
     assert cal.columns.tolist() == ["cal_date"]
     assert cal["cal_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240105"]
@@ -67,9 +67,9 @@ def test_trade_days_cache_is_scoped_by_local_data_dir(tmp_path: Path) -> None:
     clear_trade_calendar_cache()
 
     with temporary_env({"LOCAL_DATA_DIR": str(first_dir)}, reload_config=False):
-        first_days = get_trade_days_cached("20240101", "20240131")
+        first_days = get_trade_days_cached("20240101", "20240131", cfg=None)
     with temporary_env({"LOCAL_DATA_DIR": str(second_dir)}, reload_config=False):
-        second_days = get_trade_days_cached("20240101", "20240131")
+        second_days = get_trade_days_cached("20240101", "20240131", cfg=None)
 
     assert [d.strftime("%Y%m%d") for d in first_days] == ["20240102"]
     assert [d.strftime("%Y%m%d") for d in second_days] == ["20240103"]
@@ -83,7 +83,7 @@ def test_trade_days_cache_can_be_isolated_per_call(tmp_path: Path) -> None:
     clear_trade_calendar_cache()
 
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
-        days = get_trade_days_cached("20240101", "20240131", calendar_cache=isolated_cache)
+        days = get_trade_days_cached("20240101", "20240131", cfg=None, calendar_cache=isolated_cache)
 
     assert [d.strftime("%Y%m%d") for d in days] == ["20240102"]
     assert get_trade_calendar_cache_size(cache=isolated_cache) == 1
@@ -106,6 +106,7 @@ def test_get_trade_days_cached_accepts_injected_config_loader(monkeypatch: pytes
     days = get_trade_days_cached(
         "20240101",
         "20240131",
+        cfg=None,
         config_loader=_load_cfg,
         calendar_cache=create_trade_calendar_cache(),
     )

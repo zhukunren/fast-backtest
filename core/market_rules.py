@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import math
 import re
 from typing import Tuple
@@ -16,18 +15,11 @@ from core.constants import (
     LIMIT_UP_PERCENT_BEIJING,
     LIMIT_UP_PERCENT_ST,
 )
+from core.exceptions import ConfigurationError
 
 # ST stock code registry: populated at batch backtest startup from stock_name data.
 _st_codes: set[str] = set()
 _ST_NAME_RE = re.compile(r"^[*＊]?\s*ST", flags=re.IGNORECASE)
-
-
-def _load_get_config():
-    config_module = importlib.import_module("config")
-    get_config = getattr(config_module, "get_config", None)
-    if not callable(get_config):
-        raise RuntimeError("config.get_config 不可用。")
-    return get_config
 
 
 def register_st_codes(codes: set[str]) -> None:
@@ -94,13 +86,12 @@ def resolve_main_limit_percent(
     *,
     limit_up_pct: float | None = None,
     cfg=None,
-    config_loader=None,
 ) -> float:
     """
     读取配置中的主板涨停幅度（百分比）。
     - 优先使用显式传入的 limit_up_pct（小数）
-    - 否则读取 cfg.trade_constraints.limit_up_pct（未传 cfg 时使用 config_loader/get_config()）
-    - 若不可用或非法，回退到默认常量。
+    - 否则读取 cfg.trade_constraints.limit_up_pct
+    - 若不可用或非法，回退到默认常量；但 cfg 必须由调用方显式提供。
     """
     if limit_up_pct is not None:
         raw = float(limit_up_pct) * 100.0
@@ -110,11 +101,12 @@ def resolve_main_limit_percent(
         if cfg is not None:
             cfg_obj = cfg
         else:
-            loader = config_loader or _load_get_config()
-            cfg_obj = loader()
+            raise ConfigurationError("resolve_main_limit_percent 需要显式传入 cfg 或 limit_up_pct。")
         raw = float(getattr(cfg_obj.trade_constraints, "limit_up_pct", 0.0)) * 100.0
         if math.isfinite(raw) and raw > 0:
             return raw
+    except ConfigurationError:
+        raise
     except Exception:
         pass
     return LIMIT_UP_PERCENT_MAIN

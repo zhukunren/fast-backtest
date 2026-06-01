@@ -40,7 +40,7 @@ def test_preload_ohlcv_frames_skips_blank_and_duplicate_codes() -> None:
         return _make_df(code)
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
-        cache = preload_ohlcv_frames([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"])
+        cache = preload_ohlcv_frames([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"], cfg=None)
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
     assert list(cache) == ["AAA.SZ", "BBB.SZ"]
@@ -64,7 +64,7 @@ def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled(
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
         with pytest.raises(PriceDataError):
-            preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], allow_missing=False)
+            preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], allow_missing=False, cfg=None)
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
 

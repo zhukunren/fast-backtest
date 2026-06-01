@@ -79,7 +79,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    df = preprocess_ohlcv(df)
+    df = preprocess_ohlcv(df).sort_values("trade_date", kind="mergesort").copy()
 
     # <editable id="factor_attach">
     df = _attach_strategy_factors(df)

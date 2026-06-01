@@ -40,7 +40,7 @@ def test_parse_date_yyyymmdd_or_iso_keeps_current_inputs(value, expected) -> Non
 
 
 def test_compute_trade_date_offset_returns_original_window_when_offset_non_positive() -> None:
-    assert compute_trade_date_offset("20240102", "20240131", 0) == ("20240102", "20240131")
+    assert compute_trade_date_offset("20240102", "20240131", 0, cfg=None) == ("20240102", "20240131")
 
 
 def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_clamp() -> None:
@@ -50,7 +50,7 @@ def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_c
         "data.trade_calendar._cached_trade_days", return_value=trade_days
     ):
         with pytest.raises(DataValidationError, match="offset_days 超出交易日历范围"):
-            compute_trade_date_offset("20240103", "20240103", 2, allow_clamp=False)
+            compute_trade_date_offset("20240103", "20240103", 2, allow_clamp=False, cfg=None)
 
 
 def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
@@ -66,6 +66,7 @@ def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
             allow_clamp=True,
             stock_code="AAA.SZ",
             offset_clamp_log=True,
+            cfg=None,
             calendar_cache=calendar_cache,
         )
         second = compute_trade_date_offset(
@@ -75,6 +76,7 @@ def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
             allow_clamp=True,
             stock_code="AAA.SZ",
             offset_clamp_log=True,
+            cfg=None,
             calendar_cache=calendar_cache,
         )
 
@@ -101,6 +103,7 @@ def test_compute_trade_date_offset_clamps_without_logging_when_disabled() -> Non
             allow_clamp=True,
             stock_code="AAA.SZ",
             offset_clamp_log=False,
+            cfg=None,
             calendar_cache=trade_calendar.create_trade_calendar_cache(),
         )
 

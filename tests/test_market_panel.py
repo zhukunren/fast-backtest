@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 import json
 
@@ -31,6 +32,13 @@ def _write_manifest(path, *, max_trade_date: str = "2024-01-03", columns=None) -
         "columns": columns or ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     }
     _panel_manifest_path(path).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _cfg_for_panel_path(path) -> SimpleNamespace:
+    return SimpleNamespace(
+        paths=SimpleNamespace(repo_root=path.parent if Path(path).suffix else path),
+        panel=SimpleNamespace(path=str(path)),
+    )
 
 
 def test_panel_source_from_env_accepts_summary_alias(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +87,7 @@ def test_read_price_panel_from_parquet_filters_and_normalizes(tmp_path) -> None:
     ).to_parquet(path, index=False)
     _write_manifest(path)
 
-    cfg = SimpleNamespace(panel=SimpleNamespace(path=str(path)))
+    cfg = _cfg_for_panel_path(path)
 
     out = read_price_panel_from_parquet(
         ["bbb.sz", "missing.sz"],
@@ -107,7 +115,7 @@ def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path
         pd.DataFrame(rows).to_parquet(year_dir / "part-00000.parquet", index=False)
     _write_manifest(root)
 
-    cfg = SimpleNamespace(panel=SimpleNamespace(path=str(root)))
+    cfg = _cfg_for_panel_path(root)
 
     out = read_price_panel_from_parquet(
         ["aaa.sz", "bbb.sz"],
@@ -135,7 +143,13 @@ def test_read_price_panel_from_parquet_rejects_missing_manifest(tmp_path) -> Non
     ).to_parquet(path, index=False)
 
     with pytest.raises(DataValidationError, match="manifest"):
-        read_price_panel_from_parquet(["AAA.SZ"], start_date="20240102", end_date="20240102", path=path)
+        read_price_panel_from_parquet(
+            ["AAA.SZ"],
+            start_date="20240102",
+            end_date="20240102",
+            path=path,
+            cfg=_cfg_for_panel_path(path),
+        )
 
 
 def test_read_price_panel_from_parquet_rejects_stale_manifest(tmp_path) -> None:
@@ -154,7 +168,13 @@ def test_read_price_panel_from_parquet_rejects_stale_manifest(tmp_path) -> None:
     _write_manifest(path, max_trade_date="2024-01-02")
 
     with pytest.raises(DataValidationError, match="已过期"):
-        read_price_panel_from_parquet(["AAA.SZ"], start_date="20240103", end_date="20240103", path=path)
+        read_price_panel_from_parquet(
+            ["AAA.SZ"],
+            start_date="20240103",
+            end_date="20240103",
+            path=path,
+            cfg=_cfg_for_panel_path(path),
+        )
 
 
 def test_read_price_panel_from_parquet_allows_end_date_beyond_manifest_for_offset_window(tmp_path) -> None:
@@ -172,7 +192,13 @@ def test_read_price_panel_from_parquet_allows_end_date_beyond_manifest_for_offse
     ).to_parquet(path, index=False)
     _write_manifest(path, max_trade_date="2024-01-02")
 
-    out = read_price_panel_from_parquet(["AAA.SZ"], start_date="20240102", end_date="20241231", path=path)
+    out = read_price_panel_from_parquet(
+        ["AAA.SZ"],
+        start_date="20240102",
+        end_date="20241231",
+        path=path,
+        cfg=_cfg_for_panel_path(path),
+    )
 
     assert len(out) == 1
 

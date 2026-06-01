@@ -6,10 +6,7 @@ from core.reset_registry import run_reset_callbacks
 _RUNTIME_RESET_CALLBACK_NAMES: tuple[str, ...] = (
     "backtest.netvalue.positions.reset_net_value_jit_warning",
     "backtest.portfolio_runner.dep_caches",
-    "backtest.signal.board_cache.clear_board_time_cache",
     "core.dataframe_schema.clear_dataframe_schema_cache",
-    "core.market_timing.clear_board_member_cache",
-    "core.market_timing.clear_timing_cache",
     "core.trade_state_machine.reset_state_machine_cache",
     "core.trade_state_machine.reset_t1_stats",
     "core.validation.clear_validation_cache",

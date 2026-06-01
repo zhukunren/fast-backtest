@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from data.timing_readers import (
+    read_index_for_timing,
+)
+
 import numpy as np
 import pandas as pd
 
-from core.market_timing import _should_apply_timing_in_trade_func, apply_timing_filter, read_index_cached
+from core.market_timing import apply_timing_filter
 from strategies.base import BaseStrategy
 from strategies.builtin.common import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
@@ -27,14 +31,16 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            cfg=cfg,
         )
 
-    index_df = read_index_cached(
+    index_df = read_index_for_timing(
         "399006.SZ",
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "open", "high", "low"],
+        cfg=cfg,
     )
     if index_df is None or index_df.empty:
         raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -83,7 +89,7 @@ class Strategy(BaseStrategy):
             df,
             build_time_ok=build_time_ok,
             use_index_timing=bool(self.STRATEGY_META.get("use_index_timing", False)),
-            apply_filter=_should_apply_timing_in_trade_func(),
+            apply_filter=False,
         )
 
         close = pd.to_numeric(df["close"], errors="raise")

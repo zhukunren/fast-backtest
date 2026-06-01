@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+from data.timing_readers import (
+    create_board_member_cache,
+    get_all_board_codes,
+    get_board_members,
+    read_board_index_for_timing,
+    read_index_for_timing,
+)
+
 from strategies.factory import create_strategy_class
 
 from functools import lru_cache
@@ -14,11 +22,7 @@ from core.dataframe_utils import (
 from core.market_timing import (
     apply_timing_filter,
     align_timing_signal,
-    get_board_members,
-    get_all_board_codes,
-    _should_apply_timing_in_trade_func,
-    read_index_cached,
-    read_board_index_cached,
+    create_index_timing_cache,
 )
 from core.timing_flags import coerce_timing_flag_series
 from strategies.templates.guardrails import apply_guardrails
@@ -95,7 +99,6 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     """计算择时信号并返回指数 df（需包含 trade_date/time_ok）。"""
     from config import get_config
     from data import compute_trade_date_offset
-
     cfg = get_config()
     start_date = str(cfg.backtest.start_time)
     end_date = str(cfg.backtest.end_time)
@@ -118,12 +121,13 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     #<editable id="index_code">
     index_code = "399006.SZ" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证500) 399006.SZ(创业板指)
     #</editable>
-    index_df = read_index_cached(
+    index_df = read_index_for_timing(
         index_code,
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "amount", "high", "low", "open"],
+        cfg=cfg,
     )
     if index_df is None or index_df.empty:
         raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -177,12 +181,13 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
             stock_code=board_code,
         )
 
-    idx_df = read_board_index_cached(
+    idx_df = read_board_index_for_timing(
         board_code,
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "open", "high", "low"],
+        cfg=cfg,
     )
     if idx_df is None or idx_df.empty:
         raise ValueError(f"板块指数数据为空: {board_code}")
@@ -351,7 +356,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
     use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
     require_board_member = bool(STRATEGY_META.get("require_board_member", False))
-    apply_now = _should_apply_timing_in_trade_func()
+    apply_now = False
 
     raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
     if isinstance(raw_board, str):
@@ -363,7 +368,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     board_codes = list(dict.fromkeys(board_codes))  # 去重保持顺序
 
     if not board_codes and (use_board_timing or require_board_member):
-        board_codes = list(get_all_board_codes())
+
+        board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
     # 若未显式指定 require_board_member，则随板块配置自动开启成分约束
     if "require_board_member" not in STRATEGY_META:
         require_board_member = bool(board_codes)
@@ -374,6 +380,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         build_time_ok=build_time_ok,
         use_index_timing=use_index_timing,
         apply_filter=apply_now,  # 仅在需要时于 trade_function 内计算
+        timing_cache=create_index_timing_cache(),
+        cache_key_scope=("trade_function", "trade_function", 0),
     )
 
     # 板块择时与成分标记（多板块，按日 OR：通过的板块成分标为 True）
@@ -383,7 +391,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         board_time_ok = pd.Series(False, index=df.index)
         for code in board_codes:
             try:
-                members = get_board_members(code)
+
+                members = get_board_members(code, cache=create_board_member_cache())
             except Exception as e:
                 raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e
             if require_board_member:

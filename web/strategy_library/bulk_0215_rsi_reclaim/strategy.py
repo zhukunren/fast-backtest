@@ -1,9 +1,13 @@
 from __future__ import annotations
+from data.timing_readers import (
+    read_index_for_timing,
+)
+
 from strategies.factory import create_strategy_class
 import numpy as np
 import pandas as pd
 from core.dataframe_utils import normalize_columns, parse_trade_date, validate_no_duplicate_dates, validate_required_columns
-from core.market_timing import _should_apply_timing_in_trade_func, apply_timing_filter, read_index_cached
+from core.market_timing import apply_timing_filter
 from strategies.templates.guardrails import apply_guardrails
 
 """Auto-generated bulk strategy 215: rsi reclaim."""
@@ -30,7 +34,7 @@ def build_time_ok(stock_code):
     cfg=get_config(); sd=str(cfg.backtest.start_time); ed=str(cfg.backtest.end_time); off=int(getattr(cfg.backtest,"offset_days",0) or 0)
     if off>0:
         sd,ed=compute_trade_date_offset(sd,ed,off,exchange=cfg.tushare.exchange,cal_start=cfg.tushare.trade_cal_start,cal_end=cfg.tushare.trade_cal_end,allow_clamp=True,stock_code=stock_code)
-    idx=read_index_cached("000905.SH",pd.DataFrame(),start_date=sd,end_date=ed,columns=["trade_date","close","open","high","low","volume","amount"])
+    idx=read_index_for_timing("000905.SH",pd.DataFrame(),start_date=sd,end_date=ed,columns=["trade_date","close","open","high","low","volume","amount"], cfg=cfg)
     if idx is None or idx.empty: raise ValueError("index data empty")
     idx=idx.copy(); idx["trade_date"]=pd.to_datetime(idx["trade_date"],errors="raise").dt.normalize(); idx=idx.sort_values("trade_date",kind="mergesort").reset_index(drop=True); idx["close"]=pd.to_numeric(idx["close"],errors="raise")
     idx["ef"]=idx["close"].ewm(span=5,adjust=False,min_periods=5).mean()
@@ -54,10 +58,7 @@ def trade_function(df):
     df["vr"]=(df["volume"]/df["vm"]).replace([np.inf,-np.inf],np.nan)
     raw=((50.0-df["rf"])/50.0).clip(-0.5,1.0)+0.5*df["ls"].clip(0.0,0.12)+0.6*(df["em"]/df["es"]-1.0).clip(-0.08,0.18)+0.3*(-df["r1"]).clip(-0.08,0.12)
     df["score"]=raw.replace([np.inf,-np.inf],np.nan).fillna(-1e9).astype(float)
-    if STRATEGY_META.get("use_index_timing") and _should_apply_timing_in_trade_func():
-        time_ok=apply_timing_filter(df,build_time_ok=build_time_ok,use_index_timing=True,apply_filter=True)
-    else:
-        time_ok=pd.Series(True,index=df.index)
+    time_ok=pd.Series(True,index=df.index)
     buy_cond=(df["em"]>=df["es"]*0.98) & (df["rf"]>32) & (df["rf"].shift(1)<=32) & (df["rf"]>df["rs"]) & (df["r5"]>-0.12) & ((df["ls"]>0.008) | (df["close"]>df["open"])) & (df["vr"]>0.85)
     sell_cond=buy_cond.shift(7).fillna(False) | (df["rf"]>58) | (df["close"]<df["em"]) | (df["r1"]<-0.05)
     buy_cond=buy_cond.fillna(False) & time_ok.fillna(False); sell_cond=sell_cond.fillna(False)

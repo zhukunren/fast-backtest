@@ -304,7 +304,7 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
     from data import get_trade_calendar
 
     try:
-        cal = get_trade_calendar(start_date, end_date)
+        cal = get_trade_calendar(start_date, end_date, cfg=None)
     except Exception:
         return ""
 
@@ -1581,14 +1581,15 @@ def _read_benchmark_daily(
     })
 
     try:
-        from strategies.strategy_utils import read_index_cached
+        from data.timing_readers import read_index_for_timing
 
-        return read_index_cached(
+        return read_index_for_timing(
             symbol_code,
             request_df,
             start_date=start_date,
             end_date=end_date,
             columns=["trade_date", "close"],
+            cfg=get_config(reload=True),
         )
     except Exception:
         return _read_benchmark_daily_from_tushare(

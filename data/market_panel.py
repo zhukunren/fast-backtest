@@ -14,8 +14,7 @@ from typing import Optional
 
 import pandas as pd
 
-from config import get_config
-from core.exceptions import DataSourceError, DataValidationError, PriceDataError, StrategyError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError, StrategyError
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -117,11 +116,12 @@ def panel_read_workers_from_env(default: int = 1, cfg=None) -> int:
         raise DataValidationError(f"PRICE_PANEL_READ_WORKERS 无法解析为整数: {raw!r}") from None
 
 
-def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     if cfg is not None:
         return cfg
-    loader = config_loader or get_config
-    return loader()
+    if config_loader is not None:
+        return config_loader()
+    raise ConfigurationError("data.market_panel 需要显式传入 cfg。")
 
 
 def _clean_stock_codes(stock_codes: Iterable[str]) -> list[str]:
@@ -275,10 +275,10 @@ def read_price_panel_from_summary_table(
     columns: Iterable[str] | None = None,
     table_name: str | None = None,
     batch_codes: int | None = None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     db_name = str(getattr(cfg.mysql, "stock_db", "") or "").strip()
     if not db_name:
         raise DataSourceError("mysql.stock_db 为空，无法读取 summary table panel")
@@ -337,7 +337,7 @@ def read_price_panel_from_summary_table(
     return _normalize_panel_frame(pd.concat(frames, ignore_index=True))
 
 
-def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg=None) -> Path:
+def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
     raw = str(raw_path or panel_path_from_env(cfg=cfg)).strip()
     path = Path(raw)
     if path.is_absolute():
@@ -509,10 +509,10 @@ def read_price_panel_from_parquet(
     end_date: Optional[str] = None,
     columns: Iterable[str] | None = None,
     path: str | os.PathLike[str] | None = None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     codes = _clean_stock_codes(stock_codes)
     if not codes:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
@@ -573,10 +573,10 @@ def read_price_panel(
     table_name: str | None = None,
     path: str | os.PathLike[str] | None = None,
     batch_codes: int | None = None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     panel_source = panel_source_from_env(cfg) if source is None else _PANEL_SOURCE_ALIASES.get(str(source).strip().lower(), PANEL_SOURCE_OFF)
     if panel_source == PANEL_SOURCE_PARQUET:
         return read_price_panel_from_parquet(
@@ -683,7 +683,7 @@ def preload_panel_ohlcv_result(
     table_name: str | None = None,
     batch_codes: int | None = None,
     strategy=None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> PanelPreloadResult:
     timings: dict[str, float] = {}
@@ -720,7 +720,7 @@ def preload_panel_ohlcv_frames(
     table_name: str | None = None,
     batch_codes: int | None = None,
     strategy=None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, pd.DataFrame]:
     return preload_panel_ohlcv_result(

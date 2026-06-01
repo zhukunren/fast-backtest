@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from data.timing_readers import (
+    read_index_for_timing,
+)
+
 import numpy as np
 import pandas as pd
 
@@ -9,7 +13,7 @@ from core.dataframe_utils import (
     validate_no_duplicate_dates,
     validate_required_columns,
 )
-from core.market_timing import _should_apply_timing_in_trade_func, apply_timing_filter, read_index_cached
+from core.market_timing import apply_timing_filter
 from strategies.factory import create_strategy_class
 from strategies.templates.guardrails import apply_guardrails
 
@@ -75,14 +79,16 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            cfg=cfg,
         )
 
-    index_df = read_index_cached(
+    index_df = read_index_for_timing(
         "399006.SZ",
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "open", "high", "low"],
+        cfg=cfg,
     )
     if index_df is None or index_df.empty:
         raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -195,7 +201,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         df,
         build_time_ok=build_time_ok,
         use_index_timing=bool(STRATEGY_META.get("use_index_timing", False)),
-        apply_filter=_should_apply_timing_in_trade_func(),
+        apply_filter=False,
     )
 
     mid_trend = (

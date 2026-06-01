@@ -144,7 +144,7 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
     values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
     monkeypatch.setattr(
         "web.exporter.build_benchmark_curves_from_net_value_payload",
-        lambda payload: {
+        lambda payload, *, cfg: {
             "benchmark_label": "demo benchmark",
             "benchmark_net_value": values,
         },
@@ -158,7 +158,7 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
         )
     )
 
-    payload = build_market_state_payload(artifacts, name="demo")
+    payload = build_market_state_payload(artifacts, name="demo", cfg=object())
 
     assert payload is not None
     assert payload["source"] == "benchmark"

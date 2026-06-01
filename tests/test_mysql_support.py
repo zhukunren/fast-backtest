@@ -124,7 +124,7 @@ def test_get_mysql_engine_accepts_injected_config_loader(
     _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
     cfg = SimpleNamespace(mysql=_FakeMysqlCfg("mysql://loader", user="tester", password="secret"))
 
-    engine = mysql_support._get_mysql_engine("stock_data", config_loader=lambda: cfg)
+    engine = mysql_support._get_mysql_engine("stock_data", cfg=None, config_loader=lambda: cfg)
 
     assert engine.url == "mysql://loader/stock_data"
     assert create_calls == ["mysql://loader/stock_data"]
@@ -199,7 +199,7 @@ def test_mysql_config_diagnostics_accepts_injected_config_loader() -> None:
         )
     )
 
-    diag = mysql_support.mysql_config_diagnostics(config_loader=lambda: cfg)
+    diag = mysql_support.mysql_config_diagnostics(cfg=None, config_loader=lambda: cfg)
 
     assert diag["host"] == "loader.db"
     assert diag["port"] == 3307

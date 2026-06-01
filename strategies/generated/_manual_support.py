@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+from data.timing_readers import (
+    create_board_member_cache,
+    get_all_board_codes,
+    get_board_members,
+    read_board_index_for_timing,
+    read_index_for_timing,
+)
+
 from copy import deepcopy
 from typing import Callable
 
@@ -15,11 +23,6 @@ from core.dataframe_utils import (
 from core.market_timing import (
     apply_timing_filter,
     align_timing_signal,
-    get_all_board_codes,
-    get_board_members,
-    read_board_index_cached,
-    read_index_cached,
-    _should_apply_timing_in_trade_func,
 )
 from strategies.templates.guardrails import apply_guardrails
 
@@ -114,14 +117,16 @@ def build_time_ok_factory(
                 cal_end=cfg.tushare.trade_cal_end,
                 allow_clamp=True,
                 stock_code=stock_code,
+                cfg=cfg,
             )
 
-        index_df = read_index_cached(
+        index_df = read_index_for_timing(
             str(index_code).strip().upper(),
             pd.DataFrame(),
             start_date=start_date,
             end_date=end_date,
             columns=["trade_date", "close", "volume", "amount", "high", "low", "open"],
+            cfg=cfg,
         )
         if index_df is None or index_df.empty:
             raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -187,14 +192,16 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=board_code,
+            cfg=cfg,
         )
 
-    idx_df = read_board_index_cached(
+    idx_df = read_board_index_for_timing(
         board_code,
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close", "volume", "open", "high", "low"],
+        cfg=cfg,
     )
     if idx_df is None or idx_df.empty:
         raise ValueError(f"板块指数数据为空: {board_code}")
@@ -233,7 +240,7 @@ def run_template_strategy(
     use_index_timing = bool(strategy_meta.get("use_index_timing", False))
     use_board_timing = bool(strategy_meta.get("use_board_timing", False))
     require_board_member = bool(strategy_meta.get("require_board_member", False))
-    apply_now = _should_apply_timing_in_trade_func()
+    apply_now = False
 
     raw_board = strategy_meta.get("board_index_codes", strategy_meta.get("board_index_code", ""))
     if isinstance(raw_board, str):
@@ -245,7 +252,7 @@ def run_template_strategy(
     board_codes = list(dict.fromkeys(board_codes))
 
     if not board_codes and (use_board_timing or require_board_member):
-        board_codes = list(get_all_board_codes())
+        board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
 
     _ = apply_timing_filter(
         df,
@@ -258,7 +265,7 @@ def run_template_strategy(
         board_member_ok = pd.Series(False, index=df.index)
         board_time_ok = pd.Series(False, index=df.index)
         for code in board_codes:
-            members = get_board_members(code)
+            members = get_board_members(code, cache=create_board_member_cache())
             if require_board_member:
                 member_mask = df["stock_code"].astype(str).str.upper().isin(members)
             else:

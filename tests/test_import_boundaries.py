@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 from pathlib import Path
 import subprocess
@@ -148,6 +149,139 @@ def test_core_layer_has_no_static_upper_layer_imports():
         base_dirs=("core",),
         forbidden_prefixes=("app", "ai", "backtest", "web"),
     )
+
+
+def test_core_layer_has_no_static_config_or_data_imports():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("core",),
+        forbidden_prefixes=("config", "data"),
+    )
+
+
+def test_core_layer_has_no_dynamic_config_or_data_imports():
+    violations: list[str] = []
+    for path in sorted((ROOT / "core").rglob("*.py"), key=lambda p: str(p).casefold()):
+        text = path.read_text(encoding="utf-8")
+        forbidden_tokens = (
+            'import_module("config',
+            "import_module('config",
+            'import_module("data',
+            "import_module('data",
+            "__import__(\"config",
+            "__import__('config",
+            "__import__(\"data",
+            "__import__('data",
+        )
+        if any(token in text for token in forbidden_tokens):
+            violations.append(str(path.relative_to(ROOT)))
+
+    assert violations == []
+
+
+def test_data_layer_has_no_static_config_imports():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("data",),
+        forbidden_prefixes=("config",),
+    )
+
+
+def test_data_layer_has_no_get_config_calls():
+    violations: list[str] = []
+    for path in sorted((ROOT / "data").rglob("*.py"), key=lambda p: str(p).casefold()):
+        text = path.read_text(encoding="utf-8")
+        if "get_config(" in text:
+            violations.append(str(path.relative_to(ROOT)))
+
+    assert violations == []
+
+
+def test_config_dependent_data_entrypoints_require_explicit_cfg():
+    from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+    from data.market_data import (
+        preload_ohlcv_frames,
+        probe_ohlcv_availability,
+        read_daily_from_mysql,
+        read_ohlcv_from_mysql,
+        read_thsindex_daily_from_mysql,
+        read_thsindex_member_from_mysql,
+    )
+    from data.market_panel import (
+        preload_panel_ohlcv_frames,
+        preload_panel_ohlcv_result,
+        read_price_panel,
+        read_price_panel_from_parquet,
+        read_price_panel_from_summary_table,
+    )
+    from data.mysql_support import _get_mysql_engine, mysql_config_diagnostics
+    from data.trade_calendar import compute_trade_date_offset, get_trade_calendar, get_trade_days_cached
+    from data.universe_utils import get_all_stocks
+
+    entrypoints = {
+        "backtest.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
+        "data.market_data.preload_ohlcv_frames": preload_ohlcv_frames,
+        "data.market_data.probe_ohlcv_availability": probe_ohlcv_availability,
+        "data.market_data.read_daily_from_mysql": read_daily_from_mysql,
+        "data.market_data.read_ohlcv_from_mysql": read_ohlcv_from_mysql,
+        "data.market_data.read_thsindex_daily_from_mysql": read_thsindex_daily_from_mysql,
+        "data.market_data.read_thsindex_member_from_mysql": read_thsindex_member_from_mysql,
+        "data.market_panel.preload_panel_ohlcv_frames": preload_panel_ohlcv_frames,
+        "data.market_panel.preload_panel_ohlcv_result": preload_panel_ohlcv_result,
+        "data.market_panel.read_price_panel": read_price_panel,
+        "data.market_panel.read_price_panel_from_parquet": read_price_panel_from_parquet,
+        "data.market_panel.read_price_panel_from_summary_table": read_price_panel_from_summary_table,
+        "data.mysql_support._get_mysql_engine": _get_mysql_engine,
+        "data.mysql_support.mysql_config_diagnostics": mysql_config_diagnostics,
+        "data.trade_calendar.compute_trade_date_offset": compute_trade_date_offset,
+        "data.trade_calendar.get_trade_calendar": get_trade_calendar,
+        "data.trade_calendar.get_trade_days_cached": get_trade_days_cached,
+        "data.universe_utils.get_all_stocks": get_all_stocks,
+    }
+    violations: list[str] = []
+    for name, func in entrypoints.items():
+        param = inspect.signature(func).parameters.get("cfg")
+        if param is None:
+            violations.append(f"{name}: missing cfg parameter")
+            continue
+        if param.kind is not inspect.Parameter.KEYWORD_ONLY:
+            violations.append(f"{name}: cfg must be keyword-only")
+        if param.default is not inspect.Parameter.empty:
+            violations.append(f"{name}: cfg must not have a default")
+
+    assert violations == []
+
+
+def test_core_data_backtest_runtime_code_has_no_get_config_calls():
+    violations: list[str] = []
+    for dirname in ("core", "data", "backtest"):
+        base = ROOT / dirname
+        for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
+            text = path.read_text(encoding="utf-8")
+            if "get_config(" in text:
+                violations.append(str(path.relative_to(ROOT)))
+
+    assert violations == []
+
+
+def test_active_code_has_no_removed_timing_or_shared_price_apis():
+    forbidden_tokens = (
+        "read_index_cached",
+        "read_board_index_cached",
+        "_should_apply_timing_in_trade_func",
+        "SharedPriceFrameCache.from_mysql",
+        "strategies.strategy_utils",
+    )
+    violations: list[str] = []
+    for dirname in ("strategies", "web/strategy_library", "web", "projects/factor_research/factorlab"):
+        base = ROOT / dirname
+        if not base.is_dir():
+            continue
+        for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
+            text = path.read_text(encoding="utf-8")
+            found = [token for token in forbidden_tokens if token in text]
+            if found:
+                violations.append(f"{path.relative_to(ROOT)} -> {found}")
+
+    assert violations == []
 
 
 def test_data_layer_has_no_static_strategy_imports():

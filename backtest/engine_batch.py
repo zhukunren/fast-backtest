@@ -491,9 +491,9 @@ def run_backtest_all_stocks(
         market_rank_start_read = resolved_window[0] if resolved_window is not None else start_time
         market_rank_end_read = resolved_window[1] if resolved_window is not None else end_time
         if price_cache is None:
-            from core.shared_price_cache import SharedPriceFrameCache
+            from data.shared_price_cache import build_shared_price_frame_cache_from_mysql
 
-            owned_shared_cache = SharedPriceFrameCache.from_mysql(
+            owned_shared_cache = build_shared_price_frame_cache_from_mysql(
                 stock_code_list,
                 start_date=market_rank_start_read,
                 end_date=market_rank_end_read,

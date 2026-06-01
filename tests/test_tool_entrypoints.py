@@ -16,7 +16,11 @@ import tools.data_quality_audit as data_quality_audit
 import tools.ci_smoke as ci_smoke
 import projects.factor_research.factorlab.tools.evaluate_factor as evaluate_factor
 import projects.factor_research.tools.evaluate_factor as factor_project_evaluate_factor
+import tools.performance_budget as performance_budget
+import tools.quality_gate as quality_gate
+import tools.real_backtest_acceptance_matrix as real_backtest_acceptance_matrix
 import tools.run_curated_regression as run_curated_regression
+import tools.strategy_static_check as strategy_static_check
 import tools.validate_strategy as validate_strategy
 
 
@@ -419,3 +423,120 @@ def test_ci_smoke_can_skip_curated_gate(monkeypatch) -> None:
 
     assert rc == 0
     assert all("tools/run_curated_regression.py" not in cmd for cmd in seen)
+
+
+def test_quality_gate_dry_run_builds_quick_gate_report(tmp_path) -> None:
+    json_out = tmp_path / "gate.json"
+
+    rc = quality_gate.main(["--dry-run", "--skip-perf", "--json-out", str(json_out)])
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["status"] == "dry_run"
+    step_names = [step["name"] for step in payload["steps"]]
+    assert step_names == ["compile", "debt_boundary", "offline_smoke", "strategy_static", "data_quality_audit"]
+
+
+def test_quality_gate_stops_on_required_step_failure(monkeypatch) -> None:
+    seen: list[str] = []
+
+    class _Completed:
+        def __init__(self, returncode: int) -> None:
+            self.returncode = returncode
+
+    def _fake_run(command, cwd, check):
+        assert cwd == str(ROOT)
+        assert check is False
+        name = "compile" if "-m" in command and "compileall" in command else "other"
+        seen.append(name)
+        return _Completed(1 if name == "compile" else 0)
+
+    monkeypatch.setattr(quality_gate.subprocess, "run", _fake_run)
+
+    payload = quality_gate.run_quality_gate(skip_perf=True)
+
+    assert payload["ok"] is False
+    assert payload["failed_step"] == "compile"
+    assert seen == ["compile"]
+
+
+def test_strategy_static_check_rejects_forbidden_get_config() -> None:
+    source = """
+from config import get_config
+
+def trade_function(df):
+    cfg = get_config()
+    df = df.copy()
+    df["direction"] = ""
+    return df
+"""
+
+    report = strategy_static_check.check_strategy_source(source, path="demo.py")
+
+    assert report["ok"] is False
+    assert any(issue["code"] == "forbidden_global_config" for issue in report["issues"])
+
+
+def test_strategy_static_check_accepts_panel_template_shape() -> None:
+    source = """
+def build_panel_features(panel):
+    panel = panel.sort_values(["stock_code", "trade_date"]).copy()
+    panel["ma5"] = panel.groupby("stock_code")["close"].transform(lambda s: s.rolling(5).mean())
+    return panel
+
+def trade_function(df):
+    df = df.sort_values("trade_date").copy()
+    df["direction"] = ""
+    df.loc[df["ma5"] > 1, "direction"] = "buy"
+    return df
+"""
+
+    report = strategy_static_check.check_strategy_source(source)
+
+    assert report["ok"] is True
+    assert report["has_panel_features"] is True
+
+
+def test_performance_budget_detects_elapsed_regression() -> None:
+    payload = performance_budget.evaluate_performance_budget(
+        report={"comparison_elapsed_sec": 13.0},
+        baseline={"comparison_elapsed_sec": 10.0},
+        budget={"max_regression_pct": 20.0},
+    )
+
+    assert payload["ok"] is False
+    assert payload["violations"][0]["kind"] == "elapsed_regression_exceeded"
+
+
+def test_real_backtest_acceptance_matrix_wraps_strategy_and_panel(monkeypatch, tmp_path) -> None:
+    calls: list[dict[str, object]] = []
+
+    def _fake_run_engine_matrix(**kwargs):
+        calls.append(kwargs)
+        return {
+            "summary": {
+                "case_count": 1,
+                "completed_pairs": 1,
+                "v2_only_completed": 0,
+                "within_tolerance": 1,
+                "semantic_gaps": 0,
+                "v2_blockers": 0,
+                "v1_control_blockers": 0,
+                "engine_failures": 0,
+                "incomplete_matrix": 0,
+            }
+        }
+
+    monkeypatch.setattr(real_backtest_acceptance_matrix, "run_engine_matrix", _fake_run_engine_matrix)
+    payload = real_backtest_acceptance_matrix.run_project_matrix(
+        strategies=("strategies.demo",),
+        windows=(("20240101", "20240131"),),
+        engines=("v2",),
+        panel_sources=("off", "parquet"),
+        output_dir=tmp_path,
+    )
+
+    assert payload["summary"]["matrix_count"] == 2
+    assert payload["summary"]["within_tolerance"] == 2
+    assert [call["strategy"] for call in calls] == ["strategies.demo", "strategies.demo"]
+    assert [matrix["panel_source"] for matrix in payload["matrices"]] == ["off", "parquet"]

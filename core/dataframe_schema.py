@@ -62,6 +62,31 @@ def _maybe_validate_price_frame(df: pd.DataFrame, *, source: str) -> None:
     maybe_validate_price_frame(df, source=source)
 
 
+def assert_price_frame_contract(df: pd.DataFrame, *, source: str = "price_frame") -> None:
+    """Lightweight public assertion for tests/tools that need price-frame shape only."""
+    required = {COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close"}
+    missing = required - set(getattr(df, "columns", ()))
+    if missing:
+        raise DataValidationError(f"{source} missing columns: {sorted(missing)}")
+    if df.empty:
+        raise DataValidationError(f"{source} is empty")
+    ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+
+
+def assert_signal_frame_contract(df: pd.DataFrame, *, source: str = "signal_frame") -> None:
+    """Lightweight public assertion for tests/tools that need signal-frame shape only."""
+    required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
+    missing = required - set(getattr(df, "columns", ()))
+    if missing:
+        raise DataValidationError(f"{source} missing columns: {sorted(missing)}")
+    if df.empty:
+        raise DataValidationError(f"{source} is empty")
+    ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    invalid = set(normalize_direction_series(df[SIGNAL_COL_DIRECTION]).unique()) - VALID_DIRECTIONS
+    if invalid:
+        raise DataValidationError(f"{source} direction invalid values: {sorted(invalid)}")
+
+
 def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize a signal frame (trade_date/stock_code/direction)."""
     if df is None or df.empty:
@@ -206,6 +231,8 @@ def normalize_trade_output(
 
 
 __all__ = [
+    "assert_price_frame_contract",
+    "assert_signal_frame_contract",
     "clear_dataframe_schema_cache",
     "normalize_price_frame",
     "normalize_signal_frame",

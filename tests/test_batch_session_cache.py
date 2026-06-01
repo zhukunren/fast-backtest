@@ -1089,8 +1089,7 @@ def test_run_backtest_all_stocks_market_rank_uses_shared_cache_when_price_cache_
     )
 
     monkeypatch.setattr(
-        engine_batch_module.SharedPriceFrameCache,
-        "from_mysql",
+        "data.shared_price_cache.build_shared_price_frame_cache_from_mysql",
         lambda *args, **kwargs: shared_cache,
     )
 

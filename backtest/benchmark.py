@@ -15,8 +15,8 @@ _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
 )
 
 
-def _benchmark_settings(cfg=None) -> tuple[str, str, tuple[str, ...]]:
-    backtest_cfg = getattr(cfg, "backtest", None)
+def _benchmark_settings(*, cfg) -> tuple[str, str, tuple[str, ...]]:
+    backtest_cfg = cfg.backtest
     display_code = str(getattr(backtest_cfg, "benchmark_code", _BENCHMARK_DISPLAY_CODE) or "").strip()
     if not display_code:
         display_code = _BENCHMARK_DISPLAY_CODE
@@ -41,12 +41,12 @@ def _read_benchmark_daily(
     *,
     start_date: str,
     end_date: str,
-    cfg=None,
+    cfg,
 ) -> pd.DataFrame:
     request_df = pd.DataFrame({"trade_date": pd.to_datetime(trade_dates, errors="coerce")})
-    from core.market_timing import read_index_cached
+    from data.timing_readers import read_index_for_timing
 
-    return read_index_cached(
+    return read_index_for_timing(
         symbol_code,
         request_df,
         start_date=start_date,
@@ -61,18 +61,14 @@ def _read_benchmark_daily_from_tushare(
     *,
     start_date: str,
     end_date: str,
-    cfg=None,
+    cfg,
     config_loader=None,
 ) -> pd.DataFrame:
     token = str(os.environ.get("TUSHARE_TOKEN") or "").strip()
     if not token and cfg is not None:
         token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
-    if not token:
+    if not token and config_loader is not None:
         try:
-            if config_loader is None:
-                from config.app_config import get_config
-
-                config_loader = get_config
             token = str(config_loader().tushare.token or "").strip()
         except Exception:
             token = ""
@@ -123,10 +119,10 @@ def _round_curve_values(values: Any) -> list[float]:
 def build_benchmark_curves_from_net_value_payload(
     payload: dict[str, Any],
     *,
-    cfg=None,
+    cfg,
     config_loader=None,
 ) -> dict[str, Any]:
-    benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg)
+    benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg=cfg)
     dates = payload.get("dates")
     net_value = payload.get("net_value")
     if not isinstance(dates, list) or not isinstance(net_value, list):

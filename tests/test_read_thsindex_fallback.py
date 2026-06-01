@@ -85,13 +85,14 @@ def test_read_thsindex_mysql_retries_underscore_table_after_primary_table_missin
         return _make_df(with_code=True, volume_col="vol")
 
     with patch("data.market_data._try_read_local_market_daily", return_value=None), patch(
-        "data.market_data.get_config", return_value=cfg
-    ), patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data._get_mysql_engine", return_value=object()
+    ), patch(
         "data.market_data._read_mysql_query_frame", side_effect=_fake_read_query_frame
     ):
         df = market_data.read_thsindex_daily_from_mysql(
             "883300.TI",
             columns=["ths_index_code", "close", "volume"],
+            cfg=cfg,
         )
 
     assert table_names == ["883300.TI", "883300_TI"]
@@ -154,14 +155,15 @@ def test_read_thsindex_mysql_fallback_promotes_vol_to_canonical_volume() -> None
             raise OperationalError(query_str, params, Exception("Unknown column 'volume' in 'field list'"))
         return _make_df(with_code=True, volume_col="vol")
 
-    with patch("data.market_data.get_config", return_value=cfg), patch(
-        "data.market_data._get_mysql_engine", return_value=object()
-    ), patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql_with_vol):
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql_with_vol
+    ):
         df = market_data.read_thsindex_daily_from_mysql(
             "883300.TI",
             start_date="20240101",
             end_date="20240131",
             columns=["ths_index_code", "close", "volume"],
+            cfg=cfg,
         )
 
     assert len(queries) == 2
@@ -185,14 +187,15 @@ def test_read_thsindex_mysql_fallback_drops_volume_after_all_aliases_fail() -> N
             raise OperationalError(query_str, params, Exception("Unknown column 'vol' in 'field list'"))
         return _make_df(with_code=True)
 
-    with patch("data.market_data.get_config", return_value=cfg), patch(
-        "data.market_data._get_mysql_engine", return_value=object()
-    ), patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql_drop_volume):
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql_drop_volume
+    ):
         df = market_data.read_thsindex_daily_from_mysql(
             "883300.TI",
             start_date="20240101",
             end_date="20240131",
             columns=["ths_index_code", "close", "volume"],
+            cfg=cfg,
         )
 
     assert len(queries) == 3
@@ -206,14 +209,15 @@ def test_read_thsindex_mysql_fallback_drops_volume_after_all_aliases_fail() -> N
 
 def main() -> None:
     cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
-    with patch("data.market_data.get_config", return_value=cfg), patch(
-        "data.market_data._get_mysql_engine", return_value=object()
-    ), patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql):
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    ):
         df = market_data.read_thsindex_daily_from_mysql(
             "883300.TI",
             start_date="20240101",
             end_date="20240131",
             columns=["trade_date", "close", "volume", "open", "high", "low"],
+            cfg=cfg,
         )
 
     for col in ("trade_date", "open", "high", "low", "close"):

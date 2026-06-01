@@ -162,45 +162,6 @@ class SharedPriceFrameCache:
                     pass
             raise
 
-    @classmethod
-    def from_mysql(
-        cls,
-        symbol_codes: Iterable[str],
-        *,
-        start_date: str | None = None,
-        end_date: str | None = None,
-        symbol_type: str = "stock",
-        cfg=None,
-        allow_missing: bool = True,
-        progress_desc: str | None = None,
-        show_progress: bool = False,
-    ) -> SharedPriceFrameCache:
-        from data.market_data import read_ohlcv_from_mysql
-
-        iterator = symbol_codes
-        if show_progress:
-            from tqdm import tqdm
-
-            iterator = tqdm(symbol_codes, desc=progress_desc or "Preload", unit="stock", dynamic_ncols=True)
-
-        frames: dict[str, pd.DataFrame] = {}
-        for raw_code in iterator:
-            code = normalize_price_cache_code(raw_code)
-            if not code or code in frames:
-                continue
-            try:
-                frames[code] = read_ohlcv_from_mysql(
-                    code,
-                    symbol_type=symbol_type,
-                    start_date=start_date,
-                    end_date=end_date,
-                    cfg=cfg,
-                )
-            except (FileNotFoundError, PriceDataError):
-                if not allow_missing:
-                    raise
-        return cls.from_frames(frames)
-
     def _attach(self, stock_code: str) -> tuple[SharedMemory, np.ndarray, SharedPriceBlockSpec]:
         code = normalize_price_cache_code(stock_code)
         spec = self._blocks[code]

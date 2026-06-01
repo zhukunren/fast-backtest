@@ -12,8 +12,7 @@ from typing import Callable
 
 import pandas as pd
 
-from config import get_config
-from core.exceptions import DataSourceError, DataValidationError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 from core.reset_registry import register_reset_callback
 
 
@@ -64,11 +63,12 @@ def create_trade_calendar_cache() -> TradeCalendarCache:
     return TradeCalendarCache()
 
 
-def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     if cfg is not None:
         return cfg
-    loader = config_loader or get_config
-    return loader()
+    if config_loader is not None:
+        return config_loader()
+    raise ConfigurationError("data.trade_calendar 需要显式传入 cfg。")
 
 
 def _get_local_data_dir() -> Path | None:
@@ -144,7 +144,7 @@ def _resolve_tushare_runtime(
     exchange: str = "",
     config_loader: ConfigLoader | None = None,
 ) -> tuple[str, str]:
-    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     return (exchange or cfg.tushare.exchange, cfg.tushare.token)
 
 
@@ -153,7 +153,7 @@ def get_trade_calendar(
     end_date: str,
     exchange: str = "",
     *,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
     token: str | None = None,
 ) -> pd.DataFrame:
@@ -171,12 +171,15 @@ def get_trade_calendar(
         if path.exists():
             return _normalize_local_trade_calendar_frame(pd.read_csv(path), path=path)
 
-    exchange_val, cfg_token = _resolve_tushare_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
-    token = cfg_token if token is None else token
+    if token is None:
+        exchange_val, cfg_token = _resolve_tushare_runtime(
+            cfg=cfg,
+            exchange=exchange,
+            config_loader=config_loader,
+        )
+        token = cfg_token
+    else:
+        exchange_val = exchange
     try:
         import tushare as ts
     except Exception as e:
@@ -204,7 +207,7 @@ def _load_trade_days(
     exchange: str,
     token: str,
 ) -> tuple[pd.Timestamp, ...]:
-    cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "", token=token or "")
+    cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "", cfg=None, token=token or "")
     if cal is None or cal.empty:
         raise DataSourceError(
             f"trade_cal 为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r}"
@@ -256,7 +259,7 @@ def compute_trade_date_offset(
     allow_clamp: bool = False,
     stock_code: str | None = None,
     offset_clamp_log: bool | None = None,
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
     calendar_cache: TradeCalendarCache | None = None,
 ) -> tuple[str, str]:
@@ -302,12 +305,15 @@ def compute_trade_date_offset(
 
     cal_start_str = cal_start_ts.strftime("%Y%m%d")
     cal_end_str = cal_end_ts.strftime("%Y%m%d")
-    exchange_val, token = _resolve_tushare_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
     local_dir_key = str(_get_local_data_dir() or "")
+    if local_dir_key and cfg is None and config_loader is None:
+        exchange_val, token = exchange, ""
+    else:
+        exchange_val, token = _resolve_tushare_runtime(
+            cfg=cfg,
+            exchange=exchange,
+            config_loader=config_loader,
+        )
     calendar_cache_state = _TRADE_CALENDAR_CACHE_STATE if calendar_cache is None else calendar_cache
     trade_days = _cached_trade_days(
         cal_start_str,
@@ -359,7 +365,7 @@ def get_trade_days_cached(
     end_date: str,
     *,
     exchange: str = "",
-    cfg=None,
+    cfg,
     config_loader: ConfigLoader | None = None,
     calendar_cache: TradeCalendarCache | None = None,
 ) -> list[pd.Timestamp]:
@@ -372,12 +378,15 @@ def get_trade_days_cached(
 
     cal_start_str = start_ts.strftime("%Y%m%d")
     cal_end_str = end_ts.strftime("%Y%m%d")
-    exchange_val, token = _resolve_tushare_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
     local_dir_key = str(_get_local_data_dir() or "")
+    if local_dir_key and cfg is None and config_loader is None:
+        exchange_val, token = exchange, ""
+    else:
+        exchange_val, token = _resolve_tushare_runtime(
+            cfg=cfg,
+            exchange=exchange,
+            config_loader=config_loader,
+        )
     trade_days = _cached_trade_days(
         cal_start_str,
         cal_end_str,
