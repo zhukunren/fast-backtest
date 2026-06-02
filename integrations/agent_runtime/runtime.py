@@ -18,7 +18,6 @@ from integrations.openclaw import runtime as openclaw_runtime
 
 TEMPLATE_PATHS = {
     "basic": ROOT / "strategies" / "templates" / "template.py",
-    "factor": ROOT / "strategies" / "templates" / "factor_driven_template.py",
 }
 GENERATED_DIR = ROOT / "strategies" / "generated"
 DEFAULT_PROTOCOL_PATH = ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
@@ -90,7 +89,7 @@ def build_health_report() -> dict[str, Any]:
         "docs": {
             "agent_index": "docs/agent/README.md",
             "runbook": "docs/agent/RUNBOOK.md",
-            "roadmap": "docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md",
+            "promotion_boundaries": "docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md",
         },
         "templates": templates,
     }

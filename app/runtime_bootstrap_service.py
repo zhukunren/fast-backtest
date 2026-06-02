@@ -8,7 +8,7 @@ from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.logging import get_run_logger, log_kv
 from core.output_utils import clear_output_files
-from core.runtime_cache import create_runtime_cache
+from core.caching.runtime_cache import create_runtime_cache
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
@@ -186,10 +186,7 @@ class RuntimeBootstrapService:
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
-            strategy = load_strategy(
-                ctx.cfg.strategy.module,
-                engine=str(getattr(ctx.cfg.run, "engine", "v1") or "v1"),
-            )
+            strategy = load_strategy(ctx.cfg.strategy.module)
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as exc:

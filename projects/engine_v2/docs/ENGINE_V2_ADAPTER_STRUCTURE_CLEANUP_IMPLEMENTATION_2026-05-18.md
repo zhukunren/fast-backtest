@@ -14,7 +14,7 @@ V2 当前核心结构已经合理：核心 pipeline 位于 `api/runner.py`，领
 
 - `BrokerRuleProfile` 已迁入 `rules/models.py`，但部分文档仍描述为 adapter 侧能力。
 - runtime 主路已经是 `CompiledRuleRuntimeBundle`，但部分 manifest / metadata / 测试命名仍保留 `compiled_rule_set`。
-- `adapters/` 包同时承载 shadow、production、gate、evidence、web、ai 等入口，长期会继续变胖。
+- `adapters/` 包同时承载 shadow、production、gate、evidence、web 等入口，长期会继续变胖。
 
 ---
 
@@ -25,7 +25,7 @@ V2 当前核心结构已经合理：核心 pipeline 位于 `api/runner.py`，领
    - runtime 规则入口命名统一为 `compiled_rule_runtime_bundle`。
 2. 拆出 production adapter 子包：
    - 新增 `src/engine_v2/adapters/production/`。
-   - 将 production runtime、request builder、IO loader、app/web/ai entrypoint 移入 production 子包。
+   - 将 production runtime、request builder、IO loader、app/web entrypoint 移入 production 子包。
 3. 保持兼容导出：
    - 顶层 `engine_v2.adapters` 继续导出既有 public API。
    - 旧模块路径保留为薄 wrapper，降低当前回归面。
@@ -80,7 +80,7 @@ V2 当前核心结构已经合理：核心 pipeline 位于 `api/runner.py`，领
   - `engine_v2.adapters.mysql`
   - `engine_v2.adapters.app`
   - `engine_v2.adapters.web`
-  - `engine_v2.adapters.ai`
+- 2026-06-02 后旧生成 surface 已删除，不再保留对应的 adapter 兼容 wrapper。
 - `ProductionRolloutImplementation` 入口路径已同步到 production 子包。
 - 规则 runtime 入口命名已同步为 `compiled_rule_runtime_bundle`。
 - `BrokerRuleProfile` 当前事实已同步为 `rules` 领域层对象。

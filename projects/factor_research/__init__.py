@@ -1,2 +1,0 @@
-"""Standalone factor research project."""
-

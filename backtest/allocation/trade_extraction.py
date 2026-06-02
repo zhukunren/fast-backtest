@@ -15,7 +15,7 @@ from core.constants import (
 from core.exceptions import DataValidationError, TradeSegmentError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info, log_warn
-from core.price_cache import PriceDataCache
+from core.caching.price_data_cache import PriceDataCache
 
 from ..context import BacktestContext
 from ..results import TradeSegmentsBuildResult

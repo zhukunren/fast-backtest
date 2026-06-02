@@ -12,7 +12,7 @@ from typing import Any, Callable
 from urllib.parse import quote_plus
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
-from core.reset_registry import register_reset_callback
+from runtime_lifecycle.process_reset import register_reset_callback
 
 
 class TableNotFoundError(Exception):

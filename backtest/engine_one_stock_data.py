@@ -15,7 +15,7 @@ from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_R
 from core.exceptions import DataValidationError, PriceDataError
 from core.logging import log_info
 from core.price_data_errors import is_expected_missing_price_data_error
-from core.price_frame_cache import slice_price_frame_by_date
+from core.caching.price_frame import slice_price_frame_by_date
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
 
 

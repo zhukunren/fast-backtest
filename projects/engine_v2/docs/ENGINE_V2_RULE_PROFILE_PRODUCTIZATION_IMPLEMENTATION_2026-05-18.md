@@ -10,7 +10,7 @@
 
 V2 已经具备：
 
-- `Strategy` 协议，可承接模板约束下的 AI 策略生成
+- `Strategy` 协议，可承接模板约束下的 Codex/template 策略 authoring
 - `BrokerRuleProfile`、`TradabilityGuard`、`ExecutionPolicy`、`AccountingPolicy` 等明确边界，可承接模板约束下的规则生成
 
 早期问题在于：
@@ -112,7 +112,7 @@ src/engine_v2/rules/
   - `list_builtin_rule_templates_by_status()`
   - `list_publishable_rule_templates()`
   - `resolve_rule_profile_spec()`
-  - `build_ai_draft_rule_profile()`
+  - `build_draft_rule_profile()`
   - `approve_rule_profile()`
   - `deprecate_rule_profile()`
   - `bump_rule_profile_version()`
@@ -175,7 +175,7 @@ src/engine_v2/rules/
 - `observability`
 - `compatibility`
 
-这使得 AI / YAML / UI 都可以只生产结构化规则规格，而不直接改引擎代码。
+这使得 Codex/template、YAML、UI 都可以只生产结构化规则规格，而不直接改引擎代码。
 
 ---
 
@@ -260,7 +260,7 @@ CompiledRuleRuntimeBundle
 
 当前已落地的规则产品化测试包括：
 
-- `tests/test_rule_profile_ai_contract.py`
+- `tests/test_rule_profile_authoring_contract.py`
 - `tests/test_rule_profile_approval_flow.py`
 - `tests/test_rule_profile_compiler.py`
 - `tests/test_rule_profile_cli.py`
@@ -288,7 +288,7 @@ CompiledRuleRuntimeBundle
 代表性验证命令：
 
 ```powershell
-python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profile_ai_contract.py tests/test_rule_profile_approval_flow.py tests/test_rule_profile_catalog.py tests/test_rule_profile_compiler.py tests/test_rule_profile_templates.py tests/test_rule_profile_schema.py tests/test_rule_profile_semantics.py tests/test_rule_profile_explain.py tests/test_production_runtime.py tests/test_production_request_builder.py -q -p no:cacheprovider --basetemp .tmp_pytest_rule_serialization
+python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profile_authoring_contract.py tests/test_rule_profile_approval_flow.py tests/test_rule_profile_catalog.py tests/test_rule_profile_compiler.py tests/test_rule_profile_templates.py tests/test_rule_profile_schema.py tests/test_rule_profile_semantics.py tests/test_rule_profile_explain.py tests/test_production_runtime.py tests/test_production_request_builder.py -q -p no:cacheprovider --basetemp .tmp_pytest_rule_serialization
 ```
 
 当前结果：`51 passed`
@@ -309,7 +309,7 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 - 旧兼容入口已移除
 - 内置模板已区分 `approved`
 - 已具备 publishable catalog 视图
-- AI 产物已被限制为 `draft`
+- authoring 产物已被限制为 `draft`
 - runtime 面已对 `draft` / `deprecated` 模板加门禁
 - 已具备显式发布流 API：
   - `approve_rule_profile()`
@@ -370,7 +370,7 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 
 目标：
 
-- `RuleProfileSpec` 增加 `portfolio` section，让 AI 可以在模板约束下生成组合层交易规则。
+- `RuleProfileSpec` 增加 `portfolio` section，让 authoring 流程可以在模板约束下生成组合层交易规则。
 - 第一阶段只落地最小但真实的产品闭环：`top_n`、`max_positions`、`sizing_method`、`cash_allocation`、`allow_position_expansion`。
 - compiler 必须能把 `portfolio` section 编译成 `PortfolioPolicy`，而不是只编译 broker / execution / accounting。
 - 不在 `TopNEqualWeightPortfolioPolicy` 中硬塞 V1 兼容分支；新增 portfolio 规则应通过清晰 policy / wrapper 表达。
@@ -398,7 +398,7 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 
 验证：
 
-- `python -m pytest tests\test_rule_profile_serialization.py tests\test_rule_profile_ai_contract.py tests\test_rule_profile_approval_flow.py tests\test_rule_profile_catalog.py tests\test_rule_profile_compiler.py tests\test_rule_profile_templates.py tests\test_rule_profile_schema.py tests\test_rule_profile_semantics.py tests\test_rule_profile_explain.py tests\test_production_runtime.py tests\test_production_request_builder.py tests\test_portfolio_policy.py -q -p no:cacheprovider` -> `74 passed`。
+- `python -m pytest tests\test_rule_profile_serialization.py tests\test_rule_profile_authoring_contract.py tests\test_rule_profile_approval_flow.py tests\test_rule_profile_catalog.py tests\test_rule_profile_compiler.py tests\test_rule_profile_templates.py tests\test_rule_profile_schema.py tests\test_rule_profile_semantics.py tests\test_rule_profile_explain.py tests\test_production_runtime.py tests\test_production_request_builder.py tests\test_portfolio_policy.py -q -p no:cacheprovider` -> `74 passed`。
 
 ### 11.2 Slot Capacity Semantics
 
@@ -409,7 +409,7 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 - `portfolio.entry_capacity_mode=fixed_slots`：持仓容量按固定 slot 计数。
 - `portfolio.replacement_policy=exit_releases_slot`：同日 exit 释放 slot 后才允许新 entry 使用容量。
 - orders / rejections metadata 必须输出 slot evidence：`slot_capacity_mode`、`replacement_policy`、`max_positions`、`active_position_count_before`、`available_entry_slots_before`。
-- compiler audit manifest 必须暴露这两个字段，供 AI explain / UI / report 使用。
+- compiler audit manifest 必须暴露这两个字段，供 explain / UI / report 使用。
 
 边界：
 
@@ -442,31 +442,31 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 
 - `python -m pytest tests\test_production_request_builder.py tests\test_production_runtime.py tests\test_rule_profile_approval_flow.py -q -p no:cacheprovider` -> `23 passed`。
 
-### 11.4 AI Draft and Explain Coverage for Portfolio Rules
+### 11.4 Authoring Draft and Explain Coverage for Portfolio Rules
 
-2026-05-20 继续收口 AI 生成规则能力：AI draft、summary、diff 必须覆盖 portfolio section，否则 AI 只能生成 broker/execution 规则，不能生成组合层交易规则。
+2026-05-20 继续收口规则 authoring 能力：draft、summary、diff 必须覆盖 portfolio section，否则只能生成 broker/execution 规则，不能生成组合层交易规则。
 
 执行结果：
 
-- `resolve_rule_profile_spec()` 已支持 `portfolio` overrides，AI draft 可以在模板约束下生成 `top_n` / `max_positions` 等组合规则。
+- `resolve_rule_profile_spec()` 已支持 `portfolio` overrides，authoring draft 可以在模板约束下生成 `top_n` / `max_positions` 等组合规则。
 - `summarize_rule_profile()` 已输出 portfolio policy、top_n、max_positions、entry capacity 与 replacement policy。
 - `diff_rule_profiles()` 已把 `portfolio` 纳入 section diff。
-- AI draft 仍强制保持 `approval_status=draft`，不能直接绕过审批。
+- authoring draft 仍强制保持 `approval_status=draft`，不能直接绕过审批。
 
 验证：
 
-- `python -m pytest tests\test_rule_profile_ai_contract.py tests\test_rule_profile_explain.py -q -p no:cacheprovider` -> `7 passed`。
+- `python -m pytest tests\test_rule_profile_authoring_contract.py tests\test_rule_profile_explain.py -q -p no:cacheprovider` -> `7 passed`。
 
 ### 11.5 Interleaved Runtime Target for Stateful Portfolio Rules
 
-2026-05-20 规则产品化后续目标：组合规则不能长期停留在“一次性全期 sizing”模型，否则 AI 即使能生成规则，也无法可靠表达依赖真实成交、资金释放、持仓变化的交易规则。
+2026-05-20 规则产品化后续目标：组合规则不能长期停留在“一次性全期 sizing”模型，否则模板化 authoring 即使能生成规则，也无法可靠表达依赖真实成交、资金释放、持仓变化的交易规则。
 
 目标：
 
 - portfolio DSL 后续应能表达依赖真实 ledger state 的规则，例如固定持仓容量、卖出释放容量、回款进入 buying power 后再买入、根据实际持仓数量缩量卖出。
 - runtime 需要提供 interleaved 执行边界：当日 intents -> portfolio policy -> execution -> accounting -> 下一交易日 context。
 - 首阶段以 `run_backtest_v2_interleaved()` 独立 API 落地，不把日循环混入现有 `run_backtest_v2()`。
-- 规则模板仍生成 `RuleProfileSpec` / `CompiledRuleRuntimeBundle`，不让 AI 直接生成 runner 或账本代码。
+- 规则模板仍生成 `RuleProfileSpec` / `CompiledRuleRuntimeBundle`，不让 authoring 流程直接生成 runner 或账本代码。
 
 边界：
 
@@ -478,7 +478,7 @@ python -m pytest tests/test_rule_profile_serialization.py tests/test_rule_profil
 执行结果：
 
 - 首阶段 interleaved runtime 已作为独立 `run_backtest_v2_interleaved()` API 落地。
-- 规则模板仍只生成 `RuleProfileSpec` / `CompiledRuleRuntimeBundle`，没有让 AI 生成 runner 或账本代码。
+- 规则模板仍只生成 `RuleProfileSpec` / `CompiledRuleRuntimeBundle`，没有让 authoring 流程生成 runner 或账本代码。
 - `PortfolioContext` 已能承载真实 ledger 前缀推导出的 cash / pending proceeds / margin state / existing positions，为后续状态依赖型 portfolio 规则提供运行上下文。
 
 验证：

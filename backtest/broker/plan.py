@@ -14,7 +14,7 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
 from core.invariants import ensure_trade_date_normalized
-from core.price_cache import PriceDataCache
+from core.caching.price_data_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
 from ..trade_calendar import normalize_trade_days_index

@@ -6,8 +6,7 @@ from __future__ import annotations
 import configparser
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
-from .models import AIConfig, BacktestConfig, DiagnosticsConfig, FactorsConfig, MysqlConfig, TushareConfig
-from .parsing import parse_int
+from .models import BacktestConfig, DiagnosticsConfig, MysqlConfig, TushareConfig
 
 
 def _pick_section_text(
@@ -148,88 +147,6 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
     )
 
 
-def _resolve_ai_provider_defaults(provider: str) -> tuple[str, str, str]:
-    provider_norm = provider.lower()
-    if provider_norm in {"anthropic", "claude"}:
-        return (
-            "ANTHROPIC_API_KEY",
-            "claude-sonnet-4-20250514",
-            "https://api.anthropic.com",
-        )
-    if provider_norm in {"openai", "codex"}:
-        return (
-            "OPENAI_API_KEY",
-            "gpt-4o-mini",
-            "https://api.openai.com/v1",
-        )
-    return (
-        "QWEN_API_KEY",
-        "qwen-plus",
-        "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    )
-
-
-def build_ai(parser: configparser.ConfigParser) -> AIConfig:
-    ai_provider = _pick_section_text(parser, "ai", "provider", env="AI_PROVIDER", fallback="qwen")
-    default_key_env, default_model, default_base_url = _resolve_ai_provider_defaults(ai_provider)
-
-    ai_key_env = _pick_section_text(parser, "ai", "api_key_env", fallback=default_key_env)
-    ai_key = _pick_section_text(parser, "ai", "api_key", env=ai_key_env, fallback="", default="")
-    ai_model = _pick_section_text(parser, "ai", "model", env="AI_MODEL", fallback=default_model)
-    ai_base_url = _pick_section_text(parser, "ai", "base_url", env="AI_BASE_URL", fallback=default_base_url)
-    ai_temperature = _pick_section_float(parser, "ai", "temperature", env="AI_TEMPERATURE", fallback="0.2", default=0.2)
-    ai_max_tokens = _pick_section_int(parser, "ai", "max_tokens", env="AI_MAX_TOKENS", fallback="2500", default=2500)
-    ai_timeout = _pick_section_int(parser, "ai", "timeout_sec", env="AI_TIMEOUT_SEC", fallback="120", default=120)
-    ai_max_iters = _pick_section_int(parser, "ai", "max_iters", env="AI_MAX_ITERS", fallback="5", default=5)
-    ai_candidates_per_iter = _pick_section_int(
-        parser,
-        "ai",
-        "candidates_per_iter",
-        env="AI_CANDIDATES_PER_ITER",
-        fallback="1",
-        default=1,
-        minimum=1,
-    )
-    ai_candidate_gen_workers = _pick_section_int(
-        parser,
-        "ai",
-        "candidate_gen_workers",
-        env="AI_CANDIDATE_GEN_WORKERS",
-        fallback="0",
-        default=0,
-        minimum=0,
-    )
-    ai_output_dir = _pick_section_text(parser, "ai", "output_dir", env="AI_OUTPUT_DIR", fallback="output/ai_runs")
-    ai_promote = _pick_section_bool(
-        parser, "ai", "promote_on_success", env="AI_PROMOTE_ON_SUCCESS", fallback="0", default=False
-    )
-    ai_static_validate = _pick_section_bool(
-        parser, "ai", "static_validate", env="AI_STATIC_VALIDATE", fallback="1", default=True
-    )
-    ai_min_trades = _pick_section_int(parser, "ai", "min_trades", env="AI_MIN_TRADES", fallback="1", default=1, minimum=0)
-    ai_min_num_days = _pick_section_int(
-        parser, "ai", "min_num_days", env="AI_MIN_NUM_DAYS", fallback="2", default=2, minimum=0
-    )
-
-    return AIConfig(
-        provider=ai_provider,
-        api_key=ai_key,
-        model=ai_model,
-        base_url=ai_base_url,
-        temperature=ai_temperature,
-        max_tokens=ai_max_tokens,
-        timeout_sec=ai_timeout,
-        max_iters=ai_max_iters,
-        candidates_per_iter=ai_candidates_per_iter,
-        candidate_gen_workers=ai_candidate_gen_workers,
-        output_dir=ai_output_dir,
-        promote_on_success=ai_promote,
-        static_validate=ai_static_validate,
-        min_trades=ai_min_trades,
-        min_num_days=ai_min_num_days,
-    )
-
-
 def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     return DiagnosticsConfig(
         enabled=_pick_section_bool(parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True),
@@ -304,93 +221,8 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     )
 
 
-def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
-    output_dir = _pick_section_text(
-        parser,
-        "factors",
-        "output_dir",
-        env="FACTOR_OUTPUT_DIR",
-        fallback="projects/factor_research/output",
-    )
-    registry_path = _pick_section_text(
-        parser,
-        "factors",
-        "registry_path",
-        env="FACTOR_REGISTRY_PATH",
-        fallback="projects/factor_research/output/registry.jsonl",
-    )
-    horizons_raw = _pick_section_text(parser, "factors", "horizons", env="FACTOR_HORIZONS", fallback="1,5,10,20")
-    horizons_list: list[int] = []
-    for token in split_csv_items(horizons_raw):
-        value = parse_int(token, 0)
-        if value > 0:
-            horizons_list.append(value)
-    horizons = tuple(sorted(set(horizons_list))) if horizons_list else (1, 5, 10, 20)
-    quantiles = max(
-        2,
-        _pick_section_int(parser, "factors", "quantiles", env="FACTOR_QUANTILES", fallback="5", default=5),
-    )
-    min_cross_section_size = max(
-        2,
-        _pick_section_int(
-            parser,
-            "factors",
-            "min_cross_section_size",
-            env="FACTOR_MIN_CROSS_SECTION_SIZE",
-            fallback="5",
-            default=5,
-        ),
-    )
-    max_stocks_per_run = max(
-        0,
-        _pick_section_int(parser, "factors", "max_stocks_per_run", env="FACTOR_MAX_STOCKS_PER_RUN", fallback="0", default=0),
-    )
-    neutralize_size = _pick_section_bool(
-        parser, "factors", "neutralize_size", env="FACTOR_NEUTRALIZE_SIZE", fallback="0", default=False
-    )
-    neutralize_industry = _pick_section_bool(
-        parser, "factors", "neutralize_industry", env="FACTOR_NEUTRALIZE_INDUSTRY", fallback="0", default=False
-    )
-    min_validation_rankic = _pick_section_float(
-        parser, "factors", "min_validation_rankic", env="FACTOR_MIN_VALIDATION_RANKIC", fallback="0.0", default=0.0
-    )
-    min_validation_icir = _pick_section_float(
-        parser, "factors", "min_validation_icir", env="FACTOR_MIN_VALIDATION_ICIR", fallback="0.0", default=0.0
-    )
-    min_coverage_ratio = _pick_section_float(
-        parser, "factors", "min_coverage_ratio", env="FACTOR_MIN_COVERAGE_RATIO", fallback="0.0", default=0.0
-    )
-    max_corr_with_pool = _pick_section_float(
-        parser,
-        "factors",
-        "max_corr_with_pool",
-        env="FACTOR_MAX_CORR_WITH_POOL",
-        fallback="0.95",
-        default=0.95,
-        minimum=0.0,
-        maximum=1.0,
-    )
-
-    return FactorsConfig(
-        output_dir=output_dir,
-        registry_path=registry_path,
-        horizons=horizons,
-        quantiles=quantiles,
-        min_cross_section_size=min_cross_section_size,
-        max_stocks_per_run=max_stocks_per_run,
-        neutralize_size=neutralize_size,
-        neutralize_industry=neutralize_industry,
-        min_validation_rankic=min_validation_rankic,
-        min_validation_icir=min_validation_icir,
-        min_coverage_ratio=min_coverage_ratio,
-        max_corr_with_pool=max_corr_with_pool,
-    )
-
-
 __all__ = [
-    "build_ai",
     "build_diagnostics",
-    "build_factors",
     "build_mysql",
     "build_tushare",
 ]

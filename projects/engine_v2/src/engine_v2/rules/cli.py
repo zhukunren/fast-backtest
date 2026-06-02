@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from engine_v2.rules import (
-    build_ai_rule_authoring_contract,
+    build_rule_authoring_contract,
     build_rule_approval_timeline,
     build_rule_profile_approval_event,
     build_rule_registry_index,
@@ -49,7 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     subparsers.add_parser(
         "show-authoring-contract",
-        help="Show the machine-readable AI rule authoring contract.",
+        help="Show the machine-readable rule authoring contract.",
     )
 
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -92,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "show-authoring-contract":
-        contract = build_ai_rule_authoring_contract()
+        contract = build_rule_authoring_contract()
         print(json.dumps(contract, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
 

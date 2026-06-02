@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import math
 from core.constants import FLOAT_TOLERANCE
-from core.market_rules import infer_limit_pct
+from trading.market_rules import infer_limit_pct
 
 
 class BaseTradeConstraint:

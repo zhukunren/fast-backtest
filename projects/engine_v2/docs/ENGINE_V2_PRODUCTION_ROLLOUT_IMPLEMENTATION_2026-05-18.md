@@ -32,7 +32,7 @@
 - 可执行 production runtime
 - 可产出 rollout observability 结果
 - 可用显式 approval / cutover 对象控制入口开放
-- 可通过默认入口、web、ai surface 调用同一条 production runtime 主链
+- 可通过默认入口与 web surface 调用同一条 production runtime 主链；旧生成 surface 已删除
 
 ---
 
@@ -72,7 +72,6 @@
 - `src/engine_v2/adapters/production/runtime.py`
 - `src/engine_v2/adapters/production/app.py`
 - `src/engine_v2/adapters/production/web.py`
-- `src/engine_v2/adapters/production/ai.py`
 - 新增 production runtime / broker / observability / approval 相关模块
 - `src/engine_v2/adapters/__init__.py`
 - `src/engine_v2/__init__.py`
@@ -138,9 +137,9 @@
 - `src/engine_v2/data/calendar.py`：新增 production calendar / corporate action normalization
 - `src/engine_v2/adapters/production/io.py`：production IO bundle loader 的 canonical implementation
 - `src/engine_v2/adapters/production/runtime.py`：approval、production runtime、observability 主链
-- `src/engine_v2/adapters/production/app.py` / `src/engine_v2/adapters/production/web.py` / `src/engine_v2/adapters/production/ai.py`：default / web / ai 三个 callable surface
+- `src/engine_v2/adapters/production/app.py` / `src/engine_v2/adapters/production/web.py`：default / web callable surface
 - `src/engine_v2/adapters/production/request_builder.py`：从只会阻断的 draft 改为可构建 `EngineRequest` draft
-- `src/engine_v2/adapters/mysql.py` / `src/engine_v2/adapters/production_runtime.py` / `src/engine_v2/adapters/production_request_builder.py` / `src/engine_v2/adapters/app.py` / `src/engine_v2/adapters/web.py` / `src/engine_v2/adapters/ai.py`：保留为兼容 wrapper
+- `src/engine_v2/adapters/mysql.py` / `src/engine_v2/adapters/production_runtime.py` / `src/engine_v2/adapters/production_request_builder.py` / `src/engine_v2/adapters/app.py` / `src/engine_v2/adapters/web.py`：保留为内部迁移 wrapper；旧生成 surface 不再保留
 
 已执行验证：
 

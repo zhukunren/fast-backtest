@@ -15,10 +15,8 @@ pytestmark = pytest.mark.unit
 
 
 EXPECTED_MARKERS = {
-    "tests/test_ai_client_factory.py": "unit",
     "tests/test_application_assess_summary.py": "unit",
     "tests/test_application_diagnostics.py": "integration",
-    "tests/test_backtest_executor_diagnostics.py": "integration",
     "tests/test_broker_edge_regressions.py": "integration",
     "tests/test_broker_plan.py": "integration",
     "tests/test_broker_portfolio_allocator.py": "unit",
@@ -51,7 +49,6 @@ EXPECTED_MARKERS = {
     "tests/test_trading_allocator_basic.py": "integration",
     "tests/test_web_execution.py": "unit",
     "tests/test_web_exporter.py": "integration",
-    "tests/test_web_session_exports.py": "integration",
     "web/tests/test_library_regressions.py": "integration",
 }
 

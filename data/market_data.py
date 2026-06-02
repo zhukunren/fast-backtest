@@ -13,7 +13,7 @@ import pandas as pd
 
 from core.dataframe_schema import normalize_price_frame
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceCacheError, PriceDataError
-from core.price_l2_cache import (
+from core.caching.price_l2 import (
     PriceParquetL2Cache,
     default_price_l2_cache_dir,
     price_l2_cache_enabled_from_env,

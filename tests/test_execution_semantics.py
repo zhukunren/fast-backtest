@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine
 from backtest.netvalue.positions import add_position_and_returns_close
 from backtest.engine_metrics import build_daily_equity_curve, build_trades_from_signals
 from backtest.execution_semantics import resolve_trade_flags, resolve_trade_flags_from_frames

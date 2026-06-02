@@ -12,8 +12,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STRATEGY_CHECKS = (
-    str(Path("strategies") / "templates" / "v2_panel_strategy_template.py"),
-    str(Path("strategies") / "templates" / "factor_driven_template.py"),
+    str(Path("strategies") / "templates" / "template.py"),
+    str(Path("strategies") / "builtin" / "offline_smoke.py"),
 )
 
 
@@ -66,20 +66,6 @@ def build_gate_commands(
     if not skip_perf:
         commands.append(GateCommand("perf_smoke", (sys.executable, "tools/perf_smoke.py")))
         commands.append(GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py")))
-    if profile == "full" and not skip_real_matrix:
-        commands.append(
-            GateCommand(
-                "real_backtest_matrix",
-                (
-                    sys.executable,
-                    "tools/real_backtest_acceptance_matrix.py",
-                    "--engines",
-                    "v2",
-                    "--panel-sources",
-                    "off",
-                ),
-            )
-        )
     return commands
 
 

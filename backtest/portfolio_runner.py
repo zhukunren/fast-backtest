@@ -926,7 +926,7 @@ def run_portfolio_backtest_result(
 
 
 try:
-    from core.reset_registry import register_reset_callback
+    from runtime_lifecycle.process_reset import register_reset_callback
 
     register_reset_callback(
         "backtest.portfolio_runner.dep_caches",

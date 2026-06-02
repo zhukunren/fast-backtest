@@ -60,7 +60,7 @@ def _tool_catalog() -> list[dict[str, Any]]:
                 "type": "object",
                 "properties": {
                     "strategy_name": {"type": "string"},
-                    "template": {"type": "string", "enum": ["basic", "factor"]},
+                    "template": {"type": "string", "enum": ["basic"]},
                     "overwrite": {"type": "boolean"},
                 },
                 "required": ["strategy_name"],

@@ -12,6 +12,7 @@ class StrategyValidationCase:
     end_time: str
     gate_required: bool
     overrides: dict[str, Any]
+    stock_code_list: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

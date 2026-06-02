@@ -6,7 +6,7 @@
 
 ## 背景
 
-V2 的目标不是继续适配 V1 旧策略，而是提供两个可由 LLM 在模板约束下生成和组合的原生面：
+V2 的目标不是继续适配 V1 旧策略，而是提供两个可由 Codex/template authoring 在模板约束下生成和组合的原生面：
 
 ```text
 策略面：panel 数据 -> 原生 signals / intents
@@ -46,7 +46,7 @@ panel 读取
 - 不要求旧 V1 策略全部迁移。
 - 不重写 `run_backtest_v2_interleaved()`。
 - 不新增新的 portfolio policy family；本轮只复用已实现规则模板。
-- 不把 LLM 生成的交易规则变成任意 Python 代码；仍要求走 RuleProfileSpec / compiler。
+- 不把交易规则变成任意 Python 代码；仍要求走 RuleProfileSpec / compiler。
 
 ## 策略模板契约
 
@@ -237,17 +237,16 @@ python tools\v2_native_rule_combo_matrix.py --json-out output\tools\v2_native_ru
 
 ## 2026-05-31 Signal + Rule 生成验收闭环
 
-新增 V2 signal strategy 生成与验收入口：
+新增 V2 signal strategy 本地 authoring 与验收入口：
 
 ```powershell
-python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output\tools\ma_volume_signal_smoke.json
 python tools\v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output\tools\v2_signal_acceptance_matrix.json
 python tools\v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
 ```
 
 边界：
 
-- `ai.v2_signal_generator.V2SignalGenerator` 允许 LLM 输出受限 Python signal 模块，但禁止 `class Strategy`、`trade_function`、危险导入、文件/网络访问和明显负向 `shift()`。
+- `strategy_authoring.v2_signal_contract` 校验受限 Python signal 模块，禁止 `class Strategy`、`trade_function`、危险导入、文件/网络访问和明显负向 `shift()`。
 - `tools/v2_signal_acceptance_matrix.py` 用 synthetic panel 验证模块加载、`build_v2_signals(panel)`、事件列、side、score 与 `SignalIntent` 转换。
 - `tools/v2_strategy_rule_validation_pipeline.py` 将 signal synthetic smoke、rule synthetic smoke 和可选真实 signal+rule combo 串成一个报告。
 - `tools/v2_stage_perf_report.py` 从真实 matrix JSON 汇总 V2 stage timings，用于后续定位 signal 生成、行情加载与 interleaved runtime 热点。

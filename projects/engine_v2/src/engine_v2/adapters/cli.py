@@ -21,7 +21,6 @@ from engine_v2.adapters.shadow_contracts import (
 from engine_v2.adapters.shadow_runner import (
     DEFAULT_OUTPUT_ROOT,
     ENGINE_MODES,
-    _build_shadow_diff,
     _build_shadow_suite_manifest,
     run_shadow_case,
     run_shadow_suite,
@@ -46,8 +45,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--engine",
         choices=ENGINE_MODES,
-        default="v2_shadow",
-        help="Run V1 only, V2 only, or V1 formal + V2 shadow.",
+        default="v2",
+        help="Run standalone Engine V2 cases.",
     )
     parser.add_argument(
         "--output-dir",
@@ -81,7 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else 0
         )
         print(
-            f"[v2_shadow] case={artifacts.case.case_id} mode={artifacts.engine_mode} "
+            f"[engine_v2] case={artifacts.case.case_id} mode={artifacts.engine_mode} "
             f"output={artifacts.output_dir} unexpected_diffs={unexpected_diffs}"
         )
         if unexpected_diffs > 0:

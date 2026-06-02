@@ -90,7 +90,7 @@ def test_rules_cli_show_authoring_contract(capsys) -> None:
 
     contract = json.loads(capsys.readouterr().out)
 
-    assert contract["artifact_type"] == "engine_v2_ai_rule_authoring_contract"
+    assert contract["artifact_type"] == "engine_v2_rule_authoring_contract"
     assert contract["portfolio_rule_families"]["topn_equal_weight"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["sequential_entry"]["status"] == "implemented"
 

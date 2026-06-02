@@ -25,7 +25,7 @@ from core.exceptions import DataValidationError, StrategyError
 from core.invariants import ensure_trade_date_normalized
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.strategy_spec import StrategySpec
-from core.trade_state_machine import apply_trade_state_machine as _apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine as _apply_trade_state_machine
 
 from .execution_semantics import resolve_execution_semantics
 
@@ -155,7 +155,7 @@ def _apply_trade_func_and_state_machine(
     get_t1_stats = None
     if collect_t1_stats:
         try:
-            from core.trade_state_machine import get_t1_stats, reset_t1_stats
+            from backtest.trade_state_machine import get_t1_stats, reset_t1_stats
         except Exception:
             reset_t1_stats = None
             get_t1_stats = None

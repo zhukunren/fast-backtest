@@ -40,9 +40,9 @@ class PanelSignalAdapter:
     """
     Adapt a strategy-level panel signal hook to Engine V2 ``SignalIntent``.
 
-    This is the preferred V2-native bridge for LLM-generated strategies. It
-    expects the strategy to work on the full market panel and return only event
-    rows where possible.
+    This is the preferred V2-native bridge for Codex/template-authored
+    strategies. It expects the strategy to work on the full market panel and
+    return only event rows where possible.
     """
 
     strategy: PanelSignalStrategyLike | object

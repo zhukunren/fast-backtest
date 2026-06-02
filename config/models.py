@@ -36,9 +36,6 @@ class BacktestConfig:
 
 @dataclass(frozen=True)
 class RunConfig:
-    engine: str
-    v2_runner_mode: str
-    v2_rule_module: str
     run_mode: str
     clear_outputs: bool
     clear_all_tables: bool
@@ -123,25 +120,6 @@ class TushareConfig:
 
 
 @dataclass(frozen=True)
-class AIConfig:
-    provider: str
-    api_key: str
-    model: str
-    base_url: str
-    temperature: float
-    max_tokens: int
-    timeout_sec: int
-    max_iters: int
-    candidates_per_iter: int
-    candidate_gen_workers: int
-    output_dir: str
-    promote_on_success: bool
-    static_validate: bool = True
-    min_trades: int = 1
-    min_num_days: int = 2
-
-
-@dataclass(frozen=True)
 class DiagnosticsConfig:
     enabled: bool = True
     multi_start_enabled: bool = False
@@ -153,22 +131,6 @@ class DiagnosticsConfig:
     max_top1_profit_share: float = 1.0
     max_trade_return_hhi: float = 1.0
     min_multi_start_robust_score: float = -1e9
-
-
-@dataclass(frozen=True)
-class FactorsConfig:
-    output_dir: str = "projects/factor_research/output"
-    registry_path: str = "projects/factor_research/output/registry.jsonl"
-    horizons: tuple[int, ...] = (1, 5, 10, 20)
-    quantiles: int = 5
-    min_cross_section_size: int = 5
-    max_stocks_per_run: int = 0
-    neutralize_size: bool = False
-    neutralize_industry: bool = False
-    min_validation_rankic: float = 0.0
-    min_validation_icir: float = 0.0
-    min_coverage_ratio: float = 0.0
-    max_corr_with_pool: float = 0.95
 
 
 @dataclass(frozen=True)
@@ -223,20 +185,16 @@ class AppConfig:
     strategy: StrategyConfig
     mysql: MysqlConfig
     tushare: TushareConfig
-    ai: AIConfig
     diagnostics: DiagnosticsConfig
-    factors: FactorsConfig
     transaction_cost: TransactionCostConfig
     portfolio: PortfolioConfig
     trade_constraints: TradeConstraintConfig
 
 
 __all__ = [
-    "AIConfig",
     "AppConfig",
     "BacktestConfig",
     "DiagnosticsConfig",
-    "FactorsConfig",
     "JoblibConfig",
     "MysqlConfig",
     "PanelConfig",

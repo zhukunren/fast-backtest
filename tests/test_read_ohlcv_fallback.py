@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from tests_support import build_price_frame
 from core.exceptions import DataValidationError, PriceCacheError
-from core.price_l2_cache import PriceParquetL2Cache
+from core.caching.price_l2 import PriceParquetL2Cache
 from data import market_data
 from tests_support.env import temporary_env
 

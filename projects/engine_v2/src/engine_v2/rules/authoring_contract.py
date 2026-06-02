@@ -1,4 +1,4 @@
-"""Machine-readable AI rule authoring contract for Engine V2."""
+"""Machine-readable rule authoring contract for Engine V2."""
 from __future__ import annotations
 
 from typing import Any
@@ -6,8 +6,8 @@ from typing import Any
 from engine_v2.rules.capabilities import build_rule_capability_registry
 
 
-def build_ai_rule_authoring_contract() -> dict[str, Any]:
-    """Return the rule DSL contract AI authors should follow.
+def build_rule_authoring_contract() -> dict[str, Any]:
+    """Return the rule DSL contract Codex/template authors should follow.
 
     Status meanings:
     - implemented: accepted by schema and compiled into runtime behavior.
@@ -17,9 +17,9 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
 
     registry = build_rule_capability_registry()
     return {
-        "artifact_type": "engine_v2_ai_rule_authoring_contract",
+        "artifact_type": "engine_v2_rule_authoring_contract",
         "schema_version": 1,
-        "authoring_model": "ai_generates_rule_profile_dsl_not_python_engine_code",
+        "authoring_model": "authors_write_rule_profile_dsl_not_python_engine_code",
         "production_compiler": "engine_v2.rules.compile_rule_profile",
         "capability_registry": registry,
         "current_default_template_id": registry["current_default_template_id"],
@@ -31,7 +31,7 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
             "Unknown RuleProfileSpec section fields are rejected by validate_rule_profile_schema().",
             "Production compilation accepts only implemented rule families.",
             "planned rule families may be used for draft authoring but must not be routed to production runtime.",
-            "AI should output rule profile data, not arbitrary Python portfolio policy code.",
+            "Authors should output rule profile data, not arbitrary Python portfolio policy code.",
         ),
         "portfolio_rule_families": registry["portfolio_rule_families"],
         "sections": registry["sections"],
@@ -340,4 +340,4 @@ def _risk_overlay_reduce_profile_example() -> dict[str, Any]:
     }
 
 
-__all__ = ["build_ai_rule_authoring_contract"]
+__all__ = ["build_rule_authoring_contract"]

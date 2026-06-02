@@ -592,7 +592,6 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "main_project_runtime_chain",
             "default_engine_entrypoint",
             "web_surface",
-            "ai_surface",
         ],
         "current_consumer_boundary": "v2_internal_shadow_and_runtime_adapters_only",
         "default_entrypoint_status": "blocked",
@@ -1458,7 +1457,6 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ] == "blocked_until_production_io_approval"
     rollout_implementation = production_runtime_surfaces_closed_item["evidence"]["rollout_implementation"]
     expected_rollout_fields = {
-        "ai_entrypoint": "engine_v2.adapters.production.ai.run_ai_runtime",
         "approval_model": "ProductionRuntimeApproval",
         "broker_rule_profile_status": "implemented_in_repo_local_runtime",
         "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
@@ -1466,7 +1464,6 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_runtime_surface",
             "default_entrypoint_surface",
             "web_surface",
-            "ai_surface",
         ],
         "default_entrypoint": "engine_v2.adapters.production.app.run_default_engine_entrypoint",
         "default_entrypoint_status": "callable_with_cutover_approval",
@@ -1484,23 +1481,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     }
     for key, value in expected_rollout_fields.items():
         assert rollout_implementation[key] == value
-    assert rollout_implementation["main_project_consumer_cutover_status"] == (
-        "root_default_entrypoint_cutover_applied"
-    )
-    assert rollout_implementation["main_project_consumer_cutover_entrypoint"] == (
-        "engine_v2.adapters.production.consumer_cutover.describe_main_project_consumer_cutover"
-    )
-    cutover = rollout_implementation["main_project_consumer_cutover"]
-    assert cutover["first_patch_boundary"] == "session_engine_selector"
-    assert cutover["first_patch_policy"] == "v1_default_v2_opt_in_mapper_landed"
-    assert cutover["ordered_steps"][0]["consumer_surface"] == "main_project_session_engine_selector"
-    assert cutover["ordered_steps"][1]["consumer_surface"] == "multi_start_diagnostics"
-    assert cutover["ordered_steps"][-1]["consumer_surface"] == "root_default_entrypoint_cutover"
-    assert cutover["default_entrypoint_cutover_approval_evidence"]["status"] == "submitted"
-    assert (
-        cutover["default_entrypoint_cutover_approval_evidence"]["default_switch_applied"]
-        is True
-    )
+    assert "main_project_consumer_cutover_status" not in rollout_implementation
+    assert "main_project_consumer_cutover_entrypoint" not in rollout_implementation
+    assert "main_project_consumer_cutover" not in rollout_implementation
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_io_evidence_draft_contract"
     ] == "production_io_evidence_draft_contract"

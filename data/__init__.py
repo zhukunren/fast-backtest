@@ -2,7 +2,7 @@
 运行时数据访问 facade。
 
 本包只保留主回测/因子链所需的数据读取、交易日历与股票池辅助能力。
-研究策略、参数搜索脚本与研究辅助模块已迁到 ``research/``。
+研究策略、参数搜索脚本与因子研究辅助模块已从主项目移除。
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ _EXPORTS: dict[str, str] = {
     "get_board_members": ".timing_readers",
     "get_trade_calendar": ".trade_calendar",
     "get_trade_days_cached": ".trade_calendar",
-    "build_shared_price_frame_cache_from_mysql": ".shared_price_cache",
+    "build_shared_price_frame_cache_from_mysql": ".shared_price_preload",
     "preload_ohlcv_frames": ".market_data",
     "preload_panel_ohlcv_frames": ".market_panel",
     "preload_panel_ohlcv_result": ".market_panel",

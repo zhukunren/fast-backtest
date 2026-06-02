@@ -18,7 +18,7 @@ from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.signal.precheck import precheck_tradable
-from core.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine
 from core.execution_policy import ExecutionPolicy
 from config import get_config
 

@@ -14,6 +14,8 @@
 ## Archive Layout
 
 - `archive/`：completed、historical、superseded 的 V2 计划、shadow evidence、execution split、test split、production IO / rollout contract、debt-stop 与早期 standalone/replacement 审计材料。
+- `archive/ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md`：旧规则生成 DSL 设计记录；旧生成链路废弃后仅作审计资料。
+- `archive/ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md`：旧规则生成改进记录；当前 authoring 入口已切到 `strategy_authoring/` 与模板验收工具。
 - `archive/README.md`：早期已归档文档说明。
 - `validation/`：仍作为当前校验协议入口保留。
 

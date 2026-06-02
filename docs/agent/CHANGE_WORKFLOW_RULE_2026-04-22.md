@@ -15,11 +15,7 @@
 
 ## 2. 当前 source of truth
 
-当前 agent 化工作的主规划文档是：
-
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
-
-当前 agent 化工作的文档索引是：
+当前 agent 化工作的主文档索引是：
 
 - `docs/agent/README.md`
 
@@ -34,7 +30,7 @@
 每一轮 agent 化实施都必须遵守以下顺序：
 
 1. 阅读 `docs/agent/README.md`
-2. 阅读 `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+2. 阅读 `docs/agent/RUNBOOK.md`
 3. 明确本轮属于哪个阶段、哪个批次、哪个工作包
 4. 再进行代码或文档实现
 5. 结束前更新进度文档与索引
@@ -44,7 +40,6 @@
 只要本轮变更属于 agent 化范围，结束前必须至少检查并按需更新以下文档：
 
 - `docs/agent/README.md`
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
 - `docs/README.md`
 
 如果本轮变更新增或修改了以下内容，还必须同步更新对应文档：

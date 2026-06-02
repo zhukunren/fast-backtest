@@ -1745,7 +1745,6 @@ function readRateValue(value: unknown): number | null {
           <span class="page-side-note">最近更新：{{ formatTimestamp(entry.timestamp) }}</span>
           <div class="detail-action-row">
             <button class="primary-btn" type="button" disabled>运行回测</button>
-            <a class="secondary-btn" :href="`/strategy/${encodeURIComponent(props.name)}/codex`">Codex 开发</a>
             <a class="secondary-btn" :href="strategyReportUrl" target="_blank" rel="noreferrer">查看报告</a>
           </div>
         </div>

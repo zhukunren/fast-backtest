@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 import main as main_module
 import app
 import web.__main__ as web_main_module
-from tests_support.v2_runtime_smoke import offline_runtime_default_env
+from tests_support.offline_smoke_support import prepare_sample_data, with_test_env
 
 
 pytestmark = pytest.mark.unit
@@ -34,7 +34,7 @@ def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
     assert rc == 7
 
 
-def test_main_entrypoint_default_v2_offline_smoke(tmp_path: Path, monkeypatch) -> None:
+def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -> None:
     get_config, run_backtest_session, read_status, read_reason = app._load_run_application_deps()
     captured: dict[str, str] = {}
 
@@ -51,7 +51,9 @@ def test_main_entrypoint_default_v2_offline_smoke(tmp_path: Path, monkeypatch) -
         lambda: (get_config, _capturing_run_backtest_session, read_status, read_reason),
     )
 
-    with offline_runtime_default_env(tmp_path):
+    sample_dir = tmp_path / "offline_smoke"
+    prepare_sample_data(sample_dir)
+    with with_test_env(sample_dir):
         rc = main_module.main()
 
     assert rc == 0, captured.get("traceback", "")

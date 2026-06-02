@@ -4,10 +4,7 @@ import sys
 from pathlib import Path
 
 from core.runtime_layout import (
-    get_ai_frontend_dist_root,
-    get_ai_log_root,
     get_output_root,
-    get_research_runs_root,
     get_strategy_library_root,
 )
 
@@ -17,19 +14,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 FORBIDDEN_SOURCE_DIRS = (
-    ROOT / "ai" / "frontend_dist",
-    ROOT / "ai" / "output" / "logs",
+    ROOT / "ai",
+    ROOT / "research",
+    ROOT / "projects" / "factor_research",
     ROOT / "strategies" / "_probe_runtime",
     ROOT / "strategies" / "_tmp_reversal_probe",
 )
 
 
-def test_runtime_layout_roots_are_under_output_or_research() -> None:
+def test_runtime_layout_roots_are_under_output() -> None:
     assert get_output_root(repo_root=ROOT) == ROOT / "output"
     assert get_strategy_library_root(repo_root=ROOT) == ROOT / "output" / "library"
-    assert get_ai_frontend_dist_root(repo_root=ROOT) == ROOT / "output" / "ui" / "ai_frontend_dist"
-    assert get_ai_log_root(repo_root=ROOT) == ROOT / "output" / "logs" / "ai"
-    assert get_research_runs_root(repo_root=ROOT) == ROOT / "research" / "_runs"
 
 
 def test_source_tree_runtime_dirs_are_absent() -> None:
@@ -43,19 +38,18 @@ def test_source_tree_runtime_dirs_are_absent() -> None:
 
 def test_active_python_files_do_not_reference_legacy_runtime_dirs() -> None:
     scan_roots = [
-        ROOT / "ai",
         ROOT / "app",
         ROOT / "backtest",
         ROOT / "core",
-        ROOT / "research",
         ROOT / "strategies",
         ROOT / "tests",
         ROOT / "tools",
         ROOT / "web",
     ]
+    legacy_ai_prefix = "a" + "i/"
     forbidden_tokens = [
-        "ai/frontend" + "_dist",
-        "ai/output" + "/logs",
+        legacy_ai_prefix + "frontend" + "_dist",
+        legacy_ai_prefix + "output" + "/logs",
         "strategies/_probe" + "_runtime",
         "strategies/_tmp" + "_reversal_probe",
     ]

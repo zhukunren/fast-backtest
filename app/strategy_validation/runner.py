@@ -22,7 +22,6 @@ def default_output_root(cfg: AppConfig, *, run_id: str, module: str) -> Path:
 
 def _case_path_overrides(case_root: Path) -> dict[str, Any]:
     return {
-        "paths.data_root": case_root,
         "paths.signal_data": case_root / "signal_data",
         "paths.stock_data": case_root / "stock_data",
         "paths.trade_data": case_root / "trade_data",
@@ -81,6 +80,7 @@ def run_validation_case(
         cfg,
         raw_print=lambda *args, **kwargs: None,
         print_summary=False,
+        stock_code_list=case.stock_code_list,
     )
     run_meta_path = outcome.ctx.run_meta_dir / f"{outcome.ctx.run_id}.json"
     diagnostic_path = outcome.ctx.diagnostic_path
@@ -109,6 +109,7 @@ def run_validation_case(
             "end_time": cfg.backtest.end_time,
         },
         "overrides": _serialize_mapping(merged_overrides),
+        "stock_code_list": list(case.stock_code_list or ()),
         "result": _result_payload(outcome.result),
         "diagnostics": diagnostics_report,
         "diagnostics_snapshot": diagnostics_snapshot,

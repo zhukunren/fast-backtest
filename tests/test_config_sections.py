@@ -11,10 +11,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config.sections import (
-    build_ai,
     build_backtest,
     build_diagnostics,
-    build_factors,
     build_joblib,
     build_mysql,
     build_panel,
@@ -80,56 +78,40 @@ def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> Non
     assert run_cfg.run_mode == "single"
 
 
-def test_build_run_defaults_to_v2_engine() -> None:
+def test_build_run_has_no_engine_selector_fields() -> None:
     run_cfg = build_run(_parser({"run": {}}))
 
-    assert run_cfg.engine == "v2"
-    assert run_cfg.v2_runner_mode == "interleaved"
-    assert run_cfg.v2_rule_module == ""
+    assert not hasattr(run_cfg, "engine")
+    assert not hasattr(run_cfg, "v2_runner_mode")
+    assert not hasattr(run_cfg, "v2_rule_module")
 
 
-def test_build_run_supports_v2_engine_env_override(monkeypatch) -> None:
+def test_build_run_ignores_removed_engine_selector_env(monkeypatch) -> None:
     monkeypatch.setenv("RUN_ENGINE", "v2")
-
-    run_cfg = build_run(_parser({"run": {"engine": "v1"}}))
-
-    assert run_cfg.engine == "v2"
-
-
-def test_build_run_supports_v1_engine_env_rollback(monkeypatch) -> None:
-    monkeypatch.setenv("RUN_ENGINE", "v1")
-
-    run_cfg = build_run(_parser({"run": {"engine": "v2"}}))
-
-    assert run_cfg.engine == "v1"
-
-
-def test_run_engine_env_is_tracked_for_config_cache_invalidation() -> None:
-    assert "RUN_ENGINE" in TRACKED_CONFIG_ENV_KEYS
-    assert "RUN_V2_RUNNER_MODE" in TRACKED_CONFIG_ENV_KEYS
-    assert "V2_RULE_MODULE" in TRACKED_CONFIG_ENV_KEYS
-
-
-def test_build_run_supports_v2_runner_mode_env_override(monkeypatch) -> None:
     monkeypatch.setenv("RUN_V2_RUNNER_MODE", "BATCH")
-
-    run_cfg = build_run(_parser({"run": {"v2_runner_mode": "interleaved"}}))
-
-    assert run_cfg.v2_runner_mode == "batch"
-
-
-def test_build_run_supports_v2_rule_module_env_override(monkeypatch) -> None:
     monkeypatch.setenv("V2_RULE_MODULE", "strategies.templates.v2_rule_template")
 
-    run_cfg = build_run(_parser({"run": {"v2_rule_module": ""}}))
+    run_cfg = build_run(
+        _parser(
+            {
+                "run": {
+                    "engine": "v1",
+                    "v2_runner_mode": "interleaved",
+                    "v2_rule_module": "strategies.templates.v2_rule_template",
+                }
+            }
+        )
+    )
 
-    assert run_cfg.v2_rule_module == "strategies.templates.v2_rule_template"
+    assert not hasattr(run_cfg, "engine")
+    assert not hasattr(run_cfg, "v2_runner_mode")
+    assert not hasattr(run_cfg, "v2_rule_module")
 
 
-def test_build_run_falls_back_to_v2_for_unknown_engine() -> None:
-    run_cfg = build_run(_parser({"run": {"engine": "unknown"}}))
-
-    assert run_cfg.engine == "v2"
+def test_removed_engine_selector_env_is_not_tracked_for_config_cache_invalidation() -> None:
+    assert "RUN_ENGINE" not in TRACKED_CONFIG_ENV_KEYS
+    assert "RUN_V2_RUNNER_MODE" not in TRACKED_CONFIG_ENV_KEYS
+    assert "V2_RULE_MODULE" not in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
@@ -208,32 +190,6 @@ def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     )
 
     assert cfg.password == "secret-from-env"
-
-
-def test_build_ai_uses_provider_specific_defaults(monkeypatch) -> None:
-    monkeypatch.delenv("AI_MODEL", raising=False)
-    monkeypatch.delenv("AI_BASE_URL", raising=False)
-    cfg = build_ai(_parser({"ai": {"provider": "openai"}}))
-
-    assert cfg.model == "gpt-4o-mini"
-    assert cfg.base_url == "https://api.openai.com/v1"
-
-
-def test_build_ai_honors_custom_api_key_env(monkeypatch) -> None:
-    monkeypatch.setenv("CUSTOM_AI_KEY", "key-from-custom-env")
-
-    cfg = build_ai(
-        _parser(
-            {
-                "ai": {
-                    "api_key_env": "CUSTOM_AI_KEY",
-                    "api_key": "fallback-key",
-                }
-            }
-        )
-    )
-
-    assert cfg.api_key == "key-from-custom-env"
 
 
 def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
@@ -382,49 +338,6 @@ def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None
     assert cfg.multi_start_max_starts == 1
     assert cfg.max_top1_profit_share == 1.0
     assert cfg.max_trade_return_hhi == 0.0
-
-
-def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:
-    for name in (
-        "FACTOR_HORIZONS",
-        "FACTOR_QUANTILES",
-        "FACTOR_MIN_CROSS_SECTION_SIZE",
-        "FACTOR_MAX_CORR_WITH_POOL",
-        "FACTOR_NEUTRALIZE_SIZE",
-    ):
-        monkeypatch.delenv(name, raising=False)
-
-    cfg = build_factors(
-        _parser(
-            {
-                "factors": {
-                    "horizons": "20,5,5,1,0",
-                    "quantiles": "1",
-                    "min_cross_section_size": "1",
-                    "max_corr_with_pool": "1.5",
-                    "neutralize_size": "1",
-                }
-            }
-        )
-    )
-
-    assert cfg.horizons == (1, 5, 20)
-    assert cfg.quantiles == 2
-    assert cfg.min_cross_section_size == 2
-    assert cfg.max_corr_with_pool == 1.0
-    assert cfg.neutralize_size is True
-
-
-def test_build_factors_reads_env_bool_and_float_overrides(monkeypatch) -> None:
-    monkeypatch.setenv("FACTOR_NEUTRALIZE_INDUSTRY", "1")
-    monkeypatch.setenv("FACTOR_MIN_VALIDATION_RANKIC", "0.12")
-    monkeypatch.setenv("FACTOR_MAX_CORR_WITH_POOL", "-1.0")
-
-    cfg = build_factors(_parser({"factors": {}}))
-
-    assert cfg.neutralize_industry is True
-    assert cfg.min_validation_rankic == 0.12
-    assert cfg.max_corr_with_pool == 0.0
 
 
 def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:

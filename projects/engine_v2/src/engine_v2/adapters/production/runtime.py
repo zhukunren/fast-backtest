@@ -9,7 +9,6 @@ from engine_v2.accounting import AccountingPolicy
 from engine_v2.analytics import AnalyticsPolicy
 from engine_v2.analytics.broker_report import build_broker_report
 from engine_v2.adapters.production.io import ProductionIOBundle
-from engine_v2.adapters.production.consumer_cutover import describe_main_project_consumer_cutover
 from engine_v2.api.interleaved_runner import run_backtest_v2_interleaved
 from engine_v2.api.models import RunResult, RunSpec
 from engine_v2.api.runner import run_backtest_v2
@@ -105,26 +104,19 @@ class ProductionRolloutImplementation:
     runtime_entrypoint: str = "engine_v2.adapters.production.runtime.run_production_runtime"
     default_entrypoint: str = "engine_v2.adapters.production.app.run_default_engine_entrypoint"
     web_entrypoint: str = "engine_v2.adapters.production.web.run_web_runtime"
-    ai_entrypoint: str = "engine_v2.adapters.production.ai.run_ai_runtime"
-    main_project_consumer_cutover_status: str = "root_default_entrypoint_cutover_applied"
     interleaved_default_switch_status: str = "approved_applied"
     interleaved_default_switch_entrypoint: str = (
         "engine_v2.adapters.production.interleaved_default_switch_approval."
         "describe_interleaved_default_switch_approval_evidence"
     )
-    main_project_consumer_cutover_entrypoint: str = (
-        "engine_v2.adapters.production.consumer_cutover.describe_main_project_consumer_cutover"
-    )
     callable_surfaces: tuple[str, ...] = (
         "production_runtime_surface",
         "default_entrypoint_surface",
         "web_surface",
-        "ai_surface",
     )
     remaining_blockers: tuple[str, ...] = ()
 
     def to_manifest(self) -> dict[str, Any]:
-        consumer_cutover = describe_main_project_consumer_cutover()
         from engine_v2.adapters.production.interleaved_default_switch_approval import (
             describe_interleaved_default_switch_approval_evidence,
         )
@@ -146,12 +138,8 @@ class ProductionRolloutImplementation:
             "runtime_entrypoint": self.runtime_entrypoint,
             "default_entrypoint": self.default_entrypoint,
             "web_entrypoint": self.web_entrypoint,
-            "ai_entrypoint": self.ai_entrypoint,
-            "main_project_consumer_cutover_status": self.main_project_consumer_cutover_status,
             "interleaved_default_switch_status": self.interleaved_default_switch_status,
             "interleaved_default_switch_entrypoint": self.interleaved_default_switch_entrypoint,
-            "main_project_consumer_cutover_entrypoint": self.main_project_consumer_cutover_entrypoint,
-            "main_project_consumer_cutover": consumer_cutover.to_manifest(),
             "interleaved_default_switch_approval_evidence": interleaved_default_switch.to_manifest(),
             "callable_surfaces": list(self.callable_surfaces),
             "remaining_blockers": list(self.remaining_blockers),

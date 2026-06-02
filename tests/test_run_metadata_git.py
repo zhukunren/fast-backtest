@@ -191,7 +191,6 @@ def test_build_run_metadata_masks_sensitive_nested_config_values():
     cfg = get_config(reload=True)
     cfg = replace(
         cfg,
-        ai=replace(cfg.ai, api_key="SECRET_API_KEY"),
         mysql=replace(cfg.mysql, password="SECRET_DB_PW"),
         tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN"),
     )
@@ -206,6 +205,5 @@ def test_build_run_metadata_masks_sensitive_nested_config_values():
         strategy_meta=None,
     )
 
-    assert meta["config"]["ai"]["api_key"] == "<set>"
     assert meta["config"]["mysql"]["password"] == "<set>"
     assert meta["config"]["tushare"]["token"] == "<set>"

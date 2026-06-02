@@ -87,8 +87,8 @@ def test_imports() -> None:
     print("1. Testing imports...")
     from config import get_config  # noqa: F401
     from core.strategy_spec import get_strategy_spec  # noqa: F401
-    from core.runtime_cache import clear_runtime_cache  # noqa: F401
-    import core.runtime_cache as runtime_cache_module  # noqa: F401
+    from core.caching.runtime_cache import clear_runtime_cache  # noqa: F401
+    import core.caching.runtime_cache as runtime_cache_module  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies import load_strategy, BaseStrategy  # noqa: F401
     from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
@@ -105,7 +105,7 @@ def test_config() -> None:
     assert cfg.backtest.start_time, "start_time should not be empty"
     assert cfg.backtest.end_time, "end_time should not be empty"
     assert hasattr(cfg, "diagnostics"), "diagnostics config should exist"
-    assert not hasattr(cfg.ai, "max_top1_profit_share"), "legacy diagnostics keys should not remain under ai"
+    assert not hasattr(cfg, "ai"), "AI config was removed; Codex-authored artifacts are validated locally"
     print(f"   Config: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
     print("   Config OK!")
 
@@ -186,7 +186,6 @@ def test_repo_hygiene() -> None:
         ROOT / "backtest",
         ROOT / "core",
         ROOT / "data",
-        ROOT / "research",
         ROOT / "strategies",
         ROOT / "tests",
         ROOT / "tools",
@@ -194,7 +193,6 @@ def test_repo_hygiene() -> None:
     forbidden_tokens = [
         "_tmp" + "_reversal_probe",
         "_probe" + "_runtime",
-        "ai/output" + "/logs",
     ]
     offenders: list[str] = []
     current_test = Path(__file__).resolve()
@@ -209,14 +207,10 @@ def test_repo_hygiene() -> None:
 
     assert sorted((ROOT / "tools").glob("search_*.py"), key=lambda p: str(p).casefold()) == []
 
-    frontier_tool = (ROOT / "research" / "search_focus_medium_frontier.py").read_text(encoding="utf-8")
-    assert 'get_research_runs_root(repo_root=ROOT) / "focus_medium_frontier"' in frontier_tool
-
-    ai_logger = (ROOT / "ai" / "logger.py").read_text(encoding="utf-8")
-    assert "get_ai_log_root" in ai_logger
-
     assert not (ROOT / "strategies" / "_probe_runtime").exists()
     assert not (ROOT / "strategies" / "_tmp_reversal_probe").exists()
+    assert not (ROOT / "research").exists()
+    assert not (ROOT / "projects" / "factor_research").exists()
 
 
 def main() -> bool:

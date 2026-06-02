@@ -16,7 +16,7 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from strategies.base import BaseStrategy
-from core.signal_guardrails import finalize_signals, preprocess_ohlcv
+from trading.signal_guardrails import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
 
 

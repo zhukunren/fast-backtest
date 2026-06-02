@@ -1831,134 +1831,6 @@ def export_run(
     return out_dir
 
 
-def export_engine_v2_run(run_id: str, run_result: object, *, cfg=None) -> Path:
-    """Export native Engine V2 results without projecting them to V1 artifacts."""
-    out_dir = _web_data_dir(run_id)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    net_value_payload = build_engine_v2_net_value_payload(run_result)
-    _write_json_if_present(out_dir / "net_value.json", net_value_payload)
-    _write_json_if_present(out_dir / "trades.json", build_engine_v2_trades_payload(run_result))
-    market_state = compute_market_state_from_net_value_payload(net_value_payload) if net_value_payload else None
-    if isinstance(market_state, dict):
-        market_state = {
-            **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
-            **market_state,
-        }
-    _write_json_if_present(out_dir / "market_state.json", market_state)
-    return out_dir
-
-
-def build_engine_v2_net_value_payload(run_result: object) -> dict[str, Any] | None:
-    ledger = tuple(getattr(run_result, "ledger", ()) or ())
-    if not ledger:
-        return None
-    request = getattr(run_result, "request", None)
-    run_spec = getattr(request, "run_spec", None)
-    initial_cash = float(getattr(run_spec, "initial_cash", 0.0) or 0.0)
-    rows = sorted(ledger, key=lambda item: str(getattr(item, "trade_date", "")))
-    dates = [str(getattr(row, "trade_date", "") or "") for row in rows]
-    equities = [float(getattr(row, "equity", 0.0) or 0.0) for row in rows]
-    net_values = [round(value / initial_cash, 6) if initial_cash else 0.0 for value in equities]
-    peak = 0.0
-    drawdown: list[float] = []
-    for value in net_values:
-        peak = max(peak, value)
-        drawdown.append(round((value - peak) / peak, 6) if peak else 0.0)
-    return {
-        **artifact_schema_fields("net_value", NET_VALUE_SCHEMA_VERSION),
-        "engine": "v2",
-        "run_id": str(getattr(run_result, "run_id", "") or ""),
-        "dates": dates,
-        "net_value": net_values,
-        "drawdown": drawdown,
-        "equity": [round(value, 6) for value in equities],
-        "cash": [round(float(getattr(row, "cash", 0.0) or 0.0), 6) for row in rows],
-    }
-
-
-def build_engine_v2_trades_payload(run_result: object) -> dict[str, Any] | None:
-    orders = tuple(getattr(run_result, "orders", ()) or ())
-    fills = tuple(getattr(run_result, "fills", ()) or ())
-    rejections = tuple(getattr(run_result, "rejections", ()) or ())
-    diagnostics = getattr(run_result, "diagnostics", {}) or {}
-    payload: dict[str, Any] = {
-        **artifact_schema_fields("trades", TRADES_SCHEMA_VERSION),
-        "diagnostics": {
-            "engine": "v2",
-            "run_id": str(getattr(run_result, "run_id", "") or ""),
-            "intent_count": len(tuple(getattr(run_result, "intents", ()) or ())),
-            "order_count": len(orders),
-            "fill_count": len(fills),
-            "rejection_count": len(rejections),
-            **(diagnostics if isinstance(diagnostics, dict) else {}),
-        },
-    }
-    order_records = [_engine_v2_order_record(order) for order in orders]
-    execution_records = [_engine_v2_fill_record(fill) for fill in fills]
-    rejection_records = [_engine_v2_rejection_record(rejection) for rejection in rejections]
-    if order_records:
-        payload["order_records"] = order_records
-    if execution_records:
-        payload["execution_records"] = execution_records
-    if rejection_records:
-        payload["rejection_records"] = rejection_records
-    return payload if len(payload) > 2 else None
-
-
-def _engine_v2_order_record(order: object) -> dict[str, Any]:
-    side = getattr(order, "side", None)
-    order_type = getattr(order, "order_type", None)
-    tif = getattr(order, "tif", None)
-    return {
-        "order_id": str(getattr(order, "order_id", "") or ""),
-        "trade_date": str(getattr(order, "trade_date", "") or ""),
-        "stock_code": str(getattr(order, "symbol", "") or ""),
-        "side": str(getattr(side, "value", side) or ""),
-        "quantity": _clean_float(getattr(order, "quantity", None)),
-        "order_type": str(getattr(order_type, "value", order_type) or ""),
-        "time_in_force": str(getattr(tif, "value", tif) or ""),
-        "limit_price": _clean_float(getattr(order, "limit_price", None)),
-        "reason": str(getattr(order, "reason", "") or ""),
-        "metadata": dict(getattr(order, "metadata", {}) or {}),
-    }
-
-
-def _engine_v2_fill_record(fill: object) -> dict[str, Any]:
-    side = getattr(fill, "side", None)
-    return {
-        "fill_id": str(getattr(fill, "fill_id", "") or ""),
-        "order_id": str(getattr(fill, "order_id", "") or ""),
-        "trade_date": str(getattr(fill, "trade_date", "") or ""),
-        "stock_code": str(getattr(fill, "symbol", "") or ""),
-        "side": str(getattr(side, "value", side) or ""),
-        "quantity": _clean_float(getattr(fill, "quantity", None)),
-        "price": _clean_float(getattr(fill, "price", None)),
-        "gross_amount": _clean_float(getattr(fill, "gross_amount", None)),
-        "commission": _clean_float(getattr(fill, "fees", None)),
-        "stamp_tax": _clean_float(getattr(fill, "taxes", None)),
-        "slippage_cost": _clean_float(getattr(fill, "slippage", None)),
-        "total_cost": _clean_float(getattr(fill, "total_cost", None)),
-        "metadata": dict(getattr(fill, "metadata", {}) or {}),
-    }
-
-
-def _engine_v2_rejection_record(rejection: object) -> dict[str, Any]:
-    side = getattr(rejection, "side", None)
-    return {
-        "rejection_id": str(getattr(rejection, "rejection_id", "") or ""),
-        "order_id": str(getattr(rejection, "order_id", "") or ""),
-        "stage": str(getattr(rejection, "stage", "") or ""),
-        "trade_date": str(getattr(rejection, "trade_date", "") or ""),
-        "stock_code": str(getattr(rejection, "symbol", "") or ""),
-        "side": str(getattr(side, "value", side) or ""),
-        "requested_quantity": _clean_float(getattr(rejection, "requested_quantity", None)),
-        "reason_code": str(getattr(rejection, "reason_code", "") or ""),
-        "message": str(getattr(rejection, "message", "") or ""),
-        "metadata": dict(getattr(rejection, "metadata", {}) or {}),
-    }
-
-
 def _export_net_value(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
     """Export merged net value curve."""
     _write_json_if_present(out_dir / "net_value.json", build_net_value_payload(artifacts))
@@ -1989,12 +1861,9 @@ def _export_market_state(artifacts: PortfolioArtifacts, out_dir: Path, *, cfg=No
 __all__ = [
     "build_daily_holdings_payload",
     "build_market_state_payload",
-    "build_engine_v2_net_value_payload",
-    "build_engine_v2_trades_payload",
     "build_net_value_payload",
     "build_positions_payload",
     "build_trades_payload",
     "export_run",
-    "export_engine_v2_run",
     "require_explicit_artifacts",
 ]

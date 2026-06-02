@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_metrics import backtest_results
-from core.trade_state_machine import get_t1_stats, reset_t1_stats
+from backtest.trade_state_machine import get_t1_stats, reset_t1_stats
 from core.execution_policy import ExecutionPolicy
 
 

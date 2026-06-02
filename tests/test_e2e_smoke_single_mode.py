@@ -80,12 +80,15 @@ def test_e2e_smoke_single_mode_runs_full_pipeline():
 
         with _with_env(sample_dir):
             from backtest.portfolio_runner import run_portfolio_backtest_result
-            from config import get_config
+            from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from strategies import load_strategy
 
-            cfg = get_config(reload=True)
+            cfg = apply_config_overrides(
+                get_config(reload=True),
+                {"mysql.daily_fields": ()},
+            )
             strategy = load_strategy(cfg.strategy.module)
             spec = get_strategy_spec(module=strategy)
             execution_policy = get_execution_policy(cfg)

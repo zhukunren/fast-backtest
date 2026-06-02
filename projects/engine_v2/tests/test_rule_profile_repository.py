@@ -104,9 +104,9 @@ def test_write_rule_release_requires_release_role(tmp_path) -> None:
 
 
 def test_write_rule_release_requires_approved_profile(tmp_path) -> None:
-    from engine_v2.rules import build_ai_draft_rule_profile
+    from engine_v2.rules import build_draft_rule_profile
 
-    draft = build_ai_draft_rule_profile(template_id="cn_a_share_cash_v1", owner="ai")
+    draft = build_draft_rule_profile(template_id="cn_a_share_cash_v1", owner="codex_author")
 
     with pytest.raises(PermissionError, match="must be approved"):
         write_rule_release(

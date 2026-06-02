@@ -155,12 +155,10 @@ def test_build_health_report_declares_transition_status() -> None:
 
 def test_build_preflight_report_checks_templates_and_fixture(tmp_path, monkeypatch) -> None:
     basic_template = tmp_path / "template.py"
-    factor_template = tmp_path / "factor_template.py"
     generated_dir = tmp_path / "generated"
     protocol_path = tmp_path / "strategy_validation_protocol_template.json"
     fixture_root = tmp_path / "offline_fixture"
     basic_template.write_text("# basic\n", encoding="utf-8")
-    factor_template.write_text("# factor\n", encoding="utf-8")
     generated_dir.mkdir()
     protocol_path.write_text("{}", encoding="utf-8")
     fixture_root.mkdir()
@@ -170,7 +168,6 @@ def test_build_preflight_report_checks_templates_and_fixture(tmp_path, monkeypat
         "TEMPLATE_PATHS",
         {
             "basic": basic_template,
-            "factor": factor_template,
         },
     )
     monkeypatch.setattr(agent_runtime, "GENERATED_DIR", generated_dir)

@@ -2,11 +2,11 @@
 
 **文档状态**: active implementation note
 **日期**: 2026-05-20
-**范围**: `engine_v2.portfolio` / `engine_v2.rules` / AI rule DSL
+**范围**: `engine_v2.portfolio` / `engine_v2.rules` / rule DSL
 
 ## 目标
 
-把 `sequential_entry` 从 AI authoring contract 的 planned rule family 提升为 production 可编译规则。
+把 `sequential_entry` 从 authoring contract 的 planned rule family 提升为 production 可编译规则。
 
 第一版只解决逐笔建仓，不实现逐笔加仓、金字塔加仓、分批减仓或再平衡。加仓与再平衡仍保持 planned 状态。
 
@@ -73,6 +73,6 @@ rebalance_mode = disabled
 - `SequentialEntryPortfolioPolicy` 能生成逐笔建仓订单。
 - 现金不足时生成 portfolio-stage rejection，并带 sizing cash state。
 - compiler 能把 `policy=sequential_entry` 编译成 production portfolio policy。
-- AI authoring contract 标记 `sequential_entry` 为 implemented。
+- authoring contract 标记 `sequential_entry` 为 implemented。
 - planned 加仓/再平衡规则仍被 production compiler 拒绝。
 

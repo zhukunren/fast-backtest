@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.runtime_reset import reset_runtime_state
+from runtime_lifecycle.reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
 
 

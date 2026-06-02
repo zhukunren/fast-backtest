@@ -2990,7 +2990,7 @@ def _build_strategy_score(
     }
 
 
-def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
+def compute_library_strategy_analysis(name: str) -> dict[str, Any] | None:
     """基于本地缓存生成可复现的策略研究诊断，不依赖数据库。"""
     nv_data = get_library_net_value(name)
     if not isinstance(nv_data, dict):
@@ -3406,7 +3406,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             cur = float(points[index]["net_value"])
             if prev > 0:
                 returns_by_date[str(points[index]["date_key"])] = cur / prev - 1.0
-        analysis = compute_library_research_analysis(name) or {}
+        analysis = compute_library_strategy_analysis(name) or {}
         score = analysis.get("score") if isinstance(analysis, dict) else {}
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
         trade_profile = analysis.get("trade_profile") if isinstance(analysis, dict) else {}
@@ -3652,7 +3652,7 @@ def build_strategy_markdown_report(name: str) -> str | None:
     entry = entry or {}
     result = detail.get("result", {}) if isinstance(detail, dict) else {}
     metrics = compute_derived_metrics(name) or {}
-    analysis = compute_library_research_analysis(name)
+    analysis = compute_library_strategy_analysis(name)
 
     title = str(entry.get("title") or name)
     lines = [

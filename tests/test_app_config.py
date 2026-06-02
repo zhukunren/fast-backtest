@@ -38,8 +38,8 @@ def test_build_section_wraps_errors_with_section_name() -> None:
     def _boom(*args, **kwargs):
         raise ValueError("bad config")
 
-    with pytest.raises(ConfigurationError, match=r"load_config\.ai 解析失败: bad config"):
-        app_config._build_section("ai", _boom)
+    with pytest.raises(ConfigurationError, match=r"load_config\.diagnostics 解析失败: bad config"):
+        app_config._build_section("diagnostics", _boom)
 
 
 def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -> None:
@@ -60,9 +60,7 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
     monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
     monkeypatch.setattr(app_config, "build_mysql", lambda parser: "mysql")
     monkeypatch.setattr(app_config, "build_tushare", _build_tushare)
-    monkeypatch.setattr(app_config, "build_ai", lambda parser: "ai")
     monkeypatch.setattr(app_config, "build_diagnostics", lambda parser: "diagnostics")
-    monkeypatch.setattr(app_config, "build_factors", lambda parser: "factors")
     monkeypatch.setattr(app_config, "build_transaction_cost", lambda parser: "transaction_cost")
     monkeypatch.setattr(app_config, "build_portfolio", lambda parser: "portfolio")
     monkeypatch.setattr(app_config, "build_trade_constraints", lambda parser: "trade_constraints")
@@ -73,6 +71,8 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
     assert sections["paths"] == ("paths", tmp_path)
     assert sections["panel"] == "panel"
     assert sections["tushare"] == "tushare"
+    assert "ai" not in sections
+    assert "factors" not in sections
     assert seen["tushare_backtest"] is backtest_cfg
 
 

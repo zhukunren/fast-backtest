@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from core.exceptions import StrategyError
 from core.strategy_protocol import StrategyLike, TradeFunction
-from core.reset_registry import register_reset_callback
+from runtime_lifecycle.process_reset import register_reset_callback
 
 class LoadedStrategyCache:
     """Own cached strategy instances for one runtime scope."""

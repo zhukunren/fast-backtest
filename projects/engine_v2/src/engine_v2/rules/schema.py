@@ -239,7 +239,6 @@ RULE_PROFILE_ALLOWED_RUNTIME_ENTRY_SURFACES = (
     "production_runtime_surface",
     "default_entrypoint_surface",
     "web_surface",
-    "ai_surface",
 )
 
 

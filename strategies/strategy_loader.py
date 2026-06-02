@@ -16,26 +16,6 @@ from .base import BaseStrategy
 logger = logging.getLogger(__name__)
 
 
-class NativeV2ModuleStrategy:
-    """Adapter object for V2-native strategy modules without BaseStrategy."""
-
-    def __init__(self, module: ModuleType, *, module_path: str) -> None:
-        self._module = module
-        self._module_path = str(module_path)
-        self.STRATEGY_META = getattr(module, "STRATEGY_META", None)
-
-    def __getattr__(self, name: str):
-        return getattr(self._module, name)
-
-    def reset_runtime_state(self) -> None:
-        reset = getattr(self._module, "reset_runtime_state", None)
-        if callable(reset):
-            reset()
-
-    def __repr__(self) -> str:
-        return f"<NativeV2ModuleStrategy {self._module_path}>"
-
-
 # ---------------------------------------------------------------------------
 # Module resolution (merged from module_resolver.py)
 # ---------------------------------------------------------------------------
@@ -136,7 +116,7 @@ def import_strategy_module(module_path: str) -> ModuleType:
 # Strategy loading & validation
 # ---------------------------------------------------------------------------
 
-def load_strategy(module_path: str, *, engine: str = "v1") -> object:
+def load_strategy(module_path: str) -> BaseStrategy:
     """
     动态加载策略模块
 
@@ -145,15 +125,9 @@ def load_strategy(module_path: str, *, engine: str = "v1") -> object:
     2. 文件路径: './my_strategy.py'
 
     返回:
-        V1 返回 BaseStrategy 实例；V2 可返回原生策略对象
+        BaseStrategy 实例
     """
     module: Any = import_strategy_module(module_path)
-    engine_name = str(engine or "v1").strip().lower()
-    if engine_name == "v2":
-        return _load_v2_strategy(module, module_path=module_path)
-    if engine_name != "v1":
-        raise ValueError(f"unsupported strategy loader engine: {engine!r}")
-
     return _load_v1_strategy(module, module_path=module_path)
 
 
@@ -168,52 +142,6 @@ def _load_v1_strategy(module: ModuleType, *, module_path: str) -> BaseStrategy:
         f"策略模块格式不正确: {module_path}\n"
         "需要定义 class Strategy(BaseStrategy)"
     )
-
-
-def _load_v2_strategy(module: ModuleType, *, module_path: str) -> object:
-    strategy_export = getattr(module, "Strategy", None)
-    if isinstance(strategy_export, type):
-        if issubclass(strategy_export, BaseStrategy):
-            strategy = strategy_export()
-            validate_strategy(strategy)
-            return strategy
-        strategy = strategy_export()
-        validate_v2_strategy(strategy)
-        return strategy
-
-    if strategy_export is not None:
-        validate_v2_strategy(strategy_export)
-        return strategy_export
-
-    if _has_native_v2_hook(module):
-        strategy = NativeV2ModuleStrategy(module, module_path=module_path)
-        validate_v2_strategy(strategy)
-        return strategy
-
-    raise ValueError(
-        f"V2 策略模块格式不正确: {module_path}\n"
-        "需要定义 build_v2_signals(panel)、build_signals(panel)、generate_intents(...)，"
-        "或定义 class Strategy。"
-    )
-
-
-def _has_native_v2_hook(strategy: object) -> bool:
-    return any(callable(getattr(strategy, name, None)) for name in ("build_v2_signals", "build_signals", "generate_intents"))
-
-
-def validate_v2_strategy(strategy: object) -> None:
-    meta = getattr(strategy, "STRATEGY_META", None)
-    if not isinstance(meta, dict):
-        raise ValueError("V2 STRATEGY_META 必须为 dict。")
-
-    from core.strategy_spec import get_strategy_spec
-
-    get_strategy_spec(module=strategy)
-    if _has_native_v2_hook(strategy):
-        return
-    if isinstance(strategy, BaseStrategy) and callable(getattr(strategy, "trade_function", None)):
-        return
-    raise ValueError("V2 策略必须提供 build_v2_signals/build_signals/generate_intents，或作为 legacy fallback 提供 trade_function。")
 
 
 def validate_strategy(strategy: BaseStrategy) -> None:

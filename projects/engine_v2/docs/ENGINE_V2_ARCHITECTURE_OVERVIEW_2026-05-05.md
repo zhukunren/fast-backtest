@@ -132,7 +132,6 @@ src/engine_v2/
     ├── gate_production_evidence.py  # 生产证据
     ├── app.py           # 应用适配器
     ├── web.py           # Web适配器
-    ├── ai.py            # AI适配器
     ├── mysql.py         # MySQL适配器
     ├── csv_export.py    # CSV导出
     └── plotting.py      # 绘图适配器
@@ -244,7 +243,7 @@ class AccountingPolicy(Protocol):
 ❌ 券商规则配置
 ❌ Rollout可观测性（监控/回滚）
 ❌ 默认入口切换
-❌ Web/AI/主项目集成
+❌ Web/主项目集成
 
 ---
 

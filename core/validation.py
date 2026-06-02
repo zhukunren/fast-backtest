@@ -9,7 +9,7 @@ import pandas as pd
 from core.exceptions import ValidationError
 
 try:
-    from core.reset_registry import register_reset_callback
+    from runtime_lifecycle.process_reset import register_reset_callback
 except Exception:  # pragma: no cover - defensive for unusual import environments
     register_reset_callback = None
 

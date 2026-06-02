@@ -26,6 +26,7 @@ from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from web.exporter import build_daily_holdings_payload, build_net_value_payload, build_trades_payload
 from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
+from web.tools import strip_legacy_library_metadata as strip_legacy_meta_tool
 from web.tools import check_strategy_library_health as health_tool
 
 
@@ -753,6 +754,46 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     assert not cache_dir.exists()
 
 
+def test_strip_legacy_library_metadata_removes_only_deprecated_config_fields(tmp_path):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    run_meta_dir = library_root / "demo_strategy" / "run_meta"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    run_meta_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "strategy_module": "strategy.py",
+        "config": {
+            "run": {
+                "engine": "v1",
+                "v2_runner_mode": "batch",
+                "v2_rule_module": "strategies.templates.v2_rule_template",
+                "run_mode": "curve",
+            },
+            "ai": {"provider": "qwen"},
+            "factors": {"output_dir": "out"},
+            "backtest": {"start_time": "20240101"},
+        },
+        "result": {"final_net_value": 1.2},
+    }
+    meta_path = cache_dir / "meta.json"
+    run_meta_path = run_meta_dir / "20240101.json"
+    meta_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    run_meta_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    dry_run = strip_legacy_meta_tool.strip_legacy_library_metadata(root=library_root, dry_run=True)
+    assert {item.path.name for item in dry_run} == {"meta.json", "20240101.json"}
+    assert "v2_rule_module" in meta_path.read_text(encoding="utf-8")
+
+    applied = strip_legacy_meta_tool.strip_legacy_library_metadata(root=library_root, dry_run=False)
+    assert len(applied) == 2
+    cleaned = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert cleaned["config"]["run"] == {"run_mode": "curve"}
+    assert cleaned["config"]["backtest"] == {"start_time": "20240101"}
+    assert cleaned["result"] == {"final_net_value": 1.2}
+    assert "ai" not in cleaned["config"]
+    assert "factors" not in cleaned["config"]
+
+
 def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
@@ -807,7 +848,7 @@ def test_catalog_and_health_survive_malformed_config(tmp_path, monkeypatch):
     assert health["overview"]["error"] == 1
 
 
-def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
+def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
@@ -906,7 +947,7 @@ def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
-    analysis = library.compute_library_research_analysis("demo_strategy")
+    analysis = library.compute_library_strategy_analysis("demo_strategy")
     assert analysis is not None
     assert analysis["return_profile"]["cum_return"] == 0.08
     assert analysis["trade_profile"]["win_rate"] == 0.75
@@ -944,7 +985,7 @@ def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
         assert "## 研究诊断" in report_response.get_json()["content"]
 
 
-def test_market_state_score_review_and_v2_compare_api(tmp_path, monkeypatch):
+def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
 
     def write_strategy(name: str, net_values: list[float]) -> None:
@@ -1043,7 +1084,7 @@ def test_market_state_score_review_and_v2_compare_api(tmp_path, monkeypatch):
     market_state = library.compute_library_market_state_analysis("demo_a")
     assert market_state is not None
     assert market_state["states"]["trend"]
-    analysis = library.compute_library_research_analysis("demo_a")
+    analysis = library.compute_library_strategy_analysis("demo_a")
     assert analysis is not None
     assert analysis["score"]["components"]["regime_robustness"] >= 0
     assert analysis["market_state"]["benchmark_label"] == "Demo Benchmark"
@@ -1057,17 +1098,16 @@ def test_market_state_score_review_and_v2_compare_api(tmp_path, monkeypatch):
     assert len(compare["rankings"]) == 2
 
     with app.test_client() as client:
-        response = client.get("/api/v2/library/demo_a/review")
+        response = client.get("/api/library/demo_a/review")
         assert response.status_code == 200
         payload = response.get_json()
-        assert payload["ok"] is True
-        assert payload["data"]["overview"]["unique_stock_count"] == 2
+        assert payload["overview"]["unique_stock_count"] == 2
 
-        compare_response = client.get("/api/v2/compare?names=demo_a,demo_b")
+        compare_response = client.get("/api/compare/enhanced?names=demo_a,demo_b")
         assert compare_response.status_code == 200
         compare_payload = compare_response.get_json()
-        assert compare_payload["ok"] is True
-        assert compare_payload["meta"]["schema"] == "web.compare.v2"
+        assert compare_payload["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
+        assert len(compare_payload["rankings"]) == 2
 
 
 def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):

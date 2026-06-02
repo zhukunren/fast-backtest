@@ -94,7 +94,7 @@ rollout_gate = not_ready
 
 **影响**:
 - V2无法用于生产环境
-- 无法集成到Web/AI/主项目
+- 无法集成到 Web / 主项目
 - 只能作为repo-local diagnostics工具
 
 **优先级**: 🔴 **最高**（阻塞V2价值实现）
@@ -303,7 +303,7 @@ V2采用Policy-based DDD架构，而非插件化架构。这是**经过深思熟
 **验收标准**:
 - `rollout_gate = ready`
 - V2可用于生产环境
-- Web/AI/主项目可集成V2
+- Web / 主项目可集成 V2
 
 ---
 

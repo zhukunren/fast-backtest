@@ -19,7 +19,7 @@ from core.constants import (
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_warn
 from core.invariants import ensure_trade_date_normalized
-from core.reset_registry import register_reset_callback
+from runtime_lifecycle.process_reset import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns
 from core.normalizers import normalize_direction_series
 

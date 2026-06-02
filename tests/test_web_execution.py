@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
-from config import apply_config_overrides, get_config
-from tests_support.v2_runtime_smoke import OFFLINE_SMOKE_STOCK_CODE, load_offline_runtime_cfg, offline_runtime_env
+from config import get_config
+from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE, prepare_sample_data, with_test_env
 from web import data_reader as web_data_reader
 import web.exporter as web_exporter
 import web.execution as web_execution
@@ -105,19 +105,19 @@ def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch
     assert execution_result.artifacts is run_result.artifacts_or_none()
 
 
-def test_execute_web_backtest_v2_opt_in_reaches_shared_session_selector(monkeypatch) -> None:
-    cfg = apply_config_overrides(get_config(reload=True), {"run.engine": "v2"})
+def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> None:
+    cfg = get_config(reload=True)
     merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]})
     run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=PortfolioArtifacts())
     captured: dict[str, object] = {}
 
     def _fake_session(base_cfg, overrides, **kwargs):
-        captured["engine"] = base_cfg.run.engine
+        captured["base_cfg"] = base_cfg
         captured["overrides"] = dict(overrides)
         captured["print_summary"] = kwargs["print_summary"]
         return SimpleNamespace(
             result=run_result,
-            ctx=SimpleNamespace(run_id="web_v2", cfg=base_cfg, meta={"extra": {"status": "completed"}}),
+            ctx=SimpleNamespace(run_id="web_v1", cfg=base_cfg, meta={"extra": {"status": "completed"}}),
         )
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _fake_session)
@@ -129,65 +129,59 @@ def test_execute_web_backtest_v2_opt_in_reaches_shared_session_selector(monkeypa
     )
 
     assert execution_result.status == "completed"
-    assert captured["engine"] == "v2"
+    assert captured["base_cfg"] is cfg
     assert captured["overrides"] == {"strategy.module": "strategies.demo"}
     assert captured["print_summary"] is False
 
 
-def test_execute_web_backtest_v2_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
-    with offline_runtime_env(tmp_path, engine="v2"):
-        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
+    sample_dir = tmp_path / "offline_smoke"
+    prepare_sample_data(sample_dir)
+    with with_test_env(sample_dir):
+        cfg = get_config(reload=True)
         monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
 
         execution_result = web_execution.execute_web_backtest(
             base_cfg=cfg,
-            overrides={"strategy.module": "strategies.builtin.offline_smoke"},
+            overrides={
+                "strategy.module": "strategies.builtin.offline_smoke",
+                "backtest.start_time": "20250102",
+                "backtest.end_time": "20250331",
+                "mysql.daily_fields": (),
+            },
+            stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
         )
 
     assert execution_result.status == "completed"
     assert execution_result.run_result is not None
-    assert execution_result.run_result.run_result.request.run_spec.universe == (OFFLINE_SMOKE_STOCK_CODE,)
     assert execution_result.merged_df is not None
     assert "sum_net_value" in execution_result.merged_df.columns
-    assert execution_result.artifacts is None
-    diagnostics = execution_result.run_result.run_result.diagnostics
-    assert diagnostics["root_v2_runner_mode"] == "interleaved"
-    assert diagnostics["engine_v2_session_mode"] == "native"
+    assert execution_result.artifacts is not None
+    stage = execution_result.artifacts.stage_or_empty()
+    assert stage.diagnostics is not None
+    assert stage.diagnostics["input_signal_rows"] >= 1
 
 
-def test_execute_web_backtest_v2_interleaved_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
-    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
-        cfg = load_offline_runtime_cfg(tmp_path, engine="v2", v2_runner_mode="interleaved")
-        monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
-
-        execution_result = web_execution.execute_web_backtest(
-            base_cfg=cfg,
-            overrides={"strategy.module": "strategies.builtin.offline_smoke"},
-        )
-
-    assert execution_result.status == "completed"
-    assert execution_result.run_result is not None
-    assert execution_result.run_result.run_result.request.run_spec.universe == (OFFLINE_SMOKE_STOCK_CODE,)
-    assert execution_result.merged_df is not None
-    assert "sum_net_value" in execution_result.merged_df.columns
-    assert execution_result.artifacts is None
-    diagnostics = execution_result.run_result.run_result.diagnostics
-    assert diagnostics["root_v2_runner_mode"] == "interleaved"
-    assert diagnostics["engine_v2_session_mode"] == "native"
-
-
-def test_execute_web_backtest_v2_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:
+def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:
     web_data_root = tmp_path / "web_data"
     monkeypatch.setattr(web_exporter, "_web_data_dir", lambda run_id: web_data_root / run_id)
     monkeypatch.setattr(web_data_reader, "_web_data_root", lambda: web_data_root)
     monkeypatch.setattr(web_exporter, "build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})
 
-    with offline_runtime_env(tmp_path, engine="v2"):
-        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+    sample_dir = tmp_path / "offline_smoke"
+    prepare_sample_data(sample_dir)
+    with with_test_env(sample_dir):
+        cfg = get_config(reload=True)
 
         execution_result = web_execution.execute_web_backtest(
             base_cfg=cfg,
-            overrides={"strategy.module": "strategies.builtin.offline_smoke"},
+            overrides={
+                "strategy.module": "strategies.builtin.offline_smoke",
+                "backtest.start_time": "20250102",
+                "backtest.end_time": "20250331",
+                "mysql.daily_fields": (),
+            },
+            stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
         )
 
     assert execution_result.status == "completed"
@@ -213,8 +207,6 @@ def test_execute_web_backtest_v2_runtime_exports_readable_web_artifacts(monkeypa
     assert "net_value" in net_value
     assert trades is not None
     assert trades["artifact_type"] == "trades"
-    assert trades["diagnostics"]["engine"] == "v2"
-    assert trades["diagnostics"]["order_count"] >= 1
-    assert trades["diagnostics"]["fill_count"] >= 1
-    assert trades["order_records"]
+    assert trades["diagnostics"]["input_signal_rows"] >= 1
+    assert trades["execution_meta"]["fill_count"] >= 1
     assert trades["execution_records"]

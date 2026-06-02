@@ -34,7 +34,7 @@ from core.dataframe_utils import (
     validate_no_duplicate_dates,
     validate_required_columns,
 )
-from core.market_rules import (
+from trading.market_rules import (
     infer_limit_percent_series,
     is_st_name,
     is_st_stock,

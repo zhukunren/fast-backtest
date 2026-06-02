@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.constants import LIMIT_UP_PCT_ST, LIMIT_UP_PERCENT_ST
-from core.market_rules import (
+from trading.market_rules import (
     infer_limit_pct,
     infer_limit_percent_series,
     register_st_codes,

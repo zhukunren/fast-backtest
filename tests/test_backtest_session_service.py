@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 
 def _make_cfg() -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(quiet=True, engine="v1"),
+        run=SimpleNamespace(quiet=True),
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
     )
 
@@ -139,11 +139,7 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
-    monkeypatch.setattr(
-        session_service,
-        "resolve_session_engine",
-        lambda engine_name: SimpleNamespace(name=engine_name, run=lambda *args, **kwargs: fake_result),
-    )
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
         cfg,
@@ -247,11 +243,7 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
-    monkeypatch.setattr(
-        session_service,
-        "resolve_session_engine",
-        lambda engine_name: SimpleNamespace(name=engine_name, run=lambda *args, **kwargs: fake_result),
-    )
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", lambda *args, **kwargs: fake_result)
 
     outcome = session_service.run_backtest_session(
         cfg,
@@ -294,11 +286,8 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
     )
     monkeypatch.setattr(
         session_service,
-        "resolve_session_engine",
-        lambda engine_name: SimpleNamespace(
-            name=engine_name,
-            run=lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline")),
-        ),
+        "run_portfolio_backtest_result",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline")),
     )
 
     with pytest.raises(RuntimeError, match="database offline"):
@@ -315,9 +304,8 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
     assert printed[1] == f"详情见日志: {ctx.tag_log_path}"
 
 
-def test_run_backtest_session_passes_v2_opt_in_to_session_engine(monkeypatch) -> None:
+def test_run_backtest_session_uses_v1_portfolio_runner_directly(monkeypatch) -> None:
     cfg = _make_cfg()
-    cfg.run.engine = "v2"
     ctx = _make_ctx(cfg)
     strategy = SimpleNamespace(trade_function=lambda df: df)
     spec = SimpleNamespace(top_n=3)
@@ -330,7 +318,7 @@ def test_run_backtest_session_passes_v2_opt_in_to_session_engine(monkeypatch) ->
         final_net_value=1.0,
         max_drawdown=0.0,
     )
-    engine_names: list[str] = []
+    calls: list[dict[str, object]] = []
 
     monkeypatch.setattr(
         session_service,
@@ -342,14 +330,11 @@ def test_run_backtest_session_passes_v2_opt_in_to_session_engine(monkeypatch) ->
         "write_completed_metadata",
         lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
     )
-    monkeypatch.setattr(
-        session_service,
-        "resolve_session_engine",
-        lambda engine_name: (
-            engine_names.append(engine_name),
-            SimpleNamespace(name=engine_name, run=lambda *args, **kwargs: fake_result),
-        )[-1],
-    )
+    def _fake_run_portfolio_backtest_result(*args, **kwargs):
+        calls.append({"args": args, "kwargs": dict(kwargs)})
+        return fake_result
+
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", _fake_run_portfolio_backtest_result)
 
     outcome = session_service.run_backtest_session(
         cfg,
@@ -361,4 +346,11 @@ def test_run_backtest_session_passes_v2_opt_in_to_session_engine(monkeypatch) ->
     )
 
     assert outcome.result is fake_result
-    assert engine_names == ["v2"]
+    assert len(calls) == 1
+    assert calls[0]["args"][:2] == ("20240101", "20240131")
+    assert calls[0]["kwargs"]["trade_func"] is strategy.trade_function
+    assert calls[0]["kwargs"]["cfg"] is cfg
+    assert calls[0]["kwargs"]["spec"] is spec
+    assert calls[0]["kwargs"]["execution_policy"] is execution_policy
+    assert calls[0]["kwargs"]["risk_cfg"] is risk_cfg
+    assert calls[0]["kwargs"]["strategy"] is strategy

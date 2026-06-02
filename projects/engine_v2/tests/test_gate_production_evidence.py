@@ -340,7 +340,6 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
     assert evidence["production_execution_approval_grant_discussion_next_required_decision"] == NEXT_DECISION
     rollout_implementation = evidence["rollout_implementation"]
     expected_rollout_fields = {
-        "ai_entrypoint": "engine_v2.adapters.production.ai.run_ai_runtime",
         "approval_model": "ProductionRuntimeApproval",
         "broker_rule_profile_status": "implemented_in_repo_local_runtime",
         "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
@@ -348,7 +347,6 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
             "production_runtime_surface",
             "default_entrypoint_surface",
             "web_surface",
-            "ai_surface",
         ],
         "default_entrypoint": "engine_v2.adapters.production.app.run_default_engine_entrypoint",
         "default_entrypoint_status": "callable_with_cutover_approval",
@@ -366,22 +364,9 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
     }
     for key, value in expected_rollout_fields.items():
         assert rollout_implementation[key] == value
-    assert rollout_implementation["main_project_consumer_cutover_status"] == (
-        "root_default_entrypoint_cutover_applied"
-    )
-    assert rollout_implementation["main_project_consumer_cutover_entrypoint"] == (
-        "engine_v2.adapters.production.consumer_cutover.describe_main_project_consumer_cutover"
-    )
-    cutover = rollout_implementation["main_project_consumer_cutover"]
-    assert cutover["first_patch_boundary"] == "session_engine_selector"
-    assert cutover["first_patch_policy"] == "v1_default_v2_opt_in_mapper_landed"
-    assert cutover["ordered_steps"][0]["consumer_surface"] == "main_project_session_engine_selector"
-    assert cutover["ordered_steps"][-1]["consumer_surface"] == "root_default_entrypoint_cutover"
-    assert cutover["default_entrypoint_cutover_approval_evidence"]["status"] == "submitted"
-    assert (
-        cutover["default_entrypoint_cutover_approval_evidence"]["default_switch_applied"]
-        is True
-    )
+    assert "main_project_consumer_cutover_status" not in rollout_implementation
+    assert "main_project_consumer_cutover_entrypoint" not in rollout_implementation
+    assert "main_project_consumer_cutover" not in rollout_implementation
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded"
         in evidence["remaining_blockers"]

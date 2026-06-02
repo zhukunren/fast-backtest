@@ -6,7 +6,6 @@
 
 ## 当前入口
 
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` - 三阶段总规划与当前执行批次 source of truth。
 - `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - 当前 agent 化实施硬规则：文档先行、实现对齐文档、每轮结束必须更新索引与进度。
 - `docs/agent/RUNBOOK.md` - 当前阶段 Codex 运行手册：推荐阅读顺序、推荐命令顺序、写入边界与产物阅读顺序。
 - `docs/agent/CLI_CONTRACT.md` - 当前 `agent_runtime` CLI 合约：已落地命令、通用 JSON 字段、`compare-runs` payload 与 guarded promotion 说明。
@@ -24,9 +23,8 @@
 
 ### R1 已完成项
 
-- [x] 落盘三阶段总规划：`docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+- [x] 落盘三阶段总规划并收口到本索引
 - [x] 把总规划加入 `docs/README.md`
-- [x] 在 `docs/ai/README.md` 中声明主方向转为 Codex-native
 - [x] 建立本索引，作为 agent 化实施总入口
 - [x] 建立变更工作流规则文档
 
@@ -95,15 +93,13 @@
 8. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
 9. `docs/agent/archive/DRY_RUN_2026-04-22.md`
 10. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
-11. `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
-12. `docs/validation/strategy_validation.md`
+11. `docs/validation/strategy_validation.md`
 
 ## 实施规则摘要
 
-- 每个实施批次都必须先对齐 `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` 中的工作包与范围。
+- 每个实施批次都必须先对齐本索引、`docs/agent/RUNBOOK.md` 与对应 contract 中的工作包与范围。
 - 每完成一轮实现，必须同步更新：
   - `docs/agent/README.md`
-  - `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
   - 受影响的索引/契约文档
 - 如果某轮变更新增了 agent 工具、JSON contract、目录结构或操作顺序，必须在同一轮补文档，不能把“文档稍后补”留到下一轮。
 

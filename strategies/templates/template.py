@@ -28,7 +28,7 @@ from core.timing_flags import coerce_timing_flag_series
 from strategies.templates.guardrails import apply_guardrails
 
 # ==========================================================
-# AI 策略元信息（允许 AI 修改）
+# 策略元信息（允许模板作者修改）
 # 作用：
 # - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
 # 约束：
@@ -76,7 +76,7 @@ STRATEGY_META = {
 }
 
 # ==========================================================
-# AI 修改提示（务必遵守）
+# 模板修改提示（务必遵守）
 # - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
 # - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
@@ -87,9 +87,9 @@ STRATEGY_META = {
 # ==========================================================
 
 # ==========================================================
-# AI 指数择时函数（固定名称，AI 决策择时逻辑）
+# 指数择时函数（固定名称，模板作者决策择时逻辑）
 # - 仅修改 build_time_ok中的<editable> 区域
-# - 约定：返回带 time_ok 列的指数 df,示例供参考，AI 可根据策略需要修改指标、指数和逻辑，禁止使用未来数据。
+# - 约定：返回带 time_ok 列的指数 df,示例供参考，可根据策略需要修改指标、指数和逻辑，禁止使用未来数据。
 # - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表
 # - require_board_member=False 仅表示“显式板块集合的日级择时开关”，不会校验个股是否属于该板块
 # - 若 use_board_timing=True 且 require_board_member=False，则必须显式配置 board_index_codes，不能留空后回退到全部板块
@@ -150,7 +150,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
 
 # ==========================================================
 # 板块择时函数（可选）
-# - 返回带 board_time_ok 的板块指数 df，示例供参考，AI 可根据策略需要修改指标和逻辑，禁止使用未来数据。
+# - 返回带 board_time_ok 的板块指数 df，示例供参考，可根据策略需要修改指标和逻辑，禁止使用未来数据。
 # - 约定：板块择时按 trade_date 对齐，禁止使用未来数据。
 # ==========================================================
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
@@ -265,10 +265,10 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     """
-    【AI 策略模板：trade_function(df)】
+    【策略模板：trade_function(df)】
     <generated_trade_function>
     - 严格禁止使用未来数据。
-    - AI 每轮只允许修改：
+    - 模板作者只允许修改：
       1) 指标计算区（新增/修改指标列）
       1.2) TopN 排名特征计算区（使用 STRATEGY_META["sort_spec"]）
       1.3) 全市场横截面排名特征区（build_market_features；仅 use_market_rank=True 时使用）
@@ -294,7 +294,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     validate_required_columns(df)
 
     # ==========================================================
-    # 1) 指标计算区（ONLY indicators）需AI自主决策，禁止使用未来数据
+    # 1) 指标计算区（ONLY indicators）按策略自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="indicators">
     # ======示例： 趋势 + 动量 + 波动（无未来函数）======
@@ -318,7 +318,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # </editable>
     
     # ==========================================================
-    # 1.2) TopN 排名特征计算区（ONLY topn-rank features）需AI自主决策，禁止使用未来数据
+    # 1.2) TopN 排名特征计算区（ONLY topn-rank features）按策略自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="topn_features">
     # ======示例： TopN 评分：趋势 + 动量 + 量能 - 波动惩罚 ======
@@ -349,7 +349,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # </editable>
 
     # ==========================================================
-    # 1.5) 择时计算区（ONLY timing），需AI自主决策是否启用及如何计算，禁止使用未来数据
+    # 1.5) 择时计算区（ONLY timing），按策略自主决策是否启用及如何计算，禁止使用未来数据
     # ==========================================================
     # <editable id="timing">
     # ======示例： 指数择时：指数在60日均线之上才允许买入 ======
@@ -420,7 +420,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         df["board_time_ok"] = board_time_ok
 
     # ==========================================================
-    # 2) 条件计算区（ONLY conditions）需AI自主决策，禁止使用未来数据
+    # 2) 条件计算区（ONLY conditions）按策略自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="conditions">
     # ======示例： 入场：趋势转强 + 动量为正 + 量能确认 ======
@@ -446,7 +446,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     # ==========================================================
     # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    # 3) 信号生成区（固定函数，AI 不可修改）
+    # 3) 信号生成区（固定函数，不可修改）
     # 作用:
     #   - 涨停过滤 + 标准信号列写入
     #   - 校验 sort_spec 需要的列

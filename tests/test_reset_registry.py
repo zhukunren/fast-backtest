@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.reset_registry import (
+from runtime_lifecycle.process_reset import (
     _list_sorted_reset_callback_names,
     _resolve_registered_reset_callback_items,
     clear_custom_reset_callbacks,
@@ -32,7 +32,7 @@ def test_reset_all_runs_registered_callbacks_in_name_order():
 
 
 def test_list_reset_callbacks_loads_defaults_by_default():
-    with patch("core.reset_registry._ensure_default_reset_callbacks_loaded") as mock_load_defaults:
+    with patch("runtime_lifecycle.process_reset._ensure_default_reset_callbacks_loaded") as mock_load_defaults:
         list_reset_callbacks()
 
     mock_load_defaults.assert_called_once()
@@ -131,7 +131,7 @@ def test_clear_custom_reset_callbacks_removes_only_temporary_callbacks():
 
 
 def test_clear_custom_reset_callbacks_restores_overwritten_default_callback():
-    default_name = "core.market_timing.clear_timing_cache"
+    default_name = "core.dataframe_schema.clear_dataframe_schema_cache"
     original_callback = get_reset_callback(default_name)
     assert original_callback is not None
 
@@ -151,8 +151,9 @@ def test_default_reset_callbacks_include_portfolio_runner_dep_caches():
 
     assert "backtest.portfolio_runner.dep_caches" in names
     assert "core.dataframe_schema.clear_dataframe_schema_cache" in names
-    assert "core.market_timing.clear_board_member_cache" in names
     assert "core.validation.clear_validation_cache" in names
+    assert "core.market_timing.clear_board_member_cache" not in names
+    assert "core.market_timing.clear_timing_cache" not in names
 
 
 def test_portfolio_runner_dependency_loaders_do_not_expose_lru_state():

@@ -13,10 +13,8 @@ from .app_config import (
 )
 from .models import (
     AppConfig,
-    AIConfig,
     BacktestConfig,
     DiagnosticsConfig,
-    FactorsConfig,
     JoblibConfig,
     MysqlConfig,
     PanelConfig,

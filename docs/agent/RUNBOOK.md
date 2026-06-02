@@ -12,7 +12,7 @@
 后续如果 CLI/MCP/runtime 入口发生变化，本手册必须和：
 
 - `docs/agent/README.md`
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+- 受影响的 CLI/MCP/strategy promotion contract
 
 在同一轮内同步更新。
 
@@ -32,7 +32,7 @@
 2. `docs/handbook.md`
 3. `docs/agent/README.md`
 4. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
-5. `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+5. `docs/agent/RUNBOOK.md`
 6. `strategies/templates/template.py`
 7. `docs/validation/strategy_validation.md`
 8. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
@@ -58,7 +58,6 @@
 
 - `strategies/generated/`
 - `docs/agent/`
-- `docs/ai/`
 - `integrations/agent_runtime/`
 - `output/agent_runs/`
 - `output/agent_memory/`
@@ -341,7 +340,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 - `integrations/agent_runtime/promote.py`：当前 guarded promotion helper，负责 `generated -> validated` dry run 与显式 approval 执行
 - `docs/agent/CLI_CONTRACT.md`：当前 CLI JSON contract、`compare-runs` payload 与 guarded promotion 说明
 - `docs/agent/MCP_CONTRACT.md`：当前 MCP-style contract、stdio 子集与 `promote_candidate` 说明
-- `ai/`：当前更适合作为可复用工具库与历史参考，而不是唯一主策略编排入口
+- `strategy_authoring/`：Codex/template 产出的 V2 signal strategy 与 RuleProfile 模块本地校验 helper
 
 ## 9. 下一轮更新触发条件
 

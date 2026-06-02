@@ -27,7 +27,7 @@ V2 当前已经同时具备三层能力：
 | `replace_gate` | `ready` | fixed shadow suite 继续作为 machine-readable replace-gate diagnostics boundary。 |
 | `adapter_gate` | `ready` | V2 内部 shadow adapter 与 non-fixed runtime adapter contract 继续稳定。 |
 | `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
-| `rollout_gate` | `ready` | standalone production-style runtime surface、default entrypoint surface、web / ai surface 已具备显式 approval / cutover 守卫下的 callable chain。 |
+| `rollout_gate` | `ready` | standalone production-style runtime surface、default entrypoint surface、web surface 已具备显式 approval / cutover 守卫下的 callable chain；旧生成 surface 已删除。 |
 | `v2_runner_default` | `interleaved_default_approved_applied` | root `[run] v2_runner_mode`、production runtime default、request-builder evidence 与 rollout observability 均已切到 `interleaved`。 |
 | `post_cutover_monitoring` | `completed_with_performance_optimization_started` | 默认三窗口 V2-only matrix 已 completed；2.36 已完成单窗口 profiling 与首轮显著优化，三窗口复验仍待跑。 |
 | `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 仍未冻结，这不阻塞 standalone rollout callable chain。 |
@@ -52,7 +52,6 @@ V2 当前已经同时具备三层能力：
   - `run_backtest_v2_interleaved()` as canonical default runner
   - `run_default_engine_entrypoint()`
   - `run_web_runtime()`
-  - `run_ai_runtime()`
   - `describe_production_rollout_implementation()`
 - Root 默认入口：`run.engine=v2` + `run.v2_runner_mode=interleaved`。
 - 显式 rollback / diagnostic：`RUN_ENGINE=v1` / `[run] engine=v1`，以及 `RUN_V2_RUNNER_MODE=batch` / `[run] v2_runner_mode=batch`。
@@ -106,14 +105,12 @@ V2 当前已经同时具备三层能力：
   - `RolloutObservabilityRecord`
   - `build_rollout_observability()`
 
-### 4.5 Default / Web / AI entrypoints
+### 4.5 Default / Web entrypoints
 
 - `src/engine_v2/adapters/production/app.py`
   - `run_default_engine_entrypoint()`
 - `src/engine_v2/adapters/production/web.py`
   - `run_web_runtime()`
-- `src/engine_v2/adapters/production/ai.py`
-  - `run_ai_runtime()`
 
 ### 4.6 Gate / manifest 语义
 
@@ -442,7 +439,7 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 - `config/config.ini` 与 root config parser fallback 默认均为 `v2_runner_mode=interleaved`。
 - production runtime、request-builder evidence、runner-mode decision contract 与 rollout observability 均以 `interleaved` 作为默认 runner。
 - `RUN_V2_RUNNER_MODE=batch` / `[run] v2_runner_mode=batch` 保留为显式 rollback / diagnostic mode。
-- root / AI / validation / Web 默认 V2 smoke 均进入 `interleaved`；batch rollback smoke 仍可进入 `batch`。
+- root / validation / Web 默认 V2 smoke 均进入 `interleaved`；batch rollback smoke 仍可进入 `batch`。
 
 代表性验证：
 
@@ -534,7 +531,7 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 
 1. 优化 root signal-frame construction / 策略指标计算，目标压低 `v2_build_root_signal_frames_sec`
 2. 后续如继续 price-frame 优化，应先做 data adapter 批量 availability / L2 coverage，而不是 root mapper 跨窗口状态缓存
-3. 继续补 default / Web / AI surface 的 observability snapshot 稳定性测试
+3. 继续补 default / Web surface 的 observability snapshot 稳定性测试
 4. 保持当前事实入口以本快照、`README.md`、`docs/README.md`、测试断言为准
 
 ---

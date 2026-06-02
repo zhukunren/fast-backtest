@@ -679,7 +679,6 @@ function formatSignedMoney(value: unknown): string {
             <span class="modern-strip-label">评分</span>
             <strong>{{ scoreValue == null ? '-' : scoreValue.toFixed(1) }}</strong>
           </div>
-          <a class="modern-report-link" :href="`/strategy/${encodeURIComponent(props.name)}/codex`">Codex 开发</a>
           <a class="modern-report-link" :href="reportUrl" target="_blank" rel="noreferrer">报告</a>
         </aside>
       </header>

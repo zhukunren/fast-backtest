@@ -7,12 +7,12 @@ from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING
 
-from core.runtime_cache import create_runtime_cache
+from core.caching.runtime_cache import create_runtime_cache
 
 if TYPE_CHECKING:
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
-    from core.runtime_cache import RuntimeCache
+    from core.caching.runtime_cache import RuntimeCache
     from core.strategy_protocol import StrategyLike
     from core.strategy_spec import RiskControlSpec, StrategySpec
     from backtest.signal.board_cache import BoardTimeCache

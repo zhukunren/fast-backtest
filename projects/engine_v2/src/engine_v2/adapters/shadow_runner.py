@@ -44,7 +44,6 @@ from engine_v2.adapters.shadow_contracts import (
     _build_case_runtime_contract_manifest,
     _normalize_shadow_frame,
 )
-from engine_v2.adapters.shadow_diff import _build_shadow_diff
 from engine_v2.adapters.shadow_utils import (
     PROJECT_ROOT,
     _coerce_numeric,
@@ -53,7 +52,6 @@ from engine_v2.adapters.shadow_utils import (
     _to_jsonable,
     _write_json,
 )
-from engine_v2.adapters.shadow_v1_bridge import _run_v1_case
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.analytics import DefaultAnalyticsPolicy
 from engine_v2.domain import Order, TimeInForce
@@ -66,10 +64,8 @@ from engine_v2.portfolio import (
 
 
 DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "out" / "v2_shadow"
-ENGINE_MODES = ("v1", "v2_shadow", "v2")
-_V1_RESULT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+ENGINE_MODES = ("v2",)
 _V2_RESULT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
-_SHADOW_DIFF_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 
 
 class _EmptyLegacyStrategy:
@@ -90,7 +86,7 @@ class _FixedOrdersPortfolioPolicy:
 def run_shadow_suite(
     *,
     case_ids: Sequence[str] | None = None,
-    engine_mode: str = "v2_shadow",
+    engine_mode: str = "v2",
     output_root: str | Path | None = None,
 ) -> ShadowSuiteArtifacts:
     if engine_mode not in ENGINE_MODES:
@@ -134,7 +130,7 @@ def run_shadow_suite(
 def run_shadow_case(
     *,
     case_id: str,
-    engine_mode: str = "v2_shadow",
+    engine_mode: str = "v2",
     output_root: str | Path | None = None,
 ) -> ShadowRunArtifacts:
     if engine_mode not in ENGINE_MODES:
@@ -162,18 +158,12 @@ def _run_shadow_case(
     manifest = _build_case_manifest(case=case, engine_mode=engine_mode, output_dir=output_dir)
     _write_json(output_dir / "case_manifest.json", manifest)
 
-    v1_result = _get_cached_v1_result(case=case) if engine_mode in {"v1", "v2_shadow"} else None
-    if v1_result is not None:
-        _write_json(output_dir / "v1_result.json", v1_result)
-
-    v2_result = _get_cached_v2_result(case=case) if engine_mode in {"v2", "v2_shadow"} else None
+    v1_result = None
+    v2_result = _get_cached_v2_result(case=case)
     if v2_result is not None:
         _write_json(output_dir / "v2_result.json", v2_result)
 
     shadow_diff = None
-    if engine_mode == "v2_shadow":
-        shadow_diff = _get_cached_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
-        _write_json(output_dir / "shadow_diff.json", shadow_diff)
 
     return ShadowRunArtifacts(
         case=case,
@@ -186,35 +176,12 @@ def _run_shadow_case(
     )
 
 
-def _get_cached_v1_result(*, case: ShadowCase) -> dict[str, Any]:
-    cache_key = _shadow_case_cache_key(case)
-    cached = _V1_RESULT_CACHE.get(cache_key)
-    if cached is None:
-        cached = _run_v1_case(case=case)
-        _V1_RESULT_CACHE[cache_key] = cached
-    return deepcopy(cached)
-
-
 def _get_cached_v2_result(*, case: ShadowCase) -> dict[str, Any]:
     cache_key = _shadow_case_cache_key(case)
     cached = _V2_RESULT_CACHE.get(cache_key)
     if cached is None:
         cached = _run_v2_case(case=case)
         _V2_RESULT_CACHE[cache_key] = cached
-    return deepcopy(cached)
-
-
-def _get_cached_shadow_diff(
-    *,
-    case: ShadowCase,
-    v1_result: Mapping[str, Any] | None,
-    v2_result: Mapping[str, Any] | None,
-) -> dict[str, Any]:
-    cache_key = _shadow_case_cache_key(case)
-    cached = _SHADOW_DIFF_CACHE.get(cache_key)
-    if cached is None:
-        cached = _build_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
-        _SHADOW_DIFF_CACHE[cache_key] = cached
     return deepcopy(cached)
 
 
@@ -835,7 +802,6 @@ __all__ = [
     "ENGINE_MODES",
     "ShadowRunArtifacts",
     "ShadowSuiteArtifacts",
-    "_build_shadow_diff",
     "_build_shadow_suite_manifest",
     "run_shadow_case",
     "run_shadow_suite",

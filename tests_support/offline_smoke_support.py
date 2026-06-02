@@ -112,7 +112,7 @@ def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeR
             from backtest.portfolio_runner import run_portfolio_backtest_result
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
-            from core.runtime_reset import reset_runtime_state
+            from runtime_lifecycle.reset import reset_runtime_state
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from strategies import load_strategy
 

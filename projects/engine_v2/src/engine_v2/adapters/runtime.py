@@ -186,7 +186,6 @@ from engine_v2.adapters.production_contracts import (
     describe_production_runtime_surface_contract,
 )
 from engine_v2.adapters.runtime_surfaces import (
-    AI_SURFACE,
     BLOCKED_RUNTIME_SURFACES,
     DEFAULT_ENTRYPOINT_SURFACE,
     MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE,
@@ -309,7 +308,6 @@ def run_runtime_adapter(request: RuntimeAdapterRequest) -> RuntimeAdapterResult:
 
 
 __all__ = [
-    "AI_SURFACE",
     "BLOCKED_RUNTIME_SURFACES",
     "DEFAULT_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",

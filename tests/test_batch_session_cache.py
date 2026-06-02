@@ -44,7 +44,7 @@ from backtest.engine_one_stock_data import _slice_mapping_price_cache_frame
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
-from core.shared_price_cache import SharedPriceFrameCache
+from core.caching.shared_price_cache import SharedPriceFrameCache
 from data.market_panel import PanelPreloadResult
 from tools.multi_strategy_backtest import (
     SummaryCsvWriter,
@@ -1089,7 +1089,7 @@ def test_run_backtest_all_stocks_market_rank_uses_shared_cache_when_price_cache_
     )
 
     monkeypatch.setattr(
-        "data.shared_price_cache.build_shared_price_frame_cache_from_mysql",
+        "data.shared_price_preload.build_shared_price_frame_cache_from_mysql",
         lambda *args, **kwargs: shared_cache,
     )
 

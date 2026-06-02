@@ -13,20 +13,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = (
     "app",
-    "ai",
     "backtest",
     "config",
     "core",
     "data",
-    "projects/factor_research/factorlab",
-    "projects/factor_research/factors",
-    "projects/factor_research/tools",
-    "projects/factor_research/tests",
-    "research",
     "strategies",
     "tests",
     "tests_support",
     "tools",
+    "trading",
+    "runtime_lifecycle",
     "web",
 )
 IGNORED_SOURCE_SCAN_PARTS = {
@@ -47,6 +43,18 @@ def _imported_modules(path: Path) -> set[str]:
             for alias in node.names:
                 imported.add(alias.name)
         elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    return imported
+
+
+def _absolute_imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             imported.add(node.module)
     return imported
 
@@ -113,8 +121,8 @@ def _run_python_json(script: str) -> dict[str, object]:
     return json.loads(completed.stdout)
 
 
-def test_core_runtime_reset_has_no_static_backtest_imports():
-    imported = _imported_modules(ROOT / "core" / "runtime_reset.py")
+def test_runtime_lifecycle_reset_has_no_static_backtest_imports():
+    imported = _imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
     assert all(not module.startswith("backtest") for module in imported)
 
 
@@ -123,8 +131,8 @@ def test_core_strategy_runtime_has_no_static_strategies_imports():
     assert all(not module.startswith("strategies") for module in imported)
 
 
-def test_core_market_rules_has_no_static_config_imports():
-    imported = _imported_modules(ROOT / "core" / "market_rules.py")
+def test_trading_market_rules_has_no_static_config_imports():
+    imported = _imported_modules(ROOT / "trading" / "market_rules.py")
     assert all(not module.startswith("config") for module in imported)
 
 
@@ -134,20 +142,10 @@ def test_core_market_timing_has_no_static_config_or_data_imports():
     assert all(not module.startswith("data") for module in imported)
 
 
-def test_factorlab_bridge_has_no_static_factors_imports():
-    imported = _imported_modules(ROOT / "projects" / "factor_research" / "factorlab" / "bridge.py")
-    assert all(not module == "projects.factor_research.factors" for module in imported)
-
-
-def test_factorlab_runner_has_no_static_factors_imports():
-    imported = _imported_modules(ROOT / "projects" / "factor_research" / "factorlab" / "runner.py")
-    assert all(not module == "projects.factor_research.factors" for module in imported)
-
-
 def test_core_layer_has_no_static_upper_layer_imports():
     _assert_no_forbidden_import_prefixes(
         base_dirs=("core",),
-        forbidden_prefixes=("app", "ai", "backtest", "web"),
+        forbidden_prefixes=("app", "backtest", "trading", "web"),
     )
 
 
@@ -271,7 +269,7 @@ def test_active_code_has_no_removed_timing_or_shared_price_apis():
         "strategies.strategy_utils",
     )
     violations: list[str] = []
-    for dirname in ("strategies", "web/strategy_library", "web", "projects/factor_research/factorlab"):
+    for dirname in ("strategies", "web/strategy_library", "web"):
         base = ROOT / dirname
         if not base.is_dir():
             continue
@@ -280,6 +278,81 @@ def test_active_code_has_no_removed_timing_or_shared_price_apis():
             found = [token for token in forbidden_tokens if token in text]
             if found:
                 violations.append(f"{path.relative_to(ROOT)} -> {found}")
+
+    assert violations == []
+
+
+def test_removed_core_boundary_modules_stay_removed() -> None:
+    removed_paths = (
+        ROOT / "ai",
+        ROOT / "docs" / "ai",
+        ROOT / "core" / "price_cache.py",
+        ROOT / "core" / "price_frame_cache.py",
+        ROOT / "core" / "price_l2_cache.py",
+        ROOT / "core" / "runtime_cache.py",
+        ROOT / "core" / "shared_price_cache.py",
+        ROOT / "core" / "reset_registry.py",
+        ROOT / "core" / "runtime_reset.py",
+        ROOT / "core" / "trade_state_machine.py",
+        ROOT / "core" / "market_rules.py",
+        ROOT / "core" / "signal_guardrails.py",
+        ROOT / "data" / "shared_price_cache.py",
+        ROOT / "research",
+        ROOT / "projects" / "factor_research",
+        ROOT / "app" / "session_engine_selector.py",
+        ROOT / "app" / "engine_v2_session_runner.py",
+        ROOT / "app" / "engine_v2_rule_loader.py",
+        ROOT / "web" / "backtest_runner.py",
+        ROOT / "web" / "codex_bridge.py",
+        ROOT / "web" / "docs" / "CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md",
+        ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "ai.py",
+        ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "production" / "ai.py",
+    )
+    assert [str(path.relative_to(ROOT)) for path in removed_paths if path.exists()] == []
+
+
+def test_source_tree_has_no_removed_core_boundary_imports() -> None:
+    core_prefix = "core" + "."
+    data_prefix = "data" + "."
+    legacy_generation_pkg = "a" + "i"
+    legacy_runtime_name = "run_" + legacy_generation_pkg + "_runtime"
+    legacy_surface_name = legacy_generation_pkg + "_surface"
+    forbidden_tokens = (
+        "import " + legacy_generation_pkg,
+        "from " + legacy_generation_pkg,
+        core_prefix + "price_cache",
+        core_prefix + "price_frame_cache",
+        core_prefix + "price_l2_cache",
+        core_prefix + "runtime_cache",
+        core_prefix + "shared_price_cache",
+        core_prefix + "reset_registry",
+        core_prefix + "runtime_reset",
+        core_prefix + "trade_state_machine",
+        core_prefix + "market_rules",
+        core_prefix + "signal_guardrails",
+        data_prefix + "shared_price_cache",
+        "engine_v2.adapters." + legacy_generation_pkg,
+        "engine_v2.adapters.production." + legacy_generation_pkg,
+        "app.session_engine_selector",
+        "app.engine_v2_session_runner",
+        "app.engine_v2_rule_loader",
+        "web.backtest_runner",
+        "web.codex_bridge",
+        "projects.factor_research",
+        "import research",
+        "from research",
+        legacy_runtime_name,
+        legacy_surface_name,
+    )
+    violations: list[str] = []
+    current_test = Path(__file__).resolve()
+    for path in _iter_python_files():
+        if path.resolve() == current_test:
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = [token for token in forbidden_tokens if token in text]
+        if found:
+            violations.append(f"{path.relative_to(ROOT)} -> {found}")
 
     assert violations == []
 
@@ -293,23 +366,18 @@ def test_data_layer_has_no_static_strategy_imports():
 
 def test_domain_layers_do_not_depend_on_application_entrypoints():
     _assert_no_forbidden_import_prefixes(
-        base_dirs=("backtest", "data", "strategies"),
-        forbidden_prefixes=("app", "ai", "web"),
+        base_dirs=("backtest", "data", "strategies", "trading"),
+        forbidden_prefixes=("app", "web"),
     )
 
 
-def test_non_research_code_has_no_static_research_imports():
+def test_main_project_code_has_no_static_research_imports():
     targets = [
         ROOT / "app",
-        ROOT / "ai",
         ROOT / "backtest",
         ROOT / "config",
         ROOT / "core",
         ROOT / "data",
-        ROOT / "projects" / "factor_research" / "factorlab",
-        ROOT / "projects" / "factor_research" / "factors",
-        ROOT / "projects" / "factor_research" / "tools",
-        ROOT / "projects" / "factor_research" / "tests",
         ROOT / "strategies",
         ROOT / "tools",
         ROOT / "web",
@@ -319,36 +387,55 @@ def test_non_research_code_has_no_static_research_imports():
         for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
             imported = _imported_modules(path)
             assert all(not module.startswith("research") for module in imported), str(path.relative_to(ROOT))
+            assert all(not module.startswith("projects.factor_research") for module in imported), str(path.relative_to(ROOT))
 
 
-def test_ai_backtest_executor_uses_app_session_facade_only():
-    imported = _imported_modules(ROOT / "ai" / "backtest_executor.py")
-    assert "app.backtest_session_service" in imported
-    assert "backtest.portfolio_runner" not in imported
-    assert "core.execution_policy" not in imported
-    assert "core.strategy_spec" not in imported
-    assert "strategies" not in imported
+def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
+    removed_paths = (
+        ROOT / "app" / "session_engine_selector.py",
+        ROOT / "app" / "engine_v2_session_runner.py",
+        ROOT / "app" / "engine_v2_rule_loader.py",
+        ROOT / "strategy_authoring" / "v2_signal_contract.py",
+        ROOT / "strategy_authoring" / "v2_rule_contract.py",
+        ROOT / "tests_support" / "v2_runtime_smoke.py",
+        ROOT / "tools" / "v2_acceptance_support.py",
+        ROOT / "tools" / "real_backtest_acceptance_matrix.py",
+        ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "production" / "consumer_cutover.py",
+        ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "shadow_v1_bridge.py",
+    )
+    assert [str(path.relative_to(ROOT)) for path in removed_paths if path.exists()] == []
 
 
-def test_session_engine_selector_does_not_use_v2_compat_mapper():
-    imported = _imported_modules(ROOT / "app" / "session_engine_selector.py")
+def test_engine_v2_source_does_not_import_main_project_packages() -> None:
+    v2_src = ROOT / "projects" / "engine_v2" / "src"
+    forbidden_prefixes = (
+        "app",
+        "backtest",
+        "config",
+        "core",
+        "data",
+        "strategies",
+        "trading",
+        "web",
+    )
+    violations: list[str] = []
+    for path in sorted(v2_src.rglob("*.py"), key=lambda p: str(p).casefold()):
+        imported = _absolute_imported_modules(path)
+        forbidden = sorted(
+            module
+            for module in imported
+            if any(_module_matches_prefix(module, prefix) for prefix in forbidden_prefixes)
+        )
+        if forbidden:
+            violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
 
-    assert "app.v2_request_mapper" not in imported
-    assert "engine_v2_session_runner" in imported
-
-
-def test_engine_v2_session_runner_has_no_static_v1_engine_imports():
-    imported = _imported_modules(ROOT / "app" / "engine_v2_session_runner.py")
-
-    assert all(not module.startswith("backtest") for module in imported)
+    assert violations == []
 
 
 def test_web_entrypoints_use_shared_web_execution_facade():
-    runner_imported = _imported_modules(ROOT / "web" / "backtest_runner.py")
     library_imported = _imported_modules(ROOT / "web" / "library.py")
     execution_imported = _imported_modules(ROOT / "web" / "execution.py")
 
-    assert "execution" in runner_imported
     assert "web.execution" in library_imported
     assert "app.backtest_session_service" in execution_imported
 
@@ -439,48 +526,6 @@ print(json.dumps({
     }
 
 
-def test_evaluate_factor_tool_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import projects.factor_research.tools.evaluate_factor
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "factorlab": "projects.factor_research.factorlab" in sys.modules,
-    "factorlab.runner": "projects.factor_research.factorlab.runner" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "factorlab": False,
-        "factorlab.runner": False,
-    }
-
-
-def test_factorlab_evaluate_factor_tool_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import projects.factor_research.factorlab.tools.evaluate_factor
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "factorlab": "projects.factor_research.factorlab" in sys.modules,
-    "factorlab.runner": "projects.factor_research.factorlab.runner" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "factorlab": True,
-        "factorlab.runner": False,
-    }
-
-
 def test_check_topn_slice_tool_import_stays_lightweight() -> None:
     state = _run_python_json(
         """
@@ -567,19 +612,17 @@ def test_engine_metrics_uses_execution_semantics_helper_layer():
 
     assert "execution_semantics" in main_imported
     assert "execution_semantics" in fastpath_imported
-    assert "core.trade_state_machine" not in main_imported
-    assert "core.trade_state_machine" not in fastpath_imported
+    assert "backtest.trade_state_machine" not in main_imported
+    assert "backtest.trade_state_machine" not in fastpath_imported
     assert "resolve_trade_flags_from_frames(" in main_text
     assert "resolve_trade_flags(" in fastpath_text
     assert "apply_trade_state_machine(" not in main_text
     assert "apply_trade_state_machine(" not in fastpath_text
 
 
-def test_research_code_has_no_static_app_ai_web_tooling_imports():
-    forbidden_prefixes = ("app", "ai", "web", "tools", "tests", "tests_support")
-    for path in sorted((ROOT / "research").rglob("*.py"), key=lambda p: str(p).casefold()):
-        imported = _imported_modules(path)
-        assert all(not module.startswith(forbidden_prefixes) for module in imported), str(path.relative_to(ROOT))
+def test_research_and_factor_subsystems_stay_removed() -> None:
+    assert not (ROOT / "research").exists()
+    assert not (ROOT / "projects" / "factor_research").exists()
 
 
 def test_source_tree_has_no_legacy_qualified_strategy_package_references():
@@ -595,46 +638,23 @@ def test_source_tree_has_no_legacy_qualified_strategy_package_references():
     assert violations == []
 
 
-def test_ai_web_server_has_no_legacy_generation_bridge_or_parallel_state() -> None:
-    imported = _imported_modules(ROOT / "ai" / "web_server.py")
-    text = (ROOT / "ai" / "web_server.py").read_text(encoding="utf-8")
-
-    assert "web_generation" not in imported
-    assert not (ROOT / "ai" / "web_generation.py").exists()
-    for token in (
-        "current_job = None",
-        "job_results = None",
-        "job_error = None",
-        "def _build_legacy_status_payload(",
-        "def _build_qwen_client(",
-        "def _run_generation(",
-        "def _run_generation_basic(",
-        "def _run_generation_optimize(",
-    ):
-        assert token not in text
+def test_ai_package_and_runtime_entrypoints_stay_removed() -> None:
+    assert not (ROOT / "ai" / "__init__.py").exists()
+    assert not (ROOT / "ai" / "web_server.py").exists()
+    assert not (ROOT / "ai" / "cli.py").exists()
+    assert not (ROOT / "ai" / "backtest_executor.py").exists()
 
 
-def test_ai_web_server_consolidates_runtime_state_into_private_state_objects() -> None:
-    text = (ROOT / "ai" / "web_server.py").read_text(encoding="utf-8")
+def test_active_source_tree_has_no_ai_imports() -> None:
+    from_token = "from " + "ai"
+    import_token = "import " + "ai"
+    violations: list[str] = []
+    for path in _iter_python_files():
+        text = path.read_text(encoding="utf-8")
+        if from_token in text or import_token in text:
+            violations.append(str(path.relative_to(ROOT)))
 
-    for token in (
-        "JOB_STORE: dict[str, JobRecord] = {}",
-        "JOB_LOCK = threading.Lock()",
-        "CONFIG_LOCK = threading.Lock()",
-        "USER_LAST_STRATEGY: dict[str, dict] = {}",
-        "USER_LAST_JOB: dict[str, str] = {}",
-        "LOGIN_ATTEMPTS: dict[str, deque[datetime]] = {}",
-        "LOGIN_LOCK = threading.Lock()",
-    ):
-        assert token not in text
-
-    for token in (
-        "class _WebJobState:",
-        "class _LoginAttemptState:",
-        "_WEB_JOB_STATE = _WebJobState()",
-        "_LOGIN_ATTEMPT_STATE = _LoginAttemptState()",
-    ):
-        assert token in text
+    assert violations == []
 
 
 def test_source_tree_uses_dataframe_schema_for_heavy_normalizers() -> None:
@@ -902,7 +922,7 @@ import sys
 import core
 
 print(json.dumps({
-    "core.runtime_cache": "core.runtime_cache" in sys.modules,
+    "core.caching.runtime_cache": "core.caching.runtime_cache" in sys.modules,
     "core.strategy_spec": "core.strategy_spec" in sys.modules,
     "core.execution_policy": "core.execution_policy" in sys.modules,
 }))
@@ -910,13 +930,13 @@ print(json.dumps({
     )
 
     assert payload == {
-        "core.runtime_cache": False,
+        "core.caching.runtime_cache": False,
         "core.strategy_spec": False,
         "core.execution_policy": False,
     }
 
 
-def test_core_package_lazy_exports_still_resolve_public_names() -> None:
+def test_core_package_lazy_exports_still_resolve_public_names_without_runtime_cache_facade() -> None:
     payload = _run_python_json(
         """
 import json
@@ -925,11 +945,11 @@ import sys
 import core
 
 _ = core.get_execution_policy
-_ = core.RuntimeCache
 _ = core.get_strategy_spec
 
 print(json.dumps({
-    "core.runtime_cache": "core.runtime_cache" in sys.modules,
+    "has_runtime_cache_facade": hasattr(core, "RuntimeCache"),
+    "core.caching.runtime_cache": "core.caching.runtime_cache" in sys.modules,
     "core.strategy_spec": "core.strategy_spec" in sys.modules,
     "core.execution_policy": "core.execution_policy" in sys.modules,
 }))
@@ -937,7 +957,8 @@ print(json.dumps({
     )
 
     assert payload == {
-        "core.runtime_cache": True,
+        "has_runtime_cache_facade": False,
+        "core.caching.runtime_cache": False,
         "core.strategy_spec": True,
         "core.execution_policy": True,
     }

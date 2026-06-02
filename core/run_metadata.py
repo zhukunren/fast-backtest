@@ -13,16 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from core.artifact_schema import RUN_METADATA_SCHEMA_VERSION
-from core.price_l2_cache import PriceParquetL2Cache, default_price_l2_cache_dir
+from core.caching.price_l2 import PriceParquetL2Cache, default_price_l2_cache_dir
 
 
 _SENSITIVE_ENV_KEYS = {
     "MYSQL_PASSWORD",
-    "QWEN_API_KEY",
     "TUSHARE_TOKEN",
     "TS_TOKEN",
-    "AI_API_KEY",
-    "OPENAI_API_KEY",
 }
 
 
@@ -379,17 +376,6 @@ def build_run_metadata(
         "TRADE_CALENDAR_MISSING_WARN_RATIO",
         "PYDANTIC_VALIDATE",
         "PYDANTIC_VALIDATE_SAMPLE",
-        "AI_OUTPUT_DIR",
-        "AI_MODEL",
-        "AI_TEMPERATURE",
-        "AI_MAX_TOKENS",
-        "AI_MAX_ITERS",
-        "AI_TIMEOUT_SEC",
-        "AI_CANDIDATES_PER_ITER",
-        "AI_CANDIDATE_GEN_WORKERS",
-        "AI_STATIC_VALIDATE",
-        "AI_MIN_TRADES",
-        "AI_MIN_NUM_DAYS",
         "DIAGNOSTICS_ENABLED",
         "DIAGNOSTICS_MULTI_START_ENABLED",
         "DIAGNOSTICS_MULTI_START_STEP_DAYS",
@@ -417,7 +403,6 @@ def build_run_metadata(
         "SUBMISSION_SUITE_CASE",
         "TUSHARE_TOKEN",
         "TS_TOKEN",
-        "QWEN_API_KEY",
         "TC_ENABLE",
         "TC_COMMISSION_RATE",
         "TC_MIN_COMMISSION",

@@ -8,7 +8,7 @@ import pandas as pd
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
-from core.price_cache import PriceDataCache
+from core.caching.price_data_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
 from ..topn_trade_segments import (

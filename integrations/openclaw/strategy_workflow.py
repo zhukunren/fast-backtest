@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     init_parser = subparsers.add_parser("init", help="Scaffold a generated strategy file from a repo template.")
     init_parser.add_argument("--strategy-name", required=True, help="Logical strategy name, for example mean_reversion.")
-    init_parser.add_argument("--template", choices=["basic", "factor"], default="basic")
+    init_parser.add_argument("--template", choices=["basic"], default="basic")
     init_parser.add_argument("--overwrite", action="store_true", help="Overwrite an existing generated file.")
 
     run_parser = subparsers.add_parser("run", help="Validate then backtest an existing strategy module.")
@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Scaffold if needed, then validate and backtest the generated strategy in one call.",
     )
     full_parser.add_argument("--strategy-name", required=True, help="Logical strategy name, for example mean_reversion.")
-    full_parser.add_argument("--template", choices=["basic", "factor"], default="basic")
+    full_parser.add_argument("--template", choices=["basic"], default="basic")
     full_parser.add_argument("--overwrite", action="store_true", help="Overwrite an existing generated file.")
     full_parser.add_argument("--protocol", default="")
     full_parser.add_argument("--validation-output-root", default="")

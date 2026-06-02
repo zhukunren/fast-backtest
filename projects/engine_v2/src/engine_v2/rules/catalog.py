@@ -77,7 +77,7 @@ def resolve_rule_profile_spec(
     )
 
 
-def build_ai_draft_rule_profile(
+def build_draft_rule_profile(
     *,
     template_id: str,
     owner: str,
@@ -189,7 +189,7 @@ def _merge_section(
 
 __all__ = [
     "approve_rule_profile",
-    "build_ai_draft_rule_profile",
+    "build_draft_rule_profile",
     "build_builtin_rule_template_catalog",
     "bump_rule_profile_version",
     "deprecate_rule_profile",

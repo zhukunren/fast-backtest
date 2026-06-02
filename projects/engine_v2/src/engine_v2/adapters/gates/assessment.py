@@ -519,7 +519,6 @@ def build_shadow_gate_assessment(
                         "main_project_runtime_chain",
                         "default_engine_entrypoint",
                         "web_surface",
-                        "ai_surface",
                     ],
                     "current_consumer_boundary": "v2_internal_shadow_and_runtime_adapters_only",
                     "default_entrypoint_status": "blocked",

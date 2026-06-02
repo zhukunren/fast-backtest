@@ -188,33 +188,12 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 
 
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
-    engine = _pick_section_text(parser, "run", "engine", env="RUN_ENGINE", fallback="v2", lower=True)
-    if engine not in {"v1", "v2"}:
-        engine = "v2"
-    v2_runner_mode = _pick_section_text(
-        parser,
-        "run",
-        "v2_runner_mode",
-        env="RUN_V2_RUNNER_MODE",
-        fallback="interleaved",
-        lower=True,
-    )
-    v2_rule_module = _pick_section_text(
-        parser,
-        "run",
-        "v2_rule_module",
-        env="V2_RULE_MODULE",
-        fallback="",
-    )
     run_mode = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
     if run_mode in {"signal", "single_stock"}:
         run_mode = "single"
     if run_mode not in {"curve", "assess", "single"}:
         run_mode = "curve"
     return RunConfig(
-        engine=engine,
-        v2_runner_mode=v2_runner_mode,
-        v2_rule_module=v2_rule_module,
         run_mode=run_mode,
         clear_outputs=_pick_section_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),
         clear_all_tables=_pick_section_bool(

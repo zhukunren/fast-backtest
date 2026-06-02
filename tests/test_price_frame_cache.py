@@ -8,14 +8,14 @@ import pytest
 
 from backtest.engine_batch_support import MappingPriceFrameCacheAdapter, SlicePriceFrameCacheAdapter
 from core.exceptions import DataValidationError
-from core.price_cache import PriceDataCache
-from core.price_l2_cache import PriceParquetL2Cache
-from core.price_frame_cache import (
+from core.caching.price_data_cache import PriceDataCache
+from core.caching.price_l2 import PriceParquetL2Cache
+from core.caching.price_frame import (
     normalize_price_cache_code,
     normalized_price_cache_codes,
     slice_price_frame_by_date,
 )
-from core.shared_price_cache import SharedPriceFrameCache
+from core.caching.shared_price_cache import SharedPriceFrameCache
 
 
 pytestmark = pytest.mark.unit

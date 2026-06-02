@@ -6,7 +6,6 @@
 
 - `docs/agent/README.md`
 - `docs/agent/RUNBOOK.md`
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
 - `docs/validation/strategy_validation.md`
 
 ## 1. 目录职责

@@ -263,9 +263,6 @@ function onUpdateWindow(field: 'start_time' | 'end_time', value: string) {
       <button class="secondary-btn" type="button" :disabled="runDisabled" @click="onToggleCompare">
         {{ selected ? '已加入对比' : '加入对比' }}
       </button>
-      <a class="secondary-btn" :href="`/strategy/${encodeURIComponent(item.name)}/codex`">
-        Codex 开发
-      </a>
     </div>
 
     <div class="strategy-foot">

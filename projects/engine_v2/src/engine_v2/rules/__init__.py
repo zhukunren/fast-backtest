@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .catalog import (
     approve_rule_profile,
-    build_ai_draft_rule_profile,
+    build_draft_rule_profile,
     build_builtin_rule_template_catalog,
     bump_rule_profile_version,
     deprecate_rule_profile,
@@ -13,7 +13,7 @@ from .catalog import (
     list_publishable_rule_templates,
     resolve_rule_profile_spec,
 )
-from .authoring_contract import build_ai_rule_authoring_contract
+from .authoring_contract import build_rule_authoring_contract
 from .capabilities import build_rule_capability_registry
 from .compiler import build_broker_rule_profile, compile_rule_profile
 from .explain import diff_rule_profiles, summarize_rule_profile
@@ -78,8 +78,8 @@ __all__ = [
     "RuleRepositoryActor",
     "TemplateMetadata",
     "approve_rule_profile",
-    "build_ai_draft_rule_profile",
-    "build_ai_rule_authoring_contract",
+    "build_draft_rule_profile",
+    "build_rule_authoring_contract",
     "build_builtin_rule_template_catalog",
     "build_broker_rule_profile",
     "build_cn_a_share_cash_v1_template",

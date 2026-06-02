@@ -79,12 +79,12 @@ def check_strategy_source(
 
     funcs = _function_defs(tree)
     issues: list[dict[str, str]] = []
-    if not any(name in funcs for name in (*REQUIRED_FUNCTIONS, "build_v2_signals")):
+    if not any(name in funcs for name in REQUIRED_FUNCTIONS):
         issues.append(
             {
                 "severity": "error",
                 "code": "missing_function",
-                "message": "missing trade_function() or build_v2_signals()",
+                "message": "missing trade_function()",
             }
         )
 
@@ -137,7 +137,6 @@ def check_strategy_source(
         "functions": sorted(funcs, key=str.casefold),
         "has_panel_features": "build_panel_features" in funcs,
         "has_panel_signals": "build_panel_signals" in funcs,
-        "has_v2_signals": "build_v2_signals" in funcs,
         "issues": issues,
     }
 

@@ -298,7 +298,6 @@ def test_runtime_surface_contract_freezes_internal_boundary() -> None:
     assert "production_runtime_surface" in contract.blocked_surfaces
     assert "default_entrypoint_surface" in contract.blocked_surfaces
     assert "web_surface" in contract.blocked_surfaces
-    assert "ai_surface" in contract.blocked_surfaces
 
     manifest = contract.to_manifest()
     assert manifest["surface"] == "v2_internal_non_fixed_runtime_adapter"
@@ -1626,7 +1625,6 @@ def test_runtime_adapter_rejects_blocked_rollout_surface_tags() -> None:
         "main_project_runtime_chain",
         "main_project_cli_entrypoint",
         "web_surface",
-        "ai_surface",
     ):
         with pytest.raises(ValueError, match="blocked until rollout gate opens"):
             RuntimeAdapterRequest(engine_request=request, surface=blocked_surface)

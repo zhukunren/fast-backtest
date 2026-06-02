@@ -14,11 +14,8 @@ if str(ROOT) not in sys.path:
 
 import tools.data_quality_audit as data_quality_audit
 import tools.ci_smoke as ci_smoke
-import projects.factor_research.factorlab.tools.evaluate_factor as evaluate_factor
-import projects.factor_research.tools.evaluate_factor as factor_project_evaluate_factor
 import tools.performance_budget as performance_budget
 import tools.quality_gate as quality_gate
-import tools.real_backtest_acceptance_matrix as real_backtest_acceptance_matrix
 import tools.run_curated_regression as run_curated_regression
 import tools.strategy_static_check as strategy_static_check
 import tools.validate_strategy as validate_strategy
@@ -74,107 +71,6 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
     assert "decision=accept" in stdout
 
 
-def test_evaluate_factor_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsys) -> None:
-    fake_cfg = SimpleNamespace(
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
-        factors=SimpleNamespace(
-            horizons=(1, 5),
-            quantiles=5,
-            min_cross_section_size=10,
-            max_stocks_per_run=20,
-            output_dir=str(tmp_path / "factor_out"),
-        ),
-    )
-    seen: dict[str, object] = {}
-
-    class _FakeRequest:
-        def __init__(self, **kwargs) -> None:
-            seen["request_kwargs"] = kwargs
-
-    class _FakeResult:
-        def to_dict(self) -> dict[str, object]:
-            return {"status": "ok", "factor_ref": "factors.demo"}
-
-    class _FakeRunner:
-        def __init__(self, *, cfg) -> None:
-            seen["runner_cfg"] = cfg
-
-        def evaluate(self, request):
-            seen["request_obj"] = request
-            return _FakeResult()
-
-    monkeypatch.setattr(
-        evaluate_factor,
-        "_load_factor_eval_deps",
-        lambda: (lambda *, reload=False: fake_cfg, _FakeRequest, _FakeRunner),
-    )
-    monkeypatch.setattr(
-        evaluate_factor.argparse.ArgumentParser,
-        "parse_args",
-        lambda self: SimpleNamespace(
-            factor_ref="factors.demo",
-            start="20240201",
-            end="20240228",
-            train_end="20240215",
-            validation_end="20240220",
-            horizons="1,10",
-            quantiles=7,
-            min_cross_section_size=12,
-            max_stocks=30,
-            n_jobs=3,
-            preload_prices=True,
-            progress=True,
-            output_dir=str(tmp_path / "out"),
-            stock=["000001.SZ", "000002.SZ"],
-            register=True,
-            neutralize_size=True,
-            neutralize_industry=False,
-        ),
-    )
-
-    rc = evaluate_factor.main()
-
-    assert rc == 0
-    assert seen["runner_cfg"] is fake_cfg
-    assert seen["request_kwargs"] == {
-        "factor_ref": "factors.demo",
-        "start_time": "20240201",
-        "end_time": "20240228",
-        "horizons": (1, 10),
-        "quantiles": 7,
-        "min_cross_section_size": 12,
-        "max_stocks": 30,
-        "output_dir": str(tmp_path / "out"),
-        "register": True,
-        "neutralize_size": True,
-        "neutralize_industry": False,
-        "train_end_time": "20240215",
-        "validation_end_time": "20240220",
-        "limit_stock_codes": ("000001.SZ", "000002.SZ"),
-        "n_jobs": 3,
-        "preload_prices": True,
-        "progress": True,
-    }
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["status"] == "ok"
-
-
-def test_legacy_evaluate_factor_wrapper_delegates_to_factorlab_tool(monkeypatch) -> None:
-    seen: dict[str, bool] = {}
-
-    class _FakeImpl:
-        argparse = None
-
-        def main(self) -> int:
-            seen["called"] = True
-            return 0
-
-    monkeypatch.setattr(factor_project_evaluate_factor, "_load_impl", lambda: _FakeImpl())
-
-    assert factor_project_evaluate_factor.main() == 0
-    assert seen["called"] is True
-
-
 def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         run_curated_regression,
@@ -187,6 +83,16 @@ def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypat
     assert rc == 0
     lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert lines == [run_curated_regression.format_pytest_command("integration")]
+
+
+def test_run_curated_regression_references_existing_pytest_paths() -> None:
+    missing = [
+        path
+        for paths in run_curated_regression.CURATED_GROUPS.values()
+        for path in paths
+        if not (run_curated_regression.ROOT / path).exists()
+    ]
+    assert missing == []
 
 
 def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> None:
@@ -508,35 +414,3 @@ def test_performance_budget_detects_elapsed_regression() -> None:
     assert payload["violations"][0]["kind"] == "elapsed_regression_exceeded"
 
 
-def test_real_backtest_acceptance_matrix_wraps_strategy_and_panel(monkeypatch, tmp_path) -> None:
-    calls: list[dict[str, object]] = []
-
-    def _fake_run_engine_matrix(**kwargs):
-        calls.append(kwargs)
-        return {
-            "summary": {
-                "case_count": 1,
-                "completed_pairs": 1,
-                "v2_only_completed": 0,
-                "within_tolerance": 1,
-                "semantic_gaps": 0,
-                "v2_blockers": 0,
-                "v1_control_blockers": 0,
-                "engine_failures": 0,
-                "incomplete_matrix": 0,
-            }
-        }
-
-    monkeypatch.setattr(real_backtest_acceptance_matrix, "run_engine_matrix", _fake_run_engine_matrix)
-    payload = real_backtest_acceptance_matrix.run_project_matrix(
-        strategies=("strategies.demo",),
-        windows=(("20240101", "20240131"),),
-        engines=("v2",),
-        panel_sources=("off", "parquet"),
-        output_dir=tmp_path,
-    )
-
-    assert payload["summary"]["matrix_count"] == 2
-    assert payload["summary"]["within_tolerance"] == 2
-    assert [call["strategy"] for call in calls] == ["strategies.demo", "strategies.demo"]
-    assert [matrix["panel_source"] for matrix in payload["matrices"]] == ["off", "parquet"]

@@ -3,7 +3,7 @@ Section loaders for app config.
 """
 from __future__ import annotations
 
-from .sections_integrations import build_ai, build_diagnostics, build_factors, build_mysql, build_tushare
+from .sections_integrations import build_diagnostics, build_mysql, build_tushare
 from .sections_runtime import (
     build_backtest,
     build_joblib,
@@ -16,10 +16,8 @@ from .sections_runtime import (
 from .sections_trading import build_portfolio, build_trade_constraints, build_transaction_cost
 
 __all__ = [
-    "build_ai",
     "build_backtest",
     "build_diagnostics",
-    "build_factors",
     "build_joblib",
     "build_mysql",
     "build_panel",

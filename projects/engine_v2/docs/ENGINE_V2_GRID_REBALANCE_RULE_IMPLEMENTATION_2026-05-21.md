@@ -6,7 +6,7 @@
 
 ## 背景
 
-V2 的目标是让 AI 在模板约束下生成交易规则 DSL，再由 V2 编译器落地到可回测 runtime。`topn_equal_weight`、`sequential_entry` 与融资模板已经证明主链可用，但还缺少一个真正体现“状态型交易规则可扩展”的 production family。
+V2 的目标是让 Codex/template authoring 在模板约束下生成交易规则 DSL，再由 V2 编译器落地到可回测 runtime。`topn_equal_weight`、`sequential_entry` 与融资模板已经证明主链可用，但还缺少一个真正体现“状态型交易规则可扩展”的 production family。
 
 本轮选择 `grid_rebalance` 作为第一条状态型交易规则：它比单纯 TopN 更接近用户自然语言里的“网格交易”，同时仍可限定在 long-only、日频、信号触发的安全边界内。
 
@@ -59,7 +59,7 @@ portfolio.grid_reduce_pct = positive number in (0, 1]
 
 - `RuleProfileSpec` schema 接受并校验 grid 字段。
 - `compile_rule_profile()` 编译出 `MaxPositionsPortfolioPolicy(GridRebalancePortfolioPolicy)`。
-- AI authoring contract 把 `grid_rebalance` 标记为 `implemented`，并提供可编译示例。
+- authoring contract 把 `grid_rebalance` 标记为 `implemented`，并提供可编译示例。
 - portfolio policy 覆盖基础仓、跌破加仓、涨过减仓、未触发拒单。
 - V2 docs index / validation note 更新当前 production 可编译规则族。
 - `MaxPositionsPortfolioPolicy` 已改为按持仓数量追踪容量，部分 grid reduce 不会误释放固定槽位。
@@ -67,5 +67,5 @@ portfolio.grid_reduce_pct = positive number in (0, 1]
 ## 验证命令
 
 ```powershell
-python -m pytest tests/test_portfolio_policy.py tests/test_rule_profile_schema.py tests/test_rule_profile_semantics.py tests/test_rule_profile_templates.py tests/test_rule_profile_catalog.py tests/test_rule_profile_compiler.py tests/test_rule_profile_ai_contract.py -q -p no:cacheprovider
+python -m pytest tests/test_portfolio_policy.py tests/test_rule_profile_schema.py tests/test_rule_profile_semantics.py tests/test_rule_profile_templates.py tests/test_rule_profile_catalog.py tests/test_rule_profile_compiler.py tests/test_rule_profile_authoring_contract.py -q -p no:cacheprovider
 ```

@@ -13,6 +13,19 @@ from .models import (
 )
 
 
+def _parse_stock_code_list(raw: Any) -> tuple[str, ...] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        values = [item.strip() for item in raw.split(",")]
+    elif isinstance(raw, list):
+        values = [str(item).strip() for item in raw]
+    else:
+        raise TypeError("validation case.stock_code_list must be a list or comma-separated string")
+    codes = tuple(item for item in values if item)
+    return codes or None
+
+
 def load_protocol(path: str | Path) -> StrategyValidationProtocol:
     protocol_path = Path(path)
     payload = json.loads(protocol_path.read_text(encoding="utf-8"))
@@ -45,6 +58,7 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
                 end_time=str(item.get("end_time") or "").strip(),
                 gate_required=bool(item.get("gate_required", True)),
                 overrides=ensure_dict(item.get("overrides"), label=f"case[{name}].overrides"),
+                stock_code_list=_parse_stock_code_list(item.get("stock_code_list")),
             )
         )
 

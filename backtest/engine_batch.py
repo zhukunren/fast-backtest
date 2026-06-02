@@ -45,7 +45,7 @@ _PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
 
 def __getattr__(name: str):
     if name == "SharedPriceFrameCache":
-        from core.shared_price_cache import SharedPriceFrameCache
+        from core.caching.shared_price_cache import SharedPriceFrameCache
 
         globals()[name] = SharedPriceFrameCache
         return SharedPriceFrameCache
@@ -293,7 +293,7 @@ def _adapt_panel_price_cache(
     cfg,
 ) -> tuple[object | None, object | None]:
     if frames_by_stock and max(1, int(n_jobs or 1)) > 1 and _panel_shared_cache_enabled(cfg):
-        from core.shared_price_cache import SharedPriceFrameCache
+        from core.caching.shared_price_cache import SharedPriceFrameCache
 
         shared_cache = SharedPriceFrameCache.from_frames(frames_by_stock)
         log_info(
@@ -491,7 +491,7 @@ def run_backtest_all_stocks(
         market_rank_start_read = resolved_window[0] if resolved_window is not None else start_time
         market_rank_end_read = resolved_window[1] if resolved_window is not None else end_time
         if price_cache is None:
-            from data.shared_price_cache import build_shared_price_frame_cache_from_mysql
+            from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 
             owned_shared_cache = build_shared_price_frame_cache_from_mysql(
                 stock_code_list,

@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from core.signal_guardrails import finalize_signals, preprocess_ohlcv
+from trading.signal_guardrails import finalize_signals, preprocess_ohlcv
 from strategies.factory import create_strategy_class
 from strategies.validation import validate_sort_spec_columns
 

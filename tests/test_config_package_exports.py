@@ -18,11 +18,9 @@ pytestmark = pytest.mark.unit
 
 def test_config_package_reexports_model_symbols() -> None:
     assert tuple(config_models.__all__) == (
-        "AIConfig",
         "AppConfig",
         "BacktestConfig",
         "DiagnosticsConfig",
-        "FactorsConfig",
         "JoblibConfig",
         "MysqlConfig",
         "PanelConfig",

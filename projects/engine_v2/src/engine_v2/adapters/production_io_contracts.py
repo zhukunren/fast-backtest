@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from engine_v2.adapters.runtime_surfaces import (
-    AI_SURFACE,
     DEFAULT_ENTRYPOINT_SURFACE,
     MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE,
     MAIN_PROJECT_RUNTIME_CHAIN_SURFACE,
@@ -29,7 +28,6 @@ _PRODUCTION_RUNTIME_BLOCKED_CALLERS = (
     MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE,
     DEFAULT_ENTRYPOINT_SURFACE,
     WEB_SURFACE,
-    AI_SURFACE,
 )
 
 PRODUCTION_IO_ADAPTER_CONTRACT = "production_io_adapter_contract"

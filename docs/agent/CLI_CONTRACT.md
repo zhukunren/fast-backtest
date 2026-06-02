@@ -12,7 +12,6 @@
 
 - `docs/agent/README.md`
 - `docs/agent/RUNBOOK.md`
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
 - `integrations/agent_runtime/README.md`
 
 ## 1. 当前支持的命令

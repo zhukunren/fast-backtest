@@ -28,33 +28,26 @@ from backtest.results import (
     SignalSelectionResult,
 )
 from core.output_utils import clear_output_files
-from core.price_cache import PriceDataCache
+from core.caching.price_data_cache import PriceDataCache
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = (
     "app",
-    "ai",
     "backtest",
     "config",
     "core",
     "data",
-    "projects/factor_research/factorlab",
-    "projects/factor_research/factors",
-    "projects/factor_research/tools",
-    "projects/factor_research/tests",
     "indicators",
-    "research",
     "strategies",
     "tests_support",
     "tools",
+    "trading",
     "web",
 )
 CONSUMER_RESULT_ACCESS_DIRS = (
     "app",
-    "ai",
-    "research",
     "tests_support",
     "tools",
     "web",
@@ -101,7 +94,13 @@ def _iter_python_files() -> list[Path]:
     files: list[Path] = []
     for dirname in SOURCE_DIRS:
         base = ROOT / dirname
-        files.extend(sorted(base.rglob("*.py")))
+        files.extend(
+            sorted(
+                p
+                for p in base.rglob("*.py")
+                if not any(part.startswith(".") for part in p.relative_to(ROOT).parts)
+            )
+        )
     return files
 
 
@@ -109,7 +108,13 @@ def _iter_python_files_in(directories: tuple[str, ...]) -> list[Path]:
     files: list[Path] = []
     for dirname in directories:
         base = ROOT / dirname
-        files.extend(sorted(base.rglob("*.py")))
+        files.extend(
+            sorted(
+                p
+                for p in base.rglob("*.py")
+                if not any(part.startswith(".") for part in p.relative_to(ROOT).parts)
+            )
+        )
     return files
 
 

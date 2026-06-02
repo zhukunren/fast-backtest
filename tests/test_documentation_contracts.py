@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import ast
 from pathlib import Path
 
 import pytest
@@ -13,163 +14,156 @@ if str(ROOT) not in sys.path:
 pytestmark = pytest.mark.unit
 
 
-DOC_CONTRACTS = {
-    ROOT / "docs" / "README.md": {
-        "active_entrypoints": "`docs/ACTIVE_ENTRYPOINTS.md`",
-        "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
-        "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
-        "slim_boundary": "`docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`",
-        "curated_runner": "`tools/run_curated_regression.py`",
-        "archive_index": "`docs/archive/README.md`",
-        "quick_regression_heading": "当前固定快速回归入口建议分三组维护：",
-    },
-    ROOT / "docs" / "architecture" / "README.md": {
-        "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
-        "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
-        "slim_boundary": "`docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`",
-        "curated_runner": "`tools/run_curated_regression.py`",
-        "archive_index": "`docs/archive/README.md`",
-        "quick_regression_heading": "固定快速回归清单建议分三组执行：",
-    },
-    ROOT / "docs" / "architecture" / "MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md": {
-        "curated_runner": "`tools/run_curated_regression.py`",
-        "quick_regression_heading": "当前固定快速回归入口建议分三组维护：",
-    },
-}
+ACTIVE_DOCS = (
+    ROOT / "README.md",
+    ROOT / "docs" / "README.md",
+    ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
+    ROOT / "docs" / "handbook.md",
+    ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
+    ROOT / "docs" / "architecture" / "README.md",
+    ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+    ROOT / "docs" / "validation" / "pydantic.md",
+    ROOT / "tools" / "README.md",
+    ROOT / "web" / "README.md",
+    ROOT / "web" / "docs" / "README.md",
+    ROOT / "strategies" / "templates" / "README.md",
+)
 
 
-def _extract_powershell_block(path: Path, heading: str) -> str:
-    text = path.read_text(encoding="utf-8")
-    heading_index = text.index(heading)
-    block_start = text.index("```powershell", heading_index)
-    block_end = text.index("```", block_start + len("```powershell"))
-    return text[block_start:block_end + 3].strip()
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
-def test_docs_indexes_keep_current_source_of_truth_links() -> None:
-    for path, contract in DOC_CONTRACTS.items():
-        text = path.read_text(encoding="utf-8")
-        active_plan = contract.get("active_plan")
-        current_architecture = contract.get("current_architecture")
-        curated_runner = contract.get("curated_runner")
-        archive_index = contract.get("archive_index")
-        active_entrypoints = contract.get("active_entrypoints")
-        slim_boundary = contract.get("slim_boundary")
-        if active_entrypoints is not None:
-            assert active_entrypoints in text, f"{path.relative_to(ROOT)} should point to ACTIVE_ENTRYPOINTS.md"
-        if active_plan is not None:
-            assert active_plan in text, f"{path.relative_to(ROOT)} should point to the active maintainability plan"
-        if current_architecture is not None:
-            assert current_architecture in text, f"{path.relative_to(ROOT)} should point to CURRENT_ARCHITECTURE.md"
-        if slim_boundary is not None:
-            assert slim_boundary in text, f"{path.relative_to(ROOT)} should point to the repository slim boundary"
-        if curated_runner is not None:
-            assert curated_runner in text, f"{path.relative_to(ROOT)} should mention the curated regression runner"
-        if archive_index is not None:
-            assert archive_index in text, f"{path.relative_to(ROOT)} should point to the archive index"
+def test_active_docs_point_to_current_source_of_truth() -> None:
+    docs_index = _read(ROOT / "docs" / "README.md")
+    root_readme = _read(ROOT / "README.md")
+    architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
+
+    for token in (
+        "`docs/ACTIVE_ENTRYPOINTS.md`",
+        "`docs/handbook.md`",
+        "`docs/architecture/CURRENT_ARCHITECTURE.md`",
+        "`docs/architecture/PROJECT_9_SCORE_READINESS.md`",
+        "`tools/README.md`",
+        "`web/README.md`",
+    ):
+        assert token in docs_index
+
+    assert "主项目只保留 V1 引擎" in root_readme
+    assert "projects/engine_v2/`，作为独立项目" in root_readme
+    assert "`docs/archive/README.md`" in docs_index
+    assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
 
 
 def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:
-    expected_block: str | None = None
+    expected_lines = (
+        "python tools/run_curated_regression.py --group unit",
+        "python tools/run_curated_regression.py --group integration",
+        "python tools/run_curated_regression.py --group e2e",
+    )
     for path in (
+        ROOT / "README.md",
         ROOT / "docs" / "README.md",
         ROOT / "docs" / "architecture" / "README.md",
-        ROOT / "docs" / "architecture" / "MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md",
     ):
-        heading = DOC_CONTRACTS[path]["quick_regression_heading"]
-        block = _extract_powershell_block(path, heading)
-        if expected_block is None:
-            expected_block = block
-            continue
-        assert block == expected_block, f"{path.relative_to(ROOT)} quick regression block drifted from the canonical list"
+        text = _read(path)
+        for line in expected_lines:
+            assert line in text, f"{path.relative_to(ROOT)} missing {line}"
 
 
-def test_claude_md_tracks_current_strategy_and_result_paths() -> None:
-    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-
-    assert "strategies/qualified/" not in text
-    assert "qualified/" not in text
-    assert "backtest/portfolio_stage.py" not in text
-    assert "backtest/run_result.py" not in text
-    assert "strategies/validated/" in text
-    assert "results.py" in text
-
-
-def test_agent_docs_index_and_rule_stay_wired() -> None:
-    docs_index = (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
-    agent_index = (ROOT / "docs" / "agent" / "README.md").read_text(encoding="utf-8")
-    cli_contract = (ROOT / "docs" / "agent" / "CLI_CONTRACT.md").read_text(encoding="utf-8")
-    mcp_contract = (ROOT / "docs" / "agent" / "MCP_CONTRACT.md").read_text(encoding="utf-8")
-    pydantic_doc = (ROOT / "docs" / "validation" / "pydantic.md").read_text(encoding="utf-8")
-    runbook = (ROOT / "docs" / "agent" / "RUNBOOK.md").read_text(encoding="utf-8")
-    boundaries = (
-        ROOT / "docs" / "agent" / "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md"
-    ).read_text(encoding="utf-8")
-    dry_run = (ROOT / "docs" / "agent" / "archive" / "DRY_RUN_2026-04-22.md").read_text(encoding="utf-8")
-    roadmap = (ROOT / "docs" / "ai" / "CODEX_NATIVE_ROADMAP_2026-04-22.md").read_text(
-        encoding="utf-8"
+def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
+    forbidden = (
+        "RUN_ENGINE",
+        "run.engine",
+        "v2_runner_mode",
+        "V2_RULE_MODULE",
+        "/api/v2",
+        "Codex 终端",
+        "AI Web",
+        "projects/factor_research",
+        "factor_driven_template.py",
+        "v2_panel_strategy_template.py",
+        "v2_rule_template.py",
+        "tools/v2_",
+        "app/engine_v2_session_runner.py",
+        "app/session_engine_selector.py",
+        "web/codex_bridge.py",
+        "web/backtest_runner.py",
     )
-    runtime_readme = (ROOT / "integrations" / "agent_runtime" / "README.md").read_text(
-        encoding="utf-8"
-    )
+    violations: list[str] = []
+    for path in ACTIVE_DOCS:
+        text = _read(path)
+        found = [token for token in forbidden if token in text]
+        if found:
+            violations.append(f"{path.relative_to(ROOT)} -> {found}")
+    assert violations == []
 
-    assert "`docs/agent/README.md`" in docs_index
-    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in docs_index
-    assert "`docs/agent/RUNBOOK.md`" in docs_index
-    assert "`docs/agent/CLI_CONTRACT.md`" in docs_index
-    assert "`docs/agent/MCP_CONTRACT.md`" in docs_index
-    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in docs_index
-    assert "`docs/agent/archive/DRY_RUN_2026-04-22.md`" in docs_index
-    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in docs_index
-    assert "`integrations/agent_runtime/README.md`" in docs_index
-    assert "`docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`" in agent_index
-    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in agent_index
-    assert "`docs/agent/RUNBOOK.md`" in agent_index
-    assert "`docs/agent/CLI_CONTRACT.md`" in agent_index
-    assert "`docs/agent/MCP_CONTRACT.md`" in agent_index
-    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in agent_index
-    assert "`docs/agent/archive/DRY_RUN_2026-04-22.md`" in agent_index
-    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in agent_index
-    assert "`integrations/agent_runtime/README.md`" in agent_index
-    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in roadmap
-    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in roadmap
-    assert "`docs/agent/RUNBOOK.md`" in roadmap
-    assert "`compare-runs`" in cli_contract
-    assert "`promote`" in cli_contract
-    assert "`topn_slice`" in cli_contract or "topn_slice" in cli_contract
-    assert "`regression`" in cli_contract or "regression" in cli_contract
-    assert "`evidence-ref`" in cli_contract or "evidence-ref" in cli_contract
-    assert "`validation_precheck_failed`" in cli_contract or "validation_precheck_failed" in cli_contract
-    assert "`backtest_precheck_failed`" in cli_contract or "backtest_precheck_failed" in cli_contract
-    assert "`module_not_found`" in cli_contract or "module_not_found" in cli_contract
-    assert "`invalid_date_window`" in cli_contract or "invalid_date_window" in cli_contract
-    assert "`initialize`" in mcp_contract
-    assert "`tools/list`" in mcp_contract
-    assert "`tools/call`" in mcp_contract
-    assert "`promote_candidate`" in mcp_contract
-    assert "`required_evidence`" in mcp_contract or "required_evidence" in mcp_contract
-    assert "`evidence_refs`" in mcp_contract or "evidence_refs" in mcp_contract
-    assert "`validation_precheck_failed`" in mcp_contract or "validation_precheck_failed" in mcp_contract
-    assert "`backtest_precheck_failed`" in mcp_contract or "backtest_precheck_failed" in mcp_contract
-    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in runbook
-    assert "`strategies/generated/`" in boundaries
-    assert "`strategies/validated/`" in boundaries
-    assert "`strategies/builtin/`" in boundaries
-    assert "`integrations.agent_runtime.cli health`" in dry_run or "python -m integrations.agent_runtime.cli health" in dry_run
-    assert "`integrations.agent_runtime.cli preflight`" in dry_run or "python -m integrations.agent_runtime.cli preflight" in dry_run
-    assert "`integrations.agent_runtime.cli offline-smoke`" in dry_run or "python -m integrations.agent_runtime.cli offline-smoke" in dry_run
-    assert "`integrations.agent_runtime.cli preflight`" in runbook or "python -m integrations.agent_runtime.cli preflight" in runbook
-    assert "`integrations.agent_runtime.cli offline-smoke`" in runbook or "python -m integrations.agent_runtime.cli offline-smoke" in runbook
-    assert "`integrations.agent_runtime.cli compare-runs`" in runbook or "python -m integrations.agent_runtime.cli compare-runs" in runbook
-    assert "`integrations.agent_runtime.cli promote`" in runbook or "python -m integrations.agent_runtime.cli promote" in runbook
-    assert "`evidence-ref`" in runbook or "evidence-ref" in runbook
-    assert "`integrations.agent_runtime.mcp_server`" in runbook or "python -m integrations.agent_runtime.mcp_server" in runbook
-    assert "`integrations/agent_runtime/README.md`" in runbook
-    assert "`integrations/openclaw/README.md`" in runtime_readme
-    assert "`preflight`" in runtime_readme
-    assert "`offline-smoke`" in runtime_readme
-    assert "`compare-runs`" in runtime_readme
-    assert "`promote`" in runtime_readme
-    assert "`mcp_server.py`" in runtime_readme
-    assert "validation_precheck_failed" in pydantic_doc
-    assert "backtest_precheck_failed" in pydantic_doc
+
+def test_active_docs_preserve_v2_as_independent_project_only() -> None:
+    allowed_files = (
+        ROOT / "README.md",
+        ROOT / "docs" / "README.md",
+        ROOT / "docs" / "handbook.md",
+        ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
+        ROOT / "docs" / "architecture" / "README.md",
+        ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+        ROOT / "docs" / "validation" / "pydantic.md",
+    )
+    for path in allowed_files:
+        text = _read(path)
+        if "V2" in text:
+            assert "独立" in text
+            assert "projects/engine_v2" in text
+
+
+def test_web_docs_stay_strategy_library_only() -> None:
+    readme = _read(ROOT / "web" / "README.md")
+    docs_index = _read(ROOT / "web" / "docs" / "README.md")
+
+    assert "策略库" in readme
+    assert "AI 终端" not in readme
+    assert "V2 API" not in readme
+    assert "CODEX_TERMINAL_BRIDGE" not in docs_index
+    assert not (ROOT / "web" / "docs" / "CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md").exists()
+    assert not (ROOT / "docs" / "ai").exists()
+
+
+def test_validation_docs_index_mentions_performance_budget_example() -> None:
+    docs_index = _read(ROOT / "docs" / "README.md")
+    validation_index = _read(ROOT / "docs" / "validation" / "README.md")
+
+    assert "`docs/validation/performance_budget.example.json`" in docs_index
+    assert "`performance_budget.example.json`" in validation_index
+    assert "`tools/performance_budget.py`" in validation_index
+    assert (ROOT / "docs" / "validation" / "performance_budget.example.json").is_file()
+
+
+def test_v2_project_does_not_import_main_project_packages() -> None:
+    v2_src = ROOT / "projects" / "engine_v2" / "src"
+    if not v2_src.is_dir():
+        pytest.skip("engine_v2 project not present")
+    forbidden_prefixes = (
+        "app",
+        "backtest",
+        "config",
+        "strategies",
+        "web",
+    )
+    violations: list[str] = []
+    for path in sorted(v2_src.rglob("*.py"), key=lambda p: str(p).casefold()):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imports: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imports.add(alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                imports.add(node.module)
+        found = [
+            module
+            for module in imports
+            if any(module == prefix or module.startswith(f"{prefix}.") for prefix in forbidden_prefixes)
+        ]
+        if found:
+            violations.append(f"{path.relative_to(ROOT)} -> {found}")
+    assert violations == []

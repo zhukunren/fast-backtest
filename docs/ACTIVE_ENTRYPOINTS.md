@@ -1,31 +1,31 @@
 # Active Entrypoints
 
-This file is the short, current entry map. Use `docs/README.md` only when you need the full index.
-
 ## Read First
 
-- `docs/handbook.md` - run flow, config, output conventions.
-- `docs/architecture/CURRENT_ARCHITECTURE.md` - current code structure.
-- `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - active cleanup boundary.
-- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - repository slimness boundary and anti-bloat rules.
-- `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` - structural-debt rules.
-- `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - strategy lifecycle rules.
+- `docs/handbook.md` - 主项目运行和配置手册。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前代码结构。
+- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标和验收边界。
+- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 瘦身边界与防回潮规则。
+
+## Run
+
+```powershell
+python main.py
+python -m web
+```
 
 ## Verify
 
 ```powershell
-python tools/ci_smoke.py
-python tools/run_curated_regression.py --group gate
+python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
-python tools/data_quality_audit.py --target local-source
-python tools/update_panel_cache.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-## When To Use Which Tool
+## Common Tasks
 
-- Change trading, merge, execution, or cache behavior: run `tools/run_curated_regression.py --group gate`.
-- Change core local hot paths: run `tools/hotpath_smoke.py`.
-- Change data-source parsing or fallback behavior: run `tools/data_quality_audit.py`.
-- Refresh V1 Parquet panel data before real backtests: run `tools/update_panel_cache.py`.
-- Change strategy protocol or promotion rules: read `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` first.
+- 改交易、净值、缓存、行情切片或批量调度：跑 `perf_smoke.py` 和 `hotpath_smoke.py`。
+- 改策略契约：跑 `tools/strategy_static_check.py` 和 `tools/validate_strategy.py`。
+- 刷新本地 panel：跑 `tools/update_panel_cache.py`。
+- 使用 Web 策略库：读 `web/README.md`。

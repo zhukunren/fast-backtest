@@ -60,7 +60,7 @@ freeze-by-default
 - `integrations/agent_runtime/result_pack.py`
 - `integrations/agent_runtime/memory_store.py`
 - `docs/agent/` 当前契约与运行手册
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` 中 R2 对应工作包
+- `docs/agent/README.md` 中 R2 对应工作包
 
 当前冻结的“已够用能力”包括：
 
@@ -255,7 +255,7 @@ Codex + repo-local files + local commands + structured artifacts
 
 - `docs/agent/README.md`
 - `docs/README.md`
-- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+- 受影响的 CLI/MCP/strategy promotion contract
 
 ---
 

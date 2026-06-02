@@ -17,10 +17,8 @@ from core.exceptions import ConfigurationError
 from .config_cache import ConfigCache, compute_env_fingerprint, get_global_config_cache
 from .models import AppConfig, BacktestConfig
 from .sections import (
-    build_ai,
     build_backtest,
     build_diagnostics,
-    build_factors,
     build_joblib,
     build_mysql,
     build_panel,
@@ -64,7 +62,6 @@ def _iter_dynamic_config_env_keys(parser: configparser.ConfigParser) -> tuple[st
         ("mysql", "password_env", "MYSQL_PASSWORD"),
         ("tushare", "token_env", "TUSHARE_TOKEN"),
         ("tushare", "token_env_alt", "TS_TOKEN"),
-        ("ai", "api_key_env", ""),
     ):
         raw = str(parser.get(section, option, fallback=fallback) or "").strip()
         if raw:
@@ -95,9 +92,7 @@ def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[t
         ("strategy", build_strategy, {}),
         ("mysql", build_mysql, {}),
         ("tushare", build_tushare, {"backtest": backtest}),
-        ("ai", build_ai, {}),
         ("diagnostics", build_diagnostics, {}),
-        ("factors", build_factors, {}),
         ("transaction_cost", build_transaction_cost, {}),
         ("portfolio", build_portfolio, {}),
         ("trade_constraints", build_trade_constraints, {}),

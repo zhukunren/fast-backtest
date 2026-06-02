@@ -21,7 +21,7 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError
 from core.invariants import ensure_trade_date_normalized
-from core.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine
 
 from .engine_batch_support import _normalized_nonempty_stock_codes
 from .execution_semantics import resolve_execution_semantics
@@ -182,7 +182,7 @@ def _apply_panel_raw_signals(
         out_frames.append(group)
 
     try:
-        from core.trade_state_machine import get_t1_stats
+        from backtest.trade_state_machine import get_t1_stats
 
         stats = get_t1_stats()
         total_shift = int(stats.get("shift", 0) or 0)

@@ -24,7 +24,7 @@ SPECIAL_GROUP_ORDER = ("debt", "audit", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
-        "tests/test_ai_client_factory.py",
+        "tests/test_strategy_authoring_security.py",
         "tests/test_application_assess_summary.py",
         "tests/test_config_validation.py",
         "tests/test_tool_entrypoints.py",
@@ -50,8 +50,6 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_import_boundaries.py",
         "tests/test_runtime_cache_boundaries.py",
         "tests/test_application_diagnostics.py",
-        "tests/test_backtest_executor_diagnostics.py",
-        "tests/test_web_session_exports.py",
         "tests/test_signal_processor_topn.py",
         "tests/test_no_signals.py",
         "tests/test_trading_allocator_basic.py",

@@ -17,7 +17,6 @@ from engine_v2.adapters import (
     ProductionRuntimeRequest,
     build_production_request_draft,
     load_production_io_bundle,
-    run_ai_runtime,
     run_default_engine_entrypoint,
     run_production_runtime,
     run_web_runtime,
@@ -601,15 +600,13 @@ def test_margin_short_template_runtime_supports_short_side_execution() -> None:
     assert result.engine_request.metadata["compiled_rule_template_id"] == "cn_a_share_margin_short_v1"
 
 
-def test_default_web_and_ai_entrypoints_share_same_runtime_chain() -> None:
+def test_default_and_web_entrypoints_share_same_runtime_chain() -> None:
     request = _make_request()
 
     default_result = run_default_engine_entrypoint(request)
     web_result = run_web_runtime(request)
-    ai_result = run_ai_runtime(request)
 
     assert default_result.run_result.run_id == web_result.run_result.run_id
-    assert web_result.run_result.run_id == ai_result.run_result.run_id
 
 
 def test_describe_production_rollout_implementation_reports_ready_state() -> None:
@@ -629,6 +626,8 @@ def test_describe_production_rollout_implementation_reports_ready_state() -> Non
     )
     assert "production_runtime_surface" in manifest["callable_surfaces"]
     assert "default_entrypoint_surface" in manifest["callable_surfaces"]
+    assert "main_project_consumer_cutover" not in manifest
+    assert "main_project_consumer_cutover_status" not in manifest
 
 
 def test_interleaved_default_switch_approval_evidence_marks_default_applied_with_batch_rollback() -> None:
@@ -706,15 +705,13 @@ def test_rollout_observability_marks_rejection_and_cash_gap_alerts() -> None:
     assert observability.audit_artifacts["rejection_count"] == len(augmented.rejections)
 
 
-def test_default_web_and_ai_entrypoints_return_same_observability_snapshot() -> None:
+def test_default_and_web_entrypoints_return_same_observability_snapshot() -> None:
     request = _make_request()
 
     default_result = run_default_engine_entrypoint(request)
     web_result = run_web_runtime(request)
-    ai_result = run_ai_runtime(request)
 
     assert default_result.observability.to_manifest() == web_result.observability.to_manifest()
-    assert web_result.observability.to_manifest() == ai_result.observability.to_manifest()
 
 
 def request_to_draft_input(request: ProductionRuntimeRequest):

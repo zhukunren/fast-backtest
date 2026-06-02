@@ -9,8 +9,8 @@ import pandas as pd
 
 from app.session_metadata import write_completed_metadata
 from backtest.results import PortfolioRunResult
-from core.price_cache import PriceDataCache
-from core.runtime_cache import create_runtime_cache
+from core.caching.price_data_cache import PriceDataCache
+from core.caching.runtime_cache import create_runtime_cache
 
 
 def _write_price_csv(path: Path) -> None:

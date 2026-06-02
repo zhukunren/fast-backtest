@@ -23,7 +23,7 @@
 
 - `integrations/openclaw/`
 - `tools/`
-- `ai/` 的部分可复用逻辑
+- `strategy_authoring/` 的本地校验 helper
 
 逐步收口到统一 tool surface。
 
@@ -119,7 +119,7 @@ integrations/agent_runtime/
 2. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
 3. `docs/agent/CLI_CONTRACT.md`
 4. `docs/agent/MCP_CONTRACT.md`
-5. `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+5. `strategy_authoring/`
 6. `integrations/openclaw/README.md`
 
 ## 下一步

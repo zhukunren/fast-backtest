@@ -7,16 +7,11 @@
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview",
-    "codex:sidecar": "node scripts/codex-terminal-sidecar.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
     "echarts": "^5.5.1",
-    "node-pty": "^1.1.0",
-    "vue": "^3.5.32",
-    "ws": "^8.21.0"
+    "vue": "^3.5.32"
   },
   "devDependencies": {
     "@types/node": "^24.12.2",

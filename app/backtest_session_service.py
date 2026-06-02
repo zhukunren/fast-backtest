@@ -2,18 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from contextlib import nullcontext
+from collections.abc import Sequence
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides
+from backtest.portfolio_runner import run_portfolio_backtest_result
 from core.runtime_flags import runtime_flags_scope
-from core.runtime_reset import reset_runtime_state
+from runtime_lifecycle.reset import reset_runtime_state
 
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
-from .session_engine_selector import resolve_session_engine
 from .session_metadata import (
     write_completed_metadata,
     write_failed_metadata,
@@ -94,19 +95,26 @@ def _run_backtest_execution(
     spec,
     execution_policy,
     risk_cfg,
+    stock_code_list: Sequence[str] | None = None,
 ) -> object:
-    engine = resolve_session_engine(getattr(ctx.cfg.run, "engine", "v1"))
-    failure_stage = "run_portfolio_backtest_result" if engine.name == "v1" else f"session_engine:{engine.name}"
+    failure_stage = "run_portfolio_backtest_result"
     try:
-        return engine.run(
-            ctx,
-            strategy,
+        return run_portfolio_backtest_result(
+            ctx.cfg.backtest.start_time,
+            ctx.cfg.backtest.end_time,
+            trade_func=strategy.trade_function,
+            logger=ctx.logger,
+            run_id=ctx.run_id,
+            cfg=ctx.cfg,
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
+            runtime_cache=getattr(ctx, "runtime_cache", None),
+            stock_code_list=stock_code_list,
+            strategy=strategy,
         )
     except Exception as exc:
-        ctx.logger.exception("session_engine_failed run_id=%s engine=%s", ctx.run_id, engine.name)
+        ctx.logger.exception("portfolio_backtest_failed run_id=%s", ctx.run_id)
         ctx.raw_print(f"[ERROR] 回测失败: {exc}")
         ctx.raw_print(f"详情见日志: {ctx.tag_log_path}")
         event_logger = getattr(ctx, "event_logger", None)
@@ -128,18 +136,12 @@ def _run_backtest_execution(
         raise
 
 
-def _session_engine_stage_name(cfg: AppConfig) -> str:
-    engine_name = str(getattr(cfg.run, "engine", "v1") or "v1").strip().lower()
-    if engine_name == "v1":
-        return "run_portfolio_backtest_result"
-    return f"session_engine:{engine_name}"
-
-
 def run_backtest_session(
     cfg: AppConfig,
     *,
     raw_print: Callable[..., None] = print,
     print_summary: bool,
+    stock_code_list: Sequence[str] | None = None,
     bootstrap: RuntimeBootstrapService | None = None,
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
@@ -169,7 +171,7 @@ def run_backtest_session(
                 end_time=cfg.backtest.end_time,
                 fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
                 run_mode=getattr(cfg.run, "run_mode", None),
-                engine=getattr(cfg.run, "engine", "v1"),
+                engine="v1",
             )
         reset_runtime_state(clear_strategy_cache=True)
         execution_policy = bootstrap.log_execution_policy(ctx)
@@ -196,7 +198,7 @@ def run_backtest_session(
             spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
 
-        backtest_stage = _session_engine_stage_name(cfg)
+        backtest_stage = "run_portfolio_backtest_result"
         backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
         with backtest_span:
             result = _run_backtest_execution(
@@ -205,6 +207,7 @@ def run_backtest_session(
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
+                stock_code_list=stock_code_list,
             )
         diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
         with diagnostics_span:
@@ -230,6 +233,7 @@ def run_backtest_session_with_overrides(
     *,
     raw_print: Callable[..., None] = print,
     print_summary: bool,
+    stock_code_list: Sequence[str] | None = None,
     bootstrap: RuntimeBootstrapService | None = None,
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
@@ -239,6 +243,7 @@ def run_backtest_session_with_overrides(
         cfg,
         raw_print=raw_print,
         print_summary=print_summary,
+        stock_code_list=stock_code_list,
         bootstrap=bootstrap,
         summary=summary,
         diagnostics=diagnostics,

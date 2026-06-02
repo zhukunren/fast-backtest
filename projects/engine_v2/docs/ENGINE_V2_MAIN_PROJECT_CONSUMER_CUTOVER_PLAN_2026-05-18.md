@@ -30,7 +30,7 @@ main.py
       -> V2: app.engine_v2_session_runner.run_engine_v2_session()
 ```
 
-因此，干净 cutover 入口不是直接改 `main.py`，也不是分别改 Web / AI / tools，而是先在 `app.backtest_session_service` 建立统一的 session engine selector，然后让默认 CLI、AI executor、策略校验和 Web read model 逐步继承同一个选择面。
+因此，干净 cutover 入口不是直接改 `main.py`，也不是分别改 Web / tools，而是先在 `app.backtest_session_service` 建立统一的 session engine selector，然后让默认 CLI、策略校验和 Web read model 逐步继承同一个选择面。旧生成 executor 已删除，不再作为 V2 consumer。
 
 ---
 
@@ -72,7 +72,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 - `app/session_engine_selector.py` 的空值 fallback 切到 `v2`，与配置默认保持一致。
 - 默认语义测试改为断言 V2 default，另补 `RUN_ENGINE=v1` rollback smoke。
 - 不修改 `main.py` / `app.__init__`。
-- 不新增 AI / validation / Web 专属 V2 分叉。
+- 不新增 validation / Web 专属 V2 分叉。
 - 不删除 V1；V1 继续作为显式 rollback engine。
 
 ### 2.1 Root Session Selector Patch
@@ -85,7 +85,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 - 默认值已切到 `v2`。
 - `RUN_ENGINE=v1` 是显式 rollback 边界。
 - 第一阶段已演进为 root V2 request mapper；默认入口 cutover 已通过配置默认值应用。
-- CLI / AI / validation 后续都应继承同一个 selector，不允许各自新增 V2 分叉。
+- CLI / validation 后续都应继承同一个 selector，不允许各自新增 V2 分叉。
 
 已完成文件：
 
@@ -120,15 +120,15 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 
 根项目可选 consumer 检查结果：
 
-- `ai.backtest_executor.BacktestExecutor.run()` 已通过 `run_backtest_session_with_overrides()` 进入 shared selector。
 - `app.strategy_validation_service.StrategyValidationService` 已通过 `run_backtest_session()` 进入 shared selector。
 - `web.execution.execute_web_backtest()` 已通过 `run_backtest_session_with_overrides()` 进入 shared selector。
 - `web.data_reader` 是 completed artifact read model，不应直接接 V2 runtime；它仍等待 V2 artifact contract 冻结。
 - `app.diagnostics.multi_start` 原先直接调用 `run_portfolio_backtest_result()`，会在 `run.engine=v2` 时绕过 selector；现已改为经 session selector 复跑窗口，并在嵌套窗口回放中关闭 diagnostics，避免递归复跑。
+- 旧生成 executor 已删除，不再参与 root V2 consumer inventory。
 
 本补丁边界：
 
-- 不新增 AI / validation / Web 专属 V2 分叉。
+- 不新增 validation / Web 专属 V2 分叉。
 - 不把 `run_production_runtime()` 伪装成 V1 runner 同签名替换品。
 - 多起始点诊断只调用 session 层，不接触 portfolio runner 或 V2 runtime 细节。
 - 默认 `run.engine=v2` 已应用；V1 rollback 仍可显式选择。
@@ -142,7 +142,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 
 已完成验证：
 
-- `AI_LOG_DIR=D:\tmp\ai_logs python -m pytest tests/test_application_diagnostics.py tests/test_backtest_session_service.py tests/test_backtest_executor_diagnostics.py tests/test_strategy_validation_service.py tests/test_web_execution.py -q`
+- `python -m pytest tests/test_application_diagnostics.py tests/test_backtest_session_service.py tests/test_strategy_validation_service.py tests/test_web_execution.py -q`
 
 ### 2.4 Optional Consumer V2 Opt-in Smoke Patch
 
@@ -150,22 +150,21 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 
 边界：
 
-- AI executor 只验证 `BacktestExecutor.run()` 使用的 base cfg 能保持 `run.engine=v2` 并进入 `run_backtest_session_with_overrides()`。
 - strategy validation 只验证 validation case 应用覆盖项后仍保持 `run.engine=v2` 并进入注入的 session。
 - Web execution 只验证 `execute_web_backtest()` 把 `run.engine=v2` base cfg 原样传给 `run_backtest_session_with_overrides()`。
-- 不新增 AI / validation / Web 专属 V2 分叉。
+- 旧生成 executor 已删除，不再保留专属 V2 smoke。
+- 不新增 validation / Web 专属 V2 分叉。
 - 不处理 `web.data_reader`，它仍等待 V2 artifact contract 冻结。
 - 默认入口已在后续 cutover patch 切到 V2。
 
 已完成文件：
 
-- `tests/test_backtest_executor_diagnostics.py`
 - `tests/test_strategy_validation_service.py`
 - `tests/test_web_execution.py`
 
 已完成验证：
 
-- `AI_LOG_DIR=D:\tmp\ai_logs python -m pytest tests/test_backtest_executor_diagnostics.py tests/test_strategy_validation_service.py tests/test_web_execution.py -q`
+- `python -m pytest tests/test_strategy_validation_service.py tests/test_web_execution.py -q`
 
 ### 2.5 Optional Consumer Runtime Smoke / Rollback Gate Patch
 
@@ -174,7 +173,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 边界：
 
 - 使用 `tests_support.offline_smoke_support` 的本地 fixture，不访问真实 MySQL。
-- AI executor / strategy validation / Web execution smoke 必须真实进入 `run.engine=v2 -> root V2 request mapper -> Engine V2 production runtime`，不能只 mock session。
+- strategy validation / Web execution smoke 必须真实进入 `run.engine=v2 -> root V2 request mapper -> Engine V2 production runtime`，不能只 mock session。
 - rollback gate 必须证明同一 shared session 入口可以从 `run.engine=v2` 切回 `run.engine=v1`，调用方不需要改代码。
 - Web execution smoke 只验证 execution path；`web.data_reader` 仍等待 V2 artifact contract，不在本轮处理。
 - 默认入口已在后续 cutover patch 切到 V2。
@@ -182,14 +181,13 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 已完成文件：
 
 - `tests_support/v2_runtime_smoke.py`
-- `tests/test_backtest_executor_diagnostics.py`
 - `tests/test_strategy_validation_service.py`
 - `tests/test_web_execution.py`
 - `tests/test_v2_request_mapper.py`
 
 已完成验证：
 
-- `AI_LOG_DIR=D:\tmp\ai_logs python -m pytest tests/test_v2_request_mapper.py tests/test_backtest_executor_diagnostics.py tests/test_strategy_validation_service.py tests/test_web_execution.py tests/test_application_diagnostics.py tests/test_backtest_session_service.py tests/test_documentation_contracts.py -q`
+- `python -m pytest tests/test_v2_request_mapper.py tests/test_strategy_validation_service.py tests/test_web_execution.py tests/test_application_diagnostics.py tests/test_backtest_session_service.py tests/test_documentation_contracts.py -q`
 - `python tests/test_offline_smoke.py`
 
 ### 2.6 Web Artifact Contract / Read Model Patch
@@ -212,7 +210,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 - approval evidence 必须是 V2 production adapter 的机器可读对象，而不是散落在文档里的自然语言结论。
 - consumer cutover manifest 必须引用同一个 evidence 对象，用于证明 Web artifact gate、optional consumer runtime smoke、rollback-to-V1 gate 与 rollout observability 已共同满足默认入口切换前置证据。
 - 根项目在后续 cutover patch 中把默认切到 `run.engine=v2`。
-- 真正 cutover patch 只允许修改默认配置、默认语义测试与用户说明，不允许回头改 `main.py` / `app.__init__` 或给 Web / AI 增加 V2 专属分叉。
+- 真正 cutover patch 只允许修改默认配置、默认语义测试与用户说明，不允许回头改 `main.py` / `app.__init__` 或给 Web 增加 V2 专属分叉。
 - 回滚仍是把 `run.engine` 默认值恢复为 `v1`，保留 `run.engine=v2` opt-in 能力。
 
 ### 2.8 Real Data Acceptance Blocker / IO Scope Patch
@@ -795,7 +793,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 
 - 当前 `run_backtest_v2()` 是批处理 runner：全期 intents -> 全期 orders -> execution -> accounting。
 - 该结构下 portfolio sizing 只能估算跨日 cash / position，无法在下一交易日拿到真实 fill、partial fill、cash settlement、position guard 之后的 ledger state。
-- V2 的长期目标是“交易规则可自定义、可模板化、可由 AI 生成”，因此规则执行面必须允许按真实状态逐日决策，而不是只支持一次性离线 sizing。
+- V2 的长期目标是“交易规则可自定义、可模板化、可由 authoring 流程生成”，因此规则执行面必须允许按真实状态逐日决策，而不是只支持一次性离线 sizing。
 
 干净实现边界：
 
@@ -1330,7 +1328,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 - 新增独立 approval evidence surface，不复用 `DefaultEntrypointCutoverApprovalEvidence`，避免把 root engine cutover 与 V2 runner switch 混在一起。
 - evidence 只表达当前状态、已通过 gate、剩余 approval 条件、rollback policy 和 blocked actions。
 - 本轮不改 `config/config.ini`，`v2_runner_mode` 仍为 `batch`。
-- 不新增 consumer 分叉；root CLI / AI / validation / Web 仍通过同一 session selector 与 V2 request mapper 继承 runner mode。
+- 不新增 consumer 分叉；root CLI / validation / Web 仍通过同一 session selector 与 V2 request mapper 继承 runner mode。
 
 验收目标：
 
@@ -1358,7 +1356,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 当前判断：
 
 - default switch approval evidence 已准备好，但 approval 仍是 `not_approved`，因此不能切 `v2_runner_mode=interleaved` 默认。
-- 下一步应按 evidence 的 `next_required_actions` 跑 root CLI / AI / validation / Web 的 interleaved smoke 与真实窗口 default-switch probe；通过后再提交显式 default switch approval。
+- 下一步应按 evidence 的 `next_required_actions` 跑 root CLI / validation / Web 的 interleaved smoke 与真实窗口 default-switch probe；通过后再提交显式 default switch approval。
 
 ### 2.33 Interleaved Default-switch Smoke and Probe
 
@@ -1367,21 +1365,21 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 执行边界：
 
 - root 默认 `run.v2_runner_mode=batch` 不改；所有 interleaved 验证只通过 `RUN_V2_RUNNER_MODE=interleaved` 或配置 override 显式进入。
-- smoke 覆盖 root session selector、AI executor、strategy validation service、Web execution 的共享入口继承能力。
+- smoke 覆盖 root session selector、strategy validation service、Web execution 的共享入口继承能力。
 - 真实窗口 probe 只看 V2 interleaved 是否 completed、artifact/diagnostics 是否含 runner-mode evidence、性能是否仍在可接受量级；不要求与 batch 订单完全一致。
 - 若真实窗口失败，先记录失败原因，不通过 fallback 或静默降级掩盖。
 
 验收目标：
 
 - root offline session smoke 在 `interleaved` 模式 completed，stage diagnostics 显示 `root_v2_runner_mode=interleaved` 与 `production_runner_mode=interleaved`。
-- AI / validation / Web 的 interleaved smoke 通过同一 session selector，不新增 consumer-specific V2 runtime fork。
+- validation / Web 的 interleaved smoke 通过同一 session selector，不新增 consumer-specific V2 runtime fork。
 - 单个真实窗口 V2 interleaved probe completed，并记录 final net value、max drawdown、orders/fills/rejections/skips、elapsed、prefix refresh/reuse。
 - 文档和索引回写命令与结果。
 
 执行结果：
 
 - `tests_support.v2_runtime_smoke` 已支持显式 `v2_runner_mode`，offline runtime env / cfg 统一写入 `RUN_V2_RUNNER_MODE` 与 `run.v2_runner_mode`，默认值仍为 `batch`。
-- root session selector / AI executor / strategy validation service / Web execution 均已补 `interleaved` offline smoke，全部通过共享 selector 与 V2 request mapper 进入 runtime，没有新增 consumer-specific fork。
+- root session selector / strategy validation service / Web execution 均已补 `interleaved` offline smoke，全部通过共享 selector 与 V2 request mapper 进入 runtime，没有新增 consumer-specific fork。
 - `python -m pytest tests\test_v2_request_mapper.py::test_run_backtest_session_v2_interleaved_offline_smoke tests\test_backtest_executor_diagnostics.py::test_backtest_executor_v2_interleaved_runtime_smoke_uses_offline_fixture tests\test_strategy_validation_service.py::test_strategy_validation_service_v2_interleaved_runtime_smoke_uses_offline_fixture tests\test_web_execution.py::test_execute_web_backtest_v2_interleaved_runtime_smoke_uses_offline_fixture -q -p no:cacheprovider` -> `4 passed`。
 - `python -m py_compile tests_support\v2_runtime_smoke.py tests\test_v2_request_mapper.py tests\test_backtest_executor_diagnostics.py tests\test_strategy_validation_service.py tests\test_web_execution.py` -> passed。
 
@@ -1437,7 +1435,7 @@ probe 说明：
 - `PRODUCTION_RUNNER_MODE_DEFAULT` 已改为 `interleaved`；`describe_runner_mode_decision()` 现在把 `interleaved` 标记为 `rollout_stage=default`，把 `batch` 标记为 `explicit_rollback_diagnostic`。
 - `InterleavedDefaultSwitchApprovalEvidence` 已改为 `status=approved_applied`、`approval_status=approved`、`current_default_runner_mode=interleaved`、`default_switch_applied=true`；blocked actions 只保留不得删除 batch runner 与不得把已分类的语义差异当作未分类漂移。
 - `ProductionRuntimeRequest`、`ProductionRequestDraftInput` 与 rollout observability 的默认 runner 已统一跟随 `PRODUCTION_RUNNER_MODE_DEFAULT`，避免配置默认与 runtime metadata 不一致。
-- root / AI / validation / Web 默认 V2 smoke 不再显式传 `v2_runner_mode` 时均进入 `interleaved`；batch rollback smoke 通过 `RUN_V2_RUNNER_MODE=batch` 仍进入 batch。
+- root / validation / Web 默认 V2 smoke 不再显式传 `v2_runner_mode` 时均进入 `interleaved`；batch rollback smoke 通过 `RUN_V2_RUNNER_MODE=batch` 仍进入 batch。
 - default cutover 暴露出一个旧测试绕路：margin-short runtime 测试的临时 portfolio policy 在无 intent 时直接造 short order，interleaved 按日调用后会重复造单。本轮采用干净修复：`SignalPassthroughPortfolioPolicy` 支持 `short` / `exit_short` intent，`IntentNormalizer` 支持 policy-specific allowed sides，margin-short 测试改回 intent-driven，不保留无 intent 造单绕路。
 
 默认 interleaved 真实窗口 probe：
@@ -1755,7 +1753,6 @@ price-frame 覆盖区间缓存评估：
 | consumer | 当前入口 | 当前引擎路径 | V2 目标路径 | 策略 |
 | --- | --- | --- | --- | --- |
 | main project default CLI | `main.py -> app.run_application` | `app.backtest_session_service -> session selector` | `engine_v2.adapters.production.runtime.run_production_runtime` | 默认配置已切到 V2，V1 作为显式 rollback |
-| AI backtest executor | `ai.backtest_executor.BacktestExecutor.run` | `run_backtest_session_with_overrides` | 继承 session selector | V2 runtime smoke 已通过，不需要 AI 专属 runtime fork |
 | strategy validation service | `app.strategy_validation_service.StrategyValidationService` | `run_backtest_session` | 继承 session selector | 与 CLI 同源，V2 runtime smoke 已通过 |
 | Web execution | `web.execution.execute_web_backtest` | `run_backtest_session_with_overrides` | 继承 session selector | execution 层同源，V2 runtime smoke 已通过 |
 | Web read model | `web.data_reader` | 读取 completed run artifacts | V2 artifact contract | 本轮验证 V2 root 投影能导出现有 Web artifact schema，不给 reader 增加 V2 分叉 |
@@ -1771,22 +1768,16 @@ price-frame 覆盖区间缓存评估：
    - 状态：已落地，V2 mapper 最小 smoke 与默认入口 smoke 已通过。
    - 回滚：把 `run.engine` 改回 `v1`，不改调用方。
 
-2. `ai_strategy_backtest_executor`
-   - 目标文件：`ai/backtest_executor.py`
-   - 模式：继承 session selector。
-   - 当前状态：入口已继承；共享的多起始点窗口回放绕路已清理；V2 runtime smoke 已通过。
-   - 禁止：新增 AI 专属 V2 运行链。
-
-3. `strategy_validation_service`
+2. `strategy_validation_service`
    - 目标文件：`app/strategy_validation_service.py`
    - 模式：继承 session selector。
    - 当前状态：入口已继承，V2 runtime smoke 已通过。
 
-4. `web_runtime_consumer`
+3. `web_runtime_consumer`
    - 目标文件：`web/execution.py`、`web/data_reader.py`
    - 模式：execution 继承 selector 且 V2 runtime smoke 已通过；read model 不接 V2 runtime，只消费 root Web artifact contract。
 
-5. `root_default_entrypoint_cutover`
+4. `root_default_entrypoint_cutover`
    - 目标文件：`config/config.ini`、`config/sections_runtime.py`、`tests/test_config_sections.py`、`README.md`
    - 模式：approval evidence 已提交；默认切换已通过配置 cutover patch 应用。
 
@@ -1796,12 +1787,11 @@ price-frame 覆盖区间缓存评估：
 
 下一步根项目补丁应处理可选 consumer 继承 selector：
 
-- AI executor 已继承 `run_backtest_session_with_overrides()` 的 `run.engine` selector，V2 runtime smoke 已通过。
 - strategy validation service 已继承同一个 `run_backtest_session()` selector，V2 runtime smoke 已通过。
 - Web execution 已继承 `run_backtest_session_with_overrides()` selector，V2 runtime smoke 已通过。
 - `app.diagnostics.multi_start` 已从 V1 runner 直连接入 session selector。
 - Web read model 本轮只验 artifact contract，不提前读 V2 内部对象。
-- 不在 Web / AI / tools 中复制选择逻辑。
+- 不在 Web / tools 中复制选择逻辑。
 
 ---
 
@@ -1814,15 +1804,15 @@ price-frame 覆盖区间缓存评估：
 - 主项目 CLI V2 opt-in smoke
 - V2 opt-in 缺 approval 负例
 - V2 opt-in 后 rollback 到 V1 smoke
-- AI executor V1 默认路径 smoke
-- AI executor V2 opt-in smoke
+- strategy validation V2 smoke
+- Web execution V2 smoke
 
 ---
 
 ## 7. 风险控制
 
 - 不允许直接把 `main.py` 默认改成 V2。
-- 不允许 Web / AI 各自绕过 session selector 接 V2。
+- 不允许 Web 各自绕过 session selector 接 V2。
 - 不允许把 `run_production_runtime()` 当成 V1 `run_portfolio_backtest_result()` 的同签名替换品。
 - 不允许用兼容层吞掉 V2 需要的 `ProductionRuntimeRequest`、`compiled_rules`、`ProductionRuntimeApproval`。
 - 不允许为了最小 diff 在 V1 session 函数里堆临时 if/else；第一步应抽出清晰的 engine selection boundary。
@@ -1831,7 +1821,7 @@ price-frame 覆盖区间缓存评估：
 
 ## 8. 后续目标：规则生成产品化 / 模板化
 
-V2 后续不仅要支持“AI 生成策略”，还要支持“AI 生成交易规则”，并把后者做成正式产品能力。
+V2 后续不仅要支持模板化策略，还要支持模板化交易规则，并把后者做成正式产品能力。
 
 当前规则生成产品化已进入实现态，见：
 
@@ -1839,10 +1829,10 @@ V2 后续不仅要支持“AI 生成策略”，还要支持“AI 生成交易�
 
 已冻结的产品化原则：
 
-1. AI 生成配置，不直接生成引擎代码。
+1. authoring 只生成配置，不直接生成引擎代码。
 2. 先模板、后编译、再运行。
 3. 规则对象必须强类型、可校验、可版本化。
-4. 模板字段有限定，AI 只能填槽，不能随意发明字段。
+4. 模板字段有限定，作者只能填槽，不能随意发明字段。
 5. 所有规则产物必须可审计、可回放、可回归。
 
 当前已落地的单一路径：
@@ -1861,7 +1851,7 @@ RuleProfileSpec
 
 默认入口 cutover 已应用，后续进入运行观察与回滚窗口：
 
-1. 默认路径保持 `run.engine=v2`，持续观察 root CLI / AI / validation / Web execution smoke。
+1. 默认路径保持 `run.engine=v2`，持续观察 root CLI / validation / Web execution smoke。
 2. 若需要回滚：设置 `RUN_ENGINE=v1` 或把 `[run] engine` 恢复为 `v1`，不改调用链。
 3. 不再新增兼容层或 consumer 分叉来绕过 session selector。
 
@@ -1874,4 +1864,4 @@ RuleProfileSpec
 - `run.engine=v2` 已是默认路径，V1 只通过 `RUN_ENGINE=v1` / `[run] engine=v1` 显式 rollback 进入。
 - V2 mapper 必须走 `ProductionRuntimeApproval`、`CompiledRuleRuntimeBundle` 与 production IO bundle，不允许伪装成 V1 `run_portfolio_backtest_result()` 同签名替换。
 - 本轮只承诺主项目 V2 opt-in 最小 smoke：local/offline OHLCV、legacy `trade_function` signal adapter、CN A-share cash rule template、Top-N equal-weight portfolio、next-open execution。
-- 本轮已完成 Web artifact cutover、AI executor smoke、默认 CLI cutover；仍不宣称 V2 已具备完整 V1 行为等价，V1 rollback 保留。
+- 本轮已完成 Web artifact cutover、默认 CLI cutover；旧生成 executor 已废弃删除，仍不宣称 V2 已具备完整 V1 行为等价，V1 rollback 保留。

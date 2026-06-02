@@ -1,65 +1,57 @@
 digraph module_deps {
   rankdir=LR;
-  graph [fontsize=10, labelloc="t", label="Top-level Module Dependencies (current snapshot)"];
+  graph [fontsize=10, labelloc="t", label="Main Project Dependencies (V1 small system)"];
   node [shape=box, style="rounded,filled", fillcolor="#F7F4EA", color="#6B5B4D", fontsize=10];
   edge [color="#7C6F64", fontsize=9];
+
   "main";
-  "ai";
   "app";
   "backtest";
   "config";
   "core";
+  "core/caching";
   "data";
-  "factorlab";
-  "factors";
-  "indicators";
-  "research";
+  "runtime_lifecycle";
   "strategies";
+  "strategy_authoring";
   "tools";
+  "trading";
   "web";
-  "ai" -> "backtest" [label="4"];
-  "ai" -> "config" [label="10"];
-  "ai" -> "core" [label="8"];
-  "ai" -> "data" [label="1"];
-  "ai" -> "strategies" [label="1"];
-  "app" -> "backtest" [label="6"];
-  "app" -> "config" [label="6"];
-  "app" -> "core" [label="17"];
-  "app" -> "strategies" [label="1"];
-  "backtest" -> "config" [label="1"];
-  "backtest" -> "core" [label="132"];
-  "backtest" -> "data" [label="3"];
-  "config" -> "core" [label="1"];
-  "data" -> "config" [label="4"];
-  "data" -> "core" [label="5"];
-  "factorlab" -> "config" [label="2"];
-  "factorlab" -> "core" [label="2"];
-  "factorlab" -> "data" [label="1"];
-  "factors" -> "core" [label="3"];
-  "factors" -> "factorlab" [label="2"];
-  "main" -> "app" [label="1"];
-  "research" -> "backtest" [label="4"];
-  "research" -> "config" [label="117"];
-  "research" -> "core" [label="141"];
-  "research" -> "data" [label="118"];
-  "research" -> "indicators" [label="39"];
-  "research" -> "strategies" [label="179"];
-  "strategies" -> "config" [label="45"];
-  "strategies" -> "core" [label="53"];
-  "strategies" -> "data" [label="45"];
-  "strategies" -> "factorlab" [label="1"];
-  "strategies" -> "indicators" [label="1"];
-  "tools" -> "ai" [label="3"];
-  "tools" -> "app" [label="1"];
-  "tools" -> "backtest" [label="8"];
-  "tools" -> "config" [label="8"];
-  "tools" -> "core" [label="18"];
-  "tools" -> "data" [label="2"];
-  "tools" -> "factorlab" [label="1"];
-  "tools" -> "research" [label="2"];
-  "tools" -> "strategies" [label="2"];
-  "web" -> "app" [label="2"];
-  "web" -> "backtest" [label="3"];
-  "web" -> "config" [label="3"];
-  "web" -> "core" [label="1"];
+
+  "main" -> "app";
+  "app" -> "backtest";
+  "app" -> "config";
+  "app" -> "core";
+  "app" -> "runtime_lifecycle";
+  "app" -> "strategies";
+
+  "backtest" -> "core";
+  "backtest" -> "core/caching";
+  "backtest" -> "data";
+  "backtest" -> "runtime_lifecycle";
+  "backtest" -> "trading";
+
+  "config" -> "core";
+  "data" -> "config";
+  "data" -> "core";
+  "data" -> "core/caching";
+  "runtime_lifecycle" -> "core";
+
+  "strategies" -> "core";
+  "strategies" -> "data";
+  "strategies" -> "trading";
+  "strategy_authoring" -> "core";
+
+  "tools" -> "app";
+  "tools" -> "backtest";
+  "tools" -> "config";
+  "tools" -> "core";
+  "tools" -> "data";
+  "tools" -> "strategy_authoring";
+  "tools" -> "trading";
+
+  "web" -> "app";
+  "web" -> "backtest";
+  "web" -> "config";
+  "web" -> "core";
 }

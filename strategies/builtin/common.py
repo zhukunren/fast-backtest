@@ -18,7 +18,7 @@ from core.constants import (
     LIMIT_UP_PERCENT_CYTECH,
     LIMIT_UP_PERCENT_ST,
 )
-from core.market_rules import (
+from trading.market_rules import (
     infer_limit_percent_series,
     is_st_name,
     is_st_stock,

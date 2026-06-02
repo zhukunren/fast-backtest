@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from core.runtime_cache import OutputSink, clear_runtime_cache
+from core.caching.runtime_cache import OutputSink, clear_runtime_cache
 
 
 def is_fast_pipeline(cfg) -> bool:

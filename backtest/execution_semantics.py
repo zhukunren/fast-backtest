@@ -18,7 +18,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
-from core.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine
 
 
 @dataclass(frozen=True, slots=True)

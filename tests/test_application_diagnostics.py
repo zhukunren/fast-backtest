@@ -27,7 +27,7 @@ from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from backtest.results import PortfolioRunResult
 from config import apply_config_overrides, get_config
-from core.runtime_cache import create_runtime_cache
+from core.caching.runtime_cache import create_runtime_cache
 
 
 pytestmark = pytest.mark.integration
@@ -36,7 +36,6 @@ pytestmark = pytest.mark.integration
 def _make_ctx(tmp_path: Path):
     return SimpleNamespace(
         cfg=SimpleNamespace(
-            ai=SimpleNamespace(),
             diagnostics=SimpleNamespace(
                 enabled=True,
                 multi_start_enabled=False,
@@ -178,11 +177,10 @@ def test_resolve_multi_start_report_kwargs_coerces_and_defaults() -> None:
     assert resolve_multi_start_report_kwargs(None, multi_start_enabled=False)["multi_start_enabled"] is False
 
 
-def test_multi_start_rerun_cfg_preserves_engine_and_disables_nested_diagnostics(tmp_path: Path) -> None:
+def test_multi_start_rerun_cfg_disables_nested_diagnostics(tmp_path: Path) -> None:
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "run.engine": "v2",
             "diagnostics.enabled": "1",
             "diagnostics.multi_start_enabled": "1",
         },
@@ -190,7 +188,6 @@ def test_multi_start_rerun_cfg_preserves_engine_and_disables_nested_diagnostics(
 
     rerun_cfg = build_multi_start_rerun_cfg(cfg, root_dir=tmp_path)
 
-    assert rerun_cfg.run.engine == "v2"
     assert rerun_cfg.run.clear_outputs is False
     assert rerun_cfg.run.compute_metrics is False
     assert rerun_cfg.run.fast_pipeline is True
@@ -205,7 +202,6 @@ def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config(
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "run.engine": "v2",
             "diagnostics.enabled": "1",
             "diagnostics.multi_start_enabled": "1",
         },
@@ -243,7 +239,6 @@ def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config(
             },
         )
     ]
-    assert captured[0][0].run.engine == "v2"
     assert metrics["num_days"] == 2.0
     assert metrics["cum_return"] == pytest.approx(0.1)
 

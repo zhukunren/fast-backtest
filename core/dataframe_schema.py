@@ -20,7 +20,7 @@ from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR, _extract_
 from core.timing_flags import coerce_timing_flag_series
 
 try:
-    from core.reset_registry import register_reset_callback
+    from runtime_lifecycle.process_reset import register_reset_callback
 except Exception:  # pragma: no cover - defensive for unusual import environments
     register_reset_callback = None
 

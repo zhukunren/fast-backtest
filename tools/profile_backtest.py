@@ -25,12 +25,21 @@ if str(ROOT) not in sys.path:
 def _warm_offline_smoke_imports() -> None:
     # Keep the structured timer focused on the backtest path itself
     # rather than one-time import cost from the runner stack.
-    from backtest.portfolio_runner import run_portfolio_backtest_result  # noqa: F401
+    from backtest.portfolio_runner import (
+        _load_signal_pipeline_deps,
+        _load_vectorized_stage_deps,
+        run_portfolio_backtest_result,  # noqa: F401
+    )
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
-    from core.runtime_reset import reset_runtime_state  # noqa: F401
+    from runtime_lifecycle.process_reset import list_reset_callbacks
+    from runtime_lifecycle.reset import reset_runtime_state  # noqa: F401
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: F401
     from strategies import load_strategy  # noqa: F401
+
+    _load_signal_pipeline_deps()
+    _load_vectorized_stage_deps()
+    list_reset_callbacks(load_defaults=True)
 
 
 def _stage_timings_from_result(result: object) -> dict[str, float]:
@@ -237,7 +246,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     from backtest.portfolio_runner import run_portfolio_backtest_result
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
-    from core.runtime_reset import reset_runtime_state
+    from runtime_lifecycle.reset import reset_runtime_state
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
     from strategies import load_strategy
 

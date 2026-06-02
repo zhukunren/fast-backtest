@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.base import BaseStrategy
-from core.signal_guardrails import finalize_signals, preprocess_ohlcv
+from trading.signal_guardrails import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
 
 

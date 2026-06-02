@@ -18,7 +18,7 @@ from engine_v2.api.models import RunSpec
 from engine_v2.domain import ExecutionTiming, Frequency
 from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
 from engine_v2.rules import (
-    build_ai_draft_rule_profile,
+    build_draft_rule_profile,
     compile_rule_profile,
     get_builtin_rule_template,
     list_builtin_rule_templates_by_status,
@@ -85,29 +85,30 @@ def test_builtin_templates_are_approved_and_listed_by_status() -> None:
 
     assert [template.metadata.template_id for template in approved] == [
         "cn_a_share_cash_v1",
+        "cn_a_share_grid_v1",
         "cn_a_share_margin_short_v1",
         "cn_a_share_margin_v1",
     ]
 
 
-def test_ai_draft_rule_profile_is_forced_to_draft_status() -> None:
-    draft = build_ai_draft_rule_profile(
+def test_draft_rule_profile_is_forced_to_draft_status() -> None:
+    draft = build_draft_rule_profile(
         template_id="cn_a_share_cash_v1",
-        owner="ai_generator",
+        owner="codex_author",
         overrides={"fees_taxes": {"commission_rate": 0.0009}},
     )
 
     assert draft.metadata.approval_status == "draft"
     assert draft.metadata.approved_by is None
     assert draft.metadata.approval_note is None
-    assert draft.metadata.owner == "ai_generator"
+    assert draft.metadata.owner == "codex_author"
     assert draft.fees_taxes["commission_rate"] == pytest.approx(0.0009)
 
 
-def test_schema_rejects_ai_profile_if_it_claims_approved_without_approver() -> None:
-    draft = build_ai_draft_rule_profile(
+def test_schema_rejects_draft_profile_if_it_claims_approved_without_approver() -> None:
+    draft = build_draft_rule_profile(
         template_id="cn_a_share_cash_v1",
-        owner="ai_generator",
+        owner="codex_author",
     )
     invalid = replace(
         draft,
@@ -123,9 +124,9 @@ def test_schema_rejects_ai_profile_if_it_claims_approved_without_approver() -> N
 
 
 def test_runtime_rejects_draft_rule_profile() -> None:
-    draft = build_ai_draft_rule_profile(
+    draft = build_draft_rule_profile(
         template_id="cn_a_share_cash_v1",
-        owner="ai_generator",
+        owner="codex_author",
     )
     compiled = compile_rule_profile(draft, runtime_mode="long_only")
 

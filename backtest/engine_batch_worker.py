@@ -17,7 +17,7 @@ import pandas as pd
 from core.constants import DIRECTION_BUY, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.output_utils import is_fast_pipeline
-from core.runtime_reset import reset_runtime_state
+from runtime_lifecycle.reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
 
 from .engine_one_stock import backtest_one_stock

@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     init_parser = subparsers.add_parser("init-strategy", help="Scaffold one generated strategy module.")
     init_parser.add_argument("--name", required=True, help="Logical strategy name, for example demo_alpha.")
-    init_parser.add_argument("--template", choices=["basic", "factor"], default="basic")
+    init_parser.add_argument("--template", choices=["basic"], default="basic")
     init_parser.add_argument("--overwrite", action="store_true", help="Overwrite an existing generated file.")
 
     validate_parser = subparsers.add_parser("validate", help="Validate one strategy module.")

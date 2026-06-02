@@ -4,7 +4,7 @@
 
 ## 目标
 
-根项目 V2 入口支持显式加载单文件回测规则模板，让 AI 可以在受约束的 `RuleProfileSpec` 内生成交易/回测规则，再由 V2 编译器落地为 runtime policy。
+根项目 V2 入口支持显式加载单文件回测规则模板，让 Codex/template authoring 可以在受约束的 `RuleProfileSpec` 内生成交易/回测规则，再由 V2 编译器落地为 runtime policy。
 
 该入口只负责“有信号之后如何交易”，不负责生成信号。
 
@@ -39,7 +39,7 @@ v2_rule_module = strategies/templates/v2_rule_template.py
 
 - `app/engine_v2_rule_loader.py`：加载模块名或仓库内单文件路径，拒绝把策略文件误当 V2 规则模板。
 - `app/engine_v2_session_runner.py`：当 `run.v2_rule_module` 非空时，加载 `RuleProfileSpec`，调用 `compile_rule_profile()`，并把编译后的 `portfolio_policy`、`execution_policy`、`accounting_policy` 与 `run_spec_overrides` 接入原生 `EngineRequest`。
-- `strategies/templates/v2_rule_template.py`：面向 AI 修改的单文件模板，注释说明元信息、portfolio、execution、tradability、费用、结算、融资、融券、流动性、审计与兼容字段的作用和约束。
+- `strategies/templates/v2_rule_template.py`：面向模板 authoring 的单文件模板，注释说明元信息、portfolio、execution、tradability、费用、结算、融资、融券、流动性、审计与兼容字段的作用和约束。
 - `config/config.ini` / `RunConfig`：新增 `v2_rule_module`，环境变量为 `V2_RULE_MODULE`。
 
 ## 当前限制

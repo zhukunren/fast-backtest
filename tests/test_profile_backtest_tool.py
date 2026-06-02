@@ -100,7 +100,7 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     )
     monkeypatch.setitem(
         sys.modules,
-        "core.runtime_reset",
+        "runtime_lifecycle.reset",
         SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
     )
     monkeypatch.setitem(

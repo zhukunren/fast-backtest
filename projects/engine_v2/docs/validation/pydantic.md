@@ -2,7 +2,7 @@
 
 **文档状态**: active validation note
 **日期**: 2026-05-20；更新：2026-05-31
-**范围**: AI generated rule profile DSL / `engine_v2.rules`
+**范围**: Codex/template authored rule profile DSL / `engine_v2.rules`
 
 ## 校验分层
 
@@ -17,9 +17,9 @@ V2 规则模板当前没有使用 Pydantic model 承载，而是使用 `RuleProf
 3. `compile_rule_profile()` / `enforce_runtime_surface_approval()`
    校验 production runtime 只接受已实现 rule family。draft-only rule family 可以进入 schema authoring surface，但不能进入 production compiler。
 
-## AI Rule DSL 字段
+## Rule DSL 字段
 
-`portfolio` section 当前允许 AI 表达这些组合规则字段：
+`portfolio` section 当前允许模板表达这些组合规则字段：
 
 - `policy`
 - `entry_mode`
@@ -73,7 +73,7 @@ cooldown_after_exit_days = non-negative integer, 0 disables same-symbol cooldown
 
 `managed_exit_mode` 是组合规则外层退出 overlay，在每日组合构建前读取真实持仓上下文并追加 `exit_long` intent：`hold_n_days` 按交易日持仓天数退出；`take_profit_stop_loss` 使用同日 close 与持仓 `cost_basis` 判断止盈/止损；`hold_n_days_or_take_profit_stop_loss` 任一条件触发即退出。`disabled` 时 `hold_n_days/take_profit_pct/stop_loss_pct` 必须全部为 0。`trailing_stop_pct` 是独立 overlay，正数时使用 `PositionLot.open_date` 至 `context_trade_date` 的最高 close 作为 trailing high，触发时写入 `managed_exit_reasons=("trailing_stop",)`。`cooldown_after_exit_days` 是独立入场过滤 overlay，正整数时根据 `PortfolioContext.metadata["last_exit_dates_by_symbol"]` 拒绝冷却期内同标的 `long` intent，并生成 `reason_code="cooldown_after_exit"` 的 portfolio 拒单。
 
-`execution` section 当前允许 AI 表达这些执行时点字段：
+`execution` section 当前允许模板表达这些执行时点字段：
 
 - `timing`: 全局兼容字段，production 通常保持 `next_open`
 - `buy_timing`: 当前 production 只支持 `next_open`
@@ -81,27 +81,27 @@ cooldown_after_exit_days = non-negative integer, 0 disables same-symbol cooldown
 
 真实 V1 parity 需要的根配置语义为 `buy_timing=next_open`、`sell_timing=signal_close`、`shift_t1_sell=true`。V2 production 已能通过规则模板表达买卖侧 execution timing；`RunSpec.execution_timing=NEXT_OPEN` 仍保留为全局兼容字段和 interleaved runner 校验项。后续 parity 校验应继续覆盖卖出日 off-by-one，并把剩余差异重点放到 V1 `round_robin` fixed-slot identity / slot ledger。
 
-`fees_taxes` section 当前允许 AI 表达这些交易成本字段：
+`fees_taxes` section 当前允许模板表达这些交易成本字段：
 
 - `commission_rate`: 非负佣金率
 - `min_commission`: 非负单笔最低佣金，0 表示不启用最低佣金
 - `stamp_duty_rate`: 非负印花税率
 
-`min_commission` 已进入 schema、compiler、broker manifest、portfolio sizing 现金预估和 execution fee model。默认 `cn_a_share_cash_v1` 模板保持 `min_commission=0.0`，避免改变历史 V2 回测结果；复刻当前根项目 V1 默认交易成本时应由 AI override 或根配置显式设置为 5.0。
+`min_commission` 已进入 schema、compiler、broker manifest、portfolio sizing 现金预估和 execution fee model。默认 `cn_a_share_cash_v1` 模板保持 `min_commission=0.0`，避免改变历史 V2 回测结果；复刻当前根项目 V1 默认交易成本时应由模板 override 或根配置显式设置为 5.0。
 
-为兼容旧的 `cn_a_share_cash_v1` 快照，新增的 AI DSL 字段在 validator/compiler 中有 production 默认值。新生成模板必须显式写出这些字段；旧快照缺省时按上述 production 可编译组合补默认。
+为兼容旧的 `cn_a_share_cash_v1` 快照，新增的 DSL 字段在 validator/compiler 中有 production 默认值。新模板必须显式写出这些字段；旧快照缺省时按上述 production 可编译组合补默认。
 
 ## 机器可读契约
 
-`build_rule_capability_registry()` 是规则能力清单的 canonical 机器可读入口，包含可输出 section、portfolio family、字段状态、字段说明和 production 约束；`build_ai_rule_authoring_contract()` 会嵌入该 registry，并补充生成器需要的示例与全局约束。schema / semantic / compiler 仍是最终执行校验边界，registry 只描述可生成能力，不替代 runtime validation。
+`build_rule_capability_registry()` 是规则能力清单的 canonical 机器可读入口，包含可输出 section、portfolio family、字段状态、字段说明和 production 约束；`build_rule_authoring_contract()` 会嵌入该 registry，并补充 Codex/template authoring 需要的示例与全局约束。schema / semantic / compiler 仍是最终执行校验边界，registry 只描述可表达能力，不替代 runtime validation。
 
-AI 生成器应读取：
+规则作者工具应读取：
 
 ```python
-from engine_v2.rules import build_ai_rule_authoring_contract, build_rule_capability_registry
+from engine_v2.rules import build_rule_authoring_contract, build_rule_capability_registry
 
 registry = build_rule_capability_registry()
-contract = build_ai_rule_authoring_contract()
+contract = build_rule_authoring_contract()
 ```
 
 CLI 等价入口：
@@ -110,19 +110,19 @@ CLI 等价入口：
 python -m engine_v2.rules.cli show-authoring-contract
 ```
 
-## 生成后 runtime smoke
+## 规则模块 runtime smoke
 
-AI 生成的 V2 规则模块不直接进入主回测。固定闭环为：
+V2 规则模块不直接进入主回测。固定闭环为：
 
-1. LLM 只输出 JSON overrides。
-2. `V2RuleGenerator` 合成 `RuleProfileSpec`，并通过 schema / semantic / compiler 校验。
-3. `ai.cli --v2-rule` 写出单文件规则模块。
+1. Codex/template 产出单文件规则模块。
+2. 模块导出 `build_rule_profile()` 或 `RULE_PROFILE`。
+3. loader 读取 `RuleProfileSpec`，并通过 schema / semantic / compiler 校验。
 4. 默认执行 `run_rule_profile_smoke()`，在 deterministic synthetic market 上完成 portfolio -> order -> execution -> accounting 链路。
 
 命令入口：
 
 ```powershell
-python -m ai.cli --v2-rule --name score_weighted_exit --request "按分数加权买入Top4，持仓10天或止盈15%或止损8%卖出。" --v2-rule-validation-json-out output/tools/score_weighted_exit_rule_smoke.json
+python tools/v2_rule_validation_pipeline.py --rule-module strategies.templates.v2_rule_template --window 20250401:20250430 --json-out output/tools/v2_rule_validation/template_pipeline.json
 ```
 
 已有规则模块可直接进入验收矩阵：
@@ -133,9 +133,9 @@ python tools/v2_rule_acceptance_matrix.py --rule-module strategies.templates.v2_
 
 `--rule-module` 接受可 import 模块名或仓库内 `.py` 路径；loader 会拒绝包含 `trade_function`、`Strategy`、`generate_intents` 等信号策略入口的文件，避免把信号策略误当交易规则模板。
 
-## V2 signal 策略生成校验
+## V2 signal 策略校验
 
-V2 signal 策略与交易规则分离。规则生成仍只允许 JSON overrides；signal 生成允许 LLM 输出受限 Python module，但必须满足以下边界：
+V2 signal 策略与交易规则分离。Codex/template 可产出受限 Python module，但必须满足以下边界：
 
 - 必须导出 `STRATEGY_META`、`build_panel_features(panel)`、`build_v2_signals(panel)`。
 - 不允许定义 `class Strategy`、`trade_function`、文件/网络/进程相关导入或明显未来函数，例如负向 `shift()`。
@@ -145,17 +145,8 @@ V2 signal 策略与交易规则分离。规则生成仍只允许 JSON overrides�
 命令入口：
 
 ```powershell
-python -m ai.cli --v2-signal --name ma_volume_signal --request "MA5大于MA10，且成交量全市场排名前20%时买入；MA5跌破MA10时卖出。" --v2-signal-validation-json-out output/tools/ma_volume_signal_smoke.json
 python tools/v2_signal_acceptance_matrix.py --strategy strategies.templates.v2_panel_strategy_template --json-out output/tools/v2_signal_acceptance_matrix.json
 python tools/v2_strategy_rule_validation_pipeline.py --signal-strategy strategies.templates.v2_panel_strategy_template --rule-module strategies.templates.v2_rule_topn_equal_weight_template --skip-real
 ```
 
 `tools/v2_strategy_rule_validation_pipeline.py` 是 signal+rule 联合验收入口：先跑 signal synthetic smoke，再跑 rule synthetic smoke，最后可选择真实 V2 combo acceptance。
-
-批量 LLM 生成验收入口：
-
-```powershell
-python tools/v2_llm_generation_acceptance.py --cases docs/validation/v2_llm_generation_cases.json --case-id ma_volume_topn_equal_weight
-```
-
-`docs/validation/v2_llm_generation_cases.json` 是当前 V2 signal+rule 自然语言生成回归集；工具默认只跑 synthetic smoke，显式加 `--real` 后才运行真实 V2 combo acceptance。每条 case 的 `expected` 会作为语义门槛进入 `expectation_check`，覆盖生成规则的 `portfolio.policy`、managed exit / overlay 参数，以及横截面 signal 代码是否包含按 `trade_date` 的 groupby 特征。

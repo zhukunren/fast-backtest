@@ -19,7 +19,8 @@ from app.strategy_validation.gates import build_verdict, evaluate_gates
 from app.strategy_validation.protocol import load_protocol
 from app.strategy_validation_service import StrategyValidationService
 from config import apply_config_overrides, get_config
-from tests_support.v2_runtime_smoke import load_offline_runtime_cfg, offline_runtime_env
+from tests_support.offline_smoke_support import prepare_sample_data, with_test_env
+from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE
 
 
 pytestmark = pytest.mark.integration
@@ -220,7 +221,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
     assert result["error"] == "config_validation: missing strategy.module"
 
 
-def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path: Path) -> None:
+def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Path) -> None:
     protocol = StrategyValidationProtocol(
         version="v1",
         description="",
@@ -240,7 +241,6 @@ def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path:
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "run.engine": "v2",
             "diagnostics.enabled": "1",
             "diagnostics.multi_start_enabled": "1",
         },
@@ -257,7 +257,6 @@ def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path:
     captured: dict[str, object] = {}
 
     def _session(session_cfg, **kwargs):
-        captured["engine"] = session_cfg.run.engine
         captured["strategy_module"] = session_cfg.strategy.module
         captured["start_time"] = session_cfg.backtest.start_time
         captured["end_time"] = session_cfg.backtest.end_time
@@ -285,7 +284,6 @@ def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path:
     )
 
     assert result["status"] == "completed"
-    assert captured["engine"] == "v2"
     assert captured["strategy_module"] == "strategies.demo"
     assert captured["start_time"] == "20240101"
     assert captured["end_time"] == "20240131"
@@ -293,7 +291,7 @@ def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path:
     assert captured["print_summary"] is False
 
 
-def test_strategy_validation_service_v2_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
+def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
     protocol = StrategyValidationProtocol(
         version="v1",
         description="runtime smoke",
@@ -301,19 +299,22 @@ def test_strategy_validation_service_v2_runtime_smoke_uses_offline_fixture(tmp_p
         defaults={"overrides": {}},
         cases=(
             StrategyValidationCase(
-                name="offline_v2",
-                description="offline fixture v2 runtime smoke",
+                name="offline_v1",
+                description="offline fixture v1 runtime smoke",
                 start_time="20250102",
                 end_time="20250331",
                 gate_required=True,
-                overrides={},
+                overrides={"mysql.daily_fields": ()},
+                stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
             ),
         ),
         gates=(),
     )
 
-    with offline_runtime_env(tmp_path, engine="v2"):
-        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+    sample_dir = tmp_path / "offline_smoke"
+    prepare_sample_data(sample_dir)
+    with with_test_env(sample_dir):
+        cfg = get_config(reload=True)
         report = StrategyValidationService().run(
             base_cfg=cfg,
             module="strategies.builtin.offline_smoke",
@@ -323,41 +324,6 @@ def test_strategy_validation_service_v2_runtime_smoke_uses_offline_fixture(tmp_p
 
     assert report["summary"]["passed"] is True
     assert report["cases"][0]["status"] == "completed"
-    assert report["cases"][0]["meta"]["config"]["run"]["engine"] == "v2"
-    assert report["cases"][0]["meta"]["config"]["run"]["v2_runner_mode"] == "interleaved"
-    assert report["cases"][0]["result"]["final_net_value"] is not None
-
-
-def test_strategy_validation_service_v2_interleaved_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
-    protocol = StrategyValidationProtocol(
-        version="v1",
-        description="runtime smoke",
-        promotion_target="strategies.validated",
-        defaults={"overrides": {}},
-        cases=(
-            StrategyValidationCase(
-                name="offline_v2_interleaved",
-                description="offline fixture v2 interleaved runtime smoke",
-                start_time="20250102",
-                end_time="20250331",
-                gate_required=True,
-                overrides={},
-            ),
-        ),
-        gates=(),
-    )
-
-    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
-        cfg = load_offline_runtime_cfg(tmp_path, engine="v2", v2_runner_mode="interleaved")
-        report = StrategyValidationService().run(
-            base_cfg=cfg,
-            module="strategies.builtin.offline_smoke",
-            protocol=protocol,
-            output_root=tmp_path / "validation_out",
-        )
-
-    assert report["summary"]["passed"] is True
-    assert report["cases"][0]["status"] == "completed"
-    assert report["cases"][0]["meta"]["config"]["run"]["engine"] == "v2"
-    assert report["cases"][0]["meta"]["config"]["run"]["v2_runner_mode"] == "interleaved"
+    assert "engine" not in report["cases"][0]["meta"]["config"]["run"]
+    assert "v2_runner_mode" not in report["cases"][0]["meta"]["config"]["run"]
     assert report["cases"][0]["result"]["final_net_value"] is not None

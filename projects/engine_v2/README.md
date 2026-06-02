@@ -17,10 +17,9 @@ Current source of truth:
 - `docs/ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - main-project consumer cutover and V1 rollback policy.
 - `docs/ENGINE_V2_ADAPTER_STRUCTURE_CLEANUP_IMPLEMENTATION_2026-05-18.md` - production adapter boundary split and rule runtime naming alignment.
 - `docs/ENGINE_V2_RULE_PROFILE_PRODUCTIZATION_IMPLEMENTATION_2026-05-18.md` - rule-generation productization, validation, templates, compiler, and single-path runtime integration.
-- `docs/ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md` - AI-readable rule DSL contract, portfolio rule families, and implementation boundary for generated combination/trading rules.
 - `docs/ENGINE_V2_FIXED_SLOT_SIZING_IMPLEMENTATION_2026-05-20.md` - fixed-slot TopN sizing correction from portfolio equity with live buying-power cap, plus side-specific `buy_timing/sell_timing` implementation notes.
 - `docs/ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md` - production `grid_rebalance` rule implementation, including base entry, grid add/reduce, add-count metadata, and fixed-slot capacity handling.
-- `docs/ENGINE_V2_NATIVE_PANEL_STRATEGY_IMPLEMENTATION_2026-05-31.md` - current native strategy implementation for LLM-template panel signals that bypass the legacy `trade_function(df)` adapter while keeping rule generation in RuleProfileSpec.
+- `docs/ENGINE_V2_NATIVE_PANEL_STRATEGY_IMPLEMENTATION_2026-05-31.md` - current native strategy implementation for Codex/template panel signals that bypass the legacy `trade_function(df)` adapter while keeping rules in RuleProfileSpec.
 - `docs/ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - current performance implementation for reusing the root panel / Parquet price layer in the native V2 runner.
 - `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required V2 change workflow.
 - `docs/README.md` - compact current docs index.
@@ -39,7 +38,7 @@ As of 2026-05-21:
 
 V2 can be used as a repo-local diagnostics line, a V2-internal adapter-facing contract surface, a standalone production-style runtime chain with explicit approval and cutover objects, and the root-project default engine. Root V2 now enters through `app/engine_v2_session_runner.py`, which returns native Engine V2 `RunResult` inside `EngineV2SessionResult` instead of projecting into V1 `PortfolioRunResult`. V1 remains available through explicit rollback. The rule-template compiler now supports side-specific execution timing for the A-share default path: `buy_timing=next_open` and `sell_timing=signal_close`, and long-only portfolio rules now compile `topn_equal_weight`, `sequential_entry`, and `grid_rebalance`.
 
-Current move: rollout implementation is now active and the root V1/V2 compatibility layer is no longer on the live path. The internal runtime surface still exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, while the standalone production path has callable repo-local implementation pieces for production IO loading, calendar / corporate-action normalization, broker rule profile construction, rollout observability, explicit approval handling, and default/web/AI runtime entrypoints. Historical production descriptors, mapper notes, and gate evidence remain in place for auditability, but the current root V2 execution boundary is native: `app/engine_v2_session_runner.py` builds the Engine V2 request, calls `run_backtest_v2_interleaved()` or `run_backtest_v2()`, and returns native ledger/orders/fills/rejections for summary and Web export. Production runtime defaults to `interleaved`; use `RUN_V2_RUNNER_MODE=batch` or `[run] v2_runner_mode=batch` only for explicit diagnostics / runner rollback.
+Current move: rollout implementation is now active and the root V1/V2 compatibility layer is no longer on the live path. The internal runtime surface still exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, while the standalone production path has callable repo-local implementation pieces for production IO loading, calendar / corporate-action normalization, broker rule profile construction, rollout observability, explicit approval handling, and default/web runtime entrypoints. Historical production descriptors, mapper notes, and gate evidence remain in place for auditability, but the current root V2 execution boundary is native: `app/engine_v2_session_runner.py` builds the Engine V2 request, calls `run_backtest_v2_interleaved()` or `run_backtest_v2()`, and returns native ledger/orders/fills/rejections for summary and Web export. Production runtime defaults to `interleaved`; use `RUN_V2_RUNNER_MODE=batch` or `[run] v2_runner_mode=batch` only for explicit diagnostics / runner rollback.
 
 ## Allowed Surfaces
 
@@ -49,7 +48,7 @@ Current move: rollout implementation is now active and the root V1/V2 compatibil
 - Standalone production runtime: `ProductionRuntimeRequest` / `ProductionRuntimeResult` / `ProductionRuntimeApproval` / `run_production_runtime`
 - Standalone interleaved runner: `run_backtest_v2_interleaved`
 - Production runner mode constants: `PRODUCTION_RUNNER_MODE_BATCH` / `PRODUCTION_RUNNER_MODE_INTERLEAVED` / `PRODUCTION_RUNNER_MODES`
-- Default, Web, and AI production entrypoints: `run_default_engine_entrypoint` / `run_web_runtime` / `run_ai_runtime`
+- Default and Web production entrypoints: `run_default_engine_entrypoint` / `run_web_runtime`
 - Repo-local tests and manifests under `projects/engine_v2/`
 
 ## Current Constraints
@@ -96,7 +95,7 @@ From repo root, prefix paths with `projects/engine_v2/`.
 - Treat `docs/README.md` as the compact current-docs index and `docs/ARCHIVE_INDEX.md` as historical audit only.
 - Treat `docs/ARCHIVE_INDEX.md` as the historical audit index.
 - For in-scope code changes, do not optimize for the smallest diff by default; prefer the cleanest boundary and structure that avoids accumulating technical debt and structural debt.
-- For root-project consumer cutover, route CLI / AI / validation / Web through a shared session engine selector; do not create per-consumer V2 forks or direct default-entrypoint rewires. Current root default is `run.engine=v2` with `run.v2_runner_mode=interleaved`; use `RUN_ENGINE=v1` / `[run] engine=v1` for V1 rollback or `RUN_V2_RUNNER_MODE=batch` / `[run] v2_runner_mode=batch` for V2 runner rollback. V2 must not depend on the root compatibility mapper or return V1 `PortfolioRunResult` on the live path.
+- For root-project consumer cutover, route CLI / validation / Web through a shared session engine selector; do not create per-consumer V2 forks or direct default-entrypoint rewires. Current root default is `run.engine=v2` with `run.v2_runner_mode=interleaved`; use `RUN_ENGINE=v1` / `[run] engine=v1` for V1 rollback or `RUN_V2_RUNNER_MODE=batch` / `[run] v2_runner_mode=batch` for V2 runner rollback. V2 must not depend on the root compatibility mapper or return V1 `PortfolioRunResult` on the live path.
 - Do not infer current gate state from old `ENGINE_V2_*_PLAN_*.md` files unless the current status document points to them.
 - Only `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md`, `docs/ARCHIVE_INDEX.md`, and `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` should retain `active*` statuses; other docs should be completed or historical records.
 - Keep local outputs in ignored directories such as `.tmp*/`, `tmp*/`, `manual_*/`, or `out/`; promote durable evidence into tests or docs before cleanup.

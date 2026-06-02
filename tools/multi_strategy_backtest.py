@@ -37,13 +37,13 @@ os.environ["FAST_PIPELINE"] = "1"
 import config.app_config as app_config_module
 from config import get_config
 from data import compute_trade_date_offset
-from data.shared_price_cache import build_shared_price_frame_cache_from_mysql
+from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.logging import get_run_logger
-from core.runtime_cache import clear_runtime_cache, create_runtime_cache
-from core.runtime_reset import reset_runtime_state
+from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
+from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_runtime_specs
 from backtest.engine_batch_worker import _suppress_strategy_module_warnings

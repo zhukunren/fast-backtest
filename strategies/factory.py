@@ -48,7 +48,6 @@ def create_strategy_class(
     build_market_features: MarketFeatureFunction | None = None,
     build_panel_features: PanelFeatureFunction | None = None,
     build_panel_signals: PanelSignalFunction | None = None,
-    build_v2_signals: PanelSignalFunction | None = None,
     build_time_ok: TimingFunction | None = None,
     build_board_time_ok: TimingFunction | None = None,
     reset_runtime_state: ResetFunction | None = None,
@@ -88,6 +87,4 @@ def create_strategy_class(
         namespace["build_panel_features"] = staticmethod(build_panel_features)
     if callable(build_panel_signals):
         namespace["build_panel_signals"] = staticmethod(build_panel_signals)
-    if callable(build_v2_signals):
-        namespace["build_v2_signals"] = staticmethod(build_v2_signals)
     return type(class_name, (BaseStrategy,), namespace)

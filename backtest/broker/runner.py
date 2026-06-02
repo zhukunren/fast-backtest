@@ -19,7 +19,7 @@ from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
-from core.price_cache import PriceDataCache
+from core.caching.price_data_cache import PriceDataCache
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled

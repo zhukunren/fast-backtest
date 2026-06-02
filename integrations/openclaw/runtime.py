@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
 TEMPLATE_PATHS = {
     "basic": ROOT / "strategies" / "templates" / "template.py",
-    "factor": ROOT / "strategies" / "templates" / "factor_driven_template.py",
 }
 GENERATED_DIR = ROOT / "strategies" / "generated"
 DEFAULT_PROTOCOL_PATH = ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
