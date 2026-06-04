@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.factory import create_strategy_class
-from strategies.generated import codex_chase_dd_control_breakout as _base
+from strategy_library.generated import codex_chase_dd_control_breakout as _base
 
 
 STRATEGY_META = dict(_base.STRATEGY_META)

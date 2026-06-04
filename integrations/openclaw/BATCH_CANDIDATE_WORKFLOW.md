@@ -79,6 +79,6 @@ By default, the example removes the generated candidate files after the batch co
 
 This keeps the repo clean while still proving that OpenClaw can:
 
-- create candidate modules under `strategies/generated/`
+- create candidate modules under `strategy_library/generated/`
 - execute them through the V1 session service
 - compare several candidate outcomes in one pass

@@ -189,7 +189,7 @@ def test_log_strategy_contract_raises_on_invalid_risk_config():
     service = RuntimeBootstrapService()
     ctx = SimpleNamespace(
         run_id="test_run",
-        cfg=SimpleNamespace(strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"), run=SimpleNamespace(quiet=True)),
+        cfg=SimpleNamespace(strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"), run=SimpleNamespace(quiet=True)),
         logger=logging.getLogger("test_invalid_risk_cfg"),
     )
     strategy = SimpleNamespace(

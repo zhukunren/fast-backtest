@@ -1,10 +1,10 @@
 """用途:
 - 批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。
-- 默认扫描 `strategies/generated`，并尽量复用价格缓存以降低批量回测开销。
+- 默认扫描 `strategy_library/generated`，并尽量复用价格缓存以降低批量回测开销。
 
 用法:
 - 回测默认目录：`python tools/multi_strategy_backtest.py`
-- 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts`
+- 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts`
 - 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`"""
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ from strategies import load_strategy
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
-BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated" / "bulk_10000_compact"
+BACKTEST_STRATEGY_DIR = ROOT / "strategy_library" / "generated" / "bulk_10000_compact"
 # 其他常用目录：
-# BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "custom"
+# BACKTEST_STRATEGY_DIR = ROOT / "strategy_library" / "custom"
 # ===== 配置区域结束 =====
 
 DEFAULT_BASE_OUTPUT = ROOT / "output" / "tools" / "multi_strategy"
@@ -758,7 +758,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例:\n"
             "  python tools/multi_strategy_backtest.py\n"
-            "  python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts\n"
+            "  python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts\n"
             "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual"
         ),
     )

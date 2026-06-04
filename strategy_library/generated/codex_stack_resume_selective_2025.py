@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.factory import create_strategy_class
-from strategies.generated._manual_support import (
+from strategy_library.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
     make_strategy_meta,

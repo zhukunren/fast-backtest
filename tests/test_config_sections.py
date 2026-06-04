@@ -132,11 +132,11 @@ def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> No
 
 
 def test_build_strategy_prefers_env_override(monkeypatch) -> None:
-    monkeypatch.setenv("STRATEGY_MODULE", "strategies.builtin.offline_smoke")
+    monkeypatch.setenv("STRATEGY_MODULE", "strategy_library.builtin.offline_smoke")
 
-    cfg = build_strategy(_parser({"strategy": {"module": "strategies.builtin.breakout_20"}}))
+    cfg = build_strategy(_parser({"strategy": {"module": "strategy_library.builtin.breakout_20"}}))
 
-    assert cfg.module == "strategies.builtin.offline_smoke"
+    assert cfg.module == "strategy_library.builtin.offline_smoke"
 
 
 def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> None:

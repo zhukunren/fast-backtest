@@ -32,7 +32,7 @@ def prepare_sample_data(sample_dir: Path) -> None:
 def _build_env_overrides(sample_dir: Path, *, profile_timing: bool = False) -> dict[str, str]:
     return {
         "LOCAL_DATA_DIR": str(sample_dir.resolve()),
-        "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+        "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
         "FAST_PIPELINE": "1",
         "COMPUTE_METRICS": "1",
         "RUN_QUIET": "1",

@@ -12,7 +12,7 @@ import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
 
-from .results import PortfolioArtifacts, compute_max_drawdown
+from ..results import PortfolioArtifacts, compute_max_drawdown
 
 
 def _safe_float(value: object, default: float = 0.0) -> float:

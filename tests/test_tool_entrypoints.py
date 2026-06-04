@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsys) -> None:
-    fake_cfg = SimpleNamespace(strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"))
+    fake_cfg = SimpleNamespace(strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"))
     seen: dict[str, object] = {}
 
     class _FakeService:
@@ -54,7 +54,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
         validate_strategy.argparse.ArgumentParser,
         "parse_args",
         lambda self: SimpleNamespace(
-            module="strategies.generated.demo",
+            module="strategy_library.generated.demo",
             protocol=str(tmp_path / "protocol.json"),
             output_root=str(tmp_path / "custom_out"),
         ),
@@ -64,7 +64,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
 
     assert rc == 0
     assert seen["base_cfg"] is fake_cfg
-    assert seen["module"] == "strategies.generated.demo"
+    assert seen["module"] == "strategy_library.generated.demo"
     assert seen["protocol"] == {"version": "1"}
     assert seen["output_root"] == (tmp_path / "custom_out")
     stdout = capsys.readouterr().out

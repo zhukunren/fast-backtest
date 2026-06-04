@@ -23,7 +23,7 @@ from core.logging import log_warn
 from core.returns_calculator import compute_positions_and_returns
 from core.validation import maybe_validate_trade_records
 
-from .execution_semantics import (
+from ..execution_semantics import (
     iterate_trade_windows_from_flags,
     normalize_direction_array,
     resolve_trade_flags,

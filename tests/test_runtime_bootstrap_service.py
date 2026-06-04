@@ -50,7 +50,7 @@ def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300"
                 exclude_bj=True,
                 exclude_st=True,
             ),
-            strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"),
+            strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
         ),
         run_id="bootstrap_test",
         raw_print=lambda *args: None,
@@ -117,10 +117,10 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
 
     assert strategy is None
     assert ctx.meta == {"extra": {"status": "failed"}}
-    assert failed_reasons == ["load_strategy: boom:strategies.builtin.offline_smoke"]
+    assert failed_reasons == ["load_strategy: boom:strategy_library.builtin.offline_smoke"]
     assert warn_summary_calls == [1]
     assert emitted == [
-        "[ERROR] 无法加载策略: boom:strategies.builtin.offline_smoke",
+        "[ERROR] 无法加载策略: boom:strategy_library.builtin.offline_smoke",
         "请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量",
     ]
 

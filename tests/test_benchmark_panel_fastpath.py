@@ -59,7 +59,7 @@ def test_profile_command_passes_panel_arguments(tmp_path) -> None:
 
     cmd = bench._profile_command(
         args,
-        strategy="strategies/generated/example.py",
+        strategy="strategy_library/generated/example.py",
         offset_days=20,
         json_out=tmp_path / "profile.json",
         panel_source="parquet",

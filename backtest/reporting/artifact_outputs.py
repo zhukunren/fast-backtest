@@ -15,7 +15,7 @@ from core.output_utils import should_write_outputs
 
 from .benchmark import build_benchmark_curves_from_net_value_payload
 from .market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from .results import PortfolioArtifacts, SignalArtifacts, TradeSegmentsBuildResult
+from ..results import PortfolioArtifacts, SignalArtifacts, TradeSegmentsBuildResult
 from .stage_outputs import write_portfolio_stage_outputs
 
 

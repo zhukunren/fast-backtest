@@ -30,7 +30,7 @@ def test_scaffold_strategy_module_creates_generated_file(tmp_path, monkeypatch) 
 
     assert result["ok"] is True
     assert result["action"] == "created"
-    assert result["module"] == "strategies.generated.openclaw_demo_alpha"
+    assert result["module"] == "strategy_library.generated.openclaw_demo_alpha"
     assert Path(result["path"]).read_text(encoding="utf-8") == "# template\n"
 
 
@@ -56,7 +56,7 @@ def test_run_validation_returns_machine_readable_summary(monkeypatch, tmp_path) 
         lambda: (lambda reload=False: "cfg", _ServiceStub),
     )
 
-    result = openclaw_runtime.run_validation("strategies.generated.openclaw_demo")
+    result = openclaw_runtime.run_validation("strategy_library.generated.openclaw_demo")
 
     assert result["ok"] is True
     assert result["decision"] == "promote"
@@ -77,7 +77,7 @@ def test_run_validation_suppresses_console_noise(monkeypatch, capsys, tmp_path) 
             return {
                 "output_root": str(report_root),
                 "summary": {"passed": True, "decision": "promote"},
-                "module": "strategies.generated.openclaw_demo",
+                "module": "strategy_library.generated.openclaw_demo",
             }
 
     monkeypatch.setattr(
@@ -86,7 +86,7 @@ def test_run_validation_suppresses_console_noise(monkeypatch, capsys, tmp_path) 
         lambda: (lambda reload=False: "cfg", _ServiceStub),
     )
 
-    result = openclaw_runtime.run_validation("strategies.generated.openclaw_demo")
+    result = openclaw_runtime.run_validation("strategy_library.generated.openclaw_demo")
 
     assert result["ok"] is True
     assert capsys.readouterr().out == ""
@@ -135,7 +135,7 @@ def test_run_backtest_summarizes_successful_outcome(monkeypatch) -> None:
     )
 
     result = openclaw_runtime.run_backtest(
-        "strategies.generated.openclaw_demo",
+        "strategy_library.generated.openclaw_demo",
         start_time="20240101",
         end_time="20240131",
     )
@@ -181,7 +181,7 @@ def test_run_backtest_suppresses_console_noise(monkeypatch, capsys) -> None:
     )
 
     result = openclaw_runtime.run_backtest(
-        "strategies.generated.openclaw_demo",
+        "strategy_library.generated.openclaw_demo",
         start_time="20240101",
         end_time="20240131",
     )

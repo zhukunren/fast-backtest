@@ -1,7 +1,7 @@
 {
   "version": "2026-03-21.v1",
-  "description": "Default strategy validation protocol for promotion into strategies.validated.",
-  "promotion_target": "strategies.validated",
+  "description": "Default strategy validation protocol for promotion into strategy_library.validated.",
+  "promotion_target": "strategy_library.validated",
   "defaults": {
     "overrides": {
       "run.fast_pipeline": true,

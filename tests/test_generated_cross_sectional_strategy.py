@@ -23,7 +23,7 @@ def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 90) -> pd.
 
 
 def test_cross_sectional_momentum_rank_strategy_contract() -> None:
-    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+    strategy = load_strategy("strategy_library.generated.codex_cross_sectional_momentum_rank")
     df = _sample_price_frame()
 
     feature_df = strategy.build_market_features(df)
@@ -61,7 +61,7 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
 
 
 def test_cross_sectional_momentum_rank_strategy_spec_passthrough_contract() -> None:
-    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+    strategy = load_strategy("strategy_library.generated.codex_cross_sectional_momentum_rank")
     spec = get_strategy_spec(module=strategy)
 
     assert spec.use_market_rank is True

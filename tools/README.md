@@ -72,7 +72,7 @@ python tools/data_quality_audit.py --target local-source
 
 ```powershell
 python tools/strategy_static_check.py strategies/templates/template.py
-python tools/validate_strategy.py --module strategies.builtin.offline_smoke
-python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts
+python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke
+python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```

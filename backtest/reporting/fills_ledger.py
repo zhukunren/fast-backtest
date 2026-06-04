@@ -7,7 +7,7 @@ import pandas as pd
 
 from core.artifact_schema import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
 
-from .results import PortfolioArtifacts
+from ..results import PortfolioArtifacts
 
 
 FILLS_LEDGER_COLUMNS = [

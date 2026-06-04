@@ -174,7 +174,7 @@ python -m pytest ..\tests\test_slot_cash_regressions.py -q
   - `core/config_validator.py` 接受 `portfolio.engine=slot_broker`
   - `backtest/netvalue/merge.py`、`backtest/evaluation/assess.py` 让 `slot_broker` 复用 `slot` 的现金账户口径
   - `backtest/portfolio_runner.py` 保持仅 `broker` 走全局 broker stage
-  - `backtest/stage_outputs.py` 为 `slot_broker` 预留账单 CSV 写盘分支
+  - `backtest/reporting/stage_outputs.py` 为 `slot_broker` 预留账单 CSV 写盘分支
 - 测试：
   - `python -m pytest ..\tests\test_config_validation.py ..\tests\test_net_value_merge.py ..\tests\test_stage_output_writer.py ..\tests\test_slot_broker_engine.py -q`
   - 结果：`22 passed`
@@ -441,7 +441,7 @@ python -m pytest ..\tests\test_slot_cash_regressions.py -q
 - 代码：
   - `backtest/slot_broker.py` 新增 `build_slot_broker_risk_orders()`，基于 `risk_fills_df` 生成 synthetic `risk_orders_df`
   - `backtest/netvalue/merge.py` 在 `slot_broker` 分支把 `risk_orders_df` 挂到 `portfolio_orders_df.attrs["risk_orders_df"]`
-  - `backtest/stage_outputs.py` 新增 orders 合并 helper，写盘 `portfolio_orders.csv` 时会统一合并 strategy/risk orders
+  - `backtest/reporting/stage_outputs.py` 新增 orders 合并 helper，写盘 `portfolio_orders.csv` 时会统一合并 strategy/risk orders
   - `tests/test_slot_broker_engine.py`、`tests/test_stage_output_writer.py` 补齐 risk order 的最小行为与写盘断言
 - 测试：
   - `python -m pytest ..\tests\test_slot_broker_engine.py ..\tests\test_stage_output_writer.py tests\test_library_regressions.py -q`
@@ -485,7 +485,7 @@ python -m pytest ..\tests\test_slot_cash_regressions.py -q
 ### 14.2 验收样本
 
 - 策略：`codex_focus_medium_frontier_ge2`
-- 模块：`strategies.builtin.codex_focus_medium_frontier_ge2`
+- 模块：`strategy_library.builtin.codex_focus_medium_frontier_ge2`
 - 原策略库配置：`portfolio.engine=broker`
 - 验收覆盖：强制覆写为 `portfolio.engine=slot_broker`
 - 回测区间：`20240101 ~ 20260323`

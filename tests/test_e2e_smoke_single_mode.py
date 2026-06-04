@@ -51,7 +51,7 @@ def _with_env(sample_dir: Path):
     with temporary_env(
         {
             "LOCAL_DATA_DIR": str(sample_dir.resolve()),
-            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "RUN_MODE": "single",
             "DEFAULT_STOCK_CODE": "300001.SZ",
             "FAST_PIPELINE": "1",

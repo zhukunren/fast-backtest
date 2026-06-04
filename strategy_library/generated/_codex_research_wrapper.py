@@ -8,7 +8,7 @@ from strategies.factory import create_strategy_class
 
 _BASE_MODULE = os.environ.get(
     "CODEX_RESEARCH_BASE_MODULE",
-    "strategies.generated.codex_chase_dd_control_breakout",
+    "strategy_library.generated.codex_chase_dd_control_breakout",
 )
 _base = importlib.import_module(_BASE_MODULE)
 

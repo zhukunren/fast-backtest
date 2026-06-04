@@ -13,7 +13,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STRATEGY_CHECKS = (
     str(Path("strategies") / "templates" / "template.py"),
-    str(Path("strategies") / "builtin" / "offline_smoke.py"),
+    str(Path("strategy_library") / "builtin" / "offline_smoke.py"),
 )
 
 
@@ -40,6 +40,7 @@ def _compile_command() -> GateCommand:
             "backtest",
             "data",
             "strategies",
+            "strategy_library",
             "tools",
             "tests",
         ),

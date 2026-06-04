@@ -16,11 +16,15 @@ core/                    # 基础设施：日志、异常、schema、运行元�
 core/caching/            # RuntimeCache / PriceDataCache / SharedPriceFrameCache / Parquet L2
 runtime_lifecycle/       # 进程级 reset 边界
 trading/                 # 市场规则与策略信号 guardrails
-strategies/              # builtin / generated / validated / templates
+strategies/              # 策略运行时契约、loader、校验、templates
+strategy_library/        # builtin / generated / custom / validated 具体策略
 data/                    # 本地 CSV、MySQL、交易日历、股票池、panel 读取
 backtest/                # V1 回测域：单票、批量、TopN、组合、broker、净值、评估
+backtest/metrics/        # 交易、权益曲线和指标计算
+backtest/reporting/      # 诊断、benchmark、market state、artifact 写盘
 web/                     # 策略库浏览、回测、对比
 tools/                   # smoke、性能、数据、策略校验和运维脚本
+tools/strategy_authoring/ # 本地策略 authoring 安全校验 helper
 tests/                   # 回归与 smoke
 projects/engine_v2/      # 独立 V2 项目，不侵入主项目
 ```
@@ -33,6 +37,7 @@ main.py
 -> app.backtest_session_service.run_backtest_session()
 -> app.runtime_bootstrap_service.RuntimeBootstrapService
 -> strategies.load_strategy()
+-> strategy_library.<family>.<module>.Strategy
 -> backtest.portfolio_runner.run_portfolio_backtest_result()
 -> PortfolioBacktestRunner.run()
 ```
@@ -70,7 +75,7 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 交易状态机在引擎内执行，策略只发原始信号。
 
-模板入口：`strategies/templates/template.py`。
+模板入口：`strategies/templates/template.py`。具体策略模块放在 `strategy_library/`，例如 `strategy_library.builtin.offline_smoke`。
 
 ## 5. 缓存和生命周期
 

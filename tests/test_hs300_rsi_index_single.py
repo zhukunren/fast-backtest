@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.custom.hs300_rsi_index_single import Strategy
+from strategy_library.custom.hs300_rsi_index_single import Strategy
 
 
 def _original_rsi_strategy(

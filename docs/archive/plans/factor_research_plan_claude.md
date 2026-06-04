@@ -81,7 +81,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from strategies.base import BaseStrategy
-from strategies.builtin.common import preprocess_ohlcv, finalize_signals
+from strategy_library.builtin.common import preprocess_ohlcv, finalize_signals
 
 STRATEGY_META = {
     "sort_spec": ["-factor_score"],
@@ -647,7 +647,7 @@ def build_factor_panel(
 | `ai/strategy_validator.py` | 因子策略结构校验复用 |
 | `backtest/engine_batch.py` | 因子面板并行计算复用 Joblib 框架 |
 | `backtest/signal/processor.py` | TopN 信号提取复用 |
-| `strategies/builtin/common.py` | `preprocess_ohlcv()` / `finalize_signals()` |
+| `strategy_library/builtin/common.py` | `preprocess_ohlcv()` / `finalize_signals()` |
 | `data/data_loader.py` | 行情数据加载 |
 | `indicators/indicator_utils.py` | 技术指标函数（RSI, MACD, BB 等） |
 

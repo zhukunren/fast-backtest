@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.diagnostics import (
+from backtest.reporting.diagnostics import (
     attach_multi_start_to_diagnostic_report,
     build_backtest_multi_start_summary,
     build_backtest_single_run_report,

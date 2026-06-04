@@ -24,10 +24,10 @@ def _strategy_dirs() -> list[tuple[str, Path]]:
     """Return (module_prefix, directory) for all strategy directories."""
     root = _project_root()
     return [
-        ("strategies.builtin", root / "strategies" / "builtin"),
-        ("strategies.generated", root / "strategies" / "generated"),
-        ("strategies.custom", root / "strategies" / "custom"),
-        ("strategies.validated", root / "strategies" / "validated"),
+        ("strategy_library.builtin", root / "strategy_library" / "builtin"),
+        ("strategy_library.generated", root / "strategy_library" / "generated"),
+        ("strategy_library.custom", root / "strategy_library" / "custom"),
+        ("strategy_library.validated", root / "strategy_library" / "validated"),
     ]
 
 

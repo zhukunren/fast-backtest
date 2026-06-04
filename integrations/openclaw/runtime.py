@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 TEMPLATE_PATHS = {
     "basic": ROOT / "strategies" / "templates" / "template.py",
 }
-GENERATED_DIR = ROOT / "strategies" / "generated"
+GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_PROTOCOL_PATH = ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
 
 
@@ -59,7 +59,7 @@ def slugify_strategy_name(name: str) -> str:
 
 def build_generated_module_name(strategy_name: str) -> str:
     slug = slugify_strategy_name(strategy_name)
-    return f"strategies.generated.openclaw_{slug}"
+    return f"strategy_library.generated.openclaw_{slug}"
 
 
 def module_to_path(module_name: str) -> Path:

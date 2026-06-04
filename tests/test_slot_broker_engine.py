@@ -19,7 +19,7 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.results import PortfolioStageResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
-from backtest.stage_outputs import write_portfolio_stage_outputs
+from backtest.reporting.stage_outputs import write_portfolio_stage_outputs
 from config import get_config
 from core.execution_policy import ExecutionPolicy
 from core.execution_policy import get_execution_policy

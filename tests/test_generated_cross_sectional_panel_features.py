@@ -6,7 +6,7 @@ import pandas as pd
 from backtest.market_rank import attach_market_rank_columns_to_panel, build_market_rank_store_from_feature_panel
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from core.strategy_spec import get_strategy_spec
-from strategies.generated.codex_cross_sectional_momentum_rank import Strategy
+from strategy_library.generated.codex_cross_sectional_momentum_rank import Strategy
 
 
 def _panel_fixture() -> pd.DataFrame:

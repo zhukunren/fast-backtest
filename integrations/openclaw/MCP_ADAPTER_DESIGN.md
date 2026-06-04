@@ -47,7 +47,7 @@ Input:
 
 ```json
 {
-  "module": "strategies.generated.openclaw_demo_alpha",
+  "module": "strategy_library.generated.openclaw_demo_alpha",
   "protocol_path": "",
   "output_root": ""
 }
@@ -59,7 +59,7 @@ Input:
 
 ```json
 {
-  "module": "strategies.generated.openclaw_demo_alpha",
+  "module": "strategy_library.generated.openclaw_demo_alpha",
   "start_time": "20240101",
   "end_time": "20240131",
   "overrides": {

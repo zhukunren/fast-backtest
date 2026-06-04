@@ -5,7 +5,7 @@
 ## 目标
 
 - 用同一份协议定义多窗口、多成本压力、多执行引擎观测 case
-- 将“是否可晋级到 `strategies.validated`”收口为显式 gate
+- 将“是否可晋级到 `strategy_library.validated`”收口为显式 gate
 - 输出可归档的 JSON/Markdown 双报告
 
 ## 入口
@@ -18,14 +18,14 @@ python tools/validate_strategy.py
 
 - `--module` 默认取当前 `config` 的 `[strategy].module`
 - `--protocol` 默认取 `docs/validation/strategy_validation_protocol_template.json`
-- 协议模板默认 `promotion_target=strategies.validated`
+- 协议模板默认 `promotion_target=strategy_library.validated`
 - 报告默认输出到 `output/strategy_validation/<run_id>_<strategy_slug>/`
 
 可选参数：
 
 ```powershell
 python tools/validate_strategy.py `
-  --module strategies.generated.focus_medium_frontier_i6 `
+  --module strategy_library.generated.focus_medium_frontier_i6 `
   --protocol docs/validation/strategy_validation_protocol_template.json `
   --output-root output/strategy_validation/manual_run_focus_medium_frontier_i6
 ```

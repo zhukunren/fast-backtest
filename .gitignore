@@ -67,7 +67,6 @@ config.local.ini
 # 本地验证/运行产物
 _codex_run/
 manual_validation/
-/strategy_library/
 projects/engine_v2/.tmp*/
 projects/engine_v2/tmp*/
 projects/engine_v2/manual_pytest*/

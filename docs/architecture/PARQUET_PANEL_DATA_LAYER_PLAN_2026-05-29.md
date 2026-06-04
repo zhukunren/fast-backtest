@@ -204,11 +204,11 @@ python -m pytest tests/test_batch_session_cache.py -q
 
 ```powershell
 $env:PRICE_PANEL_SOURCE="off"
-python tools/profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --json-out output/tools/panel_benchmark/reclaim_off.json
+python tools/profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --json-out output/tools/panel_benchmark/reclaim_off.json
 
 $env:PRICE_PANEL_SOURCE="parquet"
 $env:PRICE_PANEL_PATH="data/panel_cache/stock_daily"
-python tools/profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --json-out output/tools/panel_benchmark/reclaim_parquet.json
+python tools/profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --json-out output/tools/panel_benchmark/reclaim_parquet.json
 ```
 
 验收口径：
@@ -313,7 +313,7 @@ python tools\build_panel_parquet.py --source-table stock_daily_all --output data
 
 真实策略性能对比：
 
-策略：`strategies/generated/codex_2024_2026_qualified_reclaim_chase.py`
+策略：`strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py`
 
 窗口：`20260401` 到 `20260429`，`offset_days=250`，`stock_limit=0`，`N_JOBS=24`
 
@@ -329,7 +329,7 @@ Repeats median 验证：
 无横截面真实策略：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats5_20260529.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats5_20260529.json
 ```
 
 - off elapsed median: 17.9390s
@@ -341,7 +341,7 @@ python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock
 横截面真实策略：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_repeats3_20260529.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_repeats3_20260529.json
 ```
 
 - off elapsed median: 89.9627s
@@ -406,16 +406,16 @@ python main.py
 
 真实策略 hook 状态：
 
-- `strategies/generated/codex_2024_2026_qualified_reclaim_chase.py`：已提供 `build_panel_features(panel)` 与 `build_panel_signals(panel)`，是当前无横截面策略 panel signals 快路径的主验证对象。
-- `strategies/generated/codex_cross_sectional_momentum_rank.py`：已提供 `build_panel_features(panel)` 与 `build_panel_signals(panel)`，并通过真实横截面策略 benchmark 验证。
-- `strategies/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py`：文件名包含 volume rank，但当前实现实际只用单股 MA 与 `score=volume` 做 TopN 排序，没有横截面成交量占比条件；本轮不迁移，避免改变策略语义。
+- `strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py`：已提供 `build_panel_features(panel)` 与 `build_panel_signals(panel)`，是当前无横截面策略 panel signals 快路径的主验证对象。
+- `strategy_library/generated/codex_cross_sectional_momentum_rank.py`：已提供 `build_panel_features(panel)` 与 `build_panel_signals(panel)`，并通过真实横截面策略 benchmark 验证。
+- `strategy_library/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py`：文件名包含 volume rank，但当前实现实际只用单股 MA 与 `score=volume` 做 TopN 排序，没有横截面成交量占比条件；本轮不迁移，避免改变策略语义。
 
 真实回测性能基线：
 
 无横截面真实策略：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats5_20260529.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats5_20260529.json
 ```
 
 - off elapsed median: 17.9390s
@@ -429,7 +429,7 @@ python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 5 --stock
 横截面真实策略：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_repeats3_20260529.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_repeats3_20260529.json
 ```
 
 - off elapsed median: 89.9627s
@@ -467,7 +467,7 @@ python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock
 无横截面 panel signals 策略：
 
 ```powershell
-python tools\profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_reclaim_parquet_detail_20260530.json
+python tools\profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_reclaim_parquet_detail_20260530.json
 ```
 
 优化前关键耗时：
@@ -492,7 +492,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 优化后单次 profile：
 
 ```powershell
-python tools\profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_reclaim_parquet_detail_skip_empty_20260530.json
+python tools\profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --start-date 20260401 --end-date 20260429 --offset-days 250 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_reclaim_parquet_detail_skip_empty_20260530.json
 ```
 
 - `backtest_all_stocks`: 7.25s
@@ -504,7 +504,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 repeats benchmark：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats3_skip_empty_20260530.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 250 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_reclaim_repeats3_skip_empty_20260530.json
 ```
 
 - off elapsed median: 17.4528s
@@ -518,7 +518,7 @@ python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock
 横截面策略 profile：
 
 ```powershell
-python tools\profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_detail_20260530.json
+python tools\profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_detail_20260530.json
 ```
 
 关键耗时：
@@ -537,7 +537,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 
 ## 2026-05-30 横截面策略 build_panel_signals 迁移
 
-本轮将真实横截面策略 `strategies/generated/codex_cross_sectional_momentum_rank.py` 从“panel 预计算特征 + 拆分逐股 `trade_function()`”升级为“panel 预计算特征 + panel 级 raw signals”。交易状态机仍由批量引擎 `_apply_panel_raw_signals()` 统一执行，避免策略内复制持仓状态语义。
+本轮将真实横截面策略 `strategy_library/generated/codex_cross_sectional_momentum_rank.py` 从“panel 预计算特征 + 拆分逐股 `trade_function()`”升级为“panel 预计算特征 + panel 级 raw signals”。交易状态机仍由批量引擎 `_apply_panel_raw_signals()` 统一执行，避免策略内复制持仓状态语义。
 
 代码调整：
 
@@ -550,7 +550,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 新增一致性测试：
 
 ```powershell
-python -m py_compile strategies\generated\codex_cross_sectional_momentum_rank.py
+python -m py_compile strategy_library\generated\codex_cross_sectional_momentum_rank.py
 python -m pytest tests\test_generated_cross_sectional_panel_features.py tests\test_generated_cross_sectional_strategy.py -q
 python -m pytest tests\test_market_panel.py tests\test_batch_session_cache.py::test_run_backtest_all_stocks_auto_reads_parquet_panel_signals tests\test_benchmark_panel_fastpath.py -q
 ```
@@ -564,7 +564,7 @@ python -m pytest tests\test_market_panel.py tests\test_batch_session_cache.py::t
 真实 profile：
 
 ```powershell
-python tools\profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_panel_signals_20260530.json
+python tools\profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_panel_signals_20260530.json
 ```
 
 该单次 profile 发生冷缓存/系统调度波动，`backtest_all_stocks=42.53s`，其中：
@@ -580,7 +580,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 真实 repeats benchmark：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_panel_signals_repeats3_20260530.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_panel_signals_repeats3_20260530.json
 ```
 
 结果：
@@ -650,7 +650,7 @@ python -m pytest tests\test_batch_session_cache.py::test_run_backtest_all_stocks
 真实 profile：
 
 ```powershell
-python tools\profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_panel_signals_split_opt_20260530.json
+python tools\profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_cross_sectional_momentum_rank.py --start-date 20260401 --end-date 20260429 --offset-days 80 --stock-limit 0 --n-jobs 24 --panel-source parquet --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/profile_cross_section_parquet_panel_signals_split_opt_20260530.json
 ```
 
 结果：
@@ -667,7 +667,7 @@ python tools\profile_backtest.py --case mysql_real --strategy-module strategies/
 真实 repeats benchmark：
 
 ```powershell
-python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_panel_signals_split_opt_repeats3_20260530.json
+python tools\benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 0 --start-date 20260401 --end-date 20260429 --n-jobs 24 --strategies strategy_library/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --panel-path data/panel_cache/stock_daily --json-out output/tools/panel_benchmark/benchmark_off_parquet_cross_section_panel_signals_split_opt_repeats3_20260530.json
 ```
 
 结果：

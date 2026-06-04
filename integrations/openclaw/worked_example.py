@@ -34,7 +34,7 @@ def _worked_example_source() -> str:
 
         import pandas as pd
 
-        from strategies.builtin.common import finalize_signals, preprocess_ohlcv
+        from strategy_library.builtin.common import finalize_signals, preprocess_ohlcv
         from strategies.factory import create_strategy_class
         from strategies.validation import validate_sort_spec_columns
 

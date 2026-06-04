@@ -9,7 +9,7 @@ This folder keeps a standalone integration surface for OpenClaw. It does not cha
 - `integrations/openclaw/local_http_adapter.py` - local HTTP bridge for automation tools that prefer JSON over shell stdout
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - recommended call order, prompt protocol, override rules, and JSON fields OpenClaw should rely on
 - `integrations/openclaw/WORKED_STRATEGY_EXAMPLE.md` - concrete scaffold-edit-validate-backtest walkthrough and expectations
-- `integrations/openclaw/worked_example.py` - reproducible worked example that writes `strategies/generated/openclaw_demo_alpha.py` and runs the offline smoke fixture
+- `integrations/openclaw/worked_example.py` - reproducible worked example that writes `strategy_library/generated/openclaw_demo_alpha.py` and runs the offline smoke fixture
 - `integrations/openclaw/BATCH_CANDIDATE_WORKFLOW.md` - concrete multi-candidate generation, ranking, and cleanup walkthrough
 - `integrations/openclaw/batch_candidate_example.py` - reproducible batch exploration example that generates several candidates, backtests them, and emits a ranked JSON payload
 - `integrations/openclaw/MCP_ADAPTER_DESIGN.md` - MCP-oriented design note and migration path
@@ -34,14 +34,14 @@ Validate one strategy:
 
 ```powershell
 python integrations/openclaw/cli_adapter.py validate `
-  --module strategies.builtin.offline_smoke
+  --module strategy_library.builtin.offline_smoke
 ```
 
 Run one backtest:
 
 ```powershell
 python integrations/openclaw/cli_adapter.py backtest `
-  --module strategies.builtin.offline_smoke `
+  --module strategy_library.builtin.offline_smoke `
   --start-time 20240101 `
   --end-time 20240131
 ```
@@ -68,7 +68,7 @@ python integrations/openclaw/strategy_workflow.py full `
   --end-time 20240131
 ```
 
-The generated file lands in `strategies/generated/openclaw_<name>.py`, so OpenClaw can edit the file in place and rerun the workflow later.
+The generated file lands in `strategy_library/generated/openclaw_<name>.py`, so OpenClaw can edit the file in place and rerun the workflow later.
 
 ## Local HTTP bridge
 
@@ -90,7 +90,7 @@ Example request:
 
 ```json
 {
-  "module": "strategies.builtin.offline_smoke",
+  "module": "strategy_library.builtin.offline_smoke",
   "start_time": "20240101",
   "end_time": "20240131",
   "overrides": {

@@ -45,7 +45,7 @@ def _make_cfg(mode: str):
         backtest=SimpleNamespace(default_stock_code="000001.SZ"),
         portfolio=SimpleNamespace(engine="legacy"),
         performance=SimpleNamespace(net_value_jit=False),
-        strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
+        strategy=SimpleNamespace(module="strategy_library.builtin.breakout_20"),
         paths=SimpleNamespace(signal_data=str(out_dir / "signal_data")),
     )
 
@@ -101,7 +101,7 @@ def _common_patches():
 
 def test_plain_callable_does_not_force_load_cfg_strategy():
     cfg = _make_cfg(mode="curve")
-    cfg.strategy.module = "strategies.builtin.__missing_for_callable_test__"
+    cfg.strategy.module = "strategy_library.builtin.__missing_for_callable_test__"
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()

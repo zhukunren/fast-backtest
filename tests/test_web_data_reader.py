@@ -50,8 +50,8 @@ def _write_completed_run_meta(
 
 def _prepare_strategy_root(tmp_path: Path) -> Path:
     for group in ("builtin", "generated", "custom", "validated"):
-        (tmp_path / "strategies" / group).mkdir(parents=True, exist_ok=True)
-    strategy_path = tmp_path / "strategies" / "custom" / "demo.py"
+        (tmp_path / "strategy_library" / group).mkdir(parents=True, exist_ok=True)
+    strategy_path = tmp_path / "strategy_library" / "custom" / "demo.py"
     strategy_path.write_text("STRATEGY_META = {'top_n': 5}\n", encoding="utf-8")
     return strategy_path
 
@@ -80,7 +80,7 @@ def test_list_strategies_prefers_latest_completed_stem_fallback(monkeypatch, tmp
 
     assert len(strategies) == 1
     entry = strategies[0]
-    assert entry["strategy_module"] == "strategies.custom.demo"
+    assert entry["strategy_module"] == "strategy_library.custom.demo"
     assert entry["run_id"] == latest["run_id"]
     assert entry["cum_return"] == latest["result"]["cum_return"]
 
@@ -105,7 +105,7 @@ def test_get_strategy_detail_uses_same_latest_stem_fallback(monkeypatch, tmp_pat
 
     monkeypatch.setattr(data_reader, "_project_root", lambda: tmp_path)
 
-    detail = data_reader.get_strategy_detail("strategies.custom.demo")
+    detail = data_reader.get_strategy_detail("strategy_library.custom.demo")
 
     assert detail is not None
     assert detail["run_id"] == latest["run_id"]
@@ -172,7 +172,7 @@ def test_get_strategy_daily_holdings_reads_web_export(monkeypatch, tmp_path: Pat
     monkeypatch.setattr(data_reader, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(data_reader, "_web_data_root", lambda: tmp_path / "web" / "data")
 
-    payload = data_reader.get_strategy_daily_holdings("strategies.custom.demo")
+    payload = data_reader.get_strategy_daily_holdings("strategy_library.custom.demo")
 
     assert payload == expected
 
@@ -205,4 +205,4 @@ def test_get_strategy_daily_holdings_rejects_legacy_payload(monkeypatch, tmp_pat
     monkeypatch.setattr(data_reader, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(data_reader, "_web_data_root", lambda: tmp_path / "web" / "data")
 
-    assert data_reader.get_strategy_daily_holdings("strategies.custom.demo") is None
+    assert data_reader.get_strategy_daily_holdings("strategy_library.custom.demo") is None

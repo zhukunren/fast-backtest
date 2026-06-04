@@ -13,7 +13,8 @@ digraph module_deps {
   "data";
   "runtime_lifecycle";
   "strategies";
-  "strategy_authoring";
+  "strategy_library";
+  "tools/strategy_authoring";
   "tools";
   "trading";
   "web";
@@ -24,6 +25,7 @@ digraph module_deps {
   "app" -> "core";
   "app" -> "runtime_lifecycle";
   "app" -> "strategies";
+  "app" -> "strategy_library";
 
   "backtest" -> "core";
   "backtest" -> "core/caching";
@@ -38,16 +40,18 @@ digraph module_deps {
   "runtime_lifecycle" -> "core";
 
   "strategies" -> "core";
-  "strategies" -> "data";
-  "strategies" -> "trading";
-  "strategy_authoring" -> "core";
+  "strategy_library" -> "core";
+  "strategy_library" -> "data";
+  "strategy_library" -> "strategies";
+  "strategy_library" -> "trading";
+  "tools/strategy_authoring" -> "core";
 
   "tools" -> "app";
   "tools" -> "backtest";
   "tools" -> "config";
   "tools" -> "core";
   "tools" -> "data";
-  "tools" -> "strategy_authoring";
+  "tools" -> "tools/strategy_authoring";
   "tools" -> "trading";
 
   "web" -> "app";

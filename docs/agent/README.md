@@ -64,16 +64,16 @@
 - `python -m integrations.agent_runtime.mcp_server list-tools` 成功
 - `python -m integrations.agent_runtime.mcp_server list-tools` 当前已确认 tool catalog 包含 `promote_candidate`
 - `python -m integrations.agent_runtime.mcp_server call-tool --tool health --arguments "{}"` 成功
-- `python -m integrations.agent_runtime.cli promote --module strategies.generated.ai_iterative_momentum --run-ref missing-run --evidence smoke=pass` 成功返回结构化 dry-run block，当前确认 evidence checklist 与 `run_pack_unavailable` 语义可用
+- `python -m integrations.agent_runtime.cli promote --module strategy_library.generated.ai_iterative_momentum --run-ref missing-run --evidence smoke=pass` 成功返回结构化 dry-run block，当前确认 evidence checklist 与 `run_pack_unavailable` 语义可用
 - `python tools/check_topn_slice.py --date 2025-05-16 --path output/_compare_results/current/merged_signals.csv --json-out output/agent_evidence/topn_slice_2025-05-16.json` 成功，当前已确认 file-based evidence artifact 可生成
 - `python tools/run_curated_regression.py --group integration --dry-run --json-out output/agent_evidence/curated_regression_integration_dry_run.json` 成功，当前已确认 regression artifact 可结构化落盘
-- `python -m integrations.agent_runtime.cli promote --module strategies.generated.ai_iterative_momentum --run-ref missing-run --evidence-ref smoke=run:offline_smoke_20260422_124547 --evidence-ref topn_slice=file:output/agent_evidence/topn_slice_2025-05-16.json` 成功返回结构化 dry-run block，当前已确认 smoke run pack + topn_slice JSON artifact 自动回连可用
-- `python -m integrations.agent_runtime.cli promote --module strategies.generated.ai_iterative_momentum --run-ref missing-run` 成功返回结构化 dry-run block，当前已确认默认 smoke/topn_slice/regression 产物自动发现可用
-- `python -m integrations.agent_runtime.cli promote --module strategies.generated.ai_iterative_momentum --run-ref missing-run --no-auto-evidence --evidence smoke=pass` 已补 contract + runtime/CLI/MCP 实现，并由单测覆盖显式禁用默认自动发现语义
+- `python -m integrations.agent_runtime.cli promote --module strategy_library.generated.ai_iterative_momentum --run-ref missing-run --evidence-ref smoke=run:offline_smoke_20260422_124547 --evidence-ref topn_slice=file:output/agent_evidence/topn_slice_2025-05-16.json` 成功返回结构化 dry-run block，当前已确认 smoke run pack + topn_slice JSON artifact 自动回连可用
+- `python -m integrations.agent_runtime.cli promote --module strategy_library.generated.ai_iterative_momentum --run-ref missing-run` 成功返回结构化 dry-run block，当前已确认默认 smoke/topn_slice/regression 产物自动发现可用
+- `python -m integrations.agent_runtime.cli promote --module strategy_library.generated.ai_iterative_momentum --run-ref missing-run --no-auto-evidence --evidence smoke=pass` 已补 contract + runtime/CLI/MCP 实现，并由单测覆盖显式禁用默认自动发现语义
 - `python -m integrations.agent_runtime.cli promote` 当前已补“多候选不盲选”歧义防呆；若默认扫描命中多个 smoke/slice/regression 候选，会回写 `auto_discovery_issues` 并要求显式 `--evidence-ref`
-- `python -m integrations.agent_runtime.cli validate --module strategies.generated.agent_missing_demo` 成功 fast-fail，返回 `status=validation_precheck_failed`
-- `python -m integrations.agent_runtime.cli backtest --module strategies.generated.agent_missing_demo --start-time 20250102 --end-time 20250331` 成功 fast-fail，返回 `status=backtest_precheck_failed`
-- `python -m integrations.agent_runtime.cli backtest --module strategies.builtin.offline_smoke --start-time 20250331 --end-time 20250102` 成功 fast-fail，返回 `error_code=invalid_date_window`
+- `python -m integrations.agent_runtime.cli validate --module strategy_library.generated.agent_missing_demo` 成功 fast-fail，返回 `status=validation_precheck_failed`
+- `python -m integrations.agent_runtime.cli backtest --module strategy_library.generated.agent_missing_demo --start-time 20250102 --end-time 20250331` 成功 fast-fail，返回 `status=backtest_precheck_failed`
+- `python -m integrations.agent_runtime.cli backtest --module strategy_library.builtin.offline_smoke --start-time 20250331 --end-time 20250102` 成功 fast-fail，返回 `error_code=invalid_date_window`
 - `python -m pytest tests/test_agent_runtime.py tests/test_documentation_contracts.py -q` 成功，当前 `agent_runtime` transition layer + 文档契约回归 `45 passed`
 - `python -m pytest tests/test_agent_runtime.py tests/test_documentation_contracts.py tests/test_check_topn_slice.py tests/test_tool_entrypoints.py -q` 成功，当前 promote evidence + tool artifact 回归 `58 passed`
 - 成功产物已写入：

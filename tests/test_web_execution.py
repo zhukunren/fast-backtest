@@ -144,7 +144,7 @@ def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch,
         execution_result = web_execution.execute_web_backtest(
             base_cfg=cfg,
             overrides={
-                "strategy.module": "strategies.builtin.offline_smoke",
+                "strategy.module": "strategy_library.builtin.offline_smoke",
                 "backtest.start_time": "20250102",
                 "backtest.end_time": "20250331",
                 "mysql.daily_fields": (),
@@ -176,7 +176,7 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
         execution_result = web_execution.execute_web_backtest(
             base_cfg=cfg,
             overrides={
-                "strategy.module": "strategies.builtin.offline_smoke",
+                "strategy.module": "strategy_library.builtin.offline_smoke",
                 "backtest.start_time": "20250102",
                 "backtest.end_time": "20250331",
                 "mysql.daily_fields": (),
@@ -196,9 +196,9 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
     assert (export_dir / "trades.json").is_file()
     assert (export_dir / "market_state.json").is_file()
 
-    detail = web_data_reader.get_strategy_detail("strategies.builtin.offline_smoke", output_root=output_root)
-    net_value = web_data_reader.get_strategy_net_value("strategies.builtin.offline_smoke", output_root=output_root)
-    trades = web_data_reader.get_strategy_trades("strategies.builtin.offline_smoke", output_root=output_root)
+    detail = web_data_reader.get_strategy_detail("strategy_library.builtin.offline_smoke", output_root=output_root)
+    net_value = web_data_reader.get_strategy_net_value("strategy_library.builtin.offline_smoke", output_root=output_root)
+    trades = web_data_reader.get_strategy_trades("strategy_library.builtin.offline_smoke", output_root=output_root)
 
     assert detail is not None
     assert detail["run_id"] == run_id

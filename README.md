@@ -6,7 +6,8 @@
 
 - 主入口：`python main.py`
 - 主引擎：`backtest.portfolio_runner.run_portfolio_backtest_result()`
-- 策略契约：模块导出 `class Strategy(BaseStrategy)`，实现 `trade_function(df)`
+- 策略契约：`strategies/` 只保留运行时契约、加载、校验和模板；具体策略放在 `strategy_library/`
+- 具体策略模块导出 `class Strategy(BaseStrategy)`，实现 `trade_function(df)`
 - Web：只作为策略库浏览、回测、对比面板
 - V2：仅保留在 `projects/engine_v2/`，作为独立项目孵化，不由主项目配置、CLI、Web 或策略 loader 调用
 - 研究实验和生成式 Web 链路：不属于当前主系统
@@ -24,7 +25,7 @@ python main.py
 选择策略：
 
 ```powershell
-$env:STRATEGY_MODULE="strategies.builtin.offline_smoke"
+$env:STRATEGY_MODULE="strategy_library.builtin.offline_smoke"
 python main.py
 ```
 

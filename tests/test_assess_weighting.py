@@ -31,7 +31,7 @@ def _make_cfg():
         backtest=SimpleNamespace(default_stock_code="000001.SZ"),
         portfolio=SimpleNamespace(engine="legacy", initial_capital=1000000.0),
         performance=SimpleNamespace(net_value_jit=False),
-        strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
+        strategy=SimpleNamespace(module="strategy_library.builtin.breakout_20"),
         paths=SimpleNamespace(signal_data=str(out_dir / "signal_data")),
     )
 

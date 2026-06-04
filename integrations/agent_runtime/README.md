@@ -23,7 +23,7 @@
 
 - `integrations/openclaw/`
 - `tools/`
-- `strategy_authoring/` 的本地校验 helper
+- `tools/strategy_authoring/` 的本地校验 helper
 
 逐步收口到统一 tool surface。
 
@@ -54,9 +54,9 @@ python -m integrations.agent_runtime.cli health
 python -m integrations.agent_runtime.cli preflight
 python -m integrations.agent_runtime.cli init-strategy --name demo_alpha
 python -m integrations.agent_runtime.cli offline-smoke --pack --record-memory
-python -m integrations.agent_runtime.cli validate --module strategies.generated.agent_demo_alpha
+python -m integrations.agent_runtime.cli validate --module strategy_library.generated.agent_demo_alpha
 python -m integrations.agent_runtime.cli backtest `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --start-time 20250102 `
   --end-time 20250331 `
   --pack `
@@ -65,7 +65,7 @@ python -m integrations.agent_runtime.cli compare-runs `
   --run-id run_a `
   --run-id run_b
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a
 python -m integrations.agent_runtime.mcp_server list-tools
 python -m integrations.agent_runtime.mcp_server call-tool --tool health --arguments "{}"
@@ -80,7 +80,7 @@ python -m integrations.agent_runtime.mcp_server call-tool --tool health --argume
 - `mcp_server.py` 当前提供 `initialize / tools/list / tools/call` 子集，用于冻结首批 tool names 与 input schema；
 - `validate/backtest` 当前会先做模块/协议/日期窗口 precheck，缺失时直接返回结构化失败 payload；
 - `validate/backtest` 当前也会对常见 runtime 失败补稳定分类，例如 `module_load_failed`、`validation_rejected`、`backtest_execution_failed`；
-- `promote` 当前默认是 dry run；只有加 `--approved --execute` 才会真正写 `strategies/validated/`，而 `builtin` 仍不允许自动写入；
+- `promote` 当前默认是 dry run；只有加 `--approved --execute` 才会真正写 `strategy_library/validated/`，而 `builtin` 仍不允许自动写入；
 - `promote` 当前会校验 `run_ref` 对应的 validation module 是否与 source module 一致；
 - `promote` 当前默认要求 `smoke=pass`，会优先自动发现默认 smoke run pack 与 `output/agent_evidence/` 下的 `topn_slice/regression` JSON，也允许用 `--evidence-ref` 显式覆盖，再用 `--require-evidence` 把 `topn_slice` / `regression` 升级为 blocking gate；
 - `promote` 当前只会在单一候选时采用默认自动发现；若某类 evidence 命中多个候选，会回写歧义信息并要求显式 `--evidence-ref`；
@@ -119,7 +119,7 @@ integrations/agent_runtime/
 2. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
 3. `docs/agent/CLI_CONTRACT.md`
 4. `docs/agent/MCP_CONTRACT.md`
-5. `strategy_authoring/`
+5. `tools/strategy_authoring/`
 6. `integrations/openclaw/README.md`
 
 ## 下一步

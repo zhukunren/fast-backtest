@@ -27,7 +27,7 @@ stock_daily_all 一次/分批读取
 - `n_jobs > 1` 的 panel 预加载默认转为 `SharedPriceFrameCache`，让批量计划可以使用 `loky` 多进程，而不是被 mapping cache 限制到 threading。
 - panel 读取会传入策略 `price_columns`，只读策略声明需要的行情列，同时避免漏字段。
 - 策略工厂新增可选 `build_panel_signals(panel)` hook。策略若能在全市场 panel 上直接输出 `direction`/`score`，引擎可跳过逐股 `trade_function()`，直接进入 signal pipeline、TopN 和组合回测。
-- `strategies/generated/codex_2024_2026_qualified_reclaim_chase.py` 已迁移到 `build_panel_features(panel)`：共享滚动指标可在 split 前计算，旧 `trade_function(df)` 仍在缺列时回退单股计算。
+- `strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py` 已迁移到 `build_panel_features(panel)`：共享滚动指标可在 split 前计算，旧 `trade_function(df)` 仍在缺列时回退单股计算。
 
 ## 当前阶段范围
 
@@ -247,7 +247,7 @@ $env:PRICE_PANEL_SOURCE="off"
 小窗口真实库验证：
 
 ```text
-strategy=strategies/generated/codex_2024_2026_qualified_reclaim_chase.py
+strategy=strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py
 stock_limit=100
 window=2025-05-01..2025-05-31
 n_jobs=1
@@ -278,7 +278,7 @@ PRICE_PANEL_SOURCE=summary_table:
 
 ### 2026-05-29 reclaim_chase panel signal 快路径
 
-策略：`strategies/generated/codex_2024_2026_qualified_reclaim_chase.py`
+策略：`strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py`
 
 窗口：`20260401~20260429`，`offset_days=250`，全市场 2003 只，`N_JOBS=24`，V1，FAST_PIPELINE。
 
@@ -299,7 +299,7 @@ PRICE_PANEL_SOURCE=summary_table:
 ### 普通策略
 
 ```text
-strategy=strategies/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
+strategy=strategy_library/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
 stock_limit=500
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -326,7 +326,7 @@ per_stock_avg_read: 0.0197s -> 0.0012s
 ### 现有横截面策略
 
 ```text
-strategy=strategies/generated/codex_cross_sectional_momentum_rank.py
+strategy=strategy_library/generated/codex_cross_sectional_momentum_rank.py
 stock_limit=500
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -353,7 +353,7 @@ backtest_all_stocks: 21.5008s -> 13.5426s
 
 ## build_panel_features 真实策略迁移验证
 
-2026-05-28 已将 `strategies/generated/codex_cross_sectional_momentum_rank.py` 增加 `build_panel_features(panel)`：
+2026-05-28 已将 `strategy_library/generated/codex_cross_sectional_momentum_rank.py` 增加 `build_panel_features(panel)`：
 
 - panel 内按 `stock_code` 统一计算 `mom_20/mom_60/ma_20/ma_60/vol_20/volume_ratio_20`。
 - panel 内统一计算 `cross_section_score`。
@@ -371,7 +371,7 @@ tests/test_generated_cross_sectional_panel_features.py
 真实库验证：
 
 ```text
-strategy=strategies/generated/codex_cross_sectional_momentum_rank.py
+strategy=strategy_library/generated/codex_cross_sectional_momentum_rank.py
 stock_limit=500
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -434,7 +434,7 @@ resolved_window cache 快路径后:
 普通策略样本：
 
 ```text
-strategy=strategies/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
+strategy=strategy_library/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
 stock_limit=300
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -457,7 +457,7 @@ summary: output/tools/panel_benchmark/agent_20260528_summary.json
 横截面策略样本：
 
 ```text
-strategy=strategies/generated/codex_cross_sectional_momentum_rank.py
+strategy=strategy_library/generated/codex_cross_sectional_momentum_rank.py
 stock_limit=500
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -495,7 +495,7 @@ report: output/tools/panel_benchmark/summary_table_indexes_20260528.json
 普通策略全市场：
 
 ```text
-strategy=strategies/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
+strategy=strategy_library/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py
 stock_limit=0
 window=2026-04-01..2026-04-29
 n_jobs=1
@@ -514,7 +514,7 @@ summary: output/tools/panel_benchmark/agent_20260528_ma_all_njobs1_summary.json
 横截面策略全市场：
 
 ```text
-strategy=strategies/generated/codex_cross_sectional_momentum_rank.py
+strategy=strategy_library/generated/codex_cross_sectional_momentum_rank.py
 stock_limit=0
 window=2026-04-01..2026-04-29
 offset_days=80
@@ -570,10 +570,10 @@ python -m py_compile data/market_panel.py backtest/engine_batch.py backtest/mark
 
 ```powershell
 $env:PRICE_PANEL_SOURCE="off"
-python tools/profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --stock-limit 100 --start-date 20250501 --end-date 20250531 --n-jobs 1 --offset-days 250 --json-out D:\tmp\panel_off.json
+python tools/profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --stock-limit 100 --start-date 20250501 --end-date 20250531 --n-jobs 1 --offset-days 250 --json-out D:\tmp\panel_off.json
 
 $env:PRICE_PANEL_SOURCE="summary_table"
-python tools/profile_backtest.py --case mysql_real --strategy-module strategies/generated/codex_2024_2026_qualified_reclaim_chase.py --stock-limit 100 --start-date 20250501 --end-date 20250531 --n-jobs 1 --offset-days 250 --json-out D:\tmp\panel_on.json
+python tools/profile_backtest.py --case mysql_real --strategy-module strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --stock-limit 100 --start-date 20250501 --end-date 20250531 --n-jobs 1 --offset-days 250 --json-out D:\tmp\panel_on.json
 ```
 
 也可使用多轮 benchmark 工具：

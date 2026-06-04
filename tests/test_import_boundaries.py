@@ -194,7 +194,7 @@ def test_data_layer_has_no_get_config_calls():
 
 
 def test_config_dependent_data_entrypoints_require_explicit_cfg():
-    from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+    from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
     from data.market_data import (
         preload_ohlcv_frames,
         probe_ohlcv_availability,
@@ -215,7 +215,7 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
     from data.universe_utils import get_all_stocks
 
     entrypoints = {
-        "backtest.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
+        "backtest.reporting.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
         "data.market_data.preload_ohlcv_frames": preload_ohlcv_frames,
         "data.market_data.probe_ohlcv_availability": probe_ohlcv_availability,
         "data.market_data.read_daily_from_mysql": read_daily_from_mysql,
@@ -366,7 +366,7 @@ def test_data_layer_has_no_static_strategy_imports():
 
 def test_domain_layers_do_not_depend_on_application_entrypoints():
     _assert_no_forbidden_import_prefixes(
-        base_dirs=("backtest", "data", "strategies", "trading"),
+        base_dirs=("backtest", "data", "strategies", "strategy_library", "trading"),
         forbidden_prefixes=("app", "web"),
     )
 
@@ -379,6 +379,7 @@ def test_main_project_code_has_no_static_research_imports():
         ROOT / "core",
         ROOT / "data",
         ROOT / "strategies",
+        ROOT / "strategy_library",
         ROOT / "tools",
         ROOT / "web",
         ROOT / "tests_support",
@@ -395,8 +396,8 @@ def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
         ROOT / "app" / "session_engine_selector.py",
         ROOT / "app" / "engine_v2_session_runner.py",
         ROOT / "app" / "engine_v2_rule_loader.py",
-        ROOT / "strategy_authoring" / "v2_signal_contract.py",
-        ROOT / "strategy_authoring" / "v2_rule_contract.py",
+        ROOT / "tools" / "strategy_authoring" / "v2_signal_contract.py",
+        ROOT / "tools" / "strategy_authoring" / "v2_rule_contract.py",
         ROOT / "tests_support" / "v2_runtime_smoke.py",
         ROOT / "tools" / "v2_acceptance_support.py",
         ROOT / "tools" / "real_backtest_acceptance_matrix.py",
@@ -404,6 +405,7 @@ def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
         ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "shadow_v1_bridge.py",
     )
     assert [str(path.relative_to(ROOT)) for path in removed_paths if path.exists()] == []
+    assert not (ROOT / "strategy_authoring").exists()
 
 
 def test_engine_v2_source_does_not_import_main_project_packages() -> None:
@@ -602,8 +604,8 @@ def test_run_summary_service_uses_support_helpers():
 
 
 def test_engine_metrics_uses_execution_semantics_helper_layer():
-    main_path = ROOT / "backtest" / "engine_metrics.py"
-    fastpath_path = ROOT / "backtest" / "engine_metrics_fastpath.py"
+    main_path = ROOT / "backtest" / "metrics" / "engine_metrics.py"
+    fastpath_path = ROOT / "backtest" / "metrics" / "engine_metrics_fastpath.py"
 
     main_imported = _imported_modules(main_path)
     fastpath_imported = _imported_modules(fastpath_path)
@@ -634,8 +636,15 @@ def test_source_tree_has_no_legacy_qualified_strategy_package_references():
             violations.append(str(path.relative_to(ROOT)))
 
     assert not (ROOT / "strategies" / "qualified").exists()
-    assert (ROOT / "strategies" / "validated").is_dir()
+    assert (ROOT / "strategy_library" / "validated").is_dir()
+    assert not (ROOT / "strategies" / "validated").exists()
     assert violations == []
+
+
+def test_core_strategies_package_has_no_concrete_strategy_tiers() -> None:
+    for name in ("builtin", "custom", "generated", "validated"):
+        assert not (ROOT / "strategies" / name).exists()
+        assert (ROOT / "strategy_library" / name).is_dir()
 
 
 def test_ai_package_and_runtime_entrypoints_stay_removed() -> None:
@@ -725,7 +734,7 @@ print(json.dumps({
     "has_backtest_results": hasattr(backtest, "backtest_results"),
     "engine_batch": "backtest.engine_batch" in sys.modules,
     "engine_one_stock": "backtest.engine_one_stock" in sys.modules,
-    "engine_metrics": "backtest.engine_metrics" in sys.modules,
+    "engine_metrics": "backtest.metrics.engine_metrics" in sys.modules,
 }))
 """
     )
@@ -778,7 +787,7 @@ import sys
 import backtest.portfolio_runner
 
 print(json.dumps({
-    "backtest.artifact_outputs": "backtest.artifact_outputs" in sys.modules,
+    "backtest.reporting.artifact_outputs": "backtest.reporting.artifact_outputs" in sys.modules,
     "backtest.broker.runner": "backtest.broker.runner" in sys.modules,
     "backtest.engine_batch": "backtest.engine_batch" in sys.modules,
     "backtest.evaluation.assess": "backtest.evaluation.assess" in sys.modules,
@@ -793,7 +802,7 @@ print(json.dumps({
     )
 
     assert payload == {
-        "backtest.artifact_outputs": False,
+        "backtest.reporting.artifact_outputs": False,
         "backtest.broker.runner": False,
         "backtest.engine_batch": False,
         "backtest.evaluation.assess": False,

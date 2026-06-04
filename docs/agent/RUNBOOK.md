@@ -56,7 +56,7 @@
 
 当前阶段默认允许 Codex 写入：
 
-- `strategies/generated/`
+- `strategy_library/generated/`
 - `docs/agent/`
 - `integrations/agent_runtime/`
 - `output/agent_runs/`
@@ -64,8 +64,8 @@
 
 未经人工明确批准，不应直接写入：
 
-- `strategies/builtin/`
-- `strategies/validated/`
+- `strategy_library/builtin/`
+- `strategy_library/validated/`
 - `backtest/` 主链核心实现
 - `app/strategy_validation_service.py` 这类当前稳定主入口，除非任务本身就是在实现 runtime/validation 能力
 
@@ -75,7 +75,7 @@
 
 ```text
 1. 读文档与模板
-2. 在 strategies/generated/ 下创建或修改策略
+2. 在 strategy_library/generated/ 下创建或修改策略
 3. 跑离线 smoke / targeted backtest / validation / slice check
 4. 读日志、validation 报告、run_meta 与关键产物
 5. 判断是否继续迭代
@@ -129,7 +129,7 @@ python tests/test_offline_smoke.py
 当前推荐入口：
 
 ```powershell
-python tools/validate_strategy.py --module strategies.generated.demo_alpha
+python tools/validate_strategy.py --module strategy_library.generated.demo_alpha
 ```
 
 用途：
@@ -145,7 +145,7 @@ python tools/validate_strategy.py --module strategies.generated.demo_alpha
 
 ```powershell
 python integrations/openclaw/cli_adapter.py backtest `
-  --module strategies.generated.demo_alpha `
+  --module strategy_library.generated.demo_alpha `
   --start-time 20250102 `
   --end-time 20250331
 ```
@@ -193,7 +193,7 @@ python integrations/openclaw/strategy_workflow.py full `
 
 ```powershell
 python -m integrations.agent_runtime.cli backtest `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --start-time 20250102 `
   --end-time 20250331 `
   --pack `
@@ -228,7 +228,7 @@ python -m integrations.agent_runtime.cli compare-runs `
 
 ```powershell
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a
 ```
 
@@ -236,7 +236,7 @@ python -m integrations.agent_runtime.cli promote `
 
 ```powershell
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a `
   --evidence-ref smoke=run:offline_smoke_20260422_124547 `
   --evidence-ref topn_slice=file:output/agent_evidence/topn_slice_2025-05-16.json `
@@ -318,7 +318,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 补充：
 
-- `promote` 命令可以先给出 dry-run assessment，但真正写 `strategies/validated/` 之前仍需要人工确认并显式加 `--approved --execute`
+- `promote` 命令可以先给出 dry-run assessment，但真正写 `strategy_library/validated/` 之前仍需要人工确认并显式加 `--approved --execute`
 - `promote` 当前默认要求 `smoke=pass`；若默认目录下存在可用 offline smoke run pack / slice / regression JSON，会自动发现并回写到 plan payload
 - 若要固定证据来源或覆盖默认选择，可显式补 `--evidence-ref smoke=run:<run_id>` 与 `--evidence-ref topn_slice=file:<path>`
 - 若要完全关闭默认扫描，只保留本次显式证据，可加 `--no-auto-evidence`
@@ -340,7 +340,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 - `integrations/agent_runtime/promote.py`：当前 guarded promotion helper，负责 `generated -> validated` dry run 与显式 approval 执行
 - `docs/agent/CLI_CONTRACT.md`：当前 CLI JSON contract、`compare-runs` payload 与 guarded promotion 说明
 - `docs/agent/MCP_CONTRACT.md`：当前 MCP-style contract、stdio 子集与 `promote_candidate` 说明
-- `strategy_authoring/`：Codex/template 产出的 V2 signal strategy 与 RuleProfile 模块本地校验 helper
+- `tools/strategy_authoring/`：Codex/template 产出的 V2 signal strategy 与 RuleProfile 模块本地校验 helper
 
 ## 9. 下一轮更新触发条件
 

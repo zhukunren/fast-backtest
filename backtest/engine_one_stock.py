@@ -21,7 +21,7 @@ from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.schema import PRICE_NORMALIZED_ATTR
 from core.strategy_runtime import resolve_strategy, resolve_trade_callable
 
-from .engine_metrics import backtest_results, build_trades_from_signals
+from .metrics.engine_metrics import backtest_results, build_trades_from_signals
 from .engine_one_stock_data import (
     _check_trade_calendar,
     _collect_warmup_shortfall,

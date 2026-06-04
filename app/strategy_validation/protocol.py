@@ -104,8 +104,8 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
     return StrategyValidationProtocol(
         version=str(payload.get("version") or "v1").strip() or "v1",
         description=str(payload.get("description") or "").strip(),
-        promotion_target=str(payload.get("promotion_target") or "strategies.validated").strip()
-        or "strategies.validated",
+        promotion_target=str(payload.get("promotion_target") or "strategy_library.validated").strip()
+        or "strategy_library.validated",
         defaults=ensure_dict(payload.get("defaults"), label="protocol.defaults"),
         cases=tuple(cases),
         gates=tuple(gates),

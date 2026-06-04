@@ -67,7 +67,7 @@ def _make_cfg():
         backtest=SimpleNamespace(offset_days=0, exclude_bj=False, exclude_st=False, universe_prefixes=()),
         tushare=SimpleNamespace(exchange="", trade_cal_start="", trade_cal_end=""),
         joblib=SimpleNamespace(n_jobs=1, batch_size="auto"),
-        strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
+        strategy=SimpleNamespace(module="strategy_library.builtin.breakout_20"),
         paths=SimpleNamespace(signal_data=str(ROOT / "_pytest_tmp" / "_tmp_batch_cache" / "signal_data")),
     )
 
@@ -1567,7 +1567,7 @@ def test_build_single_stock_run_kwargs_preserves_direct_runner_contract() -> Non
         fast_pipeline=True,
         execution_policy=policy,
         resolved_window=resolved_window,
-        strategy_module_name="strategies.generated.alpha",
+        strategy_module_name="strategy_library.generated.alpha",
         cfg=cfg,
         worker_spec=spec,
         price_cache=price_cache,
@@ -1581,7 +1581,7 @@ def test_build_single_stock_run_kwargs_preserves_direct_runner_contract() -> Non
         "return_status": True,
         "execution_policy": policy,
         "resolved_window": resolved_window,
-        "strategy_module_name": "strategies.generated.alpha",
+        "strategy_module_name": "strategy_library.generated.alpha",
         "aggregate_t1_stats": True,
         "offset_clamp_log": False,
         "cfg": cfg,
@@ -1939,8 +1939,8 @@ def test_worker_df_cache_limit_scales_with_universe_size():
 
 def test_build_parallel_worker_cfg_normalizes_strategy_specific_paths():
     base_cfg = get_config(reload=True)
-    cfg_a = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
-    cfg_b = _build_strategy_cfg(base_cfg, module="strategies.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
+    cfg_a = _build_strategy_cfg(base_cfg, module="strategy_library.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
+    cfg_b = _build_strategy_cfg(base_cfg, module="strategy_library.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
 
     worker_cfg_a = _build_parallel_worker_cfg(cfg_a, fast_pipeline=True, write_outputs=False)
     worker_cfg_b = _build_parallel_worker_cfg(cfg_b, fast_pipeline=True, write_outputs=False)
@@ -2098,7 +2098,7 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
         market_rank_store="rank-store",
     )
     params["strategy"] = "strategy-object"
-    params["strategy_module_name"] = "strategies.generated.alpha"
+    params["strategy_module_name"] = "strategy_library.generated.alpha"
     params["spec"] = _make_spec()
 
     kwargs = engine_batch_worker_module._build_batch_worker_run_kwargs(params)
@@ -2110,7 +2110,7 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
         "return_status": True,
         "execution_policy": params["execution_policy"],
         "resolved_window": ("warm", "trade"),
-        "strategy_module_name": "strategies.generated.alpha",
+        "strategy_module_name": "strategy_library.generated.alpha",
         "aggregate_t1_stats": False,
         "offset_clamp_log": True,
         "cfg": params["cfg"],
@@ -2135,7 +2135,7 @@ def test_resolve_batch_worker_strategy_state_reuses_existing_trade_func_without_
 def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_runtime_key():
     previous_strategy = SimpleNamespace(trade_function=lambda df: df)
     next_strategy = SimpleNamespace(trade_function=lambda df: df)
-    runtime_key = ("strategies.generated.alpha", "20240101", "20240131", 0)
+    runtime_key = ("strategy_library.generated.alpha", "20240101", "20240131", 0)
     old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     observed_strategy_key = None
     try:
@@ -2149,20 +2149,20 @@ def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_r
                 engine_batch_worker_module._apply_batch_worker_runtime_state(
                     params,
                     runtime_key=runtime_key,
-                    strategy_module_name="strategies.generated.alpha",
+                    strategy_module_name="strategy_library.generated.alpha",
                 )
                 observed_strategy_key = _worker_runtime().strategy_key
     finally:
         engine_batch_worker_module._set_worker_runtime(old_runtime)
 
-    load_mock.assert_called_once_with("strategies.generated.alpha")
+    load_mock.assert_called_once_with("strategy_library.generated.alpha")
     reset_mock.assert_called_once_with(
         strategy=previous_strategy,
         clear_strategy_cache=True,
     )
     assert params["strategy"] is next_strategy
     assert params["trade_func"] is next_strategy.trade_function
-    assert params["strategy_module_name"] == "strategies.generated.alpha"
+    assert params["strategy_module_name"] == "strategy_library.generated.alpha"
     assert observed_strategy_key == runtime_key
 
 
@@ -2172,7 +2172,7 @@ def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_c
     runtime_key = (None, "20240101", "20240131", 0)
     old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        _set_worker_runtime(strategy_key=("strategies.generated.alpha", "20240101", "20240131", 0))
+        _set_worker_runtime(strategy_key=("strategy_library.generated.alpha", "20240101", "20240131", 0))
         params = {
             "base_trade_func": base_trade_func,
             "strategy": previous_strategy,
@@ -2378,7 +2378,7 @@ def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
             None,
         )
         with patch("backtest.engine_batch_worker.load_strategy_cached", return_value=fake_strategy) as load_mock:
-            _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+            _ensure_batch_worker_runtime("strategy_library.generated.alpha", _make_spec())
             observed_strategy = _worker_runtime().params["strategy"]
             observed_trade_func = _worker_runtime().params["trade_func"]
     finally:
@@ -2412,9 +2412,9 @@ def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
         )
         with patch("backtest.engine_batch_worker.reset_all") as reset_mock:
             with patch("backtest.engine_batch_worker.load_strategy_cached", side_effect=[alpha_strategy, alpha_strategy, beta_strategy]):
-                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
-                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
-                _ensure_batch_worker_runtime("strategies.generated.beta", _make_spec())
+                _ensure_batch_worker_runtime("strategy_library.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategy_library.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategy_library.generated.beta", _make_spec())
     finally:
         engine_batch_worker_module._set_worker_runtime(old_runtime)
 
@@ -2449,9 +2449,9 @@ def test_ensure_batch_worker_runtime_resets_state_when_window_changes_even_if_mo
         )
         with patch("backtest.engine_batch_worker.reset_all") as reset_mock:
             with patch("backtest.engine_batch_worker.load_strategy_cached", side_effect=[alpha_strategy, beta_strategy]):
-                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategy_library.generated.alpha", _make_spec())
                 cfg.backtest.offset_days = 5
-                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategy_library.generated.alpha", _make_spec())
     finally:
         engine_batch_worker_module._set_worker_runtime(old_runtime)
 
@@ -2468,8 +2468,8 @@ def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
         run=replace(base_cfg.run, fast_pipeline=True, quiet=True, compute_metrics=False),
         joblib=replace(base_cfg.joblib, n_jobs=2, batch_size="auto"),
     )
-    cfg_a = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
-    cfg_b = _build_strategy_cfg(base_cfg, module="strategies.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
+    cfg_a = _build_strategy_cfg(base_cfg, module="strategy_library.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
+    cfg_b = _build_strategy_cfg(base_cfg, module="strategy_library.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
     captured: list[dict[str, object]] = []
 
     class _FakeParallel:
@@ -2540,9 +2540,9 @@ def test_build_strategy_cfg_updates_only_module_and_output_paths(tmp_path):
     base_cfg = get_config(reload=True)
     out_root = tmp_path / "alpha"
 
-    cfg = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=out_root)
+    cfg = _build_strategy_cfg(base_cfg, module="strategy_library.generated.alpha", out_root=out_root)
 
-    assert cfg.strategy.module == "strategies.generated.alpha"
+    assert cfg.strategy.module == "strategy_library.generated.alpha"
     assert cfg.paths.data_root == out_root
     assert cfg.paths.signal_data == out_root / "signal_data"
     assert cfg.paths.stock_data == out_root / "stock_data"
@@ -2551,25 +2551,25 @@ def test_build_strategy_cfg_updates_only_module_and_output_paths(tmp_path):
 
 
 def test_select_targets_in_dir_returns_module_names_for_repo_files():
-    strategy_dir = ROOT / "strategies" / "validated"
+    strategy_dir = ROOT / "strategy_library" / "validated"
     discovered = [strategy_dir / "ai_iterative_momentum.py"]
 
     targets = _select_targets_in_dir(["ai_iterative_momentum"], strategy_dir, discovered)
 
-    assert targets == ["strategies.validated.ai_iterative_momentum"]
-    assert _normalize_strategy_target(discovered[0]) == "strategies.validated.ai_iterative_momentum"
+    assert targets == ["strategy_library.validated.ai_iterative_momentum"]
+    assert _normalize_strategy_target(discovered[0]) == "strategy_library.validated.ai_iterative_momentum"
 
 
 def test_select_targets_matches_discovered_stem_without_builtin_prefix():
     discovered = [
-        "strategies.generated.bulk_10000_compact.compact_00001_adx_strength_breakout",
-        "strategies.generated.bulk_10000_compact.compact_00002_adx_strength_breakout",
+        "strategy_library.generated.bulk_10000_compact.compact_00001_adx_strength_breakout",
+        "strategy_library.generated.bulk_10000_compact.compact_00002_adx_strength_breakout",
     ]
 
     targets = _select_targets(["compact_00001_adx_strength_breakout"], discovered)
 
     assert targets == [
-        "strategies.generated.bulk_10000_compact.compact_00001_adx_strength_breakout"
+        "strategy_library.generated.bulk_10000_compact.compact_00001_adx_strength_breakout"
     ]
 
 
@@ -2580,14 +2580,14 @@ def test_parse_cli_options_supports_equals_form(monkeypatch):
 
     opts = _parse_cli_options(
         [
-            "--dir=strategies/custom",
+            "--dir=strategy_library/custom",
             "--output-dir=output/tools/multi_strategy/custom",
             "--keep-artifacts",
             "grid_candidate",
         ]
     )
 
-    assert opts.strategy_dir == Path("strategies/custom")
+    assert opts.strategy_dir == Path("strategy_library/custom")
     assert opts.output_dir == Path("output/tools/multi_strategy/custom")
     assert opts.keep_artifacts is True
     assert opts.targets == ("grid_candidate",)
@@ -2619,7 +2619,7 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
                             return_value=fake_result,
                         ):
                             result = run_one(
-                                "strategies.generated.alpha",
+                                "strategy_library.generated.alpha",
                                 base_cfg=base_cfg,
                                 base_execution_policy=base_policy,
                                 stock_code_list=("AAA.SZ",),
@@ -2665,13 +2665,13 @@ def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
                         return_value=fake_result,
                     ):
                         result = run_one(
-                            "strategies.generated.alpha",
+                            "strategy_library.generated.alpha",
                             base_cfg=base_cfg,
                             base_execution_policy=base_policy,
                         )
 
     assert result.status == "completed"
-    assert events[:2] == ["reset:True", "load:strategies.generated.alpha"]
+    assert events[:2] == ["reset:True", "load:strategy_library.generated.alpha"]
 
 
 def test_run_one_converts_strategy_spec_errors_to_result(tmp_path):
@@ -2689,7 +2689,7 @@ def test_run_one_converts_strategy_spec_errors_to_result(tmp_path):
             ):
                 with patch("tools.multi_strategy_backtest.run_portfolio_backtest_result") as run_mock:
                     result = run_one(
-                        "strategies.generated.alpha",
+                        "strategy_library.generated.alpha",
                         base_cfg=base_cfg,
                         base_execution_policy=base_policy,
                     )
@@ -2735,14 +2735,14 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
                     side_effect=_fake_run,
                 ):
                     result = run_one(
-                        "strategies.generated.alpha",
+                        "strategy_library.generated.alpha",
                         base_cfg=base_cfg,
                         base_execution_policy=base_policy,
                     )
 
     assert result.status == "completed"
-    assert seen["cfg_module"] == "strategies.generated.alpha"
-    assert seen["cached_module"] == "strategies.generated.alpha"
+    assert seen["cfg_module"] == "strategy_library.generated.alpha"
+    assert seen["cached_module"] == "strategy_library.generated.alpha"
     assert seen["cfg_data_root"] == out_root
     assert seen["cached_data_root"] == out_root
     assert cache_state.peek() is original_cache
@@ -2774,7 +2774,7 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
                     return_value=fake_result,
                 ):
                     result = run_one(
-                        "strategies.generated.alpha",
+                        "strategy_library.generated.alpha",
                         base_cfg=base_cfg,
                         base_execution_policy=base_policy,
                         base_output=work_output,
@@ -2822,7 +2822,7 @@ def test_summary_csv_writer_updates_file_incrementally(tmp_path):
         summary_path = writer.path
         writer.write(
             StrategyResult(
-                module="strategies.generated.alpha",
+                module="strategy_library.generated.alpha",
                 status="completed",
                 duration=1.25,
                 output_dir=output_dir / "_work" / "alpha",
@@ -2835,7 +2835,7 @@ def test_summary_csv_writer_updates_file_incrementally(tmp_path):
 
         writer.write(
             StrategyResult(
-                module="strategies.generated.beta",
+                module="strategy_library.generated.beta",
                 status="failed",
                 duration=2.5,
                 output_dir=output_dir / "_work" / "beta",
@@ -2844,8 +2844,8 @@ def test_summary_csv_writer_updates_file_incrementally(tmp_path):
         )
         df2 = pd.read_csv(summary_path)
 
-    assert df1["module"].tolist() == ["strategies.generated.alpha"]
-    assert df2["module"].tolist() == ["strategies.generated.alpha", "strategies.generated.beta"]
+    assert df1["module"].tolist() == ["strategy_library.generated.alpha"]
+    assert df2["module"].tolist() == ["strategy_library.generated.alpha", "strategy_library.generated.beta"]
     assert df2.loc[1, "status"] == "failed"
     assert df2.loc[1, "error"] == "boom"
 
@@ -2857,7 +2857,7 @@ def test_summary_csv_writer_write_many_includes_win_rate(tmp_path):
         writer.write_many(
             [
                 StrategyResult(
-                    module="strategies.generated.alpha",
+                    module="strategy_library.generated.alpha",
                     status="completed",
                     duration=1.234567,
                     output_dir=output_dir / "_work" / "alpha",
@@ -2902,7 +2902,7 @@ def test_summary_csv_writer_write_many_includes_win_rate(tmp_path):
 
 
 def test_suppress_strategy_module_warnings_ignores_strategy_warning_only():
-    strategy_namespace = {"warnings": warnings, "__name__": "strategies.generated.alpha"}
+    strategy_namespace = {"warnings": warnings, "__name__": "strategy_library.generated.alpha"}
     helper_namespace = {"warnings": warnings, "__name__": "external.helper"}
     exec("def emit_warning():\n    warnings.warn('strategy warning', FutureWarning, stacklevel=1)\n", strategy_namespace)
     exec("def emit_warning():\n    warnings.warn('helper warning', FutureWarning, stacklevel=1)\n", helper_namespace)
@@ -2912,7 +2912,7 @@ def test_suppress_strategy_module_warnings_ignores_strategy_warning_only():
 
     with warnings.catch_warnings(record=True) as captured:
         warnings.simplefilter("always")
-        with _suppress_strategy_module_warnings("strategies.generated.alpha"):
+        with _suppress_strategy_module_warnings("strategy_library.generated.alpha"):
             strategy_emit()
             helper_emit()
 
@@ -2922,7 +2922,7 @@ def test_suppress_strategy_module_warnings_ignores_strategy_warning_only():
 
 
 def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
-    strategy_namespace = {"warnings": warnings, "__name__": "strategies.generated.alpha"}
+    strategy_namespace = {"warnings": warnings, "__name__": "strategy_library.generated.alpha"}
     helper_namespace = {"warnings": warnings, "__name__": "external.helper"}
     exec("def emit_warning(_df=None):\n    warnings.warn('strategy warning', FutureWarning, stacklevel=1)\n", strategy_namespace)
     exec("def emit_warning():\n    warnings.warn('helper warning', FutureWarning, stacklevel=1)\n", helper_namespace)
@@ -2943,7 +2943,7 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
                 "return_status": False,
                 "execution_policy": None,
                 "resolved_window": None,
-                "strategy_module_name": "strategies.generated.alpha",
+                "strategy_module_name": "strategy_library.generated.alpha",
                 "aggregate_t1_stats": True,
                 "offset_clamp_log": False,
                 "cfg": None,
@@ -2965,11 +2965,11 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
                 with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
                     result = engine_batch_worker_module._run_batch_single_stock_worker(
                         "000001.SZ",
-                        "strategies.generated.alpha",
+                        "strategy_library.generated.alpha",
                         None,
                     )
 
-        ensure_mock.assert_called_once_with("strategies.generated.alpha", None)
+        ensure_mock.assert_called_once_with("strategy_library.generated.alpha", None)
         assert result == {"status": "ok"}
         messages = [str(item.message) for item in captured]
         assert "strategy warning" not in messages

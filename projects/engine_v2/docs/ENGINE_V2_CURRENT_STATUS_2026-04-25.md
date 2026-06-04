@@ -152,7 +152,7 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 2026-05-19 已完成一轮 root default V2 真实数据窗口验收：
 
 - 窗口：`START_TIME=20250501`、`END_TIME=20250531`
-- 策略：`strategies\generated\codex_chase_dd_control_breakout.py`
+- 策略：`strategy_library\generated\codex_chase_dd_control_breakout.py`
 - V2 入口：`run.engine=v2 -> app.session_engine_selector -> app.v2_request_mapper -> Engine V2 production runtime`
 - V2 结果：`status=completed`、`rows=19`、`final_net_value=1.03334047`、`max_drawdown=0.00000000`、`order_count=2`、`fill_count=2`、`rejection_count=2`
 - IO 诊断：`price_requested=1942`、`price_loaded=1940`、`price_skipped=2`
@@ -171,7 +171,7 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 
 - 固定入口：`tools/v2_real_acceptance_matrix.py`
 - 报告：`output/tools/v2_real_acceptance/matrix.json`
-- 策略：`strategies\generated\codex_chase_dd_control_breakout.py`
+- 策略：`strategy_library\generated\codex_chase_dd_control_breakout.py`
 - 窗口：`20250301-20250331`、`20250401-20250430`、`20250501-20250531`
 
 矩阵汇总：

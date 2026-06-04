@@ -12,10 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.artifact_outputs import write_portfolio_artifact_outputs
+from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
 from backtest.results import PortfolioStageResult
 from backtest.results import PortfolioArtifacts, SignalArtifacts, TradeSegmentsBuildResult
-from backtest.stage_outputs import write_portfolio_stage_outputs
+from backtest.reporting.stage_outputs import write_portfolio_stage_outputs
 
 
 def _make_cfg(tmp_path: Path, *, engine: str) -> object:
@@ -256,7 +256,7 @@ def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path,
     monkeypatch.setenv("RUN_QUIET", "0")
     monkeypatch.delenv("TAG_LOG_PATH", raising=False)
     monkeypatch.setattr(
-        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
         lambda payload, *, cfg=None: {},
     )
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
@@ -284,7 +284,7 @@ def test_artifact_output_writer_uses_benchmark_market_state_when_available(
 ) -> None:
     values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
     monkeypatch.setattr(
-        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
         lambda payload, *, cfg=None: {
             "benchmark_label": "demo benchmark",
             "benchmark_net_value": values,

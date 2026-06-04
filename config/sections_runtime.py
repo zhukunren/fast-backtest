@@ -397,7 +397,7 @@ def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
             "module",
             env="STRATEGY_MODULE",
             fallback="",
-            default="strategies.builtin.breakout_20",
+            default="strategy_library.builtin.breakout_20",
         )
     )
 

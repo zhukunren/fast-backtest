@@ -12,7 +12,7 @@ from core.constants import COL_TRADE_DATE, SIGNAL_COL_BUY, SIGNAL_COL_DIRECTION,
 from core.exceptions import DataValidationError
 from core.execution_policy import ExecutionPolicy
 
-from .execution_semantics import resolve_trade_flags
+from ..execution_semantics import resolve_trade_flags
 from .engine_metrics_stats import _build_backtest_summary_result, _build_benchmark_daily_from_close
 from .engine_metrics_trade_ops import _summarize_equity_from_exec_flags, _summarize_trades_from_exec_flags
 

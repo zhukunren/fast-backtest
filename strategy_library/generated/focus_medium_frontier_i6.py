@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from strategies.builtin.codex_focus_medium_frontier_ge2 import (
+from strategy_library.builtin.codex_focus_medium_frontier_ge2 import (
     STRATEGY_META,
     Strategy,
     _board_timing_builder,

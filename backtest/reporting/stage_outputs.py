@@ -11,7 +11,7 @@ from core.logging import log_info
 from core.output_utils import should_write_outputs
 from core.portfolio_engine import is_ledger_portfolio_engine
 
-from .results import PortfolioStageResult
+from ..results import PortfolioStageResult
 
 
 def _ensure_parent(path: Path) -> None:

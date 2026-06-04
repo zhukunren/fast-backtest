@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backtest.diagnostics import build_backtest_single_run_report
+from backtest.reporting.diagnostics import build_backtest_single_run_report
 from backtest.results import PortfolioRunResult
 
 from ..runtime import RuntimeContext

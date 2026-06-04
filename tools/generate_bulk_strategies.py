@@ -11,11 +11,11 @@ from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT_DIR = ROOT / "strategies" / "generated" / "bulk_40000"
+DEFAULT_OUTPUT_DIR = ROOT / "strategy_library" / "generated" / "bulk_40000"
 DEFAULT_COUNT = 40000
 FAMILY_VARIANT_COUNT = 400
 DEFAULT_REPLICAS_PER_VARIANT = 4
-SUPPORT_TEMPLATE_DIR = ROOT / "strategies" / "generated" / "bulk_10000"
+SUPPORT_TEMPLATE_DIR = ROOT / "strategy_library" / "generated" / "bulk_10000"
 SUPPORT_TEMPLATE_FILES = (
     "_indicators.py",
     "_families_trend.py",

@@ -71,7 +71,7 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
             read_workers=1,
             inject_market_rank=False,
         ),
-        strategy=SimpleNamespace(module="strategies.generated.demo"),
+        strategy=SimpleNamespace(module="strategy_library.generated.demo"),
         mysql=SimpleNamespace(stock_db="stock_data_qfq"),
     )
 

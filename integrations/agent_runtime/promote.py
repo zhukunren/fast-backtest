@@ -18,8 +18,8 @@ PASS_LIKE_DECISIONS = frozenset({"pass", "approved", "promote"})
 PASS_LIKE_EVIDENCE = frozenset({"pass", "passed", "ok", "done", "completed"})
 FAIL_LIKE_EVIDENCE = frozenset({"fail", "failed", "reject", "rejected"})
 TARGET_MODULES = {
-    "validated": "strategies.validated",
-    "builtin": "strategies.builtin",
+    "validated": "strategy_library.validated",
+    "builtin": "strategy_library.builtin",
 }
 EVIDENCE_SPECS = {
     "smoke": {
@@ -47,7 +47,7 @@ EVIDENCE_ALIASES = {
     "regression": "regression",
 }
 OFFLINE_SMOKE_COMMANDS = frozenset({"offline-smoke", "run_offline_smoke"})
-OFFLINE_SMOKE_MODULE = "strategies.builtin.offline_smoke"
+OFFLINE_SMOKE_MODULE = "strategy_library.builtin.offline_smoke"
 DEFAULT_EVIDENCE_FILE_MATCHERS = {
     "topn_slice": ("topn", "slice"),
     "regression": ("regression",),
@@ -56,16 +56,16 @@ DEFAULT_EVIDENCE_FILE_MATCHERS = {
 
 def _normalize_target(target: str) -> str:
     value = str(target or "validated").strip().lower()
-    if value in {"validated", "strategies.validated"}:
+    if value in {"validated", "strategy_library.validated"}:
         return "validated"
-    if value in {"builtin", "strategies.builtin"}:
+    if value in {"builtin", "strategy_library.builtin"}:
         return "builtin"
     supported = ", ".join(sorted(TARGET_MODULES))
     raise ValueError(f"unsupported promotion target: {target!r}; expected one of: {supported}")
 
 
 def _tier_dir(name: str) -> Path:
-    return ROOT / "strategies" / name
+    return ROOT / "strategy_library" / name
 
 
 def _path_is_within(path: Path, parent: Path) -> bool:

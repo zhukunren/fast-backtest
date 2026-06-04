@@ -28,7 +28,7 @@
 #### 3️⃣ 文档化魔法数字（涨停幅度）
 **问题**: 常数 9.8%, 19.8%, 29.8% 未解释含义
 **解决**: 添加常量定义和详细注释说明各板块涨停幅度
-**代码位置**: `strategies/builtin/common.py:14-30`
+**代码位置**: `strategy_library/builtin/common.py:14-30`
 **影响**: ✅ 新人快速理解业务逻辑
 
 ---
@@ -38,7 +38,7 @@
 #### 4️⃣ 统一 RSI 计算实现
 **问题**: 两个不同的 RSI 实现可能产生不同结果
 **解决**: 统一使用 `indicator_utils.compute_RSI`，删除 `common.py` 的重复实现
-**代码位置**: `strategies/builtin/{mean_reversion_rsi.py, rsi30_rsi75d.py}`
+**代码位置**: `strategy_library/builtin/{mean_reversion_rsi.py, rsi30_rsi75d.py}`
 **影响**: ✅ 指标结果一致，易于维护
 
 #### 5️⃣ 统一信号表示和列名
@@ -176,7 +176,7 @@ SIGNAL_COL_DIRECTION = "direction"  # 改动自动反映到所有使用处
 - ✅ `backtest/trading_processor.py` - 常量使用
 - ✅ `backtest/net_value_processor.py` - 常量使用
 - ✅ `core/__init__.py` - 异常导出
-- ✅ `strategies/builtin/common.py` - 常量和文档
+- ✅ `strategy_library/builtin/common.py` - 常量和文档
 - ✅ 多个策略文件 - RSI 统一
 
 ---

@@ -186,7 +186,7 @@ def _load_assess_mode_deps() -> _AssessModeDeps:
 
 def _load_output_deps() -> _OutputDeps:
     from core.strategy_spec import write_strategy_spec
-    from .artifact_outputs import write_portfolio_artifact_outputs
+    from .reporting.artifact_outputs import write_portfolio_artifact_outputs
     from .netvalue.plot import plot_net_value
 
     return _OutputDeps(

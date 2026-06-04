@@ -4,7 +4,7 @@
 
 用法:
 - 使用默认协议验证当前配置策略：`python tools/validate_strategy.py`
-- 指定模块和输出目录：`python tools/validate_strategy.py --module strategies.generated.demo --output-root output/tools/strategy_validation/demo`"""
+- 指定模块和输出目录：`python tools/validate_strategy.py --module strategy_library.generated.demo --output-root output/tools/strategy_validation/demo`"""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ def main() -> int:
         epilog=(
             "示例:\n"
             "  python tools/validate_strategy.py\n"
-            "  python tools/validate_strategy.py --module strategies.generated.demo --output-root output/tools/strategy_validation/demo"
+            "  python tools/validate_strategy.py --module strategy_library.generated.demo --output-root output/tools/strategy_validation/demo"
         ),
     )
     parser.add_argument(

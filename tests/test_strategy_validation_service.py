@@ -33,7 +33,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
             {
                 "version": "test-v1",
                 "description": "test protocol",
-                "promotion_target": "strategies.validated",
+                "promotion_target": "strategy_library.validated",
                 "defaults": {
                     "overrides": {
                         "run.fast_pipeline": True,
@@ -91,7 +91,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
     protocol = load_protocol(protocol_path)
 
     assert protocol.version == "test-v1"
-    assert protocol.promotion_target == "strategies.validated"
+    assert protocol.promotion_target == "strategy_library.validated"
     assert len(protocol.cases) == 2
     assert protocol.cases[0].name == "base_full"
     assert protocol.cases[0].overrides["diagnostics.multi_start_enabled"] is True
@@ -168,7 +168,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
     protocol = StrategyValidationProtocol(
         version="v1",
         description="",
-        promotion_target="strategies.validated",
+        promotion_target="strategy_library.validated",
         defaults={"overrides": {"run.fast_pipeline": True}},
         cases=(),
         gates=(),
@@ -225,7 +225,7 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
     protocol = StrategyValidationProtocol(
         version="v1",
         description="",
-        promotion_target="strategies.validated",
+        promotion_target="strategy_library.validated",
         defaults={"overrides": {"run.fast_pipeline": True}},
         cases=(),
         gates=(),
@@ -295,7 +295,7 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_p
     protocol = StrategyValidationProtocol(
         version="v1",
         description="runtime smoke",
-        promotion_target="strategies.validated",
+        promotion_target="strategy_library.validated",
         defaults={"overrides": {}},
         cases=(
             StrategyValidationCase(
@@ -317,7 +317,7 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_p
         cfg = get_config(reload=True)
         report = StrategyValidationService().run(
             base_cfg=cfg,
-            module="strategies.builtin.offline_smoke",
+            module="strategy_library.builtin.offline_smoke",
             protocol=protocol,
             output_root=tmp_path / "validation_out",
         )

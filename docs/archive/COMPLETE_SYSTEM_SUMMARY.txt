@@ -142,7 +142,7 @@ AI 生成与迭代流程:
   core/schema.py -> backtest/engine.py, backtest/signal_processor.py
 
 [策略层]
-  strategies/strategy_loader.py -> importlib -> strategies/builtin/*, strategies/templates/*
+  strategies/strategy_loader.py -> importlib -> strategy_library/builtin/*, strategies/templates/*
   strategies/strategy_utils.py -> pandas/numpy + data/read_day_from_mysql (index)
   strategies/templates/template.py -> strategy_utils + indicators (pandas)
 

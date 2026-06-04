@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.custom import finalize_signals
+from trading.signal_guardrails import finalize_signals
 from strategies.validation import validate_sort_spec_columns
 
 

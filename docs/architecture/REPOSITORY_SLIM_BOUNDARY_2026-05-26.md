@@ -14,13 +14,17 @@
 
 - `app/`：V1 会话编排、运行摘要、策略校验。
 - `backtest/`：V1 批量回测、信号流水线、交易段、净值合并、broker 相关能力。
+- `backtest/metrics/`：交易、权益曲线和指标计算。
+- `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
 - `core/`：无数据访问的基础模型、校验、协议、日志和轻量工具。
 - `core/caching/`：进程内缓存与共享行情缓存实现。
 - `runtime_lifecycle/`：进程级重置注册表和运行生命周期边界。
 - `trading/`：交易规则和市场规则。
 - `data/`：行情读取、panel、MySQL 和本地数据适配。
-- `strategies/`：V1 策略和模板。
+- `strategies/`：V1 策略运行时契约、loader、校验和模板。
+- `strategy_library/`：V1 具体策略实现，按 `builtin/generated/custom/validated` 分层。
 - `web/`：策略库。
+- `tools/strategy_authoring/`：本地策略 authoring 安全校验 helper。
 - `docs/`：当前入口、架构、验证和必要运行手册。
 
 ## 禁止回潮
@@ -30,6 +34,14 @@
 - 不新增泛化 facade / manager / plugin 层来包装单一调用点。
 - 不把缓存职责重新散落到 `core/price_cache.py`、`data/shared_price_cache.py`、`core/runtime_cache.py` 这类平行入口。
 - 不把历史计划文档重新列为当前架构入口。
+
+## 稳定化边界
+
+当前瘦身目标是边界清晰和维护成本下降，不继续按文件数硬砍。后续只针对明确痛点做局部重构，候选包括：
+
+- `backtest/portfolio_runner.py`：按 runner 阶段拆分长函数和阶段装配逻辑。
+- `backtest/results.py`：在不破坏结果契约的前提下拆分类型定义和访问器。
+- `backtest/engine_batch.py`：仅在批量调度测试覆盖充分时拆分调度、预加载和并发策略。
 
 ## 验证
 

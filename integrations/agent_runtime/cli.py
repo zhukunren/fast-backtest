@@ -221,7 +221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "offline-smoke":
         request_payload = {
             "command": "offline-smoke",
-            "module": "strategies.builtin.offline_smoke",
+            "module": "strategy_library.builtin.offline_smoke",
             "start_time": "20250102",
             "end_time": "20250331",
             "profile_timing": bool(args.profile_timing),

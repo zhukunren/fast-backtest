@@ -514,7 +514,7 @@ def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monk
     (cache_dir / "meta.json").write_text(
         json.dumps(
             {
-                "strategy_module": "strategies.builtin.old_strategy",
+                "strategy_module": "strategy_library.builtin.old_strategy",
                 "extra": {"status": "completed"},
                 "result": {"cum_return": 9.99},
             },
@@ -1212,15 +1212,15 @@ def test_latest_cached_strategy_date_scans_net_value_dates(tmp_path, monkeypatch
 
 def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    module_path = project_root / "strategies" / "builtin" / "demo.py"
+    module_path = project_root / "strategy_library" / "builtin" / "demo.py"
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text("STRATEGY_META = {}\n", encoding="utf-8")
     monkeypatch.setattr(library, "_project_root", project_root)
 
-    assert library._resolve_module_file("strategies.builtin.demo") == module_path.resolve()
-    assert library._resolve_module_file("strategies.builtin..../../config") is None
-    assert library._resolve_module_file("strategies.builtin._demo") is None
-    assert library._resolve_module_file("strategies/builtin/demo") is None
+    assert library._resolve_module_file("strategy_library.builtin.demo") == module_path.resolve()
+    assert library._resolve_module_file("strategy_library.builtin..../../config") is None
+    assert library._resolve_module_file("strategy_library.builtin._demo") is None
+    assert library._resolve_module_file("strategy_library/builtin/demo") is None
 
 
 def test_get_progress_returns_isolated_snapshot():
@@ -1378,7 +1378,7 @@ def test_backtest_run_rejects_non_string_strategy_names():
 def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):
     overrides = run_config.build_library_run_overrides(
         {
-            "strategy.module": "strategies.builtin.demo",
+            "strategy.module": "strategy_library.builtin.demo",
             "backtest.start_time": "20240101",
             "backtest.end_time": "20241231",
         },
@@ -1995,7 +1995,7 @@ def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(t
     monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [])
     monkeypatch.setattr(library, "_collect_position_changes_payload", lambda artifacts_arg: [])
 
-    library._export_cache(artifacts, {"strategy_module": "strategies.builtin.demo"}, cache_dir)
+    library._export_cache(artifacts, {"strategy_module": "strategy_library.builtin.demo"}, cache_dir)
 
     assert (cache_dir / "meta.json").is_file()
     assert not (cache_dir / "net_value.json").exists()

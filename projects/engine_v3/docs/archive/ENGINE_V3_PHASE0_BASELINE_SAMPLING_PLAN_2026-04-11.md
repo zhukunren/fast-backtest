@@ -53,17 +53,17 @@
 
 ### W1 - medium TopN research
 
-- strategy module: `strategies.custom.grid_candidate`
+- strategy module: `strategy_library.custom.grid_candidate`
 - command:
-  - planned: `python tools/multi_strategy_backtest.py --dir strategies/custom grid_candidate --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w1_custom_medium`
-  - actual sampled fallback: `MULTI_STRATEGY_PRELOAD=0 python tools/multi_strategy_backtest.py --dir strategies/custom grid_candidate --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w1_custom_medium_nopreload`
+  - planned: `python tools/multi_strategy_backtest.py --dir strategy_library/custom grid_candidate --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w1_custom_medium`
+  - actual sampled fallback: `MULTI_STRATEGY_PRELOAD=0 python tools/multi_strategy_backtest.py --dir strategy_library/custom grid_candidate --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w1_custom_medium_nopreload`
 
 ### W3 - timing / board constrained research
 
-- strategy module: `strategies.validated.ai_iterative_momentum`
+- strategy module: `strategy_library.validated.ai_iterative_momentum`
 - command:
-  - planned: `python tools/multi_strategy_backtest.py --dir strategies/validated ai_iterative_momentum --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w3_timing_board`
-  - actual sampled fallback: `MULTI_STRATEGY_PRELOAD=0 python tools/multi_strategy_backtest.py --dir strategies/validated ai_iterative_momentum --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w3_timing_board_nopreload`
+  - planned: `python tools/multi_strategy_backtest.py --dir strategy_library/validated ai_iterative_momentum --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w3_timing_board`
+  - actual sampled fallback: `MULTI_STRATEGY_PRELOAD=0 python tools/multi_strategy_backtest.py --dir strategy_library/validated ai_iterative_momentum --keep-artifacts --output-dir projects/engine_v3/benchmarks/reports/raw/phase0_2026-04-11/w3_timing_board_nopreload`
 
 ## 6. 正式输出格式
 

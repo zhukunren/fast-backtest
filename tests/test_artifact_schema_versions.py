@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.artifact_outputs import write_portfolio_artifact_outputs
+from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from core.artifact_schema import (
     DAILY_HOLDINGS_SCHEMA_VERSION,
@@ -75,7 +75,7 @@ def test_web_artifacts_include_schema_versions(monkeypatch) -> None:
 
 
 def test_stage_market_state_artifact_includes_schema_version(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})
+    monkeypatch.setattr("backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})
     cfg = SimpleNamespace(
         run=SimpleNamespace(fast_pipeline=False, clear_outputs=False),
         portfolio=SimpleNamespace(engine="legacy"),

@@ -5,8 +5,8 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.benchmark import build_benchmark_curves_from_net_value_payload
-from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
+from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.results import PortfolioRunResult
 
 _UNIVERSE_PREFIX_LABELS = {

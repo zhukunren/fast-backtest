@@ -32,7 +32,7 @@ def test_strategy_workflow_run_skips_backtest_when_validation_fails(monkeypatch,
         [
             "run",
             "--module",
-            "strategies.generated.openclaw_demo",
+            "strategy_library.generated.openclaw_demo",
             "--start-time",
             "20240101",
             "--end-time",
@@ -63,7 +63,7 @@ def test_local_http_dispatch_routes_to_backtest(monkeypatch) -> None:
         "POST",
         "/backtest",
         {
-            "module": "strategies.generated.openclaw_demo",
+            "module": "strategy_library.generated.openclaw_demo",
             "start_time": "20240101",
             "end_time": "20240131",
             "overrides": {"run.run_mode": "curve"},

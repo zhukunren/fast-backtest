@@ -140,7 +140,7 @@ python tests\test_offline_smoke.py
 真实回测：
 
 ```powershell
-python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --strategy strategies\generated\codex_2024_2026_qualified_reclaim_chase.py --output-dir output\tools\v2_native_panel_strategy_20260531 --json-out output\tools\v2_native_panel_strategy_20260531\matrix.json
+python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --strategy strategy_library\generated\codex_2024_2026_qualified_reclaim_chase.py --output-dir output\tools\v2_native_panel_strategy_20260531 --json-out output\tools\v2_native_panel_strategy_20260531\matrix.json
 ```
 
 ## 实施结果
@@ -246,7 +246,7 @@ python tools\v2_strategy_rule_validation_pipeline.py --signal-strategy strategie
 
 边界：
 
-- `strategy_authoring.v2_signal_contract` 校验受限 Python signal 模块，禁止 `class Strategy`、`trade_function`、危险导入、文件/网络访问和明显负向 `shift()`。
+- `tools.strategy_authoring.v2_signal_contract` 校验受限 Python signal 模块，禁止 `class Strategy`、`trade_function`、危险导入、文件/网络访问和明显负向 `shift()`。
 - `tools/v2_signal_acceptance_matrix.py` 用 synthetic panel 验证模块加载、`build_v2_signals(panel)`、事件列、side、score 与 `SignalIntent` 转换。
 - `tools/v2_strategy_rule_validation_pipeline.py` 将 signal synthetic smoke、rule synthetic smoke 和可选真实 signal+rule combo 串成一个报告。
 - `tools/v2_stage_perf_report.py` 从真实 matrix JSON 汇总 V2 stage timings，用于后续定位 signal 生成、行情加载与 interleaved runtime 热点。

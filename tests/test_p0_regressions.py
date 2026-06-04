@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.engine_metrics import backtest_results, build_trades_from_signals
+from backtest.metrics.engine_metrics import backtest_results, build_trades_from_signals
 from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs

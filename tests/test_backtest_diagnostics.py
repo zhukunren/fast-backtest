@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.results import PortfolioArtifacts, PortfolioStageResult, SignalArtifacts
-from backtest.diagnostics import build_backtest_diagnostic_report
+from backtest.reporting.diagnostics import build_backtest_diagnostic_report
 
 
 pytestmark = pytest.mark.unit

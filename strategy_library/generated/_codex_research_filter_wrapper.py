@@ -12,7 +12,7 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from strategies.factory import create_strategy_class
-from strategies.generated import codex_chase_dd_control_breakout as _base
+from strategy_library.generated import codex_chase_dd_control_breakout as _base
 
 
 STRATEGY_META = dict(_base.STRATEGY_META)

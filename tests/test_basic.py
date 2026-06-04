@@ -65,7 +65,7 @@ def _with_local_test_env():
     with temporary_env(
         {
             "LOCAL_DATA_DIR": str(_get_sample_dir()),
-            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "OFFSET_DAYS": "0",
             "FAST_PIPELINE": "1",
         }

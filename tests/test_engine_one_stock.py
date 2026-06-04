@@ -29,7 +29,7 @@ def _make_cfg():
             apply_timing_in_trade_function=False,
         ),
         backtest=SimpleNamespace(offset_days=0),
-        strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"),
+        strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
     )
 
 

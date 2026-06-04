@@ -37,7 +37,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
-from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
+from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from config import get_config
 from web.execution import execute_web_backtest
 from web.exporter import (
@@ -63,10 +63,10 @@ _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
 
 _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("strategies.builtin", "builtin", "内置"),
-    ("strategies.generated", "generated", "生成"),
-    ("strategies.custom", "custom", "自定义"),
-    ("strategies.validated", "validated", "已验证"),
+    ("strategy_library.builtin", "builtin", "内置"),
+    ("strategy_library.generated", "generated", "生成"),
+    ("strategy_library.custom", "custom", "自定义"),
+    ("strategy_library.validated", "validated", "已验证"),
 )
 _LOCAL_FAMILY = ("library", "策略库")
 _FAMILY_FILTER_ORDER: tuple[tuple[str, str], ...] = (
@@ -1964,7 +1964,7 @@ def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> 
     if not isinstance(artifacts, PortfolioArtifacts) or cfg is None:
         return
     try:
-        from backtest.artifact_outputs import write_portfolio_artifact_outputs
+        from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
 
         output_cfg = SimpleNamespace(
             run=SimpleNamespace(

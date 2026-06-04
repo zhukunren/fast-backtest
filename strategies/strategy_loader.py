@@ -46,8 +46,8 @@ def _is_path_within_root(path: Path, root: Path) -> bool:
     return True
 
 
-def _is_repo_scoped_strategy_path(path: Path, *, root: Path, strategies_dir: Path) -> bool:
-    return _is_path_within_root(path, root) or _is_path_within_root(path, strategies_dir)
+def _is_repo_scoped_strategy_path(path: Path, *, root: Path) -> bool:
+    return _is_path_within_root(path, root)
 
 
 def _require_strategy_callable(
@@ -89,12 +89,10 @@ def import_strategy_module(module_path: str) -> ModuleType:
 
         resolved = path.resolve()
         root = Path.cwd().resolve()
-        strategies_dir = root / "strategies"
         allow_unsafe = _allow_unsafe_strategy_path_enabled()
         if not _is_repo_scoped_strategy_path(
             resolved,
             root=root,
-            strategies_dir=strategies_dir,
         ):
             if not allow_unsafe:
                 raise PermissionError(
@@ -121,7 +119,7 @@ def load_strategy(module_path: str) -> BaseStrategy:
     动态加载策略模块
 
     支持:
-    1. 模块路径: 'strategies.builtin.rsi30_rsi75d'
+    1. 模块路径: 'strategy_library.builtin.rsi30_rsi75d'
     2. 文件路径: './my_strategy.py'
 
     返回:

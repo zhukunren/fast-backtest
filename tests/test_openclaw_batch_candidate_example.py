@@ -30,7 +30,7 @@ def test_run_batch_candidate_example_ranks_by_final_net_value(monkeypatch, tmp_p
 
     def _fake_scaffold(strategy_name: str, *, template_name: str, overwrite: bool):
         _ = template_name, overwrite
-        module = f"strategies.generated.openclaw_{strategy_name}"
+        module = f"strategy_library.generated.openclaw_{strategy_name}"
         path = tmp_path / f"{strategy_name}.py"
         path.write_text("# candidate\n", encoding="utf-8")
         return {

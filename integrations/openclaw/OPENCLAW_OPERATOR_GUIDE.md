@@ -7,7 +7,7 @@ This guide is the practical contract for driving the repo from OpenClaw. It focu
 Use this guide when OpenClaw needs to:
 
 - inspect whether the repo-local adapter is healthy
-- scaffold a strategy file into `strategies/generated/`
+- scaffold a strategy file into `strategy_library/generated/`
 - validate a strategy before backtesting it
 - run one backtest and read a compact JSON summary
 - repeat the edit -> validate -> backtest loop without touching the default V1 CLI
@@ -27,7 +27,7 @@ This guide does not change the main runtime chain. The default production entry 
 ### New generated strategy
 
 1. `workflow init`
-2. let OpenClaw edit `strategies/generated/openclaw_<name>.py`
+2. let OpenClaw edit `strategy_library/generated/openclaw_<name>.py`
 3. `workflow run` or `workflow full`
 4. if validation fails, fix the strategy first
 5. only promote manually after a human review
@@ -60,7 +60,7 @@ Then open the generated file path and edit only the strategy logic sections.
 ### Prompt C: validate then backtest
 
 ```text
-Validate and then backtest strategies.generated.openclaw_demo_alpha for 20250102-20250331.
+Validate and then backtest strategy_library.generated.openclaw_demo_alpha for 20250102-20250331.
 Use the OpenClaw workflow helper first; if validation fails, stop and explain the failing gates.
 If validation passes, return the backtest JSON summary with final_net_value, max_drawdown, and run_id.
 ```
@@ -68,9 +68,9 @@ If validation passes, return the backtest JSON summary with final_net_value, max
 ### Prompt D: rerun with overrides
 
 ```text
-Backtest strategies.generated.openclaw_demo_alpha with explicit overrides.
+Backtest strategy_library.generated.openclaw_demo_alpha with explicit overrides.
 Use:
-python integrations/openclaw/cli_adapter.py backtest --module strategies.generated.openclaw_demo_alpha --start-time 20250102 --end-time 20250331 --override run.run_mode=\"curve\" --override portfolio.engine=\"legacy\"
+python integrations/openclaw/cli_adapter.py backtest --module strategy_library.generated.openclaw_demo_alpha --start-time 20250102 --end-time 20250331 --override run.run_mode=\"curve\" --override portfolio.engine=\"legacy\"
 Parse the JSON and summarize status, reason, and the first rows from net_value_preview.
 ```
 
@@ -86,14 +86,14 @@ python integrations/openclaw/cli_adapter.py health
 
 ```powershell
 python integrations/openclaw/cli_adapter.py validate `
-  --module strategies.builtin.offline_smoke
+  --module strategy_library.builtin.offline_smoke
 ```
 
 ### Backtest one module
 
 ```powershell
 python integrations/openclaw/cli_adapter.py backtest `
-  --module strategies.builtin.offline_smoke `
+  --module strategy_library.builtin.offline_smoke `
   --start-time 20250102 `
   --end-time 20250331
 ```
@@ -180,8 +180,8 @@ then OpenClaw should inspect `reason` first, then `log_path`, and only then retr
 
 Do not ask OpenClaw to load arbitrary external strategy files by default. Keep the file under:
 
-- `strategies/generated/`
-- `strategies/custom/`
+- `strategy_library/generated/`
+- `strategy_library/custom/`
 - or a tracked module path inside `strategies/`
 
 That avoids requiring `ALLOW_UNSAFE_STRATEGY_PATH=1`.
@@ -209,7 +209,7 @@ Examples:
 
 The adapter was verified against the repo's offline smoke fixture using:
 
-- module: `strategies.builtin.offline_smoke`
+- module: `strategy_library.builtin.offline_smoke`
 - window: `20250102` -> `20250331`
 
 Observed backtest summary:

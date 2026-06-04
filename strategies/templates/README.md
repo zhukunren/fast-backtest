@@ -9,18 +9,18 @@
 
 ## 使用
 
-1. 复制 `template.py` 到 `strategies/generated/`、`strategies/custom/` 或 `strategies/builtin/`。
+1. 复制 `template.py` 到 `strategy_library/generated/`、`strategy_library/custom/` 或 `strategy_library/builtin/`。
 2. 只编辑 `<editable>` 块和 `STRATEGY_META`。
 3. 运行静态检查：
 
 ```powershell
-python tools/strategy_static_check.py strategies/generated/my_strategy.py
+python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
 ```
 
 4. 指向策略并回测：
 
 ```powershell
-$env:STRATEGY_MODULE="strategies.generated.my_strategy"
+$env:STRATEGY_MODULE="strategy_library.generated.my_strategy"
 python main.py
 ```
 

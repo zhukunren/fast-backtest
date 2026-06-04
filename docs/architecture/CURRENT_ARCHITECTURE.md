@@ -18,6 +18,7 @@ main.py
 -> app/
    -> config/
    -> strategies/
+   -> strategy_library/
    -> backtest/
       -> data/
       -> trading/
@@ -28,14 +29,17 @@ main.py
 
 - `app/`：单次会话编排、配置校验、策略加载、诊断、摘要、元数据。
 - `config/`：配置 dataclass、INI/env 解析、显式覆盖。
-- `strategies/`：策略实现、模板、loader、策略元信息。
+- `strategies/`：策略运行时契约、模板、loader、策略元信息校验。
+- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层。
 - `backtest/`：V1 回测域逻辑。
+- `backtest/metrics/`：交易、权益曲线和指标计算。
+- `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
 - `data/`：行情、交易日历、股票池、panel 数据读取。
 - `core/`：通用基础设施，不反向依赖 app/backtest/web/data。
 - `trading/`：市场规则和信号 guardrails。
 - `runtime_lifecycle/`：进程级 reset 边界。
 - `web/`：策略库 UI/API。
-- `tools/`：验证、性能和数据维护脚本。
+- `tools/`：验证、性能、数据维护脚本，以及 `tools/strategy_authoring/` 本地策略 authoring 校验 helper。
 
 ## 3. 主调用链
 
@@ -45,6 +49,7 @@ main.py
 -> app.backtest_session_service.run_backtest_session()
 -> RuntimeBootstrapService.build_runtime()
 -> RuntimeBootstrapService.load_strategy_or_fail()
+-> strategy_library.<family>.<module>.Strategy
 -> backtest.portfolio_runner.run_portfolio_backtest_result()
 -> PortfolioBacktestRunner.run()
 ```
@@ -72,6 +77,7 @@ engine_batch.backtest_all_stocks()
 -> signal.processor.run_signal_pipeline()
 -> allocation/allocator.py 或 broker/runner.py
 -> netvalue/merge.py
+-> reporting/artifact_outputs.py
 ```
 
 性能原则：

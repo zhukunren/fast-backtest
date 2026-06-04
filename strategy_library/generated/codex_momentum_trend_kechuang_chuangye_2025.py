@@ -9,7 +9,7 @@ import pandas as pd
 
 from core.market_timing import apply_timing_filter
 from strategies.base import BaseStrategy
-from strategies.builtin.common import finalize_signals, preprocess_ohlcv
+from strategy_library.builtin.common import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
 
 

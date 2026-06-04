@@ -18,13 +18,13 @@ python integrations/openclaw/worked_example.py
 
 ## What the script does
 
-- creates or overwrites `strategies/generated/openclaw_demo_alpha.py`
+- creates or overwrites `strategy_library/generated/openclaw_demo_alpha.py`
 - starts from the normal `strategy_workflow init`-style scaffold path
 - simulates the OpenClaw edit step by writing a small runnable strategy body
 - prepares the offline smoke fixture under a temporary local-data root
 - runs:
-  - `run_validation("strategies.generated.openclaw_demo_alpha")`
-  - `run_backtest("strategies.generated.openclaw_demo_alpha", "20250102", "20250331")`
+  - `run_validation("strategy_library.generated.openclaw_demo_alpha")`
+  - `run_backtest("strategy_library.generated.openclaw_demo_alpha", "20250102", "20250331")`
 - prints one final JSON payload
 
 ## Why this example matters
@@ -55,7 +55,7 @@ The important interpretation rule is:
 
 The worked example was verified on the repo's offline smoke fixture and produced:
 
-- `module = strategies.generated.openclaw_demo_alpha`
+- `module = strategy_library.generated.openclaw_demo_alpha`
 - `backtest.status = completed`
 - `backtest.final_net_value = 1.1560060155694938`
 - `backtest.max_drawdown = 0.07143481505886758`
