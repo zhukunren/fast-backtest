@@ -431,6 +431,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
     compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
     heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
+    net_value_source = (root / "frontend" / "src" / "components" / "NetValueChartPanel.vue").read_text(encoding="utf-8")
+    library_types_source = (root / "frontend" / "src" / "types" / "library.ts").read_text(encoding="utf-8")
     distribution_source = (root / "frontend" / "src" / "components" / "TradeDistributionPanel.vue").read_text(encoding="utf-8")
     return_heatmap_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapPanel.vue").read_text(encoding="utf-8")
     return_heatmap_chart_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapChart.vue").read_text(encoding="utf-8")
@@ -494,6 +496,13 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert 'WEB_DEBUG", "0"' in server_source
     assert "WEB_CORS_ORIGINS" in server_source
     assert "/api/logs/tail" in server_source
+    assert "MarkAreaComponent" in echarts_source
+    assert "TimingRegion" in library_types_source
+    assert "timing?: TimingPayload" in library_types_source
+    assert "timing-background-series" in net_value_source
+    assert "normalizeTimingRegions" in net_value_source
+    assert "buildTimingMarkAreaData" in net_value_source
+    assert "绿色允许开仓，红色禁止开仓" in net_value_source
 
     assert "summary_by_date?.[date]" in detail_source
     assert "summary?.position_value" in detail_source

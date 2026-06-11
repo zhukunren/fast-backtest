@@ -502,6 +502,108 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
     assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
 
 
+def test_get_library_net_value_adds_index_timing_regions(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = strategy_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text(
+        "\n".join([
+            "[strategy]",
+            "module = strategy.py",
+            "",
+            "[backtest]",
+            "start_time = 20240101",
+            "end_time = 20240105",
+            "offset_days = 250",
+        ]),
+        encoding="utf-8",
+    )
+    (strategy_dir / "strategy.py").write_text(
+        "\n".join([
+            "import pandas as pd",
+            "STRATEGY_META = {'use_index_timing': True}",
+            "def build_time_ok(stock_code):",
+            "    return pd.DataFrame({",
+            "        'trade_date': ['2023-12-29', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05'],",
+            "        'time_ok': [True, True, False, False, True],",
+            "    })",
+        ]),
+        encoding="utf-8",
+    )
+    (cache_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "strategy_module": "strategy.py",
+                "strategy_meta": {"use_index_timing": True},
+                "extra": {"status": "completed"},
+                "cache_config": {
+                    "schema": 2,
+                    "static": {
+                        "module": "strategy.py",
+                        "backtest": {
+                            "offset_days": 250,
+                            "universe_prefixes": [],
+                            "exclude_bj": False,
+                            "exclude_st": False,
+                        },
+                        "run": {
+                            "fast_pipeline": True,
+                            "compute_metrics": False,
+                            "build_topn_trade_segments_report": False,
+                            "exec_buy_timing": "",
+                            "exec_sell_timing": "",
+                            "exec_shift_t1": False,
+                        },
+                        "portfolio": {"engine": "", "initial_capital": ""},
+                        "transaction_cost": {"enable": False},
+                    },
+                    "source": library._source_file_signature(strategy_dir, strategy_dir / "strategy.py"),
+                    "configured_window": {"start_time": "20240101", "end_time": "20240105"},
+                    "date_source": "config",
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (cache_dir / "net_value.json").write_text(
+        json.dumps(
+            {
+                "dates": ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"],
+                "net_value": [1.0, 1.1, 1.05, 1.2],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_build_benchmark_curves", lambda payload: {})
+
+    default_payload = library.get_library_net_value("demo_strategy")
+    assert default_payload is not None
+    assert "timing" not in default_payload
+
+    payload = library.get_library_net_value("demo_strategy", include_timing=True)
+
+    assert payload is not None
+    timing = payload["timing"]
+    assert timing["enabled"] is True
+    assert timing["summary"] == {"ok_days": 2, "blocked_days": 2, "total_days": 4}
+    assert timing["states"] == [
+        {"date": "2024-01-02", "time_ok": True},
+        {"date": "2024-01-03", "time_ok": False},
+        {"date": "2024-01-04", "time_ok": False},
+        {"date": "2024-01-05", "time_ok": True},
+    ]
+    assert timing["regions"] == [
+        {"start": "2024-01-02", "end": "2024-01-02", "time_ok": True, "label": "允许开仓"},
+        {"start": "2024-01-03", "end": "2024-01-04", "time_ok": False, "label": "禁止开仓"},
+        {"start": "2024-01-05", "end": "2024-01-05", "time_ok": True, "label": "允许开仓"},
+    ]
+
+
 def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"

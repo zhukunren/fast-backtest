@@ -31,14 +31,14 @@ import shutil
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from config import get_config
+from config import apply_config_overrides, config_cache_scope, get_config
 from web.execution import execute_web_backtest
 from web.exporter import (
     build_daily_holdings_payload,
@@ -1746,7 +1746,191 @@ def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
         return {}
 
 
-def get_library_net_value(name: str) -> dict[str, Any] | None:
+def _load_strategy_module_for_timing(name: str, source_path: Path):
+    import importlib.util
+
+    try:
+        stat = source_path.stat()
+        signature = f"{stat.st_mtime_ns}_{stat.st_size}"
+    except OSError:
+        signature = str(time.time_ns())
+    safe_name = re.sub(r"[^0-9A-Za-z_]+", "_", str(name or "strategy")).strip("_") or "strategy"
+    module_name = f"_web_library_timing_{safe_name}_{signature}"
+    spec = importlib.util.spec_from_file_location(module_name, source_path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        return None
+    return module
+
+
+def _coerce_timing_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            if not math.isfinite(float(value)):
+                return None
+        except (TypeError, ValueError):
+            return None
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y", "on"}:
+        return True
+    if text in {"0", "false", "no", "n", "off"}:
+        return False
+    return None
+
+
+def _timing_payload_date_index(dates: Any):
+    import pandas as pd
+
+    if not isinstance(dates, list) or not dates:
+        return None
+    date_index = pd.DatetimeIndex(pd.to_datetime(pd.Series(dates), errors="coerce")).normalize()
+    if date_index.isna().any():
+        return None
+    return date_index
+
+
+def _call_build_time_ok_for_payload(build_time_ok: Any, date_index, strat_cfg: dict[str, str]):
+    import pandas as pd
+
+    first_ts = pd.Timestamp(date_index.min()).to_pydatetime()
+    last_ts = pd.Timestamp(date_index.max()).to_pydatetime()
+    offset_days = _parse_int_text(strat_cfg.get("backtest.offset_days")) or 0
+    warmup_days = max(365, min(max(offset_days * 3, 0), 1200))
+    pre_start = (first_ts - timedelta(days=warmup_days)).strftime("%Y%m%d")
+    end_text = last_ts.strftime("%Y%m%d")
+    timing_cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "backtest.start_time": pre_start,
+            "backtest.end_time": end_text,
+            "backtest.offset_days": 0,
+        },
+    )
+    with config_cache_scope(timing_cfg):
+        return build_time_ok("")
+
+
+def _normalize_timing_states(timing_df: Any, date_index) -> list[dict[str, Any]]:
+    import pandas as pd
+
+    if timing_df is None or not hasattr(timing_df, "empty") or timing_df.empty:
+        return []
+    if "trade_date" not in timing_df.columns or "time_ok" not in timing_df.columns:
+        return []
+
+    out = timing_df.loc[:, ["trade_date", "time_ok"]].copy()
+    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce").dt.normalize()
+    out["time_ok"] = out["time_ok"].map(_coerce_timing_bool)
+    out = out.dropna(subset=["trade_date", "time_ok"])
+    if out.empty:
+        return []
+    out = out.sort_values("trade_date", kind="mergesort")
+    out = out.drop_duplicates(subset=["trade_date"], keep="last")
+
+    timing_series = out.set_index("trade_date")["time_ok"]
+    union_index = timing_series.index.union(date_index).sort_values()
+    aligned = timing_series.reindex(union_index).ffill().reindex(date_index).fillna(False)
+    return [
+        {
+            "date": pd.Timestamp(trade_date).strftime("%Y-%m-%d"),
+            "time_ok": bool(value),
+        }
+        for trade_date, value in zip(date_index, aligned, strict=False)
+    ]
+
+
+def _build_timing_regions(states: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not states:
+        return []
+    regions: list[dict[str, Any]] = []
+    start = str(states[0]["date"])
+    current = bool(states[0]["time_ok"])
+    for index in range(1, len(states)):
+        state = bool(states[index]["time_ok"])
+        if state == current:
+            continue
+        end = str(states[index - 1]["date"])
+        regions.append({
+            "start": start,
+            "end": end,
+            "time_ok": current,
+            "label": "允许开仓" if current else "禁止开仓",
+        })
+        start = str(states[index]["date"])
+        current = state
+    regions.append({
+        "start": start,
+        "end": str(states[-1]["date"]),
+        "time_ok": current,
+        "label": "允许开仓" if current else "禁止开仓",
+    })
+    return regions
+
+
+def _build_library_timing_payload(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        date_index = _timing_payload_date_index(payload.get("dates"))
+        if date_index is None:
+            return {}
+
+        directory = LIBRARY_ROOT / name
+        cfg_path = directory / "config.ini"
+        strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+        module_ref = strat_cfg.get("strategy.module", "")
+        source_path = (
+            _resolve_library_strategy_file(directory, module_ref)
+            if _is_local_strategy_module(module_ref)
+            else _resolve_module_file(module_ref)
+        )
+        if source_path is None or not source_path.is_file():
+            return {}
+
+        cached_meta = _read_cached_meta(name, expected_module=module_ref)
+        strategy_meta = _pick_strategy_meta(cached_meta, _extract_strategy_meta(source_path))
+        if not bool(strategy_meta.get("use_index_timing")):
+            return {}
+
+        module = _load_strategy_module_for_timing(name, source_path)
+        build_time_ok = getattr(module, "build_time_ok", None) if module is not None else None
+        if not callable(build_time_ok):
+            return {}
+
+        timing_df = _call_build_time_ok_for_payload(build_time_ok, date_index, strat_cfg)
+        states = _normalize_timing_states(timing_df, date_index)
+        if not states:
+            return {}
+        regions = _build_timing_regions(states)
+        ok_days = sum(1 for state in states if bool(state.get("time_ok")))
+        return {
+            "enabled": True,
+            "label": "指数择时",
+            "source": _relative_source_path(source_path),
+            "ok_label": "允许开仓",
+            "blocked_label": "禁止开仓",
+            "states": states,
+            "regions": regions,
+            "summary": {
+                "ok_days": ok_days,
+                "blocked_days": len(states) - ok_days,
+                "total_days": len(states),
+            },
+        }
+    except Exception:
+        return {}
+
+
+def get_library_net_value(name: str, *, include_timing: bool = False) -> dict[str, Any] | None:
     if not _cache_compatible_with_config(name):
         return None
     p = _cache_dir(name) / "net_value.json"
@@ -1759,9 +1943,12 @@ def get_library_net_value(name: str) -> dict[str, Any] | None:
     if not isinstance(payload, dict):
         return None
     enriched = _build_benchmark_curves(payload)
-    if enriched:
+    timing = _build_library_timing_payload(name, payload) if include_timing else {}
+    if enriched or timing:
         payload = dict(payload)
         payload.update(enriched)
+        if timing:
+            payload["timing"] = timing
     return payload
 
 

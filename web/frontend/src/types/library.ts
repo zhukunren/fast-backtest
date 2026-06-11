@@ -302,6 +302,34 @@ export interface LibraryReportResponse {
   content: string
 }
 
+export interface TimingState {
+  date: string
+  time_ok: boolean
+}
+
+export interface TimingRegion {
+  start: string
+  end: string
+  time_ok: boolean
+  label?: string
+}
+
+export interface TimingSummary {
+  ok_days?: number
+  blocked_days?: number
+  total_days?: number
+}
+
+export interface TimingPayload {
+  enabled?: boolean
+  label?: string
+  ok_label?: string
+  blocked_label?: string
+  states?: TimingState[]
+  regions?: TimingRegion[]
+  summary?: TimingSummary
+}
+
 export interface NetValuePayload {
   dates?: string[]
   net_value?: number[]
@@ -310,6 +338,7 @@ export interface NetValuePayload {
   benchmark_label?: string
   benchmark_name?: string
   benchmark_code?: string
+  timing?: TimingPayload
 }
 
 export type TableValue = string | number | boolean | null | undefined

@@ -4,18 +4,20 @@ Helpers for exporting the class-based strategy runtime contract.
 from __future__ import annotations
 
 import sys
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
 
-from .base import BaseStrategy
+from core.strategy_protocol import (
+    MarketFeatureFunction,
+    PanelFeatureFunction,
+    PanelSignalFunction,
+    ResetFunction,
+    TimingFunction,
+    TradeFunction,
+)
 
-TradeFunction = Callable[[pd.DataFrame], pd.DataFrame]
-MarketFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
-TimingFunction = Callable[..., Any]
-ResetFunction = Callable[[], None]
+from .base import BaseStrategy
 
 
 def _clear_module_lru_caches(module_name: str) -> None:

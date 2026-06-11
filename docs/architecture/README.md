@@ -6,6 +6,7 @@
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标、验收边界和剩余风险。
+- `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构方案、公开 API、目录收口和发布门禁。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
 - `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md` - 本地 Parquet panel 数据层记录。
 - `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md` - summary table fast path 记录。

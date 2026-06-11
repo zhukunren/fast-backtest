@@ -33,7 +33,7 @@ def build_time_ok(stock_code):
     from data import compute_trade_date_offset
     cfg=get_config(); sd=str(cfg.backtest.start_time); ed=str(cfg.backtest.end_time); off=int(getattr(cfg.backtest,"offset_days",0) or 0)
     if off>0:
-        sd,ed=compute_trade_date_offset(sd,ed,off,exchange=cfg.tushare.exchange,cal_start=cfg.tushare.trade_cal_start,cal_end=cfg.tushare.trade_cal_end,allow_clamp=True,stock_code=stock_code)
+        sd,ed=compute_trade_date_offset(sd,ed,off,exchange=cfg.tushare.exchange,cal_start=cfg.tushare.trade_cal_start,cal_end=cfg.tushare.trade_cal_end,allow_clamp=True,stock_code=stock_code,cfg=cfg)
     idx=read_index_for_timing("000905.SH",pd.DataFrame(),start_date=sd,end_date=ed,columns=["trade_date","close","open","high","low","volume","amount"], cfg=cfg)
     if idx is None or idx.empty: raise ValueError("index data empty")
     idx=idx.copy(); idx["trade_date"]=pd.to_datetime(idx["trade_date"],errors="raise").dt.normalize(); idx=idx.sort_values("trade_date",kind="mergesort").reset_index(drop=True); idx["close"]=pd.to_numeric(idx["close"],errors="raise")

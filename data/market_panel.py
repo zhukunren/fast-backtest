@@ -15,14 +15,13 @@ from typing import Optional
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError, StrategyError
+from core.strategy_protocol import PanelFeatureFunction, PanelSignalFunction
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
 ConfigLoader = Callable[[], object]
-PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
 
 DEFAULT_SUMMARY_TABLE = "stock_daily_all"
 DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily"

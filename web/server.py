@@ -300,7 +300,7 @@ def api_library_detail(name: str):
 def api_library_net_value(name: str):
     if not _valid_name(name):
         return jsonify({"error": "invalid name"}), 400
-    data = get_library_net_value(name)
+    data = get_library_net_value(name, include_timing=True)
     if data is None:
         return jsonify({"error": "no data"}), 404
     return jsonify(data)

@@ -79,6 +79,9 @@ STRATEGY_META = {
 
 
 def _finalize_signals(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
+    from config import get_config
+
+    cfg = get_config()
     buy_raw = pd.Series(buy_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
     sell_raw = pd.Series(sell_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
 
@@ -94,7 +97,7 @@ def _finalize_signals(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Serie
 
     code_series = df[COL_STOCK_CODE]
     name_series = df["stock_name"] if "stock_name" in df.columns else None
-    base_main_pct = resolve_main_limit_percent()
+    base_main_pct = resolve_main_limit_percent(cfg=cfg)
     single_stock = len(df) <= 1 or code_series.eq(code_series.iloc[0]).all()
     if single_stock:
         code_val = str(code_series.iloc[0]).strip().upper() if len(code_series) else ""
@@ -154,6 +157,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            cfg=cfg,
         )
 
     index_df = read_index_for_timing(
@@ -208,6 +212,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=board_code,
+            cfg=cfg,
         )
 
     idx_df = read_board_index_for_timing(

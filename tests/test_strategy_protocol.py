@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from core.strategy_protocol import (
+    MarketFeatureStrategyLike,
+    PanelFeatureStrategyLike,
+    PanelSignalStrategyLike,
+    StrategyLike,
+)
+from strategies.factory import create_strategy_class
+
+
+pytestmark = pytest.mark.unit
+
+
+class _TradeOnlyStrategy:
+    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+        return df
+
+
+def _identity_frame(df: pd.DataFrame) -> pd.DataFrame:
+    return df
+
+
+def test_strategy_like_keeps_optional_hooks_optional() -> None:
+    strategy = _TradeOnlyStrategy()
+
+    assert isinstance(strategy, StrategyLike)
+    assert not isinstance(strategy, MarketFeatureStrategyLike)
+    assert not isinstance(strategy, PanelFeatureStrategyLike)
+    assert not isinstance(strategy, PanelSignalStrategyLike)
+
+
+def test_factory_strategy_exposes_cross_sectional_protocol_hooks() -> None:
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta={
+            "sort_spec": ["+market_rank"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+            "use_market_rank": True,
+        },
+        build_market_features=_identity_frame,
+        build_panel_features=_identity_frame,
+        build_panel_signals=_identity_frame,
+    )
+    strategy = strategy_cls()
+
+    assert isinstance(strategy, StrategyLike)
+    assert isinstance(strategy, MarketFeatureStrategyLike)
+    assert isinstance(strategy, PanelFeatureStrategyLike)
+    assert isinstance(strategy, PanelSignalStrategyLike)

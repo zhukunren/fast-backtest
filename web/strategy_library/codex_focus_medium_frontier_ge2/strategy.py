@@ -99,6 +99,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            cfg=cfg,
         )
     # 约定：time_ok 按 trade_date 对齐，避免未来函数。
     stock_code = str(stock_code or "").strip().upper()
@@ -163,6 +164,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=board_code,
+            cfg=cfg,
         )
 
     idx_df = read_board_index_for_timing(
