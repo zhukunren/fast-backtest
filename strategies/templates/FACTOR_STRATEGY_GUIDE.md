@@ -1,0 +1,104 @@
+# 因子类策略扩展说明
+
+## 已完成
+
+### 1. 因子策略模板
+- **文件**：`strategies/templates/factor_template.py`
+- **核心**：通过 `factor_value` 排序持续持有TopN
+- **关键配置**：`use_market_rank=True`（必需）
+
+### 2. 示例策略
+- **文件**：`strategies/example_momentum_factor.py`
+- **因子**：20日动量因子（pct_change(20)）
+- **处理**：去极值 + 标准化
+
+### 3. 文档
+- **文件**：`strategies/templates/README.md`
+- **内容**：规则策略 vs 因子策略对比
+
+## 使用方法
+
+### 创建新因子策略
+```powershell
+# 1. 复制模板
+cp strategies/templates/factor_template.py strategies/my_factor.py
+
+# 2. 编辑因子计算（只改 _add_factor_features）
+# 例如：动量、反转、波动率、多因子组合
+
+# 3. 验证
+python tools/strategy_static_check.py strategies/my_factor.py
+
+# 4. 回测
+$env:STRATEGY_MODULE="strategies.my_factor"
+python main.py
+```
+
+## 因子策略关键点
+
+### 必需配置
+```python
+STRATEGY_META = {
+    "use_market_rank": True,  # 必需
+    "market_rank_feature_col": "factor_value",
+    "sort_spec": ["-factor_value"],
+}
+```
+
+### 核心逻辑
+```python
+def build_strategy_signals(df):
+    df = _add_factor_features(df)
+    buy_cond = df["factor_value"].notna()  # 允许所有有效因子进入候选
+    sell_cond = pd.Series(False, ...)      # 不主动卖出
+    return buy_cond, sell_cond, df
+```
+
+### 调仓机制
+- 引擎每期自动选出 `factor_value` 最高的TopN股票
+- 不在TopN的自动卖出
+- 新进TopN的自动买入
+- 无需显式买卖条件
+
+## 常见因子示例
+
+### 动量因子
+```python
+df["factor_value"] = df["close"].pct_change(20)
+```
+
+### 反转因子
+```python
+df["factor_value"] = -df["close"].pct_change(5)
+```
+
+### 波动率因子
+```python
+df["ret"] = df["close"].pct_change(1)
+df["factor_value"] = -df["ret"].rolling(20).std()
+```
+
+### 多因子组合
+```python
+df["mom"] = df["close"].pct_change(20)
+df["vol_ratio"] = df["volume"] / df["volume"].rolling(20).mean()
+df["factor_value"] = 0.6 * zscore(df["mom"]) + 0.4 * zscore(df["vol_ratio"])
+```
+
+## 与规则策略对比
+
+| 特性 | 规则策略 | 因子策略 |
+|------|---------|---------|
+| 信号类型 | 显式买卖条件 | 因子值排序 |
+| 调仓方式 | 条件触发 | 定期重排TopN |
+| 全市场排序 | 可选 | 必需 |
+| 核心编辑 | `build_strategy_signals` | `_add_factor_features` |
+| 择时 | 常用 | 较少 |
+| 典型应用 | 趋势跟踪、突破 | 多因子选股 |
+
+## 验证
+
+✅ 静态检查通过  
+✅ 回测执行正常  
+✅ 全市场排序正常  
+✅ TopN调仓逻辑正确

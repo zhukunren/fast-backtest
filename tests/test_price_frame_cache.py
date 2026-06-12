@@ -52,6 +52,20 @@ def test_price_frame_cache_helpers_normalize_codes_and_slice_dates() -> None:
     assert sliced.index.tolist() == [0, 1]
 
 
+def test_price_frame_cache_slice_falls_back_for_unsorted_dates() -> None:
+    df = _price_frame().iloc[[2, 0, 1]].reset_index(drop=True)
+
+    sliced = slice_price_frame_by_date(
+        df,
+        stock_code="AAA.SZ",
+        start_date="20240103",
+        end_date="20240104",
+    )
+
+    assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240104", "20240103"]
+    assert sliced["close"].tolist() == [11.1, 10.6]
+
+
 def test_price_frame_cache_slice_requires_trade_date() -> None:
     with pytest.raises(DataValidationError, match="price_cache 缺少 trade_date"):
         slice_price_frame_by_date(

@@ -9,7 +9,11 @@ import pandas as pd
 
 from core.exceptions import DataValidationError, PriceDataError
 from core.invariants import ensure_trade_date_normalized
-from core.caching.price_frame import normalize_price_cache_code, normalized_price_cache_codes
+from core.caching.price_frame import (
+    normalize_price_cache_code,
+    normalized_price_cache_codes,
+    parse_price_cache_trade_day_np,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,8 +186,8 @@ class SharedPriceFrameCache:
         if spec is None:
             return None
         _shm, arr, spec = self._attach(code)
-        start_ts = pd.to_datetime(start_date, format="%Y%m%d", errors="raise").to_datetime64()
-        end_ts = pd.to_datetime(end_date, format="%Y%m%d", errors="raise").to_datetime64()
+        start_ts = parse_price_cache_trade_day_np(start_date)
+        end_ts = parse_price_cache_trade_day_np(end_date)
         trade_dates = arr["trade_date"]
         left = int(trade_dates.searchsorted(start_ts, side="left"))
         right = int(trade_dates.searchsorted(end_ts, side="right"))
