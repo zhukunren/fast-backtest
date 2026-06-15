@@ -471,6 +471,12 @@ def _read_parquet_with_pyarrow_dataset(
                 filters.append(ds.field("trade_date") >= start_ts.strftime("%Y%m%d"))
             if end_ts is not None:
                 filters.append(ds.field("trade_date") <= end_ts.strftime("%Y%m%d"))
+    if "stock_code" in schema_names and stock_codes:
+        code_values = sorted(
+            {variant for code in stock_codes for variant in (str(code), str(code).upper(), str(code).lower())},
+            key=str.casefold,
+        )
+        filters.append(ds.field("stock_code").isin(code_values))
 
     filter_expr = None
     for expr in filters:
@@ -552,14 +558,15 @@ def read_price_panel_from_parquet(
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
     panel = _normalize_panel_frame(raw)
-    return _normalize_panel_frame(
-        _filter_panel_frame(
-            panel,
-            stock_codes=codes,
-            start_date=start_date,
-            end_date=end_date,
-        )
+    filtered = _filter_panel_frame(
+        panel,
+        stock_codes=codes,
+        start_date=start_date,
+        end_date=end_date,
     )
+    if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
+        filtered = filtered.reset_index(drop=True)
+    return filtered.copy()
 
 
 def read_price_panel(
@@ -619,19 +626,19 @@ def read_price_panel(
     raise DataSourceError(f"未启用 panel source，无法读取 panel: {panel_source}")
 
 
-def split_panel_by_stock(panel: pd.DataFrame) -> dict[str, pd.DataFrame]:
+def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False) -> dict[str, pd.DataFrame]:
     if panel is None or panel.empty:
         return {}
     if "stock_code" not in panel.columns or "trade_date" not in panel.columns:
         raise DataValidationError("split_panel_by_stock 需要 stock_code/trade_date 列")
 
     out: dict[str, pd.DataFrame] = {}
-    work = _normalize_panel_frame(panel)
+    work = panel if assume_normalized else _normalize_panel_frame(panel)
     for code, grp in work.groupby("stock_code", sort=False):
         code_text = str(code).strip().upper()
         if not code_text:
             continue
-        out[code_text] = grp.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        out[code_text] = grp.reset_index(drop=True)
     return out
 
 
@@ -704,7 +711,7 @@ def preload_panel_ohlcv_result(
     timings["panel_build_features"] = time.perf_counter() - started
 
     started = time.perf_counter()
-    frames = split_panel_by_stock(panel)
+    frames = split_panel_by_stock(panel, assume_normalized=True)
     timings["panel_split_by_stock"] = time.perf_counter() - started
 
     return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)

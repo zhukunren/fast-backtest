@@ -12,6 +12,7 @@ from data.market_panel import (
     _build_panel_features_if_available,
     _build_panel_signals_if_available,
     _panel_manifest_path,
+    _read_parquet_with_pyarrow_dataset,
     panel_batch_codes_from_env,
     panel_path_from_env,
     panel_read_workers_from_env,
@@ -126,6 +127,41 @@ def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path
 
     assert out["stock_code"].tolist() == ["AAA.SZ"]
     assert out["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
+
+
+def test_pyarrow_dataset_reader_pushes_stock_code_filter(monkeypatch, tmp_path) -> None:
+    import pyarrow as pa
+    import pyarrow.dataset as ds
+
+    captured: dict[str, object] = {}
+
+    class _FakeSchema:
+        names = ["trade_date", "stock_code", "open", "high", "low", "close", "volume"]
+
+        def field(self, name):
+            return pa.field(name, pa.string())
+
+    class _FakeDataset:
+        schema = _FakeSchema()
+
+        def to_table(self, *, columns, filter=None):
+            captured["filter"] = filter
+            return pa.table({col: pa.array([], type=pa.string()) for col in columns})
+
+    monkeypatch.setattr(ds, "dataset", lambda *args, **kwargs: _FakeDataset())
+
+    _read_parquet_with_pyarrow_dataset(
+        panel_path=tmp_path / "panel",
+        columns=["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+        stock_codes=["AAA.SZ", "BBB.SZ"],
+        start_date=None,
+        end_date=None,
+    )
+
+    filter_text = str(captured["filter"])
+    assert "stock_code" in filter_text
+    assert "AAA.SZ" in filter_text
+    assert "BBB.SZ" in filter_text
 
 
 def test_read_price_panel_from_parquet_rejects_missing_manifest(tmp_path) -> None:

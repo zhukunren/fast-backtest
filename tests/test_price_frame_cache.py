@@ -158,6 +158,24 @@ def test_shared_price_frame_cache_preserves_extra_numeric_price_fields() -> None
         cache.cleanup()
 
 
+def test_shared_price_frame_cache_preserves_extra_object_price_fields() -> None:
+    frame = _price_frame("AAA.SZ").assign(
+        sector=["growth", "value", "growth"],
+        regime=["risk_on", None, "risk_off"],
+    )
+    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    try:
+        sliced = cache.slice_df("AAA.SZ", "20240103", "20240104")
+
+        assert sliced is not None
+        assert sliced["sector"].tolist() == ["value", "growth"]
+        assert sliced["regime"].tolist() == [None, "risk_off"]
+        assert "sector" in cache.columns_for("AAA.SZ")
+        assert "regime" in cache.columns_for("AAA.SZ")
+    finally:
+        cache.cleanup()
+
+
 def test_price_slice_contract_is_consistent_across_cache_surfaces(tmp_path: Path) -> None:
     cfg = SimpleNamespace(paths=SimpleNamespace(stock_data=tmp_path))
     frame = _price_frame("AAA.SZ")

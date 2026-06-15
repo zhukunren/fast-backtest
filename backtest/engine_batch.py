@@ -10,7 +10,7 @@ import time
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.logging import log_info, log_warn
 from core.output_utils import is_fast_pipeline, should_write_outputs
 from data.trade_calendar import compute_trade_date_offset
@@ -238,7 +238,7 @@ def _try_preload_panel_price_cache(
             timings["batch_panel_preload"] = preload_sec
             for name, value in sorted((getattr(result, "stage_timings_sec", None) or {}).items()):
                 timings[f"batch_{name}"] = float(value)
-    except Exception as exc:
+    except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
         if panel_source == _PANEL_SOURCE_AUTO:
             log_warn(f"PRICE_PANEL_SOURCE=auto 读取 panel 失败，回退旧行情读取路径: {exc}")
             return None
@@ -454,8 +454,10 @@ def run_backtest_all_stocks(
                     price_frames_by_stock=panel_preload.frames_by_stock,
                     stock_code_list=stock_code_list,
                     stock_industry_map=stock_industry_map,
+                    compute_metrics=compute_metrics,
                     execution_policy=execution_policy,
                     resolved_window=resolved_window,
+                    spec=worker_spec,
                     cfg=cfg,
                     base_stage_timings=stage_timings,
                 )

@@ -12,6 +12,7 @@ from backtest.allocation.allocator import (
     _prepare_allocator_signal_runtime,
     _resolve_assignable_segment,
     _resolve_assignable_price_meta,
+    _resolve_segment_end,
     _should_show_progress,
 )
 from core.exceptions import PriceDataError
@@ -108,6 +109,20 @@ def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data
     assert idx is None
     assert last_allowed_idx is None
     assert skip_reason == "missing_price"
+
+
+def test_resolve_segment_end_marks_window_last_next_open_sell_as_forced_exit() -> None:
+    meta = {"sell_pos": np.array([2], dtype=np.int64)}
+
+    seg_end, force_sell_at_end = _resolve_segment_end(
+        meta,
+        idx=0,
+        last_allowed_idx=2,
+        sell_timing="next_open",
+    )
+
+    assert seg_end == 2
+    assert force_sell_at_end is True
 
 
 def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() -> None:

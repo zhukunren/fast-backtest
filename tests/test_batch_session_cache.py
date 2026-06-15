@@ -38,6 +38,7 @@ from backtest.engine_batch_support import (
     _normalize_parallel_backend_name,
     adapt_batch_price_cache,
 )
+from core.exceptions import DataSourceError
 from backtest.engine_one_stock_data import _read_price_df
 from backtest.engine_one_stock_data import _read_cached_price_frame
 from backtest.engine_one_stock_data import _slice_mapping_price_cache_frame
@@ -867,7 +868,7 @@ def test_run_backtest_all_stocks_panel_auto_falls_back_on_failure(monkeypatch):
         return {"stock_code": stock_code, "_t_read_sec": 0.0}
 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "auto")
-    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=RuntimeError("panel unavailable")):
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=DataSourceError("panel unavailable")):
         with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
             results = run_backtest_all_stocks(
                 "20240102",
@@ -880,6 +881,30 @@ def test_run_backtest_all_stocks_panel_auto_falls_back_on_failure(monkeypatch):
 
     assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
     assert seen == [None]
+
+
+def test_run_backtest_all_stocks_panel_auto_does_not_swallow_unexpected_errors(monkeypatch):
+    cfg = _make_cfg()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+    )
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "auto")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=RuntimeError("bug")):
+        with pytest.raises(RuntimeError, match="bug"):
+            run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
 
 
 def test_run_backtest_all_stocks_precomputes_market_rank_and_passes_store():

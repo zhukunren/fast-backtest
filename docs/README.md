@@ -7,6 +7,7 @@
 - `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
+- `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` - panel 快路径真实交易状态修复记录。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
 - `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构目标、公开 API、目录、门禁和发布路线。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。

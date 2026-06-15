@@ -110,5 +110,115 @@ def test_trading_allocator_basic():
     main()
 
 
+def test_allocator_starts_segment_from_selected_later_buy_candidate():
+    strategy = DummyStrategy()
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+        pd.Timestamp("2024-01-05"),
+        pd.Timestamp("2024-01-08"),
+    ]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [trade_days[1]],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 11.0, 12.0, 13.0, 14.0],
+                "high": [10.5, 11.5, 12.5, 13.5, 14.5],
+                "low": [9.5, 10.5, 11.5, 12.5, 13.5],
+                "close": [10.0, 11.0, 12.0, 13.0, 14.0],
+                "volume": [1000.0, 1000.0, 1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "buy", "", "sell", ""],
+            }
+        )
+    }
+
+    with _with_test_env():
+        from config import get_config
+
+        cfg = get_config()
+        spec = get_strategy_spec(module=strategy)
+        policy = get_execution_policy(cfg)
+        out = build_trade_segments(
+            price_frames=price_frames,
+            signal_df=signal_df,
+            trade_days=trade_days,
+            trade_func=lambda df: df,
+            execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+        )
+
+    df_out = out.trading_dfs["df_1_1"]
+    assert pd.isna(df_out.loc[0, "stock_code"])
+    assert df_out.loc[1, "stock_code"] == "AAA.SZ"
+    assert df_out.loc[1, "direction"] == "buy"
+    assert df_out.loc[3, "stock_code"] == "AAA.SZ"
+    assert df_out.loc[3, "direction"] == "sell"
+
+
+def test_allocator_uses_sell_signal_event_for_segment_exit():
+    strategy = DummyStrategy()
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+        pd.Timestamp("2024-01-05"),
+    ]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [trade_days[0]],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 11.0, 12.0, 13.0],
+                "high": [10.5, 11.5, 12.5, 13.5],
+                "low": [9.5, 10.5, 11.5, 12.5],
+                "close": [10.0, 11.0, 12.0, 13.0],
+                "volume": [1000.0, 1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", "buy", ""],
+                "sell_signal": [False, False, True, False],
+            }
+        )
+    }
+
+    with _with_test_env():
+        from config import get_config
+
+        cfg = get_config()
+        spec = get_strategy_spec(module=strategy)
+        policy = get_execution_policy(cfg)
+        out = build_trade_segments(
+            price_frames=price_frames,
+            signal_df=signal_df,
+            trade_days=trade_days,
+            trade_func=lambda df: df,
+            execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+        )
+
+    df_out = out.trading_dfs["df_1_1"]
+    assert df_out.loc[2, "stock_code"] == "AAA.SZ"
+    assert df_out.loc[2, "direction"] == "sell"
+    assert pd.isna(df_out.loc[3, "stock_code"])
+
+
 if __name__ == "__main__":
     main()

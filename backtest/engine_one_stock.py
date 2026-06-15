@@ -12,7 +12,9 @@ from core.constants import (
     COL_STOCK_CODE,
     DIRECTION_BUY,
     DIRECTION_SELL,
+    SIGNAL_COL_BUY,
     SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL,
 )
 from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
@@ -271,8 +273,18 @@ def backtest_one_stock(
             return payload
         return summary
 
-    buy_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else int(len(signal_df))
-    sell_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else 0
+    if SIGNAL_COL_BUY in df.columns:
+        buy_cnt = int(df[SIGNAL_COL_BUY].fillna(False).sum())
+    else:
+        buy_cnt = int(len(signal_payload))
+    if SIGNAL_COL_SELL in df.columns:
+        sell_cnt = int(df[SIGNAL_COL_SELL].fillna(False).sum())
+    else:
+        sell_cnt = (
+            int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL).sum())
+            if SIGNAL_COL_DIRECTION in signal_df.columns
+            else 0
+        )
     summary = {
         "stock_code": stock_code,
         "代码": stock_code,
@@ -290,7 +302,7 @@ def backtest_one_stock(
     if warmup_shortfall_info is not None:
         summary["_warmup_shortfall"] = warmup_shortfall_info
     if fast_pipeline and return_payload:
-        has_buy = bool(buy_cnt > 0)
+        has_buy = bool(buy_cnt > 0 and not signal_payload.empty)
         return {
             "summary": summary,
             "stock_code": stock_code,

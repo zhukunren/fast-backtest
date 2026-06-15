@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_one_stock import backtest_one_stock
 from backtest.market_rank import MarketRankStore
-from core.constants import DIRECTION_BUY
+from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
 pytestmark = pytest.mark.unit
@@ -103,6 +103,53 @@ def test_backtest_one_stock_skips_strategy_resolution_when_trade_func_is_callabl
     assert result is not None
     assert result["stock_code"] == "AAA.SZ"
     assert result["代码"] == "AAA.SZ"
+
+
+def test_backtest_one_stock_fast_payload_keeps_price_frame_when_buy_row_direction_is_sell():
+    raw_price_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 10.5],
+            "high": [10.1, 10.6],
+            "low": [9.9, 10.4],
+            "close": [10.0, 10.5],
+            "volume": [1000.0, 1200.0],
+        }
+    )
+    processed_df = raw_price_df.copy()
+    processed_df["score"] = [2.0, 1.0]
+    processed_df["buy_signal_raw"] = [True, False]
+    processed_df["sell_signal_raw"] = [True, False]
+    processed_df["buy_signal"] = [True, False]
+    processed_df["sell_signal"] = [True, False]
+    processed_df["direction"] = [DIRECTION_SELL, ""]
+
+    def _trade_func(df):
+        return df
+
+    with patch("backtest.engine_one_stock._read_price_df", return_value=(raw_price_df, 0.0)), patch(
+        "backtest.engine_one_stock._apply_trade_func_and_state_machine",
+        return_value=(processed_df, 0.0, 0.0, {"shift": 0, "shift_fail": 0}, None),
+    ), patch(
+        "backtest.engine_one_stock._write_signal_and_price_outputs",
+    ):
+        result = backtest_one_stock(
+            stock_code="AAA.SZ",
+            start_time="20240102",
+            end_time="20240103",
+            trade_func=_trade_func,
+            execution_policy=_make_policy(),
+            cfg=_make_cfg(),
+            spec=_make_spec(),
+            compute_metrics=False,
+            return_payload=True,
+        )
+
+    assert result is not None
+    assert result["summary"]["买入信号数"] == 1
+    assert result["price_df"] is not None
+    assert result["signal_df"]["direction"].tolist() == [DIRECTION_BUY]
 
 
 def test_backtest_one_stock_attaches_market_rank_before_trade_func():

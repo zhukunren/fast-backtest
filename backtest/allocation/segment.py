@@ -14,6 +14,7 @@ from core.constants import (
     DIRECTION_BUY,
     DIRECTION_SELL,
     SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL,
 )
 from core.exceptions import TradeSegmentError
 from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
@@ -136,8 +137,11 @@ def build_trade_windows_from_signals(
     if not signal_positions:
         return pd.DataFrame(columns=_WINDOW_COLS), missing_dates, [], []
 
-    directions = normalize_direction_series(norm[SIGNAL_COL_DIRECTION]).to_numpy(dtype=object, copy=False)
-    sell_raw = directions == DIRECTION_SELL
+    if SIGNAL_COL_SELL in norm.columns:
+        sell_raw = norm[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool, copy=False)
+    else:
+        directions = normalize_direction_series(norm[SIGNAL_COL_DIRECTION]).to_numpy(dtype=object, copy=False)
+        sell_raw = directions == DIRECTION_SELL
     trade_dates = dates.dt.strftime("%Y-%m-%d").to_numpy()
     buy_trade, sell_trade = apply_trade_state_machine(
         buy_raw,
