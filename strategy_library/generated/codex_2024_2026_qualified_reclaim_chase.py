@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from strategy_library._timing_helpers import (
+    resolve_backtest_window,
+    resolve_main_limit_percent_for_strategy,
+)
 from data.timing_readers import (
     read_board_index_for_timing,
     read_index_for_timing,
@@ -32,7 +36,7 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
-from trading.market_rules import infer_limit_percent_series, resolve_main_limit_percent
+from trading.market_rules import infer_limit_percent_series
 from strategies.factory import create_strategy_class
 from strategies.templates.guardrails import apply_guardrails
 
@@ -135,25 +139,7 @@ STRATEGY_META = {
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     """创业板宽松风险开关：仅屏蔽快速下跌段，避免过度压低强势追击窗口。"""
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(stock_code)
 
     index_df = read_index_for_timing(
         "399006.SZ",
@@ -192,29 +178,11 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     """保留模板要求的板块择时接口；当前策略不启用板块择时。"""
-    from config import get_config
-    from data import compute_trade_date_offset
-
     board_code = str(board_code or "").strip()
     if not board_code:
         raise ValueError("board_code is required")
 
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=board_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(board_code)
 
     idx_df = read_board_index_for_timing(
         board_code,
@@ -487,9 +455,6 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 
 
 def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    from config import get_config
-
-    cfg = get_config()
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
         panel = build_panel_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
@@ -508,7 +473,7 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     name_series = out["stock_name"] if "stock_name" in out.columns else None
     limit_pct = infer_limit_percent_series(
         out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent(cfg=cfg),
+        base_main_pct=resolve_main_limit_percent_for_strategy(),
         name_series=name_series,
     ).to_numpy(dtype="float64", copy=False)
     next_up_limit_ok = next_open_chg_pct < limit_pct

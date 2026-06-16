@@ -43,7 +43,8 @@ class Strategy(BaseStrategy):
     }
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = preprocess_ohlcv(df)
+        df = preprocess_ohlcv(df.copy())
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
         period = 14
         oversold = 30

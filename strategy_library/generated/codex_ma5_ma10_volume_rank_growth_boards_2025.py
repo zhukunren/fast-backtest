@@ -23,7 +23,8 @@ STRATEGY_META = {
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    df = preprocess_ohlcv(df)
+    df = preprocess_ohlcv(df.copy())
+    df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
     close = pd.to_numeric(df["close"], errors="raise")
     volume = pd.to_numeric(df["volume"], errors="raise")

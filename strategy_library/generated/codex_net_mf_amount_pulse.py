@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from strategy_library._timing_helpers import resolve_backtest_window
 from data.timing_readers import (
     read_index_for_timing,
 )
@@ -62,25 +63,7 @@ def _require_net_mf_amount(df: pd.DataFrame) -> None:
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     """Broad risk filter for net-moneyflow pullback entries."""
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(stock_code)
 
     index_df = read_index_for_timing(
         "399006.SZ",

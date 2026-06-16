@@ -15,7 +15,7 @@ _INDEX_COLUMNS = ["trade_date", "close", "volume", "amount", "high", "low", "ope
 _BOARD_COLUMNS = ["trade_date", "close", "volume", "open", "high", "low"]
 
 
-def _backtest_window(symbol_code: str) -> tuple[Any, str, str]:
+def resolve_backtest_window(symbol_code: str) -> tuple[Any, str, str]:
     """Return cfg/start/end with offset handled once in the fixed runtime layer."""
     from config import get_config
     from data import compute_trade_date_offset
@@ -36,6 +36,10 @@ def _backtest_window(symbol_code: str) -> tuple[Any, str, str]:
             stock_code=symbol_code,
         )
     return cfg, start_date, end_date
+
+
+def _backtest_window(symbol_code: str) -> tuple[Any, str, str]:
+    return resolve_backtest_window(symbol_code)
 
 
 def _normalize_timing_input(df: pd.DataFrame, *, code: str, source: str) -> pd.DataFrame:
@@ -125,4 +129,5 @@ __all__ = [
     "TimingSignalHook",
     "build_board_time_ok",
     "build_index_time_ok",
+    "resolve_backtest_window",
 ]

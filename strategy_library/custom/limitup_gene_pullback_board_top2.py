@@ -15,7 +15,8 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from trading.market_rules import infer_limit_percent_series, resolve_main_limit_percent
+from trading.market_rules import infer_limit_percent_series
+from strategy_library._timing_helpers import resolve_backtest_window, resolve_main_limit_percent_for_strategy
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
@@ -107,27 +108,8 @@ def _board_strength_snapshot_params() -> tuple[int, float, float, float, float, 
     )
 
 
-def _resolve_window(stock_code: str) -> tuple[str, str]:
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
-    return start_date, end_date
+def _resolve_window(stock_code: str) -> tuple[object, str, str]:
+    return resolve_backtest_window(stock_code)
 
 
 def _prepare_board_df(idx_df: pd.DataFrame) -> pd.DataFrame:
@@ -261,7 +243,7 @@ def _load_board_strength_snapshot(
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    start_date, end_date = _resolve_window(stock_code)
+    cfg, start_date, end_date = _resolve_window(stock_code)
     index_df = read_index_for_timing(
         str(PARAMS["index_code"]),
         pd.DataFrame(),
@@ -294,7 +276,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     board_code = str(board_code or "").strip()
     if not board_code:
         raise ValueError("board_code 不能为空")
-    start_date, end_date = _resolve_window(board_code)
+    _cfg, start_date, end_date = _resolve_window(board_code)
     snapshot = _load_board_strength_snapshot(
         start_date,
         end_date,
@@ -316,7 +298,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     validate_no_duplicate_dates(df)
     validate_required_columns(df)
 
-    base_main_pct = resolve_main_limit_percent()
+    base_main_pct = resolve_main_limit_percent_for_strategy()
     name_series = df["stock_name"] if "stock_name" in df.columns else None
     limit_pct_percent = infer_limit_percent_series(
         df["stock_code"].astype(str),

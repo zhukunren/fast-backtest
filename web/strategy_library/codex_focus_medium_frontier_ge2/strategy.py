@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from strategy_library._timing_helpers import resolve_backtest_window
 from data.timing_readers import (
     create_board_member_cache,
     get_all_board_codes,
@@ -82,25 +83,7 @@ STRATEGY_META = {
 # ==========================================================
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     """计算择时信号并返回指数 df（需包含 trade_date/time_ok）。"""
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(stock_code)
     # 约定：time_ok 按 trade_date 对齐，避免未来函数。
     stock_code = str(stock_code or "").strip().upper()
     if not stock_code:
@@ -143,29 +126,11 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     计算板块择时信号并返回指数 df（包含 trade_date/board_time_ok）。
     默认示例：5 日均线在 60 日均线上方视为 time_ok。
     """
-    from config import get_config
-    from data import compute_trade_date_offset
-
     board_code = str(board_code or "").strip()
     if not board_code:
         raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_code'] 配置。")
 
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=board_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(board_code)
 
     idx_df = read_board_index_for_timing(
         board_code,

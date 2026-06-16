@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from strategy_library._timing_helpers import resolve_backtest_window
 from data.timing_readers import (
     read_board_index_for_timing,
     read_index_for_timing,
@@ -54,25 +55,7 @@ STRATEGY_META = {
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     """Index timing for accelerated chase entries."""
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(stock_code)
 
     index_df = read_index_for_timing(
         "399006.SZ",
@@ -101,29 +84,11 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     """Optional board timing contract. Disabled by STRATEGY_META."""
-    from config import get_config
-    from data import compute_trade_date_offset
-
     board_code = str(board_code or "").strip()
     if not board_code:
         raise ValueError("board_code is required")
 
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=board_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(board_code)
 
     idx_df = read_board_index_for_timing(
         board_code,

@@ -44,6 +44,7 @@ def _board_timing_builder(board_code: str):
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df = preprocess_ohlcv(df).copy()
+    df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
     df["ret_1"] = df["close"].pct_change(1)
     df["ret_3"] = df["close"].pct_change(3)

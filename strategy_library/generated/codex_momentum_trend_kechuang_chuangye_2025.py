@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from strategy_library._timing_helpers import resolve_backtest_window
 from data.timing_readers import (
     read_index_for_timing,
 )
@@ -14,25 +15,7 @@ from strategies.validation import validate_sort_spec_columns
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-            cfg=cfg,
-        )
+    cfg, start_date, end_date = resolve_backtest_window(stock_code)
 
     index_df = read_index_for_timing(
         "399006.SZ",
@@ -83,7 +66,8 @@ class Strategy(BaseStrategy):
         return build_time_ok(stock_code)
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = preprocess_ohlcv(df)
+        df = preprocess_ohlcv(df.copy())
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
         _ = apply_timing_filter(
             df,

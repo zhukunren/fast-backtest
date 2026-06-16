@@ -99,6 +99,7 @@ strategies/custom/*.py
 strategies/catalog/generated/*.py
 strategies/_probe_runtime/
 strategies/_tmp_reversal_probe/
+strategies/templates/_codex_*/
 
 # 策略模板（版本控制）
 # 模板文件应该被追踪
