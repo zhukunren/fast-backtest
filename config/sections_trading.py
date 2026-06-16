@@ -244,6 +244,14 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             fallback="100",
             default=100,
         ),
+        force_close_mode=_pick_section_text(
+            parser,
+            _PORTFOLIO_SECTION,
+            "force_close_mode",
+            env="PORTFOLIO_FORCE_CLOSE_MODE",
+            fallback="mark_to_market",
+            lower=True,
+        ),
     )
 
 

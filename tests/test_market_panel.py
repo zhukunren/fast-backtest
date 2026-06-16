@@ -17,6 +17,7 @@ from data.market_panel import (
     panel_path_from_env,
     panel_read_workers_from_env,
     panel_source_from_env,
+    preload_panel_ohlcv_result,
     read_price_panel_from_parquet,
     split_panel_by_stock,
     summary_table_from_env,
@@ -295,6 +296,35 @@ def test_build_panel_features_hook_runs_before_split() -> None:
 
     assert split["BBB.SZ"]["volume_rank_pct"].tolist() == [0.5]
     assert split["AAA.SZ"]["volume_rank_pct"].tolist() == [1.0]
+
+
+def test_preload_panel_ohlcv_result_can_skip_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 2.0],
+            "high": [1.1, 2.1],
+            "low": [0.9, 1.9],
+            "close": [1.0, 2.0],
+            "volume": [100.0, 200.0],
+        }
+    )
+
+    monkeypatch.setattr(
+        "data.market_panel.read_price_panel",
+        lambda *args, **kwargs: panel,
+    )
+
+    result = preload_panel_ohlcv_result(
+        ["AAA.SZ", "BBB.SZ"],
+        split_frames=False,
+        cfg=SimpleNamespace(),
+    )
+
+    assert result.panel is panel
+    assert result.frames_by_stock == {}
+    assert result.stage_timings_sec["panel_split_by_stock"] == 0.0
 
 
 def test_build_panel_features_hook_rejects_missing_keys() -> None:

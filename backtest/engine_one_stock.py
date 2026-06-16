@@ -13,8 +13,10 @@ from core.constants import (
     DIRECTION_BUY,
     DIRECTION_SELL,
     SIGNAL_COL_BUY,
+    SIGNAL_COL_BUY_RAW,
     SIGNAL_COL_DIRECTION,
     SIGNAL_COL_SELL,
+    SIGNAL_COL_SELL_RAW,
 )
 from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
@@ -201,7 +203,21 @@ def backtest_one_stock(
 
     price_cols = [
         col
-        for col in ("trade_date", "stock_code", "stock_name", "open", "close", "high", "low", "direction", "volume")
+        for col in (
+            "trade_date",
+            "stock_code",
+            "stock_name",
+            "open",
+            "close",
+            "high",
+            "low",
+            "direction",
+            SIGNAL_COL_BUY,
+            SIGNAL_COL_SELL,
+            SIGNAL_COL_BUY_RAW,
+            SIGNAL_COL_SELL_RAW,
+            "volume",
+        )
         if col in df.columns
     ]
     df_price = df.loc[:, price_cols]

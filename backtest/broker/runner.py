@@ -23,6 +23,7 @@ from core.caching.price_data_cache import PriceDataCache
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from ..force_close import resolve_force_close_mode
 from ..portfolio_signals import prepare_portfolio_signals
 from ..broker.engine import _max_affordable_buy_qty
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
@@ -599,6 +600,8 @@ def run_broker_portfolio(
     intraday_exits_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
     for plan in plans:
         entries_by_date[plan.entry_date].append(plan)
+        if plan.exit_date is None:
+            continue
         if allow_intraday and plan.exit_date == plan.entry_date:
             intraday_exits_by_date[plan.exit_date].append(plan)
         else:
@@ -626,6 +629,7 @@ def run_broker_portfolio(
         price_meta[code] = _build_price_meta(df_price)
 
     constraints = cfg.trade_constraints
+    force_close_mode = resolve_force_close_mode(cfg, default="force")
     pending_exits: dict[str, str] = {}
     budget_price_field = "open" if buy_timing == "next_open" else "close"
     max_gross_exposure = _require_fraction(
@@ -891,7 +895,11 @@ def run_broker_portfolio(
                 for code, price_type in exit_map.items():
                     _try_exit(code=code, price_type=price_type, date=date, date_np=date_np)
 
-        if date == last_trade_date and broker.positions:
+        if date == last_trade_date and broker.positions and force_close_mode == "tradable_only":
+            for code in tuple(broker.positions.keys()):
+                _try_exit(code=code, price_type="close", date=date, date_np=date_np)
+
+        if date == last_trade_date and broker.positions and force_close_mode == "force":
             final_close_map = _build_price_map_for_codes(
                 price_meta,
                 codes=tuple(broker.positions.keys()),
@@ -914,7 +922,11 @@ def run_broker_portfolio(
                             code,
                             str(date.date()),
                         )
-            broker.close_all(trade_date=str(date.date()), price_map=final_close_map)
+            broker.close_all(
+                trade_date=str(date.date()),
+                price_map=final_close_map,
+                note="forced_window_close",
+            )
 
         # recompute equity after trades using close
         held_codes_after = tuple(broker.positions.keys())

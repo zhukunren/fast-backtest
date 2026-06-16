@@ -292,6 +292,7 @@ class SimpleBroker:
         stock_code: str,
         price: float,
         qty: Optional[int] = None,
+        note: str = "",
     ) -> Optional[Fill]:
         pos = self.positions.get(stock_code)
         if pos is None or pos.qty <= 0:
@@ -367,16 +368,17 @@ class SimpleBroker:
             slippage_cost=float(slippage_cost),
             total_cost=float(total_cost),
             cash_delta=float(proceeds),
+            note=str(note or ""),
         )
         self._record_fill(fill)
         return fill
 
-    def close_all(self, *, trade_date: str, price_map: Dict[str, float]) -> None:
+    def close_all(self, *, trade_date: str, price_map: Dict[str, float], note: str = "") -> None:
         for code in list(self.positions.keys()):
             price = price_map.get(code)
             if price is None:
                 continue
-            self.sell(trade_date=trade_date, stock_code=code, price=price, qty=None)
+            self.sell(trade_date=trade_date, stock_code=code, price=price, qty=None, note=note)
 
     def equity(self, price_map: Dict[str, float]) -> float:
         return self.mark_to_market(price_map)

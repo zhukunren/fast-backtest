@@ -303,6 +303,14 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
         net_value_jit=_pick_section_bool(
             parser, "performance", "net_value_jit", env="NET_VALUE_JIT", fallback="1", default=True
         ),
+        source_off_preload=_pick_section_bool(
+            parser,
+            "performance",
+            "source_off_preload",
+            env="SOURCE_OFF_PRELOAD",
+            fallback="0",
+            default=False,
+        ),
     )
 
 

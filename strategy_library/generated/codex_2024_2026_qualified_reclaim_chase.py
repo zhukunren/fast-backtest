@@ -274,6 +274,32 @@ FEATURE_COLUMNS = (
     "upper_shadow_pct",
 )
 
+_PANEL_SORTED_ATTR = "_sorted_stock_code_trade_date"
+
+
+def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
+    return (
+        grouped[column]
+        .rolling(window, min_periods=window)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+
+
+def _group_shifted_rolling_max(
+    panel: pd.DataFrame,
+    grouped,
+    column: str,
+    window: int,
+) -> pd.Series:
+    shifted = grouped[column].shift(1)
+    return (
+        shifted.groupby(panel["stock_code"], sort=False)
+        .rolling(window, min_periods=window)
+        .max()
+        .reset_index(level=0, drop=True)
+    )
+
 
 def _prepare_single_stock_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -328,10 +354,15 @@ def _ensure_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
     panel = parse_trade_date(panel)
-    panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    if already_sorted:
+        if not isinstance(panel.index, pd.RangeIndex):
+            panel = panel.reset_index(drop=True)
+    else:
+        panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     validate_required_columns(panel)
 
     duplicate_mask = panel.duplicated(subset=["stock_code", "trade_date"], keep=False)
@@ -340,24 +371,25 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
 
     grouped = panel.groupby("stock_code", sort=False)
-    panel["ret_1"] = grouped["close"].pct_change(1)
-    panel["ret_3"] = grouped["close"].pct_change(3)
-    panel["ret_5"] = grouped["close"].pct_change(5)
-    panel["ret_20"] = grouped["close"].pct_change(20)
-    panel["ret_60"] = grouped["close"].pct_change(60)
-    panel["prev_ret_1"] = grouped["ret_1"].shift(1)
+    close = panel["close"]
+    panel["ret_1"] = close / grouped["close"].shift(1) - 1.0
+    panel["ret_3"] = close / grouped["close"].shift(3) - 1.0
+    panel["ret_5"] = close / grouped["close"].shift(5) - 1.0
+    panel["ret_20"] = close / grouped["close"].shift(20) - 1.0
+    panel["ret_60"] = close / grouped["close"].shift(60) - 1.0
+    panel["prev_ret_1"] = panel["ret_1"].groupby(panel["stock_code"], sort=False).shift(1)
 
-    panel["ma5"] = grouped["close"].transform(lambda s: s.rolling(5, min_periods=5).mean())
-    panel["ma10"] = grouped["close"].transform(lambda s: s.rolling(10, min_periods=10).mean())
-    panel["ma_fast"] = grouped["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
-    panel["ma_mid"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=60).mean())
-    panel["ma_slow"] = grouped["close"].transform(lambda s: s.rolling(120, min_periods=120).mean())
+    panel["ma5"] = _group_rolling_mean(grouped, "close", 5)
+    panel["ma10"] = _group_rolling_mean(grouped, "close", 10)
+    panel["ma_fast"] = _group_rolling_mean(grouped, "close", 20)
+    panel["ma_mid"] = _group_rolling_mean(grouped, "close", 60)
+    panel["ma_slow"] = _group_rolling_mean(grouped, "close", 120)
     panel["ma20"] = panel["ma_fast"]
     panel["ma60"] = panel["ma_mid"]
 
-    panel["high_20_prior"] = grouped["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=20).max())
-    panel["vol_ma_20"] = grouped["volume"].transform(lambda s: s.rolling(20, min_periods=20).mean())
-    panel["vol_ma_30"] = grouped["volume"].transform(lambda s: s.rolling(30, min_periods=30).mean())
+    panel["high_20_prior"] = _group_shifted_rolling_max(panel, grouped, "high", 20)
+    panel["vol_ma_20"] = _group_rolling_mean(grouped, "volume", 20)
+    panel["vol_ma_30"] = _group_rolling_mean(grouped, "volume", 30)
     panel["vol_ratio20"] = (panel["volume"] / panel["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
     panel["vol_ratio"] = (panel["volume"] / panel["vol_ma_30"]).replace([np.inf, -np.inf], np.nan)
     panel["range_pct"] = (panel["high"] - panel["low"]) / panel["close"]
@@ -371,6 +403,7 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     upper_shadow = (panel["high"] - panel[["open", "close"]].max(axis=1)).clip(lower=0)
     panel["lower_shadow_pct"] = (lower_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
     panel["upper_shadow_pct"] = (upper_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
+    panel.attrs[_PANEL_SORTED_ATTR] = True
     return panel
 
 
@@ -459,9 +492,12 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     cfg = get_config()
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
         panel = build_panel_features(panel)
-    out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
+        out = panel.copy()
+    else:
+        out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
-    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    out["score"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
     buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
     sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
@@ -507,7 +543,9 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         keep_cols.append("time_ok")
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
-    return out.loc[:, [col for col in keep_cols if col in out.columns]]
+    result = out.loc[:, [col for col in keep_cols if col in out.columns]]
+    result.attrs[_PANEL_SORTED_ATTR] = True
+    return result
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:

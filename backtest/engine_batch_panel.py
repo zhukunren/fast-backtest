@@ -140,9 +140,9 @@ def _price_frame_with_panel_directions(
     if bool(in_bounds.any()):
         valid[in_bounds] = price_dates_np[positions[in_bounds]] == event_dates_np[in_bounds]
     if bool(valid.any()):
-        buy_arr = out[SIGNAL_COL_BUY].to_numpy(dtype=bool, copy=False)
-        sell_arr = out[SIGNAL_COL_SELL].to_numpy(dtype=bool, copy=False)
-        direction_arr = out[SIGNAL_COL_DIRECTION].to_numpy(dtype=object, copy=False)
+        buy_arr = out[SIGNAL_COL_BUY].to_numpy(dtype=bool, copy=True)
+        sell_arr = out[SIGNAL_COL_SELL].to_numpy(dtype=bool, copy=True)
+        direction_arr = out[SIGNAL_COL_DIRECTION].to_numpy(dtype=object, copy=True)
         valid_pos = positions[valid]
         valid_buy = buy_events[valid]
         valid_sell = sell_events[valid]
@@ -153,6 +153,66 @@ def _price_frame_with_panel_directions(
         out[SIGNAL_COL_SELL] = sell_arr
         out[SIGNAL_COL_DIRECTION] = direction_arr
     return mark_price_frame_normalized(out)
+
+
+def _lazy_price_frames_from_panel(
+    price_panel: pd.DataFrame | None,
+    stock_codes: set[str],
+    *,
+    first_buy_dates: pd.Series | dict[str, pd.Timestamp] | None = None,
+) -> dict[str, pd.DataFrame]:
+    if price_panel is None or price_panel.empty or not stock_codes:
+        return {}
+    if COL_STOCK_CODE not in price_panel.columns or COL_TRADE_DATE not in price_panel.columns:
+        return {}
+
+    normalized_codes = set(_normalized_nonempty_stock_codes(stock_codes))
+    if not normalized_codes:
+        return {}
+
+    code_series = price_panel[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    mask = code_series.isin(normalized_codes).to_numpy(dtype=bool, copy=False)
+    if not bool(mask.any()):
+        return {}
+
+    price_cols = [
+        col
+        for col in (
+            COL_TRADE_DATE,
+            COL_STOCK_CODE,
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "stock_name",
+        )
+        if col in price_panel.columns
+    ]
+    subset = price_panel.loc[mask, price_cols].copy()
+    subset[COL_STOCK_CODE] = subset[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    if not pd.api.types.is_datetime64_any_dtype(subset[COL_TRADE_DATE]):
+        subset = ensure_trade_date_normalized(subset, col=COL_TRADE_DATE)
+    subset = subset.sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort").reset_index(drop=True)
+    if first_buy_dates is not None:
+        first_dates = pd.Series(first_buy_dates)
+        if not first_dates.empty:
+            first_dates.index = first_dates.index.astype(str).str.strip().str.upper()
+            first_dates = pd.to_datetime(first_dates, errors="coerce").dt.normalize()
+            first_for_row = subset[COL_STOCK_CODE].map(first_dates)
+            has_first = first_for_row.notna()
+            at_or_after_first = (subset[COL_TRADE_DATE] >= first_for_row) & has_first
+            keep_arr = at_or_after_first.to_numpy(dtype=bool, copy=False)
+            previous_arr = np.zeros(len(subset), dtype=bool)
+            if len(subset) > 1:
+                codes_np = subset[COL_STOCK_CODE].to_numpy(copy=False)
+                previous_arr[:-1] = keep_arr[1:] & (codes_np[:-1] == codes_np[1:])
+            keep_mask = (~has_first).to_numpy(dtype=bool, copy=False) | keep_arr | previous_arr
+            subset = subset.loc[keep_mask].reset_index(drop=True)
+    return {
+        str(code).strip().upper(): group.reset_index(drop=True)
+        for code, group in subset.groupby(COL_STOCK_CODE, sort=False)
+    }
 
 
 def _apply_panel_raw_signals(
@@ -212,9 +272,10 @@ def _apply_panel_raw_signals(
 def build_panel_signal_batch_result(
     signal_panel: pd.DataFrame,
     *,
-    price_frames_by_stock: dict[str, pd.DataFrame],
+    price_frames_by_stock: dict[str, pd.DataFrame] | None,
     stock_code_list: list[str],
     stock_industry_map,
+    price_panel: pd.DataFrame | None = None,
     compute_metrics: bool = False,
     execution_policy,
     resolved_window,
@@ -278,12 +339,32 @@ def build_panel_signal_batch_result(
             stage_timings_sec=timings or None,
         )
 
+    signal_codes = set(_normalized_nonempty_stock_codes(work.loc[buy_mask, COL_STOCK_CODE].unique()))
+    first_buy_dates = (
+        work.loc[buy_mask, [COL_STOCK_CODE, COL_TRADE_DATE]]
+        .groupby(COL_STOCK_CODE, sort=False)[COL_TRADE_DATE]
+        .min()
+    )
+    lazy_start = time.perf_counter()
+    price_frames_lookup = dict(price_frames_by_stock or {})
+    missing_signal_codes = signal_codes - set(_normalized_nonempty_stock_codes(price_frames_lookup.keys()))
+    if missing_signal_codes and price_panel is not None:
+        price_frames_lookup.update(
+            _lazy_price_frames_from_panel(
+                price_panel,
+                missing_signal_codes,
+                first_buy_dates=first_buy_dates,
+            )
+        )
+    if not price_frames_by_stock and price_panel is not None:
+        timings["batch_panel_lazy_price_split"] = time.perf_counter() - lazy_start
+
     signal_frames: dict[str, pd.DataFrame] = {}
     price_frames: dict[str, pd.DataFrame] = {}
     summaries: list[dict[str, object]] = []
     split_start = time.perf_counter()
     for code, frame in work.groupby(COL_STOCK_CODE, sort=False):
-        if code not in price_frames_by_stock:
+        if code not in price_frames_lookup:
             continue
         frame = frame.reset_index(drop=True)
         frame_buy_mask = _buy_event_mask(frame)
@@ -293,7 +374,7 @@ def build_panel_signal_batch_result(
         buy_frame[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
         buy_frame = _attach_panel_signal_industry(buy_frame, stock_industry_map=stock_industry_map)
         signal_frames[code] = buy_frame
-        price_df = _price_frame_with_panel_directions(price_frames_by_stock[code], frame)
+        price_df = _price_frame_with_panel_directions(price_frames_lookup[code], frame)
         price_frames[code] = price_df
         buy_cnt = int(frame_buy_mask.sum())
         sell_cnt = int(_sell_event_mask(frame).sum())

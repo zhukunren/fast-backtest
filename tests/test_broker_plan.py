@@ -37,6 +37,7 @@ def _make_price_df():
 def _make_cfg():
     return SimpleNamespace(
         run=SimpleNamespace(fast_pipeline=True),
+        portfolio=SimpleNamespace(force_close_mode="force"),
         paths=SimpleNamespace(stock_data=Path(".")),
     )
 
@@ -232,3 +233,39 @@ def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")
     assert pd.Timestamp(plans[0].exit_date) == pd.Timestamp("2024-01-03")
+
+
+def test_build_trade_plan_marks_forced_window_exit_as_open_when_mark_to_market() -> None:
+    price_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tz_localize(None),
+            "stock_code": ["AAA.SZ"] * 3,
+            "open": [10.0, 11.0, 12.0],
+            "high": [10.5, 11.5, 12.5],
+            "low": [9.8, 10.8, 11.8],
+            "close": [10.2, 11.2, 12.2],
+            "direction": [DIRECTION_BUY, "", ""],
+        }
+    )
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["AAA.SZ"],
+        }
+    )
+    cfg = _make_cfg()
+    cfg.portfolio.force_close_mode = "mark_to_market"
+
+    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
+        plans = build_trade_plan(
+            signal_df,
+            trade_days=price_df["trade_date"].tolist(),
+            price_frames={},
+            execution_policy=_make_policy(),
+            cfg=cfg,
+        )
+
+    assert len(plans) == 1
+    assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")
+    assert plans[0].exit_date is None
+    assert plans[0].exit_is_forced is True

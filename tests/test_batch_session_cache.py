@@ -537,6 +537,77 @@ def test_run_backtest_all_stocks_panel_preload_passes_price_columns(monkeypatch)
     assert seen_columns == [("amount", "turnover_rate")]
 
 
+def test_run_backtest_all_stocks_source_off_can_preload_shared_cache(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 4
+    source_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.1],
+                "high": [1.2, 1.3],
+                "low": [0.9, 1.0],
+                "close": [10.0, 11.0],
+                "volume": [100.0, 120.0],
+            }
+        )
+    }
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+        strategy=SimpleNamespace(),
+    )
+    seen_builder: list[tuple[tuple[str, ...], str, str]] = []
+    seen_plan_caches: list[object] = []
+    seen_worker_cache: list[object] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        seen_builder.append((tuple(stock_codes), kwargs["start_date"], kwargs["end_date"]))
+        return SharedPriceFrameCache.from_frames(source_cache)
+
+    def _fake_build_batch_plan(*, stock_code_list, n_jobs, batch_size, backend_mode, price_cache):
+        seen_plan_caches.append(price_cache)
+        return _build_batch_plan(
+            stock_code_list=stock_code_list,
+            n_jobs=1,
+            batch_size=batch_size,
+            backend_mode="serial",
+            price_cache=price_cache,
+        )
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        cache = kwargs.get("price_cache")
+        seen_worker_cache.append(cache)
+        frame = cache.slice_df(stock_code, "20240102", "20240103")
+        assert frame["close"].tolist() == [10.0, 11.0]
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.delenv("PRICE_PANEL_SOURCE", raising=False)
+    monkeypatch.setenv("SOURCE_OFF_PRELOAD", "1")
+    with patch("data.shared_price_preload.build_shared_price_frame_cache_from_mysql", side_effect=_fake_preload):
+        with patch("backtest.engine_batch._build_batch_plan", side_effect=_fake_build_batch_plan):
+            with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                results = run_backtest_all_stocks(
+                    "20240102",
+                    "20240103",
+                    trade_func=lambda df: df,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+
+    assert seen_builder == [(("AAA.SZ",), "20240102", "20240103")]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
+    assert seen_plan_caches[0] is None
+    assert getattr(seen_plan_caches[-1], "worker_shared_proxy_enabled", False) is True
+    assert seen_worker_cache and seen_worker_cache[0] is seen_plan_caches[-1]
+
+
 def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(monkeypatch):
     cfg = _make_cfg()
     panel = pd.DataFrame(
@@ -571,7 +642,8 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
     )
 
     def _fake_preload(stock_codes, **kwargs):
-        return PanelPreloadResult(panel=panel, frames_by_stock=frames)
+        assert kwargs["split_frames"] is False
+        return PanelPreloadResult(panel=panel, frames_by_stock={})
 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
     with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):

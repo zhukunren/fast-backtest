@@ -71,6 +71,7 @@ class PerformanceConfig:
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
+    source_off_preload: bool = False
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ class PortfolioConfig:
     cash_buffer_pct: float
     allow_partial_fill: bool
     lot_size: int
+    force_close_mode: str = "mark_to_market"
 
 
 @dataclass(frozen=True)

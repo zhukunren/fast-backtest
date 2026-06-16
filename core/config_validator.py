@@ -7,6 +7,15 @@ from typing import Tuple, List
 
 from core.portfolio_engine import VALID_PORTFOLIO_ENGINES, normalize_portfolio_engine
 
+VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
+_FORCE_CLOSE_ALIASES = {
+    "mark": "mark_to_market",
+    "mtm": "mark_to_market",
+    "none": "mark_to_market",
+    "strict": "tradable_only",
+    "tradable": "tradable_only",
+}
+
 
 def _parse_date(value: str) -> dt.date:
     s = str(value).strip()
@@ -98,6 +107,14 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         diversify_group_by = str(getattr(cfg.portfolio, "diversify_group_by", "none") or "").strip()
         diversify_group_by_norm = diversify_group_by.lower()
         group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+        force_close_mode = (
+            str(getattr(cfg.portfolio, "force_close_mode", "mark_to_market") or "")
+            .strip()
+            .lower()
+            .replace("-", "_")
+            or "mark_to_market"
+        )
+        force_close_mode = _FORCE_CLOSE_ALIASES.get(force_close_mode, force_close_mode)
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
         if engine not in VALID_PORTFOLIO_ENGINES:
             expected = "/".join(VALID_PORTFOLIO_ENGINES)
@@ -116,6 +133,14 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             errors.append(
                 "portfolio.group_cap_fallback invalid: "
                 f"{group_cap_fallback!r} (expected relax/strict)"
+            )
+        if force_close_mode not in VALID_FORCE_CLOSE_MODES:
+            expected = "/".join(VALID_FORCE_CLOSE_MODES)
+            errors.append(f"portfolio.force_close_mode invalid: {force_close_mode!r} (expected {expected})")
+        elif force_close_mode == "force":
+            warnings.append(
+                "portfolio.force_close_mode=force bypasses window-end tradability checks; "
+                "use mark_to_market or tradable_only for strict A-share semantics."
             )
         if diversify_group_by_norm in {"code_prefix", "market"}:
             errors.append(

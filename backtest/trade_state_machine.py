@@ -107,7 +107,6 @@ class TradeStateRuntime:
                             blocked_buy_pos = shift_pos
                             shift_cnt += 1
                         else:
-                            sell_trade[i] = True
                             shift_fail += 1
                     else:
                         sell_trade[i] = True
@@ -235,11 +234,10 @@ def _apply_trade_state_machine_py(
                             pass
                 else:
                     shift_fail += 1
-                    sell_trade[i] = True
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
                             log_info(
-                                f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series; fallback to same-day sell"
+                                f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series; holding remains open"
                             )
                         except Exception:
                             pass

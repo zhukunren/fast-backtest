@@ -42,6 +42,7 @@ class ResolvedTradeWindow:
     exit_price: float
     entry_price_type: str
     exit_price_type: str
+    exit_is_forced: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +324,7 @@ def iterate_trade_windows_from_flags(
 
     last_idx = len(buy_exec) - 1
     windows: list[ResolvedTradeWindow] = []
+    semantics = resolve_execution_semantics(execution_policy)
     signal_pos: int | None = None
     entry_idx: int | None = None
     entry_date: pd.Timestamp | None = None
@@ -368,6 +370,7 @@ def iterate_trade_windows_from_flags(
                     exit_price=float(exit_price),
                     entry_price_type=entry_price_type,
                     exit_price_type=exit_price_type,
+                    exit_is_forced=bool(semantics.sell_timing == "next_open" and pos >= last_idx),
                 )
             )
             signal_pos = None
@@ -399,6 +402,7 @@ def iterate_trade_windows_from_flags(
                 exit_price=float(exit_price),
                 entry_price_type=entry_price_type,
                 exit_price_type=exit_price_type,
+                exit_is_forced=True,
             )
         )
     return windows

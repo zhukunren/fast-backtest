@@ -18,7 +18,7 @@ from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.signal.precheck import precheck_tradable
-from backtest.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
 from core.execution_policy import ExecutionPolicy
 from config import get_config
 
@@ -200,16 +200,87 @@ def test_forced_final_exit_reason_for_next_open() -> None:
     assert trades["卖出原因"].iloc[0] == "forced_final_exit", "final exit should be marked as forced"
 
 
-def test_shift_fail_fallback_to_same_day_sell() -> None:
+def test_shift_fail_does_not_fallback_to_same_day_sell() -> None:
     buy_raw = np.array([True, False], dtype=bool)
     sell_raw = np.array([False, True], dtype=bool)
+    runtime = create_trade_state_runtime()
     buy_trade, sell_trade = apply_trade_state_machine(
         buy_raw,
         sell_raw,
         print_on_shift=False,
         shift_t1_sell=True,
+        aggregate_t1_stats=True,
+        runtime=runtime,
     )
-    assert sell_trade[1], "shift fail should fallback to same-day sell"
+    assert buy_trade[0], "buy should still execute"
+    assert not bool(sell_trade.any()), "T+1 shift fail must not fallback to same-day sell"
+    assert runtime.get_t1_stats(clear=False)["shift_fail"] == 1
+
+
+def test_broker_window_end_mark_to_market_does_not_emit_forced_sell() -> None:
+    env = {
+        "FAST_PIPELINE": "1",
+        "RUN_QUIET": "1",
+        "CLEAR_OUTPUTS": "0",
+        "PORTFOLIO_ENGINE": "broker",
+        "PORTFOLIO_FORCE_CLOSE_MODE": "mark_to_market",
+        "PORTFOLIO_LOT_SIZE": "1",
+        "PORTFOLIO_INITIAL_CAPITAL": "1000",
+        "PORTFOLIO_MAX_POSITIONS": "1",
+        "PORTFOLIO_MAX_SINGLE_POSITION_PCT": "1",
+        "PORTFOLIO_MAX_GROSS_EXPOSURE": "1",
+        "PORTFOLIO_CASH_BUFFER_PCT": "0",
+        "TC_ENABLE": "0",
+        "TC_NO_TRADE_DAY": "0",
+        "TC_LIMIT_ENABLE": "0",
+        "TC_VOLUME_LIMIT": "0",
+        "EXEC_BUY_TIMING": "next_open",
+        "EXEC_SELL_TIMING": "signal_close",
+        "EXEC_SHIFT_T1": "1",
+        "EXEC_ALLOW_INTRADAY": "0",
+    }
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    signal_df = pd.DataFrame(
+        {"trade_date": [dates[0]], "stock_code": ["AAA.SZ"], "direction": ["buy"], "score": [1.0]}
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": ["AAA.SZ"] * 3,
+                "open": [10.0, 10.0, 12.0],
+                "high": [10.0, 10.0, 12.0],
+                "low": [10.0, 10.0, 12.0],
+                "close": [10.0, 10.0, 12.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        )
+    }
+    spec = SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=True,
+        allow_intraday=False,
+    )
+
+    with temporary_env(env):
+        result = run_broker_portfolio(
+            signal_df,
+            dates,
+            price_frames=price_frames,
+            cfg=get_config(),
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=SimpleNamespace(enabled=False),
+        )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    assert fills["side"].astype(str).tolist() == ["buy"]
+    assert float(result.merged_df["net_value"].iloc[-1]) == 1.2
+    assert float(result.merged_df["position_value"].iloc[-1]) == 1200.0
 
 
 def test_signal_close_failed_sell_retries_on_next_open() -> None:
@@ -434,7 +505,8 @@ def main() -> int:
         test_metrics_return_numeric()
         test_same_day_buy_sell_roundtrips_on_signal_close()
         test_forced_final_exit_reason_for_next_open()
-        test_shift_fail_fallback_to_same_day_sell()
+        test_shift_fail_does_not_fallback_to_same_day_sell()
+        test_broker_window_end_mark_to_market_does_not_emit_forced_sell()
         test_signal_close_failed_sell_retries_on_next_open()
         test_signal_close_limit_locked_sell_retries_on_next_open()
         test_precheck_exception_keeps_signals()

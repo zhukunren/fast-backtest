@@ -49,6 +49,7 @@ _PANEL_SOURCE_ALIASES = {
 }
 
 _BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
+_PANEL_SORTED_ATTR = "_sorted_stock_code_trade_date"
 
 
 @dataclass(frozen=True)
@@ -263,7 +264,9 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
         out[col] = pd.to_numeric(out[col], errors="coerce")
 
     out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
-    return out.reset_index(drop=True)
+    out = out.reset_index(drop=True)
+    out.attrs[_PANEL_SORTED_ATTR] = True
+    return out
 
 
 def read_price_panel_from_summary_table(
@@ -657,6 +660,8 @@ def _build_panel_features_if_available(
         raise StrategyError("build_panel_features(panel) 必须返回 pandas.DataFrame")
     if "trade_date" not in enriched.columns or "stock_code" not in enriched.columns:
         raise StrategyError("build_panel_features(panel) 返回值缺少 trade_date/stock_code 列")
+    if enriched.attrs.get(_PANEL_SORTED_ATTR) is True:
+        return enriched
     return _normalize_panel_frame(enriched)
 
 
@@ -677,6 +682,8 @@ def _build_panel_signals_if_available(
         raise StrategyError("build_panel_signals(panel) 返回值缺少 trade_date/stock_code 列")
     if "direction" not in signals.columns:
         raise StrategyError("build_panel_signals(panel) 返回值缺少 direction 列")
+    if signals.attrs.get(_PANEL_SORTED_ATTR) is True:
+        return signals
     return _normalize_panel_frame(signals)
 
 
@@ -689,6 +696,7 @@ def preload_panel_ohlcv_result(
     table_name: str | None = None,
     batch_codes: int | None = None,
     strategy=None,
+    split_frames: bool = True,
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> PanelPreloadResult:
@@ -710,9 +718,14 @@ def preload_panel_ohlcv_result(
     panel = _build_panel_features_if_available(panel, strategy=strategy)
     timings["panel_build_features"] = time.perf_counter() - started
 
-    started = time.perf_counter()
-    frames = split_panel_by_stock(panel, assume_normalized=True)
-    timings["panel_split_by_stock"] = time.perf_counter() - started
+    frames: dict[str, pd.DataFrame]
+    if split_frames:
+        started = time.perf_counter()
+        frames = split_panel_by_stock(panel, assume_normalized=True)
+        timings["panel_split_by_stock"] = time.perf_counter() - started
+    else:
+        frames = {}
+        timings["panel_split_by_stock"] = 0.0
 
     return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)
 
@@ -737,6 +750,7 @@ def preload_panel_ohlcv_frames(
         table_name=table_name,
         batch_codes=batch_codes,
         strategy=strategy,
+        split_frames=True,
         cfg=cfg,
         config_loader=config_loader,
     ).frames_by_stock

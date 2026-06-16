@@ -92,6 +92,15 @@ class Strategy(BaseStrategy):
 - `FAST_PIPELINE=1` 默认内存模式。
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
+- 需要保留 `panel.source=off` 旧表路径时，可用 `SOURCE_OFF_PRELOAD=1` 先构建 `SharedPriceFrameCache`，再执行逐股策略和状态机；真实收益需用 `tools/profile_backtest.py --case mysql_real --panel-source off` 对比。
+
+## 7. A 股交易语义
+
+- 默认组合引擎为 `portfolio.engine=slot_broker`；`legacy` 保留用于高速历史对比，但不是严格现金撮合口径。
+- `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。
+- `portfolio.force_close_mode=tradable_only` 会在窗口末尝试普通卖出，并继续遵守停牌、无量、涨跌停和成交量约束。
+- `portfolio.force_close_mode=force` 保留旧强平行为，会绕过窗口末可交易性检查，仅用于复现旧基线。
+- T+1 顺延失败时不再回退为同日卖出；状态机会记录 `shift_fail`，持仓交由窗口末估值或后续扩展行情处理。
 
 常用性能命令：
 
@@ -102,7 +111,7 @@ python tools/profile_backtest.py --case offline_smoke
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 ```
 
-## 7. Web 策略库
+## 8. Web 策略库
 
 启动：
 

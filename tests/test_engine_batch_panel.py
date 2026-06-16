@@ -39,6 +39,49 @@ def _price_panel() -> pd.DataFrame:
     )
 
 
+def test_panel_lazy_price_split_compacts_to_first_buy_previous_bar() -> None:
+    price_panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(
+                ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+            ),
+            "stock_code": ["AAA.SZ"] * 5,
+            "open": [10.0, 11.0, 12.0, 13.0, 14.0],
+            "high": [10.5, 11.5, 12.5, 13.5, 14.5],
+            "low": [9.5, 10.5, 11.5, 12.5, 13.5],
+            "close": [10.0, 12.0, 11.0, 13.0, 14.0],
+            "volume": [100.0, 110.0, 120.0, 130.0, 140.0],
+            "score": [1.0, 2.0, 3.0, 4.0, 5.0],
+        }
+    )
+    signal_panel = price_panel.copy()
+    signal_panel["buy_signal_raw"] = [False, False, True, False, False]
+    signal_panel["sell_signal_raw"] = [False, False, False, True, False]
+    signal_panel["direction"] = ["", "", "buy", "sell", ""]
+    spec = SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)])
+
+    result = build_panel_signal_batch_result(
+        signal_panel,
+        price_frames_by_stock={},
+        price_panel=price_panel,
+        stock_code_list=["AAA.SZ"],
+        stock_industry_map=None,
+        compute_metrics=False,
+        execution_policy=_policy(),
+        resolved_window=None,
+        spec=spec,
+        cfg=_cfg(),
+    )
+
+    assert result.price_frames is not None
+    assert result.price_frames["AAA.SZ"]["trade_date"].tolist() == [
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+        pd.Timestamp("2024-01-05"),
+        pd.Timestamp("2024-01-08"),
+    ]
+
+
 def test_panel_raw_signals_apply_time_ok_before_state_machine() -> None:
     signal_panel = _price_panel()
     signal_panel["buy_signal_raw"] = [True, True, False, False]

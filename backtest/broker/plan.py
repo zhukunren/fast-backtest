@@ -17,6 +17,7 @@ from core.invariants import ensure_trade_date_normalized
 from core.caching.price_data_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
+from ..force_close import resolve_force_close_mode
 from ..trade_calendar import normalize_trade_days_index
 
 logger = logging.getLogger(__name__)
@@ -27,9 +28,10 @@ class TradePlan:
     stock_code: str
     signal_date: pd.Timestamp
     entry_date: pd.Timestamp
-    exit_date: pd.Timestamp
+    exit_date: pd.Timestamp | None
     entry_price_type: str
     exit_price_type: str
+    exit_is_forced: bool = False
 
 
 def load_price_df(
@@ -84,6 +86,7 @@ def build_trade_plan(
         sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
         raise DataValidationError(f"signal_df 存在不在 trade_days 中的日期：{sample}")
     window_end = pd.Timestamp(trade_days[-1]).normalize()
+    force_close_mode = resolve_force_close_mode(cfg, default="force")
 
     plans: list[TradePlan] = []
     grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
@@ -135,14 +138,19 @@ def build_trade_plan(
             )
 
         for row in windows_df.itertuples(index=False):
+            exit_is_forced = bool(getattr(row, "exit_is_forced", False))
+            exit_date = None
+            if not (force_close_mode == "mark_to_market" and exit_is_forced):
+                exit_date = pd.Timestamp(getattr(row, "exit_date")).normalize()
             plans.append(
                 TradePlan(
                     stock_code=code,
                     signal_date=pd.Timestamp(getattr(row, "signal_date")).normalize(),
                     entry_date=pd.Timestamp(getattr(row, "entry_date")).normalize(),
-                    exit_date=pd.Timestamp(getattr(row, "exit_date")).normalize(),
+                    exit_date=exit_date,
                     entry_price_type=str(getattr(row, "entry_price_type")),
                     exit_price_type=str(getattr(row, "exit_price_type")),
+                    exit_is_forced=exit_is_forced,
                 )
             )
 

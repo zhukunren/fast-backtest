@@ -41,6 +41,7 @@ _WINDOW_COLS = [
     "exit_price_type",
     "trade_return",
     "segment_rows",
+    "exit_is_forced",
 ]
 
 
@@ -194,6 +195,7 @@ def build_trade_windows_from_signals(
                 "exit_price_type": window.exit_price_type,
                 "trade_return": _calc_trade_return(window.entry_price, window.exit_price),
                 "segment_rows": int(window.exit_idx - window.signal_pos + 1),
+                "exit_is_forced": bool(window.exit_is_forced),
             }
         )
 

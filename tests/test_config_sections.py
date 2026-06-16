@@ -281,11 +281,13 @@ def test_build_joblib_reads_env_override_and_keeps_auto_batch_size(monkeypatch) 
 def test_build_performance_honors_env_override(monkeypatch) -> None:
     monkeypatch.setenv("DEBUG_STOCK_LIST", "1")
     monkeypatch.setenv("NET_VALUE_JIT", "0")
+    monkeypatch.setenv("SOURCE_OFF_PRELOAD", "1")
 
     cfg = build_performance(_parser({"performance": {"debug_stock_list": "0", "net_value_jit": "1"}}))
 
     assert cfg.debug_stock_list is True
     assert cfg.net_value_jit is False
+    assert cfg.source_off_preload is True
 
 
 def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
@@ -313,6 +315,7 @@ def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_INJECT_MARKET_RANK" in TRACKED_CONFIG_ENV_KEYS
+    assert "SOURCE_OFF_PRELOAD" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_panel_accepts_parquet_source() -> None:
@@ -343,6 +346,7 @@ def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None
 def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PORTFOLIO_ENGINE", "BROKER")
     monkeypatch.setenv("PORTFOLIO_ALLOW_PARTIAL_FILL", "0")
+    monkeypatch.setenv("PORTFOLIO_FORCE_CLOSE_MODE", "TRADABLE_ONLY")
 
     cfg = build_portfolio(
         _parser(
@@ -362,6 +366,7 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     assert cfg.slot_assignment_mode == "round_robin"
     assert cfg.group_cap_fallback == "relax"
     assert cfg.allow_partial_fill is False
+    assert cfg.force_close_mode == "tradable_only"
 
 
 def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_section() -> None:

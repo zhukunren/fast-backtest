@@ -137,6 +137,22 @@ def _market_rank_enabled(spec: object | None) -> bool:
     return bool(getattr(spec, "use_market_rank", False))
 
 
+def _panel_signal_hook_available(strategy: object | None) -> bool:
+    return callable(getattr(strategy, "build_panel_signals", None))
+
+
+def _preload_panel_codes(panel_preload) -> list[str]:
+    if panel_preload is None:
+        return []
+    frames_by_stock = getattr(panel_preload, "frames_by_stock", None)
+    if frames_by_stock:
+        return _normalized_nonempty_stock_codes(frames_by_stock.keys())
+    panel = getattr(panel_preload, "panel", None)
+    if panel is None or getattr(panel, "empty", True) or "stock_code" not in panel.columns:
+        return []
+    return _normalized_nonempty_stock_codes(panel["stock_code"].dropna().unique())
+
+
 def _build_loky_parallel_kwargs(
     *,
     start_time: str,
@@ -213,6 +229,7 @@ def _try_preload_panel_price_cache(
     strategy,
     columns=None,
     panel_source: str | None = None,
+    split_frames: bool = True,
 ):
     timings: dict[str, float] | None = {} if bool(getattr(cfg.run, "profile_timing", False)) else None
     panel_source = panel_source_from_env(cfg) if panel_source is None else str(panel_source or "")
@@ -231,6 +248,7 @@ def _try_preload_panel_price_cache(
             table_name=summary_table,
             batch_codes=panel_batch_codes_from_env(cfg=cfg),
             strategy=strategy,
+            split_frames=split_frames,
             cfg=cfg,
         )
         preload_sec = time.perf_counter() - preload_start
@@ -244,7 +262,7 @@ def _try_preload_panel_price_cache(
             return None
         raise
 
-    if not result.frames_by_stock:
+    if not _preload_panel_codes(result):
         if panel_source == _PANEL_SOURCE_AUTO:
             log_warn("PRICE_PANEL_SOURCE=auto 未从 panel 读取到行情，回退旧行情读取路径。")
             return None
@@ -253,7 +271,7 @@ def _try_preload_panel_price_cache(
     source_detail = summary_table if panel_source == _PANEL_SOURCE_SUMMARY_TABLE else panel_path
     log_info(
         f"PRICE_PANEL_SOURCE={panel_source} 已从 {source_detail} 预加载行情: "
-        f"stocks={len(result.frames_by_stock)} rows={len(result.panel)} elapsed_sec={preload_sec:.3f}"
+        f"stocks={len(_preload_panel_codes(result))} rows={len(result.panel)} elapsed_sec={preload_sec:.3f}"
     )
     if timings is not None:
         result = replace(result, stage_timings_sec=timings)
@@ -273,6 +291,14 @@ def _panel_shared_cache_enabled(cfg=None) -> bool:
     if raw:
         return raw not in {"0", "false", "no", "off"}
     return True
+
+
+def _source_off_preload_enabled(cfg=None) -> bool:
+    performance = getattr(cfg, "performance", None) if cfg is not None else None
+    if performance is not None and hasattr(performance, "source_off_preload"):
+        return bool(getattr(performance, "source_off_preload", False))
+    raw = str(os.environ.get("SOURCE_OFF_PRELOAD") or "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _cleanup_shared_cache(shared_cache) -> None:
@@ -309,6 +335,41 @@ def _adapt_panel_price_cache(
         ),
         None,
     )
+
+
+def _try_preload_source_off_price_cache(
+    *,
+    cfg,
+    stock_code_list: list[str],
+    start_date: str,
+    end_date: str,
+) -> object | None:
+    if not stock_code_list or not _source_off_preload_enabled(cfg):
+        return None
+    try:
+        from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
+
+        shared_cache = build_shared_price_frame_cache_from_mysql(
+            stock_code_list,
+            start_date=start_date,
+            end_date=end_date,
+            cfg=cfg,
+            allow_missing=True,
+            progress_desc="SourceOff preload",
+            show_progress=not bool(cfg.run.quiet),
+        )
+    except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
+        log_warn(f"SOURCE_OFF_PRELOAD=1 预加载旧行情表失败，已回退 source=off 实时逐股读取: {exc}")
+        return None
+    if len(shared_cache) <= 0:
+        _cleanup_shared_cache(shared_cache)
+        log_warn("SOURCE_OFF_PRELOAD=1 未预加载到任何行情，已回退 source=off 实时逐股读取。")
+        return None
+    log_info(
+        "SOURCE_OFF_PRELOAD=1 已从旧单股行情表预加载 SharedPriceFrameCache: "
+        f"stocks={len(shared_cache)}"
+    )
+    return shared_cache
 
 
 def run_backtest_all_stocks(
@@ -407,6 +468,7 @@ def run_backtest_all_stocks(
         panel_source = panel_source_from_env(cfg)
         if panel_source in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
             panel_start = time.perf_counter()
+            panel_signal_hook = _panel_signal_hook_available(serial_strategy)
             panel_preload = _try_preload_panel_price_cache(
                 cfg=cfg,
                 stock_code_list=stock_code_list,
@@ -415,12 +477,13 @@ def run_backtest_all_stocks(
                 strategy=serial_strategy,
                 columns=getattr(worker_spec, "price_columns", None),
                 panel_source=panel_source,
+                split_frames=not panel_signal_hook,
             )
             _record_stage("batch_panel_preload_call", time.perf_counter() - panel_start)
         if panel_preload is not None:
             _merge_stage_timings("", getattr(panel_preload, "stage_timings_sec", None))
             panel_feature_source = panel_preload.panel
-            panel_codes = _normalized_nonempty_stock_codes(panel_preload.frames_by_stock.keys())
+            panel_codes = _preload_panel_codes(panel_preload)
             missing_panel_codes = sorted(
                 set(_normalized_nonempty_stock_codes(stock_code_list)) - set(panel_codes),
                 key=str.casefold,
@@ -452,6 +515,7 @@ def run_backtest_all_stocks(
                 return build_panel_signal_batch_result(
                     signal_panel,
                     price_frames_by_stock=panel_preload.frames_by_stock,
+                    price_panel=panel_feature_source,
                     stock_code_list=stock_code_list,
                     stock_industry_map=stock_industry_map,
                     compute_metrics=compute_metrics,
@@ -471,6 +535,27 @@ def run_backtest_all_stocks(
             )
             _record_stage("batch_panel_adapt_price_cache", time.perf_counter() - adapt_start)
         if price_cache is not None:
+            batch_plan = _build_batch_plan(
+                stock_code_list=stock_code_list,
+                n_jobs=int(cfg.joblib.n_jobs or 1),
+                batch_size=cfg.joblib.batch_size,
+                backend_mode=os.environ.get("JOBLIB_BACKEND"),
+                price_cache=price_cache,
+            )
+            stock_code_list = list(batch_plan.stock_code_list)
+            n_jobs = batch_plan.n_jobs
+            batch_size = batch_plan.batch_size
+    if price_cache is None and _source_off_preload_enabled(cfg):
+        source_off_start = time.perf_counter()
+        owned_shared_cache = _try_preload_source_off_price_cache(
+            cfg=cfg,
+            stock_code_list=stock_code_list,
+            start_date=panel_start_read,
+            end_date=panel_end_read,
+        )
+        _record_stage("source_off_preload", time.perf_counter() - source_off_start)
+        if owned_shared_cache is not None:
+            price_cache = adapt_batch_price_cache(owned_shared_cache)
             batch_plan = _build_batch_plan(
                 stock_code_list=stock_code_list,
                 n_jobs=int(cfg.joblib.n_jobs or 1),

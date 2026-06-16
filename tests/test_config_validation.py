@@ -50,6 +50,7 @@ def _make_cfg():
             diversify_group_by="none",
             max_per_group_per_day=-1,
             group_cap_fallback="bad",
+            force_close_mode="bad",
             initial_capital=0,
             cash_buffer_pct=1.5,
             max_gross_exposure=2.0,
@@ -74,6 +75,7 @@ def main():
     _assert_contains(errors, "portfolio.empty_reentry_mode invalid")
     _assert_contains(errors, "portfolio.slot_assignment_mode invalid")
     _assert_contains(errors, "portfolio.group_cap_fallback invalid")
+    _assert_contains(errors, "portfolio.force_close_mode invalid")
     _assert_contains(errors, "portfolio.max_per_group_per_day must be >= 0.")
     _assert_contains(errors, "portfolio.initial_capital must be positive")
     _assert_contains(errors, "portfolio.cash_buffer_pct must be in [0,1).")
@@ -137,6 +139,7 @@ def test_validate_config_accepts_slot_broker_engine():
     cfg.portfolio.empty_reentry_mode = "fill_all"
     cfg.portfolio.slot_assignment_mode = "fixed"
     cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "mark_to_market"
     cfg.portfolio.max_per_group_per_day = 0
     cfg.portfolio.initial_capital = 1000000
     cfg.portfolio.cash_buffer_pct = 0.0
@@ -144,6 +147,24 @@ def test_validate_config_accepts_slot_broker_engine():
     cfg.portfolio.max_single_position_pct = 1.0
     errors, _warnings = validate_config(cfg)
     assert not any("portfolio.engine invalid" in str(item) for item in errors)
+
+
+def test_validate_config_warns_on_force_close_mode_force():
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "broker"
+    cfg.portfolio.empty_reentry_mode = "fill_all"
+    cfg.portfolio.slot_assignment_mode = "fixed"
+    cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "force"
+    cfg.portfolio.max_per_group_per_day = 0
+    cfg.portfolio.initial_capital = 1000000
+    cfg.portfolio.cash_buffer_pct = 0.0
+    cfg.portfolio.max_gross_exposure = 1.0
+    cfg.portfolio.max_single_position_pct = 1.0
+
+    _errors, warnings = validate_config(cfg)
+
+    _assert_contains(warnings, "portfolio.force_close_mode=force bypasses window-end tradability checks")
 
 
 if __name__ == "__main__":

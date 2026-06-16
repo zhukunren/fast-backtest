@@ -4,6 +4,7 @@ import math
 import re
 from typing import Tuple
 
+import numpy as np
 import pandas as pd
 
 from core.constants import (
@@ -129,20 +130,22 @@ def infer_limit_percent_series(
         base_main_pct = LIMIT_UP_PERCENT_MAIN
 
     code = code_series.astype(str).str.upper().str.strip()
-    code_no_suffix = code.str.split(".").str[0]
-    is_bj = code.str.endswith(".BJ") | code_no_suffix.str.startswith("BJ")
-    is_kc = code_no_suffix.str.startswith("688") | code_no_suffix.str.startswith("689")
-    is_cy = code_no_suffix.str.startswith("300") | code_no_suffix.str.startswith("301")
+    is_bj = code.str.endswith(".BJ") | code.str.startswith("BJ")
+    is_kc = code.str.startswith(("688", "689"))
+    is_cy = code.str.startswith(("300", "301"))
+    kc_cy_mask = (is_kc | is_cy).to_numpy(dtype=bool, copy=False)
+    bj_mask = is_bj.to_numpy(dtype=bool, copy=False)
+    st_mask = np.zeros(len(code_series), dtype=bool)
     if _st_codes:
-        is_st = code.isin(_st_codes)
-    else:
-        is_st = pd.Series(False, index=code_series.index)
+        st_mask |= code.isin(_st_codes).to_numpy(dtype=bool, copy=False)
     if name_series is not None:
-        name_mask = name_series.astype(str).str.strip().str.match(_ST_NAME_RE, na=False)
-        is_st = is_st | name_mask
+        st_mask |= name_series.astype(str).str.strip().str.match(_ST_NAME_RE, na=False).to_numpy(
+            dtype=bool,
+            copy=False,
+        )
 
-    limit_pct = pd.Series(float(base_main_pct), index=code_series.index)
-    limit_pct = limit_pct.mask(is_kc | is_cy, LIMIT_UP_PERCENT_CYTECH)
-    limit_pct = limit_pct.mask(is_bj, LIMIT_UP_PERCENT_BEIJING)
-    limit_pct = limit_pct.mask(is_st & ~(is_kc | is_cy | is_bj), LIMIT_UP_PERCENT_ST)
-    return limit_pct.astype("float64")
+    limit_pct = np.full(len(code_series), float(base_main_pct), dtype="float64")
+    limit_pct[kc_cy_mask] = LIMIT_UP_PERCENT_CYTECH
+    limit_pct[bj_mask] = LIMIT_UP_PERCENT_BEIJING
+    limit_pct[st_mask & ~(kc_cy_mask | bj_mask)] = LIMIT_UP_PERCENT_ST
+    return pd.Series(limit_pct, index=code_series.index)

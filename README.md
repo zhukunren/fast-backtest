@@ -31,11 +31,18 @@ python main.py
 
 常用配置在 `config/config.ini`。本地私有配置可放在 `config/config.local.ini`，不要提交秘钥。
 
+## A 股交易语义
+
+- 默认组合引擎为 `portfolio.engine=slot_broker`，比 `legacy` 更接近真实现金和成交账本口径。
+- `portfolio.force_close_mode=mark_to_market` 表示窗口末仍持仓时只按收盘价估值，不生成强制卖出成交。
+- 如需复现旧强平行为，可临时设 `PORTFOLIO_FORCE_CLOSE_MODE=force`；该模式会绕过窗口末可交易性检查，不建议用于严格 A 股回测。
+
 ## 性能路径
 
 - `FAST_PIPELINE=1` 默认走内存结果链，减少落盘。
 - 行情读取优先显式 `cfg` 和 run 级 `RuntimeCache`，避免隐式全局状态。
 - 本地 Parquet panel 可通过 `tools/update_panel_cache.py` 刷新，用于真实大股票池回测提速。
+- `SOURCE_OFF_PRELOAD=1` 可在 `panel.source=off` 时先把旧单股行情表读入共享缓存，适合对比旧路径批量回测速度。
 - Pydantic 行级校验默认关闭，只在数据审计和排查时开启。
 
 ## 验证
