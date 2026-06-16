@@ -49,6 +49,7 @@ class RunConfig:
     precheck_tradable_topn: bool
     topn_candidate_factor: float
     signal_read_fail_ratio: float
+    signal_available_at: str
     exec_buy_timing: str
     exec_sell_timing: str
     exec_shift_t1: bool

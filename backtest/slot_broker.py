@@ -9,6 +9,7 @@ from core.invariants import ensure_trade_date_normalized
 
 from .broker.engine import _max_affordable_buy_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from trading.lot_rules import normalize_sell_qty
 
 
 _FILL_COLUMNS = [
@@ -383,7 +384,12 @@ def build_slot_broker_risk_fills(
             desired_qty: dict[str, int] = {}
             for code, item in raw_positions.items():
                 qty = int(item["qty"])
-                target_qty = int((qty * scale) // lot_size) * lot_size if lot_size > 1 else int(qty * scale)
+                target_qty = normalize_sell_qty(
+                    code,
+                    int(qty * scale),
+                    position_qty=qty,
+                    lot_size=lot_size,
+                )
                 target_qty = min(target_qty, qty)
                 if target_qty > 0:
                     desired_qty[code] = target_qty
@@ -465,6 +471,7 @@ def build_slot_broker_risk_fills(
                             lot_size=lot_size,
                             exec_price=exec_price,
                             cost_cfg=cost_cfg,
+                            stock_code=code,
                         )
                     else:
                         probe = _build_risk_fill_row(

@@ -31,6 +31,7 @@ from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
 from .result import BrokerPortfolioResult
+from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
 
 logger = logging.getLogger(__name__)
 
@@ -346,7 +347,12 @@ def _build_synthetic_risk_fills_df(
         desired_qty: dict[str, int] = {}
         for code, item in raw_positions.items():
             qty = int(item["qty"])
-            target_qty = int((qty * scale) // lot_size) * lot_size if lot_size > 1 else int(qty * scale)
+            target_qty = normalize_sell_qty(
+                code,
+                int(qty * scale),
+                position_qty=qty,
+                lot_size=lot_size,
+            )
             target_qty = min(target_qty, qty)
             if target_qty > 0:
                 desired_qty[code] = target_qty
@@ -417,6 +423,7 @@ def _build_synthetic_risk_fills_df(
                         lot_size=lot_size,
                         exec_price=exec_price,
                         cost_cfg=cost_cfg,
+                        stock_code=code,
                     )
                 else:
                     probe = _build_risk_fill_row(
@@ -695,6 +702,9 @@ def run_broker_portfolio(
                 volume=row.get("volume"),
                 participation_rate=constraints.max_participation_rate,
                 lot_size=lot_size,
+                stock_code=code,
+                side="sell",
+                position_qty=qty,
             )
             if max_qty > 0:
                 qty = min(qty, max_qty)
@@ -859,13 +869,14 @@ def run_broker_portfolio(
                 budget = min(budget, remaining_allow)
                 if budget <= 0:
                     continue
-                qty = int(budget // price)
-                qty = (qty // lot_size) * lot_size
+                qty = normalize_buy_qty(plan.stock_code, int(budget // price), lot_size=lot_size)
                 if constraints.enable_volume_limit and row.get("volume") is not None:
                     max_qty = max_trade_qty(
                         volume=row.get("volume"),
                         participation_rate=constraints.max_participation_rate,
                         lot_size=lot_size,
+                        stock_code=plan.stock_code,
+                        side="buy",
                     )
                     if max_qty > 0:
                         qty = min(qty, max_qty)

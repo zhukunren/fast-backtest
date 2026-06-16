@@ -119,6 +119,16 @@ def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
 
     assert run_cfg.pydantic_validate is False
     assert run_cfg.pydantic_validate_sample == 200
+    assert run_cfg.signal_available_at == "after_close"
+
+
+def test_build_run_supports_signal_available_at_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("SIGNAL_AVAILABLE_AT", "BEFORE_CLOSE")
+
+    run_cfg = build_run(_parser({"run": {"signal_available_at": "after_close"}}))
+
+    assert run_cfg.signal_available_at == "before_close"
+    assert "SIGNAL_AVAILABLE_AT" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> None:
@@ -367,6 +377,13 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     assert cfg.group_cap_fallback == "relax"
     assert cfg.allow_partial_fill is False
     assert cfg.force_close_mode == "tradable_only"
+
+
+def test_build_portfolio_defaults_to_slot_broker_engine() -> None:
+    cfg = build_portfolio(_parser({"portfolio": {}}))
+
+    assert cfg.engine == "slot_broker"
+    assert cfg.force_close_mode == "mark_to_market"
 
 
 def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_section() -> None:

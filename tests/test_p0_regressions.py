@@ -21,6 +21,7 @@ from backtest.signal.precheck import precheck_tradable
 from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
 from core.execution_policy import ExecutionPolicy
 from config import get_config
+from trading.market_rules import limit_price
 
 
 def _price_df() -> pd.DataFrame:
@@ -320,7 +321,7 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
     with temporary_env({"TC_ENABLE": "0"}):
         dates = pd.date_range("2024-01-01", periods=5, freq="D")
         prev_close = 11.6
-        limit_down_close = prev_close * (1.0 - 0.098)
+        limit_down_close = limit_price(prev_close, 0.098, side="down")
         df = pd.DataFrame(
             {
                 "trade_date": dates,
@@ -472,7 +473,7 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
         }
     ):
         dates = pd.date_range("2024-01-01", periods=2, freq="D")
-        limit_price = 10.0 * (1.0 + 0.098)
+        limit_up_price = limit_price(10.0, 0.098, side="up")
         df = pd.DataFrame(
             {
                 "trade_date": [dates[-1]],
@@ -485,10 +486,10 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
                 {
                     "trade_date": dates,
                     "stock_code": ["000001.SZ"] * 2,
-                    "open": [10.0, limit_price],
-                    "high": [10.2, limit_price],
-                    "low": [9.8, limit_price],
-                    "close": [10.0, limit_price],
+                    "open": [10.0, limit_up_price],
+                    "high": [10.2, limit_up_price],
+                    "low": [9.8, limit_up_price],
+                    "close": [10.0, limit_up_price],
                     "volume": [1000.0, 1200.0],
                     "direction": ["", "buy"],
                 }

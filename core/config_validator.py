@@ -8,6 +8,7 @@ from typing import Tuple, List
 from core.portfolio_engine import VALID_PORTFOLIO_ENGINES, normalize_portfolio_engine
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
+VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
 _FORCE_CLOSE_ALIASES = {
     "mark": "mark_to_market",
     "mtm": "mark_to_market",
@@ -189,6 +190,22 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         from core.execution_policy import get_execution_policy
 
         get_execution_policy(cfg)
+        signal_available_at = (
+            str(getattr(cfg.run, "signal_available_at", "after_close") or "")
+            .strip()
+            .lower()
+            .replace("-", "_")
+            or "after_close"
+        )
+        if signal_available_at not in VALID_SIGNAL_AVAILABLE_AT:
+            expected = "/".join(VALID_SIGNAL_AVAILABLE_AT)
+            errors.append(f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})")
+        elif str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower() == "signal_close":
+            if signal_available_at != "before_close":
+                errors.append(
+                    "exec_buy_timing=signal_close requires run.signal_available_at=before_close; "
+                    "after-close signals must use exec_buy_timing=next_open to avoid lookahead."
+                )
     except Exception as e:
         errors.append(f"invalid execution policy: {e}")
 

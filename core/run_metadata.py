@@ -364,6 +364,7 @@ def build_run_metadata(
         "STATE_MACHINE_JIT",
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",
+        "SIGNAL_AVAILABLE_AT",
         "EXEC_BUY_TIMING",
         "EXEC_SELL_TIMING",
         "EXEC_SHIFT_T1",

@@ -15,12 +15,50 @@ from core.constants import (
     LIMIT_UP_PERCENT_CYTECH,
     LIMIT_UP_PERCENT_BEIJING,
     LIMIT_UP_PERCENT_ST,
+    PRICE_TICK_A_SHARE,
 )
 from core.exceptions import ConfigurationError
 
 # ST stock code registry: populated at batch backtest startup from stock_name data.
 _st_codes: set[str] = set()
 _ST_NAME_RE = re.compile(r"^[*＊]?\s*ST", flags=re.IGNORECASE)
+
+
+def _tick_decimals(tick: float) -> int:
+    text = f"{float(tick):.10f}".rstrip("0")
+    if "." not in text:
+        return 0
+    return len(text.split(".", 1)[1])
+
+
+def round_price_to_tick(price: float, *, tick: float = PRICE_TICK_A_SHARE, mode: str = "nearest") -> float:
+    """Round an A-share price to the exchange tick."""
+    try:
+        p = float(price)
+        t = float(tick)
+    except Exception:
+        return price
+    if not math.isfinite(p) or not math.isfinite(t) or t <= 0:
+        return p
+
+    scaled = p / t
+    mode_norm = str(mode).strip().lower()
+    eps = 1e-12
+    if mode_norm == "up":
+        rounded_units = math.ceil(scaled - eps)
+    elif mode_norm == "down":
+        rounded_units = math.floor(scaled + eps)
+    elif mode_norm in {"nearest", "round"}:
+        rounded_units = math.floor(scaled + 0.5 + eps)
+    else:
+        raise ValueError(f"unsupported tick rounding mode: {mode!r}")
+    return round(float(rounded_units) * t, _tick_decimals(t))
+
+
+def limit_price(prev_close: float, pct: float, *, side: str, tick: float = PRICE_TICK_A_SHARE) -> float:
+    """Return the rounded exchange limit price for a previous close and limit pct."""
+    raw = float(prev_close) * (1.0 + float(pct) if str(side).strip().lower() == "up" else 1.0 - float(pct))
+    return round_price_to_tick(raw, tick=tick, mode="nearest")
 
 
 def register_st_codes(codes: set[str]) -> None:

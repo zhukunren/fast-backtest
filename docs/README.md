@@ -12,7 +12,7 @@
 - `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构目标、公开 API、目录、门禁和发布路线。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
 - `docs/validation/README.md` - 校验文档索引。
-- `docs/validation/pydantic.md` - Pydantic 数据校验说明。
+- `docs/validation/pydantic.md` - Pydantic 数据校验与配置级语义校验说明。
 - `docs/validation/performance_budget.example.json` - 性能预算示例。
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库说明。

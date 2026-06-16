@@ -76,6 +76,9 @@ LIMIT_UP_PERCENT_CYTECH = LIMIT_UP_PCT_CYTECH * 100.0
 LIMIT_UP_PERCENT_BEIJING = LIMIT_UP_PCT_BEIJING * 100.0
 LIMIT_UP_PERCENT_ST = LIMIT_UP_PCT_ST * 100.0
 
+# A 股日线回测默认价格最小变动单位（人民币元）
+PRICE_TICK_A_SHARE = 0.01
+
 # ============================================================================
 # 数据必需列
 # ============================================================================

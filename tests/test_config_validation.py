@@ -28,6 +28,7 @@ def _make_cfg():
             plot_net_value=False,
             build_topn_trade_segments_report=False,
             topn_candidate_factor=0.0,
+            signal_available_at="after_close",
             exec_buy_timing="next_open",
             exec_sell_timing="signal_close",
             exec_shift_t1=False,
@@ -165,6 +166,37 @@ def test_validate_config_warns_on_force_close_mode_force():
     _errors, warnings = validate_config(cfg)
 
     _assert_contains(warnings, "portfolio.force_close_mode=force bypasses window-end tradability checks")
+
+
+def test_validate_config_rejects_signal_close_buy_for_after_close_signal():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "signal_close"
+    cfg.run.signal_available_at = "after_close"
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "exec_buy_timing=signal_close requires run.signal_available_at=before_close")
+
+
+def test_validate_config_accepts_signal_close_buy_for_before_close_signal():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "signal_close"
+    cfg.run.signal_available_at = "before_close"
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("exec_buy_timing=signal_close requires" in str(item) for item in errors)
+
+
+def test_validate_config_rejects_invalid_signal_available_at():
+    cfg = _make_cfg()
+    cfg.run.signal_available_at = "intraday"
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "run.signal_available_at invalid")
 
 
 if __name__ == "__main__":

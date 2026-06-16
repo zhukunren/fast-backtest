@@ -25,6 +25,7 @@ from core.normalizers import normalize_direction_series
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
 
 class NetValueRuntime:
     """Own net-value JIT warning and compiled-function state for one runtime scope."""
@@ -378,18 +379,20 @@ def _max_affordable_buy_qty(
     open_price: float,
     cfg,
     cost_enabled: bool,
+    stock_code: str | None = None,
 ) -> tuple[int, float, float, float, float, float]:
-    qty_limit = (int(qty_limit) // lot_size) * lot_size
+    qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
     if cash <= FLOAT_TOLERANCE or qty_limit <= 0 or exec_price <= FLOAT_TOLERANCE:
         return 0, 0.0, 0.0, 0.0, 0.0, 0.0
 
     best_qty = 0
     best_tuple = (0.0, 0.0, 0.0, 0.0, 0.0)
     left = 1
-    right = qty_limit // lot_size
+    step = buy_qty_step(stock_code, lot_size=lot_size)
+    right = qty_limit // step
     while left <= right:
         mid = (left + right) // 2
-        qty = mid * lot_size
+        qty = normalize_buy_qty(stock_code, mid * step, lot_size=lot_size)
         order_tuple = _calc_order_costs(
             qty=qty,
             exec_price=exec_price,
@@ -494,7 +497,7 @@ def _simulate_cash_execution(
         if budget <= 0 or exec_price <= 0:
             return 0
         qty = int(budget // exec_price)
-        return (qty // lot_size) * lot_size
+        return normalize_buy_qty(row_stock_code_val, qty, lot_size=lot_size)
 
     def _resolve_text(arr: np.ndarray | None, idx: int) -> str:
         if arr is None or idx < 0 or idx >= len(arr):
@@ -726,6 +729,8 @@ def _simulate_cash_execution(
                     volume=vol_arr[i],
                     participation_rate=float(cons.max_participation_rate),
                     lot_size=lot_size,
+                    stock_code=row_stock_code_val,
+                    side="buy",
                 )
                 if max_qty > 0:
                     qty = min(qty, max_qty)
@@ -783,6 +788,7 @@ def _simulate_cash_execution(
                         open_price=open_price,
                         cfg=cfg,
                         cost_enabled=cost_enabled,
+                        stock_code=row_stock_code_val,
                     )
                     needed = notional + total_cost if qty > 0 else 0.0
                 elif needed > cash:
@@ -950,6 +956,9 @@ def _simulate_cash_execution(
                     volume=vol_arr[i],
                     participation_rate=float(cons.max_participation_rate),
                     lot_size=lot_size,
+                    stock_code=row_stock_code_val,
+                    side="sell",
+                    position_qty=shares,
                 )
                 if max_qty > 0:
                     qty_to_sell = min(qty_to_sell, max_qty)

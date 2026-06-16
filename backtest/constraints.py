@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 import math
 from core.constants import FLOAT_TOLERANCE
-from trading.market_rules import infer_limit_pct
+from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
+from trading.market_rules import infer_limit_pct, limit_price
 
 
 class BaseTradeConstraint:
@@ -61,9 +62,7 @@ def is_no_trade_day(
 
 
 def _limit_price(prev_close: float, pct: float, *, side: str) -> float:
-    if side == "up":
-        return prev_close * (1.0 + pct)
-    return prev_close * (1.0 - pct)
+    return limit_price(prev_close, pct, side=side)
 
 
 
@@ -80,7 +79,11 @@ def is_limit_locked(
     stock_code: str | None = None,
     stock_name: str | None = None,
 ) -> bool:
-    if prev_close is None or prev_close <= 0:
+    try:
+        pc = float(prev_close)
+    except Exception:
+        return False
+    if not math.isfinite(pc) or pc <= 0:
         return False
     try:
         o = float(open_price)
@@ -88,6 +91,8 @@ def is_limit_locked(
         l = float(low_price)
         c = float(close_price)
     except Exception:
+        return False
+    if not all(math.isfinite(x) for x in (o, h, l, c)):
         return False
 
     limit_up_pct, limit_down_pct = infer_limit_pct(
@@ -97,17 +102,13 @@ def is_limit_locked(
         stock_name=stock_name,
     )
 
-    # only treat as locked when bar is flat (no intraday range)
-    if not (abs(o - h) <= FLOAT_TOLERANCE and abs(h - l) <= FLOAT_TOLERANCE and abs(l - c) <= FLOAT_TOLERANCE):
-        return False
-
     tol = FLOAT_TOLERANCE
     if side == "buy":
-        limit_up = _limit_price(prev_close, limit_up_pct, side="up")
-        return c >= limit_up - tol
+        limit_up = _limit_price(pc, limit_up_pct, side="up")
+        return l >= limit_up - tol and c >= limit_up - tol
     if side == "sell":
-        limit_down = _limit_price(prev_close, limit_down_pct, side="down")
-        return c <= limit_down + tol
+        limit_down = _limit_price(pc, limit_down_pct, side="down")
+        return h <= limit_down + tol and c <= limit_down + tol
     return False
 
 
@@ -201,16 +202,9 @@ class HardRuleConstraint(BaseTradeConstraint):
         # 3. 涨跌停检查
         if getattr(cons_cfg, "enable_limit", True):
             prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else math.nan
-            # 一字板判定
-            is_flat = (
-                abs(open_price - high_price) <= FLOAT_TOLERANCE
-                and abs(high_price - low_price) <= FLOAT_TOLERANCE
-                and abs(low_price - close_price) <= FLOAT_TOLERANCE
-            )
-            if is_flat and math.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
-                # 这里侧重于买入封死，卖出封死逻辑在 side 判断中体现，为了性能 allocator 通常只传 buy
-                limit_up = prev_close * (1.0 + meta.get("limit_up_pct", 0.1))
-                if close_price >= limit_up - FLOAT_TOLERANCE:
+            if math.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
+                limit_up = limit_price(prev_close, meta.get("limit_up_pct", 0.1), side="up")
+                if low_price >= limit_up - FLOAT_TOLERANCE and close_price >= limit_up - FLOAT_TOLERANCE:
                     return False, "limit_locked"
 
         return True, "ok"
@@ -330,6 +324,9 @@ def max_trade_qty(
     volume: float | None,
     participation_rate: float,
     lot_size: int,
+    stock_code: str | None = None,
+    side: str = "buy",
+    position_qty: int | None = None,
 ) -> int:
     if volume is None:
         return 0
@@ -340,6 +337,11 @@ def max_trade_qty(
     if (not math.isfinite(vol)) or vol <= 0 or participation_rate <= 0:
         return 0
     qty = int(math.floor(vol * participation_rate))
-    if lot_size > 1:
-        qty = (qty // lot_size) * lot_size
-    return max(qty, 0)
+    if str(side).strip().lower() == "sell":
+        return normalize_sell_qty(
+            stock_code,
+            qty,
+            position_qty=int(position_qty if position_qty is not None else qty),
+            lot_size=lot_size,
+        )
+    return normalize_buy_qty(stock_code, qty, lot_size=lot_size)

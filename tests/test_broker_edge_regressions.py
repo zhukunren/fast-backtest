@@ -16,6 +16,7 @@ from backtest.broker.runner import _daily_return_from_net_value, run_broker_port
 from backtest.context import create_backtest_context
 from backtest.evaluation.assess import load_assess_broker_fills
 from core.exceptions import DataValidationError
+from trading.market_rules import limit_price
 
 
 pytestmark = pytest.mark.integration
@@ -421,7 +422,7 @@ def test_broker_next_open_limit_locked_buy_falls_back_to_next_candidate(tmp_path
     d2 = pd.Timestamp("2024-01-04")
     trade_days = [d0, d1, d2]
     prev_close = 10.0
-    limit_up_close = prev_close * (1.0 + cfg.trade_constraints.limit_up_pct)
+    limit_up_close = limit_price(prev_close, cfg.trade_constraints.limit_up_pct, side="up")
     signal_df = pd.DataFrame(
         {
             "trade_date": [d0, d0],
@@ -484,7 +485,7 @@ def test_broker_signal_close_limit_locked_sell_retries_on_next_open(tmp_path: Pa
     d3 = pd.Timestamp("2024-01-05")
     trade_days = [d0, d1, d2, d3]
     prev_close = 11.6
-    limit_down_close = prev_close * (1.0 - 0.098)
+    limit_down_close = limit_price(prev_close, 0.098, side="down")
     signal_df = pd.DataFrame(
         {
             "trade_date": [d0],

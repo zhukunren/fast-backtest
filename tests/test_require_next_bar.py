@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.constraints import HardRuleConstraint, is_tradable
+from backtest.constraints import HardRuleConstraint, is_limit_locked, is_tradable
 from backtest.signal.processor import _precheck_tradable
 from core.constants import DIRECTION_BUY
+from trading.market_rules import register_st_codes
 
 
 def _fake_cfg(stock_data_dir: str | Path, *, require_next_bar: bool):
@@ -195,3 +196,68 @@ def test_hard_rule_constraint_check_rejects_partial_meta_compatibility_args():
         assert "meta and idx together" in str(exc)
     else:
         raise AssertionError("expected TypeError when idx is provided without meta")
+
+
+def test_limit_locked_uses_tick_rounded_limit_and_non_flat_full_day_lock():
+    register_st_codes(set())
+    limit_up = 11.03
+    assert is_limit_locked(
+        open_price=limit_up,
+        high_price=limit_up,
+        low_price=limit_up,
+        close_price=limit_up,
+        prev_close=10.03,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+        side="buy",
+        stock_code="000002.SZ",
+    )
+    assert is_limit_locked(
+        open_price=limit_up,
+        high_price=limit_up + 0.01,
+        low_price=limit_up,
+        close_price=limit_up,
+        prev_close=10.03,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+        side="buy",
+        stock_code="000002.SZ",
+    )
+    assert not is_limit_locked(
+        open_price=limit_up,
+        high_price=limit_up,
+        low_price=limit_up - 0.01,
+        close_price=limit_up,
+        prev_close=10.03,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+        side="buy",
+        stock_code="000002.SZ",
+    )
+
+
+def test_limit_locked_sell_uses_full_day_limit_down_lock():
+    register_st_codes(set())
+    limit_down = 9.03
+    assert is_limit_locked(
+        open_price=limit_down,
+        high_price=limit_down,
+        low_price=limit_down - 0.01,
+        close_price=limit_down,
+        prev_close=10.03,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+        side="sell",
+        stock_code="000002.SZ",
+    )
+    assert not is_limit_locked(
+        open_price=limit_down,
+        high_price=limit_down + 0.01,
+        low_price=limit_down,
+        close_price=limit_down,
+        prev_close=10.03,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+        side="sell",
+        stock_code="000002.SZ",
+    )

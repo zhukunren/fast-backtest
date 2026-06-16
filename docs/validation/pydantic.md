@@ -41,6 +41,8 @@ python tools/run_curated_regression.py --group gate
 
 ## 边界
 
+- 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
+  `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
 - `core.schema` 保持轻量，只保留 attrs、sort helper 和 `SignalSchema`。
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。

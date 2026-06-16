@@ -12,7 +12,13 @@ from core.constants import (
     DIRECTION_BUY,
     SIGNAL_COL_DIRECTION,
 )
-from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_ST
+from core.constants import (
+    FLOAT_TOLERANCE,
+    LIMIT_UP_PCT_BEIJING,
+    LIMIT_UP_PCT_CYTECH,
+    LIMIT_UP_PCT_ST,
+    PRICE_TICK_A_SHARE,
+)
 from core.logging import log_info, log_warn
 from trading.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
@@ -212,13 +218,17 @@ def precheck_tradable(
                             if st_name_mask.any():
                                 up_pct[st_name_mask] = LIMIT_UP_PCT_ST
 
-                    flat = (
-                        (np.abs(open1 - high1) <= FLOAT_TOLERANCE)
-                        & (np.abs(high1 - low1) <= FLOAT_TOLERANCE)
-                        & (np.abs(low1 - close1) <= FLOAT_TOLERANCE)
+                    raw_limit_up = prev_close * (1.0 + up_pct)
+                    limit_up = (
+                        np.floor(raw_limit_up / PRICE_TICK_A_SHARE + 0.5 + 1e-12)
+                        * PRICE_TICK_A_SHARE
                     )
-                    limit_up = prev_close * (1.0 + up_pct)
-                    lock = active_mask & flat & (prev_close > 0) & (close1 >= (limit_up - FLOAT_TOLERANCE))
+                    lock = (
+                        active_mask
+                        & (prev_close > 0)
+                        & (low1 >= (limit_up - FLOAT_TOLERANCE))
+                        & (close1 >= (limit_up - FLOAT_TOLERANCE))
+                    )
                     if lock.any():
                         drop_limit += int(lock.sum())
                         keep_mask[vpos[lock]] = False

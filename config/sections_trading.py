@@ -130,7 +130,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             _PORTFOLIO_SECTION,
             "engine",
             env="PORTFOLIO_ENGINE",
-            fallback="legacy",
+            fallback="slot_broker",
             lower=True,
         ),
         empty_reentry_mode=_pick_section_text(

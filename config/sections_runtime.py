@@ -233,6 +233,14 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         signal_read_fail_ratio=_pick_section_float(
             parser, "run", "signal_read_fail_ratio", env="SIGNAL_READ_FAIL_RATIO", fallback="0.0", default=0.0
         ),
+        signal_available_at=_pick_section_text(
+            parser,
+            "run",
+            "signal_available_at",
+            env="SIGNAL_AVAILABLE_AT",
+            fallback="after_close",
+            lower=True,
+        ),
         exec_buy_timing=_pick_section_text(
             parser, "run", "exec_buy_timing", env="EXEC_BUY_TIMING", fallback="next_open", lower=True
         ),
