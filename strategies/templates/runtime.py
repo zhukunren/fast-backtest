@@ -47,10 +47,16 @@ class TemplateRuntime:
         if features is None or features.empty:
             raise ValueError("build_market_features_hook() returned an empty DataFrame.")
 
+        rank_specs = self.strategy_meta.get("market_rank_specs", []) or []
+        feature_cols = [
+            str(item.get("feature_col", "")).strip()
+            for item in rank_specs
+            if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
+        ]
         required = {
             "trade_date",
             "stock_code",
-            str(self.strategy_meta.get("market_feature_source_col", "score") or "score"),
+            *feature_cols,
         }
         missing = required - set(features.columns)
         if missing:

@@ -28,9 +28,9 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
 
     feature_df = strategy.build_market_features(df)
     ranked_df = df.merge(feature_df, on=["trade_date", "stock_code"], how="left", sort=False)
-    ranked_df["market_rank"] = 1
-    ranked_df["market_rank_count"] = 1
-    ranked_df["market_pct_rank"] = 1.0
+    ranked_df["cross_section_rank"] = 1
+    ranked_df["cross_section_rank_count"] = 1
+    ranked_df["cross_section_pct_rank"] = 1.0
 
     out = strategy.trade_function(ranked_df)
 
@@ -47,6 +47,15 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
         "ma_60",
         "volume_ratio_20",
     ]
+    assert strategy.STRATEGY_META["market_rank_specs"] == [
+        {
+            "feature_col": "cross_section_score",
+            "rank_col": "cross_section_rank",
+            "pct_col": "cross_section_pct_rank",
+            "count_col": "cross_section_rank_count",
+            "ascending": False,
+        },
+    ]
     assert strategy.STRATEGY_META["market_feature_passthrough_cols"] == [
         "mom_20",
         "mom_60",
@@ -56,7 +65,7 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
     ]
     assert "cross_section_score" in out.columns
     assert "mom_20" in out.columns
-    assert "market_rank" in out.columns
+    assert "cross_section_rank" in out.columns
     assert "buy_signal_raw" in out.columns
     assert "sell_signal_raw" in out.columns
     assert "direction" in out.columns
@@ -67,7 +76,7 @@ def test_cross_sectional_momentum_rank_strategy_spec_passthrough_contract() -> N
     spec = get_strategy_spec(module=strategy)
 
     assert spec.use_market_features is True
-    assert spec.market_feature_source_col == "cross_section_score"
+    assert [item.to_dict() for item in spec.market_rank_specs] == strategy.STRATEGY_META["market_rank_specs"]
     assert spec.market_feature_passthrough_cols == (
         "mom_20",
         "mom_60",

@@ -44,8 +44,9 @@ python tools/run_curated_regression.py --group gate
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
 - 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
-  `use_market_features`、`market_feature_source_col`、`market_feature_passthrough_cols`，
-  并拒绝已移除的 `use_market_rank`、`market_rank_feature_col`、`market_rank_passthrough_cols`。
+  `use_market_features`、`market_rank_specs`、`market_feature_passthrough_cols`，
+  并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`
+  等旧单 rank 字段。
   `STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION`、`STRATEGY_LIMITS` 只允许作为 dict 静态声明，不驱动回测执行。
 - `tools/strategy_static_check.py` 会读取 `STRATEGY_LIMITS` 并对超预算的 rolling 窗口、rolling 次数、
   df 列赋值数量和 buy/sell 条件复杂度生成 warning；这些 warning 不会把策略判为失败。

@@ -29,19 +29,59 @@ def _price_frame(code: str, closes: list[float]) -> pd.DataFrame:
     )
 
 
+def _make_spec(
+    *,
+    feature_col: str = "score",
+    rank_col: str = "market_rank",
+    pct_col: str = "market_pct_rank",
+    count_col: str = "market_rank_count",
+    ascending: bool = False,
+    passthrough_cols: tuple[str, ...] = (),
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        use_market_features=True,
+        market_rank_specs=(
+            SimpleNamespace(
+                feature_col=feature_col,
+                rank_col=rank_col,
+                pct_col=pct_col,
+                count_col=count_col,
+                ascending=ascending,
+            ),
+        ),
+        market_feature_passthrough_cols=passthrough_cols,
+    )
+
+
+def _make_multi_spec() -> SimpleNamespace:
+    return SimpleNamespace(
+        use_market_features=True,
+        market_rank_specs=(
+            SimpleNamespace(
+                feature_col="momentum",
+                rank_col="momentum_rank",
+                pct_col="momentum_pct_rank",
+                count_col="momentum_rank_count",
+                ascending=False,
+            ),
+            SimpleNamespace(
+                feature_col="volatility",
+                rank_col="low_vol_rank",
+                pct_col="low_vol_pct_rank",
+                count_col="low_vol_rank_count",
+                ascending=True,
+            ),
+        ),
+        market_feature_passthrough_cols=("quality",),
+    )
+
+
 def test_build_market_rank_store_computes_daily_full_universe_rank() -> None:
     price_cache = {
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
 
     strategy = SimpleNamespace(
         build_market_features=lambda df: df.loc[:, ["trade_date", "stock_code", "close"]].rename(
@@ -80,20 +120,58 @@ def test_build_market_rank_store_computes_daily_full_universe_rank() -> None:
     assert store.diagnostics["n_jobs"] == 1
 
 
+def test_build_market_rank_store_computes_multiple_rank_specs_independently() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(
+                [
+                    "2024-01-02",
+                    "2024-01-02",
+                    "2024-01-02",
+                    "2024-01-03",
+                    "2024-01-03",
+                    "2024-01-03",
+                ]
+            ),
+            "stock_code": ["AAA.SZ", "BBB.SZ", "CCC.SZ", "AAA.SZ", "BBB.SZ", "CCC.SZ"],
+            "momentum": [0.10, 0.30, 0.20, 0.40, 0.10, 0.20],
+            "volatility": [0.30, 0.10, 0.20, 0.20, None, 0.10],
+            "quality": [1.0, 2.0, 3.0, 1.5, 2.5, 3.5],
+        }
+    )
+
+    store = build_market_rank_store_from_feature_panel(
+        feature_panel=panel,
+        stock_code_list=["AAA.SZ", "BBB.SZ", "CCC.SZ"],
+        spec=_make_multi_spec(),
+    )
+
+    assert store is not None
+    aaa = store.get("AAA.SZ")
+    bbb = store.get("BBB.SZ")
+    ccc = store.get("CCC.SZ")
+    assert aaa is not None
+    assert bbb is not None
+    assert ccc is not None
+    assert aaa["momentum_rank"].tolist() == [3, 1]
+    assert bbb["momentum_rank"].tolist() == [1, 3]
+    assert ccc["momentum_rank"].tolist() == [2, 2]
+    assert aaa["low_vol_rank"].tolist() == [3, 2]
+    assert bbb["low_vol_rank"].iloc[0] == 1
+    assert pd.isna(bbb["low_vol_rank"].iloc[1])
+    assert ccc["low_vol_rank"].tolist() == [2, 1]
+    assert aaa["momentum_rank_count"].tolist() == [3, 3]
+    assert aaa["low_vol_rank_count"].tolist() == [3, 2]
+    assert aaa["quality"].tolist() == [1.0, 1.5]
+
+
 def test_build_market_rank_store_parallel_feature_build_matches_serial(monkeypatch) -> None:
     price_cache = {
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
         "CCC.SZ": _price_frame("CCC.SZ", [25.0, 25.0]),
     }
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
 
     strategy = SimpleNamespace(
         build_market_features=lambda df: pd.DataFrame(
@@ -138,15 +216,7 @@ def test_build_market_rank_store_injects_passthrough_feature_columns() -> None:
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_feature_passthrough_cols=("momentum",),
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec(passthrough_cols=("momentum",))
 
     strategy = SimpleNamespace(
         build_market_features=lambda df: pd.DataFrame(
@@ -185,15 +255,7 @@ def test_build_market_rank_store_from_feature_panel_uses_existing_features() -> 
             "momentum": [0.1, 0.3, 0.2, 0.15],
         }
     )
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_feature_passthrough_cols=("momentum",),
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec(passthrough_cols=("momentum",))
 
     store = build_market_rank_store_from_feature_panel(
         feature_panel=panel,
@@ -214,15 +276,7 @@ def test_attach_market_rank_columns_keeps_existing_passthrough_without_suffixes(
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_feature_passthrough_cols=("momentum",),
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec(passthrough_cols=("momentum",))
 
     strategy = SimpleNamespace(
         build_market_features=lambda df: pd.DataFrame(
@@ -264,14 +318,7 @@ def test_attach_market_rank_columns_keeps_existing_feature_for_feature_panel_sto
             "score": [10.0, 20.0],
         }
     )
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
     store = build_market_rank_store_from_feature_panel(
         feature_panel=panel,
         stock_code_list=["AAA.SZ", "BBB.SZ"],
@@ -303,14 +350,7 @@ def test_attach_market_rank_columns_to_panel_injects_rank_once() -> None:
             "score": [10.0, 20.0],
         }
     )
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
     store = build_market_rank_store_from_feature_panel(
         feature_panel=panel,
         stock_code_list=["AAA.SZ", "BBB.SZ"],
@@ -331,14 +371,7 @@ def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns()
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
     strategy = SimpleNamespace(
         build_market_features=lambda df: pd.DataFrame(
             {
@@ -369,17 +402,10 @@ def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns()
 
 
 def test_build_market_rank_store_rejects_missing_feature_column() -> None:
-    spec = SimpleNamespace(
-        use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
-    )
+    spec = _make_spec()
     strategy = SimpleNamespace(build_market_features=lambda df: df.loc[:, ["trade_date", "stock_code"]])
 
-    with pytest.raises(StrategyError, match="build_market_features 缺少列"):
+    with pytest.raises(StrategyError, match="build_market_features 缺少 rank 源列"):
         build_market_rank_store(
             stock_code_list=["AAA.SZ"],
             start_time_read="20240102",

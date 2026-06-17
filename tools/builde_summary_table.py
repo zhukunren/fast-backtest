@@ -18,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Mapping, Sequence
 
+import pandas as pd
+
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -36,14 +38,18 @@ from data.mysql_support import (  # noqa: E402
 
 
 DEFAULT_TARGET_TABLE = "stock_daily_all"
+TUSHARE_STOCK_BASIC_FIELDS = "ts_code,symbol,name,area,industry,list_date"
 _STOCK_TABLE_RE = re.compile(r"^(?P<code>\d{6})_(?P<market>sz|sh|bj)$", re.IGNORECASE)
 _STOCK_CODE_RE = re.compile(r"^(?P<code>\d{6})\.(?P<market>SZ|SH|BJ)$", re.IGNORECASE)
 _SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")
 _FRONT_COLUMNS = (
     "stock_code",
     "ts_code",
+    "symbol",
     "name",
+    "area",
     "industry",
+    "list_date",
     "trade_date",
     "open",
     "high",
@@ -63,6 +69,14 @@ _CANONICAL_ALIASES = {
     "volume": ("volume", "vol"),
     "vol": ("vol", "volume"),
 }
+_TUSHARE_STOCK_BASIC_COLUMN_TYPES = {
+    "ts_code": "VARCHAR(20)",
+    "symbol": "VARCHAR(20)",
+    "name": "VARCHAR(100)",
+    "area": "VARCHAR(100)",
+    "industry": "VARCHAR(100)",
+    "list_date": "DATE",
+}
 
 
 @dataclass(frozen=True)
@@ -77,6 +91,7 @@ class SourceTable:
     table_name: str
     stock_code: str
     columns: Mapping[str, SourceColumn]
+    metadata: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +167,101 @@ def _parse_date(value: str | None, *, field: str) -> date | None:
         except ValueError:
             continue
     raise DataValidationError(f"{field} 必须是 YYYYMMDD 或 YYYY-MM-DD: {value!r}")
+
+
+def _parse_tushare_date(value: object) -> date | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    for fmt in ("%Y%m%d", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _clean_tushare_text(value: object) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _normalize_tushare_stock_basic_frame(df: pd.DataFrame) -> dict[str, Mapping[str, object]]:
+    if df is None or df.empty:
+        raise DataSourceError("TuShare stock_basic 返回为空")
+    if "ts_code" not in df.columns:
+        raise DataValidationError("TuShare stock_basic 缺少 ts_code 列")
+
+    work = df.copy()
+    work["ts_code"] = work["ts_code"].astype(str).str.strip().str.upper()
+    work = work.loc[work["ts_code"].map(lambda value: _STOCK_CODE_RE.fullmatch(value) is not None)].copy()
+    if work.empty:
+        raise DataValidationError("TuShare stock_basic 未返回合法 A 股 ts_code")
+    work = work.drop_duplicates(subset=["ts_code"], keep="last").sort_values("ts_code", key=lambda s: s.str.casefold())
+
+    out: dict[str, Mapping[str, object]] = {}
+    for row in work.to_dict(orient="records"):
+        ts_code = str(row["ts_code"]).strip().upper()
+        meta: dict[str, object] = {"ts_code": ts_code}
+        for col in ("symbol", "name", "area", "industry"):
+            text = _clean_tushare_text(row.get(col))
+            if text is not None:
+                meta[col] = text
+        list_date = _parse_tushare_date(row.get("list_date"))
+        if list_date is not None:
+            meta["list_date"] = list_date
+        out[ts_code] = meta
+    return out
+
+
+def _load_tushare_stock_basic(*, cfg) -> dict[str, Mapping[str, object]]:
+    try:
+        import tushare as ts
+    except Exception as exc:
+        raise DataSourceError(f"tushare 未安装，无法在线获取股票列表: {exc}") from exc
+
+    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
+    try:
+        pro = ts.pro_api(token) if token else ts.pro_api()
+        data = pro.stock_basic(
+            exchange="",
+            list_status="L",
+            fields=TUSHARE_STOCK_BASIC_FIELDS,
+        )
+    except Exception as exc:
+        raise DataSourceError(
+            "TuShare stock_basic 获取失败: "
+            f"token={'set' if bool(token) else 'missing'} err={exc}"
+        ) from exc
+    return _normalize_tushare_stock_basic_frame(data)
+
+
+def _metadata_include_tables(metadata_by_stock: Mapping[str, Mapping[str, object]]) -> set[str]:
+    return {
+        table_name_from_stock_code(stock_code).lower()
+        for stock_code in metadata_by_stock
+    }
+
+
+def _attach_source_metadata(
+    source_tables: Sequence[SourceTable],
+    metadata_by_stock: Mapping[str, Mapping[str, object]],
+) -> list[SourceTable]:
+    if not metadata_by_stock:
+        return list(source_tables)
+    out: list[SourceTable] = []
+    for source in source_tables:
+        out.append(
+            SourceTable(
+                table_name=source.table_name,
+                stock_code=source.stock_code,
+                columns=source.columns,
+                metadata=metadata_by_stock.get(source.stock_code),
+            )
+        )
+    return out
 
 
 def _parse_requested_columns(raw: str | None) -> tuple[str, ...] | None:
@@ -450,6 +560,16 @@ def _build_target_columns(
     }
 
     for source in source_tables:
+        for col_name, sql_type in _TUSHARE_STOCK_BASIC_COLUMN_TYPES.items():
+            if col_name == "ts_code":
+                continue
+            if not source.metadata or col_name not in source.metadata:
+                continue
+            if requested_columns is not None and col_name not in requested:
+                continue
+            existing = sql_types.get(col_name)
+            sql_types[col_name] = sql_type if existing is None else merge_sql_types(existing, sql_type)
+
         for col_name, col in source.columns.items():
             if col_name == "stock_code":
                 continue
@@ -594,18 +714,22 @@ def build_insert_select_sql(
     insert_cols = _quote_columns(target_col_names)
 
     select_exprs: list[str] = []
+    metadata = dict(source_table.metadata or {})
+    metadata["ts_code"] = metadata.get("ts_code") or source_table.stock_code
+    meta_params: dict[str, object] = {}
     for col_name in target_col_names:
         col_ident = _quote_sql_identifier(col_name, kind="column")
         if col_name == "stock_code":
             select_exprs.append(f":stock_code AS {col_ident}")
             continue
         if col_name == "ts_code":
-            source_ts = source_table.columns.get("ts_code") or source_table.columns.get("stock_code")
-            if source_ts is None:
-                select_exprs.append(f":stock_code AS {col_ident}")
-            else:
-                source_col = _quote_sql_identifier(source_ts.source_name, kind="column")
-                select_exprs.append(f"COALESCE(NULLIF(CAST({source_col} AS CHAR), ''), :stock_code) AS {col_ident}")
+            meta_params["meta_ts_code"] = metadata.get("ts_code") or source_table.stock_code
+            select_exprs.append(f":meta_ts_code AS {col_ident}")
+            continue
+        if col_name in metadata:
+            param_name = f"meta_{col_name}"
+            meta_params[param_name] = metadata[col_name]
+            select_exprs.append(f":{param_name} AS {col_ident}")
             continue
 
         source_col = _source_column_for_target(source_table, col_name)
@@ -621,6 +745,7 @@ def build_insert_select_sql(
     ) or "`stock_code` = `stock_code`"
     where_sql, params = _build_where_clause(start_date, end_date)
     params["stock_code"] = source_table.stock_code
+    params.update(meta_params)
     select_sql = ",\n       ".join(select_exprs)
     sql = (
         f"INSERT INTO {target_ident} ({insert_cols})\n"
@@ -796,6 +921,14 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
     requested_columns = _parse_requested_columns(args.columns)
     workers = max(1, int(args.workers or 1))
     engine = _build_engine_for_workers(db_name, cfg=cfg, workers=workers)
+    stock_metadata: dict[str, Mapping[str, object]] = {}
+    stock_list_source = str(getattr(args, "stock_list_source", "tushare") or "tushare").strip().lower()
+    if stock_list_source == "tushare":
+        stock_metadata = _load_tushare_stock_basic(cfg=cfg)
+        online_tables = _metadata_include_tables(stock_metadata)
+        include_tables = online_tables if include_tables is None else include_tables & online_tables
+        if not include_tables:
+            raise DataValidationError("TuShare 在线股票列表与 --include 没有交集，无法构建总表")
 
     table_names = _discover_source_table_names(
         engine,
@@ -807,6 +940,7 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
     source_tables = _load_source_tables(engine, db_name=db_name, table_names=table_names)
     if not source_tables:
         raise DataValidationError(f"未发现可聚合的单股表: db={db_name!r}")
+    source_tables = _attach_source_metadata(source_tables, stock_metadata)
 
     target_columns = _build_target_columns(source_tables, requested_columns=requested_columns)
     started = time.perf_counter()
@@ -814,7 +948,8 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
     print(
         "summary_table_plan "
         f"db={db_name} target={target_table} sources={len(source_tables)} "
-        f"columns={len(target_columns)} workers={workers} dry_run={bool(args.dry_run)}"
+        f"columns={len(target_columns)} workers={workers} dry_run={bool(args.dry_run)} "
+        f"stock_list_source={stock_list_source} stock_list_count={len(stock_metadata) or 'mysql_tables'}"
     )
     print(
         "summary_table_sources_head "
@@ -878,6 +1013,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--db", default="", help="源库/目标库，默认读取 config.ini 的 mysql.stock_db。")
     parser.add_argument("--target-table", default=DEFAULT_TARGET_TABLE, help=f"目标总表名，默认 {DEFAULT_TARGET_TABLE}。")
+    parser.add_argument(
+        "--stock-list-source",
+        choices=["tushare", "mysql_tables"],
+        default="tushare",
+        help=(
+            "股票清单来源：tushare=每次在线获取当前正常上市股票列表并过滤单股表；"
+            "mysql_tables=旧行为，直接扫描库内单股表。默认 tushare。"
+        ),
+    )
     parser.add_argument("--include", default="", help="只处理这些股票代码或表名，逗号分隔，例如 000001.SZ,600000.SH。")
     parser.add_argument("--limit", type=int, default=0, help="最多处理多少张单股表；0 表示不限。")
     parser.add_argument("--start-date", default="", help="可选起始交易日，YYYYMMDD 或 YYYY-MM-DD。")

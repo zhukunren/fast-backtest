@@ -39,8 +39,9 @@ python main.py
 - rolling / shift 前必须按 `trade_date` 排序。
 - `sort_spec` 的列必须存在且为可排序数值。
 - 策略只输出原始信号，交易状态机由引擎执行。
-- 设置 `STRATEGY_META["use_market_features"]=True` 后，可选 `build_market_features(df)` 作为市场特征预计算层，生成排名源特征和 passthrough 特征；框架会注入源特征、`market_rank`、`market_pct_rank`、`market_rank_count` 及声明的透传列，最终 `score/buy_cond/sell_cond` 仍在 `trade_function(df)` 中统一生成。
-- `market_feature_source_col` 是市场特征主列；`market_feature_passthrough_cols` 是额外透传列。旧字段 `market_rank_feature_col` / `market_rank_passthrough_cols` 已移除。
+- 设置 `STRATEGY_META["use_market_features"]=True` 后启用市场特征预计算层，必须配置 `market_rank_specs`，并由 `build_market_features(df)` 生成每个 `feature_col` 和 passthrough 特征；框架会按日分别注入每组 `rank_col/pct_col/count_col` 及声明的透传列，最终 `score/buy_cond/sell_cond` 仍在 `trade_function(df)` 中统一生成。
+- `market_rank_specs` 是唯一横截面 rank 契约；旧的单 rank 字段 `market_feature_source_col`、`market_rank_ascending`、`market_rank_output_col`、`market_rank_pct_col`、`market_rank_count_col` 已移除。
+- 模板默认单 rank 示例输出 `market_rank/market_pct_rank/market_rank_count`；多 rank 策略应按因子语义命名，例如 `mom_rank/mom_pct_rank/mom_rank_count`。
 - 可选 `build_panel_features(panel)` / `build_panel_signals(panel)` 支持 panel fast path，但仍属于 V1 主引擎能力。
 - 字段单位见 `docs/strategy_field_dictionary.md`。
 

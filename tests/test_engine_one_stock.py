@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.engine_one_stock import backtest_one_stock
 from backtest.market_rank import MarketRankStore
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.strategy_spec import MarketRankSpec
 
 
 pytestmark = pytest.mark.unit
@@ -176,10 +177,18 @@ def test_backtest_one_stock_attaches_market_rank_before_trade_func():
                 }
             )
         },
-        feature_col="score",
-        rank_col="market_rank",
-        pct_col="market_pct_rank",
-        count_col="market_rank_count",
+        rank_specs=(
+            MarketRankSpec(
+                feature_col="score",
+                rank_col="market_rank",
+                pct_col="market_pct_rank",
+                count_col="market_rank_count",
+                ascending=False,
+            ),
+        ),
+        feature_cols=("score",),
+        rank_output_cols=("market_rank", "market_pct_rank", "market_rank_count"),
+        merge_value_cols=("score", "market_rank", "market_pct_rank", "market_rank_count"),
         row_count=2,
         stock_count=1,
         date_count=2,

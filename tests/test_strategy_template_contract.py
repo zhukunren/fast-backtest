@@ -65,13 +65,15 @@ def test_template_declares_market_feature_layer_semantics() -> None:
     for token in (
         "市场特征预计算层",
         "Market Feature Layer",
-        "market_feature_source_col",
+        "market_rank_specs",
         "market_feature_passthrough_cols",
         "market_pct_rank",
         "market_rank_count",
+        "rank_col/pct_col/count_col",
+        "MARKET_RANK_SPECS_CHAIN",
         "Sort Feature Layer",
         "最终排序分数",
-        "market_rank 只是可选输入列",
+        "market_rank/mom_rank/low_vol_rank",
         "最终 score 和交易条件仍在 trade_function 中组合",
         "AI_QUICK_DECISION_GUIDE",
         "use_market_features=True 表示启用 Market Feature Layer",
@@ -123,9 +125,11 @@ def test_template_readme_declares_single_template_source_of_truth() -> None:
     assert "STRATEGY_SEMANTICS" in readme
     assert "STRATEGY_DESCRIPTION" in readme
     assert "STRATEGY_LIMITS" in readme
-    assert "market_feature_source_col" in readme
+    assert "market_rank_specs" in readme
     assert "透传列" in readme
     assert "market_pct_rank" in readme
+    assert "market_feature_source_col" not in _template_text()
+    assert "market_rank_ascending" not in _template_text()
     assert "use_market_rank" not in _template_text()
     assert "market_rank_feature_col" not in _template_text()
     assert "market_rank_passthrough_cols" not in _template_text()

@@ -44,9 +44,9 @@ def test_build_panel_signals_matches_ranked_single_stock_trade_function_raw_sign
 
     key_cols = [
         "cross_section_score",
-        "market_rank",
-        "market_rank_count",
-        "market_pct_rank",
+        "cross_section_rank",
+        "cross_section_rank_count",
+        "cross_section_pct_rank",
         SIGNAL_COL_BUY_RAW,
         SIGNAL_COL_SELL_RAW,
     ]
@@ -59,7 +59,7 @@ def test_build_panel_signals_matches_ranked_single_stock_trade_function_raw_sign
         pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
         assert actual[SIGNAL_COL_BUY_RAW].tolist() == expected[SIGNAL_COL_BUY_RAW].tolist()
         assert actual[SIGNAL_COL_SELL_RAW].tolist() == expected[SIGNAL_COL_SELL_RAW].tolist()
-        for col in ("cross_section_score", "market_rank", "market_rank_count", "market_pct_rank"):
+        for col in ("cross_section_score", "cross_section_rank", "cross_section_rank_count", "cross_section_pct_rank"):
             np.testing.assert_allclose(
                 actual[col].to_numpy(dtype=float),
                 expected[col].to_numpy(dtype=float),

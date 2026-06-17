@@ -30,9 +30,14 @@ STANDARD_SIGNAL_CONSTANTS = {
 }
 REMOVED_META_KEYS = {
     "use_market_rank": "use_market_features",
-    "market_rank_feature_col": "market_feature_source_col",
+    "market_feature_source_col": "market_rank_specs",
+    "market_rank_feature_col": "market_rank_specs",
     "market_rank_passthrough_cols": "market_feature_passthrough_cols",
-    "market_rank_col": "market_feature_source_col",
+    "market_rank_col": "market_rank_specs",
+    "market_rank_ascending": "market_rank_specs",
+    "market_rank_output_col": "market_rank_specs",
+    "market_rank_pct_col": "market_rank_specs",
+    "market_rank_count_col": "market_rank_specs",
 }
 ALLOWED_SIGNAL_WRITER_FUNCTIONS = {
     "finalize_signals",

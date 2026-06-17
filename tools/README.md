@@ -50,8 +50,8 @@ python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 
 ## 数据
 
-- `tools/build_panel_parquet.py`：从 MySQL 总表构建本地 Parquet panel。
-- `tools/update_panel_cache.py`：日常增量刷新本地 panel。
+- `tools/build_panel_parquet.py`：默认从 TuShare 在线行情构建本地 Parquet panel；显式 `--source summary_table` 时才读 MySQL 总表。
+- `tools/update_panel_cache.py`：日常增量刷新本地 panel，默认走 TuShare。
 - `tools/check_summary_table_indexes.py`：检查 MySQL 总表索引。
 - `tools/prewarm_price_l2_cache.py`：预热 Parquet L2 行情缓存。
 - `tools/data_quality_audit.py`：数据质量审计。
@@ -59,9 +59,12 @@ python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 
 ```powershell
 python tools/update_panel_cache.py
-python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify
+python tools/build_panel_parquet.py --start-date 20240101 --end-date 20260609 --output data/panel_cache/stock_daily --tushare-workers auto --verify
+python tools/build_panel_parquet.py --source summary_table --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify
 python tools/data_quality_audit.py --target local-source
 ```
+
+`--tushare-workers auto` 为默认值，自动线程上限默认 4；如需调整可设置 `TUSHARE_AUTO_WORKERS_MAX` 或显式传入线程数。
 
 ## 策略
 

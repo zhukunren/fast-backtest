@@ -41,6 +41,15 @@ def test_factory_strategy_exposes_cross_sectional_protocol_hooks() -> None:
             "portfolio_num_j": 1,
             "portfolio_num_i": 1,
             "use_market_features": True,
+            "market_rank_specs": [
+                {
+                    "feature_col": "score",
+                    "rank_col": "market_rank",
+                    "pct_col": "market_pct_rank",
+                    "count_col": "market_rank_count",
+                    "ascending": False,
+                },
+            ],
         },
         build_market_features=_identity_frame,
         build_panel_features=_identity_frame,

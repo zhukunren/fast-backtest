@@ -7,8 +7,8 @@ AI_EXECUTION_MAP:
 1. 回测框架导入本模块，并读取 Strategy、STRATEGY_META、STRATEGY_SEMANTICS、
    STRATEGY_DESCRIPTION 与 STRATEGY_LIMITS。
 2. 若 STRATEGY_META["use_market_features"] = True，框架常规路径会对每只股票单独调用
-   build_market_features(single_stock_df)，再拼接全市场结果；用返回的 market_feature_source_col
-   按 trade_date 计算 market_rank/market_pct_rank/market_rank_count，并把特征列、排名列和
+   build_market_features(single_stock_df)，再拼接全市场结果；用 market_rank_specs 声明的
+   feature_col 按 trade_date 分别计算多组 rank/pct_rank/count 列，并把源特征列、排名列和
    market_feature_passthrough_cols 按 trade_date/stock_code 注入后续信号流程。
 3. 框架对每只股票调用 trade_function(df)，AI 可自由计算任意指标、因子、模型分数或中间列；
    模板不限制计算方法，只要求最终生成 sort_spec 引用列、buy_cond、sell_cond，并交给 apply_guardrails()。
@@ -47,8 +47,8 @@ AI_QUICK_DECISION_GUIDE:
 - 改复杂度预算：修改 STRATEGY_LIMITS，给静态检查器提供 warning 阈值；它默认不限制 AI 研究能力。
 - 改入场/出场逻辑：自由修改 conditions，只要最终生成 bool 型 buy_cond/sell_cond。
 - 改 TopN 排序：修改 topn_features 生成排序列，并同步 STRATEGY_META["sort_spec"]。
-- 使用横截面/市场特征：设置 STRATEGY_META["use_market_features"]=True，修改 build_market_features，
-  再在 trade_function 中自由使用注入列。
+- 使用横截面/市场特征：设置 STRATEGY_META["use_market_features"]=True，配置 market_rank_specs，
+  修改 build_market_features 返回所有 feature_col，再在 trade_function 中自由使用注入的多组 rank 列。
 - 改指数择时：修改 build_time_ok 与 STRATEGY_META["use_index_timing"]。
 - 改板块择时或板块成分过滤：修改 build_board_time_ok、board_index_codes、use_board_timing、
   require_board_member。
@@ -65,7 +65,7 @@ AI_QUICK_DECISION_GUIDE:
 - 示例代码仅为示例，不是推荐上限或强制范式；signal_strength/entry_gate 都可删除、替换或不用。
 - score 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 signal_strength。
 - 函数只约束返回格式：sort_spec 引用的列必须在 trade_function 返回 df 中存在，且应为数值列；NaN 建议填 -1e9。
-  这些列可以是最终 score，也可以是 trade_function 里组合出的其它排序列，或注入的 market_rank/market_pct_rank。
+  这些列可以是最终 score，也可以是 trade_function 里组合出的其它排序列，或注入的 mom_rank/low_vol_rank 等排名列。
 - buy_cond/sell_cond 必须是与 df.index 对齐的 bool Series，并在条件区末尾 fillna(False)。
 - 严禁使用未来数据，例如 shift(-1)、未来窗口、把 t+1 价格用于 t 日信号。
 
@@ -174,22 +174,38 @@ STRATEGY_LIMITS = {
 # 约束：
 # - sort_spec 必填；必须在 trade_function 返回的 df 中存在，且尽量为数值型（越大越优先用 '-' 降序）
 # - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
-# - 若需要市场特征预计算层，设置 use_market_features=True，并修改 build_market_features()
-# - use_market_features=True 表示启用 Market Feature Layer，不代表最终必须按 market_rank 排序
-# - build_market_features 必须返回 market_feature_source_col；可额外返回 market_feature_passthrough_cols 声明的列
-# - 框架会基于 market_feature_source_col 生成 market_rank/market_pct_rank/market_rank_count 并注入 trade_function
-# - sort_spec 可引用默认 score，也可引用注入的 market_rank/market_pct_rank 或其它数值列；最终排序语义放在 trade_function
+# - 若需要市场特征预计算层，设置 use_market_features=True，配置 market_rank_specs，并修改 build_market_features()
+# - use_market_features=True 表示启用 Market Feature Layer，不代表最终必须直接按某个 rank 排序
+# - build_market_features 必须返回每个 market_rank_specs[].feature_col；可额外返回 market_feature_passthrough_cols 声明的列
+# - 框架会基于每个 feature_col 分别生成 rank_col/pct_col/count_col 并注入 trade_function
+# - sort_spec 可引用默认 score，也可引用注入的 mom_rank/low_vol_rank 等排名列；最终排序语义放在 trade_function
 # - sort_spec 支持三种写法：
 #     1) "-a, b"（逗号分隔字符串）
 #     2) ["-a", "b"]（列表）
 #     3) [("a", False), ("b", True)]（二元组列表，False=降序）
+# MARKET_RANK_SPECS_CHAIN:
+#   1) build_market_features(df) 的 df 通常是单只股票日线，只能生成单票时序因子；
+#      不要在这里做横截面 rank，因为此处没有完整市场截面。
+#   2) market_rank_specs 声明每个横截面 rank 的源因子、输出列名和排序方向。
+#      ascending=False 表示因子越大排名越靠前；ascending=True 表示因子越小排名越靠前。
+#   3) 框架拼接所有股票后，按 trade_date 对每个 feature_col 分别生成 rank_col/pct_col/count_col。
+#      每个 rank 独立过滤自身 NaN，因此不同因子的 count_col 可以不同。
+#   4) trade_function(df) 会收到这些注入列；若策略需要横截面排名，
+#      必须在 trade_function 中使用这些 rank/pct_rank/count 列生成 score/buy_cond/sell_cond。
 # ==========================================================
 STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_market_features": False,  # True=启用 Market Feature Layer，先生成并注入市场特征/排名列
-    "market_feature_source_col": "score",  # 用于计算 market_rank/market_pct_rank 的源特征列
+    "market_rank_specs": [  # True 时必填；支持一组或多组横截面 rank
+        {
+            "feature_col": "score",       # build_market_features 返回的排名源因子列
+            "rank_col": "market_rank",    # 注入 trade_function 的名次列，1=最优
+            "pct_col": "market_pct_rank", # 注入 trade_function 的百分位名次，越小越靠前
+            "count_col": "market_rank_count", # 当日该因子的有效股票数
+            "ascending": False,           # False=因子越大越好；True=因子越小越好
+        },
+    ],
     "market_feature_passthrough_cols": [],  # build_market_features 中需要原样注入 trade_function 的额外特征列
-    "market_rank_ascending": False,  # False=特征值越大排名越靠前；True=特征值越小排名越靠前
     "use_index_timing": True,  # 是否启用择时
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
@@ -225,9 +241,9 @@ STRATEGY_META = {
 # - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
 # - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
-# - 市场特征预计算层通过 STRATEGY_META["use_market_features"] 控制；启用后修改 build_market_features 的 market_features 区
+# - 市场特征预计算层通过 STRATEGY_META["use_market_features"] 控制；启用后配置 market_rank_specs 并修改 build_market_features 的 market_features 区
 # - use_market_features 不限制策略只能使用排名；它启用的是特征预计算/注入链路
-# - build_market_features 只产出可注入特征，最终 score/buy_cond/sell_cond 仍在 trade_function 中生成
+# - build_market_features 只产出可注入特征和 rank 源因子，最终 score/buy_cond/sell_cond 仍在 trade_function 中生成
 # - 指标、因子、模型和条件写法自由；模板只约束函数输出格式和回测语义
 # - signal_strength/entry_gate 只是默认示例中的可选中间列，AI 可删除、替换或不用
 # - score 可以跳过 signal_strength 直接生成；只要 sort_spec 引用列存在且为可排序数值即可
@@ -363,16 +379,16 @@ def _board_timing_builder(board_code: str):
 # Called by: 仅 use_market_features=True 时由框架调用。
 # Input: 常规路径下是单只股票的日线 df；框架会对多只股票分别调用后拼接全市场结果。
 #        若未来使用 panel fast path，语义仍相同：本层只声明可注入 trade_function 的特征列。
-# Must return: trade_date, stock_code, market_feature_source_col；可额外返回 market_feature_passthrough_cols。
+# Must return: trade_date, stock_code, 每个 market_rank_specs[].feature_col；可额外返回 market_feature_passthrough_cols。
 # Effect:
-# - 框架用 market_feature_source_col 按日计算 market_rank/market_pct_rank/market_rank_count。
-# - 框架把源特征列、排名列和 passthrough 列注入 trade_function(df)。
+# - 框架用 market_rank_specs 中每个 feature_col 按日分别计算 rank_col/pct_col/count_col。
+# - 框架把源特征列、所有排名列和 passthrough 列注入 trade_function(df)。
 # - 本层只生成可复用特征，不决定买卖，不写标准信号列；特征算法和指标方法自由。
 # - 默认不启用；启用方式：
 #   STRATEGY_META["use_market_features"] = True
-#   STRATEGY_META["market_feature_source_col"] = "你的排名源特征列"
+#   STRATEGY_META["market_rank_specs"] = [{"feature_col": "你的排名源特征列", ...}]
 #   STRATEGY_META["market_feature_passthrough_cols"] = ["可选透传列1", "可选透传列2"]
-# - sort_spec 最终由 trade_function 产生的列决定，可继续使用 ["-score"]，也可使用 ["+market_rank"] 等注入列
+# - sort_spec 最终由 trade_function 产生的列决定，可继续使用 ["-score"]，也可使用 ["+mom_rank"] 等注入列
 # - 不要在本函数里对单票 df 做 groupby("trade_date").rank()；横截面排名由框架拼接全市场后统一生成
 # - 禁止使用未来数据；shift/rolling 前必须按 trade_date 排序
 # ==========================================================
@@ -381,7 +397,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
 
     常规路径下，输入 df 是单只股票日线。AI 在这里自由计算单票时序特征、排名源特征和透传特征；
     框架负责把所有股票结果拼成市场面板，并按日期生成横截面排名列。
-    market_feature_source_col 是框架计算 market_rank/market_pct_rank 的源特征列。
+    market_rank_specs 声明框架计算多组 rank/pct_rank/count 的源特征列和输出列。
     market_feature_passthrough_cols 是需要原样注入 trade_function 的额外特征列。
     本函数不直接产生最终 buy_cond/sell_cond；最终 score 和交易条件仍在 trade_function 中组合。
     """
@@ -391,10 +407,16 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
     validate_required_columns(df)
 
-    feature_col = str(STRATEGY_META.get("market_feature_source_col", "score") or "score")
+    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
+    feature_cols = [
+        str(item.get("feature_col", "")).strip()
+        for item in rank_specs
+        if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
+    ]
+    feature_cols = list(dict.fromkeys(feature_cols)) or ["score"]
 
     # AI_EDIT_TASK: market_features
-    # 自由生成单票时序特征、排名源特征 feature_col 和可选 passthrough 特征。
+    # 自由生成单票时序特征、所有 market_rank_specs[].feature_col 和可选 passthrough 特征。
     # 不写标准信号列，不在这里决定买卖，不在这里做横截面 groupby rank。
     # <editable id="market_features">
     df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
@@ -411,7 +433,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
     vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
     vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
     raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
-    df[feature_col] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     # </editable>
 
     raw_passthrough = STRATEGY_META.get("market_feature_passthrough_cols", [])
@@ -421,14 +443,15 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
         passthrough_cols = [str(col).strip() for col in raw_passthrough if col is not None and str(col).strip()]
     else:
         passthrough_cols = []
-    return_cols = ["trade_date", "stock_code", feature_col]
+    return_cols = ["trade_date", "stock_code"]
+    return_cols.extend(col for col in feature_cols if col not in return_cols)
     return_cols.extend(col for col in passthrough_cols if col not in return_cols)
 
     missing_cols = [col for col in return_cols if col not in df.columns]
     if missing_cols:
         raise ValueError(
             "build_market_features missing declared columns: "
-            f"{missing_cols}; check market_feature_source_col/market_feature_passthrough_cols"
+            f"{missing_cols}; check market_rank_specs/market_feature_passthrough_cols"
         )
 
     return df.loc[:, return_cols].copy()
@@ -444,7 +467,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     AI_HOOK: trade_function
     Called by: 框架对每只股票单独调用。
     Input: 单只股票日线 df，至少包含 trade_date/stock_code/open/high/low/close/volume；
-           若启用市场特征层，还会包含 feature_col、market_rank、market_pct_rank、market_rank_count 和 passthrough 列。
+           若启用市场特征层，还会包含所有 rank 源 feature_col、rank_col/pct_col/count_col 和 passthrough 列。
     Must produce: STRATEGY_META["sort_spec"] 引用列、buy_cond、sell_cond，并在末尾交给 apply_guardrails()。
     Effect: apply_guardrails() 写标准信号列；后续成交、TopN、净值由框架处理。
 
@@ -508,14 +531,20 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 必须生成 STRATEGY_META["sort_spec"] 引用的数值列；计算方法、指标、模型和中间列自由。
     # signal_strength 只是默认示例中间列，AI 可删除、替换或不用。
     # score 可以直接由模型/因子/规则输出生成，不需要先生成 signal_strength。
-    # market_rank 只是可选输入列，不是独立于 trade_function 的第二套决策体系。
+    # market_rank/mom_rank/low_vol_rank 等只是可选输入列，不是独立于 trade_function 的第二套决策体系。
     # <editable id="topn_features">
     # ======示例： 生成 signal_strength 和 score；可替换为任意无未来数据的排序特征 ======
 
-    market_feature_col = str(STRATEGY_META.get("market_feature_source_col", "score") or "score")
-    if bool(STRATEGY_META.get("use_market_features", False)) and market_feature_col in df.columns:
+    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
+    rank_feature_cols = [
+        str(item.get("feature_col", "")).strip()
+        for item in rank_specs
+        if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
+    ]
+    primary_market_feature_col = rank_feature_cols[0] if rank_feature_cols else "score"
+    if bool(STRATEGY_META.get("use_market_features", False)) and primary_market_feature_col in df.columns:
         # 示例：把预计算市场特征纳入 signal_strength；AI 可改为任意组合。
-        raw_strength = pd.to_numeric(df[market_feature_col], errors="coerce")
+        raw_strength = pd.to_numeric(df[primary_market_feature_col], errors="coerce")
     else:
         # 趋势强度：短中长均线多头程度
         trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)

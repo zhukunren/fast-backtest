@@ -164,9 +164,14 @@ def validate_strategy(strategy: BaseStrategy) -> None:
         raise ValueError("STRATEGY_LIMITS 必须为 dict。")
     removed_meta_keys = {
         "use_market_rank": "use_market_features",
-        "market_rank_feature_col": "market_feature_source_col",
+        "market_feature_source_col": "market_rank_specs",
+        "market_rank_feature_col": "market_rank_specs",
         "market_rank_passthrough_cols": "market_feature_passthrough_cols",
-        "market_rank_col": "market_feature_source_col",
+        "market_rank_col": "market_rank_specs",
+        "market_rank_ascending": "market_rank_specs",
+        "market_rank_output_col": "market_rank_specs",
+        "market_rank_pct_col": "market_rank_specs",
+        "market_rank_count_col": "market_rank_specs",
     }
     for old_key, new_key in removed_meta_keys.items():
         if old_key in meta:
@@ -183,7 +188,7 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     if not isinstance(meta['portfolio_num_i'], int) or meta['portfolio_num_i'] < 1:
         raise ValueError("portfolio_num_i 必须为正整数")
 
-    from core.strategy_spec import parse_sort_spec, _require_bool, validate_board_timing_config
+    from core.strategy_spec import parse_market_rank_specs, parse_sort_spec, _require_bool, validate_board_timing_config
 
     parse_sort_spec(meta.get("sort_spec"))
     use_index_timing = False
@@ -195,6 +200,10 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     use_market_features = False
     if "use_market_features" in meta:
         use_market_features = _require_bool(meta.get("use_market_features"), field="use_market_features")
+    parse_market_rank_specs(
+        meta.get("market_rank_specs"),
+        use_market_features=use_market_features,
+    )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
         board_tokens = tuple(s.strip() for s in board_raw.split(",") if s.strip())

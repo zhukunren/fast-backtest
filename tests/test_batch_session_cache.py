@@ -93,11 +93,16 @@ def _make_market_rank_spec():
         portfolio_num_j=1,
         portfolio_num_i=1,
         use_market_features=True,
-        market_feature_source_col="score",
-        market_rank_ascending=False,
-        market_rank_output_col="market_rank",
-        market_rank_pct_col="market_pct_rank",
-        market_rank_count_col="market_rank_count",
+        market_rank_specs=(
+            SimpleNamespace(
+                feature_col="score",
+                rank_col="market_rank",
+                pct_col="market_pct_rank",
+                count_col="market_rank_count",
+                ascending=False,
+            ),
+        ),
+        market_feature_passthrough_cols=(),
     )
 
 

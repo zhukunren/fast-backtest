@@ -9,10 +9,17 @@ from strategies.templates.runtime import create_template_runtime
 # 因子策略模板：通过因子值排序持续持有TopN，无需显式买卖条件
 
 STRATEGY_META = {
-    "sort_spec": ["-factor_value"],
+    "sort_spec": ["+factor_rank", "-factor_value"],
     "use_market_features": True,  # 因子策略启用市场特征预计算/注入层
-    "market_feature_source_col": "factor_value",
-    "market_rank_ascending": False,
+    "market_rank_specs": [
+        {
+            "feature_col": "factor_value",
+            "rank_col": "factor_rank",
+            "pct_col": "factor_pct_rank",
+            "count_col": "factor_rank_count",
+            "ascending": False,
+        },
+    ],
     "index_code": "399006.SZ",
     "use_index_timing": False,
     "use_board_timing": False,
@@ -33,8 +40,8 @@ STRATEGY_SEMANTICS = {
 STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效 factor_value 的股票进入候选池。",
     "exit": "策略不主动生成因子外退出条件，由 TopN 轮动调仓移出弱势候选。",
-    "ranking": "按 factor_value 降序参与 TopN 轮动。",
-    "market_features": "build_market_features 生成 factor_value 作为市场特征主列并注入 trade_function。",
+    "ranking": "按 factor_rank 升序、factor_value 降序参与 TopN 轮动。",
+    "market_features": "build_market_features 生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 

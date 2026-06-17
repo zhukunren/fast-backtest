@@ -1,11 +1,14 @@
-"""Build a local Parquet panel dataset from the MySQL all-stock summary table."""
+"""Build a local Parquet panel dataset from TuShare or the MySQL summary table."""
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +29,27 @@ from data.trade_calendar import _parse_date_yyyymmdd_or_iso  # noqa: E402
 
 DEFAULT_SOURCE_TABLE = "stock_daily_all"
 DEFAULT_OUTPUT = "data/panel_cache/stock_daily"
+PANEL_SOURCE_TUSHARE = "tushare"
+PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
+DEFAULT_SOURCE = PANEL_SOURCE_TUSHARE
+TUSHARE_STOCK_BASIC_FIELDS = "ts_code,symbol,name,area,industry,list_date"
+TUSHARE_DAILY_BASE_FIELDS = (
+    "ts_code",
+    "trade_date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "pre_close",
+    "change",
+    "pct_chg",
+    "vol",
+    "amount",
+)
+TUSHARE_META_COLUMNS = {"symbol", "name", "area", "industry", "list_date"}
+TUSHARE_DAILY_COLUMNS = {*TUSHARE_DAILY_BASE_FIELDS, "volume"}
+_STOCK_CODE_RE = re.compile(r"^(?P<code>\d{6})\.(?P<market>SZ|SH|BJ)$", re.IGNORECASE)
+_STOCK_TABLE_RE = re.compile(r"^(?P<code>\d{6})_(?P<market>sz|sh|bj)$", re.IGNORECASE)
 DEFAULT_COLUMNS = (
     "trade_date",
     "stock_code",
@@ -68,6 +92,23 @@ def _split_csv(raw: str) -> list[str]:
     return [item.strip() for item in str(raw or "").split(",") if item.strip()]
 
 
+def _normalize_panel_source(raw: str | None) -> str:
+    value = str(raw or DEFAULT_SOURCE).strip().lower()
+    aliases = {
+        "": DEFAULT_SOURCE,
+        "ts": PANEL_SOURCE_TUSHARE,
+        "tushare": PANEL_SOURCE_TUSHARE,
+        "online": PANEL_SOURCE_TUSHARE,
+        "mysql": PANEL_SOURCE_SUMMARY_TABLE,
+        "summary": PANEL_SOURCE_SUMMARY_TABLE,
+        "summary_table": PANEL_SOURCE_SUMMARY_TABLE,
+        "stock_daily_all": PANEL_SOURCE_SUMMARY_TABLE,
+    }
+    if value not in aliases:
+        raise DataValidationError(f"--source 仅支持 tushare/summary_table: {raw!r}")
+    return aliases[value]
+
+
 def _resolve_output_path(raw: str, *, cfg) -> Path:
     path = Path(str(raw or DEFAULT_OUTPUT).strip())
     if path.is_absolute():
@@ -108,6 +149,260 @@ def _normalize_columns(columns: Iterable[str]) -> list[str]:
         seen.add(key)
         out.append(col)
     return out
+
+
+def _parse_include_stock_codes(raw: str | None) -> set[str] | None:
+    values = _split_csv(raw or "")
+    if not values:
+        return None
+    out: set[str] = set()
+    for value in values:
+        token = value.strip().upper()
+        code_match = _STOCK_CODE_RE.fullmatch(token)
+        if code_match is not None:
+            out.add(f"{code_match.group('code')}.{code_match.group('market').upper()}")
+            continue
+        table_match = _STOCK_TABLE_RE.fullmatch(value.strip())
+        if table_match is not None:
+            out.add(f"{table_match.group('code')}.{table_match.group('market').upper()}")
+            continue
+        raise DataValidationError(f"非法股票代码或表名: {value!r}")
+    return out
+
+
+def _parse_tushare_date(value: object) -> pd.Timestamp | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    for fmt in ("%Y%m%d", "%Y-%m-%d"):
+        parsed = pd.to_datetime(raw, format=fmt, errors="coerce")
+        if pd.notna(parsed):
+            return pd.Timestamp(parsed).normalize()
+    return None
+
+
+def _resolve_tushare_window(
+    *,
+    args: argparse.Namespace,
+    cfg,
+    refresh_start_date: str | None,
+    refresh_end_date: str | None,
+) -> tuple[str, str]:
+    start_ts = _parse_date_yyyymmdd_or_iso(refresh_start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(refresh_end_date)
+    if start_ts is None:
+        start_ts = _parse_date_yyyymmdd_or_iso(str(getattr(getattr(cfg, "backtest", None), "start_time", "") or ""))
+    if end_ts is None:
+        end_ts = _parse_date_yyyymmdd_or_iso(str(getattr(getattr(cfg, "backtest", None), "end_time", "") or ""))
+    if start_ts is None:
+        raise DataValidationError("TuShare source 需要 --start-date 或 config.backtest.start_time")
+    if end_ts is None:
+        end_ts = pd.Timestamp.today().normalize()
+    if start_ts > end_ts:
+        raise DataValidationError("TuShare source start-date 不能晚于 end-date")
+    return start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d")
+
+
+def _split_date_range_by_year(start_date: str, end_date: str) -> list[tuple[str, str]]:
+    start_ts = pd.Timestamp(_parse_date_yyyymmdd_or_iso(start_date)).normalize()
+    end_ts = pd.Timestamp(_parse_date_yyyymmdd_or_iso(end_date)).normalize()
+    parts: list[tuple[str, str]] = []
+    for year in range(int(start_ts.year), int(end_ts.year) + 1):
+        seg_start = max(start_ts, pd.Timestamp(year=year, month=1, day=1))
+        seg_end = min(end_ts, pd.Timestamp(year=year, month=12, day=31))
+        if seg_start <= seg_end:
+            parts.append((seg_start.strftime("%Y%m%d"), seg_end.strftime("%Y%m%d")))
+    return parts
+
+
+def _get_tushare_client(cfg):
+    try:
+        import tushare as ts
+    except Exception as exc:
+        raise DataSourceError(f"tushare 未安装，无法在线读取行情: {exc}") from exc
+    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
+    try:
+        return ts.pro_api(token) if token else ts.pro_api()
+    except Exception as exc:
+        raise DataSourceError(
+            f"TuShare pro_api 初始化失败: token={'set' if bool(token) else 'missing'} err={exc}"
+        ) from exc
+
+
+def _load_tushare_stock_basic(pro, *, include: set[str] | None, stock_limit: int) -> list[dict[str, object]]:
+    try:
+        df = pro.stock_basic(
+            exchange="",
+            list_status="L",
+            fields=TUSHARE_STOCK_BASIC_FIELDS,
+        )
+    except Exception as exc:
+        raise DataSourceError(f"TuShare stock_basic 获取失败: {exc}") from exc
+    if df is None or df.empty:
+        raise DataSourceError("TuShare stock_basic 返回为空")
+    if "ts_code" not in df.columns:
+        raise DataValidationError("TuShare stock_basic 缺少 ts_code 列")
+
+    work = df.copy()
+    work["ts_code"] = work["ts_code"].astype(str).str.strip().str.upper()
+    work = work.loc[work["ts_code"].map(lambda value: _STOCK_CODE_RE.fullmatch(value) is not None)].copy()
+    if include is not None:
+        work = work.loc[work["ts_code"].isin(include)].copy()
+    if work.empty:
+        raise DataValidationError("TuShare stock_basic 没有匹配的正常上市股票")
+    work = work.drop_duplicates(subset=["ts_code"], keep="last")
+    work = work.sort_values("ts_code", key=lambda s: s.str.casefold()).reset_index(drop=True)
+    if stock_limit > 0:
+        work = work.head(stock_limit)
+    return work.to_dict(orient="records")
+
+
+def _resolve_tushare_workers(raw: object, *, stock_count: int) -> int:
+    text = str(raw if raw is not None else "auto").strip().lower()
+    if text in {"", "auto"}:
+        auto_cap = max(1, int(os.getenv("TUSHARE_AUTO_WORKERS_MAX", "24") or "24"))
+        cpu_guess = max(1, (os.cpu_count() or 4) // 2)
+        return max(1, min(max(1, int(stock_count)), auto_cap, cpu_guess))
+    try:
+        workers = int(text)
+    except ValueError as exc:
+        raise DataValidationError(f"--tushare-workers 必须是正整数或 auto: {raw!r}") from exc
+    if workers <= 0:
+        raise DataValidationError(f"--tushare-workers 必须是正整数或 auto: {raw!r}")
+    return max(1, min(workers, max(1, int(stock_count))))
+
+
+def _tushare_daily_fields(columns: list[str]) -> str:
+    fields = {"ts_code", "trade_date"}
+    unsupported: list[str] = []
+    for col in columns:
+        if col in {"stock_code", "trade_date"}:
+            continue
+        if col == "volume":
+            fields.add("vol")
+            continue
+        if col in TUSHARE_DAILY_BASE_FIELDS:
+            fields.add(col)
+            continue
+        if col in TUSHARE_META_COLUMNS:
+            continue
+        unsupported.append(col)
+    if unsupported:
+        raise DataValidationError(f"TuShare source 不支持请求列: {unsupported}")
+    return ",".join([col for col in TUSHARE_DAILY_BASE_FIELDS if col in fields])
+
+
+def _fetch_tushare_daily_one(
+    pro,
+    *,
+    stock_meta: dict[str, object],
+    start_date: str,
+    end_date: str,
+    columns: list[str],
+    fields: str,
+) -> pd.DataFrame:
+    stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
+    if not stock_code:
+        return pd.DataFrame(columns=columns)
+
+    stock_start = _parse_date_yyyymmdd_or_iso(start_date)
+    list_ts = _parse_tushare_date(stock_meta.get("list_date"))
+    if list_ts is not None and stock_start is not None:
+        stock_start = max(stock_start, list_ts)
+    stock_end = _parse_date_yyyymmdd_or_iso(end_date)
+    if stock_start is None or stock_end is None or stock_start > stock_end:
+        return pd.DataFrame(columns=columns)
+
+    stock_start_str = stock_start.strftime("%Y%m%d")
+    stock_end_str = stock_end.strftime("%Y%m%d")
+    year_span = int(stock_end.year) - int(stock_start.year) + 1
+    ranges = (
+        [(stock_start_str, stock_end_str)]
+        if year_span <= 3
+        else _split_date_range_by_year(stock_start_str, stock_end_str)
+    )
+
+    frames: list[pd.DataFrame] = []
+    for seg_start, seg_end in ranges:
+        try:
+            part = pro.daily(ts_code=stock_code, start_date=seg_start, end_date=seg_end, fields=fields)
+        except Exception as exc:
+            raise DataSourceError(f"TuShare daily 获取失败: stock={stock_code} {seg_start}~{seg_end} err={exc}") from exc
+        if part is not None and not part.empty:
+            frames.append(part)
+    if not frames:
+        return pd.DataFrame(columns=columns)
+
+    out = pd.concat(frames, ignore_index=True)
+    if "vol" in out.columns and "volume" in columns:
+        out["volume"] = out["vol"]
+    out["stock_code"] = stock_code
+    for meta_col in TUSHARE_META_COLUMNS:
+        if meta_col in columns:
+            out[meta_col] = stock_meta.get(meta_col)
+    out = out.drop_duplicates(subset=["stock_code", "trade_date"], keep="last")
+    return out.loc[:, [col for col in columns if col in out.columns]]
+
+
+def _read_tushare_panel(
+    *,
+    cfg,
+    args: argparse.Namespace,
+    columns: list[str],
+    start_date: str,
+    end_date: str,
+) -> pd.DataFrame:
+    pro = _get_tushare_client(cfg)
+    include = _parse_include_stock_codes(getattr(args, "include", ""))
+    stock_limit = max(0, int(getattr(args, "stock_limit", 0) or 0))
+    stock_rows = _load_tushare_stock_basic(pro, include=include, stock_limit=stock_limit)
+    fields = _tushare_daily_fields(columns)
+    workers = _resolve_tushare_workers(getattr(args, "tushare_workers", "auto"), stock_count=len(stock_rows))
+    progress_every = max(1, int(getattr(args, "progress_every", 100) or 100))
+    quiet = bool(getattr(args, "quiet", False))
+    if not quiet:
+        print(f"tushare_panel_workers workers={workers} stocks={len(stock_rows)}")
+
+    frames: list[pd.DataFrame] = []
+    if workers <= 1:
+        for idx, stock_meta in enumerate(stock_rows, start=1):
+            frame = _fetch_tushare_daily_one(
+                pro,
+                stock_meta=stock_meta,
+                start_date=start_date,
+                end_date=end_date,
+                columns=columns,
+                fields=fields,
+            )
+            if not frame.empty:
+                frames.append(frame)
+            if not quiet and (idx == 1 or idx == len(stock_rows) or idx % progress_every == 0):
+                print(f"tushare_panel_progress {idx}/{len(stock_rows)} stock={stock_meta.get('ts_code')} rows={len(frame)}")
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = {
+                executor.submit(
+                    _fetch_tushare_daily_one,
+                    pro,
+                    stock_meta=stock_meta,
+                    start_date=start_date,
+                    end_date=end_date,
+                    columns=columns,
+                    fields=fields,
+                ): stock_meta
+                for stock_meta in stock_rows
+            }
+            for idx, future in enumerate(as_completed(futures), start=1):
+                stock_meta = futures[future]
+                frame = future.result()
+                if not frame.empty:
+                    frames.append(frame)
+                if not quiet and (idx == 1 or idx == len(stock_rows) or idx % progress_every == 0):
+                    print(f"tushare_panel_progress {idx}/{len(stock_rows)} stock={stock_meta.get('ts_code')} rows={len(frame)}")
+
+    if not frames:
+        raise DataSourceError(f"TuShare daily 未返回任何行情: start_date={start_date} end_date={end_date}")
+    return pd.concat(frames, ignore_index=True)
 
 
 def _table_columns(engine, *, db_name: str, table_name: str) -> set[str]:
@@ -292,6 +587,7 @@ def _write_parquet(df: pd.DataFrame, output: Path, *, partition_by_year: bool) -
 def write_panel_manifest(
     *,
     manifest_path: Path,
+    source: str,
     source_table: str,
     source_db: str,
     output: Path,
@@ -306,6 +602,7 @@ def write_panel_manifest(
         "format": "parquet",
         "schema_version": 1,
         "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "source": source,
         "source_table": source_table,
         "source_db": source_db,
         "output": str(_dataset_path(output, partition_by_year=partition_by_year)),
@@ -341,10 +638,8 @@ def verify_panel_parquet(path: str | Path) -> VerifyStats:
 def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     start = time.perf_counter()
     cfg = get_config(reload=True)
-    db_name = str(getattr(cfg.mysql, "stock_db", "") or "").strip()
-    if not db_name:
-        raise DataSourceError("mysql.stock_db 为空，无法读取 summary table")
 
+    source = _normalize_panel_source(getattr(args, "source", DEFAULT_SOURCE))
     table = str(args.source_table or DEFAULT_SOURCE_TABLE).strip()
     _quote_sql_identifier(table, kind="table")
     columns = _normalize_columns(_split_csv(args.columns) if args.columns else DEFAULT_COLUMNS)
@@ -354,22 +649,47 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     refresh_start_date, refresh_end_date, incremental_days = _resolve_incremental_window(args)
     mode = "incremental" if incremental_days > 0 else "full"
 
-    engine = _get_mysql_engine(db_name, cfg=cfg)
-    table_cols = _table_columns(engine, db_name=db_name, table_name=table)
-    if not table_cols:
-        raise DataSourceError(f"summary table 不存在或没有列: {db_name}.{table}")
-    query_cols, has_volume = _available_columns(requested=columns, table_columns=table_cols)
-    query, params = _build_query(
-        table_name=table,
-        columns=query_cols,
-        has_volume=has_volume,
-        start_date=refresh_start_date,
-        end_date=refresh_end_date,
-    )
+    source_table = table
+    source_db = ""
+    if source == PANEL_SOURCE_TUSHARE:
+        ts_start_date, ts_end_date = _resolve_tushare_window(
+            args=args,
+            cfg=cfg,
+            refresh_start_date=refresh_start_date,
+            refresh_end_date=refresh_end_date,
+        )
+        refresh_start_date = ts_start_date
+        refresh_end_date = ts_end_date
+        source_table = "tushare.daily"
+        source_db = "tushare"
+        df = _read_tushare_panel(
+            cfg=cfg,
+            args=args,
+            columns=columns,
+            start_date=ts_start_date,
+            end_date=ts_end_date,
+        )
+    else:
+        db_name = str(getattr(cfg.mysql, "stock_db", "") or "").strip()
+        if not db_name:
+            raise DataSourceError("mysql.stock_db 为空，无法读取 summary table")
+        source_db = db_name
+        engine = _get_mysql_engine(db_name, cfg=cfg)
+        table_cols = _table_columns(engine, db_name=db_name, table_name=table)
+        if not table_cols:
+            raise DataSourceError(f"summary table 不存在或没有列: {db_name}.{table}")
+        query_cols, has_volume = _available_columns(requested=columns, table_columns=table_cols)
+        query, params = _build_query(
+            table_name=table,
+            columns=query_cols,
+            has_volume=has_volume,
+            start_date=refresh_start_date,
+            end_date=refresh_end_date,
+        )
 
-    from sqlalchemy import text
+        from sqlalchemy import text
 
-    df = pd.read_sql(text(query), con=engine, params=params)
+        df = pd.read_sql(text(query), con=engine, params=params)
     panel = _normalize_panel(df)
     if mode == "incremental":
         panel = _merge_incremental_panel(
@@ -382,7 +702,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     if before.duplicate_keys:
         raise DataValidationError(f"源数据存在重复 stock_code+trade_date: {before.duplicate_keys}")
     if not args.dry_run:
-        if dataset_path.exists() and mode != "incremental" and not args.replace:
+        if dataset_path.exists() and mode != "incremental" and source != PANEL_SOURCE_TUSHARE and not args.replace:
             raise DataValidationError(f"输出路径已存在，请加 --replace 覆盖: {dataset_path}")
         _write_parquet(panel, output, partition_by_year=partition_by_year)
     verify = verify_panel_parquet(dataset_path) if args.verify and not args.dry_run else None
@@ -392,8 +712,9 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
         manifest_stats = verify or before
         write_panel_manifest(
             manifest_path=manifest_path,
-            source_table=table,
-            source_db=db_name,
+            source=source,
+            source_table=source_table,
+            source_db=source_db,
             output=output,
             partition_by_year=partition_by_year,
             columns=manifest_stats.columns,
@@ -404,7 +725,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
         )
         manifest = str(manifest_path)
     return BuildStats(
-        source_table=table,
+        source_table=source_table,
         output=str(dataset_path),
         rows=before.rows,
         stocks=before.stocks,
@@ -420,22 +741,42 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="从 MySQL stock_daily_all 构建本地 Parquet panel 数据集。",
+        description="从 TuShare 在线行情或 MySQL stock_daily_all 构建本地 Parquet panel 数据集。",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify\n"
-            "  python tools/build_panel_parquet.py --source-table stock_daily_all --output data/panel_cache/stock_daily.parquet --replace --verify\n"
+            "  python tools/build_panel_parquet.py --start-date 20240101 --end-date 20260609 --verify\n"
+            "  python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --start-date 20260601 --end-date 20260609 --dry-run\n"
+            "  python tools/build_panel_parquet.py --source summary_table --source-table stock_daily_all --output data/panel_cache/stock_daily.parquet --replace --verify\n"
         ),
     )
-    parser.add_argument("--source-table", default=DEFAULT_SOURCE_TABLE)
+    parser.add_argument(
+        "--source",
+        default=DEFAULT_SOURCE,
+        choices=[PANEL_SOURCE_TUSHARE, PANEL_SOURCE_SUMMARY_TABLE],
+        help="数据源。默认 tushare，直接在线拉 TuShare；summary_table 才读取 MySQL stock_daily_all。",
+    )
+    parser.add_argument("--source-table", default=DEFAULT_SOURCE_TABLE, help="仅 --source summary_table 使用。")
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
     parser.add_argument("--columns", default=",".join(DEFAULT_COLUMNS))
     parser.add_argument("--start-date", default="")
     parser.add_argument("--end-date", default="")
-    parser.add_argument("--incremental-days", type=int, default=0, help=">0 时只从 MySQL 刷新截至 end-date/today 的最近 N 个自然日，并与旧 Parquet 合并。")
+    parser.add_argument(
+        "--include",
+        default="",
+        help="仅处理这些 TuShare 股票代码或单票表名，逗号分隔，例如 000001.SZ,600000.SH。",
+    )
+    parser.add_argument("--stock-limit", type=int, default=0, help="TuShare source 调试用：最多处理多少只股票；0 表示不限。")
+    parser.add_argument(
+        "--tushare-workers",
+        default="auto",
+        help="TuShare daily 并发线程数；默认 auto（上限默认 4，可用 TUSHARE_AUTO_WORKERS_MAX 调整）。",
+    )
+    parser.add_argument("--progress-every", type=int, default=100, help="TuShare source 每处理多少只股票输出一次进度。")
+    parser.add_argument("--quiet", action="store_true", help="减少 TuShare source 进度输出。")
+    parser.add_argument("--incremental-days", type=int, default=0, help=">0 时只刷新截至 end-date/today 的最近 N 个自然日，并与旧 Parquet 合并。")
     parser.add_argument("--partition-by-year", action="store_true")
-    parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--replace", action="store_true", help="summary_table 全量模式下覆盖已有输出；TuShare source 默认重建输出。")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="只读取并统计，不写 Parquet。")
     parser.add_argument("--json-out", default="")

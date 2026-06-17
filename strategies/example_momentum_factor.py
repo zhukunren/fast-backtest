@@ -8,10 +8,17 @@ from strategies.templates.runtime import create_template_runtime
 
 
 STRATEGY_META = {
-    "sort_spec": ["-factor_value"],
+    "sort_spec": ["+factor_rank", "-factor_value"],
     "use_market_features": True,
-    "market_feature_source_col": "factor_value",
-    "market_rank_ascending": False,
+    "market_rank_specs": [
+        {
+            "feature_col": "factor_value",
+            "rank_col": "factor_rank",
+            "pct_col": "factor_pct_rank",
+            "count_col": "factor_rank_count",
+            "ascending": False,
+        },
+    ],
     "portfolio_num_j": 10,
     "portfolio_num_i": 1,
 }
@@ -28,8 +35,8 @@ STRATEGY_SEMANTICS = {
 STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效 20 日动量因子值的股票进入候选池。",
     "exit": "策略不主动生成额外退出条件，由 TopN 轮动调仓移出弱势候选。",
-    "ranking": "按标准化后的 factor_value 降序参与 TopN 轮动。",
-    "market_features": "build_market_features 生成 factor_value 作为市场特征主列并注入 trade_function。",
+    "ranking": "按 factor_rank 升序、标准化后的 factor_value 降序参与 TopN 轮动。",
+    "market_features": "build_market_features 生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 

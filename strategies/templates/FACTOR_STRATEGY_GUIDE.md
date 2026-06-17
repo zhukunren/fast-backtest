@@ -40,8 +40,16 @@ python main.py
 ```python
 STRATEGY_META = {
     "use_market_features": True,  # 启用市场特征预计算/注入层
-    "market_feature_source_col": "factor_value",
-    "sort_spec": ["-factor_value"],
+    "market_rank_specs": [
+        {
+            "feature_col": "factor_value",
+            "rank_col": "factor_rank",
+            "pct_col": "factor_pct_rank",
+            "count_col": "factor_rank_count",
+            "ascending": False,
+        },
+    ],
+    "sort_spec": ["+factor_rank", "-factor_value"],
 }
 
 STRATEGY_SEMANTICS = {
@@ -54,7 +62,7 @@ STRATEGY_SEMANTICS = {
 STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效因子值的股票进入候选池。",
     "exit": "由 TopN 轮动调仓移出弱势候选。",
-    "ranking": "按 factor_value 降序参与 TopN 轮动。",
+    "ranking": "按 factor_rank 升序、factor_value 降序参与 TopN 轮动。",
 }
 
 STRATEGY_LIMITS = {
@@ -74,7 +82,9 @@ def build_strategy_signals(df):
 ```
 
 ### 调仓机制
-- 引擎每期自动选出 `factor_value` 最高的TopN股票
+- `build_market_features()` 生成 `factor_value`
+- 框架按 `market_rank_specs` 生成 `factor_rank/factor_pct_rank/factor_rank_count`
+- 引擎每期按 `sort_spec` 选出排名靠前的 TopN 股票
 - 不在TopN的自动卖出
 - 新进TopN的自动买入
 - 无需显式买卖条件

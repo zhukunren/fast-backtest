@@ -23,11 +23,18 @@ from strategies.validation import validate_sort_spec_columns
 class Strategy(BaseStrategy):
     STRATEGY_META = {
         "top_n": 10,
-        "sort_spec": ["+market_rank", "-cross_section_score"],
+        "sort_spec": ["+cross_section_rank", "-cross_section_score"],
         "use_market_features": True,
-        "market_feature_source_col": "cross_section_score",
+        "market_rank_specs": [
+            {
+                "feature_col": "cross_section_score",
+                "rank_col": "cross_section_rank",
+                "pct_col": "cross_section_pct_rank",
+                "count_col": "cross_section_rank_count",
+                "ascending": False,
+            },
+        ],
         "market_feature_passthrough_cols": ["mom_20", "mom_60", "ma_20", "ma_60", "volume_ratio_20"],
-        "market_rank_ascending": False,
         "portfolio_num_j": 5,
         "portfolio_num_i": 2,
         "risk_control": {
@@ -46,8 +53,8 @@ class Strategy(BaseStrategy):
     STRATEGY_DESCRIPTION = {
         "entry": "横截面动量分数有效、市场排名靠前、动量为正且量能确认时进入候选池。",
         "exit": "市场排名跌出持有阈值、动量转弱或分数失效时退出候选。",
-        "ranking": "按 market_rank 升序并以 cross_section_score 作为次级排序参与 TopN 轮动。",
-        "market_features": "build_market_features 生成 cross_section_score，并透传动量、均线和量能特征给 trade_function。",
+        "ranking": "按 cross_section_rank 升序并以 cross_section_score 作为次级排序参与 TopN 轮动。",
+        "market_features": "build_market_features 生成 cross_section_score，框架按 market_rank_specs 注入 cross_section_rank/cross_section_pct_rank/cross_section_rank_count。",
         "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
     }
     STRATEGY_LIMITS = {
@@ -64,7 +71,7 @@ class Strategy(BaseStrategy):
         "ma_60",
         "volume_ratio_20",
     )
-    RANK_COLUMNS = ("market_rank", "market_rank_count", "market_pct_rank")
+    RANK_COLUMNS = ("cross_section_rank", "cross_section_rank_count", "cross_section_pct_rank")
 
     @staticmethod
     def _attach_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -142,14 +149,14 @@ class Strategy(BaseStrategy):
         return df
 
     def _ensure_single_stock_rank_columns(self, df: pd.DataFrame) -> pd.DataFrame:
-        rank_count = self._numeric_series(df, "market_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
-        market_rank = self._numeric_series(df, "market_rank", 1.0).fillna(rank_count + 1.0)
-        if "market_rank" not in df.columns:
-            df["market_rank"] = market_rank
-        if "market_rank_count" not in df.columns:
-            df["market_rank_count"] = rank_count
-        if "market_pct_rank" not in df.columns:
-            df["market_pct_rank"] = (market_rank / rank_count).clip(lower=0.0, upper=1.0)
+        rank_count = self._numeric_series(df, "cross_section_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
+        market_rank = self._numeric_series(df, "cross_section_rank", 1.0).fillna(rank_count + 1.0)
+        if "cross_section_rank" not in df.columns:
+            df["cross_section_rank"] = market_rank
+        if "cross_section_rank_count" not in df.columns:
+            df["cross_section_rank_count"] = rank_count
+        if "cross_section_pct_rank" not in df.columns:
+            df["cross_section_pct_rank"] = (market_rank / rank_count).clip(lower=0.0, upper=1.0)
         return df
 
     def _attach_panel_rank_columns(self, panel: pd.DataFrame) -> pd.DataFrame:
@@ -171,9 +178,9 @@ class Strategy(BaseStrategy):
         grouped = rank_source.groupby(COL_TRADE_DATE, sort=False)
         counts = grouped[COL_STOCK_CODE].transform("size").astype("int64")
         ranks = grouped.cumcount().astype("int64") + 1
-        rank_source["market_rank"] = ranks
-        rank_source["market_rank_count"] = counts
-        rank_source["market_pct_rank"] = ranks.astype("float64") / counts.astype("float64")
+        rank_source["cross_section_rank"] = ranks
+        rank_source["cross_section_rank_count"] = counts
+        rank_source["cross_section_pct_rank"] = ranks.astype("float64") / counts.astype("float64")
 
         out["__row_order__"] = range(len(out))
         out = out.merge(
@@ -186,8 +193,8 @@ class Strategy(BaseStrategy):
         return out.drop(columns=["__row_order__"])
 
     def _signal_conditions(self, df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-        rank_count = self._numeric_series(df, "market_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
-        market_rank = self._numeric_series(df, "market_rank", 1.0).fillna(rank_count + 1.0)
+        rank_count = self._numeric_series(df, "cross_section_rank_count", 1.0).fillna(1.0).clip(lower=1.0)
+        market_rank = self._numeric_series(df, "cross_section_rank", 1.0).fillna(rank_count + 1.0)
         buy_rank_cutoff = (rank_count * 0.15).clip(lower=1.0)
         hold_rank_cutoff = (rank_count * 0.35).clip(lower=1.0)
 

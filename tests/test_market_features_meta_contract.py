@@ -28,6 +28,25 @@ def _base_meta(**overrides):
     return meta
 
 
+def _rank_specs():
+    return [
+        {
+            "feature_col": "alpha_score",
+            "rank_col": "alpha_rank",
+            "pct_col": "alpha_pct_rank",
+            "count_col": "alpha_rank_count",
+            "ascending": False,
+        },
+        {
+            "feature_col": "risk_score",
+            "rank_col": "risk_rank",
+            "pct_col": "risk_pct_rank",
+            "count_col": "risk_rank_count",
+            "ascending": True,
+        },
+    ]
+
+
 def test_strategy_spec_rejects_removed_use_market_rank_key() -> None:
     strategy = SimpleNamespace(STRATEGY_META=_base_meta(use_market_rank=True))
 
@@ -48,9 +67,14 @@ def test_strategy_loader_rejects_removed_use_market_rank_key() -> None:
 @pytest.mark.parametrize(
     ("old_key", "new_key"),
     (
-        ("market_rank_feature_col", "market_feature_source_col"),
+        ("market_feature_source_col", "market_rank_specs"),
+        ("market_rank_feature_col", "market_rank_specs"),
         ("market_rank_passthrough_cols", "market_feature_passthrough_cols"),
-        ("market_rank_col", "market_feature_source_col"),
+        ("market_rank_col", "market_rank_specs"),
+        ("market_rank_ascending", "market_rank_specs"),
+        ("market_rank_output_col", "market_rank_specs"),
+        ("market_rank_pct_col", "market_rank_specs"),
+        ("market_rank_count_col", "market_rank_specs"),
     ),
 )
 def test_strategy_spec_rejects_removed_market_feature_field_names(old_key: str, new_key: str) -> None:
@@ -63,9 +87,14 @@ def test_strategy_spec_rejects_removed_market_feature_field_names(old_key: str, 
 @pytest.mark.parametrize(
     ("old_key", "new_key"),
     (
-        ("market_rank_feature_col", "market_feature_source_col"),
+        ("market_feature_source_col", "market_rank_specs"),
+        ("market_rank_feature_col", "market_rank_specs"),
         ("market_rank_passthrough_cols", "market_feature_passthrough_cols"),
-        ("market_rank_col", "market_feature_source_col"),
+        ("market_rank_col", "market_rank_specs"),
+        ("market_rank_ascending", "market_rank_specs"),
+        ("market_rank_output_col", "market_rank_specs"),
+        ("market_rank_pct_col", "market_rank_specs"),
+        ("market_rank_count_col", "market_rank_specs"),
     ),
 )
 def test_strategy_loader_rejects_removed_market_feature_field_names(old_key: str, new_key: str) -> None:
@@ -81,7 +110,7 @@ def test_strategy_loader_rejects_removed_market_feature_field_names(old_key: str
 def test_use_market_features_is_the_only_market_feature_layer_switch() -> None:
     strategy_cls = create_strategy_class(
         trade_function=_identity_frame,
-        strategy_meta=_base_meta(use_market_features=True),
+        strategy_meta=_base_meta(use_market_features=True, market_rank_specs=_rank_specs()),
         build_market_features=_identity_frame,
     )
     strategy = strategy_cls()
@@ -90,6 +119,7 @@ def test_use_market_features_is_the_only_market_feature_layer_switch() -> None:
     spec = get_strategy_spec(module=strategy)
 
     assert spec.use_market_features is True
+    assert [item.feature_col for item in spec.market_rank_specs] == ["alpha_score", "risk_score"]
 
 
 def test_strategy_loader_requires_strategy_semantics_to_be_dict() -> None:
@@ -123,12 +153,12 @@ def test_strategy_loader_requires_static_strategy_dicts(attr_name: str, message:
         validate_strategy(strategy)
 
 
-def test_market_feature_source_and_passthrough_fields_are_parsed() -> None:
+def test_market_rank_specs_and_passthrough_fields_are_parsed() -> None:
     strategy_cls = create_strategy_class(
         trade_function=_identity_frame,
         strategy_meta=_base_meta(
             use_market_features=True,
-            market_feature_source_col="alpha_score",
+            market_rank_specs=_rank_specs(),
             market_feature_passthrough_cols=["industry_strength", "sentiment_score"],
         ),
         build_market_features=_identity_frame,
@@ -138,5 +168,16 @@ def test_market_feature_source_and_passthrough_fields_are_parsed() -> None:
     validate_strategy(strategy)
     spec = get_strategy_spec(module=strategy)
 
-    assert spec.market_feature_source_col == "alpha_score"
+    assert [item.to_dict() for item in spec.market_rank_specs] == _rank_specs()
     assert spec.market_feature_passthrough_cols == ("industry_strength", "sentiment_score")
+
+
+def test_use_market_features_requires_market_rank_specs() -> None:
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta=_base_meta(use_market_features=True),
+        build_market_features=_identity_frame,
+    )
+
+    with pytest.raises(ValueError, match="market_rank_specs"):
+        validate_strategy(strategy_cls())

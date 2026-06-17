@@ -18,8 +18,6 @@ def _has_option(args: list[str], option: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(argv or [])
-    if not _has_option(args, "--source-table"):
-        args.extend(["--source-table", "stock_daily_all"])
     if not _has_option(args, "--output"):
         args.extend(["--output", "data/panel_cache/stock_daily"])
     if not _has_option(args, "--incremental-days"):
