@@ -20,6 +20,16 @@ export interface StrategyLibraryItem {
   portfolio_label?: string | null
   family?: string | null
   family_label?: string | null
+  strategy_semantics?: Record<string, unknown> | null
+  strategy_description?: Record<string, unknown> | null
+  strategy_limits?: Record<string, unknown> | null
+  strategy_type?: string | null
+  holding_period?: string | null
+  market?: string | null
+  timeframe?: string | null
+  entry?: string | null
+  exit?: string | null
+  ranking?: string | null
   rank?: number | null
   status?: string
   status_label?: string

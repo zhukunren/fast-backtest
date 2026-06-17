@@ -5,7 +5,7 @@
 ### 1. 因子策略模板
 - **文件**：`strategies/templates/factor_template.py`
 - **核心**：通过 `factor_value` 排序持续持有TopN
-- **关键配置**：`use_market_rank=True`（必需）
+- **关键配置**：`use_market_features=True`（启用市场特征预计算/注入层）
 
 ### 2. 示例策略
 - **文件**：`strategies/example_momentum_factor.py`
@@ -39,9 +39,28 @@ python main.py
 ### 必需配置
 ```python
 STRATEGY_META = {
-    "use_market_rank": True,  # 必需
-    "market_rank_feature_col": "factor_value",
+    "use_market_features": True,  # 启用市场特征预计算/注入层
+    "market_feature_source_col": "factor_value",
     "sort_spec": ["-factor_value"],
+}
+
+STRATEGY_SEMANTICS = {
+    "strategy_type": "factor",
+    "holding_period": "medium",
+    "market": "A_share",
+    "timeframe": "daily",
+}
+
+STRATEGY_DESCRIPTION = {
+    "entry": "所有具有有效因子值的股票进入候选池。",
+    "exit": "由 TopN 轮动调仓移出弱势候选。",
+    "ranking": "按 factor_value 降序参与 TopN 轮动。",
+}
+
+STRATEGY_LIMITS = {
+    "max_indicators": 20,
+    "max_conditions": 6,
+    "max_rolling_window": 250,
 }
 ```
 

@@ -167,7 +167,7 @@ Strategy = create_strategy_class(
 
 本阶段两条路径并存：
 
-- 旧 `use_market_rank=True + build_market_features(df)` 继续有效。
+- `use_market_features=True + build_market_features(df)` 继续作为市场特征预计算/注入路径。
 - 新 `build_panel_features(panel)` 可直接生成横截面列给 `trade_function(df)` 使用。
 
 短期内不移除 `market_rank`。如果两者同时存在，执行顺序为：
@@ -181,9 +181,9 @@ panel preload/build_panel_features -> price_cache
 
 策略作者应避免用相同列名表达不同语义。
 
-`attach_market_rank_columns()` 合并 rank store 时只替换 `feature/rank/pct/count` 这类横截面排名列；`market_rank_passthrough_cols` 如果已经存在于 panel 预计算后的单股 DataFrame 中，则保留原列，不再从 rank store 重复合并。这避免出现 `mom_20_x/mom_20_y` 之类后缀列，也避免 `trade_function(df)` 因找不到原列名而回退重算。
+`attach_market_rank_columns()` 合并 rank store 时只替换 `feature/rank/pct/count` 这类横截面排名列；`market_feature_passthrough_cols` 如果已经存在于 panel 预计算后的单股 DataFrame 中，则保留原列，不再从 rank store 重复合并。这避免出现 `mom_20_x/mom_20_y` 之类后缀列，也避免 `trade_function(df)` 因找不到原列名而回退重算。
 
-当 `build_panel_features(panel)` 已经产出 `market_rank_feature_col` 时，`market_rank_store` 可直接从完整 panel 构建，不再逐股调用 `build_market_features(df)`。如果 panel 缺少所需列，则自动回退旧 `build_market_features(df)` 路径。
+当 `build_panel_features(panel)` 已经产出 `market_feature_source_col` 时，`market_rank_store` 可直接从完整 panel 构建，不再逐股调用 `build_market_features(df)`。如果 panel 缺少所需列，则自动回退旧 `build_market_features(df)` 路径。
 
 实验开关 `PRICE_PANEL_INJECT_MARKET_RANK=1` 可把 rank 列提前注入 panel price cache，并让单股阶段跳过 `attach_market_rank_columns()`。实测该路径会增加一次完整 panel merge/split，且会让单股 price frame 更宽，耗时不稳定；因此默认关闭，仅保留为后续继续评估的实验选项。
 
@@ -199,7 +199,7 @@ panel preload 生成的 mapping price cache 会记录本次 `resolved_window`。
 - [x] 更新模板文档，说明 `build_panel_features(panel)` 用法。
 - [x] 补单元测试。
 - [x] 跑真实库小窗口性能/一致性验证。
-- [x] 修复 `market_rank_passthrough_cols` 与 panel 已有列重复合并问题。
+- [x] 修复 `market_feature_passthrough_cols` 与 panel 已有列重复合并问题。
 - [x] 支持从预计算 panel 直接构建 `market_rank_store`。
 - [x] 评估 rank 预注入 panel；默认关闭，仅作为实验开关保留。
 - [x] panel mapping cache 增加 resolved_window 快路径，减少单股重复日期切片。
@@ -349,7 +349,7 @@ elapsed: 22.4692s -> 13.9134s
 backtest_all_stocks: 21.5008s -> 13.5426s
 ```
 
-说明：该横截面策略仍使用旧 `use_market_rank/build_market_features`，本验证证明 panel 总表预加载不改变现有横截面排名与回测结果。下一步若将该策略迁移到 `build_panel_features(panel)`，还需要单独验证“panel 统一预计算指标 + 旧 trade_function(df)”路径的等价性。
+说明：该横截面策略使用 `use_market_features/build_market_features`，本验证证明 panel 总表预加载不改变现有横截面排名与回测结果。下一步若将该策略迁移到 `build_panel_features(panel)`，还需要单独验证“panel 统一预计算指标 + trade_function(df)”路径的等价性。
 
 ## build_panel_features 真实策略迁移验证
 
@@ -357,7 +357,7 @@ backtest_all_stocks: 21.5008s -> 13.5426s
 
 - panel 内按 `stock_code` 统一计算 `mom_20/mom_60/ma_20/ma_60/vol_20/volume_ratio_20`。
 - panel 内统一计算 `cross_section_score`。
-- `build_market_features(df)` 保持旧接口；如果上述列已存在，直接返回窄表给 `market_rank` 使用，否则走旧单股计算。
+- `build_market_features(df)` 保持市场特征预计算接口；如果上述列已存在，直接返回窄表给 `market_rank` 使用，否则走单股计算。
 - `trade_function(df)` 仍是单股输入，继续复用已有列。
 
 单元验证：
@@ -421,7 +421,7 @@ resolved_window cache 快路径后:
   signal_stock_count: 7
 ```
 
-说明：初次迁移时 `market_rank_passthrough_cols` 会和 panel 中已存在的指标列重复 merge，生成后缀列并触发旧策略兼容重算。修复后，panel on 路径不再重复合并已有 passthrough 列。进一步让 `market_rank_store` 直接从预计算 panel 构建后，本样本整体耗时下降约 58.3%，`backtest_all_stocks` 下降约 59.4%。
+说明：初次迁移时 `market_feature_passthrough_cols` 会和 panel 中已存在的指标列重复 merge，生成后缀列并触发旧策略兼容重算。修复后，panel on 路径不再重复合并已有 passthrough 列。进一步让 `market_rank_store` 直接从预计算 panel 构建后，本样本整体耗时下降约 58.3%，`backtest_all_stocks` 下降约 59.4%。
 
 `PRICE_PANEL_INJECT_MARKET_RANK=1` 的预注入实验结果一致，但没有稳定性能收益；该开关默认关闭，主路径仍为“panel 预计算特征 + feature_panel 构建 rank store + 单股 attach rank”。
 

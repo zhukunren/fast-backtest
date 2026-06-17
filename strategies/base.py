@@ -10,6 +10,9 @@ class BaseStrategy(ABC):
     """策略基类 - 所有策略必须实现此接口"""
 
     STRATEGY_META: Dict[str, Any] = {}
+    STRATEGY_SEMANTICS: Dict[str, Any] = {}
+    STRATEGY_DESCRIPTION: Dict[str, Any] = {}
+    STRATEGY_LIMITS: Dict[str, Any] = {}
 
     @abstractmethod
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:

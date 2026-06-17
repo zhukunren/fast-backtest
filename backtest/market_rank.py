@@ -38,8 +38,8 @@ def _normalize_stock_code(value: object) -> str:
     return str(value or "").strip().upper()
 
 
-def market_rank_enabled(spec: object | None) -> bool:
-    return bool(getattr(spec, "use_market_rank", False))
+def market_features_enabled(spec: object | None) -> bool:
+    return bool(getattr(spec, "use_market_features", False))
 
 
 def _normalize_price_frame(df: pd.DataFrame, *, stock_code: str) -> pd.DataFrame:
@@ -78,7 +78,7 @@ def _normalize_feature_frame(
     missing_passthrough = [col for col in passthrough_cols if col not in out.columns]
     if missing_passthrough:
         raise DataValidationError(
-            f"{stock_code}: build_market_features 缺少 market_rank_passthrough_cols: {missing_passthrough}"
+            f"{stock_code}: build_market_features 缺少 market_feature_passthrough_cols: {missing_passthrough}"
         )
     out[feature_col] = pd.to_numeric(out[feature_col], errors="coerce")
     out = out.loc[out[feature_col].notna(), output_cols].copy()
@@ -244,8 +244,8 @@ def _resolve_market_rank_n_jobs(cfg, stock_count: int, *, price_cache: object | 
 
 
 def _resolve_market_rank_columns(spec: object) -> tuple[str, tuple[str, ...], str, str, str, bool]:
-    feature_col = str(getattr(spec, "market_rank_feature_col", "score") or "score").strip()
-    raw_passthrough_cols = getattr(spec, "market_rank_passthrough_cols", ()) or ()
+    feature_col = str(getattr(spec, "market_feature_source_col", "score") or "score").strip()
+    raw_passthrough_cols = getattr(spec, "market_feature_passthrough_cols", ()) or ()
     if isinstance(raw_passthrough_cols, str):
         passthrough_cols = tuple(item.strip() for item in raw_passthrough_cols.split(",") if item.strip())
     else:
@@ -327,7 +327,7 @@ def build_market_rank_store_from_feature_panel(
     stock_code_list: list[str] | tuple[str, ...],
     spec: object,
 ) -> MarketRankStore | None:
-    if not market_rank_enabled(spec):
+    if not market_features_enabled(spec):
         return None
     if feature_panel is None or feature_panel.empty:
         return None
@@ -432,12 +432,12 @@ def build_market_rank_store(
     cfg,
     price_cache: object | None = None,
 ) -> MarketRankStore | None:
-    if not market_rank_enabled(spec):
+    if not market_features_enabled(spec):
         return None
 
     build_market_features = getattr(strategy, "build_market_features", None)
     if not callable(build_market_features):
-        raise StrategyError("use_market_rank=True 时，策略必须提供 build_market_features(df)。")
+        raise StrategyError("use_market_features=True 时，策略必须提供 build_market_features(df)。")
 
     feature_col, passthrough_cols, rank_col, pct_col, count_col, ascending = _resolve_market_rank_columns(spec)
 
@@ -666,5 +666,5 @@ __all__ = [
     "attach_market_rank_columns_to_panel",
     "build_market_rank_store_from_feature_panel",
     "build_market_rank_store",
-    "market_rank_enabled",
+    "market_features_enabled",
 ]

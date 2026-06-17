@@ -65,14 +65,13 @@ def _find_stem_fallback_run_data(
 
 
 # ---------------------------------------------------------------------------
-# Extract STRATEGY_META from .py file without importing it
+# Extract strategy dict metadata from .py file without importing it
 # ---------------------------------------------------------------------------
 
-def _extract_meta_from_file(path: Path) -> dict[str, Any]:
+def _extract_dict_from_file(path: Path, name: str) -> dict[str, Any]:
     """
-    Parse STRATEGY_META from a strategy .py file using AST.
-    Handles both module-level STRATEGY_META = {...} and
-    class Strategy: STRATEGY_META = {...}.
+    Parse a strategy dict from a strategy .py file using AST.
+    Handles both module-level NAME = {...} and class Strategy: NAME = {...}.
     """
     try:
         source = path.read_text(encoding="utf-8")
@@ -81,27 +80,48 @@ def _extract_meta_from_file(path: Path) -> dict[str, Any]:
         return {}
 
     for node in ast.walk(tree):
-        # Module-level: STRATEGY_META = {...}
+        # Module-level: NAME = {...}
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                if isinstance(target, ast.Name) and target.id == name:
                     return _eval_dict_node(node.value)
-        # Class-level: class Strategy: STRATEGY_META = {...}
+        # Class-level: class Strategy: NAME = {...}
         if isinstance(node, ast.ClassDef):
             for item in node.body:
                 if isinstance(item, ast.Assign):
                     for target in item.targets:
-                        if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                        if isinstance(target, ast.Name) and target.id == name:
                             return _eval_dict_node(item.value)
     return {}
+
+
+def _extract_meta_from_file(path: Path) -> dict[str, Any]:
+    """Parse STRATEGY_META from a strategy .py file."""
+    return _extract_dict_from_file(path, "STRATEGY_META")
+
+
+def _extract_semantics_from_file(path: Path) -> dict[str, Any]:
+    """Parse STRATEGY_SEMANTICS from a strategy .py file."""
+    return _extract_dict_from_file(path, "STRATEGY_SEMANTICS")
+
+
+def _extract_description_from_file(path: Path) -> dict[str, Any]:
+    """Parse STRATEGY_DESCRIPTION from a strategy .py file."""
+    return _extract_dict_from_file(path, "STRATEGY_DESCRIPTION")
+
+
+def _extract_limits_from_file(path: Path) -> dict[str, Any]:
+    """Parse STRATEGY_LIMITS from a strategy .py file."""
+    return _extract_dict_from_file(path, "STRATEGY_LIMITS")
 
 
 def _eval_dict_node(node: ast.AST) -> dict[str, Any]:
     """Safely evaluate an AST node that should be a dict literal."""
     try:
-        return ast.literal_eval(node)
+        value = ast.literal_eval(node)
     except Exception:
         return {}
+    return value if isinstance(value, dict) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +190,9 @@ def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
 
             module = f"{prefix}.{stem}"
             meta = _extract_meta_from_file(py_file)
+            semantics = _extract_semantics_from_file(py_file)
+            description = _extract_description_from_file(py_file)
+            limits = _extract_limits_from_file(py_file)
 
             top_n = meta.get("top_n", meta.get("portfolio_num_j", "?"))
             pj = meta.get("portfolio_num_j", "?")
@@ -183,6 +206,16 @@ def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
                 "group": group,
                 "top_n": top_n,
                 "portfolio": f"{pj}x{pi}",
+                "strategy_semantics": semantics,
+                "strategy_description": description,
+                "strategy_limits": limits,
+                "strategy_type": semantics.get("strategy_type"),
+                "holding_period": semantics.get("holding_period"),
+                "market": semantics.get("market"),
+                "timeframe": semantics.get("timeframe"),
+                "entry": description.get("entry"),
+                "exit": description.get("exit"),
+                "ranking": description.get("ranking"),
                 "has_result": False,
                 "run_id": None,
                 "timestamp": None,

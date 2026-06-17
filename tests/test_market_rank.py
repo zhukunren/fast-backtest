@@ -35,8 +35,8 @@ def test_build_market_rank_store_computes_daily_full_universe_rank() -> None:
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -87,8 +87,8 @@ def test_build_market_rank_store_parallel_feature_build_matches_serial(monkeypat
         "CCC.SZ": _price_frame("CCC.SZ", [25.0, 25.0]),
     }
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -139,9 +139,9 @@ def test_build_market_rank_store_injects_passthrough_feature_columns() -> None:
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
-        market_rank_passthrough_cols=("momentum",),
+        use_market_features=True,
+        market_feature_source_col="score",
+        market_feature_passthrough_cols=("momentum",),
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -186,9 +186,9 @@ def test_build_market_rank_store_from_feature_panel_uses_existing_features() -> 
         }
     )
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
-        market_rank_passthrough_cols=("momentum",),
+        use_market_features=True,
+        market_feature_source_col="score",
+        market_feature_passthrough_cols=("momentum",),
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -215,9 +215,9 @@ def test_attach_market_rank_columns_keeps_existing_passthrough_without_suffixes(
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
-        market_rank_passthrough_cols=("momentum",),
+        use_market_features=True,
+        market_feature_source_col="score",
+        market_feature_passthrough_cols=("momentum",),
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -265,8 +265,8 @@ def test_attach_market_rank_columns_keeps_existing_feature_for_feature_panel_sto
         }
     )
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -304,8 +304,8 @@ def test_attach_market_rank_columns_to_panel_injects_rank_once() -> None:
         }
     )
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -332,8 +332,8 @@ def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns()
         "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
     }
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",
@@ -370,8 +370,8 @@ def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns()
 
 def test_build_market_rank_store_rejects_missing_feature_column() -> None:
     spec = SimpleNamespace(
-        use_market_rank=True,
-        market_rank_feature_col="score",
+        use_market_features=True,
+        market_feature_source_col="score",
         market_rank_ascending=False,
         market_rank_output_col="market_rank",
         market_rank_pct_col="market_pct_rank",

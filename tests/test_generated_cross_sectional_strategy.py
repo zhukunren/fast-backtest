@@ -34,7 +34,9 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
 
     out = strategy.trade_function(ranked_df)
 
-    assert strategy.STRATEGY_META["use_market_rank"] is True
+    assert strategy.STRATEGY_META["use_market_features"] is True
+    assert strategy.STRATEGY_SEMANTICS["strategy_type"] == "factor"
+    assert strategy.STRATEGY_SEMANTICS["market"] == "A_share"
     assert feature_df.columns.tolist() == [
         "trade_date",
         "stock_code",
@@ -45,7 +47,7 @@ def test_cross_sectional_momentum_rank_strategy_contract() -> None:
         "ma_60",
         "volume_ratio_20",
     ]
-    assert strategy.STRATEGY_META["market_rank_passthrough_cols"] == [
+    assert strategy.STRATEGY_META["market_feature_passthrough_cols"] == [
         "mom_20",
         "mom_60",
         "ma_20",
@@ -64,9 +66,9 @@ def test_cross_sectional_momentum_rank_strategy_spec_passthrough_contract() -> N
     strategy = load_strategy("strategy_library.generated.codex_cross_sectional_momentum_rank")
     spec = get_strategy_spec(module=strategy)
 
-    assert spec.use_market_rank is True
-    assert spec.market_rank_feature_col == "cross_section_score"
-    assert spec.market_rank_passthrough_cols == (
+    assert spec.use_market_features is True
+    assert spec.market_feature_source_col == "cross_section_score"
+    assert spec.market_feature_passthrough_cols == (
         "mom_20",
         "mom_60",
         "ma_20",

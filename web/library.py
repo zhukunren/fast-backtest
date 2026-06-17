@@ -632,8 +632,8 @@ def _eval_dict_node(node: ast.AST) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _extract_strategy_meta(source_path: Path | None) -> dict[str, Any]:
-    """静态解析策略文件中的 STRATEGY_META，避免导入执行。"""
+def _extract_named_strategy_dict(source_path: Path | None, name: str) -> dict[str, Any]:
+    """静态解析策略文件中的 dict 元信息，避免导入执行。"""
     if source_path is None or not source_path.is_file():
         return {}
     try:
@@ -645,16 +645,36 @@ def _extract_strategy_meta(source_path: Path | None) -> dict[str, Any]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                if isinstance(target, ast.Name) and target.id == name:
                     return _eval_dict_node(node.value)
         if isinstance(node, ast.ClassDef):
             for item in node.body:
                 if not isinstance(item, ast.Assign):
                     continue
                 for target in item.targets:
-                    if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                    if isinstance(target, ast.Name) and target.id == name:
                         return _eval_dict_node(item.value)
     return {}
+
+
+def _extract_strategy_meta(source_path: Path | None) -> dict[str, Any]:
+    """静态解析策略文件中的 STRATEGY_META，避免导入执行。"""
+    return _extract_named_strategy_dict(source_path, "STRATEGY_META")
+
+
+def _extract_strategy_semantics(source_path: Path | None) -> dict[str, Any]:
+    """静态解析策略文件中的 STRATEGY_SEMANTICS，避免导入执行。"""
+    return _extract_named_strategy_dict(source_path, "STRATEGY_SEMANTICS")
+
+
+def _extract_strategy_description(source_path: Path | None) -> dict[str, Any]:
+    """静态解析策略文件中的 STRATEGY_DESCRIPTION，避免导入执行。"""
+    return _extract_named_strategy_dict(source_path, "STRATEGY_DESCRIPTION")
+
+
+def _extract_strategy_limits(source_path: Path | None) -> dict[str, Any]:
+    """静态解析策略文件中的 STRATEGY_LIMITS，避免导入执行。"""
+    return _extract_named_strategy_dict(source_path, "STRATEGY_LIMITS")
 
 
 def _relative_source_path(source_path: Path | None) -> str | None:
@@ -1315,6 +1335,9 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     source_path = _resolve_library_strategy_file(directory, module)
     source_snapshot = _local_source_file_name(directory, source_path)
     source_meta = _extract_strategy_meta(source_path)
+    source_semantics = _extract_strategy_semantics(source_path)
+    source_description = _extract_strategy_description(source_path)
+    source_limits = _extract_strategy_limits(source_path)
     cache_diag = diagnose_library_cache(directory.name)
     raw_cached_meta = _read_cached_meta_raw(directory.name)
     cached_meta = None
@@ -1410,6 +1433,16 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "portfolio_num_j": pj,
         "portfolio_num_i": pi,
         "sort_spec": strategy_meta.get("sort_spec"),
+        "strategy_semantics": source_semantics,
+        "strategy_description": source_description,
+        "strategy_limits": source_limits,
+        "strategy_type": source_semantics.get("strategy_type"),
+        "holding_period": source_semantics.get("holding_period"),
+        "market": source_semantics.get("market"),
+        "timeframe": source_semantics.get("timeframe"),
+        "entry": source_description.get("entry"),
+        "exit": source_description.get("exit"),
+        "ranking": source_description.get("ranking"),
         "use_index_timing": bool(strategy_meta.get("use_index_timing", False)),
         "use_board_timing": bool(strategy_meta.get("use_board_timing", False)),
         "require_board_member": bool(strategy_meta.get("require_board_member", False)),

@@ -153,6 +153,24 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     meta = strategy.STRATEGY_META
     if not isinstance(meta, dict):
         raise ValueError("STRATEGY_META 必须为 dict。")
+    semantics = getattr(strategy, "STRATEGY_SEMANTICS", {})
+    if semantics is not None and not isinstance(semantics, dict):
+        raise ValueError("STRATEGY_SEMANTICS 必须为 dict。")
+    description = getattr(strategy, "STRATEGY_DESCRIPTION", {})
+    if description is not None and not isinstance(description, dict):
+        raise ValueError("STRATEGY_DESCRIPTION 必须为 dict。")
+    limits = getattr(strategy, "STRATEGY_LIMITS", {})
+    if limits is not None and not isinstance(limits, dict):
+        raise ValueError("STRATEGY_LIMITS 必须为 dict。")
+    removed_meta_keys = {
+        "use_market_rank": "use_market_features",
+        "market_rank_feature_col": "market_feature_source_col",
+        "market_rank_passthrough_cols": "market_feature_passthrough_cols",
+        "market_rank_col": "market_feature_source_col",
+    }
+    for old_key, new_key in removed_meta_keys.items():
+        if old_key in meta:
+            raise ValueError(f"{old_key} 已移除；请改用 {new_key}。")
     required_keys = ['sort_spec', 'portfolio_num_j', 'portfolio_num_i']
 
     missing = [k for k in required_keys if k not in meta]
@@ -174,9 +192,9 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     use_board_timing = False
     if "use_board_timing" in meta:
         use_board_timing = _require_bool(meta.get("use_board_timing"), field="use_board_timing")
-    use_market_rank = False
-    if "use_market_rank" in meta:
-        use_market_rank = _require_bool(meta.get("use_market_rank"), field="use_market_rank")
+    use_market_features = False
+    if "use_market_features" in meta:
+        use_market_features = _require_bool(meta.get("use_market_features"), field="use_market_features")
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
         board_tokens = tuple(s.strip() for s in board_raw.split(",") if s.strip())
@@ -207,11 +225,11 @@ def validate_strategy(strategy: BaseStrategy) -> None:
             attr_name="build_board_time_ok",
             meta_flag="use_board_timing",
         )
-    if use_market_rank:
+    if use_market_features:
         _require_strategy_callable(
             strategy,
             attr_name="build_market_features",
-            meta_flag="use_market_rank",
+            meta_flag="use_market_features",
         )
 
     if 'top_n' in meta:

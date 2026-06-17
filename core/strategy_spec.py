@@ -23,9 +23,9 @@ class StrategySpec:
     require_board_member: bool
     portfolio_num_j: int
     portfolio_num_i: int
-    use_market_rank: bool = False
-    market_rank_feature_col: str = "score"
-    market_rank_passthrough_cols: tuple[str, ...] = ()
+    use_market_features: bool = False
+    market_feature_source_col: str = "score"
+    market_feature_passthrough_cols: tuple[str, ...] = ()
     market_rank_ascending: bool = False
     market_rank_output_col: str = "market_rank"
     market_rank_pct_col: str = "market_pct_rank"
@@ -42,9 +42,9 @@ class StrategySpec:
             "require_board_member": bool(self.require_board_member),
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
-            "use_market_rank": bool(self.use_market_rank),
-            "market_rank_feature_col": str(self.market_rank_feature_col),
-            "market_rank_passthrough_cols": list(self.market_rank_passthrough_cols),
+            "use_market_features": bool(self.use_market_features),
+            "market_feature_source_col": str(self.market_feature_source_col),
+            "market_feature_passthrough_cols": list(self.market_feature_passthrough_cols),
             "market_rank_ascending": bool(self.market_rank_ascending),
             "market_rank_output_col": str(self.market_rank_output_col),
             "market_rank_pct_col": str(self.market_rank_pct_col),
@@ -411,6 +411,15 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
             "策略必须定义 `STRATEGY_META`（或 STRATEGY_SPEC/STRATEGY_CONFIG）字典，"
             "包含: sort_spec, portfolio_num_j, portfolio_num_i。"
         )
+    removed_meta_keys = {
+        "use_market_rank": "use_market_features",
+        "market_rank_feature_col": "market_feature_source_col",
+        "market_rank_passthrough_cols": "market_feature_passthrough_cols",
+        "market_rank_col": "market_feature_source_col",
+    }
+    for old_key, new_key in removed_meta_keys.items():
+        if old_key in meta:
+            raise ConfigurationError(f"{old_key} 已移除；请改用 {new_key}。")
 
     missing = [
         k
@@ -435,15 +444,15 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
-    use_market_rank = _optional_bool(meta.get("use_market_rank"), field="use_market_rank", default=False)
-    market_rank_feature_col = _optional_string(
-        meta.get("market_rank_feature_col", meta.get("market_rank_col")),
-        field="market_rank_feature_col",
+    use_market_features = _optional_bool(meta.get("use_market_features"), field="use_market_features", default=False)
+    market_feature_source_col = _optional_string(
+        meta.get("market_feature_source_col"),
+        field="market_feature_source_col",
         default="score",
     )
-    market_rank_passthrough_cols = parse_string_columns(
-        meta.get("market_rank_passthrough_cols"),
-        field="market_rank_passthrough_cols",
+    market_feature_passthrough_cols = parse_string_columns(
+        meta.get("market_feature_passthrough_cols"),
+        field="market_feature_passthrough_cols",
     )
     market_rank_ascending = _optional_bool(
         meta.get("market_rank_ascending"),
@@ -490,9 +499,9 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         require_board_member=require_board_member,
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
-        use_market_rank=use_market_rank,
-        market_rank_feature_col=market_rank_feature_col,
-        market_rank_passthrough_cols=market_rank_passthrough_cols,
+        use_market_features=use_market_features,
+        market_feature_source_col=market_feature_source_col,
+        market_feature_passthrough_cols=market_feature_passthrough_cols,
         market_rank_ascending=market_rank_ascending,
         market_rank_output_col=market_rank_output_col,
         market_rank_pct_col=market_rank_pct_col,

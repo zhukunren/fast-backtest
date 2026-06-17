@@ -529,6 +529,22 @@ STRATEGY_META = {
     "use_index_timing": True,
     "use_board_timing": True,
 }
+STRATEGY_SEMANTICS = {
+    "strategy_type": "mean_reversion",
+    "holding_period": "short",
+    "market": "A_share",
+    "timeframe": "daily",
+}
+STRATEGY_DESCRIPTION = {
+    "entry": "mean reversion entry",
+    "exit": "mean reversion exit",
+    "ranking": "rank by reclaim score",
+}
+STRATEGY_LIMITS = {
+    "max_indicators": 30,
+    "max_conditions": 10,
+    "max_rolling_window": 250,
+}
 """
 
     _write_library_strategy(
@@ -546,6 +562,11 @@ STRATEGY_META = {
 
     item = library.get_library_catalog()["items"][0]
     assert item["summary"] == "买入条件：按策略评分排序后买入前 4 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：2*2；风格：综合选股型"
+    assert item["strategy_semantics"]["strategy_type"] == "mean_reversion"
+    assert item["holding_period"] == "short"
+    assert item["strategy_description"]["entry"] == "mean reversion entry"
+    assert item["ranking"] == "rank by reclaim score"
+    assert item["strategy_limits"]["max_conditions"] == 10
 
 
 def test_library_catalog_tags_are_hidden():

@@ -65,13 +65,15 @@ python tools/data_quality_audit.py --target local-source
 
 ## 策略
 
-- `tools/strategy_static_check.py`：策略源码静态检查。
+- `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
+- `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/validate_strategy.py`：策略验真。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
 
 ```powershell
 python tools/strategy_static_check.py strategies/templates/template.py
+python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10

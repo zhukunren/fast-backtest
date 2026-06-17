@@ -454,16 +454,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_cond, sell_cond, score
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
-    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
-        out = panel.copy()
-    else:
-        out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
-    out["score"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-
+def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
     buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
     sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
     next_open = out.groupby("stock_code", sort=False)["open"].shift(-1).to_numpy(dtype="float64", copy=False)
@@ -488,6 +479,19 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     direction_arr[buy_trade] = DIRECTION_BUY
     direction_arr[sell_raw] = DIRECTION_SELL
     out[SIGNAL_COL_DIRECTION] = direction_arr
+    return out
+
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    if not all(col in panel.columns for col in FEATURE_COLUMNS):
+        panel = build_panel_features(panel)
+    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
+        out = panel.copy()
+    else:
+        out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
+    out["score"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    out = _finalize_panel_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",

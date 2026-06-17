@@ -50,7 +50,7 @@ class TemplateRuntime:
         required = {
             "trade_date",
             "stock_code",
-            str(self.strategy_meta.get("market_rank_feature_col", "score") or "score"),
+            str(self.strategy_meta.get("market_feature_source_col", "score") or "score"),
         }
         missing = required - set(features.columns)
         if missing:
@@ -78,6 +78,9 @@ class TemplateRuntime:
         self,
         *,
         trade_function: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
+        strategy_semantics: dict[str, Any] | None = None,
+        strategy_description: dict[str, Any] | None = None,
+        strategy_limits: dict[str, Any] | None = None,
         build_market_features: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
         build_time_ok: Callable[[str], pd.DataFrame] | None = None,
         build_board_time_ok: Callable[[str], pd.DataFrame] | None = None,
@@ -86,6 +89,9 @@ class TemplateRuntime:
         return _create_strategy_class(
             trade_function=trade_function or self.trade_function,
             strategy_meta=self.strategy_meta,
+            strategy_semantics=strategy_semantics,
+            strategy_description=strategy_description,
+            strategy_limits=strategy_limits,
             build_market_features=build_market_features or self.build_market_features,
             build_time_ok=build_time_ok or self.build_time_ok,
             build_board_time_ok=build_board_time_ok or self.build_board_time_ok,

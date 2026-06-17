@@ -12,7 +12,7 @@ class Strategy(BaseStrategy):
     STRATEGY_META = {
         "top_n": 10,
         "sort_spec": ["-cross_section_score"],
-        "use_market_rank": False,
+        "use_market_features": False,
         "portfolio_num_j": 5,
         "portfolio_num_i": 2,
         "risk_control": {

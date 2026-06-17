@@ -10,8 +10,8 @@ from strategies.templates.runtime import create_template_runtime
 
 STRATEGY_META = {
     "sort_spec": ["-factor_value"],
-    "use_market_rank": True,  # 因子策略必须启用全市场排序
-    "market_rank_feature_col": "factor_value",
+    "use_market_features": True,  # 因子策略启用市场特征预计算/注入层
+    "market_feature_source_col": "factor_value",
     "market_rank_ascending": False,
     "index_code": "399006.SZ",
     "use_index_timing": False,
@@ -19,6 +19,30 @@ STRATEGY_META = {
     "portfolio_num_j": 10,
     "portfolio_num_i": 1,
     "risk_control": {"enable_nv": False, "enable_dd": False},
+}
+
+STRATEGY_SEMANTICS = {
+    "strategy_type": "factor",
+    "holding_period": "medium",
+    "market": "A_share",
+    "timeframe": "daily",
+    "primary_signals": ["momentum"],
+    "risk_profile": "balanced",
+}
+
+STRATEGY_DESCRIPTION = {
+    "entry": "所有具有有效 factor_value 的股票进入候选池。",
+    "exit": "策略不主动生成因子外退出条件，由 TopN 轮动调仓移出弱势候选。",
+    "ranking": "按 factor_value 降序参与 TopN 轮动。",
+    "market_features": "build_market_features 生成 factor_value 作为市场特征主列并注入 trade_function。",
+    "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
+}
+
+STRATEGY_LIMITS = {
+    "max_indicators": 20,
+    "max_conditions": 6,
+    "max_rolling_window": 250,
+    "max_rolling_calls": 25,
 }
 
 
@@ -83,6 +107,9 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 Strategy = _RUNTIME.create_strategy_class(
     trade_function=trade_function,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
     build_market_features=build_market_features,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,

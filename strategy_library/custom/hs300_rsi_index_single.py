@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
-from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL_RAW,
-)
 from strategies.base import BaseStrategy
+from trading.signal_guardrails import finalize_signals
 from strategy_library.builtin.common import preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
 
@@ -91,15 +83,11 @@ class Strategy(BaseStrategy):
 
             df.loc[df.index[i], "position"] = position
 
-        df[SIGNAL_COL_BUY_RAW] = df["signal"].eq(1)
-        df[SIGNAL_COL_SELL_RAW] = df["signal"].eq(-1)
-        df[SIGNAL_COL_DIRECTION] = np.select(
-            [df[SIGNAL_COL_SELL_RAW], df[SIGNAL_COL_BUY_RAW]],
-            [DIRECTION_SELL, DIRECTION_BUY],
-            default=DIRECTION_NONE,
-        )
+        buy_cond = df["signal"].eq(1).fillna(False)
+        sell_cond = df["signal"].eq(-1).fillna(False)
 
         # Framework-only inert ranking field; single-index backtest does not use it.
         df["score"] = 0.0
+        df = finalize_signals(df, buy_cond, sell_cond)
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df

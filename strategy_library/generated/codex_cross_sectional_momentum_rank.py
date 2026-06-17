@@ -24,9 +24,9 @@ class Strategy(BaseStrategy):
     STRATEGY_META = {
         "top_n": 10,
         "sort_spec": ["+market_rank", "-cross_section_score"],
-        "use_market_rank": True,
-        "market_rank_feature_col": "cross_section_score",
-        "market_rank_passthrough_cols": ["mom_20", "mom_60", "ma_20", "ma_60", "volume_ratio_20"],
+        "use_market_features": True,
+        "market_feature_source_col": "cross_section_score",
+        "market_feature_passthrough_cols": ["mom_20", "mom_60", "ma_20", "ma_60", "volume_ratio_20"],
         "market_rank_ascending": False,
         "portfolio_num_j": 5,
         "portfolio_num_i": 2,
@@ -34,6 +34,27 @@ class Strategy(BaseStrategy):
             "enable_nv": False,
             "enable_dd": False,
         },
+    }
+    STRATEGY_SEMANTICS = {
+        "strategy_type": "factor",
+        "holding_period": "medium",
+        "market": "A_share",
+        "timeframe": "daily",
+        "primary_signals": ["cross_section_momentum", "volume"],
+        "risk_profile": "balanced",
+    }
+    STRATEGY_DESCRIPTION = {
+        "entry": "横截面动量分数有效、市场排名靠前、动量为正且量能确认时进入候选池。",
+        "exit": "市场排名跌出持有阈值、动量转弱或分数失效时退出候选。",
+        "ranking": "按 market_rank 升序并以 cross_section_score 作为次级排序参与 TopN 轮动。",
+        "market_features": "build_market_features 生成 cross_section_score，并透传动量、均线和量能特征给 trade_function。",
+        "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
+    }
+    STRATEGY_LIMITS = {
+        "max_indicators": 30,
+        "max_conditions": 10,
+        "max_rolling_window": 250,
+        "max_rolling_calls": 35,
     }
     FEATURE_COLUMNS = (
         "cross_section_score",
@@ -189,17 +210,10 @@ class Strategy(BaseStrategy):
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df
 
-    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
-        if not set(self.FEATURE_COLUMNS).issubset(panel.columns):
-            out = self.build_panel_features(panel)
-        else:
-            out = panel.sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort").reset_index(drop=True).copy()
-        out = self._ensure_feature_columns(out)
-        out = self._attach_panel_rank_columns(out)
-        buy_cond, sell_cond = self._signal_conditions(out)
-
-        buy_raw = buy_cond.to_numpy(dtype=bool, copy=False)
-        sell_raw = sell_cond.to_numpy(dtype=bool, copy=False)
+    @staticmethod
+    def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
+        buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
+        sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
         out[SIGNAL_COL_BUY_RAW] = buy_raw
         out[SIGNAL_COL_SELL_RAW] = sell_raw
         out[SIGNAL_COL_BUY] = buy_raw
@@ -208,6 +222,17 @@ class Strategy(BaseStrategy):
         direction_arr[buy_raw] = DIRECTION_BUY
         direction_arr[sell_raw] = DIRECTION_SELL
         out[SIGNAL_COL_DIRECTION] = direction_arr
+        return out
+
+    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+        if not set(self.FEATURE_COLUMNS).issubset(panel.columns):
+            out = self.build_panel_features(panel)
+        else:
+            out = panel.sort_values([COL_STOCK_CODE, COL_TRADE_DATE], kind="mergesort").reset_index(drop=True).copy()
+        out = self._ensure_feature_columns(out)
+        out = self._attach_panel_rank_columns(out)
+        buy_cond, sell_cond = self._signal_conditions(out)
+        out = self._finalize_panel_signals(out, buy_cond, sell_cond)
 
         validate_sort_spec_columns(out, self.STRATEGY_META.get("sort_spec"))
         keep_cols = [

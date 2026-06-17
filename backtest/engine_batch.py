@@ -133,8 +133,8 @@ def preload_panel_ohlcv_result(*args, **kwargs):
     return _impl(*args, **kwargs)
 
 
-def _market_rank_enabled(spec: object | None) -> bool:
-    return bool(getattr(spec, "use_market_rank", False))
+def _market_features_enabled(spec: object | None) -> bool:
+    return bool(getattr(spec, "use_market_features", False))
 
 
 def _panel_signal_hook_available(strategy: object | None) -> bool:
@@ -566,7 +566,7 @@ def run_backtest_all_stocks(
             stock_code_list = list(batch_plan.stock_code_list)
             n_jobs = batch_plan.n_jobs
             batch_size = batch_plan.batch_size
-    if _market_rank_enabled(worker_spec):
+    if _market_features_enabled(worker_spec):
         from .market_rank import (
             attach_market_rank_columns_to_panel,
             build_market_rank_store,
@@ -574,7 +574,7 @@ def run_backtest_all_stocks(
         )
 
         if serial_strategy is None:
-            raise ConfigurationError("use_market_rank=True 时，run context 必须提供 strategy。")
+            raise ConfigurationError("use_market_features=True 时，run context 必须提供 strategy。")
         market_rank_start_read = resolved_window[0] if resolved_window is not None else start_time
         market_rank_end_read = resolved_window[1] if resolved_window is not None else end_time
         if price_cache is None:

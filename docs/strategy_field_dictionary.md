@@ -1,0 +1,50 @@
+# Strategy Field Dictionary
+
+本页说明 AI 策略作者在 V1 日线策略中可以依赖的常用字段口径。真实策略仍应以 `strategies/templates/template.py` 的 `AI_STRATEGY_CONTRACT` 为唯一模板入口。
+
+## 必备字段
+
+| 字段 | 说明 | 口径 |
+| --- | --- | --- |
+| `trade_date` | 交易日 | 框架会标准化为 `datetime64[ns]`，所有 rolling/shift 前必须升序排列 |
+| `stock_code` | 股票代码 | 形如 `300001.SZ` |
+| `open` | 开盘价 | 元 |
+| `high` | 最高价 | 元 |
+| `low` | 最低价 | 元 |
+| `close` | 收盘价 | 元 |
+| `volume` | 成交量 | 股，历史数据如提供 `vol` 会在读取层归一为 `volume` |
+
+## 常用可选字段
+
+| 字段 | 说明 | 口径/注意事项 |
+| --- | --- | --- |
+| `stock_name` | 股票名称 | 用于 ST 名称识别和诊断展示 |
+| `amount` | 成交额 | TuShare 日线口径，单位为千元 |
+| `net_mf_amount` | 主力净流入 | TuShare moneyflow 口径，单位为万元 |
+| `net_amount` | 项目内常用主力净额别名 | 单位为万元；通常等价于 `net_mf_amount` |
+| `net_amount_rate` | 主力净额占成交额比例 | 百分点，例如 `3.5` 表示 3.5% |
+| `pre_close` | 昨收价 | 元 |
+| `pct_chg` | 当日涨跌幅 | 百分点，例如 `9.8` 表示 9.8% |
+
+## 加载配置
+
+默认配置 `config/config.ini` 的 `[mysql] daily_fields` 已包含：
+
+```ini
+daily_fields = amount,net_mf_amount,pre_close,pct_chg
+```
+
+如果策略需要额外字段，应优先在策略 `STRATEGY_META["price_columns"]` 中声明，或通过 `MYSQL_DAILY_FIELDS` / `DAILY_FIELDS` 环境变量扩展读取字段。不要在策略模块里直接调用 `get_config()`。
+
+## AI 策略作者规则
+
+- `STRATEGY_SEMANTICS` 用于声明策略类型、持有周期、市场、时间级别和主要信号，只服务 AI 理解、策略分类和展示，不驱动买卖、排序、择时、成交或风控。
+- `STRATEGY_DESCRIPTION` 用于统一解释入场、出场、排序、市场特征、风险和数据假设，只服务解释、比较、审计和策略进化，不驱动回测执行。
+- `STRATEGY_LIMITS` 用于声明复杂度预算，静态检查器超过阈值只生成 warning；它不是指标或模型能力上限。
+- 策略里可自由计算指标、因子、模型分数和中间列；各函数只约束返回格式和生效语义，框架只要求最终输出 `sort_spec` 引用列、`buy_cond`、`sell_cond`。
+- 市场特征层使用 `market_feature_source_col` 声明主特征列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于主特征列生成 `market_rank/market_pct_rank/market_rank_count` 工具列。
+- `signal_strength/entry_gate/score` 只是模板示例写法；AI 可以删除、替换或不用。模板只约束函数输出格式和回测语义，不约束指标和方法。
+- `score` 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 `signal_strength`。
+- 不要手写 `direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal`，统一交给 `apply_guardrails()`。
+- 不要用未来数据：禁止 `shift(-1)`、`pct_change(-n)`、未来窗口或 t+1 价格参与 t 日信号。
+- 使用金额类字段时先确认单位：`amount` 是千元，`net_mf_amount/net_amount` 是万元，比例字段是百分点。

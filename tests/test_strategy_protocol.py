@@ -40,7 +40,7 @@ def test_factory_strategy_exposes_cross_sectional_protocol_hooks() -> None:
             "sort_spec": ["+market_rank"],
             "portfolio_num_j": 1,
             "portfolio_num_i": 1,
-            "use_market_rank": True,
+            "use_market_features": True,
         },
         build_market_features=_identity_frame,
         build_panel_features=_identity_frame,
@@ -52,3 +52,36 @@ def test_factory_strategy_exposes_cross_sectional_protocol_hooks() -> None:
     assert isinstance(strategy, MarketFeatureStrategyLike)
     assert isinstance(strategy, PanelFeatureStrategyLike)
     assert isinstance(strategy, PanelSignalStrategyLike)
+
+
+def test_factory_strategy_exposes_semantics_without_runtime_effect() -> None:
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta={
+            "sort_spec": ["-score"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+        },
+        strategy_semantics={
+            "strategy_type": "trend_following",
+            "holding_period": "medium",
+            "market": "A_share",
+            "timeframe": "daily",
+        },
+        strategy_description={
+            "entry": "Buy when trend improves.",
+            "exit": "Sell when trend weakens.",
+            "ranking": "Rank by score.",
+        },
+        strategy_limits={
+            "max_indicators": 30,
+            "max_conditions": 10,
+            "max_rolling_window": 250,
+        },
+    )
+    strategy = strategy_cls()
+
+    assert strategy.STRATEGY_SEMANTICS["strategy_type"] == "trend_following"
+    assert strategy.STRATEGY_DESCRIPTION["ranking"] == "Rank by score."
+    assert strategy.STRATEGY_LIMITS["max_rolling_window"] == 250
+    assert strategy.trade_function(pd.DataFrame({"score": [1.0]})).equals(pd.DataFrame({"score": [1.0]}))
