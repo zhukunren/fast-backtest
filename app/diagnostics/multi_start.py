@@ -139,7 +139,7 @@ def maybe_attach_multi_start_summary(
     if not bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
         return report
 
-    with tempfile.TemporaryDirectory(prefix="backtest_diag_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="backtest_diag_", ignore_cleanup_errors=True) as tmp_dir:
         diag_cfg = build_multi_start_rerun_cfg(ctx.cfg, root_dir=Path(tmp_dir))
 
         def _runner(window_start: str, window_end: str) -> dict[str, float]:

@@ -292,7 +292,7 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
 
     @contextmanager
     def _fake_tempdir(*args, **kwargs):
-        _ = args, kwargs
+        assert kwargs["ignore_cleanup_errors"] is True
         temp_dir = tmp_path / "multi_start_tmp"
         temp_dir.mkdir(parents=True, exist_ok=True)
         yield str(temp_dir)

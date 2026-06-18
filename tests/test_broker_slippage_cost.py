@@ -132,6 +132,35 @@ def test_simple_broker_rejects_new_position_over_max_positions() -> None:
     assert set(broker.positions) == {"AAA.SZ"}
 
 
+def test_simple_broker_reset_clears_run_local_state() -> None:
+    cfg = BrokerConfig(initial_cash=1000.0, lot_size=1, allow_partial_fill=True, cash_buffer_pct=0.0)
+    cost_cfg = SimpleNamespace(
+        enable=False,
+        commission_rate=0.0,
+        stamp_duty_rate=0.0,
+        slippage_bps=0.0,
+        min_commission=0.0,
+        include_buy_commission=True,
+        include_sell_commission=True,
+    )
+
+    broker = SimpleBroker(cfg=cfg, cost_cfg=cost_cfg, cash=1000.0)
+    fill = broker.buy(trade_date="2024-01-02", stock_code="AAA.SZ", price=10.0, qty=10)
+    broker.mark_to_market({}, trade_date="2024-01-03", log_missing=True)
+
+    assert fill is not None
+    assert broker.positions
+    assert broker.orders
+    assert broker.fills
+
+    broker.reset()
+
+    assert broker.cash == 1000.0
+    assert broker.positions == {}
+    assert broker.orders == []
+    assert broker.fills == []
+
+
 def main() -> int:
     try:
         test_broker_slippage_not_double_counted()
@@ -139,6 +168,7 @@ def main() -> int:
         test_broker_slippage_price_rounds_to_tick()
         test_broker_applies_star_market_min_buy_and_one_share_step()
         test_simple_broker_rejects_new_position_over_max_positions()
+        test_simple_broker_reset_clears_run_local_state()
         print("[OK] broker slippage cost")
         return 0
     except AssertionError as exc:
