@@ -1,4 +1,6 @@
-# 开源项目评分和差距分析（2026-06-04）
+# 开源项目评分和差距分析（10 分版，2026-06-04）
+
+本文件保留原始差距分析，并同步 `OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` v3.0 的 10 分执行口径：原计划约 7.2/10，完整执行 10 分版后发布前评分目标为 10/10。10 分的关键变化不是增加更多装饰功能，而是补齐公开仓库边界、依赖分层、先门面后搬家、Beta 验证、性能证据和安全审计。
 
 ## 评分标准（业界共识 2025）
 
@@ -15,7 +17,7 @@
 
 注：GitHub Stars 不作为主要指标，只是"注意力"信号。
 
-## 当前计划实施后评分：7.2/10
+## 原计划实施后评分：7.2/10
 
 ### 1. 用户体验：8/10 (权重 25% → 2.0)
 
@@ -34,12 +36,13 @@
 
 **做得好**：
 - ✅ 重写的用户友好 README
-- ✅ quickstart.md / strategy_guide.md
+- ✅ 已有内部 README 和架构文档基础
 - ✅ architecture.md（内部实现说明）
 
 **缺失**：
 - ❌ 没有交互式文档站点（MkDocs/Docusaurus）
-- ❌ 没有 FAQ 和 Troubleshooting
+- ❌ 没有面向公开用户的 quickstart / data guide / api reference / FAQ / troubleshooting
+- ❌ 没有文档站点导航和链接检查
 - ❌ 没有迁移指南（从其他框架迁移）
 - ❌ 没有性能调优指南
 - ❌ API Reference 是"生成或手写"（不确定）
@@ -47,12 +50,12 @@
 ### 3. 技术基础设施：9/10 (权重 20% → 1.8)
 
 **做得好**：
-- ✅ CI 矩阵（Windows/Linux × Python 3.11/3.12）
-- ✅ ruff + mypy + pytest
-- ✅ 测试覆盖率 > 80%
-- ✅ 类型注解 100%
+- ✅ 已有 pytest、offline smoke、perf smoke 和 hotpath smoke
+- ✅ 主项目有较完整的回归入口
 
 **缺失**：
+- ❌ 没有公开包 CI 矩阵（Windows/Linux × Python 3.11/3.12）
+- ❌ 没有公开包 ruff + mypy + coverage 门禁
 - ❌ 没有代码覆盖率徽章（codecov.io）
 - ❌ 没有性能回归检测（benchmark CI）
 
@@ -73,12 +76,13 @@
 ### 5. 安全与合规：8/10 (权重 10% → 0.8)
 
 **做得好**：
-- ✅ LICENSE 文件
-- ✅ SECURITY.md
-- ✅ CODE_OF_CONDUCT.md
+- ✅ 已移除源码内 TuShare token / MySQL 密码默认值
+- ✅ 已增加 agent 工具目录边界测试
 
 **缺失**：
-- ❌ 没有依赖安全扫描（Dependabot/Snyk）
+- ❌ 没有 LICENSE / SECURITY.md / CODE_OF_CONDUCT.md
+- ❌ 没有 Dependabot 或等价依赖安全扫描
+- ❌ 没有 release-surface audit、secret scan、SBOM 和第三方漏洞扫描证据
 - ❌ 没有 SBOM（Software Bill of Materials）
 
 ### 6. 差异化价值：7/10 (权重 10% → 0.7)
@@ -134,9 +138,9 @@
 
 ## 改进后的 10 分计划补充
 
-### 新增 Phase 2.5：最小可行适配验证
+### Phase 2.5：适配验证
 
-**目标**：Phase 2 前验证适配层可行性
+**目标**：该阶段原用于验证适配层可行性。
 
 **任务**：
 - 写 50 行原型 `Backtest` 类
@@ -306,8 +310,8 @@ python examples/streamlit_demo/app.py
 |-------|--------|---------|--------|------|
 | Phase 0 | 0.5 周 | - | 0.5 周 | 0.5 周 |
 | Phase 1 | 1 周 | - | 1 周 | 1.5 周 |
-| Phase 2 | 2 周 | - | 2 周 | 3.5 周 |
-| **Phase 2.5** | - | **0.5 周** | **0.5 周** | **4 周** |
+| **Phase 2.5** | - | **0.5 周** | **0.5 周** | **2 周** |
+| Phase 2 | 2 周 | - | 2 周 | 4 周 |
 | Phase 3 | 1 周 | - | 1 周 | 5 周 |
 | **Phase 3.5** | - | **1 周** | **1 周** | **6 周** |
 | Phase 4 | 1 周 | - | 1 周 | 7 周 |
@@ -325,36 +329,40 @@ python examples/streamlit_demo/app.py
 
 ## 10 分评分预测
 
-实施完整计划后预期评分：
+实施 `OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` v3.0 后，发布前预期评分：
 
 | 维度 | 改进前 | 改进后 | 提升 |
 |------|--------|--------|------|
-| 用户体验 | 8/10 | **10/10** | Jupyter + Streamlit Demo |
-| 文档质量 | 7/10 | **9.5/10** | FAQ + Troubleshooting + 交互教程 |
-| 技术基础设施 | 9/10 | **9.5/10** | Benchmark CI |
-| 项目健康度 | 6/10 | **9/10** | Discussions + Roadmap + Beta 反馈 |
-| 安全与合规 | 8/10 | **9/10** | Dependabot |
-| 差异化价值 | 7/10 | **9.5/10** | 性能对比 + 案例研究 |
+| 用户体验 | 8/10 | **10/10** | `jshs` API、离线 examples、Notebook、`jshs.doctor`、结果可视化 |
+| 文档质量 | 7/10 | **10/10** | README、文档站、API reference、FAQ、Troubleshooting、数据/迁移指南 |
+| 技术基础设施 | 9/10 | **10/10** | CI 矩阵、ruff、mypy、coverage、examples/docs build、benchmark workflow |
+| 项目健康度 | 6/10 | **10/10** | Discussions、Roadmap、Issue/PR 模板、Beta 反馈、发布节奏承诺 |
+| 安全与合规 | 8/10 | **10/10** | LICENSE、SECURITY、secret scan、依赖扫描、package 审计、SBOM 推荐 |
+| 差异化价值 | 7/10 | **10/10** | 可复现性能基准、A 股日线专精、横截面案例、技术亮点文档 |
 
-**加权总分**：(10×0.25) + (9.5×0.20) + (9.5×0.20) + (9×0.15) + (9×0.10) + (9.5×0.10) = **9.6/10**
+**加权总分**：(10×0.25) + (10×0.20) + (10×0.20) + (10×0.15) + (10×0.10) + (10×0.10) = **10/10**
 
 ---
 
 ## 优先级排序（如果时间有限）
 
 ### Must Have（必须做，否则 < 8 分）
-1. Phase 2.5：适配层验证（避免 Phase 2 失败）
-2. Phase 3.5：Jupyter Notebook 教程（用户体验关键）
-3. Phase 5.5：FAQ + GitHub Discussions（社区基础）
+1. Phase 0-1：冻结、审计、公开包骨架
+2. Phase 2.5：适配层验证（避免 Phase 2 失败）
+3. Phase 2：薄门面适配现有引擎
+4. Phase 3：离线 examples 和 sample data
+5. Phase 4：内部收口，公开包不暴露旧顶层模块
+6. Phase 5-6：基础文档、CI 和发布
 
 ### Should Have（应该做，达到 9 分）
-4. Phase 6.5：性能对比（差异化证明）
-5. Phase 7：Beta 用户计划（外部验证）
+7. Phase 3.5：Jupyter Notebook 教程和 `jshs.doctor`
+8. Phase 5.5：FAQ、Troubleshooting、GitHub Discussions
+9. Phase 6.5：性能对比（差异化证明）
 
-### Nice to Have（锦上添花，冲刺 10 分）
-6. Streamlit Demo（视觉冲击力）
-7. 案例研究（深度展示）
-8. 技术亮点文档（专业认可）
+### 10 分门槛
+10. Phase 7：Beta 用户计划（外部验证）
+11. Streamlit Demo 或在线 demo（二选一）
+12. 至少 1 个完整案例研究和可复现性能报告
 
 ---
 
