@@ -20,6 +20,7 @@ python tools/validate_strategy.py
 - `--protocol` 默认取 `docs/validation/strategy_validation_protocol_template.json`
 - 协议模板默认 `promotion_target=strategy_library.validated`
 - 报告默认输出到 `output/strategy_validation/<run_id>_<strategy_slug>/`
+- 默认协议的 full-window case 从 `20240102` 开始，和当前 Parquet panel manifest 的最早交易日对齐。
 
 可选参数：
 

@@ -54,3 +54,5 @@ python tools/run_curated_regression.py --group gate
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。
 - `projects/engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
+- 策略验真协议窗口必须落在当前数据 manifest 覆盖范围内；默认 full-window 起点使用
+  `20240102`，避免早于 Parquet panel 最早交易日。

@@ -14,6 +14,7 @@
 - `docs/validation/README.md` - 校验文档索引。
 - `docs/validation/pydantic.md` - Pydantic 数据校验与配置级语义校验说明。
 - `docs/validation/performance_budget.example.json` - 性能预算示例。
+- `docs/agent/README.md` - agent 策略生成、验证和晋级边界入口。
 - `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank 契约、策略语义声明和 AI 生成策略注意事项。
 - `strategies/templates/README.md` - AI 策略模板、运行时边界、功能选择和自检清单。
 - `tools/README.md` - 工具脚本速查。

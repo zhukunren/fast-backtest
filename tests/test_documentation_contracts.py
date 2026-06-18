@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import configparser
 import sys
 import ast
 from pathlib import Path
@@ -53,6 +54,19 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "projects/engine_v2/`，作为独立项目" in root_readme
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+
+
+def test_default_strategy_entrypoint_is_validated_or_builtin() -> None:
+    parser = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
+    parser.read(ROOT / "config" / "config.ini", encoding="utf-8")
+
+    raw_module = parser.get("strategy", "module")
+    normalized = raw_module.replace("\\", "/").strip()
+
+    assert not normalized.startswith("strategy_library/generated/")
+    assert normalized.startswith(("strategy_library/validated/", "strategy_library/builtin/"))
+    if normalized.endswith(".py"):
+        assert (ROOT / normalized).is_file()
 
 
 def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:

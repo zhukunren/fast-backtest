@@ -33,7 +33,7 @@ python main.py
 
 ## A 股交易语义
 
-- 默认组合引擎为 `portfolio.engine=slot_broker`，比 `legacy` 更接近真实现金和成交账本口径。
+- 默认组合引擎为 `portfolio.engine=broker`，比 `legacy` 更接近真实现金和成交账本口径。
 - 默认 `run.signal_available_at=after_close` 且 `exec_buy_timing=next_open`，避免用收盘后才生成的信号按当日收盘价买入。
 - 只有信号在收盘前已可见且可下单时，才应同时设置 `SIGNAL_AVAILABLE_AT=before_close` 与 `EXEC_BUY_TIMING=signal_close`。
 - `portfolio.force_close_mode=mark_to_market` 表示窗口末仍持仓时只按收盘价估值，不生成强制卖出成交。

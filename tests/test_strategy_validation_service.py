@@ -100,6 +100,15 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
     assert protocol.gates[1].base_case == "base_full"
 
 
+def test_default_protocol_full_windows_start_on_available_trading_day() -> None:
+    protocol = load_protocol(ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json")
+    starts = {case.name: case.start_time for case in protocol.cases}
+
+    assert starts["base_full"] == "20240102"
+    assert starts["cost_stress_full"] == "20240102"
+    assert starts["broker_replay_full"] == "20240102"
+
+
 def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
     service = StrategyValidationService(session=lambda *args, **kwargs: None)
     case_results = {
