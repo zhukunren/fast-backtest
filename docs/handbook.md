@@ -75,7 +75,7 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 交易状态机在引擎内执行，策略只发原始信号。
 
-模板入口：`strategies/templates/template.py`。具体策略模块放在 `strategy_library/`，例如 `strategy_library.builtin.offline_smoke`。
+模板入口：`strategies/templates/template.py`，模板说明和 AI 自检清单见 `strategies/templates/README.md`。具体策略模块放在 `strategy_library/`，例如 `strategy_library.builtin.offline_smoke`。
 
 ## 5. 缓存和生命周期
 

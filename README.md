@@ -77,5 +77,6 @@ python tools/run_curated_regression.py --group e2e
 - `docs/handbook.md`：运行、配置、目录和验证手册
 - `docs/architecture/CURRENT_ARCHITECTURE.md`：当前真实架构
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md`：9 分目标边界
+- `strategies/templates/README.md`：AI 策略模板、功能选择和自检清单
 - `tools/README.md`：工具速查
 - `web/README.md`：策略库 Web

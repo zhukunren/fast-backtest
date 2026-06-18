@@ -18,6 +18,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
+from core.returns_calculator import defer_entry_day_signal_close_exits
 from backtest.trade_state_machine import apply_trade_state_machine
 
 
@@ -292,12 +293,12 @@ def build_position_transition_flags(
         exit_[:] = sell_exec
 
     if semantics.sell_timing == "signal_close" and (semantics.shift_t1_sell or (not semantics.allow_intraday)):
-        conflict_pos = np.flatnonzero(entry & exit_)
-        for pos in conflict_pos:
-            next_pos = int(pos) + 1
-            if next_pos < len(exit_):
-                exit_[pos] = False
-                exit_[next_pos] = True
+        exit_ = defer_entry_day_signal_close_exits(
+            entry,
+            exit_,
+            allow_intraday=semantics.allow_intraday,
+            shift_t1_sell=semantics.shift_t1_sell,
+        )
     return entry, exit_
 
 

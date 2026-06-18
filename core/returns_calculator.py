@@ -6,6 +6,56 @@ _NUMBA_JIT_RESOLVED = False
 _par_jit = None
 
 
+def defer_entry_day_signal_close_exits(
+    entry: np.ndarray,
+    exit_: np.ndarray,
+    *,
+    allow_intraday: bool,
+    shift_t1_sell: bool = False,
+) -> np.ndarray:
+    """
+    Defer signal-close exits only when they collide with an actual fresh entry.
+
+    Slot-level frames may contain repeated buy markers while a position is
+    already open. Treating every ``entry & exit`` row as a T+1 conflict can
+    move an exit onto the next row, which may be another symbol in the same
+    slot. The simulation below mirrors the position state and only shifts when
+    the row would really open a new position.
+    """
+    entry_arr = np.asarray(entry, dtype=bool)
+    exit_arr = np.asarray(exit_, dtype=bool).copy()
+    if entry_arr.shape != exit_arr.shape:
+        raise ValueError(f"entry/exit shape mismatch: {entry_arr.shape} vs {exit_arr.shape}")
+    if not (bool(shift_t1_sell) or (not bool(allow_intraday))):
+        return exit_arr
+
+    n = len(entry_arr)
+    prev_pos = 0
+    for i in range(n):
+        e = bool(entry_arr[i])
+        x = bool(exit_arr[i])
+        buy_now = prev_pos == 0 and e
+        terminal_flat = i == n - 1 and buy_now and x and (not bool(allow_intraday))
+
+        if buy_now and x and i + 1 < n:
+            exit_arr[i] = False
+            exit_arr[i + 1] = True
+            x = False
+
+        if prev_pos == 0 and e:
+            if x and (not bool(allow_intraday)):
+                curr_pos = 0 if terminal_flat else 1
+            else:
+                curr_pos = 0 if x else 1
+        elif prev_pos == 1 and x:
+            curr_pos = 0
+        else:
+            curr_pos = prev_pos
+        prev_pos = curr_pos
+
+    return exit_arr
+
+
 def _get_par_jit():
     global _NUMBA_JIT_RESOLVED
     global _par_jit

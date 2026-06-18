@@ -20,7 +20,7 @@ from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_warn
 from core.invariants import ensure_trade_date_normalized
 from runtime_lifecycle.process_reset import register_reset_callback
-from core.returns_calculator import compute_positions_and_returns
+from core.returns_calculator import compute_positions_and_returns, defer_entry_day_signal_close_exits
 from core.normalizers import normalize_direction_series
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
@@ -213,13 +213,12 @@ def _build_entry_exit_from_direction(
         allow_intraday = False
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
-        if bool(shift_t1_sell) or (not allow_intraday):
-            conflict_pos = np.flatnonzero(entry & exit_)
-            for pos in conflict_pos:
-                next_pos = int(pos) + 1
-                if next_pos < len(exit_):
-                    exit_[pos] = False
-                    exit_[next_pos] = True
+        exit_ = defer_entry_day_signal_close_exits(
+            entry,
+            exit_,
+            allow_intraday=allow_intraday,
+            shift_t1_sell=shift_t1_sell,
+        )
     return entry, exit_, allow_intraday
 
 

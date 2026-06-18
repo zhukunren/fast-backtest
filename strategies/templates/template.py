@@ -3,6 +3,11 @@
 本文件是给 AI 策略作者使用的 V1 日线 TopN 策略模板。即使不能阅读回测框架，
 AI 也必须只根据本契约和下方 `<editable>` 区域生成策略。
 
+SCOPE:
+- 本模板只用于生成 V1 日线 TopN 股票策略。
+- AI 不应通过本模板实现新的成交模型、资金曲线、组合状态机、手续费模型、撮合逻辑或数据库管线。
+- 如果需求涉及这些能力，应修改回测框架而不是策略模板。
+
 AI_EXECUTION_MAP:
 1. 回测框架导入本模块，并读取 Strategy、STRATEGY_META、STRATEGY_SEMANTICS、
    STRATEGY_DESCRIPTION 与 STRATEGY_LIMITS。
@@ -18,6 +23,17 @@ AI_EXECUTION_MAP:
 6. 若 STRATEGY_META["use_board_timing"] 或 require_board_member 为 True，框架会在信号处理阶段
    应用板块成分/板块择时；build_board_time_ok(board_code) 只负责返回板块日期开关。
 7. 引擎随后处理 t+1 开盘成交、A 股交易规则、TopN 分配、风控、交易成本和净值。
+
+AI_RUNTIME_BOUNDARIES:
+- trade_function 只处理单只股票的日线序列，不知道当前组合持仓。
+- buy_cond=True 只表示进入买入候选，不保证成交。
+- sell_cond=True 只表示生成卖出意图，真实卖出仍受引擎规则处理。
+- sort_spec 只影响同一天多个候选之间的优先级，不代表仓位权重。
+- use_index_timing/use_board_timing 默认在框架信号处理阶段过滤买入，不应在 trade_function 重复过滤。
+- build_market_features 输入通常仍是单只股票，不是完整市场截面。
+- 横截面 rank 只能通过 market_rank_specs 让框架生成，不要在单票 df 内 groupby trade_date 排名。
+- use_market_features=False 时，trade_function 输入 df 不包含 market_rank_specs 注入列。
+- 市场特征层输出建议使用 mf_ 前缀；最终 TopN 排序 score 只在 trade_function 中生成。
 
 模块职责:
 - 输入单只股票的日线 DataFrame，自由计算指标、因子、模型分数和中间列。
@@ -53,6 +69,15 @@ AI_QUICK_DECISION_GUIDE:
 - 改板块择时或板块成分过滤：修改 build_board_time_ok、board_index_codes、use_board_timing、
   require_board_member。
 
+AI_FEATURE_DECISION_RULES:
+- 普通技术指标策略：use_market_features=False。
+- 需要横截面排名、行业内排名、全市场分位数：use_market_features=True。
+- 只需要单票均线/动量/波动：不要启用 market_rank_specs。
+- 只想大盘环境不好时不买入：use_index_timing=True。
+- 只想限制在指定板块成分股：require_board_member=True 且必须显式填写 board_index_codes。
+- use_board_timing=True 且 require_board_member=False 时，board_index_codes 不能留空。
+- use_market_features=True 时，market_rank_specs[].feature_col 建议使用 mf_*，避免与最终 score 混名。
+
 输入字段:
 - 必备: trade_date, stock_code, open, high, low, close, volume。
 - 常用可选字段: stock_name, amount, net_mf_amount, net_amount, net_amount_rate, pre_close, pct_chg。
@@ -64,15 +89,30 @@ AI_QUICK_DECISION_GUIDE:
 - AI 可自由选择任何指标、因子、统计方法、横截面特征、时序特征、阈值、模型或组合逻辑。
 - 示例代码仅为示例，不是推荐上限或强制范式；signal_strength/entry_gate 都可删除、替换或不用。
 - score 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 signal_strength。
+- score 是最终 TopN 排序列，只要求数值可排序，尺度自由；buy_threshold/sell_threshold 默认只作用于 0~1 的 signal_strength。
 - 函数只约束返回格式：sort_spec 引用的列必须在 trade_function 返回 df 中存在，且应为数值列；NaN 建议填 -1e9。
   这些列可以是最终 score，也可以是 trade_function 里组合出的其它排序列，或注入的 mom_rank/low_vol_rank 等排名列。
 - buy_cond/sell_cond 必须是与 df.index 对齐的 bool Series，并在条件区末尾 fillna(False)。
 - 严禁使用未来数据，例如 shift(-1)、未来窗口、把 t+1 价格用于 t 日信号。
+- use_market_features=False 时，禁止引用 market_rank、market_pct_rank、market_rank_count 或其它未自行生成的 *_rank/*_pct_rank/*_rank_count 注入列。
 
 验证命令:
 - python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
 - python tests/test_offline_smoke.py
 - python tools/perf_smoke.py
+
+AI_SELF_CHECKLIST:
+- STRATEGY_META["sort_spec"] 引用的列是否在 trade_function 返回 df 中存在？
+- sort_spec 引用列是否为数值型，NaN 是否处理？
+- buy_cond/sell_cond 是否与 df.index 对齐，并 fillna(False)？
+- 是否出现 shift(-1)、负周期 pct_change、rolling(center=True) 或其它未来数据？
+- rolling/shift/pct_change 前是否按 trade_date 升序？
+- 是否手写 direction/buy_signal_raw/sell_signal_raw/sell_signal？
+- use_market_features=True 时，build_market_features 是否返回所有 feature_col？
+- build_market_features 是否避免生成最终 score，并改用 mf_* 作为 rank 源或透传特征？
+- buy_threshold/sell_threshold 是否只作用于 0~1 归一化信号列，而不是任意尺度 score？
+- use_board_timing 或 require_board_member=True 时，board_index_codes 是否符合预期？
+- STRATEGY_DESCRIPTION 是否和实际条件、排序字段一致？
 """
 
 from __future__ import annotations
@@ -177,8 +217,10 @@ STRATEGY_LIMITS = {
 # - 若需要市场特征预计算层，设置 use_market_features=True，配置 market_rank_specs，并修改 build_market_features()
 # - use_market_features=True 表示启用 Market Feature Layer，不代表最终必须直接按某个 rank 排序
 # - build_market_features 必须返回每个 market_rank_specs[].feature_col；可额外返回 market_feature_passthrough_cols 声明的列
+# - market_rank_specs[].feature_col 建议使用 mf_* 前缀，不要使用最终排序列 score 作为 rank 源
 # - 框架会基于每个 feature_col 分别生成 rank_col/pct_col/count_col 并注入 trade_function
-# - sort_spec 可引用默认 score，也可引用注入的 mom_rank/low_vol_rank 等排名列；最终排序语义放在 trade_function
+# - sort_spec 可引用默认 score，也可引用注入的 mf_rank/mom_rank/low_vol_rank 等排名列；最终排序语义放在 trade_function
+# - use_market_features=False 时，trade_function 不会收到任何 rank_col/pct_col/count_col 注入列
 # - sort_spec 支持三种写法：
 #     1) "-a, b"（逗号分隔字符串）
 #     2) ["-a", "b"]（列表）
@@ -196,20 +238,12 @@ STRATEGY_LIMITS = {
 STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_market_features": False,  # True=启用 Market Feature Layer，先生成并注入市场特征/排名列
-    "market_rank_specs": [  # True 时必填；支持一组或多组横截面 rank
-        {
-            "feature_col": "score",       # build_market_features 返回的排名源因子列
-            "rank_col": "market_rank",    # 注入 trade_function 的名次列，1=最优
-            "pct_col": "market_pct_rank", # 注入 trade_function 的百分位名次，越小越靠前
-            "count_col": "market_rank_count", # 当日该因子的有效股票数
-            "ascending": False,           # False=因子越大越好；True=因子越小越好
-        },
-    ],
+    "market_rank_specs": [],  # True 时必填；示例: [{"feature_col": "mf_rank_score", "rank_col": "mf_rank", "pct_col": "mf_pct_rank", "count_col": "mf_rank_count", "ascending": False}]
     "market_feature_passthrough_cols": [],  # build_market_features 中需要原样注入 trade_function 的额外特征列
-    "use_index_timing": True,  # 是否启用择时
-    "use_board_timing": True,  # 是否启用板块指数择时
-    "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
-    "require_board_member": True,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
+    "use_index_timing": False,  # 高级功能默认关闭；需要大盘过滤时再显式启用
+    "use_board_timing": False,  # 高级功能默认关闭；需要板块指数择时时再显式启用
+    "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表；仅 require_board_member=True 时空值可回退全部板块
+    "require_board_member": False,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
     "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位,>=2
     "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位,>=2
     "risk_control": {
@@ -243,10 +277,12 @@ STRATEGY_META = {
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
 # - 市场特征预计算层通过 STRATEGY_META["use_market_features"] 控制；启用后配置 market_rank_specs 并修改 build_market_features 的 market_features 区
 # - use_market_features 不限制策略只能使用排名；它启用的是特征预计算/注入链路
-# - build_market_features 只产出可注入特征和 rank 源因子，最终 score/buy_cond/sell_cond 仍在 trade_function 中生成
+# - build_market_features 只产出可注入特征和 rank 源因子，建议使用 mf_* 前缀；最终 score/buy_cond/sell_cond 仍在 trade_function 中生成
+# - use_market_features=False 时不要引用 market_rank/mf_rank/mom_rank 等注入列，除非你在 trade_function 内自行生成
 # - 指标、因子、模型和条件写法自由；模板只约束函数输出格式和回测语义
 # - signal_strength/entry_gate 只是默认示例中的可选中间列，AI 可删除、替换或不用
 # - score 可以跳过 signal_strength 直接生成；只要 sort_spec 引用列存在且为可排序数值即可
+# - score 尺度自由，只用于 TopN 排序；buy_threshold/sell_threshold 默认只作用于 0~1 的 signal_strength
 # - time_ok: bool，True=允许买入；仅影响 buy_cond
 # - sort_spec 引用列: 必须提供对应字段，必须数值型，NaN 建议填极小值
 # - direction: 只能在信号生成区写入 buy/sell/""
@@ -325,7 +361,7 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     """
     board_code = str(board_code or "").strip()
     if not board_code:
-        raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_code'] 配置。")
+        raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_codes'] 配置。")
 
     cfg, start_date, end_date = resolve_backtest_window(board_code)
 
@@ -374,6 +410,36 @@ def _board_timing_builder(board_code: str):
 
 
 # ==========================================================
+# 共享单票指标工作区（可选复用）
+# AI_HOOK: _add_shared_indicators
+# Called by: build_market_features() 与 trade_function() 的默认示例都会调用。
+# AI edits: 可自由新增、删除、替换任意无未来数据的单票时序指标；不限制指标、因子或模型方法。
+# Effect: 只生成可被市场层和交易层复用的中间列，不写标准信号列，不生成最终 score/buy_cond/sell_cond。
+# 约束:
+# - 输入 df 已按 trade_date 升序排序。
+# - 这里适合放均线、动量、波动、量价、资金流等两层都可能用到的通用指标。
+# - 交易专用指标仍可在 trade_function 的 indicators 工作区自由生成。
+# - 市场 rank 源仍应在 build_market_features 的 market_features 工作区命名为 mf_*。
+# ==========================================================
+def _add_shared_indicators(df: pd.DataFrame) -> pd.DataFrame:
+    """生成市场层和交易层可复用的单票时序指标。"""
+    # AI_EDIT_TASK: shared_indicators
+    # 自由生成通用单票时序指标；不要生成 buy_cond/sell_cond，不要写标准信号列，不要生成最终 score。
+    # <editable id="shared_indicators">
+    # ======示例：趋势 + 动量 + 波动 + 量能（无未来函数）======
+    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
+    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
+    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
+    df["ret_1"] = df["close"].pct_change(1)
+    df["mom_20"] = df["close"].pct_change(20)
+    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
+    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["vol_ratio"] = (df["volume"] / df["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
+    # </editable>
+    return df
+
+
+# ==========================================================
 # 市场特征预计算层（可选）/ Market Feature Layer
 # AI_HOOK: build_market_features
 # Called by: 仅 use_market_features=True 时由框架调用。
@@ -384,9 +450,10 @@ def _board_timing_builder(board_code: str):
 # - 框架用 market_rank_specs 中每个 feature_col 按日分别计算 rank_col/pct_col/count_col。
 # - 框架把源特征列、所有排名列和 passthrough 列注入 trade_function(df)。
 # - 本层只生成可复用特征，不决定买卖，不写标准信号列；特征算法和指标方法自由。
+# - 本层不要生成最终 score；rank 源和透传列建议使用 mf_* 前缀，避免和 trade_function 最终输出混名。
 # - 默认不启用；启用方式：
 #   STRATEGY_META["use_market_features"] = True
-#   STRATEGY_META["market_rank_specs"] = [{"feature_col": "你的排名源特征列", ...}]
+#   STRATEGY_META["market_rank_specs"] = [{"feature_col": "mf_rank_score", "rank_col": "mf_rank", "pct_col": "mf_pct_rank", "count_col": "mf_rank_count", "ascending": False}]
 #   STRATEGY_META["market_feature_passthrough_cols"] = ["可选透传列1", "可选透传列2"]
 # - sort_spec 最终由 trade_function 产生的列决定，可继续使用 ["-score"]，也可使用 ["+mom_rank"] 等注入列
 # - 不要在本函数里对单票 df 做 groupby("trade_date").rank()；横截面排名由框架拼接全市场后统一生成
@@ -399,7 +466,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
     框架负责把所有股票结果拼成市场面板，并按日期生成横截面排名列。
     market_rank_specs 声明框架计算多组 rank/pct_rank/count 的源特征列和输出列。
     market_feature_passthrough_cols 是需要原样注入 trade_function 的额外特征列。
-    本函数不直接产生最终 buy_cond/sell_cond；最终 score 和交易条件仍在 trade_function 中组合。
+    本函数不直接产生最终 score/buy_cond/sell_cond；最终 score 和交易条件仍在 trade_function 中组合。
     """
     df = df.copy()
     df = normalize_columns(df)
@@ -413,27 +480,20 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
         for item in rank_specs
         if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
     ]
-    feature_cols = list(dict.fromkeys(feature_cols)) or ["score"]
+    feature_cols = list(dict.fromkeys(feature_cols))
+
+    df = _add_shared_indicators(df)
 
     # AI_EDIT_TASK: market_features
     # 自由生成单票时序特征、所有 market_rank_specs[].feature_col 和可选 passthrough 特征。
-    # 不写标准信号列，不在这里决定买卖，不在这里做横截面 groupby rank。
+    # 建议使用 mf_* 前缀；不要生成最终 score，不写标准信号列，不在这里决定买卖，不在这里做横截面 groupby rank。
     # <editable id="market_features">
-    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
-    df["ret_1"] = df["close"].pct_change(1)
-    df["mom_20"] = df["close"].pct_change(20)
-    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
-    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = (df["volume"] / df["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
-
     trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
     mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
     vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
     vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
-    raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
-    df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    raw_mf_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
+    df["mf_rank_score"] = raw_mf_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     # </editable>
 
     raw_passthrough = STRATEGY_META.get("market_feature_passthrough_cols", [])
@@ -498,30 +558,20 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     validate_no_duplicate_dates(df)
     validate_required_columns(df)
 
+    df = _add_shared_indicators(df)
+
     # ==========================================================
     # 1) 指标/特征工作区：按策略自主决策，禁止使用未来数据
     # ==========================================================
     # AI_EDIT_TASK: indicators
-    # 新增/修改指标列；不要生成 buy_cond/sell_cond，不要写标准信号列。
+    # 新增/修改交易层专用指标列；共享指标已由 _add_shared_indicators() 生成。
+    # 不要生成 buy_cond/sell_cond，不要写标准信号列，不要覆盖 market_rank_specs[].feature_col 注入列。
     # <editable id="indicators">
-    # ======示例： 趋势 + 动量 + 波动（无未来函数）======
-
-    # 均线（趋势）
-    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
-
-    # 收益率/动量
-    df["ret_1"] = df["close"].pct_change(1)
-    df["mom_20"] = df["close"].pct_change(20)  # 20日动量
-
-    # 波动率（收益率滚动标准差）
-    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
-
-    # 量能（与20日均量比）
-    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = df["volume"] / df["vol_ma_20"]
-    df["vol_ratio"] = df["vol_ratio"].replace([np.inf, -np.inf], np.nan)
+    # ======示例：交易层专用衍生列，可按策略自由替换 ======
+    df["trend_component"] = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
+    df["momentum_component"] = df["mom_20"].clip(lower=-0.5, upper=0.8)
+    df["volume_component"] = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
+    df["volatility_component"] = df["vol_20"].clip(lower=0.0, upper=0.15)
     # </editable>
     
     # ==========================================================
@@ -529,43 +579,41 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # ==========================================================
     # AI_EDIT_TASK: topn_features
     # 必须生成 STRATEGY_META["sort_spec"] 引用的数值列；计算方法、指标、模型和中间列自由。
-    # signal_strength 只是默认示例中间列，AI 可删除、替换或不用。
-    # score 可以直接由模型/因子/规则输出生成，不需要先生成 signal_strength。
-    # market_rank/mom_rank/low_vol_rank 等只是可选输入列，不是独立于 trade_function 的第二套决策体系。
+    # signal_strength 是默认 0~1 阈值信号；buy_threshold/sell_threshold 默认只作用于它。
+    # score 是最终 TopN 排序列，只要求数值可排序，尺度自由；不要默认把阈值直接绑到 score。
+    # market_rank/mf_rank/mom_rank/low_vol_rank 等只是 use_market_features=True 后的可选输入列。
     # <editable id="topn_features">
     # ======示例： 生成 signal_strength 和 score；可替换为任意无未来数据的排序特征 ======
 
     rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
-    rank_feature_cols = [
-        str(item.get("feature_col", "")).strip()
+    rank_pct_cols = [
+        str(item.get("pct_col", "")).strip()
         for item in rank_specs
-        if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
+        if isinstance(item, dict) and str(item.get("pct_col", "")).strip()
     ]
-    primary_market_feature_col = rank_feature_cols[0] if rank_feature_cols else "score"
-    if bool(STRATEGY_META.get("use_market_features", False)) and primary_market_feature_col in df.columns:
-        # 示例：把预计算市场特征纳入 signal_strength；AI 可改为任意组合。
-        raw_strength = pd.to_numeric(df[primary_market_feature_col], errors="coerce")
+    primary_market_pct_col = rank_pct_cols[0] if rank_pct_cols else ""
+
+    local_raw_strength = (
+        1.0 * df["trend_component"]
+        + 1.5 * df["momentum_component"]
+        + 0.5 * df["volume_component"]
+        - 1.0 * df["volatility_component"]
+    )
+    local_strength = 0.5 + 0.5 * np.tanh(pd.to_numeric(local_raw_strength, errors="coerce").astype(float) * 3.0)
+    local_strength = local_strength.replace([np.inf, -np.inf], np.nan).fillna(0.0).clip(0.0, 1.0)
+
+    if bool(STRATEGY_META.get("use_market_features", False)) and primary_market_pct_col in df.columns:
+        # 示例：消费框架注入的横截面百分位排名；pct_rank 越小越靠前。
+        market_component = 1.0 - pd.to_numeric(df[primary_market_pct_col], errors="coerce").fillna(1.0)
+        market_component = market_component.clip(0.0, 1.0)
+        combined_strength = 0.75 * local_strength + 0.25 * market_component
     else:
-        # 趋势强度：短中长均线多头程度
-        trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
+        combined_strength = local_strength
 
-        # 动量：20日涨幅（截断极端）
-        mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
+    # 默认 signal_strength 归一化到 0~1，供 buy_threshold/sell_threshold 使用。
+    df["signal_strength"] = combined_strength.replace([np.inf, -np.inf], np.nan).fillna(0.0).clip(0.0, 1.0).astype(float)
 
-        # 量能加分：放量确认（截断）
-        vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
-
-        # 波动惩罚：波动越大分越低（截断）
-        vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
-
-        # 统一信号强度原始分（权重保持简单稳健）
-        raw_strength = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
-
-    # 示例：将任意尺度的 raw_strength 压到 0~1。
-    normalized_strength = 0.5 + 0.5 * np.tanh(pd.to_numeric(raw_strength, errors="coerce").astype(float) * 3.0)
-    df["signal_strength"] = normalized_strength.replace([np.inf, -np.inf], np.nan).fillna(0.0).clip(0.0, 1.0).astype(float)
-
-    # 示例：TopN 排序分数等于 signal_strength；AI 可改为任意 sort_spec 引用列。
+    # 默认 TopN 排序分数等于 signal_strength；AI 可改为任意可排序数值，但阈值应继续使用明确尺度的信号列。
     df["score"] = df["signal_strength"].fillna(0.0).astype(float)
     # </editable>
 
@@ -591,7 +639,13 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         board_codes = []
     board_codes = list(dict.fromkeys(board_codes))  # 去重保持顺序
 
-    if not board_codes and (use_board_timing or require_board_member):
+    if not board_codes and use_board_timing and not require_board_member:
+        raise ValueError(
+            "use_board_timing=True 且 require_board_member=False 时，"
+            "必须显式配置 STRATEGY_META['board_index_codes']。"
+        )
+
+    if not board_codes and require_board_member:
 
         board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
     # 若未显式指定 require_board_member，则随板块配置自动开启成分约束

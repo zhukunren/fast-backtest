@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -28,6 +29,22 @@ STANDARD_SIGNAL_CONSTANTS = {
     "SIGNAL_COL_SELL",
     "RISK_COL_NEXT_UP_LIMIT_OK",
 }
+COMMON_INPUT_COLUMNS = {
+    "trade_date",
+    "stock_code",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "amount",
+    "stock_name",
+    "net_mf_amount",
+    "net_amount",
+    "net_amount_rate",
+    "pre_close",
+    "pct_chg",
+}
 REMOVED_META_KEYS = {
     "use_market_rank": "use_market_features",
     "market_feature_source_col": "market_rank_specs",
@@ -46,10 +63,15 @@ ALLOWED_SIGNAL_WRITER_FUNCTIONS = {
     "apply_guardrails",
     "_apply_guardrails",
 }
+EDITABLE_OPEN_RE = re.compile(r"<editable\s+id=[\"']([^\"']+)[\"']")
 
 
 def _read_source(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _editable_ids(source: str) -> list[str]:
+    return EDITABLE_OPEN_RE.findall(source)
 
 
 def _function_defs(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -144,7 +166,12 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
             continue
         name = _call_name(node)
         if name == "shift" and node.args:
-            value = _literal_number(node.args[0])
+            period_node = node.args[0]
+            for keyword in node.keywords:
+                if keyword.arg == "periods":
+                    period_node = keyword.value
+                    break
+            value = _literal_number(period_node)
             if value is not None and value < 0:
                 issues.append(
                     {
@@ -153,6 +180,19 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
                         "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
                     }
                 )
+        elif name == "shift":
+            for keyword in node.keywords:
+                if keyword.arg != "periods":
+                    continue
+                value = _literal_number(keyword.value)
+                if value is not None and value < 0:
+                    issues.append(
+                        {
+                            "severity": "error",
+                            "code": "future_data_shift",
+                            "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
+                        }
+                    )
         if name == "pct_change":
             period_node = node.args[0] if node.args else None
             for keyword in node.keywords:
@@ -170,6 +210,16 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
                         "message": f"{path}:{getattr(node, 'lineno', '?')} uses pct_change({value})",
                     }
                 )
+        if name == "rolling":
+            for keyword in node.keywords:
+                if keyword.arg == "center" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True:
+                    issues.append(
+                        {
+                            "severity": "error",
+                            "code": "future_data_centered_rolling",
+                            "message": f"{path}:{getattr(node, 'lineno', '?')} uses rolling(center=True)",
+                        }
+                    )
     return issues
 
 
@@ -341,6 +391,198 @@ def _assigned_condition_complexity(tree: ast.AST) -> int:
     return total
 
 
+def _sort_spec_columns(raw_sort_spec: Any) -> set[str]:
+    tokens: list[Any] = []
+    if isinstance(raw_sort_spec, str):
+        tokens.extend(part.strip() for part in raw_sort_spec.split(",") if part.strip())
+    elif isinstance(raw_sort_spec, (list, tuple)):
+        tokens.extend(raw_sort_spec)
+
+    cols: set[str] = set()
+    for token in tokens:
+        col = ""
+        if isinstance(token, str):
+            col = token.strip()
+            while col.startswith(("+", "-")):
+                col = col[1:].strip()
+        elif isinstance(token, (list, tuple)) and token:
+            col = str(token[0]).strip()
+        if col:
+            cols.add(col)
+    return cols
+
+
+def _declared_market_feature_columns(meta: dict[str, Any]) -> set[str]:
+    cols: set[str] = set()
+    rank_specs = meta.get("market_rank_specs", []) or []
+    if isinstance(rank_specs, dict):
+        rank_specs = [rank_specs]
+    if isinstance(rank_specs, (list, tuple)):
+        for item in rank_specs:
+            if not isinstance(item, dict):
+                continue
+            for key in ("feature_col", "rank_col", "pct_col", "count_col"):
+                raw = item.get(key)
+                if raw is not None and str(raw).strip():
+                    cols.add(str(raw).strip())
+
+    raw_passthrough = meta.get("market_feature_passthrough_cols", []) or []
+    if isinstance(raw_passthrough, str):
+        cols.update(part.strip() for part in raw_passthrough.split(",") if part.strip())
+    elif isinstance(raw_passthrough, (list, tuple)):
+        cols.update(str(col).strip() for col in raw_passthrough if col is not None and str(col).strip())
+    return cols
+
+
+def _referenced_df_columns(tree: ast.AST) -> set[str]:
+    cols: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Subscript):
+            continue
+        if not isinstance(node.value, ast.Name) or node.value.id != "df":
+            continue
+        col = _subscript_column_name(node)
+        if col:
+            cols.add(col)
+    return cols
+
+
+def _is_rank_injection_like_column(col: str) -> bool:
+    normalized = str(col or "").strip()
+    return (
+        normalized in {"market_rank", "market_pct_rank", "market_rank_count"}
+        or normalized.endswith("_rank")
+        or normalized.endswith("_pct_rank")
+        or normalized.endswith("_rank_count")
+    )
+
+
+def _board_codes_configured(raw_board_codes: Any) -> bool:
+    if isinstance(raw_board_codes, str):
+        return any(part.strip() for part in raw_board_codes.split(","))
+    if isinstance(raw_board_codes, (list, tuple, set)):
+        return any(str(item).strip() for item in raw_board_codes if item is not None)
+    return bool(raw_board_codes)
+
+
+def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
+    meta = _literal_dict_by_name(tree, "STRATEGY_META")
+    if not meta:
+        return []
+
+    issues: list[dict[str, str]] = []
+
+    use_market_features = bool(meta.get("use_market_features", False))
+    rank_specs = meta.get("market_rank_specs", []) or []
+    if isinstance(rank_specs, dict):
+        rank_specs = [rank_specs]
+
+    if use_market_features and not rank_specs:
+        issues.append(
+            {
+                "severity": "error",
+                "code": "market_features_missing_rank_specs",
+                "message": f"{path}: use_market_features=True requires non-empty STRATEGY_META['market_rank_specs']",
+            }
+        )
+
+    if isinstance(rank_specs, (list, tuple)):
+        for item in rank_specs:
+            if not isinstance(item, dict):
+                continue
+            feature_col = str(item.get("feature_col", "")).strip()
+            if feature_col == "score":
+                issues.append(
+                    {
+                        "severity": "warning",
+                        "code": "market_rank_feature_col_uses_final_score",
+                        "message": (
+                            f"{path}: market_rank_specs[].feature_col uses 'score'; "
+                            "prefer an mf_* source column to avoid mixing market rank sources with final TopN score"
+                        ),
+                    }
+                )
+
+    if (
+        bool(meta.get("use_board_timing", False))
+        and not bool(meta.get("require_board_member", False))
+        and not _board_codes_configured(meta.get("board_index_codes", meta.get("board_index_code", [])))
+    ):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "board_timing_requires_explicit_board_codes",
+                "message": (
+                    f"{path}: use_board_timing=True with require_board_member=False "
+                    "requires explicit STRATEGY_META['board_index_codes']"
+                ),
+            }
+        )
+
+    sort_cols = _sort_spec_columns(meta.get("sort_spec"))
+    assigned_cols = _assigned_df_columns(tree)
+    declared_market_cols = _declared_market_feature_columns(meta) if use_market_features else set()
+    referenced_rank_like = sorted(
+        col
+        for col in (_referenced_df_columns(tree) | sort_cols)
+        if _is_rank_injection_like_column(col) and col not in assigned_cols
+    )
+    if not use_market_features and referenced_rank_like:
+        issues.append(
+            {
+                "severity": "error",
+                "code": "market_rank_column_without_market_features",
+                "message": (
+                    f"{path}: rank injection column(s) referenced while use_market_features=False: "
+                    f"{referenced_rank_like}"
+                ),
+            }
+        )
+
+    if sort_cols:
+        available = assigned_cols | declared_market_cols | COMMON_INPUT_COLUMNS
+        missing = sorted(sort_cols - available, key=str.casefold)
+        if missing:
+            issues.append(
+                {
+                    "severity": "warning",
+                    "code": "sort_spec_column_not_statically_produced",
+                    "message": f"{path}: sort_spec column(s) not statically produced or declared: {missing}",
+                }
+            )
+
+    return issues
+
+
+def _find_threshold_score_comparisons(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    threshold_names = {"buy_threshold", "sell_threshold"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        nodes = [node.left, *node.comparators]
+        has_score = any(
+            isinstance(item, ast.Subscript)
+            and isinstance(item.value, ast.Name)
+            and item.value.id == "df"
+            and _subscript_column_name(item) == "score"
+            for item in nodes
+        )
+        has_threshold = any(isinstance(item, ast.Name) and item.id in threshold_names for item in nodes)
+        if has_score and has_threshold:
+            issues.append(
+                {
+                    "severity": "warning",
+                    "code": "threshold_compares_final_score",
+                    "message": (
+                        f"{path}:{getattr(node, 'lineno', '?')} compares buy/sell threshold directly with df['score']; "
+                        "thresholds should normally use a declared-scale signal such as signal_strength"
+                    ),
+                }
+            )
+    return issues
+
+
 def _find_complexity_budget_warnings(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
     limits = _literal_dict_by_name(tree, "STRATEGY_LIMITS")
     if not limits:
@@ -448,6 +690,7 @@ def check_strategy_source(
     *,
     path: str = "<source>",
     allow_get_config: bool = False,
+    expected_editables: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     try:
         tree = ast.parse(source, filename=path)
@@ -460,6 +703,18 @@ def check_strategy_source(
 
     funcs = _function_defs(tree)
     issues: list[dict[str, str]] = []
+    if expected_editables:
+        observed = _editable_ids(source)
+        expected = list(expected_editables)
+        if observed != expected:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "editable_layout_mismatch",
+                    "message": f"{path}: editable layout {observed} does not match expected {expected}",
+                }
+            )
+
     if not any(name in funcs for name in REQUIRED_FUNCTIONS):
         issues.append(
             {
@@ -484,6 +739,8 @@ def check_strategy_source(
     issues.extend(_find_future_data_calls(tree, path=path))
     issues.extend(_find_standard_signal_writes(tree, path=path))
     issues.extend(_find_removed_meta_keys(tree, path=path))
+    issues.extend(_find_strategy_meta_contract_issues(tree, path=path))
+    issues.extend(_find_threshold_score_comparisons(tree, path=path))
     issues.extend(_find_complexity_budget_warnings(tree, path=path))
 
     for name in ("trade_function", *OPTIONAL_PANEL_HOOKS):
@@ -536,9 +793,19 @@ def check_strategy_source(
     }
 
 
-def check_strategy_files(paths: Iterable[Path], *, allow_get_config: bool = False) -> dict[str, Any]:
+def check_strategy_files(
+    paths: Iterable[Path],
+    *,
+    allow_get_config: bool = False,
+    expected_editables: tuple[str, ...] = (),
+) -> dict[str, Any]:
     reports = [
-        check_strategy_source(_read_source(path), path=str(path), allow_get_config=allow_get_config)
+        check_strategy_source(
+            _read_source(path),
+            path=str(path),
+            allow_get_config=allow_get_config,
+            expected_editables=expected_editables,
+        )
         for path in paths
     ]
     return {
@@ -556,6 +823,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow legacy strategies that read config directly; intended only for migration audits.",
     )
+    parser.add_argument(
+        "--expected-editables",
+        default="",
+        help="Comma-separated editable id layout to require, e.g. factor_engine,ranking,signal.",
+    )
     parser.add_argument("--json-out", default="", help="Optional output JSON path.")
     return parser
 
@@ -565,6 +837,11 @@ def main(argv: list[str] | None = None) -> int:
     payload = check_strategy_files(
         (Path(path) for path in args.paths),
         allow_get_config=bool(args.allow_get_config),
+        expected_editables=tuple(
+            item.strip()
+            for item in str(args.expected_editables or "").split(",")
+            if item.strip()
+        ),
     )
     if str(args.json_out or "").strip():
         out = Path(args.json_out)

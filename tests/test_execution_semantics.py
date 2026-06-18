@@ -343,6 +343,65 @@ def test_terminal_signal_close_same_bar_exit_emits_sell_exec() -> None:
     assert np.isclose(float(nv["trade_return"].iloc[-1]), expected_return, atol=1e-12, rtol=0.0)
 
 
+def test_signal_close_entry_day_exit_still_defers_when_flat_before_row() -> None:
+    dates = pd.date_range("2024-01-01", periods=3, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": ["AAA.SZ"] * 3,
+            "open": [10.0, 11.0, 12.0],
+            "close": [10.0, 11.5, 12.5],
+            "direction": ["buy", "sell", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=_cfg_without_costs())
+
+    assert pd.notna(nv["buy_price"].iloc[1])
+    assert pd.isna(nv["sell_price"].iloc[1])
+    assert pd.notna(nv["sell_price"].iloc[2])
+    assert int(nv["position"].iloc[2]) == 0
+    assert np.isclose(float(nv["trade_return"].iloc[2]), 12.5 / 11.0 - 1.0, atol=1e-12, rtol=0.0)
+
+
+def test_signal_close_exit_while_holding_does_not_shift_to_next_symbol() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(
+                ["2026-04-20", "2026-04-21", "2026-04-22", "2026-04-22", "2026-04-23"]
+            ),
+            "stock_code": ["300179.SZ", "300179.SZ", "300179.SZ", "688195.SH", "688195.SH"],
+            "open": [25.15, 26.00, 27.74, 378.07, 400.26],
+            "close": [26.49, 27.57, 28.63, 397.11, 363.00],
+            "direction": ["buy", "buy", "sell", "buy", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=True,
+        allow_intraday=False,
+    )
+
+    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=_cfg_without_costs())
+
+    old_sell_row = nv.loc[(nv["trade_date"] == pd.Timestamp("2026-04-22")) & (nv["stock_code"] == "300179.SZ")].iloc[0]
+    new_signal_row = nv.loc[(nv["trade_date"] == pd.Timestamp("2026-04-22")) & (nv["stock_code"] == "688195.SH")].iloc[0]
+    new_entry_row = nv.loc[nv["trade_date"] == pd.Timestamp("2026-04-23")].iloc[0]
+
+    assert np.isclose(float(old_sell_row["sell_price"]), 28.63, atol=1e-12, rtol=0.0)
+    assert np.isclose(float(old_sell_row["trade_return"]), 28.63 / 26.0 - 1.0, atol=1e-12, rtol=0.0)
+    assert pd.isna(new_signal_row["sell_price"])
+    assert np.isclose(float(new_signal_row["daily_return"]), 0.0, atol=1e-12, rtol=0.0)
+    assert np.isclose(float(new_entry_row["buy_price"]), 400.26, atol=1e-12, rtol=0.0)
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
@@ -355,6 +414,8 @@ def main() -> int:
         test_build_trades_from_signals_accepts_explicit_flags_without_direction()
         test_stop_loss_trade_builder_respects_non_intraday_sell_shift()
         test_terminal_signal_close_same_bar_exit_emits_sell_exec()
+        test_signal_close_entry_day_exit_still_defers_when_flat_before_row()
+        test_signal_close_exit_while_holding_does_not_shift_to_next_symbol()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:
