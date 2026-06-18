@@ -64,6 +64,13 @@ python tools/build_panel_parquet.py --source summary_table --source-table stock_
 python tools/data_quality_audit.py --target local-source
 ```
 
+数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
+
+```powershell
+$env:TS_TOKENS="token1,token2"    # 或 $env:TS_TOKEN="token"
+$env:MYSQL_PASSWORD="..."
+```
+
 `--tushare-workers auto` 为默认值，自动线程上限默认 4；如需调整可设置 `TUSHARE_AUTO_WORKERS_MAX` 或显式传入线程数。
 
 ## 策略

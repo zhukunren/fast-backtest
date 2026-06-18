@@ -236,26 +236,21 @@ class StepSpec:
 # =========================
 # 全局配置（可通过环境变量覆盖）
 # -------------------------
-# 如环境变量长度受限，可把多个 token 写死在此列表（按顺序轮询使用）
-DEFAULT_TS_TOKENS = [
-    "64ff3490a21d198677bd4463e90cf0a145a6d678c8a8d9e4298b9b1c",
-    #"2876ea85cb005fb5fa17c809a98174f2d5aae8b1f830110a5ead6211",
-    #"a5967d501d4a0f2d9f8a9ce7f42fee5989fc377c1bcf0feb65194049",
-]
-# 单 token（兼容旧写法）；优先读取 TS_TOKENS
-TS_TOKEN = os.getenv('TS_TOKEN')
-# 多 token（逗号/空格/分号分隔）：用于轮询/并发，降低单 token 限流概率
-TS_TOKENS = _parse_tokens(os.getenv("TS_TOKENS")) or ([TS_TOKEN] if TS_TOKEN else [])
-if not TS_TOKENS:
-    TS_TOKENS = list(DEFAULT_TS_TOKENS)
-# token 去重（保持顺序）
-_seen = set()
-TS_TOKENS = [t for t in TS_TOKENS if t and (t not in _seen and not _seen.add(t))]
+# TuShare token 必须通过环境变量提供：
+# - TS_TOKENS: 多 token，逗号/空格/分号分隔
+# - TS_TOKEN: 单 token（兼容旧写法）
+def _resolve_ts_tokens() -> list[str]:
+    tokens = _parse_tokens(os.getenv("TS_TOKENS")) or _parse_tokens(os.getenv("TS_TOKEN"))
+    seen: set[str] = set()
+    return [token for token in tokens if token and (token not in seen and not seen.add(token))]
+
+
+TS_TOKENS = _resolve_ts_tokens()
 # MySQL 连接参数
 MYSQL_HOST = os.getenv('MYSQL_HOST', 'localhost')  # MySQL 主机
 MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3306"))  # MySQL 端口
 MYSQL_USER = os.getenv('MYSQL_USER', 'root')       # MySQL 用户名
-MYSQL_PWD = os.getenv('MYSQL_PASS', os.getenv('MYSQL_PWD', '7015194zhukunren'))  # MySQL 密码
+MYSQL_PWD = os.getenv('MYSQL_PASSWORD', os.getenv('MYSQL_PASS', os.getenv('MYSQL_PWD', '')))  # MySQL 密码
 
 # TuShare 拉取与并发控制
 TS_MAX_ROWS = int(os.getenv('TS_MAX_ROWS', '6000'))               # TuShare 单次返回行数上限（触顶则拆分区间）
@@ -289,10 +284,37 @@ DRY_RUN = os.getenv('DRY_RUN', '0') in ('1', 'true', 'True', 'YES', 'yes')
 STEP_RETRY_TIMES = int(os.getenv("STEP_RETRY_TIMES", "3"))
 STEP_RETRY_DELAY = float(os.getenv("STEP_RETRY_DELAY", "2.0"))
 
-ts.set_token(TS_TOKENS[0])
-# token 轮询池：用于并发/限流冷却；pro 取第一个 token 的 client 以兼容原始 pro.xxx 写法
-_TS_POOL = _TsTokenPool(TS_TOKENS, per_token_concurrency=API_MAX_CONCURRENCY_PER_TOKEN, cooldown_seconds=TS_RATE_LIMIT_COOLDOWN)
-pro = _TS_POOL.pros[0]
+_TS_POOL: _TsTokenPool | None = None
+
+
+def _ensure_tushare_runtime() -> _TsTokenPool:
+    """Initialize TuShare clients only when the tool actually needs them."""
+    global TS_TOKENS, _TS_POOL
+    tokens = _resolve_ts_tokens()
+    if not tokens:
+        raise RuntimeError(
+            "缺少 TuShare token：请通过 TS_TOKENS 或 TS_TOKEN 环境变量提供；"
+            "不要把 token 写入源码。"
+        )
+    if _TS_POOL is not None and TS_TOKENS == tokens:
+        return _TS_POOL
+    TS_TOKENS = tokens
+    ts.set_token(tokens[0])
+    _TS_POOL = _TsTokenPool(
+        tokens,
+        per_token_concurrency=API_MAX_CONCURRENCY_PER_TOKEN,
+        cooldown_seconds=TS_RATE_LIMIT_COOLDOWN,
+    )
+    return _TS_POOL
+
+
+class _LazyPro:
+    def __getattr__(self, name: str):
+        return getattr(_ensure_tushare_runtime().pros[0], name)
+
+
+# pro 兼容旧写法；首次访问时才初始化 TuShare。
+pro = _LazyPro()
 
 # =========================
 # -------------------------
@@ -377,6 +399,8 @@ def _is_pro_bar_fn(fn) -> bool:
 def ts_call(fn, **kwargs) -> pd.DataFrame:
     last = pd.DataFrame()
     fnn = _callable_name(fn)
+    pool = _ensure_tushare_runtime()
+    primary_pro = pool.pros[0]
     for i in range(4):
         try:
             api_name = None
@@ -389,13 +413,13 @@ def ts_call(fn, **kwargs) -> pd.DataFrame:
             if _is_pro_bar_fn(fn):
                 if "retry_count" not in kwargs or kwargs.get("retry_count") is None:
                     kwargs["retry_count"] = 1
-                token_idx, df = _TS_POOL.call_pro_bar(**kwargs)
+                token_idx, df = pool.call_pro_bar(**kwargs)
             elif api_name:
-                token_idx, df = _TS_POOL.call_query(str(api_name), **kwargs)
+                token_idx, df = pool.call_query(str(api_name), **kwargs)
             else:
                 method_name = getattr(fn, "__name__", None) or getattr(getattr(fn, "func", None), "__name__", None)
-                if method_name and method_name != "query" and hasattr(pro, method_name):
-                    token_idx, df = _TS_POOL.call(method_name, **kwargs)
+                if method_name and method_name != "query" and hasattr(primary_pro, method_name):
+                    token_idx, df = pool.call(method_name, **kwargs)
                 else:
                     df = fn(**kwargs)
             if df is None:
@@ -404,8 +428,9 @@ def ts_call(fn, **kwargs) -> pd.DataFrame:
                 return df
             last = df
         except _TsTokenCallError as e:
-            if _is_rate_limit_error(e.original) and len(TS_TOKENS) > 1:
-                _TS_POOL.mark_rate_limited(e.token_index)
+            pool = _ensure_tushare_runtime()
+            if _is_rate_limit_error(e.original) and len(pool.tokens) > 1:
+                pool.mark_rate_limited(e.token_index)
             last = pd.DataFrame()
             _log(f"[ts_call] {fnn} 调用异常：{e.original}，退避 {0.5*(2**i):.1f}s 后重试")
         except Exception as e:

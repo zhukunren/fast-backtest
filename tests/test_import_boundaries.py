@@ -647,6 +647,23 @@ def test_core_strategies_package_has_no_concrete_strategy_tiers() -> None:
         assert (ROOT / "strategy_library" / name).is_dir()
 
 
+def test_agent_tooling_directories_are_not_tracked_source() -> None:
+    completed = subprocess.run(
+        ["git", "ls-files"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    offenders = [
+        path
+        for path in completed.stdout.splitlines()
+        if (ROOT / path).exists()
+        and ("/.codex/" in path.replace("\\", "/") or "/.claude/" in path.replace("\\", "/"))
+    ]
+    assert offenders == []
+
+
 def test_ai_package_and_runtime_entrypoints_stay_removed() -> None:
     assert not (ROOT / "ai" / "__init__.py").exists()
     assert not (ROOT / "ai" / "web_server.py").exists()
