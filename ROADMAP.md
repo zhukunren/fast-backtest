@@ -4,7 +4,8 @@
 
 - Stabilize the `jshs` public API surface.
 - Keep quickstart fully offline.
-- Add release-surface auditing for package metadata and public docs.
+- Maintain release-surface auditing for package metadata, public docs, and built
+  artifacts.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
 - Validate installed wheel behavior before release artifacts are promoted.
@@ -14,7 +15,7 @@
 - Validate the three public examples against a larger sample dataset.
 - Expand FAQ and troubleshooting docs from alpha feedback.
 - Add notebook tutorial and richer result visualization.
-- Validate wheel install in a clean environment.
+- Validate wheel install in a clean environment with dependency resolution.
 
 ## 0.1.0
 

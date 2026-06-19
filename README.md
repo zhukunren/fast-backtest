@@ -44,6 +44,13 @@ $env:PYTHONPATH="src"; python -m jshs.doctor
 
 公开包治理文件已启动：`LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`，并通过 `tools/audit_open_source.py` 检查发布表面。
 公开用户文档入口见 `docs/public/README.md`。
+发布前构建检查：
+
+```powershell
+python -m build --outdir dist_public
+python tools/check_release_artifacts.py dist_public
+python tools/smoke_installed_wheel.py
+```
 
 ## A 股交易语义
 

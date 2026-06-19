@@ -14,6 +14,7 @@ pip install -e .[dev]
 python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
 python examples\quickstart.py
 python -m build --outdir dist_public
+python tools\check_release_artifacts.py dist_public
 python tools\smoke_installed_wheel.py
 ```
 
@@ -34,6 +35,8 @@ caches, state machines, batch scheduling, net value, or portfolio execution.
 - Quickstart examples must run offline with sample data.
 - Database, TuShare, Web, plotting, and notebook dependencies must stay in
   optional extras.
+- Built wheel and sdist artifacts must not include internal roots such as
+  `backtest`, `strategies`, `tools`, `tests`, or `web`.
 - Generated strategies and private configs must not become public defaults.
 
 ## Pull Request Checklist

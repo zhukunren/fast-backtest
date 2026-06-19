@@ -30,6 +30,7 @@ _compare_*/
 *.prof
 build/
 dist/
+dist_public/
 *.egg-info/
 
 # Web 临时会话数据

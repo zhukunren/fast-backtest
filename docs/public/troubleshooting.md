@@ -52,8 +52,12 @@ Run the installed-wheel smoke check:
 
 ```powershell
 python -m build --outdir dist_public
+python tools\check_release_artifacts.py dist_public
 python tools\smoke_installed_wheel.py
 ```
+
+The artifact check verifies that the built wheel and sdist contain the public
+package, examples, license metadata, and no internal repository roots.
 
 The smoke check installs the built wheel into a temporary target directory and
 runs the public examples without relying on the repository source tree.

@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CHECK_RELEASE_ARTIFACTS = ROOT / "tools" / "check_release_artifacts.py"
+spec = importlib.util.spec_from_file_location("check_release_artifacts", CHECK_RELEASE_ARTIFACTS)
+assert spec is not None
+assert spec.loader is not None
+check_release_artifacts = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check_release_artifacts)
 
 
 def test_public_release_surface_audit_passes() -> None:
@@ -31,6 +38,46 @@ def test_public_package_keeps_optional_dependencies_out_of_base_install() -> Non
     assert project["license-files"] == ["LICENSE"]
 
 
+def test_release_artifact_checker_accepts_expected_members() -> None:
+    wheel_members = {
+        *check_release_artifacts.REQUIRED_WHEEL_MEMBERS,
+        "jshs-0.1.0a0.dist-info/METADATA",
+        "jshs-0.1.0a0.dist-info/licenses/LICENSE",
+        "jshs-0.1.0a0.dist-info/WHEEL",
+        "jshs-0.1.0a0.dist-info/RECORD",
+    }
+    sdist_members = {f"jshs-0.1.0a0/{member}" for member in check_release_artifacts.REQUIRED_SDIST_MEMBERS}
+
+    assert check_release_artifacts.check_wheel_members(wheel_members) == []
+    assert check_release_artifacts.check_sdist_members(sdist_members) == []
+
+
+def test_release_artifact_checker_rejects_internal_roots_and_base_optional_deps() -> None:
+    wheel_members = {
+        *check_release_artifacts.REQUIRED_WHEEL_MEMBERS,
+        "backtest/portfolio_runner.py",
+        "jshs-0.1.0a0.dist-info/METADATA",
+        "jshs-0.1.0a0.dist-info/licenses/LICENSE",
+    }
+    sdist_members = {
+        *(f"jshs-0.1.0a0/{member}" for member in check_release_artifacts.REQUIRED_SDIST_MEMBERS),
+        "jshs-0.1.0a0/strategies/templates/template.py",
+    }
+    metadata = "\n".join(
+        [
+            "Metadata-Version: 2.4",
+            "Name: jshs",
+            "Requires-Dist: numpy>=1.24",
+            "Requires-Dist: flask>=2.3",
+            "Requires-Dist: sqlalchemy>=2.0; extra == 'db'",
+        ]
+    )
+
+    assert any("internal roots" in failure for failure in check_release_artifacts.check_wheel_members(wheel_members))
+    assert any("internal roots" in failure for failure in check_release_artifacts.check_sdist_members(sdist_members))
+    assert any("optional dependencies" in failure for failure in check_release_artifacts.check_wheel_metadata(metadata))
+
+
 def test_public_package_version_matches_pyproject() -> None:
     sys.path.insert(0, str(ROOT / "src"))
     import jshs
@@ -49,5 +96,6 @@ def test_public_governance_files_exist() -> None:
         "ROADMAP.md",
         ".github/workflows/public-ci.yml",
         ".github/dependabot.yml",
+        "tools/check_release_artifacts.py",
     ):
         assert (ROOT / relative).is_file(), relative
