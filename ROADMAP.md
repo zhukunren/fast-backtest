@@ -6,6 +6,8 @@
 - Keep quickstart fully offline.
 - Maintain release-surface auditing for package metadata, public docs, and built
   artifacts.
+- Maintain public candidate hygiene checks for secrets, private paths, and large
+  files.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
 - Validate installed wheel behavior before release artifacts are promoted.

@@ -29,6 +29,9 @@ jobs:
       - name: Public API tests
         run: python -m pytest tests/test_public_api.py tests/test_public_release_surface.py -q
 
+      - name: Public hygiene audit
+        run: python tools/audit_public_hygiene.py
+
       - name: Quickstart
         run: |
           python examples/quickstart.py

@@ -35,11 +35,13 @@ python tools/run_curated_regression.py --group gate --dry-run
 ## 公开包发布校验
 
 - `tools/audit_open_source.py`：检查公开包源码、文档、manifest 和依赖边界。
+- `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
 - `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
 - `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
 
 ```powershell
 python tools/audit_open_source.py
+python tools/audit_public_hygiene.py
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py

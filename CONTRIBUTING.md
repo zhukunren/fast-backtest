@@ -12,6 +12,7 @@ python -m venv .venv
 .\.venv\Scripts\activate
 pip install -e .[dev]
 python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
+python tools\audit_public_hygiene.py
 python examples\quickstart.py
 python -m build --outdir dist_public
 python tools\check_release_artifacts.py dist_public
@@ -35,6 +36,8 @@ caches, state machines, batch scheduling, net value, or portfolio execution.
 - Quickstart examples must run offline with sample data.
 - Database, TuShare, Web, plotting, and notebook dependencies must stay in
   optional extras.
+- Public candidate files must pass the hygiene audit for credentials, private
+  paths, credential-bearing URLs, and oversized files.
 - Built wheel and sdist artifacts must not include internal roots such as
   `backtest`, `strategies`, `tools`, `tests`, or `web`.
 - Generated strategies and private configs must not become public defaults.

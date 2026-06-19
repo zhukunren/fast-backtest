@@ -42,11 +42,12 @@ $env:PYTHONPATH="src"; python -m jshs.doctor
 
 该入口目前是 `0.1.0a0` 骨架，用于冻结 `Strategy` / `Backtest` / `Broker` 的公开边界；主项目生产入口仍是 `python main.py`。
 
-公开包治理文件已启动：`LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`，并通过 `tools/audit_open_source.py` 检查发布表面。
+公开包治理文件已启动：`LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`，并通过 `tools/audit_open_source.py` 与 `tools/audit_public_hygiene.py` 检查发布表面和公开候选文件卫生。
 公开用户文档入口见 `docs/public/README.md`。
 发布前构建检查：
 
 ```powershell
+python tools/audit_public_hygiene.py
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py

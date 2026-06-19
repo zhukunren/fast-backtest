@@ -14,10 +14,29 @@ assert spec.loader is not None
 check_release_artifacts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_release_artifacts)
 
+AUDIT_PUBLIC_HYGIENE = ROOT / "tools" / "audit_public_hygiene.py"
+hygiene_spec = importlib.util.spec_from_file_location("audit_public_hygiene", AUDIT_PUBLIC_HYGIENE)
+assert hygiene_spec is not None
+assert hygiene_spec.loader is not None
+audit_public_hygiene = importlib.util.module_from_spec(hygiene_spec)
+hygiene_spec.loader.exec_module(audit_public_hygiene)
+
 
 def test_public_release_surface_audit_passes() -> None:
     completed = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "audit_open_source.py"), "--quiet"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert completed.stdout == ""
+
+
+def test_public_hygiene_audit_passes() -> None:
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "audit_public_hygiene.py"), "--quiet"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -78,6 +97,24 @@ def test_release_artifact_checker_rejects_internal_roots_and_base_optional_deps(
     assert any("optional dependencies" in failure for failure in check_release_artifacts.check_wheel_metadata(metadata))
 
 
+def test_public_hygiene_checker_rejects_secret_paths_and_credential_urls() -> None:
+    suspicious_assignment = "api" + "_key = " + repr("abc123" * 3)
+    private_path = "D:" + "\\项目\\急速回测_重构版\\output"
+    credential_url = "mysql://" + "user:password" + "@example.test/db"
+    text = "\n".join(
+        [
+            suspicious_assignment,
+            f"cache_dir = {private_path!r}",
+            f"db = {credential_url!r}",
+        ]
+    )
+    failures = audit_public_hygiene.check_text(text, "sample.txt")
+
+    assert any("generic secret assignment" in failure for failure in failures)
+    assert any("repository absolute path" in failure for failure in failures)
+    assert any("database url with credentials" in failure for failure in failures)
+
+
 def test_public_package_version_matches_pyproject() -> None:
     sys.path.insert(0, str(ROOT / "src"))
     import jshs
@@ -96,6 +133,7 @@ def test_public_governance_files_exist() -> None:
         "ROADMAP.md",
         ".github/workflows/public-ci.yml",
         ".github/dependabot.yml",
+        "tools/audit_public_hygiene.py",
         "tools/check_release_artifacts.py",
     ):
         assert (ROOT / relative).is_file(), relative

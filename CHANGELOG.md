@@ -17,6 +17,8 @@ once it leaves alpha.
   reference, and limitations.
 - Public FAQ and troubleshooting docs.
 - Public package metadata, release manifest, and package boundary tests.
+- Public hygiene audit for credentials, private paths, credential-bearing URLs,
+  and oversized public candidate files.
 - Release artifact inspector for built wheel and sdist contents.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.

@@ -29,6 +29,13 @@ In scope:
 - Public examples and sample data.
 - Release packaging metadata.
 
+Before promoting a public release candidate, run:
+
+```powershell
+python tools\audit_public_hygiene.py
+python tools\check_release_artifacts.py dist_public
+```
+
 Out of scope for public security support:
 
 - Local private configs such as `config/config.local.ini`.

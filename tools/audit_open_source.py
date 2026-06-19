@@ -22,6 +22,7 @@ REQUIRED_FILES = (
     "examples/cross_sectional_rank.py",
     "examples/sample_data/prices.csv",
     "tools/check_release_artifacts.py",
+    "tools/audit_public_hygiene.py",
     "tools/smoke_installed_wheel.py",
     "docs/public/README.md",
     "docs/public/quickstart.md",
