@@ -46,6 +46,18 @@ def test_public_hygiene_audit_passes() -> None:
     assert completed.stdout == ""
 
 
+def test_public_sample_data_audit_passes() -> None:
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "audit_sample_data.py"), "--quiet"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert completed.stdout == ""
+
+
 def test_public_repo_export_contains_only_public_surface(tmp_path: Path) -> None:
     target = tmp_path / "public_repo"
     completed = subprocess.run(
@@ -152,6 +164,7 @@ def test_public_governance_files_exist() -> None:
         ".github/workflows/public-ci.yml",
         ".github/dependabot.yml",
         "tools/audit_public_hygiene.py",
+        "tools/audit_sample_data.py",
         "tools/check_release_artifacts.py",
         "tools/export_public_repo.py",
     ):

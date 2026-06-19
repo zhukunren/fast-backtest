@@ -24,3 +24,13 @@ print(prices.head())
 ```
 
 The sample data is synthetic and only intended for examples and smoke tests.
+It includes:
+
+- `examples/sample_data/prices.csv` - daily OHLCV bars.
+- `examples/sample_data/universe.csv` - matching synthetic stock metadata.
+
+Validate sample data before a public release:
+
+```powershell
+python tools\audit_sample_data.py
+```

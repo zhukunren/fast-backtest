@@ -50,6 +50,7 @@ REQUIRED_SDIST_MEMBERS = {
     "examples/custom_strategy.py",
     "examples/cross_sectional_rank.py",
     "examples/sample_data/prices.csv",
+    "examples/sample_data/universe.csv",
     "src/jshs/__init__.py",
     "src/jshs/backtest.py",
     "src/jshs/broker.py",

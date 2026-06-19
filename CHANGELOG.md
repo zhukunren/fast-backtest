@@ -26,6 +26,7 @@ once it leaves alpha.
   boundaries.
 - Public-first root README with internal workspace guidance moved out of the
   package README.
+- Synthetic sample universe file and sample-data release audit.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
 

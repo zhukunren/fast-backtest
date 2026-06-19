@@ -12,6 +12,7 @@
 - Keep public package coverage above the CI threshold.
 - Keep a generated public repository snapshot free of internal top-level
   directories.
+- Keep public sample data synthetic, small, and audited.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
 - Validate installed wheel behavior before release artifacts are promoted.

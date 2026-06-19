@@ -11,10 +11,11 @@ internal engine work.
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -e .[dev]
-python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py tools\audit_open_source.py tools\audit_public_hygiene.py tools\check_release_artifacts.py tools\export_public_repo.py tools\smoke_installed_wheel.py
+python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py tools\audit_open_source.py tools\audit_public_hygiene.py tools\audit_sample_data.py tools\check_release_artifacts.py tools\export_public_repo.py tools\smoke_installed_wheel.py
 python -m mypy src\jshs
 python -m pytest tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py --cov=src\jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools\audit_public_hygiene.py
+python tools\audit_sample_data.py
 python tools\export_public_repo.py --target output\public_repo_check --clean
 python examples\quickstart.py
 python -m build --outdir dist_public
@@ -43,6 +44,8 @@ caches, state machines, batch scheduling, net value, or portfolio execution.
   optional extras.
 - Public candidate files must pass the hygiene audit for credentials, private
   paths, credential-bearing URLs, and oversized files.
+- Public sample data must stay synthetic, small, sorted, complete, and aligned
+  with `examples/sample_data/universe.csv`.
 - Built wheel and sdist artifacts must not include internal roots such as
   `backtest`, `strategies`, `tools`, `tests`, or `web`.
 - Public repository snapshots must not include internal top-level directories.
