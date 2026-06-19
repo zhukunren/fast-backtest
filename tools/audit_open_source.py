@@ -18,7 +18,15 @@ REQUIRED_FILES = (
     "pyproject.toml",
     "MANIFEST.in",
     "examples/quickstart.py",
+    "examples/custom_strategy.py",
+    "examples/cross_sectional_rank.py",
     "examples/sample_data/prices.csv",
+    "docs/public/README.md",
+    "docs/public/quickstart.md",
+    "docs/public/strategy_guide.md",
+    "docs/public/data_guide.md",
+    "docs/public/api_reference.md",
+    "docs/public/limitations.md",
 )
 
 INTERNAL_ROOTS = {
@@ -52,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     _check_pyproject(failures)
     _check_manifest(failures)
     _check_public_imports(failures)
+    _check_public_docs(failures)
 
     if failures:
         for failure in failures:
@@ -117,12 +126,30 @@ def _check_public_imports(failures: list[str]) -> None:
                     failures.append(f"public file imports internal root {root!r}: {path.relative_to(ROOT)}")
 
 
+def _check_public_docs(failures: list[str]) -> None:
+    for path in _public_text_files():
+        text = path.read_text(encoding="utf-8")
+        for root in sorted(INTERNAL_ROOTS):
+            forbidden = (f"from {root}", f"import {root}")
+            if any(pattern in text for pattern in forbidden):
+                failures.append(f"public doc references internal import {root!r}: {path.relative_to(ROOT)}")
+
+
 def _public_python_files() -> list[Path]:
     roots = [ROOT / "src" / "jshs", ROOT / "examples"]
     files: list[Path] = []
     for root in roots:
         if root.exists():
             files.extend(path for path in root.rglob("*.py") if "__pycache__" not in path.parts)
+    return sorted(files, key=lambda path: str(path).casefold())
+
+
+def _public_text_files() -> list[Path]:
+    roots = [ROOT / "docs" / "public", ROOT / "examples"]
+    files = [ROOT / "README.md"]
+    for root in roots:
+        if root.exists():
+            files.extend(path for path in root.rglob("*.md") if "__pycache__" not in path.parts)
     return sorted(files, key=lambda path: str(path).casefold())
 
 

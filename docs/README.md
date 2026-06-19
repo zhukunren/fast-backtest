@@ -10,6 +10,7 @@
 - `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` - panel 快路径真实交易状态修复记录。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
 - `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构目标、公开 API、目录、门禁和发布路线。
+- `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
 - `docs/validation/README.md` - 校验文档索引。
 - `docs/validation/pydantic.md` - Pydantic 数据校验与配置级语义校验说明。

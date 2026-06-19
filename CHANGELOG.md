@@ -11,7 +11,10 @@ once it leaves alpha.
 
 - Initial `src/jshs` public package alpha with `Strategy`, `Backtest`, `Broker`,
   `BacktestResult`, `load_prices`, and `python -m jshs.doctor`.
-- Offline `examples/quickstart.py` and synthetic sample OHLCV data.
+- Offline `quickstart`, custom strategy, and cross-sectional rank examples with
+  synthetic sample OHLCV data.
+- Alpha public docs for quickstart, strategy authoring, data contract, API
+  reference, and limitations.
 - Public package metadata, release manifest, and package boundary tests.
 
 ### Changed

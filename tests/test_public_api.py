@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -58,9 +59,13 @@ def test_load_prices_requires_public_price_contract() -> None:
         raise AssertionError("expected DataError")
 
 
-def test_quickstart_example_runs() -> None:
+@pytest.mark.parametrize(
+    "script_name",
+    ["quickstart.py", "custom_strategy.py", "cross_sectional_rank.py"],
+)
+def test_public_examples_run(script_name: str) -> None:
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "examples" / "quickstart.py")],
+        [sys.executable, str(ROOT / "examples" / script_name)],
         cwd=str(ROOT),
         capture_output=True,
         text=True,

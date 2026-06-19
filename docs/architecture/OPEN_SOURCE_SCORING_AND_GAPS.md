@@ -23,13 +23,13 @@
 
 **做得好**：
 - ✅ 已启动 `src/jshs` alpha 公开 API：`Backtest(strategy, data).run()`
-- ✅ 已有最小 `examples/quickstart.py`
+- ✅ 已有 quickstart、custom strategy、cross-sectional rank 三个 examples
 - ✅ 已有 synthetic 离线 sample data
 - ✅ 已有初始 `python -m jshs.doctor` 环境检查入口
 
 **缺失**：
 - ❌ 尚未完成发布级 `pip install jshs` / wheel 验收
-- ❌ 尚未完成 3 个可运行 examples 和 notebooks
+- ❌ 尚未完成 notebooks 和更完整的 sample data release 校验
 - ❌ 没有 Web Playground（对比：Zipline/Backtrader 有在线体验）
 - ❌ 没有 Jupyter Notebook 教程（快速试验场景）
 
@@ -42,7 +42,7 @@
 
 **缺失**：
 - ❌ 没有交互式文档站点（MkDocs/Docusaurus）
-- ❌ 没有面向公开用户的 data guide / api reference / FAQ / troubleshooting
+- ❌ 没有面向公开用户的 FAQ / troubleshooting
 - ❌ 没有文档站点导航和链接检查
 - ❌ 没有迁移指南（从其他框架迁移）
 - ❌ 没有性能调优指南

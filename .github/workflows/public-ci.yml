@@ -30,7 +30,10 @@ jobs:
         run: python -m pytest tests/test_public_api.py tests/test_public_release_surface.py -q
 
       - name: Quickstart
-        run: python examples/quickstart.py
+        run: |
+          python examples/quickstart.py
+          python examples/custom_strategy.py
+          python examples/cross_sectional_rank.py
 
       - name: Doctor
         run: python -m jshs.doctor

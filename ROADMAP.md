@@ -6,11 +6,12 @@
 - Keep quickstart fully offline.
 - Add release-surface auditing for package metadata and public docs.
 - Add CI for public package smoke tests and builds.
+- Expand alpha public docs and keep three examples under test.
 
 ## 0.1.0 Beta
 
-- Add two more examples: custom strategy and cross-sectional ranking.
-- Add public data guide and API reference.
+- Validate the three public examples against a larger sample dataset.
+- Add FAQ and troubleshooting docs.
 - Add notebook tutorial and richer result visualization.
 - Validate wheel install in a clean environment.
 
