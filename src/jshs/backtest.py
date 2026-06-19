@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 
 from .broker import Broker
 from .data import load_prices
-from .errors import DataError, StrategyError
+from .errors import StrategyError
 from .result import BacktestResult
 from .strategy import Strategy
 
@@ -132,7 +132,7 @@ class Backtest:
             position = positions.pop(stock_code, None)
             if position is None or stock_code not in today_by_stock.index:
                 continue
-            open_price = float(today_by_stock.loc[stock_code, "open"])
+            open_price = self._frame_float(today_by_stock, stock_code, "open")
             price = self.broker.sell_price(open_price)
             proceeds, fee = self.broker.sell_proceeds(price, position.quantity)
             cash += proceeds
@@ -157,7 +157,7 @@ class Backtest:
             slots_left = self.broker.max_positions - len(positions)
             if slots_left <= 0:
                 break
-            open_price = float(today_by_stock.loc[stock_code, "open"])
+            open_price = self._frame_float(today_by_stock, stock_code, "open")
             price = self.broker.buy_price(open_price)
             quantity = self.broker.round_buy_quantity(cash / slots_left, price)
             if quantity <= 0:
@@ -200,7 +200,7 @@ class Backtest:
         for stock_code, position in positions.items():
             close_price = position.avg_price
             if stock_code in today_by_stock.index:
-                close_price = float(today_by_stock.loc[stock_code, "close"])
+                close_price = Backtest._frame_float(today_by_stock, stock_code, "close")
             positions_value += close_price * position.quantity
         return {
             "trade_date": trade_date,
@@ -208,3 +208,7 @@ class Backtest:
             "positions_value": float(positions_value),
             "equity": float(cash + positions_value),
         }
+
+    @staticmethod
+    def _frame_float(frame: pd.DataFrame, index: str, column: str) -> float:
+        return float(cast(Any, frame.at[index, column]))

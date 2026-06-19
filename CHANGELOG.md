@@ -19,6 +19,7 @@ once it leaves alpha.
 - Public package metadata, release manifest, and package boundary tests.
 - Public hygiene audit for credentials, private paths, credential-bearing URLs,
   and oversized public candidate files.
+- Ruff and mypy checks for the public package surface in CI.
 - Release artifact inspector for built wheel and sdist contents.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.

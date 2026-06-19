@@ -8,6 +8,7 @@
   artifacts.
 - Maintain public candidate hygiene checks for secrets, private paths, and large
   files.
+- Keep public package lint and type checks green in CI.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
 - Validate installed wheel behavior before release artifacts are promoted.

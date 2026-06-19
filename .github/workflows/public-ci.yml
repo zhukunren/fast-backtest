@@ -26,6 +26,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .[dev]
 
+      - name: Lint public surface
+        run: python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py
+
+      - name: Type check public package
+        run: python -m mypy src/jshs
+
       - name: Public API tests
         run: python -m pytest tests/test_public_api.py tests/test_public_release_surface.py -q
 

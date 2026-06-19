@@ -11,6 +11,8 @@ internal engine work.
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -e .[dev]
+python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py
+python -m mypy src\jshs
 python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
 python tools\audit_public_hygiene.py
 python examples\quickstart.py
@@ -34,6 +36,7 @@ caches, state machines, batch scheduling, net value, or portfolio execution.
 - README, examples, and public docs must import from `jshs`, not from internal
   roots such as `backtest`, `core`, `data`, `strategies`, or `strategy_library`.
 - Quickstart examples must run offline with sample data.
+- Public package lint and type checks must pass before adding new public APIs.
 - Database, TuShare, Web, plotting, and notebook dependencies must stay in
   optional extras.
 - Public candidate files must pass the hygiene audit for credentials, private

@@ -47,6 +47,8 @@ $env:PYTHONPATH="src"; python -m jshs.doctor
 发布前构建检查：
 
 ```powershell
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py
+python -m mypy src/jshs
 python tools/audit_public_hygiene.py
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
