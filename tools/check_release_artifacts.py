@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import sys
 import tarfile
 import zipfile
 from collections.abc import Iterable

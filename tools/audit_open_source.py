@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import sys
 import tomllib
 from pathlib import Path
 
@@ -23,6 +22,7 @@ REQUIRED_FILES = (
     "examples/sample_data/prices.csv",
     "tools/check_release_artifacts.py",
     "tools/audit_public_hygiene.py",
+    "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
     "docs/public/README.md",
     "docs/public/quickstart.md",

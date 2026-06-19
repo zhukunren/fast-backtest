@@ -46,6 +46,24 @@ def test_public_hygiene_audit_passes() -> None:
     assert completed.stdout == ""
 
 
+def test_public_repo_export_contains_only_public_surface(tmp_path: Path) -> None:
+    target = tmp_path / "public_repo"
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "export_public_repo.py"), "--target", str(target), "--quiet"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert completed.stdout == ""
+    assert (target / "README.md").is_file()
+    assert (target / "src" / "jshs" / "__init__.py").is_file()
+    assert (target / "examples" / "quickstart.py").is_file()
+    forbidden = check_release_artifacts.INTERNAL_ROOTS - {"docs", "tests", "tools"}
+    assert not ({path.name for path in target.iterdir()} & forbidden)
+
+
 def test_public_package_keeps_optional_dependencies_out_of_base_install() -> None:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = data["project"]
@@ -135,5 +153,6 @@ def test_public_governance_files_exist() -> None:
         ".github/dependabot.yml",
         "tools/audit_public_hygiene.py",
         "tools/check_release_artifacts.py",
+        "tools/export_public_repo.py",
     ):
         assert (ROOT / relative).is_file(), relative

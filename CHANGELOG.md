@@ -22,6 +22,8 @@ once it leaves alpha.
 - Ruff and mypy checks for the public package surface in CI.
 - Public package coverage gate for the alpha API surface.
 - Release artifact inspector for built wheel and sdist contents.
+- Public repository snapshot exporter for checking open-source repository
+  boundaries.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
 
