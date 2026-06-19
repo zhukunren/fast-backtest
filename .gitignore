@@ -28,6 +28,9 @@ _pytest_tmp*/
 .pytest_cache/
 _compare_*/
 *.prof
+build/
+dist/
+*.egg-info/
 
 # Web 临时会话数据
 web/data/
@@ -86,6 +89,8 @@ data/panel_cache/
 # 示例数据（需要纳入版本控制）
 !data/sample/
 !data/sample/**/*.csv
+!examples/sample_data/
+!examples/sample_data/**/*.csv
 
 # 临时文件
 /.tmp_*

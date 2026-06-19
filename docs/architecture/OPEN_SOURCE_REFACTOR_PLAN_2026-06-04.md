@@ -26,12 +26,12 @@
 当前仓库已经具备稳定 V1 日线回测能力、性能 smoke 和 curated regression，但距离高质量开源仍有以下阻塞：
 
 - 缺少 `LICENSE`。
-- 缺少 `pyproject.toml` 或 `setup.py`，不能作为标准包安装。
-- 缺少 `examples/`，没有 20 行内的可运行 quickstart。
+- 已启动 `pyproject.toml` + `src/jshs/` alpha 包骨架，但尚未达到发布级元数据、许可证、CI 和 wheel 验收。
+- 已有最小 `examples/quickstart.py` 与 synthetic sample data，但还缺完整 examples、notebooks、sample data release 校验和公开文档站。
 - README 偏内部工程说明，不是面向 GitHub 用户的首页。
 - 缺少干净的 `opensource-release` 分支或独立公开仓库边界；仅靠 package exclude 不能解决 GitHub 第一屏复杂度。
 - 顶层目录仍然暴露过多内部边界，例如 `app/`、`integrations/`、`runtime_lifecycle/`、`projects/`、`web/`。
-- 没有稳定公开 API，例如 `from jshs import Strategy, Backtest, Broker`。
+- 已有 alpha 公开 API：`from jshs import Strategy, Backtest, Broker`；仍需扩展、冻结语义并补齐发布前兼容性测试。
 - 现有 `backtest/` 虽然已分层，但 63 个 Python 文件直接暴露在根目录会增加新用户认知负担。
 - 当前测试、工具和应用仍大量直接引用 `backtest/`、`core/`、`data/`、`strategies/` 等旧根路径，不能一次性大搬家。
 - `strategy_library/generated/` 更像内部策略资产，不适合作为开源第一屏内容。

@@ -31,6 +31,17 @@ python main.py
 
 常用配置在 `config/config.ini`。本地私有配置可放在 `config/config.local.ini`，不要提交秘钥。
 
+## 公开包 Alpha
+
+产品化开源重构已启动，当前公开包入口位于 `src/jshs/`，提供最小离线 API：
+
+```powershell
+python examples/quickstart.py
+$env:PYTHONPATH="src"; python -m jshs.doctor
+```
+
+该入口目前是 `0.1.0a0` 骨架，用于冻结 `Strategy` / `Backtest` / `Broker` 的公开边界；主项目生产入口仍是 `python main.py`。
+
 ## A 股交易语义
 
 - 默认组合引擎为 `portfolio.engine=broker`，比 `legacy` 更接近真实现金和成交账本口径。

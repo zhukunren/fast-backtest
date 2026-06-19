@@ -22,15 +22,16 @@
 ### 1. 用户体验：8/10 (权重 25% → 2.0)
 
 **做得好**：
-- ✅ `pip install jshs` 标准安装
-- ✅ 3 个可运行 examples
-- ✅ 简洁 API：`Backtest(strategy, data).run()`
-- ✅ 离线 sample data
+- ✅ 已启动 `src/jshs` alpha 公开 API：`Backtest(strategy, data).run()`
+- ✅ 已有最小 `examples/quickstart.py`
+- ✅ 已有 synthetic 离线 sample data
+- ✅ 已有初始 `python -m jshs.doctor` 环境检查入口
 
 **缺失**：
+- ❌ 尚未完成发布级 `pip install jshs` / wheel 验收
+- ❌ 尚未完成 3 个可运行 examples 和 notebooks
 - ❌ 没有 Web Playground（对比：Zipline/Backtrader 有在线体验）
 - ❌ 没有 Jupyter Notebook 教程（快速试验场景）
-- ❌ 首次安装验证脚本（`python -m jshs.doctor` 检查环境）
 
 ### 2. 文档质量：7/10 (权重 20% → 1.4)
 
@@ -41,7 +42,7 @@
 
 **缺失**：
 - ❌ 没有交互式文档站点（MkDocs/Docusaurus）
-- ❌ 没有面向公开用户的 quickstart / data guide / api reference / FAQ / troubleshooting
+- ❌ 没有面向公开用户的 data guide / api reference / FAQ / troubleshooting
 - ❌ 没有文档站点导航和链接检查
 - ❌ 没有迁移指南（从其他框架迁移）
 - ❌ 没有性能调优指南
@@ -62,11 +63,10 @@
 ### 4. 项目健康度：6/10 (权重 15% → 0.9)
 
 **做得好**：
-- ✅ CHANGELOG.md
-- ✅ CONTRIBUTING.md
-- ✅ Issue/PR 模板
+- ✅ 已有内部工程文档和固定回归入口
 
 **缺失**：
+- ❌ 没有 CHANGELOG.md / CONTRIBUTING.md / Issue 模板 / PR 模板
 - ❌ 没有 Roadmap（用户不知道未来方向）
 - ❌ 没有社区支持渠道（Discord/Discussions）
 - ❌ 没有贡献者指南的实际示例
