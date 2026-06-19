@@ -32,8 +32,8 @@ jobs:
       - name: Type check public package
         run: python -m mypy src/jshs
 
-      - name: Public API tests
-        run: python -m pytest tests/test_public_api.py tests/test_public_release_surface.py -q
+      - name: Public tests and coverage
+        run: python -m pytest tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 
       - name: Public hygiene audit
         run: python tools/audit_public_hygiene.py

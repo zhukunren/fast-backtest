@@ -49,6 +49,7 @@ $env:PYTHONPATH="src"; python -m jshs.doctor
 ```powershell
 python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py
 python -m mypy src/jshs
+python -m pytest tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools/audit_public_hygiene.py
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public

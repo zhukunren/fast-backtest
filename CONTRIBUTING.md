@@ -13,7 +13,7 @@ python -m venv .venv
 pip install -e .[dev]
 python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py
 python -m mypy src\jshs
-python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
+python -m pytest tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py --cov=src\jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools\audit_public_hygiene.py
 python examples\quickstart.py
 python -m build --outdir dist_public
@@ -37,6 +37,7 @@ caches, state machines, batch scheduling, net value, or portfolio execution.
   roots such as `backtest`, `core`, `data`, `strategies`, or `strategy_library`.
 - Quickstart examples must run offline with sample data.
 - Public package lint and type checks must pass before adding new public APIs.
+- Public package test coverage must stay at or above the CI threshold.
 - Database, TuShare, Web, plotting, and notebook dependencies must stay in
   optional extras.
 - Public candidate files must pass the hygiene audit for credentials, private

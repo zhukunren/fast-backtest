@@ -20,6 +20,7 @@ once it leaves alpha.
 - Public hygiene audit for credentials, private paths, credential-bearing URLs,
   and oversized public candidate files.
 - Ruff and mypy checks for the public package surface in CI.
+- Public package coverage gate for the alpha API surface.
 - Release artifact inspector for built wheel and sdist contents.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.

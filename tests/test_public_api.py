@@ -12,7 +12,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from jshs import Backtest, Broker, DataError, Strategy, load_prices
+from jshs import Backtest, BacktestResult, Broker, DataError, Strategy, StrategyError, load_prices
+import jshs.doctor as doctor
 
 
 class BuyFirstDayStrategy(Strategy):
@@ -57,6 +58,111 @@ def test_load_prices_requires_public_price_contract() -> None:
         assert "missing required price columns" in str(exc)
     else:  # pragma: no cover - assertion branch
         raise AssertionError("expected DataError")
+
+
+def test_load_prices_accepts_csv_and_rejects_nulls(tmp_path: Path) -> None:
+    csv_path = tmp_path / "prices.csv"
+    pd.DataFrame(
+        [
+            {"trade_date": "2024-01-03", "stock_code": "BBB.SZ", "open": 2.0, "high": 2.1, "low": 1.9, "close": 2.0, "volume": 200},
+            {"trade_date": "2024-01-02", "stock_code": "AAA.SZ", "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 100},
+        ]
+    ).to_csv(csv_path, index=False)
+
+    loaded = load_prices(csv_path)
+
+    assert list(loaded["stock_code"]) == ["AAA.SZ", "BBB.SZ"]
+    assert loaded["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+
+    null_data = loaded.copy()
+    null_data.loc[0, "open"] = None
+    with pytest.raises(DataError, match="contains nulls"):
+        load_prices(null_data)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"cash": 0.0}, "cash must be positive"),
+        ({"commission_rate": -0.1}, "cost rates"),
+        ({"stamp_duty_rate": -0.1}, "cost rates"),
+        ({"lot_size": 0}, "lot_size"),
+        ({"max_positions": 0}, "max_positions"),
+    ],
+)
+def test_broker_validates_public_inputs(kwargs: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Broker(**kwargs)
+
+
+def test_broker_applies_slippage_costs_and_lot_rounding() -> None:
+    broker = Broker(
+        cash=10_000.0,
+        commission_rate=0.001,
+        stamp_duty_rate=0.002,
+        slippage_bps=10.0,
+        lot_size=100,
+        max_positions=1,
+    )
+
+    assert broker.buy_price(10.0) == pytest.approx(10.01)
+    assert broker.sell_price(10.0) == pytest.approx(9.99)
+    assert broker.buy_cost(10.0, 100) == pytest.approx((1001.0, 1.0))
+    assert broker.sell_proceeds(10.0, 100) == pytest.approx((997.0, 3.0))
+    assert broker.round_buy_quantity(1_005.0, 10.0) == 100
+    assert broker.round_buy_quantity(0.0, 10.0) == 0
+    assert broker.round_buy_quantity(1_000.0, 0.0) == 0
+
+
+def test_backtest_rejects_invalid_strategy_outputs() -> None:
+    class NonFrameStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> object:
+            return []
+
+    class DroppingStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:
+            return data.iloc[:0].copy()
+
+    class MissingSignalStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:
+            return data.copy()
+
+    data = pd.DataFrame(
+        [
+            {"trade_date": "2024-01-02", "stock_code": "AAA.SZ", "open": 10.0, "high": 10.2, "low": 9.9, "close": 10.1, "volume": 1000},
+        ]
+    )
+
+    with pytest.raises(StrategyError, match="must return"):
+        Backtest(strategy=NonFrameStrategy(), data=data).run()
+    with pytest.raises(StrategyError, match="preserve input row count"):
+        Backtest(strategy=DroppingStrategy(), data=data).run()
+    with pytest.raises(StrategyError, match="missing required columns"):
+        Backtest(strategy=MissingSignalStrategy(), data=data).run()
+
+
+def test_result_summary_returns_metrics_copy() -> None:
+    result = BacktestResult(
+        equity_curve=pd.DataFrame([{"trade_date": pd.Timestamp("2024-01-02"), "equity": 100.0}]),
+        trades=pd.DataFrame(),
+        positions=pd.DataFrame(),
+        metrics={"total_return": 0.1},
+    )
+
+    summary = result.summary()
+    summary["total_return"] = -1.0
+
+    assert result.metrics["total_return"] == 0.1
+
+
+def test_doctor_reports_current_environment(capsys: pytest.CaptureFixture[str]) -> None:
+    checks = doctor.check()
+
+    assert ("python", True, sys.version.split()[0]) in checks
+    assert any(name == "dependency:numpy" and passed for name, passed, _ in checks)
+    assert any(name == "dependency:pandas" and passed for name, passed, _ in checks)
+    assert doctor.main() == 0
+    assert "[OK] python:" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
