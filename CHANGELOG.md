@@ -24,6 +24,8 @@ once it leaves alpha.
 - Release artifact inspector for built wheel and sdist contents.
 - Public repository snapshot exporter for checking open-source repository
   boundaries.
+- Public-first root README with internal workspace guidance moved out of the
+  package README.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
 

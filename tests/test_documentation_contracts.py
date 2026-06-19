@@ -18,6 +18,7 @@ pytestmark = pytest.mark.unit
 ACTIVE_DOCS = (
     ROOT / "README.md",
     ROOT / "docs" / "README.md",
+    ROOT / "docs" / "internal_workspace.md",
     ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
     ROOT / "docs" / "handbook.md",
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
@@ -38,9 +39,11 @@ def _read(path: Path) -> str:
 def test_active_docs_point_to_current_source_of_truth() -> None:
     docs_index = _read(ROOT / "docs" / "README.md")
     root_readme = _read(ROOT / "README.md")
+    internal_workspace = _read(ROOT / "docs" / "internal_workspace.md")
     architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
 
     for token in (
+        "`docs/internal_workspace.md`",
         "`docs/ACTIVE_ENTRYPOINTS.md`",
         "`docs/handbook.md`",
         "`docs/architecture/CURRENT_ARCHITECTURE.md`",
@@ -50,8 +53,12 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     ):
         assert token in docs_index
 
-    assert "主项目只保留 V1 引擎" in root_readme
-    assert "projects/engine_v2/`，作为独立项目" in root_readme
+    assert root_readme.startswith("# JSHS")
+    assert "Lightweight daily A-share backtesting primitives" in root_readme
+    assert "from jshs import Backtest, Broker, Strategy" in root_readme
+    assert "主项目只保留 V1 引擎" not in root_readme
+    assert "Main internal entry point: `python main.py`" in internal_workspace
+    assert "`projects/engine_v2/`" in internal_workspace
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
 
@@ -76,7 +83,7 @@ def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:
         "python tools/run_curated_regression.py --group e2e",
     )
     for path in (
-        ROOT / "README.md",
+        ROOT / "docs" / "internal_workspace.md",
         ROOT / "docs" / "README.md",
         ROOT / "docs" / "architecture" / "README.md",
     ):
@@ -115,8 +122,8 @@ def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
 
 def test_active_docs_preserve_v2_as_independent_project_only() -> None:
     allowed_files = (
-        ROOT / "README.md",
         ROOT / "docs" / "README.md",
+        ROOT / "docs" / "internal_workspace.md",
         ROOT / "docs" / "handbook.md",
         ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
         ROOT / "docs" / "architecture" / "README.md",
@@ -126,7 +133,7 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
     for path in allowed_files:
         text = _read(path)
         if "V2" in text:
-            assert "独立" in text
+            assert any(token in text for token in ("独立", "isolated", "independent"))
             assert "projects/engine_v2" in text
 
 

@@ -5,6 +5,7 @@
 ## Active Entry Points
 
 - `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
+- `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
 - `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` - panel 快路径真实交易状态修复记录。
