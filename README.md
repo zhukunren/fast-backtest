@@ -42,6 +42,8 @@ $env:PYTHONPATH="src"; python -m jshs.doctor
 
 该入口目前是 `0.1.0a0` 骨架，用于冻结 `Strategy` / `Backtest` / `Broker` 的公开边界；主项目生产入口仍是 `python main.py`。
 
+公开包治理文件已启动：`LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`，并通过 `tools/audit_open_source.py` 检查发布表面。
+
 ## A 股交易语义
 
 - 默认组合引擎为 `portfolio.engine=broker`，比 `legacy` 更接近真实现金和成交账本口径。

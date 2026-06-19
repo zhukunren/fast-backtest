@@ -53,10 +53,11 @@
 **做得好**：
 - ✅ 已有 pytest、offline smoke、perf smoke 和 hotpath smoke
 - ✅ 主项目有较完整的回归入口
+- ✅ 已有 public package CI workflow 骨架和 release-surface audit 测试
 
 **缺失**：
-- ❌ 没有公开包 CI 矩阵（Windows/Linux × Python 3.11/3.12）
-- ❌ 没有公开包 ruff + mypy + coverage 门禁
+- ❌ 公开包 CI 尚未在公开仓库托管环境跑绿
+- ❌ 没有公开包 ruff + mypy + coverage 门禁强制阈值
 - ❌ 没有代码覆盖率徽章（codecov.io）
 - ❌ 没有性能回归检测（benchmark CI）
 
@@ -64,10 +65,10 @@
 
 **做得好**：
 - ✅ 已有内部工程文档和固定回归入口
+- ✅ 已有 CHANGELOG.md / CONTRIBUTING.md / Issue 模板 / PR 模板 / ROADMAP.md
 
 **缺失**：
-- ❌ 没有 CHANGELOG.md / CONTRIBUTING.md / Issue 模板 / PR 模板
-- ❌ 没有 Roadmap（用户不知道未来方向）
+- ❌ Roadmap 仍是 alpha 草案，尚未经过公开仓库和 Beta 反馈校准
 - ❌ 没有社区支持渠道（Discord/Discussions）
 - ❌ 没有贡献者指南的实际示例
 - ❌ 没有 "Good First Issue" 标签策略
@@ -78,11 +79,11 @@
 **做得好**：
 - ✅ 已移除源码内 TuShare token / MySQL 密码默认值
 - ✅ 已增加 agent 工具目录边界测试
+- ✅ 已有 MIT LICENSE、SECURITY.md、CODE_OF_CONDUCT.md 和 release-surface audit
 
 **缺失**：
-- ❌ 没有 LICENSE / SECURITY.md / CODE_OF_CONDUCT.md
-- ❌ 没有 Dependabot 或等价依赖安全扫描
-- ❌ 没有 release-surface audit、secret scan、SBOM 和第三方漏洞扫描证据
+- ❌ Dependabot 只有配置骨架，尚未在公开仓库中跑出告警/修复闭环
+- ❌ 没有完整 secret scan、SBOM 和第三方漏洞扫描证据
 - ❌ 没有 SBOM（Software Bill of Materials）
 
 ### 6. 差异化价值：7/10 (权重 10% → 0.7)

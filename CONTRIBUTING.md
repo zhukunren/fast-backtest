@@ -1,0 +1,42 @@
+# Contributing
+
+This repository is still being split into a public package and an internal
+application workspace. Keep public changes focused on `src/jshs/`, `examples/`,
+packaging metadata, and public documentation unless the issue explicitly needs
+internal engine work.
+
+## Development Setup
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -e .[dev]
+python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
+python examples\quickstart.py
+```
+
+For internal engine changes, also run:
+
+```powershell
+python tests\test_offline_smoke.py
+python tools\perf_smoke.py
+```
+
+Run `python tools\hotpath_smoke.py` when touching hot paths, panel data,
+caches, state machines, batch scheduling, net value, or portfolio execution.
+
+## Public API Rules
+
+- README, examples, and public docs must import from `jshs`, not from internal
+  roots such as `backtest`, `core`, `data`, `strategies`, or `strategy_library`.
+- Quickstart examples must run offline with sample data.
+- Database, TuShare, Web, plotting, and notebook dependencies must stay in
+  optional extras.
+- Generated strategies and private configs must not become public defaults.
+
+## Pull Request Checklist
+
+- Add or update tests for public behavior changes.
+- Update `CHANGELOG.md` for user-visible public package changes.
+- Keep sample data synthetic or clearly redistributable.
+- Run the relevant verification commands and include them in the PR.

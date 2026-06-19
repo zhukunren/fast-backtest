@@ -1,0 +1,26 @@
+# Changelog
+
+All notable public package changes are tracked here.
+
+The format follows Keep a Changelog, and this project uses semantic versioning
+once it leaves alpha.
+
+## [Unreleased]
+
+### Added
+
+- Initial `src/jshs` public package alpha with `Strategy`, `Backtest`, `Broker`,
+  `BacktestResult`, `load_prices`, and `python -m jshs.doctor`.
+- Offline `examples/quickstart.py` and synthetic sample OHLCV data.
+- Public package metadata, release manifest, and package boundary tests.
+
+### Changed
+
+- Open-source plan now treats the current package as an alpha skeleton rather
+  than a release-ready public repository.
+
+## [0.1.0a0] - 2026-06-19
+
+### Added
+
+- First public package alpha skeleton.
