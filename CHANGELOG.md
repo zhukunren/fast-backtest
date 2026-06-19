@@ -27,6 +27,7 @@ once it leaves alpha.
 - Public-first root README with internal workspace guidance moved out of the
   package README.
 - Synthetic sample universe file and sample-data release audit.
+- Release artifact workflow for audited tag/manual build outputs.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
 

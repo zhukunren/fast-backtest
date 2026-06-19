@@ -23,6 +23,10 @@ python tools\check_release_artifacts.py dist_public
 python tools\smoke_installed_wheel.py
 ```
 
+Tag pushes matching `v*` and manual workflow dispatches run
+`.github/workflows/release-artifacts.yml`, which builds audited release
+artifacts and uploads them as workflow artifacts.
+
 For internal engine changes, also run:
 
 ```powershell

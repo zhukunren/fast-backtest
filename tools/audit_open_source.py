@@ -14,6 +14,7 @@ REQUIRED_FILES = (
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
     "ROADMAP.md",
+    ".github/workflows/release-artifacts.yml",
     "pyproject.toml",
     "MANIFEST.in",
     "examples/quickstart.py",

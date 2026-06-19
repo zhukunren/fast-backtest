@@ -162,6 +162,7 @@ def test_public_governance_files_exist() -> None:
         "CODE_OF_CONDUCT.md",
         "ROADMAP.md",
         ".github/workflows/public-ci.yml",
+        ".github/workflows/release-artifacts.yml",
         ".github/dependabot.yml",
         "tools/audit_public_hygiene.py",
         "tools/audit_sample_data.py",

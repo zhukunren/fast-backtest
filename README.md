@@ -130,6 +130,9 @@ python tools/smoke_installed_wheel.py
 Version `0.1.0a0` is an alpha skeleton for public API hardening. APIs may change
 before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
 
+Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`
+on `v*` tags or manual workflow dispatch.
+
 ## License
 
 MIT. See `LICENSE`.
