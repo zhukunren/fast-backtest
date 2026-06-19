@@ -27,6 +27,8 @@ REQUIRED_FILES = (
     "docs/public/strategy_guide.md",
     "docs/public/data_guide.md",
     "docs/public/api_reference.md",
+    "docs/public/faq.md",
+    "docs/public/troubleshooting.md",
     "docs/public/limitations.md",
 )
 
@@ -62,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     _check_manifest(failures)
     _check_public_imports(failures)
     _check_public_docs(failures)
+    _check_public_doc_index(failures)
 
     if failures:
         for failure in failures:
@@ -134,6 +137,19 @@ def _check_public_docs(failures: list[str]) -> None:
             forbidden = (f"from {root}", f"import {root}")
             if any(pattern in text for pattern in forbidden):
                 failures.append(f"public doc references internal import {root!r}: {path.relative_to(ROOT)}")
+
+
+def _check_public_doc_index(failures: list[str]) -> None:
+    index_path = ROOT / "docs" / "public" / "README.md"
+    if not index_path.is_file():
+        return
+    index = index_path.read_text(encoding="utf-8")
+    for relative in REQUIRED_FILES:
+        if not relative.startswith("docs/public/") or relative.endswith("README.md"):
+            continue
+        name = Path(relative).name
+        if name not in index:
+            failures.append(f"docs/public/README.md must link {name}")
 
 
 def _public_python_files() -> list[Path]:

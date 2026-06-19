@@ -15,6 +15,7 @@ once it leaves alpha.
   synthetic sample OHLCV data.
 - Alpha public docs for quickstart, strategy authoring, data contract, API
   reference, and limitations.
+- Public FAQ and troubleshooting docs.
 - Public package metadata, release manifest, and package boundary tests.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.

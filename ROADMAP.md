@@ -12,7 +12,7 @@
 ## 0.1.0 Beta
 
 - Validate the three public examples against a larger sample dataset.
-- Add FAQ and troubleshooting docs.
+- Expand FAQ and troubleshooting docs from alpha feedback.
 - Add notebook tutorial and richer result visualization.
 - Validate wheel install in a clean environment.
 

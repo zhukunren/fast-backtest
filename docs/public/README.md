@@ -8,4 +8,6 @@ implementation details.
 - `strategy_guide.md` - write a strategy using the public contract.
 - `data_guide.md` - prepare daily OHLCV data.
 - `api_reference.md` - current alpha API.
+- `faq.md` - common alpha package questions.
+- `troubleshooting.md` - common setup, data, and example failures.
 - `limitations.md` - current alpha boundaries and non-goals.

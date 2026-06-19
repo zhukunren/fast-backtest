@@ -26,7 +26,7 @@
 当前仓库已经具备稳定 V1 日线回测能力、性能 smoke 和 curated regression，但距离高质量开源仍有以下阻塞：
 
 - 已有 MIT `LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`；正式公开前仍需许可证和安全披露流程复核。
-- 已启动 `pyproject.toml` + `src/jshs/` alpha 包骨架，但尚未达到发布级元数据、许可证、CI 和 wheel 验收。
+- 已启动 `pyproject.toml` + `src/jshs/` alpha 包骨架，并已有本地 build / installed-wheel smoke；正式发布仍缺外部 clean environment、TestPyPI/PyPI 和托管 CI 验收。
 - 已有 `quickstart`、custom strategy、cross-sectional rank 三个 examples 与 synthetic sample data，但还缺 notebooks、sample data release 校验和公开文档站。
 - README 偏内部工程说明，不是面向 GitHub 用户的首页。
 - 缺少干净的 `opensource-release` 分支或独立公开仓库边界；仅靠 package exclude 不能解决 GitHub 第一屏复杂度。
@@ -37,7 +37,7 @@
 - `strategy_library/generated/` 更像内部策略资产，不适合作为开源第一屏内容。
 - 公开 quickstart 不能依赖主项目 `config/config.ini`；需要独立 sample data 和公开默认配置，避免 MySQL/Tushare 路径成为首次体验前置条件。
 - `requirements.txt` 混合了运行、Web、数据库、行情、绘图和测试依赖，不适合作为公开包依赖声明。
-- 已有 `docs/public/` alpha 用户文档；正式公开仓库仍需把内部运行记录、归档、管理材料和历史计划从第一屏移开。
+- 已有 `docs/public/` alpha 用户文档、FAQ 和 troubleshooting；正式公开仓库仍需把内部运行记录、归档、管理材料和历史计划从第一屏移开。
 - 已有 public CI、Dependabot、issue/PR 模板和 release-surface audit 骨架；正式公开前仍需真实托管 CI 绿灯、覆盖率/类型门禁、TestPyPI 验收和外部 Beta 反馈。
 
 ## 设计原则

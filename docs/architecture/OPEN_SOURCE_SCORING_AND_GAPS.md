@@ -26,9 +26,10 @@
 - ✅ 已有 quickstart、custom strategy、cross-sectional rank 三个 examples
 - ✅ 已有 synthetic 离线 sample data
 - ✅ 已有初始 `python -m jshs.doctor` 环境检查入口
+- ✅ 已有本地 installed-wheel smoke，验证 examples 使用已安装 wheel
 
 **缺失**：
-- ❌ 尚未完成发布级 `pip install jshs` / wheel 验收
+- ❌ 尚未完成 PyPI/TestPyPI 或外部 clean environment 安装验收
 - ❌ 尚未完成 notebooks 和更完整的 sample data release 校验
 - ❌ 没有 Web Playground（对比：Zipline/Backtrader 有在线体验）
 - ❌ 没有 Jupyter Notebook 教程（快速试验场景）
@@ -42,7 +43,7 @@
 
 **缺失**：
 - ❌ 没有交互式文档站点（MkDocs/Docusaurus）
-- ❌ 没有面向公开用户的 FAQ / troubleshooting
+- ❌ FAQ / troubleshooting 仍是 alpha 草案，尚未经过外部用户反馈校准
 - ❌ 没有文档站点导航和链接检查
 - ❌ 没有迁移指南（从其他框架迁移）
 - ❌ 没有性能调优指南
