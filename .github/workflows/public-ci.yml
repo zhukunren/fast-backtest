@@ -40,3 +40,6 @@ jobs:
 
       - name: Build package
         run: python -m build --outdir dist_public
+
+      - name: Installed wheel smoke
+        run: python tools/smoke_installed_wheel.py

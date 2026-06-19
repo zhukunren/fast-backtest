@@ -21,6 +21,7 @@ REQUIRED_FILES = (
     "examples/custom_strategy.py",
     "examples/cross_sectional_rank.py",
     "examples/sample_data/prices.csv",
+    "tools/smoke_installed_wheel.py",
     "docs/public/README.md",
     "docs/public/quickstart.md",
     "docs/public/strategy_guide.md",

@@ -7,6 +7,7 @@
 - Add release-surface auditing for package metadata and public docs.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
+- Validate installed wheel behavior before release artifacts are promoted.
 
 ## 0.1.0 Beta
 

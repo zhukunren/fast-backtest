@@ -13,6 +13,8 @@ python -m venv .venv
 pip install -e .[dev]
 python -m pytest tests\test_public_api.py tests\test_public_release_surface.py -q
 python examples\quickstart.py
+python -m build --outdir dist_public
+python tools\smoke_installed_wheel.py
 ```
 
 For internal engine changes, also run:
