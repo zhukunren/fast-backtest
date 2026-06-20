@@ -6,6 +6,8 @@
 - Keep quickstart fully offline.
 - Maintain release-surface auditing for package metadata, public docs, and built
   artifacts.
+- Maintain release version consistency checks across package metadata,
+  changelog, and tags.
 - Maintain public candidate hygiene checks for secrets, private paths, and large
   files.
 - Keep public package lint and type checks green in CI.
@@ -16,6 +18,7 @@
   testable.
 - Keep public sample data synthetic, small, and audited.
 - Produce audited release-candidate artifacts from tag/manual workflows.
+- Keep release promotion steps documented as an explicit checklist.
 - Add CI for public package smoke tests and builds.
 - Expand alpha public docs and keep three examples under test.
 - Validate installed wheel behavior before release artifacts are promoted.

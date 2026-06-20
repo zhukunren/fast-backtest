@@ -32,6 +32,7 @@ PUBLIC_FILES = (
     "tools/audit_open_source.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
+    "tools/check_release_version.py",
     "tools/check_release_artifacts.py",
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",

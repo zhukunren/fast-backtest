@@ -119,6 +119,7 @@ python -m pytest tests/test_public_api.py tests/test_public_release_surface.py t
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
+python tools/check_release_version.py
 python tools/export_public_repo.py --target output/public_repo_check --clean
 python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
@@ -133,6 +134,7 @@ before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
 
 Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`
 on `v*` tags or manual workflow dispatch.
+Release steps are documented in `docs/public/release_checklist.md`.
 
 ## License
 

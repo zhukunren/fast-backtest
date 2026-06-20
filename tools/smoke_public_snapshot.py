@@ -20,6 +20,7 @@ RUFF_TARGETS = (
     "tools/audit_open_source.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
+    "tools/check_release_version.py",
     "tools/check_release_artifacts.py",
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
@@ -123,6 +124,7 @@ def run_snapshot_smoke(
     _run([sys.executable, "tools/audit_open_source.py"], cwd=target, env=env)
     _run([sys.executable, "tools/audit_public_hygiene.py"], cwd=target, env=env)
     _run([sys.executable, "tools/audit_sample_data.py"], cwd=target, env=env)
+    _run([sys.executable, "tools/check_release_version.py"], cwd=target, env=env)
     _run([sys.executable, "tools/export_public_repo.py", "--target", "output/public_repo_nested", "--clean"], cwd=target, env=env)
 
     for example in EXAMPLES:

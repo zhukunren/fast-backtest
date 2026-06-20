@@ -37,6 +37,7 @@ python tools/run_curated_regression.py --group gate --dry-run
 - `tools/audit_open_source.py`：检查公开包源码、文档、manifest 和依赖边界。
 - `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
 - `tools/audit_sample_data.py`：检查公开 sample data 的字段、排序、OHLCV 关系和 synthetic 声明。
+- `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性。
 - `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
 - `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
 - `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
@@ -46,6 +47,7 @@ python tools/run_curated_regression.py --group gate --dry-run
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
+python tools/check_release_version.py
 python tools/export_public_repo.py --target output/public_repo_check --clean
 python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public

@@ -27,7 +27,7 @@ jobs:
           python -m pip install -e .[dev]
 
       - name: Lint public surface
-        run: python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py
+        run: python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py
 
       - name: Type check public package
         run: python -m mypy src/jshs
@@ -40,6 +40,9 @@ jobs:
 
       - name: Sample data audit
         run: python tools/audit_sample_data.py
+
+      - name: Release version check
+        run: python tools/check_release_version.py
 
       - name: Export public repo snapshot
         run: python tools/export_public_repo.py --target output/public_repo_ci

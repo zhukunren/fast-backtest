@@ -25,6 +25,7 @@ REQUIRED_FILES = (
     "tools/check_release_artifacts.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
+    "tools/check_release_version.py",
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
     "tools/smoke_public_snapshot.py",
@@ -35,6 +36,7 @@ REQUIRED_FILES = (
     "docs/public/api_reference.md",
     "docs/public/faq.md",
     "docs/public/troubleshooting.md",
+    "docs/public/release_checklist.md",
     "docs/public/limitations.md",
 )
 

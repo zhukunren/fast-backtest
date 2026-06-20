@@ -32,11 +32,14 @@ once it leaves alpha.
 - Release artifact workflow for audited tag/manual build outputs.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
+- Release checklist and version-consistency check for public package releases.
 
 ### Changed
 
 - Open-source plan now treats the current package as an alpha skeleton rather
   than a release-ready public repository.
+- Release documentation now makes local gates, artifact promotion, TestPyPI,
+  and PyPI publishing explicit.
 
 ## [0.1.0a0] - 2026-06-19
 

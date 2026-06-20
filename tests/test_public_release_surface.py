@@ -21,6 +21,13 @@ assert hygiene_spec.loader is not None
 audit_public_hygiene = importlib.util.module_from_spec(hygiene_spec)
 hygiene_spec.loader.exec_module(audit_public_hygiene)
 
+CHECK_RELEASE_VERSION = ROOT / "tools" / "check_release_version.py"
+version_spec = importlib.util.spec_from_file_location("check_release_version", CHECK_RELEASE_VERSION)
+assert version_spec is not None
+assert version_spec.loader is not None
+check_release_version = importlib.util.module_from_spec(version_spec)
+version_spec.loader.exec_module(check_release_version)
+
 
 def test_public_release_surface_audit_passes() -> None:
     completed = subprocess.run(
@@ -49,6 +56,18 @@ def test_public_hygiene_audit_passes() -> None:
 def test_public_sample_data_audit_passes() -> None:
     completed = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "audit_sample_data.py"), "--quiet"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert completed.stdout == ""
+
+
+def test_release_version_check_passes() -> None:
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check_release_version.py"), "--quiet"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -145,6 +164,13 @@ def test_public_hygiene_checker_rejects_secret_paths_and_credential_urls() -> No
     assert any("database url with credentials" in failure for failure in failures)
 
 
+def test_release_version_checker_rejects_mismatched_tag() -> None:
+    assert check_release_version.read_pyproject_version() == check_release_version.read_package_version()
+    failures = check_release_version.check_release_version(tag="v9.9.9")
+
+    assert any("does not match expected" in failure for failure in failures)
+
+
 def test_public_package_version_matches_pyproject() -> None:
     sys.path.insert(0, str(ROOT / "src"))
     import jshs
@@ -166,6 +192,7 @@ def test_public_governance_files_exist() -> None:
         ".github/dependabot.yml",
         "tools/audit_public_hygiene.py",
         "tools/audit_sample_data.py",
+        "tools/check_release_version.py",
         "tools/check_release_artifacts.py",
         "tools/export_public_repo.py",
         "tools/smoke_public_snapshot.py",

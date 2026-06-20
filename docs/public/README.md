@@ -10,4 +10,5 @@ implementation details.
 - `api_reference.md` - current alpha API.
 - `faq.md` - common alpha package questions.
 - `troubleshooting.md` - common setup, data, and example failures.
+- `release_checklist.md` - local, workflow, TestPyPI, and PyPI release gates.
 - `limitations.md` - current alpha boundaries and non-goals.
