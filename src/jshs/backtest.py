@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from .broker import Broker
-from .data import load_prices
+from .data import REQUIRED_PRICE_COLUMNS, _parse_trade_dates, load_prices
 from .errors import StrategyError
 from .result import BacktestResult
 from .strategy import Strategy
@@ -88,21 +88,59 @@ class Backtest:
             raise StrategyError("trade_function() must return a pandas DataFrame")
         if len(output) != len(self.data):
             raise StrategyError("trade_function() must preserve input row count")
-        required = ["trade_date", "stock_code", self.strategy.buy_column, self.strategy.sell_column]
+        required = [*REQUIRED_PRICE_COLUMNS, self.strategy.buy_column, self.strategy.sell_column]
         missing = [column for column in required if column not in output.columns]
         if missing:
             raise StrategyError(f"strategy output missing required columns: {missing}")
         output = output.copy()
-        output["trade_date"] = pd.to_datetime(output["trade_date"])
-        output["stock_code"] = output["stock_code"].astype(str)
-        output[self.strategy.buy_column] = output[self.strategy.buy_column].fillna(False).astype(bool)
-        output[self.strategy.sell_column] = output[self.strategy.sell_column].fillna(False).astype(bool)
+        output["trade_date"] = _parse_trade_dates(output["trade_date"])
+        if output["trade_date"].isna().any():
+            raise StrategyError("strategy output contains invalid trade_date values")
+        if output["stock_code"].isna().any() or output["stock_code"].astype(str).str.strip().eq("").any():
+            raise StrategyError("strategy output contains empty stock_code values")
+        output["stock_code"] = output["stock_code"].astype(str).str.strip()
+        self._check_preserved_price_keys(output)
+        output[self.strategy.buy_column] = self._coerce_signal(output[self.strategy.buy_column], self.strategy.buy_column)
+        output[self.strategy.sell_column] = self._coerce_signal(output[self.strategy.sell_column], self.strategy.sell_column)
         if self.strategy.score_column not in output.columns:
             output[self.strategy.score_column] = 0.0
         output[self.strategy.score_column] = pd.to_numeric(output[self.strategy.score_column], errors="coerce")
         output[self.strategy.score_column] = output[self.strategy.score_column].replace([np.inf, -np.inf], np.nan)
         output[self.strategy.score_column] = output[self.strategy.score_column].fillna(-1e12)
         return output.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+
+    def _check_preserved_price_keys(self, output: pd.DataFrame) -> None:
+        expected = self.data[["trade_date", "stock_code"]].reset_index(drop=True)
+        actual = output[["trade_date", "stock_code"]].sort_values(["trade_date", "stock_code"], kind="mergesort")
+        actual = actual.reset_index(drop=True)
+        if not actual.equals(expected):
+            raise StrategyError("trade_function() must preserve input trade_date/stock_code rows")
+
+    @staticmethod
+    def _coerce_signal(series: pd.Series, column: str) -> pd.Series:
+        try:
+            return pd.Series(
+                [Backtest._coerce_signal_value(value, column) for value in series],
+                index=series.index,
+                dtype=bool,
+            )
+        except TypeError as exc:
+            raise StrategyError(str(exc)) from exc
+
+    @staticmethod
+    def _coerce_signal_value(value: object, column: str) -> bool:
+        if value is None or value is pd.NA or value is pd.NaT:
+            return False
+        if isinstance(value, (bool, np.bool_)):
+            return bool(value)
+        if isinstance(value, (int, np.integer)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, (float, np.floating)):
+            if np.isnan(value):
+                return False
+            if np.isfinite(value) and value in (0.0, 1.0):
+                return bool(value)
+        raise TypeError(f"strategy signal column {column!r} must contain boolean-compatible values")
 
     def _execute_pending(
         self,

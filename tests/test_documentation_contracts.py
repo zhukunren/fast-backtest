@@ -26,6 +26,7 @@ PUBLIC_DOCS = (
     ROOT / "docs" / "public" / "faq.md",
     ROOT / "docs" / "public" / "troubleshooting.md",
     ROOT / "docs" / "public" / "limitations.md",
+    ROOT / "docs" / "public" / "release_checklist.md",
     ROOT / "tools" / "README.md",
 )
 
@@ -63,7 +64,16 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "主项目只保留 V1 引擎" not in root_readme
 
     public_index = _read(ROOT / "docs" / "public" / "README.md")
-    for name in ("quickstart.md", "strategy_guide.md", "data_guide.md", "api_reference.md", "faq.md", "troubleshooting.md", "limitations.md"):
+    for name in (
+        "quickstart.md",
+        "strategy_guide.md",
+        "data_guide.md",
+        "api_reference.md",
+        "faq.md",
+        "troubleshooting.md",
+        "release_checklist.md",
+        "limitations.md",
+    ):
         assert name in public_index
 
     if not INTERNAL_WORKSPACE_AVAILABLE:

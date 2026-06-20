@@ -4,8 +4,8 @@ Describe the user-visible change.
 
 ## Verification
 
-- [ ] `python -m pytest tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py --cov=src\jshs --cov-report=term-missing --cov-fail-under=85 -q`
-- [ ] `python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_release_surface.py tests\test_documentation_contracts.py tools\audit_open_source.py tools\audit_public_hygiene.py tools\audit_sample_data.py tools\check_release_version.py tools\check_release_artifacts.py tools\export_public_repo.py tools\smoke_installed_wheel.py tools\smoke_public_snapshot.py`
+- [ ] `python -m pytest tests\test_public_api.py tests\test_public_contracts.py tests\test_public_release_surface.py tests\test_documentation_contracts.py --cov=src\jshs --cov-report=term-missing --cov-fail-under=85 -q`
+- [ ] `python -m ruff check src\jshs examples tests\test_public_api.py tests\test_public_contracts.py tests\test_public_release_surface.py tests\test_documentation_contracts.py tools\audit_open_source.py tools\audit_public_hygiene.py tools\audit_sample_data.py tools\check_release_version.py tools\check_release_artifacts.py tools\export_public_repo.py tools\smoke_installed_wheel.py tools\smoke_public_snapshot.py`
 - [ ] `python -m mypy src\jshs`
 - [ ] `python tools\audit_sample_data.py`
 - [ ] `python tools\check_release_version.py`

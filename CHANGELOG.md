@@ -33,6 +33,8 @@ once it leaves alpha.
 - Installed-wheel smoke tool that validates `jshs-doctor` and public examples
   from a built wheel.
 - Release checklist and version-consistency check for public package releases.
+- Public contract tests for data validation, strategy outputs, broker edge
+  cases, and result schemas.
 
 ### Changed
 
@@ -40,6 +42,8 @@ once it leaves alpha.
   than a release-ready public repository.
 - Release documentation now makes local gates, artifact promotion, TestPyPI,
   and PyPI publishing explicit.
+- Public data and strategy validation now reject ambiguous invalid inputs with
+  `DataError` or `StrategyError`.
 
 ## [0.1.0a0] - 2026-06-19
 

@@ -45,3 +45,4 @@ line-length = 120
 [tool.ruff.lint.per-file-ignores]
 "examples/*.py" = ["E402"]
 "tests/test_public_api.py" = ["E402"]
+"tests/test_public_contracts.py" = ["E402"]

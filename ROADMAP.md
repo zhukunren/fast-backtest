@@ -3,6 +3,7 @@
 ## 0.1.0 Alpha
 
 - Stabilize the `jshs` public API surface.
+- Keep public contract tests for data, strategy, broker, and result schemas.
 - Keep quickstart fully offline.
 - Maintain release-surface auditing for package metadata, public docs, and built
   artifacts.

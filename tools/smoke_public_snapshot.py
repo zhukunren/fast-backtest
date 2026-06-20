@@ -15,6 +15,7 @@ RUFF_TARGETS = (
     "src/jshs",
     "examples",
     "tests/test_public_api.py",
+    "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
     "tests/test_documentation_contracts.py",
     "tools/audit_open_source.py",
@@ -29,6 +30,7 @@ RUFF_TARGETS = (
 
 PUBLIC_TESTS = (
     "tests/test_public_api.py",
+    "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
     "tests/test_documentation_contracts.py",
 )

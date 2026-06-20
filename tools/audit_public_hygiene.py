@@ -27,6 +27,7 @@ PUBLIC_FILES = (
     "SECURITY.md",
     "pyproject.toml",
     "tests/test_documentation_contracts.py",
+    "tests/test_public_contracts.py",
     "tests/test_public_api.py",
     "tests/test_public_release_surface.py",
     "tools/audit_open_source.py",

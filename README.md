@@ -82,6 +82,9 @@ columns:
 
 Rows are sorted by `trade_date` and `stock_code`. Strategies should also sort by
 `stock_code` and `trade_date` before any rolling or shifting operation.
+The loader rejects empty data, duplicate `trade_date`/`stock_code` rows,
+invalid dates, empty codes, non-finite OHLCV values, non-positive prices,
+negative volume, and inconsistent OHLC rows.
 
 ## Public API
 
@@ -113,9 +116,9 @@ See `docs/public/limitations.md` for details.
 Before promoting a public candidate, run:
 
 ```powershell
-python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py
 python -m mypy src/jshs
-python -m pytest tests/test_public_api.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
+python -m pytest tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
