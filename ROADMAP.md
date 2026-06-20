@@ -12,6 +12,8 @@
 - Keep public package coverage above the CI threshold.
 - Keep a generated public repository snapshot free of internal top-level
   directories.
+- Keep the generated public repository snapshot independently installable and
+  testable.
 - Keep public sample data synthetic, small, and audited.
 - Produce audited release-candidate artifacts from tag/manual workflows.
 - Add CI for public package smoke tests and builds.

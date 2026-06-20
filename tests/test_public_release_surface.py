@@ -168,5 +168,6 @@ def test_public_governance_files_exist() -> None:
         "tools/audit_sample_data.py",
         "tools/check_release_artifacts.py",
         "tools/export_public_repo.py",
+        "tools/smoke_public_snapshot.py",
     ):
         assert (ROOT / relative).is_file(), relative

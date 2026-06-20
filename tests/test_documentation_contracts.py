@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import configparser
-import sys
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,9 +14,22 @@ if str(ROOT) not in sys.path:
 
 pytestmark = pytest.mark.unit
 
+INTERNAL_WORKSPACE_AVAILABLE = (ROOT / "config" / "config.ini").is_file()
 
-ACTIVE_DOCS = (
+PUBLIC_DOCS = (
     ROOT / "README.md",
+    ROOT / "docs" / "public" / "README.md",
+    ROOT / "docs" / "public" / "quickstart.md",
+    ROOT / "docs" / "public" / "strategy_guide.md",
+    ROOT / "docs" / "public" / "data_guide.md",
+    ROOT / "docs" / "public" / "api_reference.md",
+    ROOT / "docs" / "public" / "faq.md",
+    ROOT / "docs" / "public" / "troubleshooting.md",
+    ROOT / "docs" / "public" / "limitations.md",
+    ROOT / "tools" / "README.md",
+)
+
+INTERNAL_DOCS = (
     ROOT / "docs" / "README.md",
     ROOT / "docs" / "internal_workspace.md",
     ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
@@ -25,20 +38,38 @@ ACTIVE_DOCS = (
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
     ROOT / "docs" / "validation" / "pydantic.md",
-    ROOT / "tools" / "README.md",
     ROOT / "web" / "README.md",
     ROOT / "web" / "docs" / "README.md",
     ROOT / "strategies" / "templates" / "README.md",
 )
+
+ACTIVE_DOCS = tuple(path for path in (*PUBLIC_DOCS, *INTERNAL_DOCS) if path.is_file())
 
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _require_internal_workspace() -> None:
+    if not INTERNAL_WORKSPACE_AVAILABLE:
+        pytest.skip("internal workspace docs are not present in the public snapshot")
+
+
 def test_active_docs_point_to_current_source_of_truth() -> None:
-    docs_index = _read(ROOT / "docs" / "README.md")
     root_readme = _read(ROOT / "README.md")
+    assert root_readme.startswith("# JSHS")
+    assert "Lightweight daily A-share backtesting primitives" in root_readme
+    assert "from jshs import Backtest, Broker, Strategy" in root_readme
+    assert "主项目只保留 V1 引擎" not in root_readme
+
+    public_index = _read(ROOT / "docs" / "public" / "README.md")
+    for name in ("quickstart.md", "strategy_guide.md", "data_guide.md", "api_reference.md", "faq.md", "troubleshooting.md", "limitations.md"):
+        assert name in public_index
+
+    if not INTERNAL_WORKSPACE_AVAILABLE:
+        return
+
+    docs_index = _read(ROOT / "docs" / "README.md")
     internal_workspace = _read(ROOT / "docs" / "internal_workspace.md")
     architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
 
@@ -53,10 +84,6 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     ):
         assert token in docs_index
 
-    assert root_readme.startswith("# JSHS")
-    assert "Lightweight daily A-share backtesting primitives" in root_readme
-    assert "from jshs import Backtest, Broker, Strategy" in root_readme
-    assert "主项目只保留 V1 引擎" not in root_readme
     assert "Main internal entry point: `python main.py`" in internal_workspace
     assert "`projects/engine_v2/`" in internal_workspace
     assert "`docs/archive/README.md`" in docs_index
@@ -64,6 +91,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
 
 
 def test_default_strategy_entrypoint_is_validated_or_builtin() -> None:
+    _require_internal_workspace()
     parser = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
     parser.read(ROOT / "config" / "config.ini", encoding="utf-8")
 
@@ -77,6 +105,7 @@ def test_default_strategy_entrypoint_is_validated_or_builtin() -> None:
 
 
 def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:
+    _require_internal_workspace()
     expected_lines = (
         "python tools/run_curated_regression.py --group unit",
         "python tools/run_curated_regression.py --group integration",
@@ -121,6 +150,7 @@ def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
 
 
 def test_active_docs_preserve_v2_as_independent_project_only() -> None:
+    _require_internal_workspace()
     allowed_files = (
         ROOT / "docs" / "README.md",
         ROOT / "docs" / "internal_workspace.md",
@@ -138,6 +168,7 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
 
 
 def test_web_docs_stay_strategy_library_only() -> None:
+    _require_internal_workspace()
     readme = _read(ROOT / "web" / "README.md")
     docs_index = _read(ROOT / "web" / "docs" / "README.md")
 
@@ -150,6 +181,7 @@ def test_web_docs_stay_strategy_library_only() -> None:
 
 
 def test_validation_docs_index_mentions_performance_budget_example() -> None:
+    _require_internal_workspace()
     docs_index = _read(ROOT / "docs" / "README.md")
     validation_index = _read(ROOT / "docs" / "validation" / "README.md")
 

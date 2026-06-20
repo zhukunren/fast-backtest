@@ -27,6 +27,7 @@ REQUIRED_FILES = (
     "tools/audit_sample_data.py",
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
+    "tools/smoke_public_snapshot.py",
     "docs/public/README.md",
     "docs/public/quickstart.md",
     "docs/public/strategy_guide.md",

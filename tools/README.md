@@ -40,12 +40,14 @@ python tools/run_curated_regression.py --group gate --dry-run
 - `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
 - `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
 - `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
+- `tools/smoke_public_snapshot.py`：导出公开 snapshot 后在 snapshot 内独立安装、测试、构建和运行示例。
 
 ```powershell
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
 python tools/export_public_repo.py --target output/public_repo_check --clean
+python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
