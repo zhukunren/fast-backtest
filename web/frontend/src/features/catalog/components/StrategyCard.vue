@@ -57,6 +57,31 @@ const cacheWarningMessage = computed(() => {
   return reason ? `缓存已失效：${reason}` : '缓存已失效，请重新回测生成匹配当前配置的数据。'
 })
 
+const strategyTags = computed(() => {
+  const raw = [
+    props.item.family_label,
+    props.item.style_label,
+    props.item.portfolio_label,
+    props.item.timeframe,
+    props.item.holding_period,
+    props.item.market,
+  ]
+  const tags: string[] = []
+  const seen = new Set<string>()
+  for (const value of raw) {
+    const label = String(value || '').trim()
+    const key = label.toLowerCase()
+    if (!label || seen.has(key)) continue
+    seen.add(key)
+    tags.push(label)
+    if (tags.length >= 4) break
+  }
+  if (typeof props.item.trade_count === 'number' && Number.isFinite(props.item.trade_count)) {
+    tags.push(`交易 ${props.item.trade_count}`)
+  }
+  return tags.slice(0, 5)
+})
+
 const windowLabel = computed(() => {
   const start = props.windowValue.start_time
   const end = props.windowValue.end_time
@@ -169,6 +194,10 @@ function onUpdateWindow(field: 'start_time' | 'end_time', value: string) {
       </span>
     </div>
 
+    <div v-if="strategyTags.length" class="strategy-tag-row">
+      <span v-for="tag in strategyTags" :key="tag" class="strategy-tag">{{ tag }}</span>
+    </div>
+
     <div v-if="failureMessage" class="strategy-failure-alert" role="alert">
       <strong>{{ failureTitle }}</strong>
       <span>{{ failureMessage }}</span>
@@ -260,7 +289,14 @@ function onUpdateWindow(field: 'start_time' | 'end_time', value: string) {
       <button class="primary-btn" type="button" :disabled="runDisabled" @click="onRun">
         {{ running ? '回测中...' : (effectiveStatus === 'idle' ? '开始回测' : '重新回测') }}
       </button>
-      <button class="secondary-btn" type="button" :disabled="runDisabled" @click="onToggleCompare">
+      <button
+        class="secondary-btn"
+        :class="{ 'secondary-btn-active': selected }"
+        type="button"
+        :disabled="runDisabled"
+        :aria-pressed="selected"
+        @click="onToggleCompare"
+      >
         {{ selected ? '已加入对比' : '加入对比' }}
       </button>
     </div>

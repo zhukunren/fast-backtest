@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+import sys
 
 import pandas as pd
+import pytest
 
+from core.exceptions import DataValidationError
 import tools.build_panel_parquet as build_panel_parquet_module
 from tools.build_panel_parquet import (
+    _confirm_replace_existing_panel,
     _manifest_path,
     _merge_incremental_panel,
     _resolve_tushare_workers,
@@ -16,6 +20,11 @@ from tools.build_panel_parquet import (
     verify_panel_parquet,
     write_panel_manifest,
 )
+
+
+class _InteractiveStdin:
+    def isatty(self) -> bool:
+        return True
 
 
 def test_verify_panel_parquet_reports_basic_stats(tmp_path) -> None:
@@ -129,7 +138,7 @@ def test_resolve_tushare_workers_auto_uses_conservative_cap(monkeypatch) -> None
     monkeypatch.setattr(build_panel_parquet_module.os, "cpu_count", lambda: 16)
     monkeypatch.delenv("TUSHARE_AUTO_WORKERS_MAX", raising=False)
 
-    assert _resolve_tushare_workers("auto", stock_count=100) == 4
+    assert _resolve_tushare_workers("auto", stock_count=100) == 8
     assert _resolve_tushare_workers("auto", stock_count=2) == 2
 
     monkeypatch.setenv("TUSHARE_AUTO_WORKERS_MAX", "6")
@@ -137,7 +146,119 @@ def test_resolve_tushare_workers_auto_uses_conservative_cap(monkeypatch) -> None
     assert _resolve_tushare_workers("3", stock_count=100) == 3
 
 
-def test_build_panel_parquet_default_source_reads_tushare(monkeypatch, tmp_path) -> None:
+def test_confirm_replace_existing_panel_prints_existing_range(monkeypatch, tmp_path, capsys) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "close": [10.0, 10.2],
+        }
+    ).to_parquet(path, index=False)
+    monkeypatch.setattr(sys, "stdin", _InteractiveStdin())
+
+    assert _confirm_replace_existing_panel(path, input_fn=lambda prompt: "yes") is True
+
+    out = capsys.readouterr().out
+    assert "panel_parquet_existing" in out
+    assert "min_trade_date=2024-01-02" in out
+    assert "max_trade_date=2024-01-03" in out
+
+
+def test_existing_panel_cancel_stops_before_reading_source(monkeypatch, tmp_path, capsys) -> None:
+    output = tmp_path / "stock_daily"
+    existing_path = output.with_suffix(".parquet")
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102"],
+            "stock_code": ["000001.SZ"],
+            "close": [10.0],
+        }
+    ).to_parquet(existing_path, index=False)
+
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240103", offset_days=0),
+        tushare=SimpleNamespace(token="should_not_be_used"),
+        mysql=SimpleNamespace(stock_db="stock_data_qfq"),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    monkeypatch.setattr(sys, "stdin", _InteractiveStdin())
+    monkeypatch.setattr("builtins.input", lambda prompt: "no")
+    monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: cfg)
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "_get_mysql_engine",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("mysql should not be read")),
+    )
+
+    args = build_parser().parse_args(["--output", str(output)])
+    with pytest.raises(DataValidationError, match="用户取消覆盖"):
+        build_panel_parquet(args)
+
+    out = capsys.readouterr().out
+    assert "panel_parquet_existing" in out
+    assert "min_trade_date=2024-01-02" in out
+
+
+def test_build_panel_parquet_default_source_reads_mysql_summary_table(monkeypatch, tmp_path) -> None:
+    engines: dict[str, object] = {}
+    read_sql_calls: list[dict[str, object]] = []
+    table_columns = {"trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"}
+
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240103", offset_days=0),
+        tushare=SimpleNamespace(token="should_not_be_used"),
+        mysql=SimpleNamespace(stock_db="stock_data"),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: cfg)
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "_get_mysql_engine",
+        lambda db_name, cfg: engines.setdefault(db_name, object()),
+    )
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "_table_columns",
+        lambda engine, *, db_name, table_name: table_columns if db_name == "stock_data_qfq" else set(),
+    )
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "_get_tushare_client",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("tushare should not be used")),
+    )
+
+    def _fake_read_sql(query, con, params):
+        read_sql_calls.append({"query": query, "con": con, "params": params})
+        return pd.DataFrame(
+            {
+                "trade_date": ["20240102"],
+                "stock_code": ["000001.SZ"],
+                "open": [10.0],
+                "high": [10.5],
+                "low": [9.8],
+                "close": [10.2],
+                "volume": [1234.0],
+                "amount": [5678.0],
+            }
+        )
+
+    monkeypatch.setattr(build_panel_parquet_module.pd, "read_sql", _fake_read_sql)
+
+    args = build_parser().parse_args(["--output", str(tmp_path / "stock_daily"), "--verify"])
+
+    stats = build_panel_parquet(args)
+
+    assert stats.source_table == "stock_daily_all"
+    assert stats.rows == 1
+    assert stats.max_trade_date == "2024-01-02"
+    assert read_sql_calls[0]["con"] is engines["stock_data_qfq"]
+    stored = pd.read_parquet(tmp_path / "stock_daily.parquet")
+    assert stored["stock_code"].tolist() == ["000001.SZ"]
+    assert stored["volume"].tolist() == [1234.0]
+
+
+def test_build_panel_parquet_explicit_tushare_source_reads_tushare(monkeypatch, tmp_path) -> None:
     class FakePro:
         def stock_basic(self, **kwargs):
             assert kwargs["exchange"] == ""
@@ -175,14 +296,14 @@ def test_build_panel_parquet_default_source_reads_tushare(monkeypatch, tmp_path)
         paths=SimpleNamespace(repo_root=tmp_path),
     )
     monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: cfg)
-    monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg: FakePro())
+    monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg, **kwargs: FakePro())
     monkeypatch.setattr(
         build_panel_parquet_module,
         "_get_mysql_engine",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("mysql should not be used")),
     )
 
-    args = build_parser().parse_args(["--output", str(tmp_path / "stock_daily"), "--verify"])
+    args = build_parser().parse_args(["--source", "tushare", "--output", str(tmp_path / "stock_daily"), "--verify"])
 
     stats = build_panel_parquet(args)
 
@@ -192,3 +313,111 @@ def test_build_panel_parquet_default_source_reads_tushare(monkeypatch, tmp_path)
     stored = pd.read_parquet(tmp_path / "stock_daily.parquet")
     assert stored["stock_code"].tolist() == ["000001.SZ"]
     assert stored["volume"].tolist() == [1234.0]
+
+
+def test_build_panel_parquet_include_offset_days_extends_tushare_start(monkeypatch, tmp_path) -> None:
+    daily_calls: list[dict[str, object]] = []
+
+    class FakePro:
+        def stock_basic(self, **kwargs):
+            return pd.DataFrame(
+                {
+                    "ts_code": ["000001.SZ"],
+                    "symbol": ["000001"],
+                    "name": ["Ping An Bank"],
+                    "area": ["Shenzhen"],
+                    "industry": ["Bank"],
+                    "list_date": ["19910403"],
+                }
+            )
+
+        def daily(self, **kwargs):
+            daily_calls.append(dict(kwargs))
+            return pd.DataFrame(
+                {
+                    "ts_code": ["000001.SZ"],
+                    "trade_date": [kwargs["start_date"]],
+                    "open": [10.0],
+                    "high": [10.5],
+                    "low": [9.8],
+                    "close": [10.2],
+                    "vol": [1234.0],
+                    "amount": [5678.0],
+                }
+            )
+
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240102", end_time="20240103", offset_days=2),
+        tushare=SimpleNamespace(token="fake-token"),
+        mysql=SimpleNamespace(stock_db="should_not_be_used"),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: cfg)
+    monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg, **kwargs: FakePro())
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "get_trade_days_cached",
+        lambda *args, **kwargs: [
+            pd.Timestamp("2023-12-28"),
+            pd.Timestamp("2023-12-29"),
+            pd.Timestamp("2024-01-02"),
+            pd.Timestamp("2024-01-03"),
+        ],
+    )
+
+    args = build_parser().parse_args(
+        ["--source", "tushare", "--output", str(tmp_path / "stock_daily"), "--include-offset-days", "--quiet"]
+    )
+
+    stats = build_panel_parquet(args)
+
+    assert daily_calls[0]["start_date"] == "20231228"
+    assert stats.min_trade_date == "2023-12-28"
+
+
+def test_build_panel_parquet_threaded_tushare_path(monkeypatch, tmp_path) -> None:
+    class FakePro:
+        def stock_basic(self, **kwargs):
+            return pd.DataFrame(
+                {
+                    "ts_code": ["000001.SZ", "600000.SH"],
+                    "symbol": ["000001", "600000"],
+                    "name": ["Ping An Bank", "Shanghai Pudong"],
+                    "area": ["Shenzhen", "Shanghai"],
+                    "industry": ["Bank", "Bank"],
+                    "list_date": ["19910403", "19991110"],
+                }
+            )
+
+        def daily(self, **kwargs):
+            return pd.DataFrame(
+                {
+                    "ts_code": [kwargs["ts_code"]],
+                    "trade_date": ["20240102"],
+                    "open": [10.0],
+                    "high": [10.5],
+                    "low": [9.8],
+                    "close": [10.2],
+                    "vol": [1234.0],
+                    "amount": [5678.0],
+                }
+            )
+
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240103", offset_days=0),
+        tushare=SimpleNamespace(token="fake-token"),
+        mysql=SimpleNamespace(stock_db="should_not_be_used"),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: cfg)
+    monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg, **kwargs: FakePro())
+
+    args = build_parser().parse_args(
+        ["--source", "tushare", "--output", str(tmp_path / "stock_daily"), "--tushare-workers", "2", "--quiet"]
+    )
+
+    stats = build_panel_parquet(args)
+
+    assert stats.rows == 2
+    stored = pd.read_parquet(tmp_path / "stock_daily.parquet")
+    assert sorted(stored["stock_code"].tolist()) == ["000001.SZ", "600000.SH"]

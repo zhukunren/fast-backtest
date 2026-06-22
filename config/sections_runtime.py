@@ -402,6 +402,14 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             fallback="0",
             default=False,
         ),
+        use_signal_hook=_pick_section_bool(
+            parser,
+            "panel",
+            "use_signal_hook",
+            env="PRICE_PANEL_USE_SIGNAL_HOOK",
+            fallback="0",
+            default=False,
+        ),
     )
 
 

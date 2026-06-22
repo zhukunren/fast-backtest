@@ -77,8 +77,15 @@ python -m pip install --index-url https://test.pypi.org/simple/ --extra-index-ur
 python -m jshs.doctor
 ```
 
-Run at least one copied example directory against the installed package before
-promoting a final PyPI release.
+The same check can be run from this repository with:
+
+```powershell
+python tools\smoke_remote_install.py --version 0.1.0a0
+```
+
+Run the copied example directory checks against the installed package before
+promoting a final PyPI release. The smoke script does this automatically for the
+bundled examples.
 
 ## PyPI
 

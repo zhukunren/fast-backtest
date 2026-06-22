@@ -158,6 +158,26 @@ def test_shared_price_frame_cache_preserves_extra_numeric_price_fields() -> None
         cache.cleanup()
 
 
+def test_shared_price_frame_cache_preserves_all_nan_numeric_feature_fields() -> None:
+    frame = _price_frame("AAA.SZ").assign(
+        ma_fast=[None, 10.2, 10.4],
+        ma_mid=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
+        ma_slow=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
+    )
+    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    try:
+        sliced = cache.slice_df("AAA.SZ", "20240102", "20240104")
+
+        assert sliced is not None
+        assert str(sliced["ma_mid"].dtype) == "float64"
+        assert str(sliced["ma_slow"].dtype) == "float64"
+        assert sliced["ma_mid"].isna().all()
+        assert sliced["ma_slow"].isna().all()
+        assert sliced["ma_mid"].tolist() != [None, None, None]
+    finally:
+        cache.cleanup()
+
+
 def test_shared_price_frame_cache_preserves_extra_object_price_fields() -> None:
     frame = _price_frame("AAA.SZ").assign(
         sector=["growth", "value", "growth"],

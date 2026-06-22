@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.offline_smoke_support import run_offline_smoke_backtest
+from tests_support.offline_smoke_support import FIXTURE_ROOT, run_offline_smoke_backtest
 
 
 BASELINE_PATH = ROOT / "tests" / "baselines" / "offline_smoke_curve_baseline.json"
@@ -42,6 +42,79 @@ def _normalize_net_value_records(df: pd.DataFrame) -> list[dict[str, object]]:
     return out.to_dict("records")
 
 
+def _load_offline_smoke_price_panel() -> pd.DataFrame:
+    frames = [
+        pd.read_csv(path)
+        for path in sorted((FIXTURE_ROOT / "prices").glob("*.csv"), key=lambda item: str(item).casefold())
+    ]
+    if not frames:
+        raise FileNotFoundError(f"offline smoke price fixtures missing: {FIXTURE_ROOT / 'prices'}")
+    panel = pd.concat(frames, ignore_index=True)
+    panel["stock_code"] = panel["stock_code"].astype(str).str.strip().str.upper()
+    panel["trade_date"] = pd.to_datetime(panel["trade_date"].astype(str), format="%Y%m%d", errors="raise")
+    panel.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
+    return panel.reset_index(drop=True)
+
+
+def _write_offline_smoke_parquet_panel(panel: pd.DataFrame, panel_path: Path) -> None:
+    panel_path.mkdir(parents=True, exist_ok=True)
+    work = panel.copy()
+    work["year"] = work["trade_date"].dt.year
+    for year, group in work.groupby("year", sort=True):
+        year_dir = panel_path / f"year={int(year)}"
+        year_dir.mkdir(parents=True, exist_ok=True)
+        group.drop(columns=["year"]).to_parquet(year_dir / "part-00000.parquet", index=False)
+
+    manifest = {
+        "rows": int(len(work)),
+        "stocks": int(work["stock_code"].nunique()),
+        "min_trade_date": work["trade_date"].min().strftime("%Y-%m-%d"),
+        "max_trade_date": work["trade_date"].max().strftime("%Y-%m-%d"),
+        "duplicate_keys": int(work.duplicated(["stock_code", "trade_date"]).sum()),
+        "columns": [*panel.columns.tolist(), "year"],
+    }
+    panel_path.with_name(f"{panel_path.name}.manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def _filter_offline_smoke_panel(
+    panel: pd.DataFrame,
+    stock_codes,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pd.DataFrame:
+    codes = {str(code).strip().upper() for code in stock_codes if str(code).strip()}
+    out = panel.loc[panel["stock_code"].isin(codes)].copy()
+    if start_date:
+        out = out.loc[out["trade_date"].ge(pd.to_datetime(str(start_date), format="%Y%m%d", errors="raise"))]
+    if end_date:
+        out = out.loc[out["trade_date"].le(pd.to_datetime(str(end_date), format="%Y%m%d", errors="raise"))]
+    return out.reset_index(drop=True)
+
+
+def _offline_smoke_result_fingerprint(result) -> dict[str, object]:
+    merged_df = result.merged_df_or_none()
+    assert isinstance(merged_df, pd.DataFrame)
+    topn_df = result.topn_df_or_none()
+    assert isinstance(topn_df, pd.DataFrame)
+    daily_summary_df = result.signal_daily_summary_df_or_none()
+    assert isinstance(daily_summary_df, pd.DataFrame)
+    return {
+        "final_net_value": round(float(result.final_net_value or 0.0), 10),
+        "max_drawdown": round(float(result.max_drawdown or 0.0), 10),
+        "signal_stock_count": int(result.signal_stock_count),
+        "actual_segment_trade_count": int(result.actual_segment_trade_count),
+        "actual_segment_avg_trade_return": round(float(result.actual_segment_avg_trade_return), 10),
+        "actual_segment_win_rate": round(float(result.actual_segment_win_rate), 10),
+        "merged_signals": _normalize_merged_signals(topn_df),
+        "signal_daily_summary": _normalize_signal_daily_summary(daily_summary_df),
+        "net_value": _normalize_net_value_records(merged_df),
+    }
+
+
 def test_offline_smoke_curve_baseline_is_stable():
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     run = run_offline_smoke_backtest()
@@ -67,3 +140,31 @@ def test_offline_smoke_curve_baseline_is_stable():
     assert round(float(result.actual_segment_win_rate), 6) == float(baseline["result"]["actual_segment_win_rate"])
     assert _normalize_net_value_records(merged_df.head(5)) == baseline["net_value_head"]
     assert _normalize_net_value_records(merged_df.tail(5)) == baseline["net_value_tail"]
+
+
+def test_offline_smoke_backtest_result_is_independent_of_panel_source(tmp_path: Path, monkeypatch) -> None:
+    panel = _load_offline_smoke_price_panel()
+    panel_path = tmp_path / "stock_daily"
+    _write_offline_smoke_parquet_panel(panel, panel_path)
+
+    def _read_summary_table_panel(stock_codes, *, start_date=None, end_date=None, **kwargs):
+        return _filter_offline_smoke_panel(
+            panel,
+            stock_codes,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    monkeypatch.setattr(
+        "data.market_panel.read_price_panel_from_summary_table",
+        _read_summary_table_panel,
+    )
+
+    expected = _offline_smoke_result_fingerprint(
+        run_offline_smoke_backtest(panel_source="off").result
+    )
+    for source in ("parquet", "auto", "summary_table"):
+        actual = _offline_smoke_result_fingerprint(
+            run_offline_smoke_backtest(panel_source=source, panel_path=panel_path).result
+        )
+        assert actual == expected

@@ -1,4 +1,4 @@
-"""Build a local Parquet panel dataset from TuShare or the MySQL summary table."""
+"""Build a local Parquet panel dataset from the MySQL summary table or TuShare."""
 from __future__ import annotations
 
 import argparse
@@ -7,8 +7,10 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from bisect import bisect_left
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,14 +26,15 @@ from config import get_config  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier  # noqa: E402
-from data.trade_calendar import _parse_date_yyyymmdd_or_iso  # noqa: E402
+from data.trade_calendar import _parse_date_yyyymmdd_or_iso, get_trade_days_cached  # noqa: E402
 
 
 DEFAULT_SOURCE_TABLE = "stock_daily_all"
 DEFAULT_OUTPUT = "data/panel_cache/stock_daily"
+SUMMARY_TABLE_DB_FALLBACKS = ("stock_data_qfq",)
 PANEL_SOURCE_TUSHARE = "tushare"
 PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
-DEFAULT_SOURCE = PANEL_SOURCE_TUSHARE
+DEFAULT_SOURCE = PANEL_SOURCE_SUMMARY_TABLE
 TUSHARE_STOCK_BASIC_FIELDS = "ts_code,symbol,name,area,industry,list_date"
 TUSHARE_DAILY_BASE_FIELDS = (
     "ts_code",
@@ -215,18 +218,45 @@ def _split_date_range_by_year(start_date: str, end_date: str) -> list[tuple[str,
     return parts
 
 
-def _get_tushare_client(cfg):
+def _get_tushare_client(cfg, *, timeout: float | None = None):
     try:
         import tushare as ts
     except Exception as exc:
         raise DataSourceError(f"tushare 未安装，无法在线读取行情: {exc}") from exc
     token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
+    kwargs = {"timeout": float(timeout)} if timeout is not None else {}
     try:
-        return ts.pro_api(token) if token else ts.pro_api()
+        return ts.pro_api(token, **kwargs) if token else ts.pro_api(**kwargs)
     except Exception as exc:
         raise DataSourceError(
             f"TuShare pro_api 初始化失败: token={'set' if bool(token) else 'missing'} err={exc}"
         ) from exc
+
+
+def _resolve_tushare_timeout(raw: object) -> float:
+    text = str(raw if raw is not None else os.getenv("TUSHARE_TIMEOUT_SEC", "30")).strip()
+    if not text:
+        text = "30"
+    try:
+        timeout = float(text)
+    except ValueError as exc:
+        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}") from exc
+    if timeout <= 0:
+        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}")
+    return timeout
+
+
+def _resolve_progress_seconds(raw: object) -> float:
+    text = str(raw if raw is not None else "15").strip()
+    if not text:
+        text = "15"
+    try:
+        seconds = float(text)
+    except ValueError as exc:
+        raise DataValidationError(f"--progress-seconds 必须是正数: {raw!r}") from exc
+    if seconds <= 0:
+        raise DataValidationError(f"--progress-seconds 必须是正数: {raw!r}")
+    return seconds
 
 
 def _load_tushare_stock_basic(pro, *, include: set[str] | None, stock_limit: int) -> list[dict[str, object]]:
@@ -352,7 +382,9 @@ def _read_tushare_panel(
     start_date: str,
     end_date: str,
 ) -> pd.DataFrame:
-    pro = _get_tushare_client(cfg)
+    timeout = _resolve_tushare_timeout(getattr(args, "tushare_timeout", None))
+    progress_seconds = _resolve_progress_seconds(getattr(args, "progress_seconds", 15))
+    pro = _get_tushare_client(cfg, timeout=timeout)
     include = _parse_include_stock_codes(getattr(args, "include", ""))
     stock_limit = max(0, int(getattr(args, "stock_limit", 0) or 0))
     stock_rows = _load_tushare_stock_basic(pro, include=include, stock_limit=stock_limit)
@@ -361,7 +393,7 @@ def _read_tushare_panel(
     progress_every = max(1, int(getattr(args, "progress_every", 100) or 100))
     quiet = bool(getattr(args, "quiet", False))
     if not quiet:
-        print(f"tushare_panel_workers workers={workers} stocks={len(stock_rows)}")
+        print(f"tushare_panel_workers workers={workers} stocks={len(stock_rows)} timeout_sec={timeout:g}")
 
     frames: list[pd.DataFrame] = []
     if workers <= 1:
@@ -379,26 +411,85 @@ def _read_tushare_panel(
             if not quiet and (idx == 1 or idx == len(stock_rows) or idx % progress_every == 0):
                 print(f"tushare_panel_progress {idx}/{len(stock_rows)} stock={stock_meta.get('ts_code')} rows={len(frame)}")
     else:
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {
-                executor.submit(
-                    _fetch_tushare_daily_one,
-                    pro,
-                    stock_meta=stock_meta,
-                    start_date=start_date,
-                    end_date=end_date,
-                    columns=columns,
-                    fields=fields,
-                ): stock_meta
-                for stock_meta in stock_rows
-            }
-            for idx, future in enumerate(as_completed(futures), start=1):
-                stock_meta = futures[future]
-                frame = future.result()
-                if not frame.empty:
-                    frames.append(frame)
-                if not quiet and (idx == 1 or idx == len(stock_rows) or idx % progress_every == 0):
-                    print(f"tushare_panel_progress {idx}/{len(stock_rows)} stock={stock_meta.get('ts_code')} rows={len(frame)}")
+        thread_state = threading.local()
+
+        def _thread_client():
+            client = getattr(thread_state, "pro", None)
+            if client is None:
+                client = _get_tushare_client(cfg, timeout=timeout)
+                thread_state.pro = client
+            return client
+
+        def _fetch_in_thread(stock_meta: dict[str, object]) -> pd.DataFrame:
+            return _fetch_tushare_daily_one(
+                _thread_client(),
+                stock_meta=stock_meta,
+                start_date=start_date,
+                end_date=end_date,
+                columns=columns,
+                fields=fields,
+            )
+
+        stock_iter = iter(stock_rows)
+        pending: dict[object, dict[str, object]] = {}
+        submitted = 0
+        completed = 0
+        started = time.perf_counter()
+
+        def _submit_next(executor: ThreadPoolExecutor) -> bool:
+            nonlocal submitted
+            try:
+                stock_meta = next(stock_iter)
+            except StopIteration:
+                return False
+            future = executor.submit(_fetch_in_thread, stock_meta)
+            pending[future] = stock_meta
+            submitted += 1
+            return True
+
+        executor = ThreadPoolExecutor(max_workers=workers)
+        try:
+            for _ in range(workers):
+                if not _submit_next(executor):
+                    break
+            if not quiet:
+                print(
+                    "tushare_panel_submit "
+                    f"submitted={submitted}/{len(stock_rows)} pending={len(pending)} "
+                    f"start_date={start_date} end_date={end_date}"
+                )
+            while pending:
+                done, _ = wait(tuple(pending), timeout=progress_seconds, return_when=FIRST_COMPLETED)
+                if not done:
+                    if not quiet:
+                        elapsed = time.perf_counter() - started
+                        print(
+                            "tushare_panel_wait "
+                            f"completed={completed}/{len(stock_rows)} pending={len(pending)} "
+                            f"submitted={submitted} elapsed_sec={elapsed:.1f}"
+                        )
+                    continue
+                for future in done:
+                    stock_meta = pending.pop(future)
+                    frame = future.result()
+                    completed += 1
+                    if not frame.empty:
+                        frames.append(frame)
+                    if not quiet and (
+                        completed == 1 or completed == len(stock_rows) or completed % progress_every == 0
+                    ):
+                        print(
+                            f"tushare_panel_progress {completed}/{len(stock_rows)} "
+                            f"stock={stock_meta.get('ts_code')} rows={len(frame)}"
+                        )
+                    _submit_next(executor)
+        except Exception:
+            for future in pending:
+                future.cancel()
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            executor.shutdown(wait=True)
 
     if not frames:
         raise DataSourceError(f"TuShare daily 未返回任何行情: start_date={start_date} end_date={end_date}")
@@ -419,6 +510,54 @@ def _table_columns(engine, *, db_name: str, table_name: str) -> set[str]:
     with engine.connect() as conn:
         rows = conn.execute(query, {"db_name": db_name, "table_name": table_name}).fetchall()
     return {str(row[0]).lower() for row in rows}
+
+
+def _summary_table_db_candidates(primary_db: str, *, explicit_db: bool) -> list[str]:
+    candidates = [primary_db]
+    if explicit_db:
+        return candidates
+    seen = {primary_db.casefold()}
+    for db_name in SUMMARY_TABLE_DB_FALLBACKS:
+        db_name = str(db_name or "").strip()
+        if not db_name:
+            continue
+        key = db_name.casefold()
+        if key in seen:
+            continue
+        candidates.append(db_name)
+        seen.add(key)
+    return candidates
+
+
+def _resolve_summary_table_source(*, cfg, args: argparse.Namespace, table_name: str):
+    explicit_db_raw = str(getattr(args, "db", "") or "").strip()
+    db_name = explicit_db_raw or str(getattr(cfg.mysql, "stock_db", "") or "").strip()
+    if not db_name:
+        raise DataSourceError("mysql.stock_db 为空，无法读取 summary table；也可以传 --db 指定库名")
+
+    errors: list[str] = []
+    for candidate_db in _summary_table_db_candidates(db_name, explicit_db=bool(explicit_db_raw)):
+        try:
+            engine = _get_mysql_engine(candidate_db, cfg=cfg)
+            table_cols = _table_columns(engine, db_name=candidate_db, table_name=table_name)
+        except DataSourceError as exc:
+            errors.append(f"{candidate_db}: {exc}")
+            continue
+        if table_cols:
+            if candidate_db != db_name:
+                print(
+                    "panel_parquet_db_fallback "
+                    f"configured_db={db_name} db={candidate_db} table={table_name}"
+                )
+            return candidate_db, engine, table_cols
+        errors.append(f"{candidate_db}: table missing or empty columns")
+
+    detail = "; ".join(errors)
+    raise DataSourceError(
+        f"summary table 不存在或没有列: {db_name}.{table_name}；"
+        "请确认 [mysql] stock_db、创建 config.local.ini，或传 --db 指定总表所在库"
+        + (f"；checked={detail}" if detail else "")
+    )
 
 
 def _available_columns(*, requested: list[str], table_columns: set[str]) -> tuple[list[str], bool]:
@@ -502,6 +641,46 @@ def _resolve_incremental_window(args: argparse.Namespace) -> tuple[str | None, s
     end_ts = _parse_date_yyyymmdd_or_iso(args.end_date) or pd.Timestamp.today().normalize()
     start_ts = end_ts - pd.Timedelta(days=days - 1)
     return start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"), days
+
+
+def _maybe_include_offset_days(
+    start_date: str | None,
+    *,
+    cfg,
+    enabled: bool,
+) -> tuple[str | None, int]:
+    if not enabled or not start_date:
+        return start_date, 0
+
+    offset_days = int(getattr(getattr(cfg, "backtest", None), "offset_days", 0) or 0)
+    if offset_days <= 0:
+        return start_date, 0
+
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    if start_ts is None:
+        raise DataValidationError(f"start_date 无法解析，不能应用 offset_days: {start_date!r}")
+
+    buffer_days = max(30, offset_days * 2 + 30)
+    cal_start = (start_ts - pd.Timedelta(days=buffer_days)).strftime("%Y%m%d")
+    cal_end = (start_ts + pd.Timedelta(days=30)).strftime("%Y%m%d")
+    trade_days = get_trade_days_cached(cal_start, cal_end, cfg=cfg)
+    if not trade_days:
+        raise DataValidationError(
+            f"交易日历为空，不能应用 offset_days: start_date={start_date!r} offset_days={offset_days}"
+        )
+
+    start_idx = bisect_left(trade_days, start_ts)
+    if start_idx >= len(trade_days):
+        raise DataValidationError(
+            f"start_date 超出交易日历范围，不能应用 offset_days: start_date={start_date!r}"
+        )
+
+    offset_idx = start_idx - offset_days
+    if offset_idx < 0:
+        raise DataValidationError(
+            "offset_days 超出交易日历范围，请扩大 tushare.trade_cal_start/end 或减少 offset_days。"
+        )
+    return trade_days[offset_idx].strftime("%Y%m%d"), offset_days
 
 
 def _merge_incremental_panel(
@@ -635,6 +814,26 @@ def verify_panel_parquet(path: str | Path) -> VerifyStats:
     return _stats(_normalize_panel(df)) if not df.empty else _stats(df)
 
 
+def _format_existing_panel_summary(path: Path, stats: VerifyStats) -> str:
+    return (
+        "panel_parquet_existing "
+        f"path={path} rows={stats.rows} stocks={stats.stocks} "
+        f"min_trade_date={stats.min_trade_date} max_trade_date={stats.max_trade_date} "
+        f"duplicate_keys={stats.duplicate_keys}"
+    )
+
+
+def _confirm_replace_existing_panel(path: Path, *, input_fn=None) -> bool:
+    stats = verify_panel_parquet(path)
+    print(_format_existing_panel_summary(path, stats))
+    if not sys.stdin.isatty():
+        raise DataValidationError(f"输出路径已存在，请加 --replace 覆盖: {path}")
+    if input_fn is None:
+        input_fn = input
+    answer = str(input_fn("是否覆盖已有 Parquet panel？输入 yes 覆盖，其他输入取消: ") or "").strip().lower()
+    return answer in {"y", "yes"}
+
+
 def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     start = time.perf_counter()
     cfg = get_config(reload=True)
@@ -649,6 +848,10 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     refresh_start_date, refresh_end_date, incremental_days = _resolve_incremental_window(args)
     mode = "incremental" if incremental_days > 0 else "full"
 
+    if not args.dry_run and dataset_path.exists() and mode != "incremental" and not args.replace:
+        if not _confirm_replace_existing_panel(dataset_path):
+            raise DataValidationError(f"用户取消覆盖已有 Parquet panel: {dataset_path}")
+
     source_table = table
     source_db = ""
     if source == PANEL_SOURCE_TUSHARE:
@@ -658,10 +861,22 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
             refresh_start_date=refresh_start_date,
             refresh_end_date=refresh_end_date,
         )
+        requested_start_date = ts_start_date
+        ts_start_date, applied_offset_days = _maybe_include_offset_days(
+            ts_start_date,
+            cfg=cfg,
+            enabled=bool(getattr(args, "include_offset_days", False)),
+        )
         refresh_start_date = ts_start_date
         refresh_end_date = ts_end_date
         source_table = "tushare.daily"
         source_db = "tushare"
+        if applied_offset_days and not getattr(args, "quiet", False):
+            print(
+                "panel_parquet_offset_days "
+                f"offset_days={applied_offset_days} requested_start_date={requested_start_date} "
+                f"start_date={ts_start_date}"
+            )
         df = _read_tushare_panel(
             cfg=cfg,
             args=args,
@@ -670,14 +885,23 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
             end_date=ts_end_date,
         )
     else:
-        db_name = str(getattr(cfg.mysql, "stock_db", "") or "").strip()
-        if not db_name:
-            raise DataSourceError("mysql.stock_db 为空，无法读取 summary table")
-        source_db = db_name
-        engine = _get_mysql_engine(db_name, cfg=cfg)
-        table_cols = _table_columns(engine, db_name=db_name, table_name=table)
-        if not table_cols:
-            raise DataSourceError(f"summary table 不存在或没有列: {db_name}.{table}")
+        requested_start_date = refresh_start_date
+        refresh_start_date, applied_offset_days = _maybe_include_offset_days(
+            refresh_start_date,
+            cfg=cfg,
+            enabled=bool(getattr(args, "include_offset_days", False)),
+        )
+        if applied_offset_days:
+            print(
+                "panel_parquet_offset_days "
+                f"offset_days={applied_offset_days} requested_start_date={requested_start_date} "
+                f"start_date={refresh_start_date}"
+            )
+        source_db, engine, table_cols = _resolve_summary_table_source(
+            cfg=cfg,
+            args=args,
+            table_name=table,
+        )
         query_cols, has_volume = _available_columns(requested=columns, table_columns=table_cols)
         query, params = _build_query(
             table_name=table,
@@ -702,8 +926,6 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     if before.duplicate_keys:
         raise DataValidationError(f"源数据存在重复 stock_code+trade_date: {before.duplicate_keys}")
     if not args.dry_run:
-        if dataset_path.exists() and mode != "incremental" and source != PANEL_SOURCE_TUSHARE and not args.replace:
-            raise DataValidationError(f"输出路径已存在，请加 --replace 覆盖: {dataset_path}")
         _write_parquet(panel, output, partition_by_year=partition_by_year)
     verify = verify_panel_parquet(dataset_path) if args.verify and not args.dry_run else None
     manifest = None
@@ -741,22 +963,24 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="从 TuShare 在线行情或 MySQL stock_daily_all 构建本地 Parquet panel 数据集。",
+        description="从 MySQL stock_daily_all 或 TuShare 在线行情构建本地 Parquet panel 数据集。",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  python tools/build_panel_parquet.py --start-date 20240101 --end-date 20260609 --verify\n"
-            "  python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --start-date 20260601 --end-date 20260609 --dry-run\n"
-            "  python tools/build_panel_parquet.py --source summary_table --source-table stock_daily_all --output data/panel_cache/stock_daily.parquet --replace --verify\n"
+            "  python tools/build_panel_parquet.py --db stock_data_qfq --source-table stock_daily_all --output data/panel_cache/stock_daily.parquet --replace --verify\n"
+            "  python tools/build_panel_parquet.py --start-date 20240102 --end-date 20260609 --include-offset-days --verify\n"
+            "  python tools/build_panel_parquet.py --source tushare --start-date 20240101 --end-date 20260609 --verify\n"
+            "  python tools/build_panel_parquet.py --source tushare --include 000001.SZ,600000.SH --start-date 20260601 --end-date 20260609 --dry-run\n"
         ),
     )
     parser.add_argument(
         "--source",
         default=DEFAULT_SOURCE,
         choices=[PANEL_SOURCE_TUSHARE, PANEL_SOURCE_SUMMARY_TABLE],
-        help="数据源。默认 tushare，直接在线拉 TuShare；summary_table 才读取 MySQL stock_daily_all。",
+        help="数据源。默认 summary_table，读取 MySQL stock_daily_all；tushare 才直接在线拉 TuShare。",
     )
-    parser.add_argument("--source-table", default=DEFAULT_SOURCE_TABLE, help="仅 --source summary_table 使用。")
+    parser.add_argument("--source-table", default=DEFAULT_SOURCE_TABLE, help="--source summary_table 使用的 MySQL 总表。")
+    parser.add_argument("--db", default="", help="--source summary_table 使用的 MySQL 库；默认 config.mysql.stock_db，未显式指定时会尝试 stock_data_qfq。")
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
     parser.add_argument("--columns", default=",".join(DEFAULT_COLUMNS))
     parser.add_argument("--start-date", default="")
@@ -770,13 +994,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tushare-workers",
         default="auto",
-        help="TuShare daily 并发线程数；默认 auto（上限默认 4，可用 TUSHARE_AUTO_WORKERS_MAX 调整）。",
+        help="TuShare daily 并发线程数；默认 auto（上限默认 24，可用 TUSHARE_AUTO_WORKERS_MAX 调整）。",
+    )
+    parser.add_argument(
+        "--tushare-timeout",
+        default=None,
+        help="TuShare 单次 HTTP 请求超时秒数；默认 30，可用 TUSHARE_TIMEOUT_SEC 调整。",
     )
     parser.add_argument("--progress-every", type=int, default=100, help="TuShare source 每处理多少只股票输出一次进度。")
+    parser.add_argument("--progress-seconds", type=float, default=15, help="TuShare 并发请求无完成结果时，每隔多少秒输出等待状态。")
     parser.add_argument("--quiet", action="store_true", help="减少 TuShare source 进度输出。")
     parser.add_argument("--incremental-days", type=int, default=0, help=">0 时只刷新截至 end-date/today 的最近 N 个自然日，并与旧 Parquet 合并。")
+    parser.add_argument("--include-offset-days", action="store_true", help="按 config.backtest.offset_days 将实际拉数起点往前扩展，用于预热指标/择时。")
     parser.add_argument("--partition-by-year", action="store_true")
-    parser.add_argument("--replace", action="store_true", help="summary_table 全量模式下覆盖已有输出；TuShare source 默认重建输出。")
+    parser.add_argument("--replace", action="store_true", help="全量模式下不询问，直接覆盖已有输出。")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="只读取并统计，不写 Parquet。")
     parser.add_argument("--json-out", default="")

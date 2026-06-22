@@ -116,7 +116,7 @@ See `docs/public/limitations.md` for details.
 Before promoting a public candidate, run:
 
 ```powershell
-python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
 python -m mypy src/jshs
 python -m pytest tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools/audit_open_source.py
@@ -128,6 +128,7 @@ python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
+python tools/smoke_remote_install.py --version 0.1.0a0
 ```
 
 ## Project Status

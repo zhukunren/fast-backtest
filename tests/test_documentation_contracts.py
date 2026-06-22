@@ -27,6 +27,7 @@ PUBLIC_DOCS = (
     ROOT / "docs" / "public" / "troubleshooting.md",
     ROOT / "docs" / "public" / "limitations.md",
     ROOT / "docs" / "public" / "release_checklist.md",
+    ROOT / "docs" / "public" / "why_jshs.md",
     ROOT / "tools" / "README.md",
 )
 
@@ -38,6 +39,7 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+    ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
     ROOT / "web" / "README.md",
     ROOT / "web" / "docs" / "README.md",
@@ -73,6 +75,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         "troubleshooting.md",
         "release_checklist.md",
         "limitations.md",
+        "why_jshs.md",
     ):
         assert name in public_index
 
@@ -198,7 +201,10 @@ def test_validation_docs_index_mentions_performance_budget_example() -> None:
     assert "`docs/validation/performance_budget.example.json`" in docs_index
     assert "`performance_budget.example.json`" in validation_index
     assert "`tools/performance_budget.py`" in validation_index
+    assert "`long_window.md`" in validation_index
+    assert "`tools/run_long_window_validation.py`" in validation_index
     assert (ROOT / "docs" / "validation" / "performance_budget.example.json").is_file()
+    assert (ROOT / "docs" / "validation" / "long_window.md").is_file()
 
 
 def test_v2_project_does_not_import_main_project_packages() -> None:
@@ -209,7 +215,12 @@ def test_v2_project_does_not_import_main_project_packages() -> None:
         "app",
         "backtest",
         "config",
+        "core",
+        "data",
+        "runtime_lifecycle",
         "strategies",
+        "strategy_library",
+        "trading",
         "web",
     )
     violations: list[str] = []

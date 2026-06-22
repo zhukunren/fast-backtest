@@ -1,6 +1,6 @@
 """用途:
 - 按预先整理好的分组运行回归测试，减少每次手写长串 `pytest` 命令的成本。
-- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 debt/audit/perf/gate 守卫组。
+- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 debt/audit/maintainability/perf/gate 守卫组。
 
 用法:
 - 跑全部 curated 回归：`python tools/run_curated_regression.py --group all`
@@ -20,7 +20,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
-SPECIAL_GROUP_ORDER = ("debt", "audit", "perf", "hotpath")
+SPECIAL_GROUP_ORDER = ("debt", "audit", "maintainability", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -135,6 +135,14 @@ def _build_command(group: str) -> CuratedCommand:
         return CuratedCommand(
             command=command,
             display_command="python tools/data_quality_audit.py --target offline-smoke --sample-size 200",
+            env={},
+            kind="command",
+        )
+    if group == "maintainability":
+        command = (sys.executable, "tools/audit_maintainability.py")
+        return CuratedCommand(
+            command=command,
+            display_command="python tools/audit_maintainability.py",
             env={},
             kind="command",
         )

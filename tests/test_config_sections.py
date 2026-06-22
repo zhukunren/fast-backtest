@@ -307,6 +307,7 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
     monkeypatch.setenv("PRICE_PANEL_INJECT_MARKET_RANK", "1")
+    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
 
     cfg = build_panel(_parser({"panel": {"source": "off", "table": "stock_daily_all"}}))
 
@@ -316,6 +317,7 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     assert cfg.batch_codes == 500
     assert cfg.read_workers == 4
     assert cfg.inject_market_rank is True
+    assert cfg.use_signal_hook is True
 
 
 def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
@@ -325,6 +327,7 @@ def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_INJECT_MARKET_RANK" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_USE_SIGNAL_HOOK" in TRACKED_CONFIG_ENV_KEYS
     assert "SOURCE_OFF_PRELOAD" in TRACKED_CONFIG_ENV_KEYS
 
 
@@ -333,6 +336,7 @@ def test_build_panel_accepts_parquet_source() -> None:
 
     assert cfg.source == "parquet"
     assert cfg.path == "data/panel_cache/stock_daily"
+    assert cfg.use_signal_hook is False
 
 
 def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:

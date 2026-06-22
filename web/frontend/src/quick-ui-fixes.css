@@ -89,14 +89,14 @@ h2, h3 {
   color: #334155 !important;
 }
 
-/* 8. 成功/失败色彩增强 */
+/* 8. 收益色彩增强 - A 股习惯：红涨绿跌 */
 .metric-up {
-  color: #059669 !important; /* 深绿，更高对比度 */
+  color: #B42318 !important;
   font-weight: 600;
 }
 
 .metric-down {
-  color: #DC2626 !important; /* 深红，更高对比度 */
+  color: #067647 !important;
   font-weight: 600;
 }
 

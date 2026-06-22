@@ -26,6 +26,7 @@ RUFF_TARGETS = (
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
     "tools/smoke_public_snapshot.py",
+    "tools/smoke_remote_install.py",
 )
 
 PUBLIC_TESTS = (

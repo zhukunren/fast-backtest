@@ -83,6 +83,7 @@ class PanelConfig:
     batch_codes: int
     read_workers: int
     inject_market_rank: bool
+    use_signal_hook: bool = False
 
 
 @dataclass(frozen=True)

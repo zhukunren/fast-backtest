@@ -8,6 +8,7 @@ implementation details.
 - `strategy_guide.md` - write a strategy using the public contract.
 - `data_guide.md` - prepare daily OHLCV data.
 - `api_reference.md` - current alpha API.
+- `why_jshs.md` - practical differences and current proof points.
 - `faq.md` - common alpha package questions.
 - `troubleshooting.md` - common setup, data, and example failures.
 - `release_checklist.md` - local, workflow, TestPyPI, and PyPI release gates.

@@ -12,13 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import tools.data_quality_audit as data_quality_audit
-import tools.ci_smoke as ci_smoke
-import tools.performance_budget as performance_budget
-import tools.quality_gate as quality_gate
-import tools.run_curated_regression as run_curated_regression
-import tools.strategy_static_check as strategy_static_check
-import tools.validate_strategy as validate_strategy
+import tools.audit_maintainability as audit_maintainability  # noqa: E402
+import tools.data_quality_audit as data_quality_audit  # noqa: E402
+import tools.ci_smoke as ci_smoke  # noqa: E402
+import tools.performance_budget as performance_budget  # noqa: E402
+import tools.quality_gate as quality_gate  # noqa: E402
+import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
+import tools.run_curated_regression as run_curated_regression  # noqa: E402
+import tools.smoke_remote_install as smoke_remote_install  # noqa: E402
+import tools.strategy_static_check as strategy_static_check  # noqa: E402
+import tools.validate_strategy as validate_strategy  # noqa: E402
 
 
 pytestmark = pytest.mark.unit
@@ -141,11 +144,13 @@ def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(mon
     assert lines == [
         run_curated_regression.format_curated_command("debt"),
         run_curated_regression.format_curated_command("audit"),
+        run_curated_regression.format_curated_command("maintainability"),
         run_curated_regression.format_curated_command("perf"),
         run_curated_regression.format_curated_command("hotpath"),
     ]
     assert "tools/data_quality_audit.py" in lines[1]
-    assert "tools/hotpath_smoke.py" in lines[3]
+    assert "tools/audit_maintainability.py" in lines[2]
+    assert "tools/hotpath_smoke.py" in lines[4]
 
 
 def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) -> None:
@@ -173,6 +178,33 @@ def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) 
     assert rc == 0
     assert seen[0][0] == run_curated_regression.build_group_command("audit")
     assert seen[0][1] is None
+
+
+def test_run_curated_regression_runs_maintainability_audit(monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    class _Completed:
+        returncode = 0
+
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="maintainability", dry_run=False, json_out=None),
+    )
+
+    def _fake_run(command, cwd, check, env=None):
+        assert cwd == str(ROOT)
+        assert check is False
+        assert env is None
+        seen.append(list(command))
+        return _Completed()
+
+    monkeypatch.setattr(run_curated_regression.subprocess, "run", _fake_run)
+
+    rc = run_curated_regression.main()
+
+    assert rc == 0
+    assert seen == [run_curated_regression.build_group_command("maintainability")]
 
 
 def test_run_curated_regression_writes_json_report(monkeypatch, tmp_path) -> None:
@@ -277,6 +309,69 @@ def test_data_quality_audit_price_frame_quality_target_writes_reports(tmp_path) 
     assert payload["target"] == "price-frame-quality"
     assert payload["file_count"] == 1
     assert payload["reports"][0]["ok"] is True
+
+
+def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
+    payload = audit_maintainability.evaluate_file_sizes(
+        [
+            audit_maintainability.FileSizeRecord(path="web/library.py", lines=3400),
+            audit_maintainability.FileSizeRecord(path="new/big_file.py", lines=1300),
+        ],
+        line_limit=1200,
+        budgets={"web/library.py": 3600},
+    )
+
+    assert payload["ok"] is False
+    assert payload["violations"] == [
+        {
+            "kind": "unbudgeted_oversize_file",
+            "path": "new/big_file.py",
+            "lines": 1300,
+            "line_limit": 1200,
+        }
+    ]
+
+
+def test_smoke_remote_install_builds_testpypi_install_command() -> None:
+    command = smoke_remote_install.build_install_command(
+        python_exe=Path("venv") / "Scripts" / "python.exe",
+        package="jshs",
+        version="0.1.0a0",
+        index_url=smoke_remote_install.DEFAULT_INDEX_URL,
+        extra_index_url=smoke_remote_install.DEFAULT_EXTRA_INDEX_URL,
+    )
+
+    assert command[-1] == "jshs==0.1.0a0"
+    assert "--index-url" in command
+    assert smoke_remote_install.DEFAULT_INDEX_URL in command
+    assert "--extra-index-url" in command
+
+
+def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:
+    report_out = tmp_path / "long_window.json"
+    profile_out = tmp_path / "profile.json"
+
+    rc = run_long_window_validation.main(
+        [
+            "--case",
+            "mysql_real",
+            "--stock-limit",
+            "10",
+            "--profile-out",
+            str(profile_out),
+            "--json-out",
+            str(report_out),
+            "--dry-run",
+        ]
+    )
+
+    payload = json.loads(report_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["ok"] is True
+    assert payload["status"] == "dry_run"
+    assert "tools/profile_backtest.py" in payload["profile_command"]
+    assert str(profile_out) in payload["profile_command"]
+    assert "dry_run" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
