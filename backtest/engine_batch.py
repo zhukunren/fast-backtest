@@ -143,10 +143,15 @@ def _panel_signal_hook_available(strategy: object | None) -> bool:
 
 def _panel_signal_hook_enabled(cfg=None) -> bool:
     panel = getattr(cfg, "panel", None) if cfg is not None else None
-    if panel is not None and hasattr(panel, "use_signal_hook"):
-        return bool(getattr(panel, "use_signal_hook", False))
-    raw = str(os.environ.get("PRICE_PANEL_USE_SIGNAL_HOOK") or "").strip().lower()
-    return raw in {"1", "true", "yes", "on"}
+    if panel is not None:
+        for attr in ("use_panel_signal_hook", "use_signal_hook"):
+            if hasattr(panel, attr):
+                return bool(getattr(panel, attr, False))
+    for env_name in ("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", "PRICE_PANEL_USE_SIGNAL_HOOK"):
+        if env_name in os.environ:
+            raw = str(os.environ.get(env_name) or "").strip().lower()
+            return raw in {"1", "true", "yes", "on"}
+    return False
 
 
 def _preload_panel_codes(panel_preload) -> list[str]:
@@ -479,7 +484,7 @@ def run_backtest_all_stocks(
             panel_hook_available = _panel_signal_hook_available(serial_strategy)
             panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(cfg)
             if panel_hook_available and not panel_signal_hook:
-                log_info("strategy.build_panel_signals(panel) 存在，但 panel.use_signal_hook=0，保留逐股 trade_function 语义")
+                log_info("strategy.build_panel_signals(panel) 存在，但 panel 信号快路径未启用，保留逐股 trade_function 语义")
             panel_preload = _try_preload_panel_price_cache(
                 cfg=cfg,
                 stock_code_list=stock_code_list,

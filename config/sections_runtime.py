@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, JoblibConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
-from .parsing import parse_int, resolve_path
+from .parsing import parse_bool, parse_int, resolve_path
 
 
 def _pick_section_text(
@@ -43,6 +43,19 @@ def _pick_section_bool(
     default: bool,
 ) -> bool:
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
+
+
+def _pick_panel_signal_hook(parser: configparser.ConfigParser) -> bool:
+    if parser.has_option("panel", "use_panel_signal_hook"):
+        fallback = parser.get("panel", "use_panel_signal_hook", fallback="0")
+    else:
+        fallback = parser.get("panel", "use_signal_hook", fallback="0")
+    raw = pick_env_aliases(
+        "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK",
+        "PRICE_PANEL_USE_SIGNAL_HOOK",
+        fallback=fallback,
+    )
+    return parse_bool(raw, False)
 
 
 def _pick_section_int(
@@ -402,14 +415,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             fallback="0",
             default=False,
         ),
-        use_signal_hook=_pick_section_bool(
-            parser,
-            "panel",
-            "use_signal_hook",
-            env="PRICE_PANEL_USE_SIGNAL_HOOK",
-            fallback="0",
-            default=False,
-        ),
+        use_signal_hook=_pick_panel_signal_hook(parser),
     )
 
 

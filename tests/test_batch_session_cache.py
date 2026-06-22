@@ -651,6 +651,7 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
         return PanelPreloadResult(panel=panel, frames_by_stock={})
 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
     monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
     with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
         with patch(
@@ -690,7 +691,7 @@ def test_run_backtest_all_stocks_panel_signals_default_keeps_per_stock_trade_fun
     frames = {"AAA.SZ": panel.copy()}
 
     def _unexpected_build_panel_signals(raw: pd.DataFrame) -> pd.DataFrame:
-        raise AssertionError("build_panel_signals should require panel.use_signal_hook=1")
+        raise AssertionError("build_panel_signals should require panel signal hook to be enabled")
 
     strategy = SimpleNamespace(build_panel_signals=_unexpected_build_panel_signals)
     ctx = create_backtest_context(
@@ -713,6 +714,7 @@ def test_run_backtest_all_stocks_panel_signals_default_keeps_per_stock_trade_fun
         return {"stock_code": stock_code, "_t_read_sec": 0.0}
 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
     monkeypatch.delenv("PRICE_PANEL_USE_SIGNAL_HOOK", raising=False)
     with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
         with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
