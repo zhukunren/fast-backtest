@@ -10,6 +10,7 @@ from tools.builde_summary_table import (
     SourceTable,
     _build_target_columns,
     _normalize_tushare_stock_basic_frame,
+    build_parser,
     build_insert_select_sql,
 )
 
@@ -72,3 +73,15 @@ def test_insert_select_prefers_tushare_stock_basic_metadata() -> None:
     assert ":meta_list_date AS `list_date`" in sql
     assert params["meta_name"] == "平安银行"
     assert params["meta_list_date"] == date(1991, 4, 3)
+
+
+def test_build_parser_defaults_to_replace_but_keeps_dry_run() -> None:
+    parser = build_parser()
+
+    default_args = parser.parse_args([])
+    no_replace_args = parser.parse_args(["--no-replace", "--execute"])
+
+    assert default_args.replace is True
+    assert default_args.dry_run is True
+    assert no_replace_args.replace is False
+    assert no_replace_args.dry_run is False

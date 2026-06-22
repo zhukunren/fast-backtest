@@ -103,6 +103,34 @@ def test_read_price_panel_from_parquet_filters_and_normalizes(tmp_path) -> None:
     assert out["volume"].tolist() == [30]
 
 
+def test_read_price_panel_from_parquet_drops_incomplete_ohlcv_rows(tmp_path) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "BBB.SZ", "BBB.SZ"],
+            "open": [None, 2.0, 3.0],
+            "high": [1.1, 2.1, 3.1],
+            "low": [0.9, 1.9, 2.9],
+            "close": [1.0, 2.0, 3.0],
+            "volume": [10, 20, None],
+        }
+    ).to_parquet(path, index=False)
+    _write_manifest(path)
+
+    out = read_price_panel_from_parquet(
+        ["AAA.SZ", "BBB.SZ"],
+        start_date="20240102",
+        end_date="20240103",
+        cfg=_cfg_for_panel_path(path),
+    )
+
+    assert out[["stock_code", "trade_date"]].to_dict(orient="records") == [
+        {"stock_code": "BBB.SZ", "trade_date": pd.Timestamp("2024-01-02")}
+    ]
+    assert not out[["open", "high", "low", "close", "volume"]].isna().any().any()
+
+
 def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path) -> None:
     root = tmp_path / "stock_daily"
     for year, rows in {

@@ -949,6 +949,7 @@ def build_summary_table(args: argparse.Namespace) -> BuildResult:
         "summary_table_plan "
         f"db={db_name} target={target_table} sources={len(source_tables)} "
         f"columns={len(target_columns)} workers={workers} dry_run={bool(args.dry_run)} "
+        f"replace={bool(args.replace)} "
         f"stock_list_source={stock_list_source} stock_list_count={len(stock_metadata) or 'mysql_tables'}"
     )
     print(
@@ -1027,10 +1028,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-date", default="", help="可选起始交易日，YYYYMMDD 或 YYYY-MM-DD。")
     parser.add_argument("--end-date", default="", help="可选结束交易日，YYYYMMDD 或 YYYY-MM-DD。")
     parser.add_argument("--columns", default="", help="可选字段白名单，逗号分隔；stock_code/ts_code/trade_date 会自动保留。")
-    parser.add_argument("--replace", action="store_true", help="写入前先 DROP 目标表并重建。")
+    parser.add_argument("--replace", dest="replace", action="store_true", help="写入前先 DROP 目标表并重建（默认）。")
+    parser.add_argument("--no-replace", dest="replace", action="store_false", help="不重建目标表，按主键增量 upsert。")
     parser.add_argument("--execute", dest="dry_run", action="store_false", help="实际创建/更新目标表。")
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help="只打印计划，不写数据库。")
-    parser.set_defaults(dry_run=True)
+    parser.set_defaults(dry_run=True, replace=True)
     parser.add_argument("--verify", action="store_true", help="写入后统计目标表行数、股票数和日期范围。")
     parser.add_argument("--workers", type=int, default=1, help="并发写入线程数；默认 1。建议从 4 开始试。")
     parser.add_argument("--retries", type=int, default=2, help="遇到 MySQL 死锁/锁等待超时时的重试次数；默认 2。")
