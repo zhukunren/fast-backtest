@@ -4,7 +4,13 @@ from enum import Enum, auto
 
 import numpy as np
 import pandas as pd
-from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.constants import (
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
+    DIRECTION_SELL,
+    RATIO_TOLERANCE,
+    SIGNAL_COL_DIRECTION,
+)
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
@@ -274,7 +280,7 @@ def apply_risk_fsm(
     invested = 0.0
     current_ratio = 1.0
     pending_reduce = False
-    ratio_tol = 1e-12
+    ratio_tol = RATIO_TOLERANCE
 
     n = len(daily_returns)
     risk_state = np.empty(n, dtype=object)

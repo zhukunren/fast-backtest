@@ -7,7 +7,18 @@ export interface CatalogOverview {
   total: number
   cached: number
   completed: number
+  waiting?: number
   positive: number
+  high_risk?: number
+  completion_rate?: number
+  avg_return?: number | null
+  latest_timestamp?: string | null
+  best?: {
+    name?: string
+    title?: string
+    cum_return?: number | null
+    max_drawdown?: number | null
+  } | null
 }
 
 export interface StrategyLibraryItem {

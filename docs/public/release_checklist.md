@@ -1,0 +1,99 @@
+# Release Checklist
+
+Use this checklist before promoting a public `jshs` release candidate.
+
+## Version
+
+Confirm package metadata is consistent:
+
+```powershell
+python tools\check_release_version.py
+```
+
+The version must match in:
+
+- `pyproject.toml` under `project.version`
+- `src/jshs/__init__.py` as `__version__`
+- `CHANGELOG.md` as `## [<version>]`
+
+For tag releases, the tag must be exactly `v<version>`, for example:
+
+```powershell
+python tools\check_release_version.py --tag v0.1.0a0
+```
+
+## Local Gates
+
+Run the independent public snapshot smoke first. It verifies the exported public
+repository can lint, type-check, test, build, audit, and run examples without
+internal top-level directories:
+
+```powershell
+python tools\smoke_public_snapshot.py --target output\public_repo_smoke
+```
+
+Then run the direct package release checks:
+
+```powershell
+python -m build --outdir dist_public
+python tools\check_release_artifacts.py dist_public
+python tools\smoke_installed_wheel.py
+```
+
+If local Windows ACLs prevent reading the built wheel, fix the local file
+permissions and rerun `tools\smoke_installed_wheel.py`. This is a local
+filesystem issue, not a package metadata issue.
+
+## GitHub Release Artifact Workflow
+
+Tag pushes matching `v*` and manual workflow dispatches run
+`.github/workflows/release-artifacts.yml`.
+
+Before using a workflow artifact as a release candidate, confirm:
+
+- `check_release_version.py --tag-from-env` passed for tag builds.
+- Public lint, type, coverage, hygiene, sample-data, snapshot, build, artifact,
+  and installed-wheel gates passed.
+- The uploaded `jshs-dist` artifact contains both wheel and sdist files.
+
+## TestPyPI
+
+Do not upload to TestPyPI until local gates and the release artifact workflow are
+green.
+
+Recommended manual command after downloading audited artifacts:
+
+```powershell
+python -m twine upload --repository testpypi dist_public\*
+```
+
+After TestPyPI upload, verify installation in a fresh environment:
+
+```powershell
+python -m venv .venv-testpypi
+.\.venv-testpypi\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ jshs==0.1.0a0
+python -m jshs.doctor
+```
+
+The same check can be run from this repository with:
+
+```powershell
+python tools\smoke_remote_install.py --version 0.1.0a0
+```
+
+Run the copied example directory checks against the installed package before
+promoting a final PyPI release. The smoke script does this automatically for the
+bundled examples.
+
+## PyPI
+
+Only publish to PyPI when:
+
+- TestPyPI install verification passed.
+- `CHANGELOG.md` has the final version section and date.
+- The release tag matches `v<version>`.
+- No critical Beta or release-candidate feedback remains unresolved.
+
+PyPI releases are not automatically published by the current workflow.

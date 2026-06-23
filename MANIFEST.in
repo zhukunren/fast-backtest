@@ -1,0 +1,25 @@
+include README.md
+include pyproject.toml
+recursive-include src/jshs *.py py.typed
+recursive-include examples *.py *.md *.csv
+
+prune app
+prune backtest
+prune config
+prune core
+prune data
+prune docs
+prune integrations
+prune output
+prune projects
+prune runtime_lifecycle
+prune strategies
+prune strategy_library
+prune tests
+prune tests_support
+prune tools
+prune trading
+prune web
+
+global-exclude __pycache__
+global-exclude *.py[cod]

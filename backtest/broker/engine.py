@@ -84,6 +84,13 @@ def _max_affordable_buy_qty(
 
 @dataclass
 class SimpleBroker:
+    """Small per-run broker with explicit mutable lifecycle.
+
+    A broker instance owns cash, positions, orders, fills, and missing-price
+    log suppression for one portfolio run. Reuse across runs must call
+    ``reset()`` first; normal runner code creates a fresh instance per run.
+    """
+
     cfg: BrokerConfig
     cost_cfg: object
     cash: float = 0.0
@@ -95,6 +102,14 @@ class SimpleBroker:
     def __post_init__(self) -> None:
         if self.cash <= 0:
             self.cash = float(self.cfg.initial_cash)
+
+    def reset(self, *, cash: float | None = None) -> None:
+        """Clear run-local state so an explicitly reused instance is clean."""
+        self.cash = float(self.cfg.initial_cash if cash is None else cash)
+        self.positions.clear()
+        self.orders.clear()
+        self.fills.clear()
+        self._missing_price_logs.clear()
 
     def _next_order_id(self) -> str:
         return f"order_{len(self.orders) + 1}"

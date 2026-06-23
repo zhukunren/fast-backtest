@@ -55,7 +55,7 @@ STRATEGY_META: dict[str, Any] = {
     "use_board_timing": False,
     "board_index_codes": [],
     "require_board_member": False,
-    "portfolio_num_j": 9,
+    "portfolio_num_j": 2,
     "portfolio_num_i": 2,
     "risk_control": {
         "enable_nv": False,
@@ -89,7 +89,7 @@ STRATEGY_LIMITS: dict[str, Any] = {
 }
 
 PARAMS: dict[str, float | int] = {
-    "max_smooth_rank": 20,
+    "max_smooth_rank": 4,
     "min_ret_20": 0.25,
     "min_ret_60": 0.05,
     "min_ret_1": -0.05,

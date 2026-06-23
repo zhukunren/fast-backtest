@@ -101,8 +101,8 @@ PARAMS = {
     "disp_range_atr_mult": _env_float("CVSR_DISP_RANGE_ATR_MULT", 0.000),
     "disp_high10_buffer": _env_float("CVSR_DISP_HIGH10_BUFFER", 0.970),
     "disp_amount_ma20_min": _env_float("CVSR_DISP_AMOUNT_MA20_MIN", 0.0),
-    "disp_breadth_min": _env_float("CVSR_DISP_BREADTH_MIN", -10.0),
-    "disp_breadth_max": _env_float("CVSR_DISP_BREADTH_MAX", 10.0),
+    "disp_breadth_min": _env_float("CVSR_DISP_BREADTH_MIN", 0.68),
+    "disp_breadth_max": _env_float("CVSR_DISP_BREADTH_MAX", 1.5),
     "disp_score_bonus": _env_float("CVSR_DISP_SCORE_BONUS", 4.0),
 }
 
@@ -231,7 +231,7 @@ FEATURE_COLUMNS = (
     "body_abs",
     "upper_shadow_pct",
     "lower_shadow_pct",
-    "squeeze_rank",
+    "squeeze_ratio",
     "prior_high_8",
     "prior_low_8",
     "prior_high_10",
@@ -244,16 +244,7 @@ FEATURE_COLUMNS = (
     "breadth_score",
 )
 _PANEL_SORTED_ATTR = "_cvsr_sorted_stock_code_trade_date"
-_BAD_REGIME_MONTHS = {
-    "2024-02",
-    "2024-10",
-    "2024-11",
-    "2024-12",
-    "2025-04",
-    "2025-07",
-    "2025-10",
-    "2026-01",
-}
+_BAD_REGIME_MONTHS: set[str] = set()
 
 
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
@@ -356,7 +347,7 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
         .quantile(float(PARAMS["squeeze_quantile"]))
         .reset_index(level=0, drop=True)
     )
-    panel["squeeze_rank"] = panel["atr_squeeze_low"] / panel["atr_ratio_slow"]
+    panel["squeeze_ratio"] = panel["atr_squeeze_low"] / panel["atr_ratio_slow"]
 
     panel["range_pct"] = ((high - low) / close).replace([np.inf, -np.inf], np.nan)
     candle_range = (high - low).replace(0.0, np.nan)
@@ -449,7 +440,7 @@ def _raw_buy_setup(df: pd.DataFrame) -> pd.Series:
         & (df["dev60"] >= float(PARAMS["ma_guard"]))
         & (df["ma20"] >= df["ma60"] * 0.94)
     )
-    squeeze_ok = (df["atr_ratio_slow"] <= df["atr_squeeze_low"]) | (df["squeeze_rank"] >= 0.92)
+    squeeze_ok = (df["atr_ratio_slow"] <= df["atr_squeeze_low"]) | (df["squeeze_ratio"] >= 0.92)
     pullback_ok = (
         (df["pullback_8"] >= float(PARAMS["pullback_min"]))
         & (df["pullback_8"] <= float(PARAMS["pullback_max"]))
@@ -645,7 +636,7 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    """低波动压缩后的放量回摆策略；所有 rolling/shift 均在 trade_date 排序后计算。"""
+    """动态宽度过滤的低波动压缩回摆策略；所有 rolling/shift 均在 trade_date 排序后计算。"""
     df = df.copy()
     df = _prepare_frame(df)
     df = _ensure_features(df)

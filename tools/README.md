@@ -32,26 +32,55 @@ python tools/run_curated_regression.py --group e2e
 python tools/run_curated_regression.py --group gate --dry-run
 ```
 
+## 公开包发布校验
+
+- `tools/audit_open_source.py`：检查公开包源码、文档、manifest 和依赖边界。
+- `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
+- `tools/audit_sample_data.py`：检查公开 sample data 的字段、排序、OHLCV 关系和 synthetic 声明。
+- `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性。
+- `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
+- `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
+- `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
+- `tools/smoke_public_snapshot.py`：导出公开 snapshot 后在 snapshot 内独立安装、测试、构建和运行示例。
+- `tools/smoke_remote_install.py`：从 TestPyPI/PyPI 等远端索引新建虚拟环境安装并运行公开示例。
+
+```powershell
+python tools/audit_open_source.py
+python tools/audit_public_hygiene.py
+python tools/audit_sample_data.py
+python tools/check_release_version.py
+python tools/export_public_repo.py --target output/public_repo_check --clean
+python tools/smoke_public_snapshot.py --target output/public_repo_smoke
+python -m build --outdir dist_public
+python tools/check_release_artifacts.py dist_public
+python tools/smoke_installed_wheel.py
+python tools/smoke_remote_install.py --version 0.1.0a0
+```
+
 ## 性能
 
 - `tools/perf_smoke.py`：offline smoke 性能基线。
 - `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径。
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
+- `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
 - `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
+- `tools/audit_maintainability.py`：活动源码超长文件预算，防止复杂度继续膨胀。
 
 ```powershell
 python tools/perf_smoke.py --repeat-runs 3
 python tools/hotpath_smoke.py
 python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
+python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
+python tools/audit_maintainability.py
 ```
 
 ## 数据
 
-- `tools/build_panel_parquet.py`：默认从 TuShare 在线行情构建本地 Parquet panel；显式 `--source summary_table` 时才读 MySQL 总表。
-- `tools/update_panel_cache.py`：日常增量刷新本地 panel，默认走 TuShare。
+- `tools/build_panel_parquet.py`：默认用 TuShare 拉正常上市股票列表，再依次从 MySQL 单股表全量流式写入本地 Parquet panel，并覆盖当前回测配置使用的 `data/panel_cache/stock_daily.parquet`。
+- `tools/update_panel_cache.py`：`build_panel_parquet.py` 的薄别名，默认追加 `--verify`。
 - `tools/check_summary_table_indexes.py`：检查 MySQL 总表索引。
 - `tools/prewarm_price_l2_cache.py`：预热 Parquet L2 行情缓存。
 - `tools/data_quality_audit.py`：数据质量审计。
@@ -59,12 +88,25 @@ python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 
 ```powershell
 python tools/update_panel_cache.py
-python tools/build_panel_parquet.py --start-date 20240101 --end-date 20260609 --output data/panel_cache/stock_daily --tushare-workers auto --verify
-python tools/build_panel_parquet.py --source summary_table --source-table stock_daily_all --output data/panel_cache/stock_daily --partition-by-year --replace --verify
+python tools/build_panel_parquet.py
+python tools/build_panel_parquet.py --db stock_data --verify
+python tools/build_panel_parquet.py --workers 4 --verify
+python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --dry-run
 python tools/data_quality_audit.py --target local-source
 ```
 
-`--tushare-workers auto` 为默认值，自动线程上限默认 4；如需调整可设置 `TUSHARE_AUTO_WORKERS_MAX` 或显式传入线程数。
+数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
+
+```powershell
+$env:TS_TOKENS="token1,token2"    # 或 $env:TS_TOKEN="token"
+$env:MYSQL_PASSWORD="..."
+```
+
+`build_panel_parquet.py` 只保留默认用途：TuShare 只用于 `stock_basic` 股票列表，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，全量模式默认覆盖旧 panel；写入采用临时文件，成功后再替换旧文件。
+
+默认 MySQL 库来自 `config.mysql.stock_db`，也可以显式传 `--db stock_data`。`--tushare-timeout` 控制 TuShare `stock_basic` 请求超时，默认 30 秒。
+
+`--workers auto` 为默认值，只使用多线程读取 MySQL，不启动多进程；自动线程上限默认 8，可用 `PANEL_MYSQL_AUTO_WORKERS_MAX` 调整。Parquet 写入仍在主线程完成。
 
 ## 策略
 

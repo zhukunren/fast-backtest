@@ -96,7 +96,7 @@ class Strategy(BaseStrategy):
 
 ## 7. A 股交易语义
 
-- 默认组合引擎为 `portfolio.engine=slot_broker`；`legacy` 保留用于高速历史对比，但不是严格现金撮合口径。
+- 默认组合引擎为 `portfolio.engine=broker`；`legacy` 保留用于高速历史对比，但不是严格现金撮合口径。
 - 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须使用 `exec_buy_timing=next_open`。
 - `exec_buy_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
 - `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。

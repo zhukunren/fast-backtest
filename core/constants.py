@@ -110,3 +110,7 @@ DEFAULT_LOCK_DD = -0.12       # 锁定回撤
 
 # 浮点容差
 FLOAT_TOLERANCE = 1e-9
+
+# 比例/FSM 状态切换容差。保留比通用浮点容差更严格的历史口径，
+# 但通过命名常量避免在风控、仓位比例比较中散落 magic number。
+RATIO_TOLERANCE = 1e-12

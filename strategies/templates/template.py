@@ -35,6 +35,58 @@ AI_RUNTIME_BOUNDARIES:
 - use_market_features=False 时，trade_function 输入 df 不包含 market_rank_specs 注入列。
 - 市场特征层输出建议使用 mf_ 前缀；最终 TopN 排序 score 只在 trade_function 中生成。
 
+AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
+本节说明 trade_function 返回信号后，框架如何处理成交、持仓和风控。
+
+1. 信号生成（t 日收盘）:
+   - trade_function(df) 返回 df，其中 buy_signal_raw=1 的行是买入候选
+   - sell_signal_raw=1 的行是卖出意图
+
+2. 择时过滤:
+   - use_index_timing=True 时：time_ok=False 的日期不允许新买入（已有持仓不受影响）
+   - use_board_timing=True 时：board_time_ok=False 的日期/板块组合不允许新买入
+
+3. 板块成分过滤:
+   - require_board_member=True 时：非 board_index_codes 成分股的买入候选被移除
+   - require_board_member=False 时：不做成分校验，只做板块日级择时开关
+
+4. TopN 选股:
+   - 对每个交易日，按 sort_spec 排序所有买入候选（"-score" 表示 score 越大越优先）
+   - 取前 STRATEGY_META["top_n"]（默认10）只进入待成交队列
+   - 平局处理：sort_spec 末尾自动追加 stock_code 作为稳定排序键
+
+5. 滚动仓位分配（portfolio_num_j/portfolio_num_i）:
+   - 总资金分为 j 个滚动仓位（默认5），每 j 天轮动一次
+   - 每个仓位再平均分为 i 个子仓位（默认2）
+   - 示例：j=5, i=2 → 共 10 个子仓位，每天轮动其中 2 个，持有周期约 5 天
+   - 目的：平滑买入时点，降低单日集中买入风险
+
+6. T+1 成交（t+1 日开盘）:
+   - 用 t+1 开盘价尝试成交 TopN 候选
+   - 涨停、停牌、无量（volume=0）的股票自动跳过
+   - 资金不足时按 sort_spec 优先级部分成交
+
+7. 持仓管理:
+   - 卖出信号在 t+1 开盘执行（同样受涨停/停牌限制）
+   - A 股 T+1 规则：当日买入不能当日卖出
+   - 交易成本：默认双边各 0.1%（可配置）
+
+8. 风控触发（净值 nv / 回撤 dd）:
+   - enable_nv=True 时：
+     净值 < nv_warn(0.9) → 后续仓位 × nv_ratio_warning(0.8)
+     净值 < nv_danger(0.8) → 后续仓位 × nv_ratio_danger(0.5)
+     净值 < nv_clear(0.5) → 后续仓位 × nv_ratio_clear(0.3)
+   - enable_dd=True 时：
+     回撤 < warn_dd(-0.05) → 后续仓位 × dd_ratio_warning(0.8)
+     回撤 < danger_dd(-0.08) → 后续仓位 × dd_ratio_danger(0.5)
+     回撤 < lock_dd(-0.12) → 后续仓位 × dd_ratio_lock(0.3)
+   - 净值风控和回撤风控可同时启用，取两者中更严格的仓位比例
+   - 风控不会主动平仓已有持仓，只限制新开仓位规模
+
+9. 净值计算:
+   - 每日结算：持仓市值（收盘价）+ 剩余现金 - 交易成本
+   - 净值曲线、回撤、夏普比率由框架自动计算
+
 模块职责:
 - 输入单只股票的日线 DataFrame，自由计算指标、因子、模型分数和中间列。
 - 输出 sort_spec 引用的排序列、买入条件 buy_cond、卖出条件 sell_cond。
@@ -78,10 +130,108 @@ AI_FEATURE_DECISION_RULES:
 - use_board_timing=True 且 require_board_member=False 时，board_index_codes 不能留空。
 - use_market_features=True 时，market_rank_specs[].feature_col 建议使用 mf_*，避免与最终 score 混名。
 
+AI_SWITCH_DECISION_TREE（开关配置决策树）:
+
+Q1: 需要横截面排名（如动量排名前20%、波动率最低10%）？
+├─ 是 → STRATEGY_META["use_market_features"] = True
+│       + 配置 market_rank_specs:
+│         [{"feature_col": "mf_mom", "rank_col": "mom_rank",
+│           "pct_col": "mom_pct_rank", "count_col": "mom_rank_count", "ascending": False}]
+│       + build_market_features() 生成 mf_mom（单票时序因子）
+│       + 框架拼接全市场后，按日期对 mf_mom 计算 rank/pct_rank/count 并注入 trade_function
+│       + trade_function() 使用注入的 mom_pct_rank 生成 score 或 buy_cond
+│       + 注意：feature_col 使用 mf_* 前缀，最终 score 仍在 trade_function 中生成
+└─ 否 → use_market_features = False（默认）
+        + trade_function 内自由计算单票指标
+        + 不会收到任何 *_rank/*_pct_rank/*_rank_count 注入列
+
+Q2: 需要大盘择时（指数趋势不好时不买入）？
+├─ 是 → STRATEGY_META["use_index_timing"] = True
+│       + 修改 build_time_ok() 的 <editable id="index_code"> 和 <editable id="timing_filter">
+│       + 保持 apply_now=False（默认），让框架在信号处理阶段统一过滤
+│       + 效果：time_ok=False 的日期不允许新买入（已有持仓不受影响）
+└─ 否 → use_index_timing = False（默认）
+
+Q3: 需要限制股票池到特定板块？
+├─ 是 → 进一步选择：
+│   ├─ 只要是板块成分股就行（不管板块指数涨跌）
+│   │   → STRATEGY_META["require_board_member"] = True
+│   │   → STRATEGY_META["board_index_codes"] = ["885720"]  # 必填，如人工智能板块
+│   │   → STRATEGY_META["use_board_timing"] = False
+│   │   → 效果：只有板块成分股的买入候选能通过，不看板块指数趋势
+│   │
+│   └─ 要同时满足"是成分股" + "板块指数趋势向上"
+│       → STRATEGY_META["require_board_member"] = True
+│       → STRATEGY_META["use_board_timing"] = True
+│       → STRATEGY_META["board_index_codes"] = ["885720"]  # 必填
+│       → 修改 build_board_time_ok() 的 <editable id="board_timing_filter">
+│       → 效果：非成分股被过滤 + board_time_ok=False 的日期该板块成分股不能买入
+│
+└─ 否 → 只想做板块指数择时（不限制成分）？
+    ├─ 是 → STRATEGY_META["use_board_timing"] = True
+    │       → STRATEGY_META["require_board_member"] = False
+    │       → STRATEGY_META["board_index_codes"] = ["885720"]  # 必填，不能留空
+    │       → 修改 build_board_time_ok() 的 <editable id="board_timing_filter">
+    │       → 效果：板块指数不好时，全市场都不允许买入（相当于板块级大盘择时）
+    │
+    └─ 否 → require_board_member = False, use_board_timing = False（默认）
+
+Q4: 需要风控（净值回撤时自动减仓）？
+├─ 净值风控（净值 < 阈值触发）
+│   → STRATEGY_META["risk_control"]["enable_nv"] = True
+│   → 调整 nv_warn/nv_danger/nv_clear 和对应 ratio
+│   → 示例：净值 < 0.9 时，后续仓位 × 0.8
+│
+├─ 回撤风控（回撤 < 阈值触发，负值）
+│   → STRATEGY_META["risk_control"]["enable_dd"] = True
+│   → 调整 warn_dd/danger_dd/lock_dd 和对应 ratio
+│   → 示例：回撤 < -0.05 时，后续仓位 × 0.8
+│
+└─ 两者可同时启用，取更严格的仓位比例
+    → 风控不会主动平仓，只限制新开仓规模
+
 输入字段:
 - 必备: trade_date, stock_code, open, high, low, close, volume。
 - 常用可选字段: stock_name, amount, net_mf_amount, net_amount, net_amount_rate, pre_close, pct_chg。
 - amount 遵循项目 TuShare 千元口径；net_mf_amount/net_amount 为万元口径。
+
+输入数据详细说明:
+  trade_function(df) 接收的 df 是单只股票的日线数据，至少包含以下字段：
+
+  必备字段（保证存在）:
+  - trade_date: 交易日期（str/datetime），框架会统一转为 datetime64[ns] 并排序
+  - stock_code: 股票代码（str），格式如 "000001.SZ", "600000.SH"
+  - open: 开盘价（float）
+  - high: 最高价（float）
+  - low: 最低价（float）
+  - close: 收盘价（float）
+  - volume: 成交量（float），单位：股
+
+  常见可选字段（可能存在，使用前建议检查）:
+  - stock_name: 股票名称（str）
+  - amount: 成交额（float），单位：千元（TuShare 口径，注意不是元）
+  - pre_close: 前收盘价（float）
+  - pct_chg: 涨跌幅（float），单位：%（如 5.02 表示涨 5.02%）
+  - net_mf_amount: 主力净流入（float），单位：万元（不是千元）
+  - net_amount: 大单净流入（float），单位：万元
+  - net_amount_rate: 大单净流入占比（float），如 0.15 表示 15%
+
+  市场特征注入字段（仅 use_market_features=True 时存在）:
+  - market_rank_specs 声明的所有 feature_col（由 build_market_features 返回）
+  - 框架生成的 rank_col, pct_col, count_col（每个 spec 一组）
+  - market_feature_passthrough_cols 声明的额外特征列
+
+  数据特征:
+  - df 按 trade_date 升序排列（框架已在预处理区完成，AI 不要反向排序）
+  - 通常包含该股票从回测开始日期到结束日期的所有交易日
+  - 停牌日、未上市日可能缺失（某些股票的 df 可能很短）
+  - 历史数据前复权（框架负责处理，AI 不用关心复权逻辑）
+
+  使用建议:
+  - 计算指标前检查字段是否存在: if 'amount' in df.columns
+  - 可选字段可能存在 NaN，使用前建议 fillna 或 dropna
+  - volume=0 的日期通常是停牌或异常，建议过滤
+  - pct_chg 可能与 close/pre_close 计算结果有微小差异（数据源精度问题）
 
 生成规则:
 - rolling()/shift()/pct_change() 之前必须保证数据已按 trade_date 升序排列；本模板已在
@@ -96,10 +246,163 @@ AI_FEATURE_DECISION_RULES:
 - 严禁使用未来数据，例如 shift(-1)、未来窗口、把 t+1 价格用于 t 日信号。
 - use_market_features=False 时，禁止引用 market_rank、market_pct_rank、market_rank_count 或其它未自行生成的 *_rank/*_pct_rank/*_rank_count 注入列。
 
+SORT_SPEC 排序规则详细说明:
+  sort_spec 决定同一天多个买入候选之间的优先级，用于 TopN 选股。
+
+  支持三种写法:
+  1) 逗号分隔字符串: "-score, volume"
+     → score 降序（"-"前缀），volume 升序
+  2) 列表: ["-score", "volume"]
+     → 同上
+  3) 二元组列表: [("score", False), ("volume", True)]
+     → ("列名", ascending)，False=降序，True=升序
+
+  排序逻辑:
+  - 按 sort_spec 顺序依次排序（pandas sort_values 的 by 参数）
+  - "-" 前缀表示降序（越大越优先），无前缀表示升序（越小越优先）
+  - 框架自动在末尾追加 stock_code 作为稳定排序键（避免平局时顺序不稳定）
+  - NaN 值会排到末尾（降序时）或开头（升序时），建议填充为极值：
+      df['score'] = df['score'].fillna(-1e9)  # 降序时填极小值
+      df['risk'] = df['risk'].fillna(1e9)     # 升序时填极大值
+
+  TopN 选股流程:
+  1) 对每个交易日，收集所有 buy_signal_raw=1 的买入候选
+  2) 按 sort_spec 排序（同时考虑多个字段）
+  3) 取前 STRATEGY_META.get("top_n", 10) 只进入待成交队列
+  4) 若候选不足 TopN，全部入选
+
+  常见用法示例:
+  # 示例 1: 单一 score 降序
+  STRATEGY_META["sort_spec"] = ["-score"]
+  df['score'] = df['mom_20'] * 1.5 + df['vol_ratio'] * 0.5
+  df['score'] = df['score'].fillna(-1e9)
+
+  # 示例 2: 动量优先，动量相同时选流动性高的
+  STRATEGY_META["sort_spec"] = ["-mom_20", "-volume"]
+  df['mom_20'] = df['close'].pct_change(20).fillna(-1e9)
+
+  # 示例 3: 使用市场排名（低 pct_rank 优先，即排名靠前优先）
+  STRATEGY_META["sort_spec"] = ["mom_pct_rank"]  # 升序，0.0 最优先
+  # 注意：pct_rank 已经是 0~1，0=最优，不需要 "-" 前缀
+
+  # 示例 4: 组合排序
+  STRATEGY_META["sort_spec"] = ["-signal_strength", "-volume", "volatility"]
+  # 先按 signal_strength 降序，相同则按 volume 降序，再相同则按 volatility 升序
+
+  注意事项:
+  - sort_spec 引用的列必须在 trade_function 返回的 df 中存在
+  - 列必须是数值型（int/float），不能是 str/bool
+  - 不要把 buy_cond/sell_cond 放入 sort_spec（它们是 bool，不是排序依据）
+  - 横截面排名列（*_pct_rank）通常不加 "-"（0=最优，升序）
+  - 自定义 score 通常加 "-"（越大越好，降序）
+
+常见指标计算最佳实践:
+  # 均线（移动平均）
+  df['ma20'] = df['close'].rolling(20, min_periods=20).mean()
+  # min_periods=20 确保前 19 天是 NaN，避免样本不足时的误导信号
+
+  # 动量（收益率）
+  df['mom_20'] = df['close'].pct_change(20)  # 20 日收益率
+  df['mom_60'] = df['close'].pct_change(60)  # 60 日收益率
+  # 注意：pct_change(1) 是 (close[t] - close[t-1]) / close[t-1]，不是未来数据
+
+  # 波动率（标准差）
+  df['ret_1'] = df['close'].pct_change(1)
+  df['vol_20'] = df['ret_1'].rolling(20, min_periods=20).std()
+  # 先算收益率，再算滚动标准差
+
+  # 量能比（成交量相对均值）
+  df['vol_ma_20'] = df['volume'].rolling(20, min_periods=20).mean()
+  df['vol_ratio'] = df['volume'] / df['vol_ma_20']
+  df['vol_ratio'] = df['vol_ratio'].replace([np.inf, -np.inf], np.nan)
+  # 替换无穷值为 NaN，避免除零错误
+
+  # 资金流指标（需要 amount 字段）
+  if 'amount' in df.columns:
+      df['amount_ma_20'] = df['amount'].rolling(20, min_periods=20).mean()
+      df['amount_ratio'] = df['amount'] / df['amount_ma_20']
+      df['amount_ratio'] = df['amount_ratio'].replace([np.inf, -np.inf], np.nan)
+
+  # 布林带
+  df['ma20'] = df['close'].rolling(20, min_periods=20).mean()
+  df['std20'] = df['close'].rolling(20, min_periods=20).std()
+  df['upper'] = df['ma20'] + 2 * df['std20']
+  df['lower'] = df['ma20'] - 2 * df['std20']
+  df['bb_position'] = (df['close'] - df['lower']) / (df['upper'] - df['lower'])
+  # bb_position: 0=下轨, 0.5=中轨, 1.0=上轨
+
+  # RSI（相对强弱指标）
+  delta = df['close'].diff(1)
+  gain = delta.where(delta > 0, 0.0)
+  loss = -delta.where(delta < 0, 0.0)
+  avg_gain = gain.rolling(14, min_periods=14).mean()
+  avg_loss = loss.rolling(14, min_periods=14).mean()
+  rs = avg_gain / avg_loss.replace(0, np.nan)
+  df['rsi_14'] = 100.0 - (100.0 / (1.0 + rs))
+
+  # MACD
+  ema_12 = df['close'].ewm(span=12, adjust=False).mean()
+  ema_26 = df['close'].ewm(span=26, adjust=False).mean()
+  df['macd'] = ema_12 - ema_26
+  df['macd_signal'] = df['macd'].ewm(span=9, adjust=False).mean()
+  df['macd_hist'] = df['macd'] - df['macd_signal']
+
+  # 归一化技巧（把任意尺度映射到 0~1）
+  raw_score = df['mom_20'] * 1.5 + df['vol_ratio'] * 0.5
+  df['signal_strength'] = 0.5 + 0.5 * np.tanh(raw_score * 3.0)
+  # tanh(x*3) 把 x ∈ [-∞, +∞] 压缩到 (-1, 1)，再平移缩放到 (0, 1)
+
+  # 处理 NaN 和无穷值
+  df['score'] = df['score'].replace([np.inf, -np.inf], np.nan).fillna(-1e9)
+  # 先替换无穷值，再填充 NaN
+
 验证命令:
 - python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
 - python tests/test_offline_smoke.py
 - python tools/perf_smoke.py
+
+策略开发完整流程（AI 参考）:
+  1. 确定策略类型和目标
+     - 动量策略？均值回归？低波动？多因子？
+     - 需要横截面排名吗？需要大盘/板块择时吗？
+
+  2. 配置 STRATEGY_META
+     - 根据 AI_SWITCH_DECISION_TREE 选择开关
+     - use_market_features / use_index_timing / require_board_member
+     - 配置 market_rank_specs（如果需要横截面排名）
+     - 配置 portfolio_num_j / portfolio_num_i（默认 5/2 即可）
+     - 配置 risk_control（可选）
+
+  3. 修改 STRATEGY_SEMANTICS / STRATEGY_DESCRIPTION
+     - 用自然语言描述策略逻辑（帮助后续理解和比较）
+
+  4. 编写 build_market_features()（如果 use_market_features=True）
+     - 只生成单票时序因子（mf_* 前缀）
+     - 返回所有 market_rank_specs[].feature_col
+     - 不要做横截面 rank，不要生成最终 score
+
+  5. 编写 trade_function()
+     - 在 <editable id="indicators"> 区生成交易层指标
+     - 在 <editable id="topn_features"> 区生成 sort_spec 引用的排序列
+     - 在 <editable id="conditions"> 区生成 buy_cond/sell_cond
+     - 不要修改 apply_guardrails 调用
+
+  6. 验证策略（必须）
+     python tools/strategy_static_check.py <your_strategy.py>
+     - 检查 sort_spec 列是否存在
+     - 检查是否有未来数据
+     - 检查复杂度是否超预算
+
+  7. 运行回测
+     python main.py  # 或通过 Web 界面运行
+     - 查看净值曲线、回撤、夏普比率
+     - 检查成交记录、持仓变化
+
+  8. 调优（可选）
+     - 调整阈值（buy_threshold / sell_threshold）
+     - 调整指标参数（均线周期、动量窗口）
+     - 调整 TopN 数量
+     - 启用风控
 
 AI_SELF_CHECKLIST:
 - STRATEGY_META["sort_spec"] 引用的列是否在 trade_function 返回 df 中存在？
@@ -113,6 +416,118 @@ AI_SELF_CHECKLIST:
 - buy_threshold/sell_threshold 是否只作用于 0~1 归一化信号列，而不是任意尺度 score？
 - use_board_timing 或 require_board_member=True 时，board_index_codes 是否符合预期？
 - STRATEGY_DESCRIPTION 是否和实际条件、排序字段一致？
+
+AI_COMMON_MISTAKES（常见错误与正确写法）:
+
+错误 1: 在单票 df 内做横截面排名
+❌ 错误写法:
+    df['mom_rank'] = df.groupby('trade_date')['mom_20'].rank()  # 单票 df 只有一只股票，groupby 无意义
+
+✓ 正确写法:
+    # 1) STRATEGY_META["use_market_features"] = True
+    # 2) STRATEGY_META["market_rank_specs"] = [
+    #      {"feature_col": "mf_mom", "rank_col": "mom_rank",
+    #       "pct_col": "mom_pct_rank", "count_col": "mom_rank_count", "ascending": False}]
+    # 3) build_market_features() 生成 mf_mom
+    # 4) 框架拼接全市场后按日期计算 rank 并注入 trade_function
+    # 5) trade_function() 直接使用 df['mom_pct_rank']
+
+错误 2: apply_now=False 时手动过滤 time_ok
+❌ 错误写法:
+    timing_ok = apply_timing_filter(..., apply_filter=False)
+    buy_cond = entry_gate & (df['signal_strength'] >= 0.7) & timing_ok  # 多余，框架会再过滤一次
+
+✓ 正确写法:
+    # apply_now=False（默认）时，不要在 buy_cond 中使用 timing_ok
+    buy_cond = entry_gate & (df['signal_strength'] >= 0.7)
+    # 框架在信号处理阶段自动按 time_ok 过滤
+
+说明: apply_now=True 仅用于特殊场景（需要在 trade_function 内立即看到过滤结果）
+
+错误 3: 循环计算指标（性能差）
+❌ 错误写法:
+    df['score'] = 0.0
+    for i in range(len(df)):
+        df.loc[i, 'score'] = (
+            df.loc[i, 'mom_20'] * 1.5 +
+            df.loc[i, 'vol_ratio'] * 0.5
+        )  # 1000 行数据可能耗时数秒
+
+✓ 正确写法:
+    df['score'] = df['mom_20'] * 1.5 + df['vol_ratio'] * 0.5  # 向量化，毫秒级完成
+
+错误 4: 使用未来数据
+❌ 错误写法:
+    df['next_ret'] = df['close'].pct_change(-1)  # 负周期 = 未来收益
+    buy_cond = df['next_ret'] > 0.02  # 用未来涨跌决定今天买入
+
+✓ 正确写法:
+    df['past_ret'] = df['close'].pct_change(1)  # 正周期 = 历史收益
+    buy_cond = df['past_ret'] > 0.02  # 用历史数据生成信号
+
+错误 5: sort_spec 列包含 NaN 未处理
+❌ 错误写法:
+    df['score'] = df['mom_20'] + df['vol_ratio']  # 某些行可能是 NaN
+    # TopN 排序时 NaN 可能排到前面或被跳过
+
+✓ 正确写法:
+    df['score'] = (df['mom_20'] + df['vol_ratio']).fillna(-1e9)  # NaN 填极小值，排到末尾
+
+错误 6: 手写标准信号列
+❌ 错误写法:
+    df['buy_signal_raw'] = 1 if buy_cond else 0  # 绕过 apply_guardrails
+    df['direction'] = 'buy'
+
+✓ 正确写法:
+    buy_cond = entry_gate & (df['signal_strength'] >= 0.7)
+    sell_cond = df['signal_strength'] <= 0.35
+    df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])  # 统一写入
+
+错误 7: rolling/shift 前未排序
+❌ 错误写法:
+    df['ma20'] = df['close'].rolling(20).mean()  # df 可能乱序
+    df['ret'] = df['close'].pct_change(1)
+
+✓ 正确写法:
+    df = df.sort_values('trade_date', kind='mergesort')  # 模板已在预处理区排序
+    df['ma20'] = df['close'].rolling(20).mean()
+    df['ret'] = df['close'].pct_change(1)
+
+说明: 本模板已在 trade_function 预处理区排序，AI 不要反向排序
+
+错误 8: board_index_codes 配置错误
+❌ 错误写法:
+    STRATEGY_META = {
+        "use_board_timing": True,
+        "require_board_member": False,
+        "board_index_codes": [],  # 空列表，会触发 ValueError
+    }
+
+✓ 正确写法:
+    STRATEGY_META = {
+        "use_board_timing": True,
+        "require_board_member": False,
+        "board_index_codes": ["885720"],  # 必须显式指定板块代码
+    }
+
+错误 9: 混淆 signal_strength 和 score 的尺度
+❌ 错误写法:
+    df['score'] = df['mom_20'] * 100  # score 范围 -50 ~ +80
+    buy_threshold = 0.70  # 阈值用于 0~1 的 signal_strength，不适用于任意尺度的 score
+    buy_cond = df['score'] >= buy_threshold  # 逻辑错误
+
+✓ 正确写法（方案 1 - 归一化 signal_strength + 阈值）:
+    df['signal_strength'] = 0.5 + 0.5 * np.tanh(df['mom_20'] * 3.0)  # 归一化到 0~1
+    df['score'] = df['signal_strength']  # TopN 排序也用归一化值
+    buy_threshold = 0.70
+    buy_cond = df['signal_strength'] >= buy_threshold
+
+✓ 正确写法（方案 2 - 任意尺度 score + 直接阈值）:
+    df['score'] = df['mom_20'] * 100  # 任意尺度
+    buy_cond = df['score'] >= 5.0  # 阈值匹配 score 的实际尺度
+    sell_cond = df['score'] <= -3.0
+
+说明: 默认示例使用方案 1；AI 可改用方案 2，但阈值要匹配 score 的实际范围
 """
 
 from __future__ import annotations
@@ -234,6 +649,40 @@ STRATEGY_LIMITS = {
 #      每个 rank 独立过滤自身 NaN，因此不同因子的 count_col 可以不同。
 #   4) trade_function(df) 会收到这些注入列；若策略需要横截面排名，
 #      必须在 trade_function 中使用这些 rank/pct_rank/count 列生成 score/buy_cond/sell_cond。
+#
+# MARKET_RANK_SPECS 详细说明:
+#   每个 spec 是一个字典，包含以下字段：
+#   - feature_col: 源特征列名，由 build_market_features() 返回（建议 mf_* 前缀）
+#   - rank_col: 框架生成的排名列名，1 = 最优，越大越差（整数）
+#   - pct_col: 框架生成的百分位列名，0.0 = 最优，1.0 = 最差（浮点数 0~1）
+#   - count_col: 框架生成的有效样本数列名（该日期非 NaN 的股票数量）
+#   - ascending: 排序方向，False = 因子越大越好（降序排名），True = 因子越小越好（升序排名）
+#
+#   示例 1: 动量因子（越大越好）
+#     {"feature_col": "mf_mom", "rank_col": "mom_rank",
+#      "pct_col": "mom_pct_rank", "count_col": "mom_rank_count", "ascending": False}
+#     → mf_mom 最大的股票 mom_rank=1, mom_pct_rank≈0.0
+#     → mf_mom 最小的股票 mom_rank=count, mom_pct_rank≈1.0
+#
+#   示例 2: 波动率因子（越小越好）
+#     {"feature_col": "mf_vol", "rank_col": "vol_rank",
+#      "pct_col": "vol_pct_rank", "count_col": "vol_rank_count", "ascending": True}
+#     → mf_vol 最小的股票 vol_rank=1, vol_pct_rank≈0.0
+#     → mf_vol 最大的股票 vol_rank=count, vol_pct_rank≈1.0
+#
+#   trade_function 使用示例:
+#     # 选动量前 20% 且波动率后 50%（低波）的股票
+#     buy_cond = (df['mom_pct_rank'] <= 0.2) & (df['vol_pct_rank'] >= 0.5)
+#     # 或者组合成 score
+#     df['score'] = (1.0 - df['mom_pct_rank']) * 0.6 + df['vol_pct_rank'] * 0.4
+#
+#   注入时机: build_market_features 返回后、trade_function 调用前
+#   注入列: feature_col + rank_col + pct_col + count_col + market_feature_passthrough_cols
+#
+# MARKET_FEATURE_PASSTHROUGH_COLS 说明:
+#   除了 rank 源 feature_col，还可以声明其它需要原样注入 trade_function 的列
+#   示例: ["mf_trend_strength", "mf_liquidity_score"]
+#   用途: 中间特征列，不需要 rank，但 trade_function 需要用它们组合 score 或条件
 # ==========================================================
 STRATEGY_META = {
     "sort_spec": ["-score"],
@@ -244,29 +693,43 @@ STRATEGY_META = {
     "use_board_timing": False,  # 高级功能默认关闭；需要板块指数择时时再显式启用
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表；仅 require_board_member=True 时空值可回退全部板块
     "require_board_member": False,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
-    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位,>=2
-    "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位,>=2
+    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位，每j天轮动一次，>=2
+    "portfolio_num_i": 2,  # 每个仓位平均分i个子仓位，总共 j*i 个子仓位，>=2
+    # 示例：j=5, i=2 → 10个子仓位，每天轮动2个（即1个主仓位），持有周期约5天
+    # 目的：平滑买入时点，避免单日集中买入/卖出
+
     "risk_control": {
+        # === 净值风控（enable_nv=True 启用）===
+        # 净值 = 当前总资产 / 初始资金，< 1.0 表示亏损
         "enable_nv": False,   # 净值风控开关
+        # 净值触发阈值（净值 < 阈值时触发对应档位）
+        "nv_warn": 0.9,       # 亏损 10% 触发 warning
+        "nv_danger": 0.8,     # 亏损 20% 触发 danger
+        "nv_clear": 0.5,      # 亏损 50% 触发 clear
+        # 净值风控仓位比例（触发后，新开仓位 × 对应比例）
+        "nv_ratio_normal": 1.0,    # 正常：100% 仓位
+        "nv_ratio_warning": 0.8,   # 警告：80% 仓位（净值 < 0.9）
+        "nv_ratio_danger": 0.5,    # 危险：50% 仓位（净值 < 0.8）
+        "nv_ratio_clear": 0.3,     # 清仓：30% 仓位（净值 < 0.5）
+
+        # === 回撤风控（enable_dd=True 启用）===
+        # 回撤 = (当前净值 - 历史最高净值) / 历史最高净值，负值表示从高点回撤
         "enable_dd": False,   # 回撤风控开关
-        # 净值触发阈值（净值 < 阈值触发对应状态）
-        "nv_warn": 0.9,
-        "nv_danger": 0.8,
-        "nv_clear": 0.5,
-        # 回撤阈值（负值）：warning/danger/lock
-        "warn_dd": -0.05,
-        "danger_dd": -0.08,
-        "lock_dd": -0.12,
-        # 风控仓位比例（净值风控）
-        "nv_ratio_normal": 1.0,
-        "nv_ratio_warning": 0.8,
-        "nv_ratio_danger": 0.5,
-        "nv_ratio_clear": 0.3,
-        # 风控仓位比例（回撤风控）
-        "dd_ratio_normal": 1.0,
-        "dd_ratio_warning": 0.8,
-        "dd_ratio_danger": 0.5,
-        "dd_ratio_lock": 0.3,
+        # 回撤触发阈值（回撤 < 阈值时触发，负值）
+        "warn_dd": -0.05,     # 回撤 5% 触发 warning
+        "danger_dd": -0.08,   # 回撤 8% 触发 danger
+        "lock_dd": -0.12,     # 回撤 12% 触发 lock
+        # 回撤风控仓位比例（触发后，新开仓位 × 对应比例）
+        "dd_ratio_normal": 1.0,    # 正常：100% 仓位
+        "dd_ratio_warning": 0.8,   # 警告：80% 仓位（回撤 < -5%）
+        "dd_ratio_danger": 0.5,    # 危险：50% 仓位（回撤 < -8%）
+        "dd_ratio_lock": 0.3,      # 锁定：30% 仓位（回撤 < -12%）
+
+        # === 风控机制说明 ===
+        # 1. 净值风控和回撤风控可同时启用，取两者中更严格的仓位比例
+        # 2. 风控只影响新开仓位，不会主动平仓已有持仓
+        # 3. 示例：净值 0.85（warning档）+ 回撤 -6%（warning档）→ 新仓位 × min(0.8, 0.8) = 0.8
+        # 4. 示例：净值 0.75（danger档）+ 回撤 -10%（danger档）→ 新仓位 × min(0.5, 0.5) = 0.5
     },
 }
 

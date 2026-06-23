@@ -651,6 +651,8 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
         return PanelPreloadResult(panel=panel, frames_by_stock={})
 
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
+    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
     with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
         with patch(
             "backtest.engine_batch_worker.backtest_one_stock",
@@ -672,6 +674,63 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
     assert result.signal_frames["BBB.SZ"]["score"].tolist() == [3.0]
 
 
+def test_run_backtest_all_stocks_panel_signals_default_keeps_per_stock_trade_function(monkeypatch):
+    cfg = _make_cfg()
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["AAA.SZ"],
+            "open": [1.0],
+            "high": [1.2],
+            "low": [0.9],
+            "close": [10.0],
+            "volume": [100.0],
+            "score": [1.0],
+        }
+    )
+    frames = {"AAA.SZ": panel.copy()}
+
+    def _unexpected_build_panel_signals(raw: pd.DataFrame) -> pd.DataFrame:
+        raise AssertionError("build_panel_signals should require panel signal hook to be enabled")
+
+    strategy = SimpleNamespace(build_panel_signals=_unexpected_build_panel_signals)
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+        strategy=strategy,
+    )
+    seen: list[str] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        assert kwargs["split_frames"] is True
+        return PanelPreloadResult(panel=panel, frames_by_stock=frames)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append(stock_code)
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
+    monkeypatch.delenv("PRICE_PANEL_USE_SIGNAL_HOOK", raising=False)
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            result = run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert seen == ["AAA.SZ"]
+    assert [row["stock_code"] for row in result.summaries] == ["AAA.SZ"]
+
+
 def test_run_backtest_all_stocks_auto_reads_parquet_panel_signals(tmp_path, monkeypatch):
     cfg = _make_cfg()
     cfg.panel = SimpleNamespace(
@@ -681,6 +740,7 @@ def test_run_backtest_all_stocks_auto_reads_parquet_panel_signals(tmp_path, monk
         batch_codes=0,
         read_workers=1,
         inject_market_rank=False,
+        use_signal_hook=True,
     )
     panel_path = tmp_path / "stock_daily"
     year_dir = panel_path / "year=2024"

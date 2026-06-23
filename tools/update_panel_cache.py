@@ -1,4 +1,4 @@
-"""Daily Parquet panel cache refresh entrypoint."""
+"""Thin alias for the default Parquet panel rebuild."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,12 +18,6 @@ def _has_option(args: list[str], option: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(argv or [])
-    if not _has_option(args, "--output"):
-        args.extend(["--output", "data/panel_cache/stock_daily"])
-    if not _has_option(args, "--incremental-days"):
-        args.extend(["--incremental-days", "10"])
-    if not _has_option(args, "--partition-by-year"):
-        args.append("--partition-by-year")
     if not _has_option(args, "--verify"):
         args.append("--verify")
     return build_panel_parquet_main(args)

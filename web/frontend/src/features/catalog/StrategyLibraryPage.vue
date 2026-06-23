@@ -47,6 +47,13 @@ interface LogViewRow {
   detail: string
 }
 
+interface CatalogSummaryCard {
+  label: string
+  value: string
+  note: string
+  tone: 'primary' | 'positive' | 'risk' | 'neutral'
+}
+
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
 const libraryExportCsvUrl = libraryExportUrl('csv')
 const libraryExportJsonUrl = libraryExportUrl('json')
@@ -77,16 +84,66 @@ const backtestStatusText = computed(() => {
   return parts.join(' · ')
 })
 
+const catalogSummaryCards = computed<CatalogSummaryCard[]>(() => {
+  const overview = catalog.value?.overview
+  if (!overview) return []
+
+  const total = Number(overview.total || 0)
+  const completed = Number(overview.completed || 0)
+  const cached = Number(overview.cached || 0)
+  const positive = Number(overview.positive || 0)
+  const highRisk = Number(overview.high_risk || 0)
+  const completionRate = typeof overview.completion_rate === 'number'
+    ? overview.completion_rate
+    : (total ? cached / total : 0)
+  const best = overview.best
+  const bestName = String(best?.title || best?.name || '').trim()
+  const bestReturn = formatPercentValue(best?.cum_return)
+
+  return [
+    {
+      label: '策略总数',
+      value: String(total),
+      note: `${completed} 个已回测`,
+      tone: 'primary',
+    },
+    {
+      label: '缓存覆盖',
+      value: formatPercentValue(completionRate),
+      note: `${cached} 个缓存记录`,
+      tone: 'neutral',
+    },
+    {
+      label: '正收益策略',
+      value: String(positive),
+      note: `平均收益 ${formatPercentValue(overview.avg_return)}`,
+      tone: 'positive',
+    },
+    {
+      label: '高回撤策略',
+      value: String(highRisk),
+      note: '最大回撤不低于 25%',
+      tone: highRisk ? 'risk' : 'neutral',
+    },
+    {
+      label: '最佳策略',
+      value: bestName || '-',
+      note: bestName ? `${bestReturn} · ${formatCatalogTimestamp(overview.latest_timestamp)}` : '暂无完成记录',
+      tone: 'primary',
+    },
+  ]
+})
+
 const governanceCards = computed(() => {
   const overview = health.value?.overview
   if (!overview) return []
   return [
     { label: '策略目录', value: `${overview.total} 个`, valueClass: '' },
-    { label: '健康', value: `${overview.ok} 个`, valueClass: 'metric-up' },
-    { label: '需关注', value: `${overview.warning} 个`, valueClass: overview.warning ? 'metric-down' : '' },
-    { label: '错误', value: `${overview.error} 个`, valueClass: overview.error ? 'metric-down' : '' },
+    { label: '健康', value: `${overview.ok} 个`, valueClass: 'metric-ok' },
+    { label: '需关注', value: `${overview.warning} 个`, valueClass: overview.warning ? 'metric-risk' : '' },
+    { label: '错误', value: `${overview.error} 个`, valueClass: overview.error ? 'metric-risk' : '' },
     { label: '有效缓存', value: `${overview.valid_cache} 个`, valueClass: '' },
-    { label: '失效缓存', value: `${overview.invalid_cache + overview.failed_cache} 个`, valueClass: overview.invalid_cache + overview.failed_cache ? 'metric-down' : '' },
+    { label: '失效缓存', value: `${overview.invalid_cache + overview.failed_cache} 个`, valueClass: overview.invalid_cache + overview.failed_cache ? 'metric-risk' : '' },
   ]
 })
 
@@ -252,6 +309,16 @@ async function loadBacktestStatus() {
 function formatLogTimestamp(value: unknown): string {
   const text = String(value || '').trim()
   return text ? text.replace('T', ' ').slice(0, 19) : '-'
+}
+
+function formatCatalogTimestamp(value: unknown): string {
+  const text = String(value || '').trim()
+  return text ? text.replace('T', ' ').slice(0, 16) : '-'
+}
+
+function formatPercentValue(value?: number | null): string {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '-'
+  return `${(value * 100).toFixed(1)}%`
 }
 
 function normalizeLogLevel(value: unknown): string {
@@ -457,6 +524,19 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
+
+    <section v-if="catalogSummaryCards.length" class="catalog-summary-strip" aria-label="策略库概览">
+      <article
+        v-for="card in catalogSummaryCards"
+        :key="card.label"
+        class="catalog-summary-item"
+        :class="`catalog-summary-${card.tone}`"
+      >
+        <span class="catalog-summary-label">{{ card.label }}</span>
+        <strong class="catalog-summary-value">{{ card.value }}</strong>
+        <span class="catalog-summary-note">{{ card.note }}</span>
+      </article>
+    </section>
 
     <CompareToolbar
       :items="selectedItems"

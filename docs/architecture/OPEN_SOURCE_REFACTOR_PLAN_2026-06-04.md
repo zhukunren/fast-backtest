@@ -1,34 +1,44 @@
-# 高质量开源重构方案（2026-06-04）
+# 高质量开源重构方案（10 分执行版，2026-06-04）
 
 ## 结论
 
-当前仓库不应直接开源。核心问题不是引擎不可用，而是公开项目的第一体验、安装路径、示例、API 门面、许可证、CI 和发布治理还不满足高质量开源项目标准。
+当前仓库不应直接开源。核心问题不是引擎不可用，而是公开项目的第一体验、安装路径、示例、API 门面、许可证、CI、发布治理和公开仓库边界还不满足 10 分开源项目标准。
+
+本版目标不是把计划写得更大，而是把它调整为可执行的 10 分路线：先交付干净、可安装、可离线验证的公开包，再补齐交互体验、文档站、社区机制、性能证据和 Beta 验证。10 分判定以发布前可控质量为主；持续维护活跃度和外部认可列入发布后指标，不作为 `0.1.0` 的阻塞。
 
 本轮开源重构不以“继续减少内部文件数”为首要目标。正确目标是：
 
 1. 建立稳定、简洁、可安装的公开 Python 包。
 2. 用 `jshs` 这样的主包名暴露少量用户级 API。
-3. 把现有复杂实现收进 `_internal`，不作为公开契约。
+3. 先通过薄门面隐藏现有复杂实现，再分阶段迁入 `_internal`。
 4. 提供可离线运行的 examples 和 sample data。
-5. 建立测试、类型、格式、性能、文档、发布的完整质量门禁。
-6. 公开前移除或隔离 Web、V2、生成策略、私有配置和历史实验链路。
+5. 建立测试、类型、格式、性能、文档、安全、发布的完整质量门禁。
+6. 公开前从公开仓库第一屏移除或隔离 Web、V2/V3、生成策略、私有配置、历史实验链路和内部管理材料。
+7. 将运行依赖、可选依赖和开发依赖分层，避免 fresh install 被数据库、Web 或测试依赖污染。
+8. 对 README 中的性能、安全和功能承诺提供可复现证据。
 
 高质量开源的验收标准不是“能在 GitHub 上看到代码”，而是一个陌生用户能在 5 分钟内完成安装、运行示例、理解策略契约，并相信项目是可维护的。
+
+推荐使用 `opensource-release` 分支或独立公开仓库承载发布内容。内部主仓可以继续保留 Web、V2/V3、历史文档和实验工具，但公开仓库必须只呈现用户需要理解和使用的内容。
 
 ## 当前阻塞项
 
 当前仓库已经具备稳定 V1 日线回测能力、性能 smoke 和 curated regression，但距离高质量开源仍有以下阻塞：
 
-- 缺少 `LICENSE`。
-- 缺少 `pyproject.toml` 或 `setup.py`，不能作为标准包安装。
-- 缺少 `examples/`，没有 20 行内的可运行 quickstart。
+- 已有 MIT `LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`ROADMAP.md`；正式公开前仍需许可证和安全披露流程复核。
+- 已启动 `pyproject.toml` + `src/jshs/` alpha 包骨架，并已有本地 build / installed-wheel smoke；正式发布仍缺外部 clean environment、TestPyPI/PyPI 和托管 CI 验收。
+- 已有 `quickstart`、custom strategy、cross-sectional rank 三个 examples 与 synthetic sample data，但还缺 notebooks、sample data release 校验和公开文档站。
 - README 偏内部工程说明，不是面向 GitHub 用户的首页。
+- 缺少干净的 `opensource-release` 分支或独立公开仓库边界；仅靠 package exclude 不能解决 GitHub 第一屏复杂度。
 - 顶层目录仍然暴露过多内部边界，例如 `app/`、`integrations/`、`runtime_lifecycle/`、`projects/`、`web/`。
-- 没有稳定公开 API，例如 `from jshs import Strategy, Backtest, Broker`。
+- 已有 alpha 公开 API：`from jshs import Strategy, Backtest, Broker`；仍需扩展、冻结语义并补齐发布前兼容性测试。
 - 现有 `backtest/` 虽然已分层，但 63 个 Python 文件直接暴露在根目录会增加新用户认知负担。
+- 当前测试、工具和应用仍大量直接引用 `backtest/`、`core/`、`data/`、`strategies/` 等旧根路径，不能一次性大搬家。
 - `strategy_library/generated/` 更像内部策略资产，不适合作为开源第一屏内容。
-- 文档包含大量内部运行记录、归档、管理材料和历史计划，开源首页不应让用户先看到这些。
-- 缺少贡献文档、发布流程、CI 矩阵、issue 模板、安全披露说明和 changelog。
+- 公开 quickstart 不能依赖主项目 `config/config.ini`；需要独立 sample data 和公开默认配置，避免 MySQL/Tushare 路径成为首次体验前置条件。
+- `requirements.txt` 混合了运行、Web、数据库、行情、绘图和测试依赖，不适合作为公开包依赖声明。
+- 已有 `docs/public/` alpha 用户文档、FAQ 和 troubleshooting；正式公开仓库仍需把内部运行记录、归档、管理材料和历史计划从第一屏移开。
+- 已有 public CI、Dependabot、issue/PR 模板和 release-surface audit 骨架；正式公开前仍需真实托管 CI 绿灯、覆盖率/类型门禁、TestPyPI 验收和外部 Beta 反馈。
 
 ## 设计原则
 
@@ -54,22 +64,35 @@ result.plot()
 
 `portfolio_runner`、`RuntimeCache`、`StrategySpec`、panel fast path、state machine 等均属于内部实现，不能成为 quickstart 的前置知识。
 
-### 2. 干净切换，不维护旧公开路径
+### 2. 先门面后搬家，不维护旧公开路径
 
-开源版发布前不保留旧根目录导入作为公开契约。
+开源版发布前不保留旧根目录导入作为公开契约，但迁移过程不能一次性大搬家。
 
-允许在重构分支内短暂使用迁移适配，但发布前必须删除：
+当前仓库大量测试、工具和应用仍直接引用旧路径。正确顺序是：
+
+1. 先建立 `src/jshs` 公开门面。
+2. 让 README、examples、docs、API reference 和 wheel 只使用 `jshs`。
+3. 允许 `jshs` 在短期内包装旧根目录内部模块。
+4. 等公开 API 和 examples 稳定后，再分批迁移内部实现到 `src/jshs/_internal/`。
+
+以下导入不能出现在公开文档、examples、用户 API reference 或 wheel 的稳定承诺中：
 
 - `from backtest...`
 - `from core...`
 - `from strategies...`
 - `from data...`
 
-这些路径可以存在于 `jshs._internal` 内部，但不写入 README、examples、API reference 或稳定承诺。
+这些路径可以在迁移分支内作为内部实现路径短期存在，但不能成为用户需要理解或依赖的接口。`1.0.0` 前应完成 `_internal` 收口；`0.1.x` 阶段可以通过 package metadata 和文档边界先隐藏旧路径。
 
 ### 3. 内部复杂度可存在，但必须被隔离
 
 不要求第一期把 `backtest` 从 63 文件压到 10 个文件。内部文件多不是主要问题，公开入口复杂才是主要问题。
+
+但是“公开包不打包”不足以达到 10 分。如果 GitHub 仓库本身公开，第一屏也必须干净。因此推荐：
+
+- 内部主仓继续保留 `web/`、`projects/`、`integrations/`、历史归档和实验工具。
+- `opensource-release` 分支或独立公开仓库只保留公开包、examples、docs、tests、benchmarks、CI 和必要工具。
+- 如果必须公开同一个仓库，`web/`、`projects/engine_v2/`、`projects/engine_v3/`、内部管理文档和 generated 策略必须移动到 `docs/archive/`、`internal/` 或独立仓库，并从 README 第一层入口移除。
 
 第一期应把复杂实现移动或封装到：
 
@@ -115,6 +138,27 @@ benchmarks/
 ```
 
 并保存 benchmark 环境、数据规模、机器信息、命令和输出样例。
+
+### 6. 依赖必须分层
+
+公开包不能继续使用一个混合的 `requirements.txt` 作为安装依据。`pyproject.toml` 应按用途拆分依赖：
+
+```toml
+[project]
+dependencies = [
+  "pandas>=2.1",
+  "numpy>=1.24",
+  "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+plot = ["plotly>=5.20", "matplotlib>=3.8"]
+db = ["sqlalchemy>=2.0", "PyMySQL>=1.1", "tushare>=1.2.89"]
+web = ["flask>=2.3", "flask-cors>=4.0"]
+dev = ["pytest>=8.0", "ruff", "mypy", "build", "twine"]
+```
+
+Quickstart 只能依赖基础依赖和 sample data；数据库、Tushare、Web UI、Notebook、交互图表都必须是 optional extra。
 
 ## 目标目录结构
 
@@ -431,10 +475,13 @@ CODE_OF_CONDUCT.md
 任务：
 
 - 建立开源重构分支。
+- 明确发布载体：`opensource-release` 分支或独立公开仓库，不能只依赖 package exclude。
 - 记录当前通过的 smoke 和 regression。
 - 生成当前文件树、依赖树和入口列表。
 - 确认不带入私有数据、输出目录和本地缓存。
-- 审计依赖列表，移除开发期依赖和私有包。
+- 审计依赖列表，拆分 base / plot / db / web / dev extras。
+- 审计默认配置，把 quickstart 默认入口从 generated 策略和 MySQL/Tushare 路径切到 sample data。
+- 执行秘钥、token、私有路径和大文件扫描，形成发布前审计记录。
 
 验收：
 
@@ -460,6 +507,7 @@ python tools/hotpath_smoke.py
 - 新建 `jshs.strategy`、`jshs.backtest`、`jshs.broker`、`jshs.result`、`jshs.data`、`jshs.errors`。
 - 新建 `jshs.py.typed`。
 - 配置 package data。
+- 配置 `project.optional-dependencies`，避免 Web、数据库、Tushare 和测试依赖进入基础安装。
 - 新建 `.github/workflows/ci.yml` 基础骨架。
 
 验收：
@@ -470,36 +518,9 @@ python -c "from jshs import Strategy, Backtest, Broker"
 python -m build
 ```
 
-### Phase 2：薄门面适配现有引擎
+### Phase 2.5：适配验证
 
-目标：用户通过新 API 调用现有稳定引擎。
-
-工期：2 周
-
-风险：高 — 从简单参数到复杂配置对象的转换可能遇到意外复杂度。
-
-任务：
-
-- `Strategy` 包装或继承现有 `BaseStrategy`。
-- `Backtest.run()` 适配现有 `run_portfolio_backtest_result`：
-  - 构建默认 `cfg` 对象（从简单参数映射）
-  - 构建默认 `spec` / `execution_policy` / `risk_cfg`
-  - 处理数据加载（DataFrame / CSV 路径）
-  - 初始化缓存层（用户透明）
-- `Broker` 映射现有成本、滑点、资金参数。
-- `BacktestResult` 包装净值、交易、持仓、指标和导出。
-- 不暴露内部 config、runner、cache、state machine。
-
-验收：
-
-```powershell
-python -m pytest tests
-python examples/quickstart.py
-```
-
-### Phase 2.5：最小可行适配验证（新增）
-
-目标：Phase 2 前验证适配层可行性，降低失败风险。
+目标：该阶段原用于验证适配层可行性，降低失败风险。
 
 工期：2-3 天
 
@@ -507,6 +528,7 @@ python examples/quickstart.py
 
 - 写 50-100 行原型 `Backtest` 类。
 - 硬编码从简单参数到 `cfg/spec/execution_policy/risk_cfg` 的转换。
+- 使用 DataFrame/sample CSV 跑通，不接 MySQL/Tushare。
 - 验证以下最小调用链可行：
   ```python
   bt = Backtest(strategy=DemoStrategy(), data=sample_df, cash=100000)
@@ -532,6 +554,34 @@ print("✓ Adapter prototype works")
 决策点：
 - 如果原型失败 → 重新评估 Phase 2 范围，可能需要拆分为更细的子阶段
 - 如果原型成功 → 继续 Phase 2 完整实现
+
+### Phase 2：薄门面适配现有引擎
+
+目标：用户通过新 API 调用现有稳定引擎。
+
+工期：2 周
+
+风险：高 — 从简单参数到复杂配置对象的转换可能遇到意外复杂度。
+
+任务：
+
+- `Strategy` 包装或继承现有 `BaseStrategy`。
+- `Backtest.run()` 适配现有 `run_portfolio_backtest_result`：
+  - 构建默认 `cfg` 对象（从简单参数映射）
+  - 构建默认 `spec` / `execution_policy` / `risk_cfg`
+  - 处理数据加载（DataFrame / CSV 路径）
+  - 初始化缓存层（用户透明）
+- `Broker` 映射现有成本、滑点、资金参数。
+- `BacktestResult` 包装净值、交易、持仓、指标和导出。
+- 继续允许内部调用旧根目录模块，但 README、examples、docs 和公开 API 只能出现 `jshs`。
+- 不暴露内部 config、runner、cache、state machine。
+
+验收：
+
+```powershell
+python -m pytest tests
+python examples/quickstart.py
+```
 
 ### Phase 3：示例和 sample data
 
@@ -603,12 +653,11 @@ python tools/validate_sample_data.py
    ```powershell
    python -m jshs.doctor
    # 输出：
-   # ✓ Python 3.11.0
-   # ✓ pandas 2.0.0
-   # ✓ Sample data installed
-   # ✓ Examples can run
+   # [OK] python: 3.11.x at ...
+   # [OK] dependency:pandas: version ...
+   # [OK] sample_data: ...
+   # [OK] backtest: ...
    ```
-
 4. **可选：Streamlit Demo**（如果时间允许）
    ```
    examples/streamlit_demo/
@@ -638,10 +687,10 @@ streamlit run examples/streamlit_demo/app.py
 
 任务：
 
-- 将核心实现迁入 `src/jshs/_internal/`。
-- 更新内部 imports。
-- 删除发布前临时兼容层。
-- 从公开包排除 `web/`、`projects/engine_v2/`、`strategy_library/generated/`、`output/`。
+- 分批将核心实现迁入 `src/jshs/_internal/`，优先迁移 `backtest/`、`core/`、`data/` 中被公开门面实际依赖的子集。
+- 更新内部 imports；每迁移一组模块都跑对应单元测试和 smoke。
+- 删除公开包中的临时兼容层；源码迁移分支可以短期保留旧路径，但 wheel 不能把旧路径作为公开顶层模块暴露。
+- 从公开仓库第一屏和公开包同时排除 `web/`、`projects/engine_v2/`、`projects/engine_v3/`、`strategy_library/generated/`、`output/`。
 - 整理 `.gitignore` 和 package include/exclude。
 
 验收：
@@ -650,7 +699,7 @@ streamlit run examples/streamlit_demo/app.py
 python -c "import backtest"
 ```
 
-上述命令在开源发布包环境中不应作为公开入口存在。源码仓库可保留迁移脚本，但 README 和 examples 只能使用 `jshs`。
+上述命令在开源发布包环境中不应作为公开入口存在。源码迁移分支可短期保留旧路径，但 README、examples、docs、API reference 和 wheel metadata 只能使用 `jshs`。
 
 ### Phase 5：文档和 API Reference
 
@@ -1047,8 +1096,8 @@ grep "faster than" README.md
 |-------|------|------|------|------|
 | Phase 0 | 冻结和审计 | 0.5 周 | 0.5 周 | 低 |
 | Phase 1 | 公开包骨架 | 1 周 | 1.5 周 | 低 |
-| Phase 2 | 薄门面适配 | 2 周 | 3.5 周 | 高 |
-| Phase 2.5 | 适配验证（新增） | 0.5 周 | 4 周 | 中 |
+| Phase 2.5 | 适配验证（新增） | 0.5 周 | 2 周 | 中 |
+| Phase 2 | 薄门面适配 | 2 周 | 4 周 | 高 |
 | Phase 3 | 示例和数据 | 1 周 | 5 周 | 中 |
 | Phase 3.5 | 交互体验（新增） | 1 周 | 6 周 | 低 |
 | Phase 4 | 内部收口 | 1 周 | 7 周 | 中 |
@@ -1070,29 +1119,29 @@ grep "faster than" README.md
 
 ### Must Have（必须做，否则 < 8 分）
 
-1. **Phase 0-2**：基础架构（冻结 + 骨架 + 适配）
+1. **Phase 0-1**：基础架构（冻结 + 骨架）
 2. **Phase 2.5**：适配验证（避免 Phase 2 失败）
-3. **Phase 3**：示例和 sample data
-4. **Phase 3.5**：Jupyter Notebook 教程（用户体验关键）
-5. **Phase 4**：内部收口
+3. **Phase 2**：薄门面适配
+4. **Phase 3**：示例和 sample data
+5. **Phase 4**：内部收口，确保公开包不暴露旧顶层模块
 6. **Phase 5**：文档（README + 基础文档）
-7. **Phase 5.5**：FAQ + GitHub Discussions（社区基础）
-8. **Phase 6**：CI 和发布
+7. **Phase 6**：CI 和发布
 
-### Should Have（应该做，达到 9 分）
+### Should Have（应该做，达到 9 分以上）
 
-9. **Phase 6.5**：性能对比（差异化证明）
-10. **Phase 7**：Beta 用户计划（外部验证）
+8. **Phase 3.5**：Jupyter Notebook 教程和 `jshs.doctor`
+9. **Phase 5.5**：FAQ + Troubleshooting + GitHub Discussions
+10. **Phase 6.5**：性能对比（差异化证明）
 
-### Nice to Have（锦上添花，冲刺 10 分）
+### 10 分门槛（推荐发布前完成）
 
-11. Streamlit Demo（Phase 3.5 可选任务）
-12. 案例研究的第二个示例（Phase 6.5 可选任务）
-13. 技术博客文章（Phase 6.5 后独立任务）
+11. **Phase 7**：Beta 用户计划（外部验证）
+12. Streamlit Demo 或在线 demo（二选一即可）
+13. 至少 1 个完整案例研究和可复现性能报告
 
-**最小可行发布**（MVP）：完成 Phase 0-6，跳过 Phase 6.5/7 → 预期评分 8/10
+**最小可行发布**（MVP）：完成 Phase 0-6，跳过 Phase 3.5/5.5/6.5/7 → 预期评分 8/10；只能作为 `developer preview` 或 `0.1.0a`。
 
-**推荐发布**：完成 Phase 0-7 → 预期评分 9.6/10
+**高质量 0.1.0 发布**：完成 Phase 0-7，且通过 Beta 验证和性能证据审计 → 发布前预期评分 10/10；发布后仍需用维护活跃度和外部反馈持续证明。
 
 ## 关键成功指标（KPI）
 
@@ -1284,100 +1333,102 @@ grep "faster than" README.md
 
 ## 开源发布判定
 
-满足以下条件才建议公开：
+满足以下条件才建议以高质量开源项目公开。未满足 10 分条件时，可以发布 `0.1.0a` / `developer preview`，但不应作为正式 0.1.0 推广。
 
-### 基础条件（必须全部满足）
+### Developer Preview 条件
 
-- [ ] `pip install jshs` 可用（从 PyPI）
-- [ ] `from jshs import Strategy, Backtest, Broker` 可用
-- [ ] 三个 examples 离线可运行（Windows + Linux CI 验证）
-- [ ] Jupyter Notebooks 可执行
-- [ ] README 第一屏能让陌生用户理解项目（30 秒测试）
-- [ ] `LICENSE` 文件存在（MIT 或 Apache 2.0）
-- [ ] `CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md` 存在
-- [ ] GitHub Discussions 已启用
-- [ ] CI 覆盖 Windows 和 Linux
-- [ ] 公开 API 有类型注解（100%）
-- [ ] 核心测试和 smoke 通过（覆盖率 > 80%）
-- [ ] 没有私有配置、缓存、输出和生成资产误入发布包
+- [ ] `pip install -e .` 可用。
+- [ ] `from jshs import Strategy, Backtest, Broker` 可用。
+- [ ] 至少 1 个 quickstart example 可离线运行。
+- [ ] README 明确标注 developer preview、当前限制和不稳定 API。
+- [ ] `LICENSE` 存在。
+- [ ] 没有真实秘钥、私有数据、缓存和输出产物进入发布包。
 
-### Beta 验证条件（推荐满足）
+### 10 分 0.1.0 条件（必须全部满足）
 
-- [ ] 至少 3 个外部用户能在 30 分钟内跑通 quickstart
-- [ ] 至少 2 个外部用户能在 60 分钟内实现自定义策略
-- [ ] 收集至少 10 条可执行的改进建议
-- [ ] 修复至少 3 个用户反馈的 critical 问题
+- [ ] `opensource-release` 分支或独立公开仓库第一屏干净，不暴露 `web/`、`projects/engine_v2/`、`projects/engine_v3/`、内部管理材料和 generated 策略。
+- [ ] `pip install jshs` 可用（PyPI 或 release wheel），fresh venv 中可直接 `from jshs import Strategy, Backtest, Broker`。
+- [ ] README、examples、docs、API reference 只使用 `jshs` 公开 API。
+- [ ] wheel 不把 `backtest`、`core`、`data`、`strategies` 作为用户可见的公开顶层入口；旧路径若仍存在，只能是内部迁移分支细节。
+- [ ] 三个 examples 离线可运行（Windows + Linux CI 验证）。
+- [ ] Jupyter Notebooks 可执行，且至少 1 个 notebook 可在 GitHub 预览核心图表。
+- [ ] `python -m jshs.doctor` 可检查 Python 版本、依赖、sample data 和 examples。
+- [ ] README 第一屏能让陌生用户在 30 秒内理解项目定位、安装方式、quickstart 和限制。
+- [ ] `docs/quickstart.md`、`strategy_guide.md`、`data_guide.md`、`api_reference.md`、`faq.md`、`troubleshooting.md` 完整。
+- [ ] `LICENSE`、`CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`、`ROADMAP.md`、`CODE_OF_CONDUCT.md` 存在。
+- [ ] GitHub Discussions、Issue 模板、PR 模板和贡献路径可用。
+- [ ] CI 覆盖 Windows 和 Linux，Python 3.11 和 3.12。
+- [ ] `ruff`、`mypy`、`pytest`、offline smoke、examples、docs build 全部在 CI 通过。
+- [ ] 公开 API 类型注解 100%，核心公开 API 测试覆盖率不低于 80%。
+- [ ] `pyproject.toml` 拆分 base / plot / db / web / dev extras，quickstart 不依赖数据库、Tushare 或 Web。
+- [ ] 默认配置和 sample data 不指向 generated 策略、MySQL、Tushare 或私有路径。
+- [ ] 秘钥扫描、私有路径扫描、大文件扫描和 package include/exclude 审计通过。
+- [ ] Dependabot 或等价依赖安全扫描配置完成，SBOM 可选但推荐。
+- [ ] README 中所有性能数字都有 benchmark 命令、数据规模、机器信息和输出样例支持。
+- [ ] 至少 1 个完整案例研究可复现。
+- [ ] Beta 验证通过：至少 3 个外部用户 30 分钟内跑通 quickstart，至少 2 个外部用户 60 分钟内实现自定义策略。
+- [ ] Beta 反馈中的 critical 问题已修复，无法立即解决的问题进入 ROADMAP。
 
-### 质量提升条件（可选，但影响评分）
+### 判定标准
 
-- [ ] 性能基准对比完成（vs Zipline/Backtrader）
-- [ ] 至少 1 个完整案例研究
-- [ ] FAQ 至少 10 个问题
-- [ ] Troubleshooting 覆盖常见错误
-- [ ] ROADMAP 包含至少 2 个季度计划
-- [ ] 代码覆盖率徽章配置
-- [ ] Dependabot 配置
+- **只满足 Developer Preview 条件** → 可发布 `0.1.0a`，评分 6-7/10。
+- **满足 Phase 0-6 但缺 Beta/性能证据/交互体验** → 可发布 `0.1.0rc`，评分 8/10。
+- **满足全部 10 分 0.1.0 条件** → 推荐公开推广，发布前评分 10/10。
 
-**判定标准**：
-- **基础条件全部满足** → 可以发布，预期评分 7-8/10
-- **基础 + Beta 验证** → 推荐发布，预期评分 8-9/10
-- **基础 + Beta + 质量提升** → 高质量发布，预期评分 9-10/10
+## 10 分评分模型
 
-如果基础条件未满足，项目只能标记为 **developer preview**，不应作为正式开源项目推广。
+基于 2025 年开源项目评价标准（[OpenSSF](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software)、[MCP 生态系统](https://gist.github.com/NathanNorman/0b4214e89c87be58c036e26932cdba57)），完整实施本计划后的发布前预期评分：
 
-## 改进后的预期评分：9.6/10
-
-基于 2025 年开源项目评价标准（[OpenSSF](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software)、[MCP 生态系统](https://gist.github.com/NathanNorman/0b4214e89c87be58c036e26932cdba57)），完整实施本计划后的预期评分：
-
-| 维度 | 改进前 | 改进后 | 关键提升 |
-|------|--------|--------|---------|
-| **用户体验** (25%) | 8/10 | **10/10** | Jupyter Notebook + Streamlit Demo + jshs.doctor |
-| **文档质量** (20%) | 7/10 | **9.5/10** | MkDocs 站点 + FAQ + Troubleshooting + 迁移指南 |
-| **技术基础设施** (20%) | 9/10 | **9.5/10** | Codecov 徽章 + Benchmark CI + Dependabot |
-| **项目健康度** (15%) | 6/10 | **9/10** | Discussions + ROADMAP + Beta 反馈 + 发布节奏 |
-| **安全与合规** (10%) | 8/10 | **9/10** | Dependabot + SBOM（可选） |
-| **差异化价值** (10%) | 7/10 | **9.5/10** | 性能对比基准 + 案例研究 + 技术亮点文档 |
+| 维度 | 改进前 | 10 分版 | 关键提升 |
+|------|--------|---------|---------|
+| **用户体验** (25%) | 8/10 | **10/10** | `jshs` 公开 API、离线 examples、Notebook、`jshs.doctor`、可视化结果 |
+| **文档质量** (20%) | 7/10 | **10/10** | README、文档站、API reference、FAQ、Troubleshooting、迁移/数据指南 |
+| **技术基础设施** (20%) | 9/10 | **10/10** | CI 矩阵、ruff、mypy、coverage、examples/docs build、benchmark workflow |
+| **项目健康度** (15%) | 6/10 | **10/10** | Discussions、ROADMAP、issue/PR 模板、Beta 反馈、发布节奏和维护承诺 |
+| **安全与合规** (10%) | 8/10 | **10/10** | LICENSE、SECURITY、secret scan、依赖扫描、package 审计、SBOM 推荐 |
+| **差异化价值** (10%) | 7/10 | **10/10** | 可复现性能基准、A 股日线专精、横截面策略案例、技术亮点文档 |
 
 **加权总分**：
 - 用户体验：10 × 0.25 = 2.5
-- 文档质量：9.5 × 0.20 = 1.9
-- 技术基础设施：9.5 × 0.20 = 1.9
-- 项目健康度：9 × 0.15 = 1.35
-- 安全与合规：9 × 0.10 = 0.9
-- 差异化价值：9.5 × 0.10 = 0.95
+- 文档质量：10 × 0.20 = 2.0
+- 技术基础设施：10 × 0.20 = 2.0
+- 项目健康度：10 × 0.15 = 1.5
+- 安全与合规：10 × 0.10 = 1.0
+- 差异化价值：10 × 0.10 = 1.0
 
-**总分：9.6/10**
+**发布前总分：10/10**
 
 ### 与原计划对比
 
-| 维度 | 原计划 | 改进计划 | 提升 |
+| 维度 | 原计划 | 10 分版 | 提升 |
 |------|--------|---------|------|
 | 用户体验 | 8/10 | 10/10 | +2.0 |
-| 文档质量 | 7/10 | 9.5/10 | +2.5 |
-| 项目健康度 | 6/10 | 9/10 | +3.0 |
-| 差异化价值 | 7/10 | 9.5/10 | +2.5 |
-| **总分** | **7.2/10** | **9.6/10** | **+2.4** |
+| 文档质量 | 7/10 | 10/10 | +3.0 |
+| 技术基础设施 | 9/10 | 10/10 | +1.0 |
+| 项目健康度 | 6/10 | 10/10 | +4.0 |
+| 安全与合规 | 8/10 | 10/10 | +2.0 |
+| 差异化价值 | 7/10 | 10/10 | +3.0 |
+| **总分** | **7.2/10** | **10/10** | **+2.8** |
 
-### 达到 10/10 的剩余差距
+### 10/10 的持续证明
 
-要达到满分 10/10，还需要：
+发布前 10/10 代表项目具备高质量公开发布条件。发布后 6-12 个月还需要持续证明：
 
-1. **持续活跃维护**（3-6 个月）
-   - 稳定的发布节奏（每季度一版）
-   - 快速的 Issue 响应（< 24h）
-   - 活跃的社区讨论（> 20 discussions）
+1. **维护活跃度**
+   - 稳定的发布节奏（每季度至少一版）
+   - Issue 响应时间目标 < 48h，critical bug < 24h
+   - 定期 triage 和 changelog 更新
 
 2. **外部认可**
-   - 学术论文引用
-   - 技术博客推荐
-   - 知名项目采用
+   - 用户案例、技术博客、社区分享或第三方集成
+   - 性能和 API 体验反馈持续回流 ROADMAP
 
 3. **生态系统**
-   - 第三方插件（数据源适配器）
+   - 第三方数据源适配器
    - 社区贡献的策略示例
-   - 衍生工具（回测可视化、策略优化）
+   - 衍生工具（回测可视化、策略优化、报告导出）
 
-**这些需要在开源后 6-12 个月逐步实现，不是第一版重构的目标。**
+这些不是 `0.1.0` 的发布阻塞，但会决定项目能否长期保持 10 分。
 
 ## 参考资料
 
@@ -1388,15 +1439,22 @@ grep "faster than" README.md
 
 ---
 
-**文档版本**：v2.0（2026-06-04）— 基于原计划补充质量提升路径
+**文档版本**：v3.0（2026-06-04）— 调整为 10 分执行版
 
 **变更记录**：
+- 修正 Phase 顺序：Phase 2.5 必须在 Phase 2 前执行
+- 新增 `opensource-release` 分支/独立公开仓库边界，避免只靠 package exclude
+- 明确先门面后搬家，旧根路径不能一次性大迁移
+- 新增依赖分层要求：base / plot / db / web / dev extras
+- 新增默认配置要求：quickstart 不指向 generated 策略、MySQL、Tushare 或私有路径
+- 新增 10 分 0.1.0 发布条件和 Developer Preview 分级
+- 将上一版发布前预期评分调整为 10/10
 - 新增 Phase 2.5（适配验证）降低 Phase 2 失败风险
 - 新增 Phase 3.5（交互体验层）提升用户体验到 10/10
-- 新增 Phase 5.5（社区基础设施）提升项目健康度到 9/10
-- 新增 Phase 6.5（差异化展示）提升差异化价值到 9.5/10
+- 新增 Phase 5.5（社区基础设施）提升项目健康度到 10/10
+- 新增 Phase 6.5（差异化展示）提升差异化价值到 10/10
 - 新增 Phase 7（Beta 用户计划）确保发布质量
 - 补充详细的风险管理、KPI 指标、质量门禁清单
 - 补充发布流程和版本规划
 - 总工期从模糊的"3-4 周"明确为 11.5 周（安全预算 14 周）
-- 预期评分从 7.2/10 提升到 9.6/10
+- 预期评分从 7.2/10 提升到 10/10

@@ -53,7 +53,9 @@ def _split_shared_extra_columns(df: pd.DataFrame) -> tuple[list[str], list[str]]
         series = df[raw_col]
         coerced = pd.to_numeric(df[raw_col], errors="coerce")
         non_null = series.notna()
-        if bool(non_null.any()) and not bool(coerced.loc[non_null].isna().any()):
+        if pd.api.types.is_numeric_dtype(series):
+            numeric_cols.append(col)
+        elif bool(non_null.any()) and not bool(coerced.loc[non_null].isna().any()):
             numeric_cols.append(col)
         else:
             object_cols.append(col)

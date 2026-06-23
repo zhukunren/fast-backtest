@@ -262,11 +262,28 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     numeric_cols = [col for col in ("open", "high", "low", "close", "volume", "vol", "amount") if col in out.columns]
     for col in numeric_cols:
         out[col] = pd.to_numeric(out[col], errors="coerce")
+    out = _drop_incomplete_ohlcv_rows(out)
+    if out.empty:
+        out.attrs[_PANEL_SORTED_ATTR] = True
+        return out.reset_index(drop=True)
 
     out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
     out = out.reset_index(drop=True)
     out.attrs[_PANEL_SORTED_ATTR] = True
     return out
+
+
+def _drop_incomplete_ohlcv_rows(df: pd.DataFrame) -> pd.DataFrame:
+    required_cols = [col for col in ("open", "high", "low", "close", "volume") if col in df.columns]
+    if not required_cols:
+        return df
+
+    invalid_mask = pd.Series(False, index=df.index, dtype=bool)
+    for col in required_cols:
+        invalid_mask = invalid_mask | df[col].isna()
+    if not bool(invalid_mask.any()):
+        return df
+    return df.loc[~invalid_mask].copy()
 
 
 def read_price_panel_from_summary_table(

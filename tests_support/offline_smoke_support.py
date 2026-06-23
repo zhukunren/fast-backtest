@@ -29,8 +29,14 @@ def prepare_sample_data(sample_dir: Path) -> None:
     shutil.copytree(FIXTURE_ROOT / "prices", sample_dir / "prices", dirs_exist_ok=True)
 
 
-def _build_env_overrides(sample_dir: Path, *, profile_timing: bool = False) -> dict[str, str]:
-    return {
+def _build_env_overrides(
+    sample_dir: Path,
+    *,
+    profile_timing: bool = False,
+    panel_source: str = "off",
+    panel_path: Path | str | None = None,
+) -> dict[str, str]:
+    overrides = {
         "LOCAL_DATA_DIR": str(sample_dir.resolve()),
         "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
         "FAST_PIPELINE": "1",
@@ -43,13 +49,16 @@ def _build_env_overrides(sample_dir: Path, *, profile_timing: bool = False) -> d
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
         "N_JOBS": "1",
-        "PRICE_PANEL_SOURCE": "off",
+        "PRICE_PANEL_SOURCE": str(panel_source or "off"),
         "OFFSET_DAYS": "0",
         "CHECK_TRADE_CALENDAR": "0",
         "PORTFOLIO_ENGINE": "legacy",
         "PYDANTIC_VALIDATE": "1",
         "PYDANTIC_VALIDATE_SAMPLE": "50",
     }
+    if panel_path is not None:
+        overrides["PRICE_PANEL_PATH"] = str(Path(panel_path).resolve())
+    return overrides
 
 
 def resolve_tmp_root() -> Path:
@@ -77,8 +86,21 @@ def resolve_tmp_root() -> Path:
     raise RuntimeError(f"unable to create offline smoke tmp root: {last_error}")
 
 
-def with_test_env(sample_dir: Path, *, profile_timing: bool = False):
-    return temporary_env(_build_env_overrides(sample_dir, profile_timing=profile_timing))
+def with_test_env(
+    sample_dir: Path,
+    *,
+    profile_timing: bool = False,
+    panel_source: str = "off",
+    panel_path: Path | str | None = None,
+):
+    return temporary_env(
+        _build_env_overrides(
+            sample_dir,
+            profile_timing=profile_timing,
+            panel_source=panel_source,
+            panel_path=panel_path,
+        )
+    )
 
 
 def _allocate_sample_dir() -> Path:
@@ -104,11 +126,21 @@ def _allocate_sample_dir() -> Path:
     raise RuntimeError(f"unable to allocate offline smoke sample dir: {last_error}")
 
 
-def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeRun:
+def run_offline_smoke_backtest(
+    *,
+    profile_timing: bool = False,
+    panel_source: str = "off",
+    panel_path: Path | str | None = None,
+) -> OfflineSmokeRun:
     sample_dir = _allocate_sample_dir()
     try:
         prepare_sample_data(sample_dir)
-        with with_test_env(sample_dir, profile_timing=profile_timing):
+        with with_test_env(
+            sample_dir,
+            profile_timing=profile_timing,
+            panel_source=panel_source,
+            panel_path=panel_path,
+        ):
             from backtest.portfolio_runner import run_portfolio_backtest_result
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy

@@ -25,20 +25,17 @@ Current source of truth:
 - `docs/README.md` - compact current docs index.
 - `docs/ARCHIVE_INDEX.md` - historical audit index for older plans and records.
 
-## Current Status
+## Main-Project Boundary
 
-As of 2026-05-21:
+As of 2026-06-18:
 
-- `stage = rollout_gate_ready`
-- `replace_gate = ready`
-- `adapter_gate = ready`
-- `adapter_gate_policy = ready_with_ledger_cash_caveat`
-- `rollout_gate = ready`
-- `global_expected_parity_contract = not_frozen`
+- V2 remains an independent subproject under `projects/engine_v2/`.
+- The repository root project still defaults to the V1 engine.
+- V2 is not called by the root CLI, Web app, config, or strategy loader.
+- Root-project entrypoints such as `app/engine_v2_session_runner.py` and `[run] engine=v2` are not present and must not be described as current behavior.
+- Historical gate labels such as `rollout_gate_ready` are V2-subproject records only; they are not approval to wire V2 into the root project.
 
-V2 can be used as a repo-local diagnostics line, a V2-internal adapter-facing contract surface, a standalone production-style runtime chain with explicit approval and cutover objects, and the root-project default engine. Root V2 now enters through `app/engine_v2_session_runner.py`, which returns native Engine V2 `RunResult` inside `EngineV2SessionResult` instead of projecting into V1 `PortfolioRunResult`. V1 remains available through explicit rollback. The rule-template compiler now supports side-specific execution timing for the A-share default path: `buy_timing=next_open` and `sell_timing=signal_close`, and long-only portfolio rules now compile `topn_equal_weight`, `sequential_entry`, and `grid_rebalance`.
-
-Current move: rollout implementation is now active and the root V1/V2 compatibility layer is no longer on the live path. The internal runtime surface still exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, while the standalone production path has callable repo-local implementation pieces for production IO loading, calendar / corporate-action normalization, broker rule profile construction, rollout observability, explicit approval handling, and default/web runtime entrypoints. Historical production descriptors, mapper notes, and gate evidence remain in place for auditability, but the current root V2 execution boundary is native: `app/engine_v2_session_runner.py` builds the Engine V2 request, calls `run_backtest_v2_interleaved()` or `run_backtest_v2()`, and returns native ledger/orders/fills/rejections for summary and Web export. Production runtime defaults to `interleaved`; use `RUN_V2_RUNNER_MODE=batch` or `[run] v2_runner_mode=batch` only for explicit diagnostics / runner rollback.
+Current V2 status should be read from `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md`. The active project-level constraint remains `global_expected_parity_contract = not_frozen`: V2 can support standalone diagnostics and implementation work, but full V1 parity and root cutover are not claimed here.
 
 ## Allowed Surfaces
 
@@ -48,12 +45,12 @@ Current move: rollout implementation is now active and the root V1/V2 compatibil
 - Standalone production runtime: `ProductionRuntimeRequest` / `ProductionRuntimeResult` / `ProductionRuntimeApproval` / `run_production_runtime`
 - Standalone interleaved runner: `run_backtest_v2_interleaved`
 - Production runner mode constants: `PRODUCTION_RUNNER_MODE_BATCH` / `PRODUCTION_RUNNER_MODE_INTERLEAVED` / `PRODUCTION_RUNNER_MODES`
-- Default and Web production entrypoints: `run_default_engine_entrypoint` / `run_web_runtime`
+- V2-internal production-style entrypoints: `run_default_engine_entrypoint` / `run_web_runtime` (not wired into the root project)
 - Repo-local tests and manifests under `projects/engine_v2/`
 
 ## Current Constraints
 
-- V1 remains available through explicit rollback; do not remove V1 fallback while real-data semantic gaps remain under triage.
+- The root project remains V1-only; do not add root V2 integration while real-data semantic gaps remain under triage.
 - Suite-wide `ledger.cash` is not a global expected-parity contract.
 - `global_expected_parity_contract = not_frozen`; V2 can run the production-style chain, but full V1 parity is not claimed.
 - Historical descriptor and gate-evidence docs are audit records; do not infer current gate state from them without checking `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md`.
@@ -95,7 +92,7 @@ From repo root, prefix paths with `projects/engine_v2/`.
 - Treat `docs/README.md` as the compact current-docs index and `docs/ARCHIVE_INDEX.md` as historical audit only.
 - Treat `docs/ARCHIVE_INDEX.md` as the historical audit index.
 - For in-scope code changes, do not optimize for the smallest diff by default; prefer the cleanest boundary and structure that avoids accumulating technical debt and structural debt.
-- For root-project consumer cutover, route CLI / validation / Web through a shared session engine selector; do not create per-consumer V2 forks or direct default-entrypoint rewires. Current root default is `run.engine=v2` with `run.v2_runner_mode=interleaved`; use `RUN_ENGINE=v1` / `[run] engine=v1` for V1 rollback or `RUN_V2_RUNNER_MODE=batch` / `[run] v2_runner_mode=batch` for V2 runner rollback. V2 must not depend on the root compatibility mapper or return V1 `PortfolioRunResult` on the live path.
+- For any future root-project consumer cutover, first update the root architecture docs and boundary tests, then route CLI / validation / Web through a shared session engine selector. The current root default is V1, and this README must not claim a V2 root default before those contracts exist.
 - Do not infer current gate state from old `ENGINE_V2_*_PLAN_*.md` files unless the current status document points to them.
 - Only `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md`, `docs/ARCHIVE_INDEX.md`, and `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` should retain `active*` statuses; other docs should be completed or historical records.
 - Keep local outputs in ignored directories such as `.tmp*/`, `tmp*/`, `manual_*/`, or `out/`; promote durable evidence into tests or docs before cleanup.

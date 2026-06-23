@@ -1,0 +1,52 @@
+# Changelog
+
+All notable public package changes are tracked here.
+
+The format follows Keep a Changelog, and this project uses semantic versioning
+once it leaves alpha.
+
+## [Unreleased]
+
+### Added
+
+- Initial `src/jshs` public package alpha with `Strategy`, `Backtest`, `Broker`,
+  `BacktestResult`, `load_prices`, and `python -m jshs.doctor`.
+- Offline `quickstart`, custom strategy, and cross-sectional rank examples with
+  synthetic sample OHLCV data.
+- Alpha public docs for quickstart, strategy authoring, data contract, API
+  reference, and limitations.
+- Public FAQ and troubleshooting docs.
+- Public package metadata, release manifest, and package boundary tests.
+- Public hygiene audit for credentials, private paths, credential-bearing URLs,
+  and oversized public candidate files.
+- Ruff and mypy checks for the public package surface in CI.
+- Public package coverage gate for the alpha API surface.
+- Release artifact inspector for built wheel and sdist contents.
+- Public repository snapshot exporter for checking open-source repository
+  boundaries.
+- Public snapshot smoke tool that verifies an exported public repository can
+  install, lint, type-check, test, build, and run examples independently.
+- Public-first root README with internal workspace guidance moved out of the
+  package README.
+- Synthetic sample universe file and sample-data release audit.
+- Release artifact workflow for audited tag/manual build outputs.
+- Installed-wheel smoke tool that validates `jshs-doctor` and public examples
+  from a built wheel.
+- Release checklist and version-consistency check for public package releases.
+- Public contract tests for data validation, strategy outputs, broker edge
+  cases, and result schemas.
+
+### Changed
+
+- Open-source plan now treats the current package as an alpha skeleton rather
+  than a release-ready public repository.
+- Release documentation now makes local gates, artifact promotion, TestPyPI,
+  and PyPI publishing explicit.
+- Public data and strategy validation now reject ambiguous invalid inputs with
+  `DataError` or `StrategyError`.
+
+## [0.1.0a0] - 2026-06-19
+
+### Added
+
+- First public package alpha skeleton.

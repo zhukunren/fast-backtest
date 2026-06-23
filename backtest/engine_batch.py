@@ -141,6 +141,19 @@ def _panel_signal_hook_available(strategy: object | None) -> bool:
     return callable(getattr(strategy, "build_panel_signals", None))
 
 
+def _panel_signal_hook_enabled(cfg=None) -> bool:
+    panel = getattr(cfg, "panel", None) if cfg is not None else None
+    if panel is not None:
+        for attr in ("use_panel_signal_hook", "use_signal_hook"):
+            if hasattr(panel, attr):
+                return bool(getattr(panel, attr, False))
+    for env_name in ("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", "PRICE_PANEL_USE_SIGNAL_HOOK"):
+        if env_name in os.environ:
+            raw = str(os.environ.get(env_name) or "").strip().lower()
+            return raw in {"1", "true", "yes", "on"}
+    return False
+
+
 def _preload_panel_codes(panel_preload) -> list[str]:
     if panel_preload is None:
         return []
@@ -468,7 +481,10 @@ def run_backtest_all_stocks(
         panel_source = panel_source_from_env(cfg)
         if panel_source in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
             panel_start = time.perf_counter()
-            panel_signal_hook = _panel_signal_hook_available(serial_strategy)
+            panel_hook_available = _panel_signal_hook_available(serial_strategy)
+            panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(cfg)
+            if panel_hook_available and not panel_signal_hook:
+                log_info("strategy.build_panel_signals(panel) 存在，但 panel 信号快路径未启用，保留逐股 trade_function 语义")
             panel_preload = _try_preload_panel_price_cache(
                 cfg=cfg,
                 stock_code_list=stock_code_list,
@@ -500,31 +516,32 @@ def run_backtest_all_stocks(
                     for code in stock_code_list
                     if code in stock_industry_map
                 }
-            signal_start = time.perf_counter()
-            from data.market_panel import _build_panel_signals_if_available
+            if panel_signal_hook:
+                signal_start = time.perf_counter()
+                from data.market_panel import _build_panel_signals_if_available
 
-            signal_panel = _build_panel_signals_if_available(
-                panel_feature_source,
-                strategy=serial_strategy,
-            )
-            _record_stage("batch_panel_build_signals", time.perf_counter() - signal_start)
-            if signal_panel is not None:
-                from .engine_batch_panel import build_panel_signal_batch_result
-
-                log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
-                return build_panel_signal_batch_result(
-                    signal_panel,
-                    price_frames_by_stock=panel_preload.frames_by_stock,
-                    price_panel=panel_feature_source,
-                    stock_code_list=stock_code_list,
-                    stock_industry_map=stock_industry_map,
-                    compute_metrics=compute_metrics,
-                    execution_policy=execution_policy,
-                    resolved_window=resolved_window,
-                    spec=worker_spec,
-                    cfg=cfg,
-                    base_stage_timings=stage_timings,
+                signal_panel = _build_panel_signals_if_available(
+                    panel_feature_source,
+                    strategy=serial_strategy,
                 )
+                _record_stage("batch_panel_build_signals", time.perf_counter() - signal_start)
+                if signal_panel is not None:
+                    from .engine_batch_panel import build_panel_signal_batch_result
+
+                    log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
+                    return build_panel_signal_batch_result(
+                        signal_panel,
+                        price_frames_by_stock=panel_preload.frames_by_stock,
+                        price_panel=panel_feature_source,
+                        stock_code_list=stock_code_list,
+                        stock_industry_map=stock_industry_map,
+                        compute_metrics=compute_metrics,
+                        execution_policy=execution_policy,
+                        resolved_window=resolved_window,
+                        spec=worker_spec,
+                        cfg=cfg,
+                        base_stage_timings=stage_timings,
+                    )
             adapt_start = time.perf_counter()
             price_cache, owned_shared_cache = _adapt_panel_price_cache(
                 panel_preload.frames_by_stock,

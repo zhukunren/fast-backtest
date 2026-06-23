@@ -19,7 +19,7 @@
     {
       "name": "base_full",
       "description": "Main validation window with multi-start robustness enabled.",
-      "start_time": "20240101",
+      "start_time": "20240102",
       "end_time": "20251231",
       "gate_required": true,
       "overrides": {
@@ -50,7 +50,7 @@
     {
       "name": "cost_stress_full",
       "description": "Full window with transaction costs enabled as stress test.",
-      "start_time": "20240101",
+      "start_time": "20240102",
       "end_time": "20251231",
       "gate_required": true,
       "overrides": {
@@ -63,7 +63,7 @@
     {
       "name": "broker_replay_full",
       "description": "Broker engine replay for observation only.",
-      "start_time": "20240101",
+      "start_time": "20240102",
       "end_time": "20251231",
       "gate_required": false,
       "overrides": {
