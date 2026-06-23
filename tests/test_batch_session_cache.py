@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import builtins
 from dataclasses import replace
 from pathlib import Path
@@ -11,10 +10,6 @@ import warnings
 
 import pandas as pd
 import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 import backtest.engine_batch_worker as engine_batch_worker_module
 import config.app_config as app_config_module
@@ -48,8 +43,6 @@ from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_sp
 from core.caching.shared_price_cache import SharedPriceFrameCache
 from data.market_panel import PanelPreloadResult
 from tools.multi_strategy_backtest import (
-    SummaryCsvWriter,
-    StrategyResult,
     _build_strategy_cfg,
     _cleanup_output_root,
     _normalize_strategy_target,
@@ -60,6 +53,8 @@ from tools.multi_strategy_backtest import (
     _validate_batch_output_dir,
     run_one,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _make_cfg():
@@ -627,8 +622,6 @@ def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(mo
             "score": [1.0, 2.0, 3.0, 4.0],
         }
     )
-    frames = {code: group.reset_index(drop=True) for code, group in panel.groupby("stock_code", sort=False)}
-
     def _build_panel_signals(raw: pd.DataFrame) -> pd.DataFrame:
         out = raw.copy()
         out["direction"] = ""
@@ -2284,7 +2277,9 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
 
 
 def test_resolve_batch_worker_strategy_state_reuses_existing_trade_func_without_module():
-    base_trade_func = lambda df: df
+    def base_trade_func(df):
+        return df
+
     strategy, trade_func = engine_batch_worker_module._resolve_batch_worker_strategy_state(
         {"base_trade_func": base_trade_func, "trade_func": lambda df: "stale"},
         strategy_module_name=None,
@@ -2329,7 +2324,9 @@ def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_r
 
 
 def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_clears():
-    base_trade_func = lambda df: ("base", df)
+    def base_trade_func(df):
+        return ("base", df)
+
     previous_strategy = SimpleNamespace(trade_function=lambda df: ("strategy", df))
     runtime_key = (None, "20240101", "20240131", 0)
     old_runtime = engine_batch_worker_module._WORKER_RUNTIME
@@ -2947,120 +2944,6 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
     assert result.run_meta_path is not None
     assert result.run_meta_path.exists()
     assert result.run_meta_path.parent == work_output / "run_meta"
-
-
-def test_summary_csv_writer_writes_header_only(tmp_path):
-    output_dir = tmp_path / "multi_strategy"
-
-    with SummaryCsvWriter(output_dir) as writer:
-        summary_path = writer.path
-    df = pd.read_csv(summary_path)
-
-    assert summary_path.name == "summary.csv"
-    assert df.columns.tolist() == [
-        "module",
-        "status",
-        "duration_sec",
-        "engine",
-        "transaction_cost_enabled",
-        "cum_return",
-        "max_drawdown",
-        "final_net_value",
-        "trade_count",
-        "win_rate",
-        "git_commit",
-        "git_dirty",
-        "run_id",
-        "run_meta_path",
-        "output_dir",
-        "error",
-    ]
-    assert df.empty
-
-
-def test_summary_csv_writer_updates_file_incrementally(tmp_path):
-    output_dir = tmp_path / "multi_strategy"
-    with SummaryCsvWriter(output_dir) as writer:
-        summary_path = writer.path
-        writer.write(
-            StrategyResult(
-                module="strategy_library.generated.alpha",
-                status="completed",
-                duration=1.25,
-                output_dir=output_dir / "_work" / "alpha",
-                cum_return=0.1,
-                max_drawdown=0.02,
-                win_rate=0.5,
-            )
-        )
-        df1 = pd.read_csv(summary_path)
-
-        writer.write(
-            StrategyResult(
-                module="strategy_library.generated.beta",
-                status="failed",
-                duration=2.5,
-                output_dir=output_dir / "_work" / "beta",
-                error="boom",
-            )
-        )
-        df2 = pd.read_csv(summary_path)
-
-    assert df1["module"].tolist() == ["strategy_library.generated.alpha"]
-    assert df2["module"].tolist() == ["strategy_library.generated.alpha", "strategy_library.generated.beta"]
-    assert df2.loc[1, "status"] == "failed"
-    assert df2.loc[1, "error"] == "boom"
-
-
-def test_summary_csv_writer_write_many_includes_win_rate(tmp_path):
-    output_dir = tmp_path / "multi_strategy"
-    with SummaryCsvWriter(output_dir) as writer:
-        summary_path = writer.path
-        writer.write_many(
-            [
-                StrategyResult(
-                    module="strategy_library.generated.alpha",
-                    status="completed",
-                    duration=1.234567,
-                    output_dir=output_dir / "_work" / "alpha",
-                    engine="slot",
-                    transaction_cost_enabled=True,
-                    cum_return=0.12,
-                    max_drawdown=0.05,
-                    final_net_value=1.12,
-                    trade_count=3,
-                    win_rate=0.6,
-                    git_commit="abc123",
-                    git_dirty=False,
-                    run_id="run_alpha",
-                    run_meta_path=output_dir / "run_meta" / "run_alpha.json",
-                )
-            ]
-        )
-
-    df = pd.read_csv(summary_path)
-
-    assert df.columns.tolist() == [
-        "module",
-        "status",
-        "duration_sec",
-        "engine",
-        "transaction_cost_enabled",
-        "cum_return",
-        "max_drawdown",
-        "final_net_value",
-        "trade_count",
-        "win_rate",
-        "git_commit",
-        "git_dirty",
-        "run_id",
-        "run_meta_path",
-        "output_dir",
-        "error",
-    ]
-    assert df.loc[0, "engine"] == "slot"
-    assert df.loc[0, "transaction_cost_enabled"] == 1
-    assert df.loc[0, "win_rate"] == 0.6
 
 
 def test_suppress_strategy_module_warnings_ignores_strategy_warning_only():

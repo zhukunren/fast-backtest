@@ -9,6 +9,8 @@ implementation details.
 - `data_guide.md` - prepare daily OHLCV data.
 - `api_reference.md` - current alpha API.
 - `why_jshs.md` - practical differences and current proof points.
+- `public_repository.md` - fixed public repository shape and publishing boundary.
+- `benchmark.md` - reproducible local public API benchmark.
 - `faq.md` - common alpha package questions.
 - `troubleshooting.md` - common setup, data, and example failures.
 - `release_checklist.md` - local, workflow, TestPyPI, and PyPI release gates.

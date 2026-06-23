@@ -35,10 +35,15 @@ python tools\smoke_public_snapshot.py --target output\public_repo_smoke
 Then run the direct package release checks:
 
 ```powershell
+python tools\benchmark_public_api.py --runs 10 --warmups 2 --repeat-factor 20 --json-out output\public_benchmark.json
 python -m build --outdir dist_public
 python tools\check_release_artifacts.py dist_public
 python tools\smoke_installed_wheel.py
 ```
+
+The benchmark JSON is local reproducibility evidence. Do not present it as a
+cross-framework performance claim unless the compared environment and command
+arguments are recorded with the same discipline.
 
 If local Windows ACLs prevent reading the built wheel, fix the local file
 permissions and rerun `tools\smoke_installed_wheel.py`. This is a local
@@ -53,7 +58,7 @@ Before using a workflow artifact as a release candidate, confirm:
 
 - `check_release_version.py --tag-from-env` passed for tag builds.
 - Public lint, type, coverage, hygiene, sample-data, snapshot, build, artifact,
-  and installed-wheel gates passed.
+  benchmark, and installed-wheel gates passed.
 - The uploaded `jshs-dist` artifact contains both wheel and sdist files.
 
 ## TestPyPI

@@ -23,6 +23,7 @@ REQUIRED_FILES = (
     "examples/sample_data/prices.csv",
     "examples/sample_data/universe.csv",
     "tools/check_release_artifacts.py",
+    "tools/benchmark_public_api.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
     "tools/check_release_version.py",
@@ -34,10 +35,12 @@ REQUIRED_FILES = (
     "docs/public/strategy_guide.md",
     "docs/public/data_guide.md",
     "docs/public/api_reference.md",
+    "docs/public/benchmark.md",
     "docs/public/faq.md",
     "docs/public/troubleshooting.md",
     "docs/public/release_checklist.md",
     "docs/public/limitations.md",
+    "docs/public/public_repository.md",
 )
 
 INTERNAL_ROOTS = {

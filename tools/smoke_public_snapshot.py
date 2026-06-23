@@ -15,12 +15,14 @@ RUFF_TARGETS = (
     "src/jshs",
     "examples",
     "tests/test_public_api.py",
+    "tests/test_public_benchmark_tool.py",
     "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
     "tests/test_documentation_contracts.py",
     "tools/audit_open_source.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
+    "tools/benchmark_public_api.py",
     "tools/check_release_version.py",
     "tools/check_release_artifacts.py",
     "tools/export_public_repo.py",
@@ -31,6 +33,7 @@ RUFF_TARGETS = (
 
 PUBLIC_TESTS = (
     "tests/test_public_api.py",
+    "tests/test_public_benchmark_tool.py",
     "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
     "tests/test_documentation_contracts.py",
@@ -99,7 +102,11 @@ def run_snapshot_smoke(
     skip_installed_wheel_smoke: bool = False,
 ) -> None:
     env = dict(os.environ)
-    env.setdefault("PYTHONUTF8", "1")
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env.setdefault("LANG", "C")
+    env.setdefault("LC_ALL", "C")
+    env.setdefault("PIP_DISABLE_PIP_VERSION_CHECK", "1")
     env["PYTHONPATH"] = _prepend_pythonpath(target / "src", env.get("PYTHONPATH"))
 
     if editable_install:
@@ -128,12 +135,32 @@ def run_snapshot_smoke(
     _run([sys.executable, "tools/audit_public_hygiene.py"], cwd=target, env=env)
     _run([sys.executable, "tools/audit_sample_data.py"], cwd=target, env=env)
     _run([sys.executable, "tools/check_release_version.py"], cwd=target, env=env)
+    _run(
+        [
+            sys.executable,
+            "tools/benchmark_public_api.py",
+            "--runs",
+            "3",
+            "--warmups",
+            "1",
+            "--repeat-factor",
+            "3",
+            "--json-out",
+            "output/public_benchmark.json",
+        ],
+        cwd=target,
+        env=env,
+    )
     _run([sys.executable, "tools/export_public_repo.py", "--target", "output/public_repo_nested", "--clean"], cwd=target, env=env)
 
     for example in EXAMPLES:
         _run([sys.executable, example], cwd=target, env=env)
     _run([sys.executable, "-m", "jshs.doctor"], cwd=target, env=env)
-    _run([sys.executable, "-m", "build", "--no-isolation", "--outdir", "dist_public"], cwd=target, env=env)
+    _run(
+        [sys.executable, "-m", "build", "--no-isolation", "--outdir", "dist_public"],
+        cwd=target,
+        env=_without_git_on_path(env),
+    )
     _run([sys.executable, "tools/check_release_artifacts.py", "dist_public"], cwd=target, env=env)
     if not skip_installed_wheel_smoke:
         _run([sys.executable, "tools/smoke_installed_wheel.py"], cwd=target, env=env)
@@ -148,6 +175,25 @@ def _prepend_pythonpath(path: Path, existing: str | None) -> str:
     if existing:
         return f"{path}{os.pathsep}{existing}"
     return str(path)
+
+
+def _without_git_on_path(env: dict[str, str]) -> dict[str, str]:
+    clean_env = dict(env)
+    path_value = clean_env.get("PATH", "")
+    if not path_value:
+        return clean_env
+    clean_parts = [
+        part
+        for part in path_value.split(os.pathsep)
+        if part and not _path_contains_git_executable(Path(part))
+    ]
+    clean_env["PATH"] = os.pathsep.join(clean_parts)
+    return clean_env
+
+
+def _path_contains_git_executable(path: Path) -> bool:
+    names = ("git.exe", "git.cmd", "git.bat") if os.name == "nt" else ("git",)
+    return any((path / name).is_file() for name in names)
 
 
 if __name__ == "__main__":

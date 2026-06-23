@@ -35,6 +35,15 @@ once it leaves alpha.
 - Release checklist and version-consistency check for public package releases.
 - Public contract tests for data validation, strategy outputs, broker edge
   cases, and result schemas.
+- Fixed public repository contract documentation for publishing an exported
+  snapshot instead of the internal workspace.
+- Deterministic public API benchmark tool with JSON output and CI/snapshot smoke
+  coverage.
+- Maintainability debt register for large internal files that must stay outside
+  the public package surface.
+- Full-edition documentation, safe local config example, full release audit,
+  full workspace quality gate, and full CI workflow for complete-feature
+  handoff.
 
 ### Changed
 

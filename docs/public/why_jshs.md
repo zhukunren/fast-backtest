@@ -23,11 +23,11 @@ large research platform.
 
 The public release gate runs lint, type checking, coverage, hygiene audits,
 sample-data audits, snapshot export, package build, artifact checks, installed
-wheel smoke, and all public examples.
+wheel smoke, a deterministic local public API benchmark, and all public
+examples.
 
-The internal workspace also keeps performance smoke tests for the V1 engine, but
-those are not yet a public benchmark claim. Treat them as engineering evidence,
-not as a published comparison against other frameworks.
+The benchmark is local reproducibility evidence. Treat it as an engineering
+record, not as a published comparison against other frameworks.
 
 ## When Not To Use It
 

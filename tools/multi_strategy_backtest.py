@@ -40,8 +40,10 @@ from data import compute_trade_date_offset
 from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
 from core.logging import get_run_logger
+from core.caching.shared_price_cache import SharedPriceFrameCache
 from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
 from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
@@ -53,7 +55,7 @@ from strategies import load_strategy
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
-BACKTEST_STRATEGY_DIR = ROOT / "strategy_library" / "generated" / "bulk_10000_compact"
+BACKTEST_STRATEGY_DIR = ROOT / "strategy_library" / "generated"
 # 其他常用目录：
 # BACKTEST_STRATEGY_DIR = ROOT / "strategy_library" / "custom"
 # ===== 配置区域结束 =====
@@ -147,6 +149,17 @@ class _NullLogger:
 
 _NULL_LOGGER = _NullLogger()
 _CLEANABLE_OUTPUT_NAMES = {"summary.csv", "_work", "artifacts", "run_meta", "logs"}
+_REPO_RELATIVE_PATH_PREFIXES = {
+    "config",
+    "data",
+    "docs",
+    "output",
+    "projects",
+    "strategies",
+    "strategy_library",
+    "tests",
+    "tools",
+}
 
 
 @contextmanager
@@ -235,6 +248,23 @@ def _build_batch_runtime_options(cfg, *, keep_artifacts: bool) -> BatchRuntimeOp
         git_snapshot=git_snapshot,
     )
 
+
+def _looks_repo_relative(path: Path) -> bool:
+    return bool(path.parts) and path.parts[0].casefold() in _REPO_RELATIVE_PATH_PREFIXES
+
+
+def _resolve_cli_path(path: str | Path) -> Path:
+    candidate = Path(path).expanduser()
+    if candidate.is_absolute():
+        return candidate
+    if candidate.exists():
+        return candidate
+    repo_candidate = ROOT / candidate
+    if repo_candidate.exists() or _looks_repo_relative(candidate):
+        return repo_candidate
+    return candidate
+
+
 def _resolve_preload_window(cfg) -> tuple[str, str]:
     start_time = str(cfg.backtest.start_time)
     end_time = str(cfg.backtest.end_time)
@@ -271,15 +301,24 @@ def _build_batch_session_plan(cfg, *, target_count: int) -> BatchSessionPlan:
 def _load_price_cache(plan: BatchSessionPlan, *, cfg) -> SharedPriceFrameCache | None:
     if not plan.preload_prices or not plan.stock_code_list:
         return None
-    return build_shared_price_frame_cache_from_mysql(
-        plan.stock_code_list,
-        start_date=plan.start_time_read,
-        end_date=plan.end_time_read,
-        cfg=cfg,
-        allow_missing=True,
-        progress_desc="Preload",
-        show_progress=True,
-    )
+    try:
+        cache = build_shared_price_frame_cache_from_mysql(
+            plan.stock_code_list,
+            start_date=plan.start_time_read,
+            end_date=plan.end_time_read,
+            cfg=cfg,
+            allow_missing=True,
+            progress_desc="Preload",
+            show_progress=True,
+        )
+    except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
+        print(f"[WARN] 批量预加载行情失败，已回退逐股读取: {exc}", file=sys.stderr)
+        return None
+    if len(cache) <= 0:
+        cache.cleanup()
+        print("[WARN] 批量预加载未读取到行情，已回退逐股读取。", file=sys.stderr)
+        return None
+    return cache
 
 
 def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
@@ -288,7 +327,7 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
         return files
     for path in sorted(strategy_dir.glob("*.py"), key=lambda p: p.name.casefold()):
         stem = path.stem
-        if stem in {"__init__", "common"} or stem.startswith("__"):
+        if stem in {"__init__", "common"} or stem.startswith("_"):
             continue
         files.append(path)
     return files
@@ -325,6 +364,7 @@ def _path_to_module(path: Path) -> str | None:
 def _normalize_strategy_target(raw: str | Path) -> str:
     path = Path(raw)
     if path.suffix.lower() == ".py":
+        path = _resolve_cli_path(path)
         module = _path_to_module(path)
         if module:
             return module
@@ -498,7 +538,7 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
         token = raw.strip()
         if not token:
             continue
-        p = Path(token)
+        p = _resolve_cli_path(token)
         if p.exists() and p.is_file():
             wanted.append(_normalize_strategy_target(p))
             continue
@@ -793,7 +833,7 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     targets = list(ns.targets or [])
     strategy_dir = Path(ns.strategy_dir) if ns.strategy_dir else None
     if strategy_dir is None and targets:
-        first = Path(targets[0])
+        first = _resolve_cli_path(targets[0])
         if first.exists() and first.is_dir():
             strategy_dir = first
             targets = targets[1:]
@@ -876,10 +916,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         cli = _parse_cli_options(args_in)
     except SystemExit as exc:
         return int(exc.code or 0)
-    output_dir = cli.output_dir
+    output_dir = _resolve_cli_path(cli.output_dir)
     keep_artifacts = cli.keep_artifacts
     work_output = _default_work_output(output_dir, keep_artifacts=keep_artifacts)
-    strategy_dir = cli.strategy_dir
+    strategy_dir = None if cli.strategy_dir is None else _resolve_cli_path(cli.strategy_dir)
     rest_args = list(cli.targets)
     if strategy_dir is not None:
         discovered_files = _discover_strategy_files(strategy_dir)

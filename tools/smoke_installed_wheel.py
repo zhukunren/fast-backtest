@@ -59,11 +59,26 @@ def _run_smoke(wheel: Path, temp_root: Path) -> None:
     local_wheel = temp_root / wheel.name
     shutil.copy2(wheel, local_wheel)
 
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-deps", "--target", str(install_dir), str(local_wheel)],
-        check=True,
-    )
     env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-index",
+            "--no-deps",
+            "--target",
+            str(install_dir),
+            str(local_wheel),
+        ],
+        check=True,
+        env=env,
+    )
     env["PYTHONPATH"] = str(install_dir)
 
     subprocess.run([sys.executable, "-m", "jshs.doctor"], check=True, env=env)

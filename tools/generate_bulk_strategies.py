@@ -5,12 +5,14 @@ import csv
 import json
 import pprint
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parents[1]
+GENERATED_OUTPUT_ROOT = ROOT / "strategy_library" / "generated"
 DEFAULT_OUTPUT_DIR = ROOT / "strategy_library" / "generated" / "bulk_40000"
 DEFAULT_COUNT = 40000
 FAMILY_VARIANT_COUNT = 400
@@ -445,6 +447,18 @@ def _infer_package_name(output_dir: Path) -> str:
     return ".".join(rel.parts)
 
 
+def _validate_generated_output_dir(output_dir: Path) -> Path:
+    resolved = output_dir.resolve()
+    allowed_root = GENERATED_OUTPUT_ROOT.resolve()
+    try:
+        resolved.relative_to(allowed_root)
+    except ValueError as exc:
+        raise ValueError(f"output directory must be under {allowed_root}") from exc
+    if resolved == allowed_root:
+        raise ValueError(f"output directory must be a generated package below {allowed_root}, not the root itself")
+    return resolved
+
+
 def build_strategy_config(
     family: FamilySpec,
     ordinal: int,
@@ -605,9 +619,10 @@ def _write_manifest_json(path: Path, package_name: str, configs: list[dict[str, 
 
 
 def _write_package_scaffold(output_dir: Path, package_name: str, generated_count: int, replicas_per_variant: int) -> None:
+    output_dir = _validate_generated_output_dir(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for pattern in ("bulk_*.py", "manifest.csv", "manifest.json", "__init__.py", "README.md", ".gitignore"):
-        for path in output_dir.glob(pattern):
+        for path in sorted(output_dir.glob(pattern), key=lambda p: p.name.casefold()):
             if path.is_file():
                 path.unlink()
 
@@ -637,6 +652,7 @@ def _write_package_scaffold(output_dir: Path, package_name: str, generated_count
 
 
 def write_package(output_dir: Path, package_name: str, configs: list[dict[str, Any]], *, manifest_only: bool = False) -> None:
+    output_dir = _validate_generated_output_dir(output_dir)
     replicas_per_variant = max(int(config.get("generated_replica_index", 0)) for config in configs) + 1 if configs else 0
     _write_package_scaffold(output_dir, package_name, len(configs), replicas_per_variant)
     _write_manifest_csv(output_dir / "manifest.csv", configs)
@@ -671,6 +687,11 @@ def main() -> int:
     output_dir = args.output_dir
     if not output_dir.is_absolute():
         output_dir = ROOT / output_dir
+    try:
+        output_dir = _validate_generated_output_dir(output_dir)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 2
     package_name = str(args.package).strip() or _infer_package_name(output_dir)
     batch_name = output_dir.name
     configs = generate_configs(

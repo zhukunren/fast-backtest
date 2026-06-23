@@ -23,9 +23,11 @@ PUBLIC_DOCS = (
     ROOT / "docs" / "public" / "strategy_guide.md",
     ROOT / "docs" / "public" / "data_guide.md",
     ROOT / "docs" / "public" / "api_reference.md",
+    ROOT / "docs" / "public" / "benchmark.md",
     ROOT / "docs" / "public" / "faq.md",
     ROOT / "docs" / "public" / "troubleshooting.md",
     ROOT / "docs" / "public" / "limitations.md",
+    ROOT / "docs" / "public" / "public_repository.md",
     ROOT / "docs" / "public" / "release_checklist.md",
     ROOT / "docs" / "public" / "why_jshs.md",
     ROOT / "tools" / "README.md",
@@ -36,6 +38,11 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "internal_workspace.md",
     ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
     ROOT / "docs" / "handbook.md",
+    ROOT / "docs" / "full" / "README.md",
+    ROOT / "docs" / "full" / "data_onboarding.md",
+    ROOT / "docs" / "full" / "web.md",
+    ROOT / "docs" / "full" / "engine_boundary.md",
+    ROOT / "docs" / "full" / "release_candidate.md",
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
@@ -61,7 +68,8 @@ def _require_internal_workspace() -> None:
 def test_active_docs_point_to_current_source_of_truth() -> None:
     root_readme = _read(ROOT / "README.md")
     assert root_readme.startswith("# JSHS")
-    assert "Lightweight daily A-share backtesting primitives" in root_readme
+    assert "Complete daily A-share backtesting workspace" in root_readme
+    assert "Full workspace: V1 CLI, Web UI, data adapters" in root_readme
     assert "from jshs import Backtest, Broker, Strategy" in root_readme
     assert "主项目只保留 V1 引擎" not in root_readme
 
@@ -71,7 +79,9 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         "strategy_guide.md",
         "data_guide.md",
         "api_reference.md",
+        "benchmark.md",
         "faq.md",
+        "public_repository.md",
         "troubleshooting.md",
         "release_checklist.md",
         "limitations.md",

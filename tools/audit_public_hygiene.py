@@ -9,13 +9,18 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_PUBLIC_FILE_BYTES = 2_000_000
 
 PUBLIC_ROOTS = (
-    ".github",
     "docs/public",
     "examples",
     "src/jshs",
 )
 
 PUBLIC_FILES = (
+    ".github/dependabot.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/pull_request_template.md",
+    ".github/workflows/public-ci.yml",
+    ".github/workflows/release-artifacts.yml",
     ".gitignore",
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
@@ -27,12 +32,14 @@ PUBLIC_FILES = (
     "SECURITY.md",
     "pyproject.toml",
     "tests/test_documentation_contracts.py",
+    "tests/test_public_benchmark_tool.py",
     "tests/test_public_contracts.py",
     "tests/test_public_api.py",
     "tests/test_public_release_surface.py",
     "tools/audit_open_source.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
+    "tools/benchmark_public_api.py",
     "tools/check_release_version.py",
     "tools/check_release_artifacts.py",
     "tools/export_public_repo.py",

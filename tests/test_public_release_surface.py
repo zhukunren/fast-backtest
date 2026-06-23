@@ -91,6 +91,7 @@ def test_public_repo_export_contains_only_public_surface(tmp_path: Path) -> None
     assert (target / "README.md").is_file()
     assert (target / "src" / "jshs" / "__init__.py").is_file()
     assert (target / "examples" / "quickstart.py").is_file()
+    assert not (target / ".github" / "workflows" / "full-ci.yml").exists()
     forbidden = check_release_artifacts.INTERNAL_ROOTS - {"docs", "tests", "tools"}
     assert not ({path.name for path in target.iterdir()} & forbidden)
 
@@ -192,10 +193,14 @@ def test_public_governance_files_exist() -> None:
         ".github/dependabot.yml",
         "tools/audit_public_hygiene.py",
         "tools/audit_sample_data.py",
+        "tools/benchmark_public_api.py",
         "tools/check_release_version.py",
         "tools/check_release_artifacts.py",
         "tools/export_public_repo.py",
         "tools/smoke_public_snapshot.py",
         "tools/smoke_remote_install.py",
+        "tests/test_public_benchmark_tool.py",
+        "docs/public/benchmark.md",
+        "docs/public/public_repository.md",
     ):
         assert (ROOT / relative).is_file(), relative

@@ -1,0 +1,40 @@
+name: full-ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  full-workspace:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/frontend/package-lock.json
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Full release audit
+        run: python tools/audit_full_release.py
+
+      - name: Full quality gate
+        run: python tools/full_quality_gate.py --profile ci
+
+      - name: Frontend build
+        working-directory: web/frontend
+        run: |
+          npm ci
+          npm run build

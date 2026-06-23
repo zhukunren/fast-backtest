@@ -6,6 +6,7 @@
 
 ## 当前入口
 
+- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 友好策略工厂文档：自然语言目标、模板生成、回测验证、迭代停止条件与交付格式。
 - `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - 当前 agent 化实施硬规则：文档先行、实现对齐文档、每轮结束必须更新索引与进度。
 - `docs/agent/RUNBOOK.md` - 当前阶段 Codex 运行手册：推荐阅读顺序、推荐命令顺序、写入边界与产物阅读顺序。
 - `docs/agent/CLI_CONTRACT.md` - 当前 `agent_runtime` CLI 合约：已落地命令、通用 JSON 字段、`compare-runs` payload 与 guarded promotion 说明。
@@ -86,14 +87,15 @@
 1. `AGENTS.md`
 2. `docs/handbook.md`
 3. `docs/agent/README.md`
-4. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
-5. `docs/agent/RUNBOOK.md`
-6. `docs/agent/CLI_CONTRACT.md`
-7. `docs/agent/MCP_CONTRACT.md`
-8. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
-9. `docs/agent/archive/DRY_RUN_2026-04-22.md`
-10. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
-11. `docs/validation/strategy_validation.md`
+4. `docs/agent/AI_STRATEGY_FACTORY.md`
+5. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
+6. `docs/agent/RUNBOOK.md`
+7. `docs/agent/CLI_CONTRACT.md`
+8. `docs/agent/MCP_CONTRACT.md`
+9. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+10. `docs/agent/archive/DRY_RUN_2026-04-22.md`
+11. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
+12. `docs/validation/strategy_validation.md`
 
 ## 实施规则摘要
 

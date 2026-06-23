@@ -1,8 +1,16 @@
-# JSHS
+# JSHS Full Workspace
 
-Lightweight daily A-share backtesting primitives for strategy prototyping.
+Complete daily A-share backtesting workspace for strategy prototyping, batch
+backtests, Web strategy-library review, and a small stable `jshs` public API.
 
-JSHS is currently a public alpha package. The public API is intentionally small:
+This repository publishes two surfaces:
+
+- Full workspace: V1 CLI, Web UI, data adapters, strategy library, batch tools,
+  performance checks, and release gates.
+- Core package: lightweight `jshs` primitives under `src/jshs` for offline
+  examples and API hardening.
+
+The stable core API is intentionally small:
 
 ```python
 from jshs import Backtest, Broker, Strategy
@@ -11,21 +19,48 @@ from jshs import Backtest, Broker, Strategy
 The alpha package runs offline with synthetic sample data and does not require a
 database, TuShare token, Web server, notebook environment, or private config.
 
-## Install From Source
+## Full Workspace Setup
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\activate
-pip install -e .[dev]
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+Copy-Item config\config.example.ini config\config.local.ini
 ```
 
-Check the environment:
+Start with the offline path, then run the CLI and Web app:
 
 ```powershell
-python -m jshs.doctor
+python tests\test_offline_smoke.py
+python main.py
+python -m web
 ```
 
-## Quickstart
+Default Web URL:
+
+```text
+http://127.0.0.1:5000
+```
+
+For the production Web frontend:
+
+```powershell
+cd web\frontend
+npm ci
+npm run build
+```
+
+Full-edition docs are in `docs/full/README.md`.
+
+## Core API Quickstart
+
+For core package development, install the editable package:
+
+```powershell
+pip install -e .[dev]
+python -m jshs.doctor
+```
 
 ```python
 from pathlib import Path
@@ -95,10 +130,13 @@ negative volume, and inconsistent OHLC rows.
 - `load_prices` - public data normalization helper.
 
 Public docs are in `docs/public/README.md`.
+For the fixed small-package repository shape, see
+`docs/public/public_repository.md`. For the reproducible local public API
+benchmark, see `docs/public/benchmark.md`.
 
-## Current Limits
+## Core Package Limits
 
-This alpha intentionally focuses on a small, stable surface:
+The `jshs` package alpha intentionally focuses on a small, stable surface:
 
 - Daily OHLCV bars only.
 - Long-only examples.
@@ -106,8 +144,8 @@ This alpha intentionally focuses on a small, stable surface:
 - Basic commission, stamp duty, slippage, lot-size rounding, and max-position
   limits.
 - No built-in database or vendor data dependency in the base install.
-- No public Web UI, live trading adapter, minute-level engine, or generated
-  strategy library in the core package.
+- No live trading adapter, minute-level engine, or generated strategy library in
+  the core package.
 
 See `docs/public/limitations.md` for details.
 
@@ -116,19 +154,25 @@ See `docs/public/limitations.md` for details.
 Before promoting a public candidate, run:
 
 ```powershell
-python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/benchmark_public_api.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
 python -m mypy src/jshs
-python -m pytest tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
+python -m pytest tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
 python tools/check_release_version.py
+python tools/benchmark_public_api.py --runs 10 --warmups 2 --repeat-factor 20 --json-out output/public_benchmark.json
 python tools/export_public_repo.py --target output/public_repo_check --clean
 python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
 python tools/smoke_remote_install.py --version 0.1.0a0
+python tools/audit_full_release.py
+python tools/full_quality_gate.py --profile full
+cd web\frontend
+npm ci
+npm run build
 ```
 
 ## Project Status

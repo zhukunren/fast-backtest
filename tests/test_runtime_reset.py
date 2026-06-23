@@ -50,7 +50,7 @@ def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runti
 
 
 def test_factory_strategy_reset_clears_module_lru_cache():
-    from strategy_library.generated.focus_medium_frontier_i6 import Strategy, _board_timing_builder
+    from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy, _board_timing_builder
 
     _board_timing_builder.cache_clear()
     _board_timing_builder("BKTEST")

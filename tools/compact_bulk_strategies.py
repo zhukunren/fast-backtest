@@ -5,6 +5,7 @@ import csv
 import json
 import pprint
 import re
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,8 +13,9 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE = ROOT / 'strategies' / 'generated' / 'bulk_40000'
-DEFAULT_OUTPUT = ROOT / 'strategies' / 'generated' / 'bulk_10000_compact'
+GENERATED_OUTPUT_ROOT = ROOT / 'strategy_library' / 'generated'
+DEFAULT_SOURCE = GENERATED_OUTPUT_ROOT / 'bulk_40000'
+DEFAULT_OUTPUT = GENERATED_OUTPUT_ROOT / 'bulk_10000_compact'
 _VARIANT_RE = re.compile(r'^e(?P<entry>\d+)_x(?P<exit>\d+)_t(?P<timing>\d+)_p(?P<portfolio>\d+)$')
 
 
@@ -192,14 +194,27 @@ def _package_name(path: Path) -> str:
     return '.'.join(rel.parts)
 
 
+def _validate_generated_output_dir(output_dir: Path) -> Path:
+    resolved = output_dir.resolve()
+    allowed_root = GENERATED_OUTPUT_ROOT.resolve()
+    try:
+        resolved.relative_to(allowed_root)
+    except ValueError as exc:
+        raise ValueError(f'output directory must be under {allowed_root}') from exc
+    if resolved == allowed_root:
+        raise ValueError(f'output directory must be a generated package below {allowed_root}, not the root itself')
+    return resolved
+
+
 def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding='utf-8')
 
 
 def _prepare_output_dir(output_dir: Path) -> None:
+    output_dir = _validate_generated_output_dir(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for pattern in ('compact_*.py', 'manifest.csv', 'manifest.json', 'cluster_members.csv', '__init__.py', 'README.md', '.gitignore'):
-        for path in output_dir.glob(pattern):
+        for path in sorted(output_dir.glob(pattern), key=lambda p: p.name.casefold()):
             if path.is_file():
                 path.unlink()
 
@@ -388,7 +403,17 @@ def main() -> int:
     args = parse_args()
     source_dir = args.source_dir if args.source_dir.is_absolute() else ROOT / args.source_dir
     output_dir = args.output_dir if args.output_dir.is_absolute() else ROOT / args.output_dir
-    rows = _read_manifest(source_dir / 'manifest.csv')
+    try:
+        output_dir = _validate_generated_output_dir(output_dir)
+    except ValueError as exc:
+        print(f'[ERROR] {exc}', file=sys.stderr)
+        return 2
+    manifest_path = source_dir / 'manifest.csv'
+    if not manifest_path.is_file():
+        print(f'[ERROR] source manifest not found: {manifest_path}', file=sys.stderr)
+        print('Run tools/generate_bulk_strategies.py first, or pass --source-dir.', file=sys.stderr)
+        return 2
+    rows = _read_manifest(manifest_path)
     cluster_ids = {_cluster_id(row, args.cluster_mode) for row in rows}
     summary_preview = {
         'source_package': _package_name(source_dir),

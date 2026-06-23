@@ -20,11 +20,16 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ## 回归
 
 - `tools/quality_gate.py`：统一质量门禁。
+- `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
+- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起审计、边界、smoke、性能和维护性检查。
+- `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/ci_smoke.py`：本地轻量 CI。
 - `tools/run_curated_regression.py`：固定分组回归。
 
 ```powershell
 python tools/quality_gate.py --dry-run
+python tools/audit_full_release.py
+python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
 python tools/ci_smoke.py
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
@@ -37,6 +42,7 @@ python tools/run_curated_regression.py --group gate --dry-run
 - `tools/audit_open_source.py`：检查公开包源码、文档、manifest 和依赖边界。
 - `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
 - `tools/audit_sample_data.py`：检查公开 sample data 的字段、排序、OHLCV 关系和 synthetic 声明。
+- `tools/benchmark_public_api.py`：运行公开 API 的可复现本地 benchmark，输出 JSON。
 - `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性。
 - `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
 - `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
@@ -48,6 +54,7 @@ python tools/run_curated_regression.py --group gate --dry-run
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
+python tools/benchmark_public_api.py --runs 10 --warmups 2 --repeat-factor 20 --json-out output/public_benchmark.json
 python tools/check_release_version.py
 python tools/export_public_repo.py --target output/public_repo_check --clean
 python tools/smoke_public_snapshot.py --target output/public_repo_smoke
