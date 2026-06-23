@@ -1,0 +1,2 @@
+[console_scripts]
+jshs-doctor = jshs.doctor:main

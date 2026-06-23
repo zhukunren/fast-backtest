@@ -1,0 +1,180 @@
+Metadata-Version: 2.4
+Name: jshs
+Version: 0.1.0a0
+Summary: Lightweight daily A-share backtesting primitives.
+Author: JSHS contributors
+License-Expression: MIT
+Classifier: Development Status :: 3 - Alpha
+Classifier: Intended Audience :: Financial and Insurance Industry
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Topic :: Office/Business :: Financial :: Investment
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: numpy>=1.24
+Requires-Dist: pandas>=2.1
+Provides-Extra: plot
+Requires-Dist: matplotlib>=3.8; extra == "plot"
+Requires-Dist: plotly>=5.20; extra == "plot"
+Provides-Extra: db
+Requires-Dist: sqlalchemy>=2.0; extra == "db"
+Requires-Dist: PyMySQL>=1.1; extra == "db"
+Requires-Dist: tushare>=1.2.89; extra == "db"
+Provides-Extra: web
+Requires-Dist: flask>=2.3; extra == "web"
+Requires-Dist: flask-cors>=4.0; extra == "web"
+Provides-Extra: dev
+Requires-Dist: build>=1.2; extra == "dev"
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: pytest-cov>=5.0; extra == "dev"
+Requires-Dist: ruff>=0.5; extra == "dev"
+Requires-Dist: mypy>=1.10; extra == "dev"
+Dynamic: license-file
+
+# JSHS
+
+Lightweight daily A-share backtesting primitives for strategy prototyping.
+
+JSHS is currently a public alpha package. The public API is intentionally small:
+
+```python
+from jshs import Backtest, Broker, Strategy
+```
+
+The alpha package runs offline with synthetic sample data and does not require a
+database, TuShare token, Web server, notebook environment, or private config.
+
+## Install From Source
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -e .[dev]
+```
+
+Check the environment:
+
+```powershell
+python -m jshs.doctor
+```
+
+## Quickstart
+
+```python
+from pathlib import Path
+
+from jshs import Backtest, Broker, Strategy
+
+
+class MomentumStrategy(Strategy):
+    def trade_function(self, data):
+        df = data.copy()
+        df = df.sort_values(["stock_code", "trade_date"], kind="mergesort")
+        momentum = df.groupby("stock_code")["close"].pct_change(2)
+        df["score"] = momentum.fillna(-1.0)
+        df["buy_signal"] = momentum > 0.02
+        df["sell_signal"] = momentum < -0.02
+        return df
+
+
+result = Backtest(
+    strategy=MomentumStrategy(),
+    data=Path("examples/sample_data/prices.csv"),
+    broker=Broker(cash=100_000, max_positions=2),
+).run()
+
+print(result.summary())
+print(result.trades)
+```
+
+Or run the bundled example:
+
+```powershell
+python examples\quickstart.py
+```
+
+## Examples
+
+- `examples/quickstart.py` - minimal offline momentum strategy.
+- `examples/custom_strategy.py` - custom moving-average strategy.
+- `examples/cross_sectional_rank.py` - cross-sectional ranking by `trade_date`.
+- `examples/sample_data/prices.csv` - synthetic daily OHLCV data.
+
+## Data Contract
+
+`jshs.load_prices()` accepts a CSV path or a pandas `DataFrame` with these
+columns:
+
+- `trade_date`
+- `stock_code`
+- `open`
+- `high`
+- `low`
+- `close`
+- `volume`
+
+Rows are sorted by `trade_date` and `stock_code`. Strategies should also sort by
+`stock_code` and `trade_date` before any rolling or shifting operation.
+The loader rejects empty data, duplicate `trade_date`/`stock_code` rows,
+invalid dates, empty codes, non-finite OHLCV values, non-positive prices,
+negative volume, and inconsistent OHLC rows.
+
+## Public API
+
+- `Strategy` - base class for user strategies.
+- `Backtest` - daily long-only backtest entry point.
+- `Broker` - cash, cost, slippage, lot-size, and position-limit settings.
+- `BacktestResult` - equity curve, trades, positions, metrics, and plotting.
+- `load_prices` - public data normalization helper.
+
+Public docs are in `docs/public/README.md`.
+
+## Current Limits
+
+This alpha intentionally focuses on a small, stable surface:
+
+- Daily OHLCV bars only.
+- Long-only examples.
+- Next-open execution of prior-day signals.
+- Basic commission, stamp duty, slippage, lot-size rounding, and max-position
+  limits.
+- No built-in database or vendor data dependency in the base install.
+- No public Web UI, live trading adapter, minute-level engine, or generated
+  strategy library in the core package.
+
+See `docs/public/limitations.md` for details.
+
+## Release Checks
+
+Before promoting a public candidate, run:
+
+```powershell
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
+python -m mypy src/jshs
+python -m pytest tests/test_public_api.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
+python tools/audit_open_source.py
+python tools/audit_public_hygiene.py
+python tools/audit_sample_data.py
+python tools/check_release_version.py
+python tools/export_public_repo.py --target output/public_repo_check --clean
+python tools/smoke_public_snapshot.py --target output/public_repo_smoke
+python -m build --outdir dist_public
+python tools/check_release_artifacts.py dist_public
+python tools/smoke_installed_wheel.py
+python tools/smoke_remote_install.py --version 0.1.0a0
+```
+
+## Project Status
+
+Version `0.1.0a0` is an alpha skeleton for public API hardening. APIs may change
+before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
+
+Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`
+on `v*` tags or manual workflow dispatch.
+Release steps are documented in `docs/public/release_checklist.md`.
+
+## License
+
+MIT. See `LICENSE`.
