@@ -1,21 +1,28 @@
 # Architecture Docs
 
-本目录只保留当前主项目仍需要的架构入口和少量运行记录。主项目目标是 V1 日线回测小系统；V2 位于 `projects/engine_v2/`，不侵入主项目。
+Status: active
+Last verified: 2026-06-24
+
+本目录只保留当前主项目仍需要的架构事实源和长期边界。已完成计划、代码审查和修复记录从 `docs/archive/README.md` 进入。
 
 ## 当前入口
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` - panel 快路径真实交易状态修复记录。
-- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标、验收边界和剩余风险。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 大文件和历史工程痕迹的拆分优先级。
-- `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构方案、公开 API、目录收口和发布门禁。
+- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标、验收边界和剩余风险。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
-- `docs/architecture/PARQUET_PANEL_DATA_LAYER_PLAN_2026-05-29.md` - 本地 Parquet panel 数据层记录。
-- `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md` - summary table fast path 记录。
-- `docs/architecture/SLOT_BROKER_IMPLEMENTATION_PLAN_2026-04-16.md` - slot broker 运行语义记录。
-- `docs/architecture/WEB_DAILY_HOLDINGS_REVIEW_PLAN_2026-04-17.md` - Web 策略库持仓回看记录。
-- `docs/architecture/V1_CLI_EXIT_CODE_PLAN_2026-04-08.md` - V1 CLI 退出码记录。
 - `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` - 独立项目/轨道隔离规则。
+
+## 公开包边界
+
+- `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
+- `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
+
+## 历史记录
+
+- `docs/archive/architecture/` - 已完成的架构修复记录。
+- `docs/archive/plans/` - 已完成或 superseded 的架构计划和 roadmap。
+- `docs/archive/reviews/` - 已关闭的代码审查和审计材料。
 
 ## 独立项目
 

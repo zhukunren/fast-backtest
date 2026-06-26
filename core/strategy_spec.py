@@ -31,6 +31,20 @@ class MarketRankSpec:
 
 
 @dataclass(frozen=True)
+class MarketAggregateSpec:
+    source_col: str
+    output_col: str
+    agg: str
+
+    def to_dict(self) -> dict:
+        return {
+            "source_col": str(self.source_col),
+            "output_col": str(self.output_col),
+            "agg": str(self.agg),
+        }
+
+
+@dataclass(frozen=True)
 class StrategySpec:
     top_n: int
     sort_spec: tuple[tuple[str, bool], ...]  # (col, ascending), required
@@ -43,6 +57,7 @@ class StrategySpec:
     portfolio_num_i: int
     use_market_features: bool = False
     market_rank_specs: tuple[MarketRankSpec, ...] = ()
+    market_aggregate_specs: tuple[MarketAggregateSpec, ...] = ()
     market_feature_passthrough_cols: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
@@ -58,6 +73,7 @@ class StrategySpec:
             "portfolio_num_i": int(self.portfolio_num_i),
             "use_market_features": bool(self.use_market_features),
             "market_rank_specs": [item.to_dict() for item in self.market_rank_specs],
+            "market_aggregate_specs": [item.to_dict() for item in self.market_aggregate_specs],
             "market_feature_passthrough_cols": list(self.market_feature_passthrough_cols),
         }
 
@@ -298,6 +314,47 @@ def _parse_market_rank_spec_item(raw: Any, *, index: int) -> MarketRankSpec:
     )
 
 
+_MARKET_AGGREGATE_AGGS = {"mean", "sum", "median", "count", "min", "max", "std"}
+
+
+def _parse_market_aggregate_spec_item(raw: Any, *, index: int) -> MarketAggregateSpec:
+    if not isinstance(raw, dict):
+        raise ConfigurationError(
+            f"market_aggregate_specs[{index}] 类型不支持: {type(raw).__name__} (需要 dict)"
+        )
+    prefix = f"market_aggregate_specs[{index}]"
+    required_keys = ("source_col", "output_col", "agg")
+    missing = [key for key in required_keys if key not in raw]
+    if missing:
+        raise ConfigurationError(f"{prefix} 缺少字段: {missing}")
+    agg = _required_string(raw.get("agg"), field=f"{prefix}.agg").casefold()
+    if agg not in _MARKET_AGGREGATE_AGGS:
+        allowed = ", ".join(sorted(_MARKET_AGGREGATE_AGGS))
+        raise ConfigurationError(f"{prefix}.agg={agg!r} 不支持；可选: {allowed}")
+    return MarketAggregateSpec(
+        source_col=_required_string(raw.get("source_col"), field=f"{prefix}.source_col"),
+        output_col=_required_string(raw.get("output_col"), field=f"{prefix}.output_col"),
+        agg=agg,
+    )
+
+
+def parse_market_aggregate_specs(raw: Any) -> tuple[MarketAggregateSpec, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise ConfigurationError(
+            f"market_aggregate_specs 类型不支持: {type(raw).__name__} (需要 list/tuple)"
+        )
+    specs = tuple(_parse_market_aggregate_spec_item(item, index=idx) for idx, item in enumerate(raw))
+    seen_output_cols: set[str] = set()
+    for spec in specs:
+        key = spec.output_col.casefold()
+        if key in seen_output_cols:
+            raise ConfigurationError(f"market_aggregate_specs 输出列重复: {spec.output_col!r}")
+        seen_output_cols.add(key)
+    return specs
+
+
 def parse_market_rank_specs(raw: Any, *, use_market_features: bool) -> tuple[MarketRankSpec, ...]:
     if raw is None:
         if use_market_features:
@@ -327,6 +384,51 @@ def parse_market_rank_specs(raw: Any, *, use_market_features: bool) -> tuple[Mar
                 raise ConfigurationError(f"market_rank_specs 输出列重复: {col!r}")
             seen_output_cols.add(key)
     return specs
+
+
+def validate_market_feature_specs(
+    *,
+    use_market_features: bool,
+    market_rank_specs: tuple[MarketRankSpec, ...],
+    market_aggregate_specs: tuple[MarketAggregateSpec, ...],
+    market_feature_passthrough_cols: tuple[str, ...] = (),
+) -> None:
+    if use_market_features and not market_rank_specs and not market_aggregate_specs:
+        raise ConfigurationError(
+            "use_market_features=True 时必须配置非空 market_rank_specs 或 market_aggregate_specs。"
+        )
+    rank_feature_keys = {spec.feature_col.casefold() for spec in market_rank_specs}
+    aggregate_source_keys = {spec.source_col.casefold() for spec in market_aggregate_specs}
+    source_keys = rank_feature_keys | aggregate_source_keys
+    output_cols: dict[str, str] = {}
+    for spec in market_rank_specs:
+        for field_name, col in (
+            ("rank_col", spec.rank_col),
+            ("pct_col", spec.pct_col),
+            ("count_col", spec.count_col),
+        ):
+            key = col.casefold()
+            if key in source_keys:
+                raise ConfigurationError(
+                    f"market_rank_specs {field_name} 不能与市场特征源列重名: {col!r}"
+                )
+            if key in output_cols:
+                raise ConfigurationError(f"市场特征输出列重复: {col!r}")
+            output_cols[key] = col
+    for spec in market_aggregate_specs:
+        key = spec.output_col.casefold()
+        if key in source_keys:
+            raise ConfigurationError(
+                f"market_aggregate_specs output_col 不能与市场特征源列重名: {spec.output_col!r}"
+            )
+        if key in output_cols:
+            raise ConfigurationError(f"市场特征输出列重复: {spec.output_col!r}")
+        output_cols[key] = spec.output_col
+    passthrough_keys = {col.casefold() for col in market_feature_passthrough_cols}
+    duplicate_passthrough = passthrough_keys & set(output_cols)
+    if duplicate_passthrough:
+        dup = sorted(duplicate_passthrough)
+        raise ConfigurationError(f"market_feature_passthrough_cols 不能与市场特征输出列重名: {dup}")
 
 
 def _collect_strategy_meta(module: Any) -> dict[str, Any]:
@@ -519,13 +621,20 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
     use_market_features = _optional_bool(meta.get("use_market_features"), field="use_market_features", default=False)
+    market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
     market_rank_specs = parse_market_rank_specs(
         meta.get("market_rank_specs"),
-        use_market_features=use_market_features,
+        use_market_features=False,
     )
     market_feature_passthrough_cols = parse_string_columns(
         meta.get("market_feature_passthrough_cols"),
         field="market_feature_passthrough_cols",
+    )
+    validate_market_feature_specs(
+        use_market_features=use_market_features,
+        market_rank_specs=market_rank_specs,
+        market_aggregate_specs=market_aggregate_specs,
+        market_feature_passthrough_cols=market_feature_passthrough_cols,
     )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
@@ -554,6 +663,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         portfolio_num_i=num_i,
         use_market_features=use_market_features,
         market_rank_specs=market_rank_specs,
+        market_aggregate_specs=market_aggregate_specs,
         market_feature_passthrough_cols=market_feature_passthrough_cols,
     )
 

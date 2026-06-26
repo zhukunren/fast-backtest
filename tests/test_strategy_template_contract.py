@@ -113,11 +113,15 @@ def test_template_declares_market_feature_layer_semantics() -> None:
         "市场特征预计算层",
         "Market Feature Layer",
         "market_rank_specs",
+        "market_aggregate_specs",
         "market_feature_passthrough_cols",
         "market_pct_rank",
         "market_rank_count",
         "rank_col/pct_col/count_col",
+        "市场宽度",
+        "market_pos_ratio",
         "MARKET_RANK_SPECS_CHAIN",
+        "MARKET_AGGREGATE_SPECS_CHAIN",
         "Sort Feature Layer",
         "最终排序分数",
         "market_rank/mf_rank/mom_rank",
@@ -178,6 +182,7 @@ def test_template_defaults_keep_advanced_filters_disabled() -> None:
     assert '"use_board_timing": False' in text
     assert '"require_board_member": False' in text
     assert '"market_rank_specs": []' in text
+    assert '"market_aggregate_specs": []' in text
 
 
 def test_template_readme_declares_single_template_source_of_truth() -> None:
@@ -195,6 +200,7 @@ def test_template_readme_declares_single_template_source_of_truth() -> None:
     assert "STRATEGY_DESCRIPTION" in readme
     assert "STRATEGY_LIMITS" in readme
     assert "market_rank_specs" in readme
+    assert "market_aggregate_specs" in readme
     assert "透传列" in readme
     assert "mf_pct_rank" in readme
     assert "运行时边界" in readme

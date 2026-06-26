@@ -7,6 +7,7 @@
 ## 当前入口
 
 - `docs/agent/AI_STRATEGY_FACTORY.md` - AI 友好策略工厂文档：自然语言目标、模板生成、回测验证、迭代停止条件与交付格式。
+- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约：目录边界、override 规则、输出产物和状态语义。
 - `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - 当前 agent 化实施硬规则：文档先行、实现对齐文档、每轮结束必须更新索引与进度。
 - `docs/agent/RUNBOOK.md` - 当前阶段 Codex 运行手册：推荐阅读顺序、推荐命令顺序、写入边界与产物阅读顺序。
 - `docs/agent/CLI_CONTRACT.md` - 当前 `agent_runtime` CLI 合约：已落地命令、通用 JSON 字段、`compare-runs` payload 与 guarded promotion 说明。
@@ -56,6 +57,7 @@
 - [x] 为 `promote` 增加默认 smoke / topn_slice / regression 产物自动发现，并补证据来源回写字段
 - [x] 为 `promote` / `promote_candidate` 增加关闭默认自动发现的 CLI/MCP 开关
 - [x] 为 `promote` 默认自动发现增加“多候选不盲选”的歧义防呆
+- [x] 新增 `tools/agent_strategy_backtest.py`，作为 agent 生成单个候选策略后的默认主链回测 runner：限制 `generated` 目录、运行静态检查、使用 config overrides、拒绝敏感 override、写结构化 `summary/metrics/objective` 产物
 
 ### R2 最新验证结果（2026-04-23）
 
@@ -82,20 +84,27 @@
   - `output/agent_memory/experiments.jsonl`
   - `output/agent_memory/best_candidates.json`
 
+### R2 维护验证结果（2026-06-26）
+
+- `python -m pytest tests/test_agent_strategy_backtest_tool.py -q` 成功，当前 agent 单候选回测 runner 合约 `4 passed`
+- `python tools/agent_strategy_backtest.py --help` 成功，当前 CLI help 可正常渲染
+- `python tools/perf_smoke.py` 成功，当前离线性能 smoke 通过
+
 ## 推荐阅读顺序
 
 1. `AGENTS.md`
 2. `docs/handbook.md`
 3. `docs/agent/README.md`
 4. `docs/agent/AI_STRATEGY_FACTORY.md`
-5. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
-6. `docs/agent/RUNBOOK.md`
-7. `docs/agent/CLI_CONTRACT.md`
-8. `docs/agent/MCP_CONTRACT.md`
-9. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
-10. `docs/agent/archive/DRY_RUN_2026-04-22.md`
-11. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
-12. `docs/validation/strategy_validation.md`
+5. `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`
+6. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
+7. `docs/agent/RUNBOOK.md`
+8. `docs/agent/CLI_CONTRACT.md`
+9. `docs/agent/MCP_CONTRACT.md`
+10. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+11. `docs/agent/archive/DRY_RUN_2026-04-22.md`
+12. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
+13. `docs/validation/strategy_validation.md`
 
 ## 实施规则摘要
 

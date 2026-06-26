@@ -72,6 +72,7 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
 - `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
+- `tools/compare_post_burst_reclaim_paths.py`：`codex_post_burst_quiet_reclaim` 专用路径一致性对比；用同一份 Parquet 行情对比 `source_off_like` 逐股路径和 `panel_signals` 快路径，避免无 MySQL 密码时无法验证迁移。
 - `tools/audit_maintainability.py`：活动源码超长文件预算，防止复杂度继续膨胀。
 
 ```powershell
@@ -81,6 +82,7 @@ python tools/profile_backtest.py --case offline_smoke --json-out output/tools/pr
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
 python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
+python tools/compare_post_burst_reclaim_paths.py --stock-limit 0 --n-jobs 24
 python tools/audit_maintainability.py
 ```
 
@@ -117,6 +119,7 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
+- `tools/agent_strategy_backtest.py`：agent 单候选策略回测 runner；限制默认策略目录为 `strategy_library/generated/`，先跑静态检查，再用主链 override 回测，并写出 `request/precheck/static_check/overrides/metrics/objective/summary` JSON。
 - `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/validate_strategy.py`：策略验真。
@@ -124,6 +127,7 @@ $env:MYSQL_PASSWORD="..."
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
 
 ```powershell
+python tools/agent_strategy_backtest.py --module strategy_library.generated.agent_demo_alpha --start-time 20240101 --end-time 20260626 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke

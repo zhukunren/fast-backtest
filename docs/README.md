@@ -1,37 +1,40 @@
 # Docs Index
 
-当前文档只描述主项目的 V1 小系统事实。历史计划、旧审计和已废弃方向只从 `docs/archive/README.md` 或对应独立项目目录进入。
+Status: active
+Last verified: 2026-06-24
 
-## Active Entry Points
+本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
+
+## Read First
 
 - `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
-- `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
-- `docs/full/README.md` - 完整工作区交付入口：V1 CLI、Web、数据、策略库和 full gate。
-- `docs/full/data_onboarding.md` - 完整工作区数据接入说明。
-- `docs/full/web.md` - Web 策略库启动和前端构建说明。
-- `docs/full/engine_boundary.md` - V1 用户路径与 V2/V3 独立项目边界。
-- `docs/full/release_candidate.md` - 完整工作区 release candidate 检查清单。
+- `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
+
+## Current Indexes
+
+- `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` - panel 快路径真实交易状态修复记录。
-- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 大文件和历史工程痕迹的拆分优先级。
-- `docs/architecture/OPEN_SOURCE_REFACTOR_PLAN_2026-06-04.md` - 高质量开源重构目标、公开 API、目录、门禁和发布路线。
+- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
 - `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
 - `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
-- `docs/public/benchmark.md` - 公开 API 可复现本地 benchmark。
-- `docs/public/why_jshs.md` - 公开包差异化、当前证据和不适用场景。
-- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
+- `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank/市场宽度聚合契约、策略语义声明和 AI 生成策略注意事项。
 - `docs/validation/README.md` - 校验文档索引。
-- `docs/validation/long_window.md` - 真实数据长窗口 profile、预算和夜间验证说明。
-- `docs/validation/pydantic.md` - Pydantic 数据校验与配置级语义校验说明。
 - `docs/validation/performance_budget.example.json` - 性能预算示例。
+
+## Specialized Indexes
+
 - `docs/agent/README.md` - agent 策略生成、验证和晋级边界入口。
-- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 友好策略工厂文档：自然语言目标、模板生成、回测验证、迭代停止条件与交付格式。
-- `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank 契约、策略语义声明和 AI 生成策略注意事项。
+- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 策略生成闭环、真实回测性能入口和可审计证据协议说明。
+- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约和结构化产物说明。
+- `docs/full/README.md` - 完整工作区交付入口：V1 CLI、Web、数据、策略库和 full gate。
 - `strategies/templates/README.md` - AI 策略模板、运行时边界、功能选择和自检清单。
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库说明。
+
+## Historical Records
+
 - `docs/archive/README.md` - 历史文档入口。
 
 ## 独立项目

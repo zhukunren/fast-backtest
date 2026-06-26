@@ -52,6 +52,9 @@ npm run build
 ```
 
 Full-edition docs are in `docs/full/README.md`.
+For AI-generated strategy iteration, including the default
+`tools/agent_strategy_backtest.py` runner and the auditable evidence protocol,
+see `docs/agent/AI_STRATEGY_FACTORY.md`.
 
 ## Core API Quickstart
 

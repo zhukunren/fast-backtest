@@ -188,7 +188,15 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     if not isinstance(meta['portfolio_num_i'], int) or meta['portfolio_num_i'] < 1:
         raise ValueError("portfolio_num_i 必须为正整数")
 
-    from core.strategy_spec import parse_market_rank_specs, parse_sort_spec, _require_bool, validate_board_timing_config
+    from core.strategy_spec import (
+        parse_market_aggregate_specs,
+        parse_market_rank_specs,
+        parse_string_columns,
+        parse_sort_spec,
+        _require_bool,
+        validate_board_timing_config,
+        validate_market_feature_specs,
+    )
 
     parse_sort_spec(meta.get("sort_spec"))
     use_index_timing = False
@@ -200,9 +208,20 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     use_market_features = False
     if "use_market_features" in meta:
         use_market_features = _require_bool(meta.get("use_market_features"), field="use_market_features")
-    parse_market_rank_specs(
+    market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
+    market_rank_specs = parse_market_rank_specs(
         meta.get("market_rank_specs"),
+        use_market_features=False,
+    )
+    market_feature_passthrough_cols = parse_string_columns(
+        meta.get("market_feature_passthrough_cols"),
+        field="market_feature_passthrough_cols",
+    )
+    validate_market_feature_specs(
         use_market_features=use_market_features,
+        market_rank_specs=market_rank_specs,
+        market_aggregate_specs=market_aggregate_specs,
+        market_feature_passthrough_cols=market_feature_passthrough_cols,
     )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):

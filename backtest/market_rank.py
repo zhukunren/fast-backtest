@@ -13,7 +13,7 @@ from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.dataframe_utils import normalize_columns, parse_trade_date
 from core.exceptions import DataValidationError, StrategyError
 from core.logging import log_info, log_warn
-from core.strategy_spec import MarketRankSpec
+from core.strategy_spec import MarketAggregateSpec, MarketRankSpec
 
 from .engine_one_stock_data import _is_expected_missing_data_error, _read_price_df
 
@@ -28,7 +28,10 @@ class MarketRankStore:
     row_count: int
     stock_count: int
     date_count: int
+    aggregate_specs: tuple[MarketAggregateSpec, ...] = ()
+    aggregate_output_cols: tuple[str, ...] = ()
     passthrough_cols: tuple[str, ...] = ()
+    aggregate_source_cols: tuple[str, ...] = ()
     diagnostics: dict[str, object] = field(default_factory=dict)
 
     def get(self, stock_code: str) -> pd.DataFrame | None:
@@ -61,9 +64,12 @@ def _normalize_feature_frame(
     *,
     stock_code: str,
     feature_cols: tuple[str, ...],
+    aggregate_source_cols: tuple[str, ...] = (),
     passthrough_cols: tuple[str, ...] = (),
+    preserve_empty_source_rows: bool = False,
 ) -> pd.DataFrame:
-    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, *feature_cols]
+    source_cols = tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols]))
+    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, *source_cols]
     output_cols = base_cols + [col for col in passthrough_cols if col not in base_cols]
     if not isinstance(feature_df, pd.DataFrame) or feature_df.empty:
         return pd.DataFrame(columns=output_cols)
@@ -77,14 +83,22 @@ def _normalize_feature_frame(
     missing_features = [col for col in feature_cols if col not in out.columns]
     if missing_features:
         raise DataValidationError(f"{stock_code}: build_market_features 缺少 rank 源列 {missing_features!r}。")
+    missing_aggregates = [col for col in aggregate_source_cols if col not in out.columns]
+    if missing_aggregates:
+        raise DataValidationError(
+            f"{stock_code}: build_market_features 缺少 market_aggregate_specs 源列 {missing_aggregates!r}。"
+        )
     missing_passthrough = [col for col in passthrough_cols if col not in out.columns]
     if missing_passthrough:
         raise DataValidationError(
             f"{stock_code}: build_market_features 缺少 market_feature_passthrough_cols: {missing_passthrough}"
         )
-    for feature_col in feature_cols:
+    for feature_col in source_cols:
         out[feature_col] = pd.to_numeric(out[feature_col], errors="coerce")
-    out = out.loc[out.loc[:, list(feature_cols)].notna().any(axis=1), output_cols].copy()
+    if source_cols and not preserve_empty_source_rows:
+        out = out.loc[out.loc[:, list(source_cols)].notna().any(axis=1), output_cols].copy()
+    else:
+        out = out.loc[:, output_cols].copy()
     if out.empty:
         return out
     out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
@@ -104,6 +118,7 @@ def _build_stock_feature_frame(
     price_cache: object | None,
     build_market_features: Callable[[pd.DataFrame], pd.DataFrame],
     feature_cols: tuple[str, ...],
+    aggregate_source_cols: tuple[str, ...] = (),
     passthrough_cols: tuple[str, ...] = (),
 ) -> tuple[pd.DataFrame | None, dict | None, dict[str, object] | None]:
     stock_start = time.perf_counter()
@@ -130,7 +145,9 @@ def _build_stock_feature_frame(
             feature_df,
             stock_code=stock_code,
             feature_cols=feature_cols,
+            aggregate_source_cols=aggregate_source_cols,
             passthrough_cols=passthrough_cols,
+            preserve_empty_source_rows=bool(aggregate_source_cols),
         )
         normalize_feature_sec = time.perf_counter() - normalize_feature_start
         timing = {
@@ -158,18 +175,22 @@ def _compute_market_ranks(
     feature_panel: pd.DataFrame,
     *,
     rank_specs: tuple[MarketRankSpec, ...],
+    aggregate_specs: tuple[MarketAggregateSpec, ...] = (),
     passthrough_cols: tuple[str, ...] = (),
 ) -> pd.DataFrame:
     feature_cols = tuple(dict.fromkeys(spec.feature_col for spec in rank_specs))
+    aggregate_source_cols = tuple(dict.fromkeys(spec.source_col for spec in aggregate_specs))
     rank_output_cols = _rank_output_cols(rank_specs)
+    aggregate_output_cols = _aggregate_output_cols(aggregate_specs)
+    source_cols = tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols]))
     base_output_cols = [
         COL_TRADE_DATE,
         COL_STOCK_CODE,
-        *feature_cols,
-        *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *feature_cols}],
+        *source_cols,
+        *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *source_cols}],
     ]
     if feature_panel.empty:
-        return pd.DataFrame(columns=[*base_output_cols, *rank_output_cols])
+        return pd.DataFrame(columns=[*base_output_cols, *rank_output_cols, *aggregate_output_cols])
 
     base = (
         feature_panel.loc[:, base_output_cols]
@@ -205,7 +226,32 @@ def _compute_market_ranks(
             how="left",
             sort=False,
         )
-    return base.loc[:, [*base_output_cols, *rank_output_cols]].copy()
+    if aggregate_specs:
+        aggregate_map: dict[str, pd.Series] = {}
+        grouped = base.groupby(COL_TRADE_DATE, sort=False)
+        for spec in aggregate_specs:
+            source = pd.to_numeric(base[spec.source_col], errors="coerce")
+            source_by_date = source.groupby(base[COL_TRADE_DATE], sort=False)
+            if spec.agg == "mean":
+                values = source_by_date.transform("mean")
+            elif spec.agg == "sum":
+                values = source_by_date.transform("sum")
+            elif spec.agg == "median":
+                values = source_by_date.transform("median")
+            elif spec.agg == "count":
+                values = source_by_date.transform("count")
+            elif spec.agg == "min":
+                values = source_by_date.transform("min")
+            elif spec.agg == "max":
+                values = source_by_date.transform("max")
+            elif spec.agg == "std":
+                values = source_by_date.transform("std")
+            else:
+                raise StrategyError(f"unsupported market aggregate agg: {spec.agg!r}")
+            aggregate_map[spec.output_col] = values
+        for col, values in aggregate_map.items():
+            base[col] = values
+    return base.loc[:, [*base_output_cols, *rank_output_cols, *aggregate_output_cols]].copy()
 
 
 def _split_rank_panel_by_stock(
@@ -213,16 +259,20 @@ def _split_rank_panel_by_stock(
     *,
     feature_cols: tuple[str, ...],
     rank_output_cols: tuple[str, ...],
+    aggregate_source_cols: tuple[str, ...] = (),
+    aggregate_output_cols: tuple[str, ...] = (),
     passthrough_cols: tuple[str, ...] = (),
 ) -> dict[str, pd.DataFrame]:
     frames: dict[str, pd.DataFrame] = {}
     if rank_panel.empty:
         return frames
+    source_cols = tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols]))
     cols = [
         COL_TRADE_DATE,
-        *feature_cols,
-        *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *feature_cols}],
+        *source_cols,
+        *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *source_cols}],
         *rank_output_cols,
+        *aggregate_output_cols,
     ]
     for code, group in rank_panel.groupby(COL_STOCK_CODE, sort=False):
         key = _normalize_stock_code(code)
@@ -263,6 +313,18 @@ def _rank_output_cols(rank_specs: tuple[MarketRankSpec, ...]) -> tuple[str, ...]
     return tuple(cols)
 
 
+def _aggregate_output_cols(aggregate_specs: tuple[MarketAggregateSpec, ...]) -> tuple[str, ...]:
+    cols: list[str] = []
+    seen: set[str] = set()
+    for item in aggregate_specs:
+        key = str(item.output_col).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cols.append(str(item.output_col))
+    return tuple(cols)
+
+
 def _feature_cols(rank_specs: tuple[MarketRankSpec, ...]) -> tuple[str, ...]:
     cols: list[str] = []
     seen: set[str] = set()
@@ -272,6 +334,18 @@ def _feature_cols(rank_specs: tuple[MarketRankSpec, ...]) -> tuple[str, ...]:
             continue
         seen.add(key)
         cols.append(str(item.feature_col))
+    return tuple(cols)
+
+
+def _aggregate_source_cols(aggregate_specs: tuple[MarketAggregateSpec, ...]) -> tuple[str, ...]:
+    cols: list[str] = []
+    seen: set[str] = set()
+    for item in aggregate_specs:
+        key = str(item.source_col).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cols.append(str(item.source_col))
     return tuple(cols)
 
 
@@ -306,32 +380,79 @@ def _coerce_rank_spec(raw: object, *, index: int) -> MarketRankSpec:
     )
 
 
+def _coerce_aggregate_spec(raw: object, *, index: int) -> MarketAggregateSpec:
+    if isinstance(raw, MarketAggregateSpec):
+        return raw
+    if isinstance(raw, dict):
+        getter = raw.get
+    else:
+        getter = lambda name, default=None: getattr(raw, name, default)
+    required = ("source_col", "output_col", "agg")
+    missing = [name for name in required if getter(name, None) is None or str(getter(name, "")).strip() == ""]
+    if missing:
+        raise StrategyError(f"market_aggregate_specs[{index}] 缺少字段: {missing}")
+    agg = str(getter("agg")).strip().casefold()
+    if agg not in {"mean", "sum", "median", "count", "min", "max", "std"}:
+        raise StrategyError(f"market_aggregate_specs[{index}].agg 不支持: {agg!r}")
+    return MarketAggregateSpec(
+        source_col=str(getter("source_col")).strip(),
+        output_col=str(getter("output_col")).strip(),
+        agg=agg,
+    )
+
+
 def _resolve_market_rank_config(
     spec: object,
-) -> tuple[tuple[MarketRankSpec, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+) -> tuple[
+    tuple[MarketRankSpec, ...],
+    tuple[MarketAggregateSpec, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+]:
     raw_rank_specs = getattr(spec, "market_rank_specs", ()) or ()
+    raw_aggregate_specs = getattr(spec, "market_aggregate_specs", ()) or ()
     if not isinstance(raw_rank_specs, (list, tuple)):
         raise StrategyError("use_market_features=True 时，market_rank_specs 必须是 list/tuple。")
+    if not isinstance(raw_aggregate_specs, (list, tuple)):
+        raise StrategyError("use_market_features=True 时，market_aggregate_specs 必须是 list/tuple。")
     rank_specs = tuple(_coerce_rank_spec(item, index=idx) for idx, item in enumerate(raw_rank_specs))
-    if not rank_specs:
-        raise StrategyError("use_market_features=True 时，market_rank_specs 不能为空。")
+    aggregate_specs = tuple(_coerce_aggregate_spec(item, index=idx) for idx, item in enumerate(raw_aggregate_specs))
+    if not rank_specs and not aggregate_specs:
+        raise StrategyError("use_market_features=True 时，market_rank_specs 或 market_aggregate_specs 不能为空。")
     raw_passthrough_cols = getattr(spec, "market_feature_passthrough_cols", ()) or ()
     if isinstance(raw_passthrough_cols, str):
         passthrough_cols = tuple(item.strip() for item in raw_passthrough_cols.split(",") if item.strip())
     else:
         passthrough_cols = tuple(str(item).strip() for item in raw_passthrough_cols if str(item).strip())
     feature_cols = _feature_cols(rank_specs)
+    aggregate_source_cols = _aggregate_source_cols(aggregate_specs)
+    source_cols = tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols]))
     rank_output_cols = _rank_output_cols(rank_specs)
+    aggregate_output_cols = _aggregate_output_cols(aggregate_specs)
     merge_value_cols = tuple(
         dict.fromkeys(
             [
-                *feature_cols,
-                *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *feature_cols}],
+                *source_cols,
+                *[col for col in passthrough_cols if col not in {COL_TRADE_DATE, COL_STOCK_CODE, *source_cols}],
                 *rank_output_cols,
+                *aggregate_output_cols,
             ]
         )
     )
-    return rank_specs, feature_cols, passthrough_cols, rank_output_cols, merge_value_cols
+    return (
+        rank_specs,
+        aggregate_specs,
+        feature_cols,
+        aggregate_source_cols,
+        passthrough_cols,
+        rank_output_cols,
+        aggregate_output_cols,
+        merge_value_cols,
+    )
 
 
 def _normalize_stock_code_list(stock_code_list: list[str] | tuple[str, ...]) -> list[str]:
@@ -356,6 +477,7 @@ def _iter_market_feature_results(
     price_cache: object | None,
     build_market_features: Callable[[pd.DataFrame], pd.DataFrame],
     feature_cols: tuple[str, ...],
+    aggregate_source_cols: tuple[str, ...] = (),
     passthrough_cols: tuple[str, ...] = (),
 ) -> list[tuple[str, pd.DataFrame | None, dict | None, dict[str, object] | None]]:
     if n_jobs <= 1 or len(stock_codes) <= 1:
@@ -370,6 +492,7 @@ def _iter_market_feature_results(
                     price_cache=price_cache,
                     build_market_features=build_market_features,
                     feature_cols=feature_cols,
+                    aggregate_source_cols=aggregate_source_cols,
                     passthrough_cols=passthrough_cols,
                 ),
             )
@@ -388,6 +511,7 @@ def _iter_market_feature_results(
                 price_cache=price_cache,
                 build_market_features=build_market_features,
                 feature_cols=feature_cols,
+                aggregate_source_cols=aggregate_source_cols,
                 passthrough_cols=passthrough_cols,
             ): stock_code
             for stock_code in stock_codes
@@ -409,8 +533,18 @@ def build_market_rank_store_from_feature_panel(
     if feature_panel is None or feature_panel.empty:
         return None
 
-    rank_specs, feature_cols, passthrough_cols, rank_output_cols, merge_value_cols = _resolve_market_rank_config(spec)
-    required_cols = [COL_TRADE_DATE, COL_STOCK_CODE, *feature_cols]
+    (
+        rank_specs,
+        aggregate_specs,
+        feature_cols,
+        aggregate_source_cols,
+        passthrough_cols,
+        rank_output_cols,
+        aggregate_output_cols,
+        merge_value_cols,
+    ) = _resolve_market_rank_config(spec)
+    source_cols = tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols]))
+    required_cols = [COL_TRADE_DATE, COL_STOCK_CODE, *source_cols]
     required_cols.extend(col for col in passthrough_cols if col not in required_cols)
     missing = [col for col in required_cols if col not in feature_panel.columns]
     if missing:
@@ -424,9 +558,10 @@ def build_market_rank_store_from_feature_panel(
     work[COL_STOCK_CODE] = work[COL_STOCK_CODE].astype(str).str.strip().str.upper()
     if allowed_codes:
         work = work.loc[work[COL_STOCK_CODE].isin(allowed_codes)].copy()
-    for feature_col in feature_cols:
+    for feature_col in source_cols:
         work[feature_col] = pd.to_numeric(work[feature_col], errors="coerce")
-    work = work.loc[work.loc[:, list(feature_cols)].notna().any(axis=1)].copy()
+    if not aggregate_source_cols:
+        work = work.loc[work.loc[:, list(source_cols)].notna().any(axis=1)].copy()
     if work.empty:
         return None
     work = work.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
@@ -440,6 +575,7 @@ def build_market_rank_store_from_feature_panel(
     rank_panel = _compute_market_ranks(
         work,
         rank_specs=rank_specs,
+        aggregate_specs=aggregate_specs,
         passthrough_cols=passthrough_cols,
     )
     rank_sec = time.perf_counter() - rank_start
@@ -447,7 +583,9 @@ def build_market_rank_store_from_feature_panel(
     by_stock = _split_rank_panel_by_stock(
         rank_panel,
         feature_cols=feature_cols,
+        aggregate_source_cols=aggregate_source_cols,
         rank_output_cols=rank_output_cols,
+        aggregate_output_cols=aggregate_output_cols,
         passthrough_cols=passthrough_cols,
     )
     split_sec = time.perf_counter() - split_start
@@ -466,6 +604,7 @@ def build_market_rank_store_from_feature_panel(
         "price_rows": int(len(feature_panel)),
         "feature_rows_before_rank": int(len(work)),
         "rank_rows": int(len(rank_panel)),
+        "aggregate_col_count": int(len(aggregate_output_cols)),
         "stock_count": int(len(by_stock)),
         "date_count": int(rank_panel[COL_TRADE_DATE].nunique()),
         "skipped_count": 0,
@@ -476,14 +615,18 @@ def build_market_rank_store_from_feature_panel(
         "market_rank_precompute "
         f"source=feature_panel rows={len(rank_panel)} stocks={len(by_stock)} "
         f"dates={rank_panel[COL_TRADE_DATE].nunique()} "
-        f"feature_cols={','.join(feature_cols)} rank_cols={','.join(rank_output_cols)} "
+        f"feature_cols={','.join(source_cols)} rank_cols={','.join(rank_output_cols)} "
+        f"aggregate_cols={','.join(aggregate_output_cols)} "
         f"elapsed_sec={elapsed:.3f} read_sec=0.000 build_feature_sec=0.000 "
         f"rank_sec={diagnostics['rank_sec']:.3f} split_sec={diagnostics['split_sec']:.3f}"
     )
     return MarketRankStore(
         frames_by_stock=by_stock,
         rank_specs=rank_specs,
+        aggregate_specs=aggregate_specs,
         feature_cols=feature_cols,
+        aggregate_output_cols=aggregate_output_cols,
+        aggregate_source_cols=aggregate_source_cols,
         passthrough_cols=passthrough_cols,
         rank_output_cols=rank_output_cols,
         merge_value_cols=merge_value_cols,
@@ -511,7 +654,16 @@ def build_market_rank_store(
     if not callable(build_market_features):
         raise StrategyError("use_market_features=True 时，策略必须提供 build_market_features(df)。")
 
-    rank_specs, feature_cols, passthrough_cols, rank_output_cols, merge_value_cols = _resolve_market_rank_config(spec)
+    (
+        rank_specs,
+        aggregate_specs,
+        feature_cols,
+        aggregate_source_cols,
+        passthrough_cols,
+        rank_output_cols,
+        aggregate_output_cols,
+        merge_value_cols,
+    ) = _resolve_market_rank_config(spec)
 
     start = time.perf_counter()
     frames: list[pd.DataFrame] = []
@@ -537,6 +689,7 @@ def build_market_rank_store(
         price_cache=price_cache,
         build_market_features=build_market_features,
         feature_cols=feature_cols,
+        aggregate_source_cols=aggregate_source_cols,
         passthrough_cols=passthrough_cols,
     )
 
@@ -562,6 +715,7 @@ def build_market_rank_store(
     rank_panel = _compute_market_ranks(
         feature_panel,
         rank_specs=rank_specs,
+        aggregate_specs=aggregate_specs,
         passthrough_cols=passthrough_cols,
     )
     rank_sec = time.perf_counter() - rank_start
@@ -569,7 +723,9 @@ def build_market_rank_store(
     by_stock = _split_rank_panel_by_stock(
         rank_panel,
         feature_cols=feature_cols,
+        aggregate_source_cols=aggregate_source_cols,
         rank_output_cols=rank_output_cols,
+        aggregate_output_cols=aggregate_output_cols,
         passthrough_cols=passthrough_cols,
     )
     split_sec = time.perf_counter() - split_start
@@ -587,6 +743,7 @@ def build_market_rank_store(
         "price_rows": int(price_rows),
         "feature_rows_before_rank": int(feature_rows_before_rank),
         "rank_rows": int(len(rank_panel)),
+        "aggregate_col_count": int(len(aggregate_output_cols)),
         "stock_count": int(len(by_stock)),
         "date_count": int(rank_panel[COL_TRADE_DATE].nunique()),
         "skipped_count": int(len(skipped)),
@@ -599,7 +756,9 @@ def build_market_rank_store(
     log_info(
         "market_rank_precompute "
         f"rows={len(rank_panel)} stocks={len(by_stock)} dates={rank_panel[COL_TRADE_DATE].nunique()} "
-        f"feature_cols={','.join(feature_cols)} rank_cols={','.join(rank_output_cols)} "
+        f"feature_cols={','.join(tuple(dict.fromkeys([*feature_cols, *aggregate_source_cols])))} "
+        f"rank_cols={','.join(rank_output_cols)} "
+        f"aggregate_cols={','.join(aggregate_output_cols)} "
         f"n_jobs={n_jobs} "
         f"elapsed_sec={elapsed:.3f} read_sec={diagnostics['read_sec']:.3f} "
         f"build_feature_sec={diagnostics['build_feature_sec']:.3f} "
@@ -608,7 +767,10 @@ def build_market_rank_store(
     return MarketRankStore(
         frames_by_stock=by_stock,
         rank_specs=rank_specs,
+        aggregate_specs=aggregate_specs,
         feature_cols=feature_cols,
+        aggregate_output_cols=aggregate_output_cols,
+        aggregate_source_cols=aggregate_source_cols,
         passthrough_cols=passthrough_cols,
         rank_output_cols=rank_output_cols,
         merge_value_cols=merge_value_cols,
@@ -636,7 +798,12 @@ def attach_market_rank_columns(
     feature_cols_to_attach = [
         col for col in rank_store.feature_cols if not (keep_existing_features and col in out.columns)
     ]
-    replace_cols = [*feature_cols_to_attach, *rank_store.rank_output_cols]
+    aggregate_source_cols = tuple(getattr(rank_store, "aggregate_source_cols", ()) or ())
+    aggregate_output_cols = tuple(getattr(rank_store, "aggregate_output_cols", ()) or ())
+    aggregate_sources_to_attach = [
+        col for col in aggregate_source_cols if not (keep_existing_features and col in out.columns)
+    ]
+    replace_cols = [*feature_cols_to_attach, *aggregate_sources_to_attach, *rank_store.rank_output_cols, *aggregate_output_cols]
     drop_cols = [col for col in replace_cols if col in out.columns]
     if drop_cols:
         out = out.drop(columns=drop_cols)
@@ -645,8 +812,10 @@ def attach_market_rank_columns(
     passthrough_cols = tuple(getattr(rank_store, "passthrough_cols", ()) or ())
     for col in (
         *feature_cols_to_attach,
+        *aggregate_sources_to_attach,
         *[item for item in passthrough_cols if item not in out.columns],
         *rank_store.rank_output_cols,
+        *aggregate_output_cols,
     ):
         if col != COL_TRADE_DATE and col in rank_df.columns and col not in merge_cols:
             merge_cols.append(col)
@@ -693,7 +862,12 @@ def attach_market_rank_columns_to_panel(
     feature_cols_to_attach = [
         col for col in rank_store.feature_cols if not (keep_existing_features and col in out.columns)
     ]
-    replace_cols = [*feature_cols_to_attach, *rank_store.rank_output_cols]
+    aggregate_source_cols = tuple(getattr(rank_store, "aggregate_source_cols", ()) or ())
+    aggregate_output_cols = tuple(getattr(rank_store, "aggregate_output_cols", ()) or ())
+    aggregate_sources_to_attach = [
+        col for col in aggregate_source_cols if not (keep_existing_features and col in out.columns)
+    ]
+    replace_cols = [*feature_cols_to_attach, *aggregate_sources_to_attach, *rank_store.rank_output_cols, *aggregate_output_cols]
     drop_cols = [col for col in replace_cols if col in out.columns]
     if drop_cols:
         out = out.drop(columns=drop_cols)
@@ -702,8 +876,10 @@ def attach_market_rank_columns_to_panel(
     passthrough_cols = tuple(getattr(rank_store, "passthrough_cols", ()) or ())
     for col in (
         *feature_cols_to_attach,
+        *aggregate_sources_to_attach,
         *[item for item in passthrough_cols if item not in out.columns],
         *rank_store.rank_output_cols,
+        *aggregate_output_cols,
     ):
         if col not in {COL_TRADE_DATE, COL_STOCK_CODE} and col in rank_panel.columns and col not in merge_cols:
             merge_cols.append(col)

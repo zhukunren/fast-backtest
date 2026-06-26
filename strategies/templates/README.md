@@ -53,9 +53,10 @@ python main.py
 - rolling / shift 前必须按 `trade_date` 排序。
 - `sort_spec` 的列必须存在且为可排序数值。
 - 策略只输出原始信号，交易状态机由引擎执行。
-- 设置 `STRATEGY_META["use_market_features"]=True` 后启用市场特征预计算层，必须配置 `market_rank_specs`，并由 `build_market_features(df)` 生成每个 `feature_col` 和 passthrough 特征；框架会按日分别注入每组 `rank_col/pct_col/count_col` 及声明的透传列，最终 `score/buy_cond/sell_cond` 仍在 `trade_function(df)` 中统一生成。
+- 设置 `STRATEGY_META["use_market_features"]=True` 后启用市场特征预计算层，必须配置非空 `market_rank_specs` 或 `market_aggregate_specs`，并由 `build_market_features(df)` 生成每个 `feature_col`、`source_col` 和 passthrough 特征；框架会按日分别注入每组 `rank_col/pct_col/count_col`、市场宽度聚合列及声明的透传列，最终 `score/buy_cond/sell_cond` 仍在 `trade_function(df)` 中统一生成。
 - `market_rank_specs` 是唯一横截面 rank 契约；旧的单 rank 字段 `market_feature_source_col`、`market_rank_ascending`、`market_rank_output_col`、`market_rank_pct_col`、`market_rank_count_col` 已移除。
 - `market_rank_specs[].feature_col` 建议使用 `mf_*` 前缀，例如 `mf_rank_score`，避免和 `trade_function()` 最终排序列 `score` 混名。
+- `market_aggregate_specs` 是日级市场宽度/聚合契约；`source_col` 由 `build_market_features(df)` 在单票上生成，框架拼接全市场后按 `trade_date` 计算 `output_col`，支持 `mean/sum/median/count/min/max/std`。
 - 模板横截面示例输出 `mf_rank/mf_pct_rank/mf_rank_count`；多 rank 策略应按因子语义命名，例如 `mom_rank/mom_pct_rank/mom_rank_count`。
 - 可选 `build_panel_features(panel)` / `build_panel_signals(panel)` 支持 panel fast path，但仍属于 V1 主引擎能力。
 - 字段单位见 `docs/strategy_field_dictionary.md`。
@@ -76,11 +77,19 @@ python main.py
 
 - 普通技术指标策略：保持 `use_market_features=False`。
 - 需要横截面排名、行业内排名、全市场分位数：设置 `use_market_features=True`，配置 `market_rank_specs`。
-- 只需要单票均线、动量、波动：不要启用 `market_rank_specs`。
-- `use_market_features=False` 时，`trade_function()` 输入 df 不包含 `market_rank_specs` 注入列；不要引用 `market_rank/mf_rank/*_pct_rank/*_rank_count`，除非在 `trade_function()` 内自行生成。
+- 需要市场宽度、上涨家数占比、强势股占比、全市场收益中位数：设置 `use_market_features=True`，配置 `market_aggregate_specs`。
+- 只需要单票均线、动量、波动：不要启用 `market_rank_specs` 或 `market_aggregate_specs`。
+- `use_market_features=False` 时，`trade_function()` 输入 df 不包含 `market_rank_specs` 或 `market_aggregate_specs` 注入列；不要引用 `market_rank/mf_rank/*_pct_rank/*_rank_count/market_pos_ratio`，除非在 `trade_function()` 内自行生成。
 - 只想大盘环境不好时不买入：设置 `use_index_timing=True` 并修改 `build_time_ok()`。
 - 只想限制在指定板块成分股：设置 `require_board_member=True` 且显式填写 `board_index_codes`。
 - `use_board_timing=True` 且 `require_board_member=False` 时，`board_index_codes` 不能留空。
+
+## 路径选择
+
+- 默认研究和生产回测优先使用 `panel.source=parquet` 且开启配置键 `use_panel_signal_hook=1`（内部字段为 `panel.use_signal_hook`），让策略的 `build_panel_features(panel)` / `build_panel_signals(panel)` 走 panel fast path。
+- `source=off` 逐股路径继续保留，定位为旧 MySQL 单股表兼容、Parquet 缺失时的 fallback，以及验证 panel fast path 没有口径漂移的回归基准。
+- 不要为两条路径维护两套策略逻辑；公共条件应放在同一个 helper 中，由 `trade_function(df)` 和 `build_panel_signals(panel)` 共同调用。
+- 触及 `market_rank_specs`、`market_aggregate_specs`、`build_panel_features()` 或 `build_panel_signals()` 后，应使用专门的路径对比工具确认 TopN 和净值 digest 一致。
 
 ## 运行时边界
 
@@ -91,7 +100,8 @@ python main.py
 - `use_index_timing/use_board_timing` 默认在框架信号处理阶段过滤买入，不应在 `trade_function()` 重复过滤。
 - `build_market_features(df)` 输入通常仍是单只股票，不是完整市场截面。
 - 横截面 rank 只能通过 `market_rank_specs` 让框架生成，不要在单票 df 内 `groupby("trade_date").rank()`。
-- `build_market_features()` 只生成可注入的 `mf_*` 特征和 rank 源，不生成最终 `score`。
+- 市场宽度只能通过 `market_aggregate_specs` 让框架生成；即使 `source=off` 走逐股读取，框架也会先拼接所有股票的 `build_market_features()` 结果，再按日聚合。
+- `build_market_features()` 只生成可注入的 `mf_*` 特征、rank 源和 aggregate 源，不生成最终 `score`。
 - `score` 是最终 TopN 排序列，只要求数值可排序，尺度自由。
 - `signal_strength` 是默认 0~1 阈值信号；`buy_threshold/sell_threshold` 默认只作用于它。
 
@@ -103,8 +113,9 @@ python main.py
 - 是否出现 `shift(-1)`、负周期 `pct_change`、`rolling(center=True)` 或其它未来数据？
 - rolling / shift / pct_change 前是否按 `trade_date` 升序？
 - 是否手写 `direction/buy_signal_raw/sell_signal_raw/sell_signal`？
-- `use_market_features=True` 时，`build_market_features()` 是否返回所有 `feature_col`？
+- `use_market_features=True` 时，`build_market_features()` 是否返回所有 `feature_col` 和 `source_col`？
 - `build_market_features()` 是否避免生成最终 `score`，并改用 `mf_*` 作为 rank 源或透传特征？
+- 使用 `market_aggregate_specs` 时，`source_col` 是否是单票可计算列，`output_col` 是否没有和源列、rank 输出列或 passthrough 列重名？
 - `buy_threshold/sell_threshold` 是否只作用于 0~1 归一化信号列，而不是任意尺度 `score`？
 - `use_market_features=False` 时是否避免引用未注入的 rank/pct/count 列？
 - `use_board_timing` 或 `require_board_member=True` 时，`board_index_codes` 是否符合预期？

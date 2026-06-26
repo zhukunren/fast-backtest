@@ -53,10 +53,17 @@ class TemplateRuntime:
             for item in rank_specs
             if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
         ]
+        aggregate_specs = self.strategy_meta.get("market_aggregate_specs", []) or []
+        aggregate_source_cols = [
+            str(item.get("source_col", "")).strip()
+            for item in aggregate_specs
+            if isinstance(item, dict) and str(item.get("source_col", "")).strip()
+        ]
         required = {
             "trade_date",
             "stock_code",
             *feature_cols,
+            *aggregate_source_cols,
         }
         missing = required - set(features.columns)
         if missing:

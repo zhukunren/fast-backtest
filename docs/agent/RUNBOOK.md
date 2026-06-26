@@ -32,25 +32,26 @@
 2. `docs/handbook.md`
 3. `docs/agent/README.md`
 4. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
-5. `docs/agent/RUNBOOK.md`
-6. `strategies/templates/template.py`
-7. `docs/validation/strategy_validation.md`
-8. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
-9. `integrations/openclaw/README.md`
+5. `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`
+6. `docs/agent/RUNBOOK.md`
+7. `strategies/templates/template.py`
+8. `docs/validation/strategy_validation.md`
+9. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+10. `integrations/openclaw/README.md`
 
 如果本轮任务涉及验真、晋级或验证协议，再继续阅读：
 
-10. `tools/validate_strategy.py`
-11. `app/strategy_validation_service.py`
-12. `docs/validation/strategy_validation_protocol_template.json`
+11. `tools/validate_strategy.py`
+12. `app/strategy_validation_service.py`
+13. `docs/validation/strategy_validation_protocol_template.json`
 
 如果本轮任务涉及 machine-friendly CLI 集成或结果对比，再继续阅读：
 
-13. `docs/agent/CLI_CONTRACT.md`
+14. `docs/agent/CLI_CONTRACT.md`
 
 如果本轮任务涉及 MCP/sidecar 接入准备，再继续阅读：
 
-14. `docs/agent/MCP_CONTRACT.md`
+15. `docs/agent/MCP_CONTRACT.md`
 
 ## 3. 默认写入边界
 
@@ -139,23 +140,31 @@ python tools/validate_strategy.py --module strategy_library.generated.demo_alpha
 - 若模块或 protocol 缺失，当前会先返回结构化 `validation_precheck_failed`，不再先跑完整 protocol cases
 - 若模块可找到但导入/运行失败，当前会进一步返回 `validation_runtime_failed` 或 `validation_rejected`
 
-### 5.5 对目标策略跑 repo-local backtest
+### 5.5 对目标策略跑 agent-safe backtest
 
-当前 repo-local machine-friendly 入口仍在 `integrations/openclaw/` 下，阶段 2 会迁移到通用 `agent_runtime`：
+当前 agent 生成候选策略后的默认单候选回测入口是：
 
 ```powershell
-python integrations/openclaw/cli_adapter.py backtest `
+python tools/agent_strategy_backtest.py `
   --module strategy_library.generated.demo_alpha `
-  --start-time 20250102 `
-  --end-time 20250331
+  --start-time 20240101 `
+  --end-time 20260626 `
+  --panel-source parquet `
+  --n-jobs auto `
+  --min-return 4.0 `
+  --max-drawdown 0.35 `
+  --min-win-rate 0.55 `
+  --min-slots 2x2
 ```
 
 用途：
 
-- 获取结构化 JSON 摘要
-- 拿到 `run_id`、`log_path`、`run_meta_dir`
-- 若模块缺失或日期窗口无效，当前会先返回结构化 `backtest_precheck_failed`
-- 若模块可找到但执行阶段失败，当前会进一步返回稳定 `error_code`，例如 `module_load_failed`、`backtest_execution_failed`
+- 默认只允许 `strategy_library/generated/` 下的候选策略；
+- 先运行 `tools.strategy_static_check`，静态检查有 error 时不进入真实回测；
+- 通过 `apply_config_overrides()` / `run_backtest_session_with_overrides()` 进入主链，不修改 `config.ini` 或 `config.local.ini`；
+- 默认 `panel.source=parquet`，让 agent 高频研究不依赖 MySQL 密码；
+- 拒绝 `password/token/secret/api_key` 等敏感 override；
+- 写出 `request.json`、`precheck.json`、`static_check.json`、`overrides.json`、`metrics.json`、`objective.json` 和 `summary.json`。
 
 ### 5.6 对关键日期做 slice 校验
 
@@ -187,9 +196,22 @@ python integrations/openclaw/strategy_workflow.py full `
 - 这是过渡期工具；
 - 阶段 2 会由 `integrations/agent_runtime/` 统一接管。
 
-### 5.8 使用过渡期 `agent_runtime` 命令面跑真实策略
+### 5.8 真实策略回测的性能入口
 
-当前也可以使用过渡期入口：
+AI 生成候选策略后，真实目标窗口和多轮搜索优先使用 `tools/agent_strategy_backtest.py`。它底层仍走主项目 V1 session 和 `[joblib] n_jobs`，但额外提供目录隔离、静态检查、安全 override 和机器可读产物。
+
+人工调试或一次性完整项目运行时，可以直接运行 `main.py`：
+
+```powershell
+$env:STRATEGY_MODULE="strategy_library.generated.agent_demo_alpha"
+$env:START_TIME="20250102"
+$env:END_TIME="20250331"
+$env:PRICE_PANEL_SOURCE="parquet"
+$env:N_JOBS="auto"
+python main.py
+```
+
+过渡期 `agent_runtime` 入口仍可用于结构化打包、记忆记录和 CLI/MCP contract 验证：
 
 ```powershell
 python -m integrations.agent_runtime.cli backtest `
@@ -202,6 +224,8 @@ python -m integrations.agent_runtime.cli backtest `
 
 用途：
 
+- `tools/agent_strategy_backtest.py`：agent 高频真实回测和大窗口搜索的默认入口
+- `main.py`：人工直接运行完整项目的主入口
 - 在 `output/agent_runs/` 下写结构化摘要包
 - 在 `output/agent_memory/` 下追加实验记录
 - 若只是验证 CLI/runtime 是否活着，优先用 `preflight` 与 `offline-smoke`，再决定是否进入真实策略 backtest
@@ -279,17 +303,20 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 当一轮回测或 validation 完成后，建议按以下顺序阅读：
 
-1. `validation_report.json` / `validation_report.md`
-2. `output/logs/backtest_<run_id>.log`
-3. `output/run_meta/<run_id>.json`
-4. backtest JSON 摘要里的：
+1. `output/agent_strategy_runs/<run>/summary.json`
+2. `output/agent_strategy_runs/<run>/metrics.json`
+3. `output/agent_strategy_runs/<run>/objective.json`
+4. `validation_report.json` / `validation_report.md`
+5. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
+6. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
+7. backtest JSON 摘要里的：
    - `status`
    - `reason`
    - `final_net_value`
    - `max_drawdown`
    - `stage_timings_sec`
-5. `tools/check_topn_slice.py` 输出
-6. 必要时再深挖 `output/` 下原始 CSV / 明细
+8. `tools/check_topn_slice.py` 输出
+9. 必要时再深挖 `output/` 下原始 CSV / 明细
 
 原则：
 
@@ -338,6 +365,8 @@ python -m integrations.agent_runtime.mcp_server stdio
 - `integrations/agent_runtime/result_pack.py`：当前最小结果打包骨架
 - `integrations/agent_runtime/memory_store.py`：当前最小实验记忆骨架
 - `integrations/agent_runtime/promote.py`：当前 guarded promotion helper，负责 `generated -> validated` dry run 与显式 approval 执行
+- `tools/agent_strategy_backtest.py`：agent 单候选策略回测 runner，负责目录边界、静态检查、主链 override 回测、敏感 override 拒绝和结构化产物
+- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`：上述 runner 的稳定合约文档
 - `docs/agent/CLI_CONTRACT.md`：当前 CLI JSON contract、`compare-runs` payload 与 guarded promotion 说明
 - `docs/agent/MCP_CONTRACT.md`：当前 MCP-style contract、stdio 子集与 `promote_candidate` 说明
 - `tools/strategy_authoring/`：Codex/template 产出的 V2 signal strategy 与 RuleProfile 模块本地校验 helper
@@ -347,6 +376,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 只要出现以下任一情况，本手册必须同步更新：
 
 - 新增 `agent_runtime` CLI
+- 新增或变更 `tools/agent_strategy_backtest.py` 的 JSON contract
 - 新增 MCP tool surface
 - backtest/validation 推荐命令改变
 - `generated / validated / builtin` 晋级边界改变

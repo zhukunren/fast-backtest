@@ -47,6 +47,21 @@ def _rank_specs():
     ]
 
 
+def _aggregate_specs():
+    return [
+        {
+            "source_col": "mf_is_up",
+            "output_col": "market_pos_ratio",
+            "agg": "mean",
+        },
+        {
+            "source_col": "mf_ret5",
+            "output_col": "market_median_ret5",
+            "agg": "median",
+        },
+    ]
+
+
 def test_strategy_spec_rejects_removed_use_market_rank_key() -> None:
     strategy = SimpleNamespace(STRATEGY_META=_base_meta(use_market_rank=True))
 
@@ -172,6 +187,45 @@ def test_market_rank_specs_and_passthrough_fields_are_parsed() -> None:
     assert spec.market_feature_passthrough_cols == ("industry_strength", "sentiment_score")
 
 
+def test_market_aggregate_specs_are_parsed() -> None:
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta=_base_meta(
+            use_market_features=True,
+            market_rank_specs=_rank_specs(),
+            market_aggregate_specs=_aggregate_specs(),
+            market_feature_passthrough_cols=["industry_strength"],
+        ),
+        build_market_features=_identity_frame,
+    )
+    strategy = strategy_cls()
+
+    validate_strategy(strategy)
+    spec = get_strategy_spec(module=strategy)
+
+    assert [item.to_dict() for item in spec.market_rank_specs] == _rank_specs()
+    assert [item.to_dict() for item in spec.market_aggregate_specs] == _aggregate_specs()
+    assert spec.market_feature_passthrough_cols == ("industry_strength",)
+
+
+def test_use_market_features_accepts_aggregate_specs_without_rank_specs() -> None:
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta=_base_meta(
+            use_market_features=True,
+            market_aggregate_specs=_aggregate_specs(),
+        ),
+        build_market_features=_identity_frame,
+    )
+    strategy = strategy_cls()
+
+    validate_strategy(strategy)
+    spec = get_strategy_spec(module=strategy)
+
+    assert spec.market_rank_specs == ()
+    assert [item.to_dict() for item in spec.market_aggregate_specs] == _aggregate_specs()
+
+
 def test_use_market_features_requires_market_rank_specs() -> None:
     strategy_cls = create_strategy_class(
         trade_function=_identity_frame,
@@ -179,5 +233,5 @@ def test_use_market_features_requires_market_rank_specs() -> None:
         build_market_features=_identity_frame,
     )
 
-    with pytest.raises(ValueError, match="market_rank_specs"):
+    with pytest.raises(ValueError, match="market_rank_specs 或 market_aggregate_specs"):
         validate_strategy(strategy_cls())

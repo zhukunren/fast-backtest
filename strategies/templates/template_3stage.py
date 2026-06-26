@@ -15,6 +15,7 @@ STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_market_features": False,
     "market_rank_specs": [],
+    "market_aggregate_specs": [],
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
@@ -55,7 +56,7 @@ def factor_engine(df: pd.DataFrame) -> pd.DataFrame:
     """Generate strategy factors and optional mf_* market-feature sources."""
     # AI_EDIT_TASK: factor_engine
     # Generate all factors/intermediate columns. Do not create buy_cond/sell_cond or final standard signal columns.
-    # If market features are enabled, use mf_* columns as market_rank_specs feature_col sources.
+    # If market features are enabled, use mf_* columns as market_rank_specs feature_col or market_aggregate_specs source_col sources.
     # <editable id="factor_engine">
     df["ret_1"] = df["close"].pct_change(1)
     df["momentum_20"] = df["close"].pct_change(20)
@@ -75,6 +76,9 @@ def factor_engine(df: pd.DataFrame) -> pd.DataFrame:
         + 0.25 * df["quality"]
         + 0.20 * low_vol
     ).replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    ret_1_for_breadth = pd.to_numeric(df["ret_1"], errors="coerce")
+    df["mf_is_up"] = (ret_1_for_breadth > 0).where(ret_1_for_breadth.notna(), np.nan).astype(float)
+    df["mf_is_strong"] = (ret_1_for_breadth >= 0.03).where(ret_1_for_breadth.notna(), np.nan).astype(float)
     # </editable>
     return df
 
@@ -88,6 +92,12 @@ def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
         for item in rank_specs
         if isinstance(item, dict) and str(item.get("feature_col", "")).strip()
     ]
+    aggregate_specs = STRATEGY_META.get("market_aggregate_specs", []) or []
+    aggregate_source_cols = [
+        str(item.get("source_col", "")).strip()
+        for item in aggregate_specs
+        if isinstance(item, dict) and str(item.get("source_col", "")).strip()
+    ]
     raw_passthrough = STRATEGY_META.get("market_feature_passthrough_cols", []) or []
     if isinstance(raw_passthrough, str):
         passthrough_cols = [col.strip() for col in raw_passthrough.split(",") if col.strip()]
@@ -96,6 +106,7 @@ def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
 
     return_cols = ["trade_date", "stock_code"]
     return_cols.extend(col for col in feature_cols if col not in return_cols)
+    return_cols.extend(col for col in aggregate_source_cols if col not in return_cols)
     return_cols.extend(col for col in passthrough_cols if col not in return_cols)
     return df.loc[:, return_cols].copy()
 

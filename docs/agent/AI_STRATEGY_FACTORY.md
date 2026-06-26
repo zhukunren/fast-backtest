@@ -36,18 +36,74 @@ AI 必须把这类请求转换成可验证的回测约束，而不是直接给�
 1. `AGENTS.md`
 2. `docs/handbook.md`
 3. `docs/agent/AI_STRATEGY_FACTORY.md`
-4. `docs/agent/RUNBOOK.md`
-5. `strategies/templates/README.md`
-6. `strategies/templates/template.py`
-7. `docs/strategy_field_dictionary.md`
-8. `docs/validation/strategy_validation.md`
-9. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+4. `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`
+5. `docs/agent/RUNBOOK.md`
+6. `strategies/templates/README.md`
+7. `strategies/templates/template.py`
+8. `docs/strategy_field_dictionary.md`
+9. `docs/validation/strategy_validation.md`
+10. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
 
 如果任务涉及 Web 策略库，再读取：
 
 1. `web/README.md`
 2. 目标 `web/strategy_library/<name>/config.ini`
 3. 目标 `web/strategy_library/<name>/strategy.py`
+
+### 2.1 最小项目地图
+
+AI 生成策略时只需要先掌握以下操作地图；完整目录说明以 `docs/handbook.md` 为准。
+
+| 路径 | AI 任务中的用途 |
+| --- | --- |
+| `strategy_library/generated/` | 默认写入候选策略，只放未晋级策略 |
+| `strategy_library/validated/` | 人工确认后的正式候选，不能自动写入 |
+| `strategy_library/builtin/` | 内置基线策略，不能为追指标随意修改 |
+| `strategies/templates/template.py` | 生成策略的主模板和运行时契约 |
+| `strategies/templates/README.md` | 模板使用说明、自检清单和禁止事项 |
+| `docs/strategy_field_dictionary.md` | 策略可依赖字段、单位、rank 和市场宽度口径 |
+| `config/config.ini` | 主项目默认配置；AI 高频回测不要修改该文件 |
+| `tools/agent_strategy_backtest.py` | agent 单候选策略回测默认入口：静态检查、override 主链回测、结构化结果 |
+| `main.py` | 人工直接运行完整项目的主入口；agent runner 底层复用同一条主链 |
+| `output/agent_strategy_runs/` | `agent_strategy_backtest.py` 的 request、overrides、metrics、objective 和 summary |
+| `output/run_meta/` | 直接运行 `main.py` 时的回测元信息、配置快照和状态 |
+| `output/logs/` | 直接运行 `main.py` 时的回测日志 |
+| `output/pipeline/` | 信号、净值、成交、持仓等主链产物 |
+| `output/agent_runs/` | `agent_runtime --pack` 生成的结构化 run pack |
+
+默认不要修改：
+
+- `backtest/`：撮合、状态机、TopN、组合、净值和指标主链。
+- `data/`：行情、交易日历、股票池和 panel 读取。
+- `trading/`：A 股市场规则和信号 guardrails。
+- `core/`：日志、异常、缓存、schema 和运行元数据基础设施。
+- `config/`：除非任务明确要求框架配置变更。
+
+### 2.2 回测执行链路
+
+AI 运行真实策略回测时，应把 `main.py` 理解为主项目 V1 session 入口，而不是一个薄脚本替代品：
+
+```text
+main.py
+-> app.run_application()
+-> app.backtest_session_service.run_backtest_session()
+-> app.runtime_bootstrap_service.RuntimeBootstrapService
+-> strategies.load_strategy()
+-> strategy_library.generated.<module>.Strategy
+-> backtest.portfolio_runner.run_portfolio_backtest_result()
+-> backtest.engine_batch.run_backtest_all_stocks()
+-> strategy.trade_function(df)
+-> signal pipeline / TopN
+-> portfolio engine / net value
+-> output/run_meta + logs + pipeline artifacts
+```
+
+关键含义：
+
+- 策略模块只负责生成原始信号、排序字段和声明元信息。
+- 批量股票回测由 `engine_batch` 统一调度，并按 `[joblib] n_jobs` / `N_JOBS` 使用主链并行能力。
+- 买卖执行、T+1、停牌、无量、涨跌停、成本、组合净值和风控不应在策略模块中重写。
+- 回测结果必须从落盘产物、run metadata 和日志中读取，不能凭策略逻辑推断达标。
 
 ## 3. 用户目标解析
 
@@ -135,40 +191,65 @@ python tools/strategy_backtest_smoke.py strategy_library.generated.codex_2024_pl
 
 ### 5.4 目标窗口回测
 
-推荐先使用 agent runtime 的结构化入口：
+策略生成后的真实目标窗口回测，优先使用 agent 单候选 runner：
 
 ```powershell
-python -m integrations.agent_runtime.cli backtest `
+python tools/agent_strategy_backtest.py `
   --module strategy_library.generated.codex_2024_plus_low_winrate_breakout `
   --start-time 20240101 `
   --end-time 20260623 `
-  --pack `
-  --record-memory
+  --panel-source parquet `
+  --n-jobs auto `
+  --min-return 3.0 `
+  --max-drawdown 0.30
 ```
 
-如果当前任务使用主项目默认配置，也可以：
+runner 会先做 `strategy_static_check`，再用 `run_backtest_session_with_overrides()` 进入主项目 V1 回测链，并把每轮请求、覆盖配置、指标和目标检查写入 `output/agent_strategy_runs/`。这比让 agent 手写环境变量或修改临时 ini 更容易复现，也避免把 MySQL 密码暴露给 AI。
+
+如果人工只想直接运行完整项目，仍可使用 `main.py`：
 
 ```powershell
 $env:STRATEGY_MODULE="strategy_library.generated.codex_2024_plus_low_winrate_breakout"
+$env:START_TIME="20240101"
+$env:END_TIME="20260623"
+$env:PRICE_PANEL_SOURCE="parquet"
+$env:N_JOBS="auto"
 python main.py
 ```
 
-回测完成后，优先读取结构化摘要，再读日志和明细。
+`agent_runtime.cli backtest` 适合 precheck、CLI/MCP contract 验证、`--pack`、`--record-memory` 和结构化对比；若为了晋级证据需要 `output/agent_runs/` 结构化包，可以在候选基本收敛后再用 `agent_runtime` 复跑确认。
+
+回测完成后，优先读取 `output/agent_strategy_runs/<run>/summary.json`、`metrics.json` 和 `objective.json`，再读 `runtime/run_meta`、`runtime/logs` 和明细。
 
 ### 5.5 读取产物
 
-优先顺序：
+使用 `agent_strategy_backtest.py` 回测时优先读取：
 
-1. `output/agent_runs/<run_id>/summary.json`
-2. `output/agent_runs/<run_id>/metrics.json`
-3. `output/agent_runs/<run_id>/validation_summary.json`
-4. `output/run_meta/<run_id>.json`
-5. `output/logs/backtest_<run_id>.log`
-6. 必要时再读取交易明细、净值曲线和 daily holdings
+1. `output/agent_strategy_runs/<run>/summary.json`
+2. `output/agent_strategy_runs/<run>/metrics.json`
+3. `output/agent_strategy_runs/<run>/objective.json`
+4. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
+5. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
+6. 必要时读取 runtime 下的净值、信号、成交和持仓明细
+
+如果本轮使用的是 `agent_runtime --pack`，再优先读取 `output/agent_runs/<run_id>/summary.json`、`metrics.json`、`validation_summary.json` 和 `artifacts_index.json`。
+
+### 5.5.1 可审计证据协议
+
+研究或论文口径下，AI 生成策略不是一次性“发现 alpha”，而是一次可审计的候选代码搜索。每个候选都应能追溯：
+
+- 候选来源：自然语言目标、策略模块路径、生成方式（直接代码、模板填充或规格编译）；
+- 搜索预算：本轮尝试次数、进入静态检查的候选数、进入回测的候选数、失败和拒绝原因；
+- 预注册约束：回测窗口、股票池、硬指标门槛、停止条件和是否允许继续改策略；
+- 证据链：静态检查、smoke、目标窗口回测、固定切片、分段/滚动窗口、placebo 或 future-unseen 结果；
+- 证据标签：`untested`、`smoke_passed`、`target_window_passed`、`cross_window_checked`、`placebo_adjusted`、`future_unseen_monitored`、`promotion_candidate`。
+
+失败候选也属于证据，不应在研究记录中被隐藏。若结果用于论文、晋级或对外报告，至少保留候选注册表、运行命令、run id、关键指标、失败原因和最终 evidence label。日常开发可以只记录最小闭环；宣称“发现有效策略”前必须补足 placebo、搜索预算和 future-unseen 监控等高等级证据。
 
 AI 每轮必须记录：
 
 - 策略模块路径；
+- 候选编号或本轮搜索序号；
 - 回测窗口；
 - 总收益率或最终净值；
 - 最大回撤；
@@ -176,6 +257,7 @@ AI 每轮必须记录：
 - 交易次数；
 - 是否满足用户硬约束；
 - 本轮失败的主要原因；
+- 当前 evidence label；
 - 下一轮要修改的具体逻辑。
 
 ### 5.6 固定切片检查
@@ -312,4 +394,3 @@ AI 执行：
 7. 不达标则基于失败原因修改策略并回到第 3 步。
 8. 达标后复跑确认，并输出路径、指标、命令和风险。
 ```
-

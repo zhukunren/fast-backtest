@@ -426,6 +426,18 @@ def _declared_market_feature_columns(meta: dict[str, Any]) -> set[str]:
                 if raw is not None and str(raw).strip():
                     cols.add(str(raw).strip())
 
+    aggregate_specs = meta.get("market_aggregate_specs", []) or []
+    if isinstance(aggregate_specs, dict):
+        aggregate_specs = [aggregate_specs]
+    if isinstance(aggregate_specs, (list, tuple)):
+        for item in aggregate_specs:
+            if not isinstance(item, dict):
+                continue
+            for key in ("source_col", "output_col"):
+                raw = item.get(key)
+                if raw is not None and str(raw).strip():
+                    cols.add(str(raw).strip())
+
     raw_passthrough = meta.get("market_feature_passthrough_cols", []) or []
     if isinstance(raw_passthrough, str):
         cols.update(part.strip() for part in raw_passthrough.split(",") if part.strip())
@@ -476,13 +488,19 @@ def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dic
     rank_specs = meta.get("market_rank_specs", []) or []
     if isinstance(rank_specs, dict):
         rank_specs = [rank_specs]
+    aggregate_specs = meta.get("market_aggregate_specs", []) or []
+    if isinstance(aggregate_specs, dict):
+        aggregate_specs = [aggregate_specs]
 
-    if use_market_features and not rank_specs:
+    if use_market_features and not rank_specs and not aggregate_specs:
         issues.append(
             {
                 "severity": "error",
                 "code": "market_features_missing_rank_specs",
-                "message": f"{path}: use_market_features=True requires non-empty STRATEGY_META['market_rank_specs']",
+                "message": (
+                    f"{path}: use_market_features=True requires non-empty "
+                    "STRATEGY_META['market_rank_specs'] or STRATEGY_META['market_aggregate_specs']"
+                ),
             }
         )
 

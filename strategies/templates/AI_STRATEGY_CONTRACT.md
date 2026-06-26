@@ -11,7 +11,7 @@
 ## Execution Map
 
 1. 框架导入策略模块，读取 `Strategy`、`STRATEGY_META`、`STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION` 和 `STRATEGY_LIMITS`。
-2. 若 `STRATEGY_META["use_market_features"] = True`，框架对每只股票调用 `build_market_features(df)`，拼接全市场后按 `market_rank_specs` 生成 `rank_col/pct_col/count_col` 并注入 `trade_function(df)`。
+2. 若 `STRATEGY_META["use_market_features"] = True`，框架对每只股票调用 `build_market_features(df)`，拼接全市场后按 `market_rank_specs` 生成 `rank_col/pct_col/count_col`，按 `market_aggregate_specs` 生成日级市场宽度/聚合列，并注入 `trade_function(df)`。
 3. 框架对每只股票调用 `trade_function(df)`；模板通过 `factor_engine -> ranking -> signal` 三段生成指标、排序和信号。
 4. `apply_guardrails()` 写入标准信号列。
 5. 若启用指数或板块择时，框架在信号处理阶段过滤买入。
@@ -33,16 +33,20 @@
 
 - `score`：最终 TopN 排序列，只要求数值可排序，尺度自由。
 - `signal_strength`：默认 0~1 阈值信号，适合绑定 `buy_threshold/sell_threshold`。
-- `mf_*`：市场特征预计算层输出或透传列，建议作为 `market_rank_specs[].feature_col`。
+- `mf_*`：市场特征预计算层输出或透传列，建议作为 `market_rank_specs[].feature_col` 或 `market_aggregate_specs[].source_col`。
 - `*_rank/*_pct_rank/*_rank_count`：只有 `use_market_features=True` 且 `market_rank_specs` 声明后才由框架注入，除非在 `trade_function()` 内自行生成。
+- `market_*`：建议作为 `market_aggregate_specs[].output_col` 的前缀，例如 `market_pos_ratio`、`market_strong_ratio`。
 
 ## Market Feature Rules
 
 - `build_market_features(df)` 输入通常是单只股票日线，不是完整市场截面。
 - 不要在单票 df 内 `groupby("trade_date").rank()` 做横截面排名；横截面 rank 由框架拼接全市场后统一生成。
 - `market_rank_specs[].feature_col` 建议使用 `mf_*`，不要使用最终排序列 `score`。
-- `build_market_features()` 只返回 `trade_date`、`stock_code`、声明的 `feature_col` 和 passthrough 列，不生成最终 `score/buy_cond/sell_cond`。
-- `use_market_features=False` 时，禁止引用未自行生成的 `market_rank/mf_rank/*_pct_rank/*_rank_count` 注入列。
+- `market_aggregate_specs[].source_col` 建议使用 `mf_*`，`output_col` 建议使用 `market_*`；支持 `mean/sum/median/count/min/max/std`。
+- 市场宽度示例：`build_market_features()` 生成 `mf_is_up=(ret_1>0)`，`market_aggregate_specs=[{"source_col":"mf_is_up","output_col":"market_pos_ratio","agg":"mean"}]`，框架按日得到上涨占比。
+- `source=off` 逐股路径同样支持市场宽度：框架先收集每只股票的 `build_market_features(df)` 结果，再拼接全市场按 `trade_date` 聚合。
+- `build_market_features()` 只返回 `trade_date`、`stock_code`、声明的 `feature_col`、`source_col` 和 passthrough 列，不生成最终 `score/buy_cond/sell_cond`。
+- `use_market_features=False` 时，禁止引用未自行生成的 `market_rank/mf_rank/*_pct_rank/*_rank_count/market_pos_ratio` 注入列。
 
 ## Signal Semantics
 
@@ -64,7 +68,7 @@
 - `sort_spec` 引用列是否在 `trade_function()` 返回 df 中存在？
 - `score` 是否只作为排序列使用，阈值是否绑定到明确尺度的信号列？
 - `buy_cond/sell_cond` 是否与 `df.index` 对齐并 `fillna(False)`？
-- `use_market_features=True` 时，`build_market_features()` 是否返回所有 `feature_col`？
+- `use_market_features=True` 时，`build_market_features()` 是否返回所有 `feature_col` 和 `source_col`？
 - `use_market_features=False` 时，是否避免引用未注入的 rank/pct/count 列？
 - `STRATEGY_DESCRIPTION` 是否和实际因子、排序和信号一致？
 

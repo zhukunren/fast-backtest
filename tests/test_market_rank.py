@@ -76,6 +76,19 @@ def _make_multi_spec() -> SimpleNamespace:
     )
 
 
+def _make_aggregate_spec() -> SimpleNamespace:
+    return SimpleNamespace(
+        use_market_features=True,
+        market_rank_specs=(),
+        market_aggregate_specs=(
+            SimpleNamespace(source_col="mf_is_up", output_col="market_pos_ratio", agg="mean"),
+            SimpleNamespace(source_col="mf_ret5", output_col="market_median_ret5", agg="median"),
+            SimpleNamespace(source_col="mf_is_up", output_col="market_up_count", agg="count"),
+        ),
+        market_feature_passthrough_cols=(),
+    )
+
+
 def test_build_market_rank_store_computes_daily_full_universe_rank() -> None:
     price_cache = {
         "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
@@ -163,6 +176,80 @@ def test_build_market_rank_store_computes_multiple_rank_specs_independently() ->
     assert aaa["momentum_rank_count"].tolist() == [3, 3]
     assert aaa["low_vol_rank_count"].tolist() == [3, 2]
     assert aaa["quality"].tolist() == [1.0, 1.5]
+
+
+def test_build_market_rank_store_from_feature_panel_computes_market_aggregates() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ", "BBB.SZ"],
+            "mf_is_up": [1.0, 0.0, 1.0, 1.0],
+            "mf_ret5": [0.10, 0.20, 0.30, None],
+        }
+    )
+
+    store = build_market_rank_store_from_feature_panel(
+        feature_panel=panel,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        spec=_make_aggregate_spec(),
+    )
+
+    assert store is not None
+    aaa = store.get("AAA.SZ")
+    bbb = store.get("BBB.SZ")
+    assert aaa is not None
+    assert bbb is not None
+    assert store.rank_specs == ()
+    assert store.aggregate_source_cols == ("mf_is_up", "mf_ret5")
+    assert store.aggregate_output_cols == ("market_pos_ratio", "market_median_ret5", "market_up_count")
+    assert aaa["market_pos_ratio"].tolist() == [0.5, 1.0]
+    assert bbb["market_pos_ratio"].tolist() == [0.5, 1.0]
+    assert aaa["market_median_ret5"].tolist() == pytest.approx([0.15, 0.30])
+    assert aaa["market_up_count"].tolist() == [2, 2]
+
+    out = attach_market_rank_columns(
+        _price_frame("AAA.SZ", [10.0, 20.0]),
+        stock_code="AAA.SZ",
+        rank_store=store,
+    )
+
+    assert "market_pos_ratio" in out.columns
+    assert out["market_pos_ratio"].tolist() == [0.5, 1.0]
+    assert out["market_median_ret5"].tolist() == pytest.approx([0.15, 0.30])
+
+
+def test_build_market_rank_store_computes_market_aggregates_from_per_stock_features() -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+    }
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "mf_is_up": (df["close"] >= 20.0).astype(float),
+                "mf_ret5": df["close"] / 100.0,
+            }
+        )
+    )
+
+    store = build_market_rank_store(
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=_make_aggregate_spec(),
+        cfg=None,
+        price_cache=price_cache,
+    )
+
+    assert store is not None
+    aaa = store.get("AAA.SZ")
+    assert aaa is not None
+    assert aaa["market_pos_ratio"].tolist() == [0.5, 0.5]
+    assert aaa["market_median_ret5"].tolist() == pytest.approx([0.20, 0.175])
+    assert store.diagnostics["aggregate_col_count"] == 3
 
 
 def test_build_market_rank_store_parallel_feature_build_matches_serial(monkeypatch) -> None:

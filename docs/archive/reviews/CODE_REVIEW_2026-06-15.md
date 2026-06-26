@@ -230,7 +230,7 @@ consistency: ok ✅
 
 ### 4.1 修复文档
 
-**`docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md`** (229行)
+**`docs/archive/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md`** (229行)
 
 ✅ **优点**:
 1. **结构完整**: 结论、背景、语义、代码变更、配置注意、验证记录、验收标准、后续事项
@@ -446,7 +446,7 @@ $ python -m pytest tests\test_import_boundaries.py -q
 
 **新增文件**:
 - `backtest/raw_signal_events.py` (101行)
-- `docs/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` (229行)
+- `docs/archive/architecture/PANEL_REAL_TRADING_STATE_FIX_2026-06-15.md` (229行)
 - `tests/test_engine_batch_panel.py` (188行)
 - `tests/test_trading_allocator_basic.py` (110行新增)
 

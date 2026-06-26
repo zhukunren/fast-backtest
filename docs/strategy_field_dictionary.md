@@ -42,7 +42,8 @@ daily_fields = amount,net_mf_amount,pre_close,pct_chg
 - `STRATEGY_DESCRIPTION` 用于统一解释入场、出场、排序、市场特征、风险和数据假设，只服务解释、比较、审计和策略进化，不驱动回测执行。
 - `STRATEGY_LIMITS` 用于声明复杂度预算，静态检查器超过阈值只生成 warning；它不是指标或模型能力上限。
 - 策略里可自由计算指标、因子、模型分数和中间列；各函数只约束返回格式和生效语义，框架只要求最终输出 `sort_spec` 引用列、`buy_cond`、`sell_cond`。
-- 市场特征层使用 `market_rank_specs` 声明一组或多组横截面排名源列和输出列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于每个 `feature_col` 分别生成对应的 `rank_col/pct_col/count_col` 工具列。
+- 市场特征层使用 `market_rank_specs` 声明一组或多组横截面排名源列和输出列，使用 `market_aggregate_specs` 声明日级市场宽度/聚合列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于每个 `feature_col` 分别生成对应的 `rank_col/pct_col/count_col` 工具列，并基于每个 `source_col` 按 `trade_date` 生成 `output_col`。
+- `market_aggregate_specs` 支持 `mean/sum/median/count/min/max/std`。典型宽度写法是在 `build_market_features(df)` 中生成 `mf_is_up`、`mf_is_strong` 等单票 0/1 源列，再声明 `{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}`。
 - `signal_strength/entry_gate/score` 只是模板示例写法；AI 可以删除、替换或不用。模板只约束函数输出格式和回测语义，不约束指标和方法。
 - `score` 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 `signal_strength`。
 - 不要手写 `direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal`，统一交给 `apply_guardrails()`。
