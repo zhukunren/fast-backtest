@@ -161,7 +161,7 @@ python tools/agent_strategy_backtest.py `
 
 - 默认只允许 `strategy_library/generated/` 下的候选策略；
 - 先运行 `tools.strategy_static_check`，静态检查有 error 时不进入真实回测；
-- 通过 `apply_config_overrides()` / `run_backtest_session_with_overrides()` 进入主链，不修改 `config.ini` 或 `config.local.ini`；
+- 通过 `apply_config_overrides()` / `run_backtest_session_with_overrides()` 进入主链，不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini`；
 - 默认 `panel.source=parquet`，让 agent 高频研究不依赖 MySQL 密码；
 - 拒绝 `password/token/secret/api_key` 等敏感 override；
 - 写出 `request.json`、`precheck.json`、`static_check.json`、`overrides.json`、`metrics.json`、`objective.json` 和 `summary.json`。

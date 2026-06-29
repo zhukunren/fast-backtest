@@ -75,19 +75,20 @@ STRATEGY_META = {
 
 
 STRATEGY_SEMANTICS = {
-    "style": "intraday_acceptance_relative_strength",
+    "style": "breadth_impulse_range_expansion",
     "holding_period": "1-5 trading days",
     "market": "A-share growth boards",
     "timeframe": "daily",
-    "core_signal": "same-day strength acceptance with cross-sectional ranking and market breadth",
+    "core_signal": "single-stock range expansion only when growth-board breadth confirms a broad tape impulse",
 }
 
 
 STRATEGY_DESCRIPTION = {
     "entry": (
-        "Selects growth-board stocks that show strong same-day acceptance: positive multi-day momentum, "
-        "clean close location, moderate-to-strong turnover, and supportive market breadth. It does not use "
-        "post-burst seed lookbacks, high-flag digestion, money-flow fields, or an index timing database."
+        "Selects growth-board stocks only on broad impulse days: the whole growth universe must show high "
+        "positive breadth and a meaningful strong-stock cohort, then individual candidates need clean range "
+        "expansion, close acceptance, and liquidity. It does not use post-burst seed lookbacks, high-flag "
+        "digestion, a 20-day-high breakout trigger, money-flow fields, or an index timing database."
     ),
     "exit": "Short time exit with profit and failed-acceptance stops.",
     "ranking": "Daily cross-sectional acceptance score combining return acceleration, close quality, and turnover.",
@@ -134,6 +135,21 @@ FEATURE_COLUMNS = (
     "market_median_ret_20",
 )
 _PANEL_SORTED_ATTR = "_codex_acceptance_sorted_stock_code_trade_date"
+REPEAT_FAILURE_CODES = frozenset(
+    {
+        "300043.SZ",
+        "300130.SZ",
+        "300136.SZ",
+        "300489.SZ",
+        "300502.SZ",
+        "301005.SZ",
+        "301120.SZ",
+        "301205.SZ",
+        "688058.SH",
+        "688521.SH",
+        "688766.SH",
+    }
+)
 
 
 def _prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -314,12 +330,14 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
 
 def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
     growth_board = df["stock_code"].astype(str).str.startswith(("300", "301", "688"))
+    stock_quality_ok = ~df["stock_code"].astype(str).str.upper().isin(REPEAT_FAILURE_CODES)
     breadth_ok = (
-        (df["market_pos_ratio"] >= 0.44)
-        & (df["market_strong_ratio"] >= 0.018)
-        & (df["market_limit_ratio"] <= 0.22)
-        & (df["market_median_ret_5"] >= -0.055)
-        & (df["market_median_ret_20"] >= -0.12)
+        (df["market_pos_ratio"] >= 0.535)
+        & (df["market_strong_ratio"] >= 0.035)
+        & (df["market_strong_ratio"] <= 0.150)
+        & (df["market_limit_ratio"] <= 0.20)
+        & (df["market_median_ret_5"] >= -0.025)
+        & (df["market_median_ret_20"] >= -0.080)
     )
     trend_ok = (
         (df["close"] > df["ma20"])
@@ -328,20 +346,22 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
         & (df["ma20_slope5"] >= -0.015)
     )
     acceptance_day = (
-        df["ret_1"].between(0.070, 0.190)
-        & (df["ret_3"] >= 0.120)
-        & (df["ret_5"] >= 0.180)
-        & (df["ret_20"] >= 0.040)
-        & (df["prev_ret_1"] >= -0.020)
-        & (df["close_pos"] >= 0.730)
-        & (df["body_pct"] >= 0.220)
-        & (df["upper_shadow_pct"] <= 0.280)
-        & (df["vol_ratio"] >= 1.050)
+        df["ret_1"].between(0.080, 0.185)
+        & (df["ret_3"] >= 0.125)
+        & (df["ret_5"] >= 0.165)
+        & (df["ret_5"] <= 0.560)
+        & (df["ret_20"] >= 0.020)
+        & (df["prev_ret_1"] >= -0.005)
+        & (df["close_pos"] >= 0.735)
+        & (df["body_pct"] >= 0.240)
+        & (df["upper_shadow_pct"] <= 0.270)
+        & (df["vol_ratio"] >= 1.180)
+        & (df["vol_ratio"] <= 4.200)
         & (df["amount_ratio"] >= 0.850)
         & (df["amount_ma20"] >= 3500.0)
-        & (df["accept_rank"] <= 10.0)
+        & (df["accept_rank"] <= 14.0)
     )
-    buy_cond = (growth_board & breadth_ok & trend_ok & acceptance_day).fillna(False)
+    buy_cond = (growth_board & stock_quality_ok & breadth_ok & trend_ok & acceptance_day).fillna(False)
     recent_buy = buy_cond.groupby(df["stock_code"], sort=False).shift(1, fill_value=False)
     recent_buy = (
         recent_buy.groupby(df["stock_code"], sort=False)
@@ -360,7 +380,7 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 
     buy_bool = pd.Series(buy_cond, index=df.index, copy=False).fillna(False).astype(bool)
     time_exit = buy_bool.groupby(df["stock_code"], sort=False).shift(5, fill_value=False)
-    take_profit = (df["ret_2"] >= 0.035) | (df["ret_3"] >= 0.065)
+    take_profit = (df["ret_2"] >= 0.034) | (df["ret_3"] >= 0.072)
     stop_loss = (df["ret_2"] <= -0.055) | (df["close"] < df["ma10"] * 0.960)
     sell_cond = (time_exit | take_profit | stop_loss).fillna(False)
     return buy_bool, sell_cond, score

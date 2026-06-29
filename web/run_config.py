@@ -23,6 +23,8 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "transaction_cost.enable",
         "portfolio.engine",
         "portfolio.initial_capital",
+        "panel.source",
+        "mysql.daily_fields",
     }
 )
 

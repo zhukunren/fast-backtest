@@ -165,6 +165,42 @@ _STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
         "sell_logic": "持有满 5 天，或 3 个交易日累计涨幅达到 4%，或单日跌幅达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回 20 日均线下方",
         "style_label": "择时追击型",
     },
+    "codex_2024_now_ret400_win55_2x2": {
+        "title": "广度脉冲区间扩张",
+        "buy_logic": "成长板块全市场上涨广度和强势股占比同步确认后，筛选个股区间扩张、收盘承接良好、成交额放大且不过度上影的候选，并按承接质量横截面排序",
+        "sell_logic": "持有短周期到期，或出现利润兑现、承接失败、均线破位等退出信号",
+        "style_label": "广度脉冲型",
+    },
+    "codex_chase_dd_control_breakout": {
+        "title": "回撤受控追涨突破",
+        "buy_logic": "创业板指风险过滤下，结合强趋势回撤修复与 2026 年后的 20 日新高突破追涨入口，要求短均线强势、动量加速、收盘位置高且放量",
+        "sell_logic": "持有满 5 天，或 3 日涨幅达到止盈阈值，或单日/3 日跌幅触发止损，或收盘跌破短期均线",
+        "style_label": "回撤突破型",
+    },
+    "codex_chase_momentum_breakout": {
+        "title": "动量追涨突破",
+        "buy_logic": "创业板指宽松择时允许时，买入创 20 日新高、短均线多头、近 3 至 5 日连续加速、前一日已有上涨确认且实体收盘质量较好的放量突破",
+        "sell_logic": "持有满 5 天后离场",
+        "style_label": "动量突破型",
+    },
+    "codex_fresh_accel_chase_breakout": {
+        "title": "新高加速追涨",
+        "buy_logic": "创业板指强势择时下，筛选新近 20 日高点突破、近 1 至 5 日涨幅快速抬升、收盘接近日内高位且成交量确认的活跃追涨标的",
+        "sell_logic": "持有满 5 天后离场",
+        "style_label": "强势追涨型",
+    },
+    "codex_net_mf_amount_pulse": {
+        "title": "主力净流入脉冲",
+        "buy_logic": "创业板指风险过滤后，在中期趋势未明显破坏且个股不过度扩张时，筛选净流入金额、净流入率和短期资金流加速同步放大的候选",
+        "sell_logic": "持有满 15 天，或资金流转弱并跌破短均线，或触发价格止盈/止损条件",
+        "style_label": "资金流脉冲型",
+    },
+    "codex_post_burst_quiet_reclaim": {
+        "title": "爆发后静默修复",
+        "buy_logic": "在成长板块市场广度支持下，寻找近期爆发 K 后高位旗形消化并重新修复的标的，同时允许少量当日爆发修复入口，并通过横截面排名筛选质量",
+        "sell_logic": "2 至 3 日利润检查、旗形失败止损、均线止损或短持有期到期后退出",
+        "style_label": "爆发修复型",
+    },
     "gen_1004": {
         "title": "长下影确认反转",
         "buy_logic": "下探回升部分超过当天波动的 10%、实体部分不超过当天波动的 90%、当天下跌超过 3%、6 日强弱值低于 75、成交量比近阶段平均水平放大至少 30%、短期均线继续向上、收盘重新站上短期均线，并且当天高低波动超过 1%",
@@ -942,7 +978,7 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         if strat_cfg.get("run.build_topn_trade_segments_report") is not None
         else strat_cfg.get("run.build_trade_segments")
     )
-    return {
+    static = {
         "module": _normalize_module_id(strat_cfg.get("strategy.module")),
         "backtest": {
             "offset_days": _parse_int_text(strat_cfg.get("backtest.offset_days")),
@@ -966,6 +1002,15 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
             "enable": _parse_bool_text(strat_cfg.get("transaction_cost.enable")),
         },
     }
+    if "panel.source" in strat_cfg:
+        static["panel"] = {
+            "source": str(strat_cfg.get("panel.source") or "").strip(),
+        }
+    if "mysql.daily_fields" in strat_cfg:
+        static["mysql"] = {
+            "daily_fields": _split_csv_text(strat_cfg.get("mysql.daily_fields")),
+        }
+    return static
 
 
 def _build_strategy_version_summary(

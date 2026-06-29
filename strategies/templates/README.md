@@ -18,7 +18,7 @@
 
 ## 使用
 
-1. 复制 `template.py` 到 `strategy_library/generated/`、`strategy_library/custom/` 或 `strategy_library/builtin/`。
+1. AI 生成候选策略时，只复制 `template.py` 到 `strategy_library/generated/`。`validated/` 和 `builtin/` 只接受人工确认后的晋级，不作为 AI 默认写入目录。
 2. AI 策略作者先阅读文件顶部的 `AI_EXECUTION_MAP`，理解每个函数在回测链路中的调用顺序。
 3. AI 策略作者只编辑 `<editable>` 块、`STRATEGY_META`、`STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION` 和 `STRATEGY_LIMITS`，不要修改导入区、预处理区、`SIGNAL BLOCK` 和 `Strategy` 导出。
 4. 运行静态检查：
@@ -39,12 +39,31 @@ python tools/strategy_static_check.py strategies/templates/template_3stage.py --
 python tools/strategy_backtest_smoke.py strategy_library.generated.my_strategy --no-web
 ```
 
-6. 指向策略并回测：
+6. 对目标窗口回测时，AI 默认使用 agent-safe runner：
 
 ```powershell
-$env:STRATEGY_MODULE="strategy_library.generated.my_strategy"
-python main.py
+python tools/agent_strategy_backtest.py `
+  --module strategy_library.generated.my_strategy `
+  --start-time 20240101 `
+  --end-time 20260626 `
+  --panel-source parquet `
+  --n-jobs auto `
+  --min-return 4.0 `
+  --max-drawdown 0.35 `
+  --min-win-rate 0.55 `
+  --min-slots 2x2
 ```
+
+`main.py` 是人工直接运行完整项目的入口；AI 高频生成、搜索和目标窗口回测应优先用 `tools/agent_strategy_backtest.py`，产物写入 `output/agent_strategy_runs/`。
+
+## Agent 回测边界
+
+- 策略文件不读取 MySQL 密码，也不应直接调用 `get_config()`。
+- AI 不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini` 来完成一次搜索回测。
+- 需要临时覆盖运行参数时，使用 `tools/agent_strategy_backtest.py --override key=value`；包含 `password/token/secret/api_key` 等敏感字样的 override 会被拒绝。
+- agent runner 默认 `--panel-source parquet`，让策略研究不依赖 MySQL 凭据；MySQL/TuShare 凭据只由外层人工环境或数据构建任务持有。
+- `tools/multi_strategy_backtest.py` 适合人工批量回测或已收敛候选集合；AI 单候选迭代默认不要直接绕过 agent runner。
+- 详细合约见 `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` 和 `docs/agent/AI_STRATEGY_FACTORY.md`。
 
 ## 规则
 

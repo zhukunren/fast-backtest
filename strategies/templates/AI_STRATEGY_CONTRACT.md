@@ -55,6 +55,16 @@
 - `sell_cond=True` 只表示生成卖出意图，真实卖出仍受引擎规则处理。
 - `sort_spec` 只影响同一天多个候选之间的优先级，不代表仓位权重。
 
+## Agent Runner Boundary
+
+- AI 生成的候选策略默认只写入 `strategy_library/generated/`。
+- `strategy_library/validated/` 和 `strategy_library/builtin/` 需要人工确认或晋级流程，不作为默认写入目录。
+- 策略文件不读取 MySQL 密码、环境变量密码或项目配置；它只输出信号、排序列和策略元信息。
+- AI 不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini` 来完成一次搜索回测。
+- 目标窗口回测默认使用 `tools/agent_strategy_backtest.py`；它会先跑静态检查，再进入主项目 V1 session，并把结果写到 `output/agent_strategy_runs/`。
+- runner 默认 `panel.source=parquet`，避免策略搜索依赖 MySQL 密码；不要通过 override 传 `password/token/secret/api_key`。
+- `main.py` 是人工直接运行完整项目的入口；`tools/multi_strategy_backtest.py` 是批量工具，不是 AI 单候选迭代的默认入口。
+
 ## Hard Rules
 
 - rolling / shift / pct_change 前必须按 `trade_date` 升序。
@@ -76,6 +86,17 @@
 
 ```powershell
 python tools/strategy_static_check.py strategies/templates/template_3stage.py
-python tests/test_offline_smoke.py
+python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
+python tools/strategy_backtest_smoke.py strategy_library.generated.my_strategy --no-web
+python tools/agent_strategy_backtest.py `
+  --module strategy_library.generated.my_strategy `
+  --start-time 20240101 `
+  --end-time 20260626 `
+  --panel-source parquet `
+  --n-jobs auto `
+  --min-return 4.0 `
+  --max-drawdown 0.35 `
+  --min-win-rate 0.55 `
+  --min-slots 2x2
 python tools/perf_smoke.py
 ```

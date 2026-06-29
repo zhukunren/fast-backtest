@@ -37,6 +37,15 @@ AI_RUNTIME_BOUNDARIES:
 - use_market_features=False 时，trade_function 输入 df 不包含 market_rank_specs 或 market_aggregate_specs 注入列。
 - 市场特征层输出建议使用 mf_ 前缀；最终 TopN 排序 score 只在 trade_function 中生成。
 
+AI_AGENT_BACKTEST_BOUNDARY:
+- AI 生成的候选策略默认只写入 strategy_library/generated/<name>.py。
+- validated/ 与 builtin/ 是晋级和基线目录，不能为了追求指标由 AI 直接写入。
+- 策略模块不读取 config.ini、config.local.ini、环境变量密码或 MySQL 密码；它只负责输出信号和排序列。
+- AI 不要创建 config.ini.ini，也不要修改 config/config.ini 或 config/config.local.ini 来完成一次搜索回测。
+- 目标窗口回测默认使用 tools/agent_strategy_backtest.py；该 runner 先做静态检查，再用主项目 V1 session 回测，并写出 output/agent_strategy_runs/ 下的结构化产物。
+- agent runner 默认 panel.source=parquet，避免策略搜索依赖 MySQL 密码；不要通过 override 传 password/token/secret/api_key。
+- main.py 是人工直接运行完整项目的入口；tools/multi_strategy_backtest.py 是批量工具，不是 AI 单候选迭代的默认入口。
+
 AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
 本节说明 trade_function 返回信号后，框架如何处理成交、持仓和风控。
 
@@ -371,7 +380,8 @@ SORT_SPEC 排序规则详细说明:
 
 验证命令:
 - python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
-- python tests/test_offline_smoke.py
+- python tools/strategy_backtest_smoke.py strategy_library.generated.my_strategy --no-web
+- python tools/agent_strategy_backtest.py --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --panel-source parquet --n-jobs auto --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
 - python tools/perf_smoke.py
 
 策略开发完整流程（AI 参考）:
@@ -407,10 +417,12 @@ SORT_SPEC 排序规则详细说明:
      - 检查是否有未来数据
      - 检查复杂度是否超预算
 
-  7. 运行回测
-     python main.py  # 或通过 Web 界面运行
-     - 查看净值曲线、回撤、夏普比率
-     - 检查成交记录、持仓变化
+  7. 运行目标窗口回测（AI 默认）
+     python tools/agent_strategy_backtest.py --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --panel-source parquet --n-jobs auto --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
+     - 查看 output/agent_strategy_runs/<run>/summary.json、metrics.json、objective.json
+     - 检查 runtime/logs、runtime/run_meta、成交记录和持仓变化
+     - 不要为了本轮回测创建 config.ini.ini 或修改 config/config.ini/config.local.ini
+     - main.py 仅作为人工直接运行完整项目的入口
 
   8. 调优（可选）
      - 调整阈值（buy_threshold / sell_threshold）

@@ -21,18 +21,27 @@
 ### 创建新因子策略
 ```powershell
 # 1. 复制模板
-cp strategies/templates/factor_template.py strategies/my_factor.py
+Copy-Item strategies/templates/factor_template.py strategy_library/generated/my_factor.py
 
 # 2. 编辑因子计算（只改 _add_factor_features）
 # 例如：动量、反转、波动率、多因子组合
 
 # 3. 验证
-python tools/strategy_static_check.py strategies/my_factor.py
+python tools/strategy_static_check.py strategy_library/generated/my_factor.py
 
-# 4. 回测
-$env:STRATEGY_MODULE="strategies.my_factor"
-python main.py
+# 4. 最小 smoke
+python tools/strategy_backtest_smoke.py strategy_library.generated.my_factor --no-web
+
+# 5. AI 目标窗口回测
+python tools/agent_strategy_backtest.py `
+  --module strategy_library.generated.my_factor `
+  --start-time 20240101 `
+  --end-time 20260626 `
+  --panel-source parquet `
+  --n-jobs auto
 ```
+
+AI 候选策略默认只写入 `strategy_library/generated/`。不要为单次搜索创建 `config.ini.ini`，不要修改 `config/config.ini` 或 `config/config.local.ini`，不要通过 override 传 MySQL 密码、token 或 secret。`main.py` 仍可由人工直接运行完整项目，但不是 AI 单候选迭代的默认入口。
 
 ## 因子策略关键点
 

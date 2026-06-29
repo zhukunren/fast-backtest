@@ -26,6 +26,7 @@ from strategies.templates.guardrails import apply_guardrails
 
 STRATEGY_META = {
     "sort_spec": ["-score"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "use_index_timing": True,
     "use_board_timing": False,
     "board_index_codes": [],

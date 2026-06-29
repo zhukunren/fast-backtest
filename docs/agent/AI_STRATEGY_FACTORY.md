@@ -62,7 +62,7 @@ AI 生成策略时只需要先掌握以下操作地图；完整目录说明以 `
 | `strategies/templates/template.py` | 生成策略的主模板和运行时契约 |
 | `strategies/templates/README.md` | 模板使用说明、自检清单和禁止事项 |
 | `docs/strategy_field_dictionary.md` | 策略可依赖字段、单位、rank 和市场宽度口径 |
-| `config/config.ini` | 主项目默认配置；AI 高频回测不要修改该文件 |
+| `config/config.ini` / `config/config.local.ini` | 主项目配置；AI 高频回测不要修改这些文件，不创建 `config.ini.ini` |
 | `tools/agent_strategy_backtest.py` | agent 单候选策略回测默认入口：静态检查、override 主链回测、结构化结果 |
 | `main.py` | 人工直接运行完整项目的主入口；agent runner 底层复用同一条主链 |
 | `output/agent_strategy_runs/` | `agent_strategy_backtest.py` 的 request、overrides、metrics、objective 和 summary |
@@ -204,7 +204,7 @@ python tools/agent_strategy_backtest.py `
   --max-drawdown 0.30
 ```
 
-runner 会先做 `strategy_static_check`，再用 `run_backtest_session_with_overrides()` 进入主项目 V1 回测链，并把每轮请求、覆盖配置、指标和目标检查写入 `output/agent_strategy_runs/`。这比让 agent 手写环境变量或修改临时 ini 更容易复现，也避免把 MySQL 密码暴露给 AI。
+runner 会先做 `strategy_static_check`，再用 `run_backtest_session_with_overrides()` 进入主项目 V1 回测链，并把每轮请求、覆盖配置、指标和目标检查写入 `output/agent_strategy_runs/`。这比让 agent 手写环境变量、创建 `config.ini.ini` 或修改长期 ini 更容易复现，也避免把 MySQL 密码暴露给 AI。
 
 如果人工只想直接运行完整项目，仍可使用 `main.py`：
 
