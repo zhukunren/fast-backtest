@@ -1,29 +1,52 @@
+/* 急速回测 Web 策略库 - 改进版 */
+
 .catalog-layout {
-  --catalog-bg: #f4f6f9;
-  --catalog-surface: #ffffff;
-  --catalog-soft: #f8fafc;
-  --catalog-soft-strong: #eef3f8;
-  --catalog-border: #d7e0ea;
-  --catalog-border-strong: #b8c6d6;
-  --catalog-text: #101828;
-  --catalog-muted: #5f6f83;
-  --catalog-faint: #7d8a9c;
-  --catalog-accent: #1f4f8d;
-  --catalog-accent-soft: #e8f0fb;
-  --catalog-up: #b42318;
-  --catalog-down: #067647;
-  --catalog-risk: #b42318;
-  --catalog-ok: #047857;
-  gap: 14px;
+  /* 1. 温暖奶油色背景替代冷灰色 */
+  --catalog-bg: #F7F4EF;
+  --catalog-surface: #FFFFFF;
+  --catalog-soft: #FBF9F5;
+  --catalog-soft-strong: #F2E8E0;
+
+  /* 2. 更柔和的边框色 */
+  --catalog-border: #E7E1D7;
+  --catalog-border-strong: #D4C9BB;
+
+  /* 文字色调 - 温暖化 */
+  --catalog-text: #1F2421;
+  --catalog-muted: #5C635D;
+  --catalog-faint: #7D8A7D;
+
+  /* 3. 品牌主色 - 陶土橙 */
+  --catalog-accent: #C4612F;
+  --catalog-accent-hover: #A94E22;
+  --catalog-accent-soft: #F2E3D6;
+
+  /* 4. 语义化颜色 - 绿色正收益、红色负收益 */
+  --catalog-up: #15803d;
+  --catalog-down: #b91c1c;
+  --catalog-risk: #b91c1c;
+  --catalog-ok: #15803d;
+
+  gap: 18px;
   color: var(--catalog-text);
 }
 
+/* ===== 顶部导航栏优化 ===== */
 .app-topbar {
-  border-radius: 8px;
+  /* 5. 增加圆角 */
+  border-radius: 16px;
+  border: 1px solid var(--catalog-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(251, 249, 245, 0.96));
+  /* 6. 增加阴影深度 */
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06), 0 8px 24px rgba(31, 36, 33, 0.04);
 }
 
-.app-topbar-title {
-  letter-spacing: 0;
+.catalog-layout .eyebrow {
+  color: var(--catalog-faint);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .catalog-layout .eyebrow,
@@ -34,37 +57,42 @@
   letter-spacing: 0 !important;
 }
 
-.catalog-layout .eyebrow {
-  margin-bottom: 6px;
-  color: var(--catalog-faint);
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: none;
+.app-topbar-title {
+  letter-spacing: 0;
 }
 
+/* ===== 页面头部 ===== */
 .catalog-layout .page-head {
   align-items: center;
-  padding: 20px;
+  padding: 24px;
+  border-radius: 20px;
   border: 1px solid var(--catalog-border);
-  border-radius: 8px;
   background: var(--catalog-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 30px rgba(16, 24, 40, 0.05);
+  /* 6. 温和阴影 */
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
 }
 
 .catalog-layout .page-head::before {
   width: 4px;
-  background: var(--catalog-accent);
+  background: linear-gradient(180deg, var(--catalog-accent), var(--catalog-accent-hover));
+  border-radius: 4px 0 0 4px;
 }
 
 .catalog-layout .page-head h1 {
   color: var(--catalog-text) !important;
-  font-size: 30px;
+  /* 7. 增大标题字号 */
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 .catalog-layout .intro {
   max-width: 700px;
   color: var(--catalog-muted);
-  font-size: 14px;
+  font-size: 15px;
+  /* 8. 优化行高 */
+  line-height: 1.6;
 }
 
 .catalog-layout .page-side {
@@ -72,71 +100,95 @@
 }
 
 .catalog-layout .page-count {
-  padding: 8px 12px;
-  border-color: #c6d3e1;
-  border-radius: 8px;
-  background: var(--catalog-soft);
-  color: var(--catalog-accent);
-  box-shadow: none;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 97, 47, 0.2);
+  background: linear-gradient(180deg, #FFFFFF, var(--catalog-accent-soft));
+  color: var(--catalog-accent-hover);
+  font-weight: 800;
+  box-shadow: 0 2px 4px rgba(196, 97, 47, 0.1);
 }
 
+/* ===== 按钮系统优化 ===== */
 .catalog-layout .primary-btn,
 .catalog-layout .secondary-btn,
 .catalog-layout .toolbar-btn {
-  min-height: 36px;
-  border-radius: 6px;
-  box-shadow: none;
+  min-height: 40px;
+  padding: 10px 18px;
+  /* 3. 圆角按钮 */
+  border-radius: 999px;
+  font-weight: 700;
+  /* 8. 优化行高 */
+  line-height: 1.5;
   letter-spacing: 0;
+  /* 6. 悬停效果 */
+  transition: all 0.2s ease;
 }
 
+/* 3. 主色调按钮 - 陶土橙 */
 .catalog-layout .primary-btn {
-  border-color: #1f4f8d;
-  background: #1f4f8d;
-  color: #ffffff;
+  border: 1px solid var(--catalog-accent);
+  background: linear-gradient(180deg, var(--catalog-accent), var(--catalog-accent-hover));
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(196, 97, 47, 0.2);
 }
 
+/* 6. 悬停微动效 */
 .catalog-layout .primary-btn:hover:not(:disabled) {
-  border-color: #173f73;
-  background: #173f73;
-  box-shadow: 0 8px 18px rgba(31, 79, 141, 0.18);
+  background: var(--catalog-accent-hover);
+  box-shadow: 0 4px 12px rgba(196, 97, 47, 0.3);
 }
 
 .catalog-layout .secondary-btn,
 .catalog-layout .toolbar-btn {
-  border-color: #c6d3e1;
-  background: #ffffff;
-  color: #24364d;
+  border: 1px solid var(--catalog-border-strong);
+  background: #FFFFFF;
+  color: var(--catalog-text);
 }
 
 .catalog-layout .secondary-btn:hover:not(:disabled),
 .catalog-layout .toolbar-btn:hover:not(:disabled) {
   border-color: var(--catalog-accent);
   background: var(--catalog-accent-soft);
-  color: #173f73;
-  box-shadow: 0 6px 16px rgba(31, 79, 141, 0.12);
+  color: var(--catalog-accent-hover);
+  /* 6. 悬停阴影 */
+  box-shadow: 0 4px 12px rgba(196, 97, 47, 0.12);
 }
 
-.catalog-layout .secondary-btn-active {
+.catalog-layout .secondary-btn-active,
+.catalog-layout .toolbar-btn.active {
   border-color: var(--catalog-accent);
   background: var(--catalog-accent-soft);
   color: var(--catalog-accent);
+  font-weight: 800;
 }
 
+/* ===== 概览卡片 ===== */
 .catalog-summary-strip {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  /* 9. 增加间距 */
+  gap: 14px;
 }
 
 .catalog-summary-item {
   position: relative;
   min-width: 0;
-  min-height: 94px;
-  padding: 14px 15px;
+  min-height: 110px;
+  padding: 18px;
+  /* 5. 圆角 */
+  border-radius: 16px;
   border: 1px solid var(--catalog-border);
-  border-radius: 8px;
   background: var(--catalog-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  /* 6. 阴影 */
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* 6. 悬停效果 */
+.catalog-summary-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(31, 36, 33, 0.1);
 }
 
 .catalog-summary-item::before {
@@ -144,20 +196,21 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
-  border-radius: 8px 0 0 8px;
-  background: #98a8ba;
+  border-radius: 16px 0 0 16px;
+  background: var(--catalog-muted);
 }
 
 .catalog-summary-primary::before {
   background: var(--catalog-accent);
 }
 
+/* 4. 语义化颜色 */
 .catalog-summary-positive::before {
   background: var(--catalog-up);
 }
 
 .catalog-summary-risk::before {
-  background: var(--catalog-risk);
+  background: var(--catalog-down);
 }
 
 .catalog-summary-label,
@@ -170,34 +223,39 @@
 .catalog-summary-label {
   color: var(--catalog-faint);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .catalog-summary-value {
   display: block;
   min-width: 0;
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--catalog-text);
-  font-size: 24px;
+  /* 7. 大字号 */
+  font-size: 28px;
   font-weight: 900;
-  line-height: 1.08;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .catalog-summary-note {
-  margin-top: 8px;
+  display: block;
+  margin-top: 10px;
   color: var(--catalog-muted);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
+/* ===== 对比工具栏 ===== */
 .compare-toolbar,
 .catalog-layout .log-service-card {
+  border-radius: 20px;
   border: 1px solid var(--catalog-border);
-  border-radius: 8px;
   background: var(--catalog-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
 }
 
 .catalog-layout .compare-toolbar {
@@ -223,89 +281,115 @@
 }
 
 .catalog-layout .compare-chip-list {
-  gap: 6px;
+  gap: 8px;
   margin-top: 10px;
 }
 
 .catalog-layout .compare-chip {
-  gap: 6px;
-  padding: 6px 8px;
-  border-color: #c7d7ea;
-  border-radius: 6px;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 97, 47, 0.2);
   background: var(--catalog-accent-soft);
-  color: var(--catalog-accent);
+  color: var(--catalog-accent-hover);
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.catalog-layout .compare-chip:hover {
+  background: rgba(196, 97, 47, 0.15);
+  box-shadow: 0 2px 6px rgba(196, 97, 47, 0.15);
 }
 
 .catalog-layout .compare-chip button {
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  transition: background 0.2s ease;
 }
 
 .catalog-layout .compare-chip button:hover {
-  background: rgba(31, 79, 141, 0.12);
+  background: rgba(196, 97, 47, 0.2);
 }
 
 .catalog-layout .toolbar-actions {
   gap: 8px;
 }
 
+/* ===== 日志服务卡片 ===== */
 .catalog-layout .log-service-card {
   padding: 16px;
 }
 
 .catalog-layout .log-service-head h2 {
   color: var(--catalog-text) !important;
-  font-size: 18px;
+  font-size: 20px;
+  font-weight: 800;
 }
 
 .catalog-layout .log-service-actions {
   gap: 8px;
 }
 
+/* ===== 健康检查指标 ===== */
 .catalog-layout .governance-metrics {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
   padding: 0;
 }
 
+/* ===== 策略卡片优化 ===== */
 .catalog-layout .strategy-grid {
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  /* 9. 增加间距 */
+  gap: 20px;
   padding: 0;
 }
 
 .catalog-layout .strategy-card {
+  position: relative;
   min-height: 0;
-  gap: 12px;
-  padding: 16px;
+  gap: 14px;
+  padding: 20px;
+  /* 5. 圆角 */
+  border-radius: 20px;
   border: 1px solid var(--catalog-border);
-  border-radius: 8px;
   background: var(--catalog-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  /* 6. 阴影 */
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
+  transition: all 0.2s ease;
 }
 
 .catalog-layout .strategy-card::before {
-  display: none;
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  border-radius: 20px 20px 0 0;
+  background: linear-gradient(90deg, var(--catalog-accent), var(--catalog-accent-hover));
 }
 
+/* 6. 悬停微动效 */
 .catalog-layout .strategy-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--catalog-border-strong);
-  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.08);
+  transform: translateY(-3px);
+  border-color: var(--catalog-accent);
+  box-shadow: 0 8px 24px rgba(31, 36, 33, 0.12);
 }
 
 .catalog-layout .strategy-card-selected {
   border-color: var(--catalog-accent);
-  box-shadow: inset 4px 0 0 var(--catalog-accent), 0 8px 20px rgba(31, 79, 141, 0.1);
+  box-shadow: 0 4px 16px rgba(196, 97, 47, 0.2), inset 0 0 0 2px var(--catalog-accent-soft);
 }
 
 .catalog-layout .strategy-card-failed {
-  border-color: rgba(180, 35, 24, 0.45);
-  box-shadow: inset 4px 0 0 var(--catalog-risk), 0 8px 20px rgba(180, 35, 24, 0.08);
+  border-color: rgba(185, 28, 28, 0.4);
+  box-shadow: 0 4px 16px rgba(185, 28, 28, 0.15);
+}
+
+.catalog-layout .strategy-card-failed::before {
+  background: linear-gradient(90deg, var(--catalog-down), #dc2626);
 }
 
 .catalog-layout .strategy-card-head {
@@ -314,54 +398,63 @@
 
 .catalog-layout .strategy-title {
   color: var(--catalog-text) !important;
-  font-size: 17px;
-  font-weight: 900;
+  /* 7. 标题字号 */
+  font-size: 20px;
+  font-weight: 800;
   line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
 .catalog-layout .strategy-code {
-  margin-top: 4px;
+  margin-top: 6px;
   color: var(--catalog-faint);
-  font-size: 12px;
+  font-size: 13px;
+  font-family: 'Consolas', 'Monaco', monospace;
 }
 
+/* ===== 状态标签 ===== */
 .catalog-layout .status-pill {
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 6px 12px;
+  /* 5. 圆角 */
+  border-radius: 999px;
   font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
+/* 4. 语义化颜色 */
 .catalog-layout .status-completed {
-  border-color: rgba(4, 120, 87, 0.22);
-  background: #ecfdf3 !important;
-  color: #047857 !important;
+  border: 1px solid rgba(21, 128, 61, 0.25);
+  background: rgba(220, 252, 231, 0.9) !important;
+  color: var(--catalog-ok) !important;
 }
 
 .catalog-layout .status-failed {
-  border-color: rgba(180, 35, 24, 0.24);
-  background: #fef3f2 !important;
-  color: var(--catalog-risk) !important;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background: rgba(254, 226, 226, 0.9) !important;
+  color: var(--catalog-down) !important;
 }
 
 .catalog-layout .status-no-signal {
-  border-color: rgba(181, 71, 8, 0.22);
-  background: #fff7ed;
-  color: #b54708;
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  background: rgba(254, 243, 199, 0.9);
+  color: #d97706;
 }
 
+/* ===== 标签样式 ===== */
 .strategy-tag-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .strategy-tag {
   min-width: 0;
   max-width: 100%;
-  padding: 4px 7px;
-  border: 1px solid #d9e2ec;
-  border-radius: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--catalog-border);
   background: var(--catalog-soft);
   color: var(--catalog-muted);
   font-size: 11px;
@@ -370,23 +463,31 @@
   overflow-wrap: anywhere;
 }
 
+/* ===== 迷你图表区域 ===== */
 .catalog-layout .spark-wrap {
-  height: 72px;
-  border-color: #dfe7f0;
-  border-radius: 6px;
-  background: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  height: 80px;
+  border-radius: 12px;
+  border: 1px solid var(--catalog-border);
+  background: linear-gradient(180deg, var(--catalog-soft), #FFFFFF);
+  box-shadow: inset 0 1px 2px rgba(31, 36, 33, 0.04);
 }
 
+/* ===== 指标展示 ===== */
 .catalog-layout .metric-list {
   gap: 8px;
 }
 
 .catalog-layout .metric-tile {
-  padding: 10px;
-  border-color: #dfe7f0;
-  border-radius: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--catalog-border);
   background: var(--catalog-soft);
+  transition: all 0.2s ease;
+}
+
+.catalog-layout .metric-tile:hover {
+  border-color: var(--catalog-border-strong);
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
 }
 
 .catalog-layout .metric-tile-highlight {
@@ -396,24 +497,28 @@
 .catalog-layout .metric-tile-label {
   color: var(--catalog-faint);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .catalog-layout .metric-tile-value {
   color: var(--catalog-text);
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
 }
 
 .catalog-layout .metric-tile-value-lg {
-  font-size: 20px;
+  font-size: 24px;
 }
 
+/* 4. 语义化颜色 - 正收益绿色 */
 .catalog-layout .metric-up {
   color: var(--catalog-up) !important;
 }
 
+/* 4. 语义化颜色 - 负收益红色 */
 .catalog-layout .metric-down {
   color: var(--catalog-down) !important;
 }
@@ -426,12 +531,13 @@
   color: var(--catalog-risk) !important;
 }
 
+/* ===== 回测面板 ===== */
 .catalog-layout .backtest-card-panel {
-  padding: 11px;
-  border-color: #dfe7f0;
-  border-radius: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--catalog-border);
   background: var(--catalog-soft);
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .catalog-layout .backtest-card-panel-title,
@@ -446,33 +552,64 @@
 }
 
 .catalog-layout .backtest-input {
-  min-height: 36px;
-  border-color: #c6d3e1;
-  border-radius: 6px;
-  background: #ffffff;
+  min-height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--catalog-border-strong);
+  background: #FFFFFF;
+  padding: 10px 14px;
+  font-size: 14px;
+  transition: all 0.2s ease;
 }
 
+.catalog-layout .backtest-input:focus {
+  outline: none;
+  border-color: var(--catalog-accent);
+  box-shadow: 0 0 0 3px var(--catalog-accent-soft);
+}
+
+/* ===== 操作按钮行 ===== */
 .catalog-layout .strategy-action-row {
-  gap: 8px;
+  gap: 10px;
 }
 
+/* ===== 卡片底部 ===== */
 .catalog-layout .strategy-foot {
-  padding-top: 12px;
-  border-top-color: #e6edf5;
+  padding-top: 14px;
+  border-top: 1px solid var(--catalog-border);
   color: var(--catalog-faint);
+  font-size: 13px;
 }
 
 .catalog-layout .card-link {
   color: var(--catalog-accent);
+  font-weight: 700;
+  transition: color 0.2s ease;
 }
 
+.catalog-layout .card-link:hover {
+  color: var(--catalog-accent-hover);
+}
+
+/* ===== 空状态 ===== */
 .catalog-layout .empty-state,
 .catalog-layout .error-state,
 .catalog-layout .loading-state {
   margin: 0;
-  border-radius: 8px;
+  padding: 48px 24px;
+  border-radius: 20px;
+  border: 1px dashed var(--catalog-border-strong);
+  background: var(--catalog-soft);
+  color: var(--catalog-muted);
+  text-align: center;
 }
 
+.catalog-layout .error-state {
+  border-color: rgba(185, 28, 28, 0.3);
+  background: rgba(254, 226, 226, 0.5);
+  color: var(--catalog-down);
+}
+
+/* ===== 响应式适配 ===== */
 @media (max-width: 1180px) {
   .catalog-summary-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -507,7 +644,8 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
-    padding: 16px 18px;
+    padding: 16px;
+    border-radius: 12px;
   }
 
   .app-topbar-brand,
@@ -540,6 +678,10 @@
   }
 
   .catalog-layout .page-head h1 {
-    font-size: 26px;
+    font-size: 28px;
+  }
+
+  .catalog-layout .strategy-card {
+    border-radius: 16px;
   }
 }
