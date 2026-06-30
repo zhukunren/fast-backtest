@@ -1,0 +1,364 @@
+/* ========================================
+   全局交互优化 - 统一温暖色系
+   基于改进的catalog-ui.css设计系统
+   ======================================== */
+
+/* 1. 交互优化 - 鼠标指针 */
+button:not(:disabled),
+a:not([aria-disabled="true"]),
+[role="button"]:not([aria-disabled="true"]),
+.toolbar-btn:not(:disabled),
+.primary-btn:not(:disabled),
+.secondary-btn:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* 2. 焦点状态 - 键盘导航可访问性（统一为陶土橙） */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #C4612F;
+  outline-offset: 2px;
+}
+
+/* 3. 全局按钮悬停优化（统一风格） */
+.primary-btn {
+  transition: all 0.2s ease;
+}
+
+.primary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(196, 97, 47, 0.3);
+}
+
+.secondary-btn,
+.toolbar-btn {
+  transition: all 0.2s ease;
+}
+
+.secondary-btn:hover:not(:disabled),
+.toolbar-btn:hover:not(:disabled) {
+  border-color: #C4612F;
+  background: #F2E3D6;
+  color: #A94E22;
+}
+
+/* 4. 卡片悬停效果 */
+.metric-dashboard-card,
+.strategy-card,
+.catalog-summary-item {
+  transition: all 0.2s ease;
+}
+
+.metric-dashboard-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(31, 36, 33, 0.1);
+}
+
+/* 5. 表格行悬停高亮（温暖色系） */
+.data-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+
+.data-table tbody tr:hover {
+  background: rgba(242, 227, 214, 0.3);
+}
+
+/* 6. 输入框焦点状态（统一陶土橙） */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #C4612F;
+  box-shadow: 0 0 0 3px rgba(196, 97, 47, 0.1);
+}
+
+/* 7. 链接悬停效果 */
+a {
+  transition: color 0.2s ease;
+}
+
+a:hover {
+  color: #A94E22;
+}
+
+/* 8. 禁用状态统一样式 */
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 9. 选中状态（复选框、单选框） */
+input[type="checkbox"]:checked,
+input[type="radio"]:checked {
+  accent-color: #C4612F;
+}
+
+/* 10. 滚动条美化（温暖色系） */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FBF9F5;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D4C9BB;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #C4612F;
+}
+
+/* 11. 选择文本颜色 */
+::selection {
+  background: rgba(196, 97, 47, 0.2);
+  color: #1F2421;
+}
+
+/* 12. 加载状态动画 */
+@keyframes pulse-warm {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.loading-state,
+[aria-busy="true"] {
+  animation: pulse-warm 1.5s ease-in-out infinite;
+}
+
+/* 13. 工具提示统一样式 */
+[title]:hover::after,
+[data-tooltip]:hover::after {
+  background: #1F2421;
+  color: #FFFFFF;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* 14. 面板过渡效果 */
+.panel,
+.compare-toolbar,
+.log-service-card {
+  transition: all 0.2s ease;
+}
+
+/* 15. 响应式图片优化 */
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 16. 表单验证状态（温暖色系） */
+input:invalid,
+select:invalid,
+textarea:invalid {
+  border-color: #b91c1c;
+}
+
+input:valid,
+select:valid,
+textarea:valid {
+  border-color: #15803d;
+}
+
+/* 17. 进度条（陶土橙） */
+progress {
+  accent-color: #C4612F;
+}
+
+progress::-webkit-progress-bar {
+  background: #FBF9F5;
+  border-radius: 999px;
+}
+
+progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #C4612F, #A94E22);
+  border-radius: 999px;
+}
+
+/* 18. 模态框/对话框背景 */
+dialog::backdrop,
+[role="dialog"]::backdrop {
+  background: rgba(31, 36, 33, 0.5);
+  backdrop-filter: blur(4px);
+}
+
+/* 19. 通知/提示条 */
+.alert,
+.notification {
+  border-radius: 12px;
+  padding: 12px 16px;
+  border-left: 4px solid;
+}
+
+.alert-success,
+.notification-success {
+  background: rgba(220, 252, 231, 0.5);
+  border-color: #15803d;
+  color: #15803d;
+}
+
+.alert-danger,
+.notification-danger {
+  background: rgba(254, 226, 226, 0.5);
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+.alert-warning,
+.notification-warning {
+  background: rgba(254, 243, 199, 0.5);
+  border-color: #d97706;
+  color: #d97706;
+}
+
+.alert-info,
+.notification-info {
+  background: rgba(242, 227, 214, 0.5);
+  border-color: #C4612F;
+  color: #A94E22;
+}
+
+/* 20. 骨架屏加载（温暖色系） */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    #FBF9F5 0%,
+    #F2EBE3 50%,
+    #FBF9F5 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+@keyframes skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 21. 代码块样式优化 */
+code,
+pre {
+  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+  background: #FBF9F5;
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: #1F2421;
+}
+
+pre {
+  padding: 12px;
+  overflow-x: auto;
+  border: 1px solid #E7E1D7;
+}
+
+/* 22. 标记/高亮文本 */
+mark {
+  background: rgba(196, 97, 47, 0.2);
+  color: #1F2421;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+/* 23. 键盘快捷键显示 */
+kbd {
+  background: #FFFFFF;
+  border: 1px solid #E7E1D7;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: 'Consolas', 'Monaco', monospace;
+  box-shadow: 0 2px 4px rgba(31, 36, 33, 0.1);
+}
+
+/* 24. 分隔线统一样式 */
+hr {
+  border: none;
+  border-top: 1px solid #E7E1D7;
+  margin: 20px 0;
+}
+
+/* 25. 徽章/标签统一样式 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.badge-primary {
+  background: rgba(196, 97, 47, 0.1);
+  color: #C4612F;
+  border: 1px solid rgba(196, 97, 47, 0.2);
+}
+
+.badge-success {
+  background: rgba(21, 128, 61, 0.1);
+  color: #15803d;
+  border: 1px solid rgba(21, 128, 61, 0.2);
+}
+
+.badge-danger {
+  background: rgba(185, 28, 28, 0.1);
+  color: #b91c1c;
+  border: 1px solid rgba(185, 28, 28, 0.2);
+}
+
+/* 26. 平滑滚动 */
+html {
+  scroll-behavior: smooth;
+}
+
+/* 27. 减少动画（尊重用户偏好） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 28. 打印样式优化 */
+@media print {
+  body {
+    background: white;
+  }
+
+  .no-print,
+  button,
+  .toolbar-btn,
+  .primary-btn,
+  .secondary-btn {
+    display: none !important;
+  }
+}

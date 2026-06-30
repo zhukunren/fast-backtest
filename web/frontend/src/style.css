@@ -1,9 +1,10 @@
 :root {
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  line-height: 1.5;
+  line-height: 1.6;
   font-weight: 400;
-  color: #102238;
-  background: linear-gradient(180deg, #f7f9fc 0%, #eef3f8 100%);
+  color: #1F2421;
+  /* 温暖奶油色背景 - 与catalog-ui.css统一 */
+  background: linear-gradient(180deg, #F7F4EF 0%, #F2EBE3 100%);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -966,29 +967,29 @@ a {
   }
 }
 
-/* Legacy visual alignment */
+/* Legacy visual alignment - 统一为温暖色系 */
 
 :root {
-  --bg: #eef3f8;
+  --bg: #F7F4EF;
   --surface: rgba(255, 255, 255, 0.98);
   --surface-strong: #ffffff;
-  --surface-soft: #f5f8fb;
-  --border: #d7e0ea;
-  --border-strong: rgba(31, 79, 141, 0.2);
-  --text: #0f1f33;
-  --text-soft: #4f6175;
-  --text-faint: #7d8c9d;
-  --accent: #1f4f8d;
-  --accent-2: #376891;
-  --accent-soft: rgba(31, 79, 141, 0.09);
-  --accent-line: rgba(31, 79, 141, 0.28);
-  --up: #c2410c;
-  --down: #15803d;
+  --surface-soft: #FBF9F5;
+  --border: #E7E1D7;
+  --border-strong: rgba(196, 97, 47, 0.2);
+  --text: #1F2421;
+  --text-soft: #5C635D;
+  --text-faint: #7D8A7D;
+  --accent: #C4612F;
+  --accent-2: #A94E22;
+  --accent-soft: rgba(196, 97, 47, 0.09);
+  --accent-line: rgba(196, 97, 47, 0.28);
+  --up: #15803d;
+  --down: #b91c1c;
   --radius-lg: 24px;
   --radius-md: 18px;
   --radius-sm: 14px;
-  --shadow: 0 14px 32px rgba(15, 23, 42, 0.07);
-  --shadow-strong: 0 22px 48px rgba(15, 23, 42, 0.11);
+  --shadow: 0 14px 32px rgba(31, 36, 33, 0.07);
+  --shadow-strong: 0 22px 48px rgba(31, 36, 33, 0.11);
 }
 
 html,
@@ -1003,11 +1004,8 @@ body {
   position: relative;
   width: 100%;
   color: var(--text);
-  background:
-    linear-gradient(90deg, rgba(31, 79, 141, 0.035) 1px, transparent 1px),
-    linear-gradient(180deg, rgba(31, 79, 141, 0.035) 1px, transparent 1px),
-    linear-gradient(180deg, #f6f9fc 0%, var(--bg) 100%);
-  background-size: 44px 44px, 44px 44px, auto;
+  /* 温暖渐变背景 - 与catalog-ui.css统一 */
+  background: linear-gradient(180deg, #F7F4EF 0%, #F2EBE3 100%);
 }
 
 body::before {
@@ -1015,7 +1013,7 @@ body::before {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64), rgba(255, 255, 255, 0) 320px);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 280px);
 }
 
 button,
