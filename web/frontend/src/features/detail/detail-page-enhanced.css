@@ -1,0 +1,391 @@
+/* ========================================
+   详情页布局优化 - 视觉增强版
+   ======================================== */
+
+/* 1. 精简策略头部 - 横向紧凑布局 */
+.strategy-hero {
+  margin-bottom: 24px !important;
+  padding: 32px !important;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.hero-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 24px;
+}
+
+.hero-title {
+  font-size: 32px !important;
+  font-weight: 700 !important;
+  margin-bottom: 8px;
+  color: #0F172A;
+}
+
+.hero-stats {
+  display: grid !important;
+  grid-template-columns: repeat(6, 1fr) !important;
+  gap: 12px !important;
+  margin-top: 20px !important;
+}
+
+.hero-stat {
+  padding: 12px 16px !important;
+  background: #F8FAFC !important;
+  border-radius: 12px !important;
+  border: 1px solid #E2E8F0 !important;
+  min-height: auto !important;
+}
+
+.hero-stat-label {
+  font-size: 11px !important;
+  color: #64748B !important;
+  margin-bottom: 6px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.hero-stat-value {
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1;
+}
+
+/* 2. 页面过渡动画 */
+.detail-layout {
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 3. Section优化 - 更紧凑 */
+.detail-section {
+  padding: 28px !important;
+  margin-bottom: 0;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: all 0.2s ease;
+}
+
+.detail-section:hover {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.detail-section + .detail-section {
+  margin-top: 16px !important;
+}
+
+/* 4. Section标题优化 */
+.detail-section-head {
+  margin-bottom: 20px !important;
+  padding-bottom: 16px !important;
+  border-bottom: 1px solid #F1F5F9 !important;
+}
+
+.detail-section-head h2 {
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  color: #0F172A !important;
+  margin: 4px 0 !important;
+}
+
+.detail-section-head .eyebrow {
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  color: #94A3B8 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.detail-section-head .panel-note {
+  font-size: 14px !important;
+  color: #64748B !important;
+  margin-top: 6px !important;
+}
+
+/* 5. 关键指标精简 - 一行显示 */
+.metric-dashboard-panel {
+  padding: 20px 28px !important;
+  margin-bottom: 16px !important;
+  border-radius: 20px !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  border: 1px solid #E2E8F0 !important;
+}
+
+.metric-dashboard-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
+  gap: 12px !important;
+}
+
+.metric-dashboard-card {
+  padding: 12px 14px !important;
+  background: #F8FAFC !important;
+  border-radius: 12px !important;
+  border: 1px solid #E2E8F0 !important;
+  min-height: auto !important;
+  transition: all 0.2s ease;
+}
+
+.metric-dashboard-card:hover {
+  background: #FFFFFF !important;
+  border-color: #2563EB !important;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
+}
+
+.metric-dashboard-label {
+  font-size: 11px !important;
+  color: #64748B !important;
+  margin-bottom: 4px !important;
+}
+
+.metric-dashboard-value {
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  margin-top: 4px !important;
+}
+
+.metric-dashboard-note {
+  font-size: 11px !important;
+  margin-top: 6px !important;
+}
+
+.metric-dashboard-meter {
+  height: 2px !important;
+  margin: 6px 0 4px !important;
+}
+
+/* 6. 图表区域优化 */
+.chart-container {
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  transition: all 0.2s ease;
+}
+
+.chart-container:hover {
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* 7. Panel轻量化 */
+.detail-section .panel {
+  padding: 20px 0 !important;
+  border-top: 1px solid #F1F5F9 !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.detail-section .panel:first-child {
+  border-top: none !important;
+  padding-top: 0 !important;
+}
+
+.detail-section .panel-head {
+  padding: 0 0 14px 0 !important;
+  margin-bottom: 14px !important;
+  border-bottom: 1px dashed #E2E8F0 !important;
+}
+
+.detail-section .panel-title {
+  font-size: 17px !important;
+  font-weight: 600 !important;
+  color: #0F172A !important;
+}
+
+/* 8. 表格优化 */
+.data-table {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid #E2E8F0;
+  transition: all 0.2s ease;
+}
+
+.data-table tbody tr {
+  transition: all 0.15s ease;
+}
+
+.data-table tbody tr:hover {
+  background: #F8FAFC;
+  transform: scale(1.002);
+}
+
+/* 9. 标签优化 */
+.insight-tags,
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.diagnostic-pill,
+.tag {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  cursor: default;
+}
+
+.diagnostic-pill:hover,
+.tag:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* 10. 折叠面板优化 */
+.collapsible-panel {
+  margin-top: 20px !important;
+  padding: 16px !important;
+  background: rgba(248, 250, 252, 0.5) !important;
+  border-radius: 14px !important;
+  border: 1px solid #E2E8F0 !important;
+  transition: all 0.2s ease;
+}
+
+.collapsible-panel:hover {
+  background: rgba(248, 250, 252, 0.8) !important;
+  border-color: #CBD5E1 !important;
+}
+
+/* 11. 按钮组优化 */
+.detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.range-chip-group {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #F1F5F9;
+  border-radius: 12px;
+}
+
+.range-chip-group .toolbar-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: none;
+  background: transparent;
+  transition: all 0.2s ease;
+}
+
+.range-chip-group .toolbar-btn.active {
+  background: #FFFFFF;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* 12. 加载状态优化 */
+.loading-state {
+  padding: 48px 24px !important;
+  text-align: center;
+  color: #64748B;
+  font-size: 15px;
+}
+
+.error-state {
+  padding: 48px 24px !important;
+  text-align: center;
+  color: #EF4444;
+  font-size: 15px;
+}
+
+/* 13. 响应式优化 */
+@media (max-width: 1024px) {
+  .hero-stats {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+
+  .metric-dashboard-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .strategy-hero {
+    padding: 20px !important;
+  }
+
+  .hero-title {
+    font-size: 24px !important;
+  }
+
+  .hero-stats {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .metric-dashboard-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .detail-section {
+    padding: 20px !important;
+    border-radius: 16px;
+  }
+}
+
+/* 14. 平滑滚动 */
+.detail-layout {
+  scroll-behavior: smooth;
+}
+
+/* 15. 微交互 - 悬停提升 */
+.strategy-card,
+.catalog-summary-item {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.strategy-card:hover,
+.catalog-summary-item:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+
+/* 16. 焦点环优化 */
+*:focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* 17. 选择高亮 */
+::selection {
+  background: rgba(37, 99, 235, 0.15);
+  color: #0F172A;
+}
+
+/* 18. 打印优化 */
+@media print {
+  .detail-section {
+    page-break-inside: avoid;
+    box-shadow: none;
+    border: 1px solid #CBD5E1;
+  }
+
+  .detail-toolbar,
+  .detail-page-nav {
+    display: none !important;
+  }
+}
