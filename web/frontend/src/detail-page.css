@@ -3,6 +3,11 @@
    整合视觉，提升连贯性
    ======================================== */
 
+/* 隐藏顶部导航栏 */
+.detail-page-nav {
+  display: none !important;
+}
+
 /* 1. 减少整体间距 */
 .detail-layout {
   gap: 10px !important;  /* 从18px减到10px */
@@ -14,7 +19,7 @@
   margin-bottom: 0;
   border-radius: 24px;
   background: rgba(255, 255, 255, 0.95);
-  border: 1px solid var(--catalog-border, #E7E1D7);
+  border: 1px solid var(--catalog-border, #E2E8F0);
   box-shadow: 0 2px 8px rgba(31, 36, 33, 0.04);
 }
 
@@ -26,20 +31,20 @@
 .detail-section-head {
   margin-bottom: 20px;
   padding-bottom: 16px;
-  border-bottom: 1px solid rgba(231, 225, 215, 0.5);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.5);
 }
 
 .detail-section-head h2 {
   margin: 6px 0 4px;
   font-size: 24px;
   font-weight: 800;
-  color: var(--catalog-text, #1F2421);
+  color: var(--catalog-text, #0F172A);
 }
 
 .detail-section-head .eyebrow {
   font-size: 11px;
   font-weight: 800;
-  color: var(--catalog-faint, #7D8A7D);
+  color: var(--catalog-faint, #94A3B8);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -47,7 +52,7 @@
 .detail-section-head .panel-note {
   margin-top: 6px;
   font-size: 14px;
-  color: var(--catalog-muted, #5C635D);
+  color: var(--catalog-muted, #475569);
 }
 
 /* 3. section内的panel轻量化 */
@@ -70,26 +75,26 @@
 
 /* panel之间的轻分隔 */
 .detail-section .panel + .panel {
-  border-top: 1px solid rgba(231, 225, 215, 0.5);
+  border-top: 1px solid rgba(226, 232, 240, 0.5);
 }
 
 /* panel标题轻量化 */
 .detail-section .panel-head {
   padding: 0 0 16px 0;
   margin-bottom: 16px;
-  border-bottom: 1px dashed rgba(231, 225, 215, 0.6);
+  border-bottom: 1px dashed rgba(226, 232, 240, 0.6);
 }
 
 .detail-section .panel-title {
   font-size: 18px;
   font-weight: 700;
-  color: var(--catalog-text, #1F2421);
+  color: var(--catalog-text, #0F172A);
 }
 
 .detail-section .panel-note {
   margin-top: 6px;
   font-size: 13px;
-  color: var(--catalog-muted, #5C635D);
+  color: var(--catalog-muted, #475569);
 }
 
 /* 4. 策略头部保持独立 */
@@ -97,7 +102,7 @@
   padding: 24px;
   border-radius: 24px;
   background: rgba(255, 255, 255, 0.98);
-  border: 1px solid var(--catalog-border, #E7E1D7);
+  border: 1px solid var(--catalog-border, #E2E8F0);
   box-shadow: 0 2px 8px rgba(31, 36, 33, 0.06);
 }
 
@@ -106,7 +111,7 @@
   padding: 20px 24px !important;
   border-radius: 20px !important;
   background: rgba(255, 255, 255, 0.95) !important;
-  border: 1px solid var(--catalog-border, #E7E1D7) !important;
+  border: 1px solid var(--catalog-border, #E2E8F0) !important;
   box-shadow: 0 2px 8px rgba(31, 36, 33, 0.04) !important;
 }
 
@@ -154,8 +159,8 @@
   padding: 12px 0;
   background: linear-gradient(
     180deg,
-    var(--catalog-bg, #F7F4EF) 0%,
-    var(--catalog-bg, #F7F4EF) 80%,
+    var(--catalog-bg, #F8FAFC) 0%,
+    var(--catalog-bg, #F8FAFC) 80%,
     transparent 100%
   );
   backdrop-filter: blur(8px);
@@ -165,7 +170,7 @@
 .detail-section .collapsible-panel {
   margin: 24px 0 0;
   padding: 20px 0 0;
-  border-top: 1px solid rgba(231, 225, 215, 0.5);
+  border-top: 1px solid rgba(226, 232, 240, 0.5);
   background: transparent;
   border-radius: 0;
 }
@@ -182,7 +187,7 @@
 }
 
 .detail-subsection + .detail-subsection {
-  border-top: 1px dashed rgba(231, 225, 215, 0.4) !important;
+  border-top: 1px dashed rgba(226, 232, 240, 0.4) !important;
   margin-top: 0 !important;
   padding-top: 20px !important;
 }
@@ -194,7 +199,7 @@
 .detail-subsection-head h3 {
   font-size: 16px !important;
   font-weight: 700 !important;
-  color: var(--catalog-text, #1F2421) !important;
+  color: var(--catalog-text, #0F172A) !important;
   margin: 0 0 6px !important;
 }
 
@@ -234,7 +239,7 @@
 .insight-panel .panel-head {
   padding: 0 0 16px 0 !important;
   margin-bottom: 16px !important;
-  border-bottom: 1px dashed rgba(231, 225, 215, 0.6) !important;
+  border-bottom: 1px dashed rgba(226, 232, 240, 0.6) !important;
 }
 
 /* 12. 评分卡片优化 */
@@ -261,7 +266,7 @@
 .holdings-panel-head {
   padding: 0 0 16px 0 !important;
   margin-bottom: 20px !important;
-  border-bottom: 1px dashed rgba(231, 225, 215, 0.6) !important;
+  border-bottom: 1px dashed rgba(226, 232, 240, 0.6) !important;
 }
 
 .holdings-toolbar {
@@ -279,7 +284,7 @@
 .review-panel .panel-head {
   padding: 0 0 16px 0 !important;
   margin-bottom: 16px !important;
-  border-bottom: 1px dashed rgba(231, 225, 215, 0.6) !important;
+  border-bottom: 1px dashed rgba(226, 232, 240, 0.6) !important;
 }
 
 /* 15. 表格优化 */
@@ -309,7 +314,7 @@
   padding: 12px;
   border-radius: 12px;
   background: rgba(251, 249, 245, 0.6);
-  border: 1px solid rgba(231, 225, 215, 0.5);
+  border: 1px solid rgba(226, 232, 240, 0.5);
 }
 
 /* 18. 按钮组优化 */
@@ -363,17 +368,17 @@
 .detail-breadcrumb {
   margin-bottom: 12px;
   font-size: 13px;
-  color: var(--catalog-muted, #5C635D);
+  color: var(--catalog-muted, #475569);
 }
 
 .detail-breadcrumb a {
-  color: var(--catalog-accent, #C4612F);
+  color: var(--catalog-accent, #2563EB);
   text-decoration: none;
   transition: color 0.2s ease;
 }
 
 .detail-breadcrumb a:hover {
-  color: var(--catalog-accent-hover, #A94E22);
+  color: var(--catalog-accent-hover, #1D4ED8);
 }
 
 /* 23. 标题行优化 */
@@ -386,7 +391,7 @@
   font-size: 28px !important;
   font-weight: 800 !important;
   line-height: 1.2 !important;
-  color: var(--catalog-text, #1F2421) !important;
+  color: var(--catalog-text, #0F172A) !important;
 }
 
 /* 24. 策略图标优化 */
@@ -406,7 +411,7 @@
 
 .detail-meta-item strong {
   font-weight: 700;
-  color: var(--catalog-text, #1F2421);
+  color: var(--catalog-text, #0F172A);
 }
 
 /* 26. 减少视觉噪音 */

@@ -19,13 +19,13 @@ button:disabled,
   opacity: 0.5;
 }
 
-/* 2. 焦点状态 - 键盘导航可访问性（统一为陶土橙） */
+/* 2. 焦点状态 - 键盘导航可访问性（专业蓝） */
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #C4612F;
+  outline: 2px solid #2563EB;
   outline-offset: 2px;
 }
 
@@ -36,7 +36,7 @@ textarea:focus-visible {
 
 .primary-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(196, 97, 47, 0.3);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
 .secondary-btn,
@@ -46,9 +46,9 @@ textarea:focus-visible {
 
 .secondary-btn:hover:not(:disabled),
 .toolbar-btn:hover:not(:disabled) {
-  border-color: #C4612F;
-  background: #F2E3D6;
-  color: #A94E22;
+  border-color: #2563EB;
+  background: #DBEAFE;
+  color: #1D4ED8;
 }
 
 /* 4. 卡片悬停效果 */
@@ -72,13 +72,13 @@ textarea:focus-visible {
   background: rgba(242, 227, 214, 0.3);
 }
 
-/* 6. 输入框焦点状态（统一陶土橙） */
+/* 6. 输入框焦点状态（专业蓝） */
 input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: #C4612F;
-  box-shadow: 0 0 0 3px rgba(196, 97, 47, 0.1);
+  border-color: #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
 /* 7. 链接悬停效果 */
@@ -87,7 +87,7 @@ a {
 }
 
 a:hover {
-  color: #A94E22;
+  color: #1D4ED8;
 }
 
 /* 8. 禁用状态统一样式 */
@@ -102,7 +102,7 @@ textarea:disabled {
 /* 9. 选中状态（复选框、单选框） */
 input[type="checkbox"]:checked,
 input[type="radio"]:checked {
-  accent-color: #C4612F;
+  accent-color: #2563EB;
 }
 
 /* 10. 滚动条美化（温暖色系） */
@@ -117,18 +117,18 @@ input[type="radio"]:checked {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D4C9BB;
+  background: #CBD5E1;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #C4612F;
+  background: #2563EB;
 }
 
 /* 11. 选择文本颜色 */
 ::selection {
-  background: rgba(196, 97, 47, 0.2);
-  color: #1F2421;
+  background: rgba(37, 99, 235, 0.2);
+  color: #0F172A;
 }
 
 /* 12. 加载状态动画 */
@@ -184,7 +184,7 @@ textarea:valid {
 
 /* 17. 进度条（陶土橙） */
 progress {
-  accent-color: #C4612F;
+  accent-color: #2563EB;
 }
 
 progress::-webkit-progress-bar {
@@ -193,7 +193,7 @@ progress::-webkit-progress-bar {
 }
 
 progress::-webkit-progress-value {
-  background: linear-gradient(90deg, #C4612F, #A94E22);
+  background: linear-gradient(90deg, #2563EB, #1D4ED8);
   border-radius: 999px;
 }
 
@@ -236,8 +236,8 @@ dialog::backdrop,
 .alert-info,
 .notification-info {
   background: rgba(242, 227, 214, 0.5);
-  border-color: #C4612F;
-  color: #A94E22;
+  border-color: #2563EB;
+  color: #1D4ED8;
 }
 
 /* 20. 骨架屏加载（温暖色系） */
@@ -280,7 +280,7 @@ pre {
 
 /* 22. 标记/高亮文本 */
 mark {
-  background: rgba(196, 97, 47, 0.2);
+  background: rgba(37, 99, 235, 0.2);
   color: #1F2421;
   padding: 2px 4px;
   border-radius: 4px;
@@ -315,9 +315,9 @@ hr {
 }
 
 .badge-primary {
-  background: rgba(196, 97, 47, 0.1);
-  color: #C4612F;
-  border: 1px solid rgba(196, 97, 47, 0.2);
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563EB;
+  border: 1px solid rgba(37, 99, 235, 0.2);
 }
 
 .badge-success {

@@ -1,28 +1,31 @@
-/* 急速回测 Web 策略库 - 改进版 */
+/* 急速回测 Web 策略库 - 蓝白配色版 */
 
 .catalog-layout {
-  /* 1. 温暖奶油色背景替代冷灰色 */
-  --catalog-bg: #F7F4EF;
+  /* 1. 清新蓝白背景 */
+  --catalog-bg: #F8FAFC;
   --catalog-surface: #FFFFFF;
-  --catalog-soft: #FBF9F5;
-  --catalog-soft-strong: #F2E8E0;
+  --catalog-soft: #F1F5F9;
+  --catalog-soft-strong: #E2E8F0;
 
-  /* 2. 更柔和的边框色 */
-  --catalog-border: #E7E1D7;
-  --catalog-border-strong: #D4C9BB;
+  /* 2. 柔和边框色 */
+  --catalog-border: #E2E8F0;
+  --catalog-border-strong: #CBD5E1;
 
-  /* 文字色调 - 温暖化 */
-  --catalog-text: #1F2421;
-  --catalog-muted: #5C635D;
-  --catalog-faint: #7D8A7D;
+  /* 文字色调 */
+  --catalog-text: #0F172A;
+  --catalog-muted: #475569;
+  --catalog-faint: #94A3B8;
 
-  /* 3. 品牌主色 - 陶土橙 */
-  --catalog-accent: #C4612F;
-  --catalog-accent-hover: #A94E22;
-  --catalog-accent-soft: #F2E3D6;
+  /* 3. 品牌主色 - 专业蓝 */
+  --catalog-accent: #2563EB;
+  --catalog-accent-hover: #1D4ED8;
+  --catalog-accent-soft: #DBEAFE;
 
   /* 4. 语义化颜色 - 绿色正收益、红色负收益 */
-  --catalog-up: #15803d;
+  --catalog-up: #10B981;
+  --catalog-down: #EF4444;
+  --catalog-risk: #EF4444;
+  --catalog-ok: #10B981;
   --catalog-down: #b91c1c;
   --catalog-risk: #b91c1c;
   --catalog-ok: #15803d;

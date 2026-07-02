@@ -2,9 +2,9 @@
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   line-height: 1.6;
   font-weight: 400;
-  color: #1F2421;
-  /* 温暖奶油色背景 - 与catalog-ui.css统一 */
-  background: linear-gradient(180deg, #F7F4EF 0%, #F2EBE3 100%);
+  color: #0F172A;
+  /* 清新蓝白背景 */
+  background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -967,29 +967,29 @@ a {
   }
 }
 
-/* Legacy visual alignment - 统一为温暖色系 */
+/* Legacy visual alignment - 蓝白配色 */
 
 :root {
-  --bg: #F7F4EF;
+  --bg: #F8FAFC;
   --surface: rgba(255, 255, 255, 0.98);
   --surface-strong: #ffffff;
-  --surface-soft: #FBF9F5;
-  --border: #E7E1D7;
-  --border-strong: rgba(196, 97, 47, 0.2);
-  --text: #1F2421;
-  --text-soft: #5C635D;
-  --text-faint: #7D8A7D;
-  --accent: #C4612F;
-  --accent-2: #A94E22;
-  --accent-soft: rgba(196, 97, 47, 0.09);
-  --accent-line: rgba(196, 97, 47, 0.28);
-  --up: #15803d;
-  --down: #b91c1c;
+  --surface-soft: #F1F5F9;
+  --border: #E2E8F0;
+  --border-strong: rgba(37, 99, 235, 0.2);
+  --text: #0F172A;
+  --text-soft: #475569;
+  --text-faint: #94A3B8;
+  --accent: #2563EB;
+  --accent-2: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent-line: rgba(37, 99, 235, 0.28);
+  --up: #10B981;
+  --down: #EF4444;
   --radius-lg: 24px;
   --radius-md: 18px;
   --radius-sm: 14px;
-  --shadow: 0 14px 32px rgba(31, 36, 33, 0.07);
-  --shadow-strong: 0 22px 48px rgba(31, 36, 33, 0.11);
+  --shadow: 0 14px 32px rgba(15, 23, 42, 0.07);
+  --shadow-strong: 0 22px 48px rgba(15, 23, 42, 0.11);
 }
 
 html,
@@ -1004,8 +1004,8 @@ body {
   position: relative;
   width: 100%;
   color: var(--text);
-  /* 温暖渐变背景 - 与catalog-ui.css统一 */
-  background: linear-gradient(180deg, #F7F4EF 0%, #F2EBE3 100%);
+  /* 清新蓝白渐变背景 */
+  background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
 }
 
 body::before {
