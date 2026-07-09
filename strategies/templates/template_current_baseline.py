@@ -210,8 +210,8 @@ STRATEGY_LIMITS = {
 # 策略元信息（允许 AI 策略作者修改）
 # AI_HOOK: STRATEGY_META
 # Called by: 框架导入策略模块后立即读取。
-# AI edits: 可修改组合仓位、排序字段、择时/板块/风控开关。
-# Effect: 决定 TopN 数量、排序字段、是否调用择时 hook、是否启用风控。
+# AI edits: 可修改研究契约、组合仓位、排序字段、择时/板块/风控开关。
+# Effect: 决定审计元信息、TopN 数量、排序字段、是否调用择时 hook、是否启用风控。
 # 作用：
 # - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
 # 约束：
@@ -245,6 +245,19 @@ STRATEGY_LIMITS = {
 #   3) 每只股票在同一日期都会收到相同 output_col，可在 trade_function 中作为市场宽度/风险环境过滤。
 # ==========================================================
 STRATEGY_META = {
+    "name": "template_current_baseline_hybrid_topn",
+    "hypothesis": "Trend, momentum, liquidity, and volatility features can rank short-term continuation candidates.",
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+    "universe_assumption": {
+        "source": "runtime",
+        "locked": False,
+        "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
+    },
+    "validation": {
+        "train_period": ["2020-01-01", "2023-12-31"],
+        "test_period": ["2024-01-01", "2025-12-31"],
+    },
+    "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["-score"],
     "use_market_features": False,  # True=启用 Market Feature Layer，先生成并注入市场特征/排名列
     "market_rank_specs": [],  # 可选横截面排名；示例: [{"feature_col": "mf_rank_score", "rank_col": "mf_rank", "pct_col": "mf_pct_rank", "count_col": "mf_rank_count", "ascending": False}]

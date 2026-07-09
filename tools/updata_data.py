@@ -14,6 +14,7 @@
 """
 
 import argparse
+import getpass
 import os
 import re
 import sys
@@ -278,8 +279,11 @@ _TUSHARE_CONFIG = _APP_CONFIG.tushare
 # TuShare token 必须通过环境变量提供：
 # - 默认跟随主项目 [tushare] token_env/token_env_alt（config/config.ini 中默认为 TUSHARE_TOKEN/TS_TOKEN）
 # - 也兼容 [tushare] token 明文配置，但不建议提交真实 token
+_CLI_TS_TOKENS: list[str] = []
+
+
 def _resolve_ts_tokens() -> list[str]:
-    tokens = _parse_tokens(getattr(_TUSHARE_CONFIG, "token", ""))
+    tokens = list(_CLI_TS_TOKENS) or _parse_tokens(getattr(_TUSHARE_CONFIG, "token", ""))
     seen: set[str] = set()
     return [token for token in tokens if token and (token not in seen and not seen.add(token))]
 
@@ -293,7 +297,7 @@ MYSQL_PWD = _MYSQL_CONFIG.password    # MySQL 密码
 MYSQL_CHARSET = _MYSQL_CONFIG.charset or 'utf8mb4'
 MYSQL_STOCK_DB = _MYSQL_CONFIG.stock_db
 MYSQL_INDEX_DB = _MYSQL_CONFIG.index_db
-MYSQL_ETF_DB = os.getenv("MYSQL_ETF_DB", "etf_data")
+MYSQL_ETF_DB = os.getenv("MYSQL_ETF_DB", getattr(_MYSQL_CONFIG, "etf_db", "etf_data"))
 
 # TuShare 拉取与并发控制
 TS_MAX_ROWS = int(os.getenv('TS_MAX_ROWS', '6000'))               # TuShare 单次返回行数上限（触顶则拆分区间）
@@ -350,6 +354,7 @@ def _ensure_tushare_runtime() -> _TsTokenPool:
             "缺少 TuShare token：请按主项目配置提供 [tushare] token，"
             "或设置 [tushare] token_env/token_env_alt 指向的环境变量"
             "（默认 TUSHARE_TOKEN 或 TS_TOKEN）；"
+            "也可通过 --tushare-token、--tushare-token-env 或 --tushare-token-prompt 传入；"
             "不要把 token 写入源码。"
         )
     if _TS_POOL is not None and TS_TOKENS == tokens:
@@ -400,6 +405,16 @@ _SYMBOL_META_WARMED = {'stock': False, 'index': False, 'etf': False}
 _SYMBOL_META_LOCKS = {k: Lock() for k in _NAME_MAPS}
 _TRADE_CAL_CACHE: dict[tuple[str, str, str], tuple[dt.date, ...]] = {}
 _TRADE_CAL_LOCK = Lock()
+ETF_BASIC_FIELDS = 'ts_code,extname,index_code,index_name,exchange,mgr_name'
+
+
+def _normalize_etf_basic_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        return df
+    df = df.copy()
+    if 'name' not in df.columns and 'extname' in df.columns:
+        df['name'] = df['extname']
+    return df
 
 
 def _apply_symbol_meta(symbol_type: str, df: pd.DataFrame, mark_warm: bool = False):
@@ -444,7 +459,9 @@ def _warm_symbol_meta(symbol_type: str):
         elif symbol_type == 'index':
             df = ts_call(pro.index_basic, fields='ts_code,name')
         elif symbol_type == 'etf':
-            df = ts_call(pro.fund_basic, market='E', fields='ts_code,name')
+            df = _normalize_etf_basic_df(
+                ts_call(pro.etf_basic, list_status='L', fields=ETF_BASIC_FIELDS)
+            )
         else:
             return
         _apply_symbol_meta(symbol_type, df, mark_warm=True)
@@ -1084,7 +1101,8 @@ def assert_mysql_available(db_names):
                 f"无法连接 MySQL：{MYSQL_HOST}:{MYSQL_PORT}/{db_name}。"
                 "请确认 MySQL 服务已启动、端口和账号密码正确，并且目标数据库已创建；"
                 "连接参数来自主项目配置 config/config.ini、config/config.local.ini "
-                "以及 [mysql] password_env 指向的环境变量（默认 MYSQL_PASSWORD）。"
+                "以及 [mysql] password_env 指向的环境变量（默认 MYSQL_PASSWORD）；"
+                "也可通过 --mysql-password、--mysql-password-env 或 --mysql-password-prompt 传入密码。"
                 f" 原始错误：{e}"
             ) from e
         finally:
@@ -1274,7 +1292,9 @@ def get_stock_list():
 
 
 def get_etf_list():
-    df = ts_call(pro.fund_basic, market='E', fields='ts_code,name')
+    df = _normalize_etf_basic_df(
+        ts_call(pro.etf_basic, list_status='L', fields=ETF_BASIC_FIELDS)
+    )
     if df is None or df.empty:
         return []
     _apply_symbol_meta('etf', df, mark_warm=True)
@@ -1733,6 +1753,68 @@ def _parse_yyyymmdd(s: str) -> str:
     return s
 
 
+def _dedupe_cli_tokens(values: list[str]) -> list[str]:
+    tokens: list[str] = []
+    for value in values:
+        tokens.extend(_parse_tokens(value))
+    seen: set[str] = set()
+    return [token for token in tokens if token and (token not in seen and not seen.add(token))]
+
+
+def _read_required_env_secret(env_name: str | None, option_name: str) -> str:
+    name = str(env_name or "").strip()
+    if not name:
+        raise ValueError(f"{option_name} 需要指定环境变量名")
+    value = os.environ.get(name)
+    if value is None or value == "":
+        raise ValueError(f"{option_name} 指定的环境变量 {name} 未设置或为空")
+    return value
+
+
+def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
+    global MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PWD, MYSQL_CHARSET
+    global MYSQL_STOCK_DB, MYSQL_INDEX_DB, MYSQL_ETF_DB
+    global _CLI_TS_TOKENS, TS_TOKENS, _TS_POOL
+
+    if args.mysql_host:
+        MYSQL_HOST = str(args.mysql_host).strip()
+    if args.mysql_port is not None:
+        MYSQL_PORT = int(args.mysql_port)
+    if args.mysql_user:
+        MYSQL_USER = str(args.mysql_user).strip()
+    if args.mysql_charset:
+        MYSQL_CHARSET = str(args.mysql_charset).strip()
+    if args.mysql_stock_db:
+        MYSQL_STOCK_DB = str(args.mysql_stock_db).strip()
+    if args.mysql_index_db:
+        MYSQL_INDEX_DB = str(args.mysql_index_db).strip()
+    if args.mysql_etf_db:
+        MYSQL_ETF_DB = str(args.mysql_etf_db).strip()
+
+    if args.mysql_password is not None:
+        MYSQL_PWD = str(args.mysql_password)
+    elif args.mysql_password_env:
+        MYSQL_PWD = _read_required_env_secret(args.mysql_password_env, "--mysql-password-env")
+    elif args.mysql_password_prompt:
+        MYSQL_PWD = getpass.getpass("MySQL password: ")
+
+    token_values: list[str] | None = None
+    if args.tushare_tokens is not None:
+        token_values = [str(value) for value in args.tushare_tokens]
+    elif args.tushare_token_env:
+        token_values = [_read_required_env_secret(args.tushare_token_env, "--tushare-token-env")]
+    elif args.tushare_token_prompt:
+        token_values = [getpass.getpass("TuShare token: ")]
+
+    if token_values is not None:
+        tokens = _dedupe_cli_tokens(token_values)
+        if not tokens:
+            raise ValueError("TuShare token 为空")
+        _CLI_TS_TOKENS = tokens
+        TS_TOKENS = _resolve_ts_tokens()
+        _TS_POOL = None
+
+
 def cli_main(argv: list[str] | None = None) -> int:
     """
     命令行入口：优先用于测试/小批量更新。
@@ -1761,7 +1843,37 @@ def cli_main(argv: list[str] | None = None) -> int:
     p.add_argument("--codes", nargs="*", default=None, help="仅更新指定 ts_code 列表（覆盖全量列表）")
     p.add_argument("--symbol-type", choices=["stock", "index", "etf"], default="stock", help="--codes 的标的类型（默认 stock）")
 
+    mysql_group = p.add_argument_group("MySQL 运行时覆盖")
+    mysql_group.add_argument("--mysql-host", help="MySQL 主机（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-port", type=int, help="MySQL 端口（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-user", help="MySQL 用户名（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-password", help="MySQL 密码（仅本次运行使用）")
+    mysql_group.add_argument("--mysql-password-env", help="从指定环境变量读取 MySQL 密码")
+    mysql_group.add_argument("--mysql-password-prompt", action="store_true", help="启动后交互式输入 MySQL 密码")
+    mysql_group.add_argument("--mysql-charset", help="MySQL 字符集（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-stock-db", help="股票库名（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-index-db", help="指数库名（覆盖配置文件）")
+    mysql_group.add_argument("--mysql-etf-db", help="ETF 库名（覆盖 MYSQL_ETF_DB/默认 etf_data）")
+
+    tushare_group = p.add_argument_group("TuShare 运行时覆盖")
+    tushare_group.add_argument(
+        "--tushare-token",
+        "--ts-token",
+        dest="tushare_tokens",
+        action="append",
+        default=None,
+        metavar="TOKEN",
+        help="TuShare token；多个 token 可重复传参，或用逗号/空格/分号分隔",
+    )
+    tushare_group.add_argument("--tushare-token-env", help="从指定环境变量读取 TuShare token")
+    tushare_group.add_argument("--tushare-token-prompt", action="store_true", help="启动后交互式输入 TuShare token")
+
     args = p.parse_args(argv)
+
+    try:
+        _apply_cli_runtime_overrides(args)
+    except ValueError as exc:
+        p.error(str(exc))
 
     if args.dry_run:
         DRY_RUN = True
@@ -1804,11 +1916,11 @@ if __name__ == '__main__':
     # 兼容旧用法：不带参数时仍按脚本内默认配置执行。
     if len(sys.argv) == 1:
         main(
-            start_date='20260501',
+            start_date='20000101',
             end_date='20261231',
             update_stock=True,
             update_index=True,
-            update_etf=False,
+            update_etf=True,
             week_freq='W-FRI',
             max_workers=API_MAX_CONCURRENCY,
         )

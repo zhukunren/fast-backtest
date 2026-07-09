@@ -22,6 +22,13 @@ strategy_library/generated/<candidate>.py
 - 不接受包含 `password/token/secret/api_key` 等敏感字段的 `--override`。
 - 默认 `panel.source=parquet`，使 agent 高频研究不依赖 MySQL 密码。
 
+重要定位：
+
+- Codex 是 agent 核心，可以阅读完整源码、日志、CSV、run metadata 和所有中间产物。
+- 本 runner 写出的 JSON 是稳定索引和证据摘要，不是 Codex 的能力边界。
+- `summary.suggested_decision` 是默认建议；Codex 可以在读取更多证据后覆盖该建议，但必须说明原因。
+- `--strict-contract` 只建议用于候选晋级、报告或发布前复核，不作为日常策略探索默认门槛。
+
 ## 推荐命令
 
 ```powershell
@@ -43,6 +50,7 @@ python tools/agent_strategy_backtest.py `
 - `--max-drawdown 0.35` 表示最大回撤不超过 35%。
 - `--min-win-rate 0.55` 表示实际交易段胜率至少 55%。
 - `--min-slots 2x2` 表示 `portfolio_num_j >= 2` 且 `portfolio_num_i >= 2`。
+- `--strict-contract` 会把缺失 `name/hypothesis/required_fields/universe_assumption/validation/expected_market_regimes` 等研究契约字段视为不可晋级，但不阻止已完成的回测产物落盘。
 
 如果需要覆盖非敏感配置，使用 dotted key：
 
@@ -73,8 +81,10 @@ output/agent_strategy_runs/<module_slug>_<YYYYMMDD_HHMMSS>/
 - `overrides.json`：传给主链的非敏感运行覆盖。
 - `metrics.json`：最终净值、累计收益、最大回撤、胜率、交易数和阶段耗时。
 - `strategy_spec.json`：`portfolio_num_j/i`、`sort_spec`、市场特征和风控声明。
+- `contract_check.json`：策略 `STRATEGY_META` 研究契约检查结果。
+- `protocol.json`：从主链 run metadata 和协议产物提取的股票池、审计、稳健性、实验登记和 artifact 路径摘要。
 - `objective.json`：每条目标约束的实际值、阈值和是否通过。
-- `summary.json`：总入口，包含以上关键字段和 `run_id/log_path/run_meta_dir`。
+- `summary.json`：总入口，包含以上关键字段、`run_id/log_path/run_meta_dir`，以及本轮建议性的 `suggested_decision/suggested_next_action`。
 
 运行时主链产物位于：
 
@@ -94,6 +104,22 @@ output/agent_strategy_runs/<module_slug>_<time>/runtime/
 - `status=override_failed`：配置覆盖解析或安全校验失败。
 - `status=runtime_exception`：主链执行阶段抛出异常。
 - `status=failed`：主链返回空结果。
+
+`summary.json` 还会给出面向 AI 迭代的建议：
+
+- `suggested_decision=iterate`：回测完成但目标约束未满足，应修改策略逻辑后复跑。
+- `suggested_decision=reject`：候选不可晋级，常见原因是合同失败、审计失败、路径或运行失败。
+- `suggested_decision=watch`：目标可能已过，但审计、合同或稳健性仍有 warning，需先读取 `protocol.json` 和完整 audit artifact。
+- `suggested_decision=promote_candidate`：目标与协议检查均通过，可进入人工晋级复核，不代表自动写入 `validated`。
+
+该建议字段语义是 advisory。流程应读取：
+
+- `suggested_decision`：runner 的建议值。
+- `suggested_decision_reason` / `suggested_decision_reasons`：建议原因。
+- `suggested_next_action`：runner 的建议动作。
+- `decision_authority=advisory`：说明 runner 没有替代 Codex 的源码和产物分析。
+- `codex_override_allowed=true`：Codex 可基于源码、日志、CSV、run metadata 或其它证据覆盖建议。
+- `evidence_policy`：声明 JSON 是 `stable_index`，源码、日志、CSV、run metadata 和 JSON 都是一等证据。
 
 CLI exit code：
 

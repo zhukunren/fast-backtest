@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
@@ -24,24 +25,135 @@ def _memory_paths(memory_root: str | Path | None = None) -> tuple[Path, Path]:
     return root / "experiments.jsonl", root / "best_candidates.json"
 
 
+def _first_non_empty(*values: Any) -> Any:
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        return value
+    return None
+
+
+def _nested_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _stable_short_id(*values: Any) -> str:
+    raw = "|".join(str(value or "") for value in values)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _build_protocol_fields(
+    *,
+    backtest_result: dict[str, Any],
+    validation_result: dict[str, Any],
+    request: dict[str, Any],
+    protocol: dict[str, Any],
+) -> dict[str, Any]:
+    summary = _nested_dict(validation_result.get("summary"))
+    audit = _nested_dict(protocol.get("audit"))
+    robustness = _nested_dict(protocol.get("robustness"))
+    hashes = _nested_dict(protocol.get("hashes"))
+
+    audit_status = _first_non_empty(
+        protocol.get("audit_status"),
+        audit.get("status"),
+        summary.get("audit_status"),
+    )
+    robustness_status = _first_non_empty(
+        protocol.get("robustness_status"),
+        robustness.get("status"),
+        summary.get("robustness_status"),
+    )
+    decision = _first_non_empty(
+        protocol.get("decision"),
+        validation_result.get("decision"),
+        summary.get("decision"),
+    )
+    strategy_spec_hash = _first_non_empty(
+        protocol.get("strategy_spec_hash"),
+        hashes.get("strategy_spec_hash"),
+        request.get("strategy_spec_hash"),
+        backtest_result.get("strategy_spec_hash"),
+    )
+    compiled_plan_hash = _first_non_empty(
+        protocol.get("compiled_plan_hash"),
+        hashes.get("compiled_plan_hash"),
+        request.get("compiled_plan_hash"),
+        backtest_result.get("compiled_plan_hash"),
+    )
+    config_hash = _first_non_empty(
+        protocol.get("config_hash"),
+        hashes.get("config_hash"),
+        request.get("config_hash"),
+        backtest_result.get("config_hash"),
+    )
+    data_manifest_hash = _first_non_empty(
+        protocol.get("data_manifest_hash"),
+        hashes.get("data_manifest_hash"),
+        request.get("data_manifest_hash"),
+        backtest_result.get("data_manifest_hash"),
+    )
+    return {
+        "strategy_spec_hash": strategy_spec_hash or "",
+        "compiled_plan_hash": compiled_plan_hash or "",
+        "config_hash": config_hash or "",
+        "data_manifest_hash": data_manifest_hash or "",
+        "audit_status": str(audit_status or ""),
+        "audit_issue_count": int(_first_non_empty(protocol.get("audit_issue_count"), audit.get("issue_count"), summary.get("issue_count"), 0) or 0),
+        "robustness_status": str(robustness_status or ""),
+        "decision": str(decision or ""),
+        "decision_reason": str(_first_non_empty(protocol.get("decision_reason"), summary.get("reason"), backtest_result.get("reason"), "") or ""),
+        "audit": audit,
+        "robustness": robustness,
+    }
+
+
 def build_experiment_record(
     *,
     backtest_result: dict[str, Any],
     validation_result: dict[str, Any] | None = None,
     request: dict[str, Any] | None = None,
     pack_result: dict[str, Any] | None = None,
+    protocol: dict[str, Any] | None = None,
     next_hypothesis: str = "",
 ) -> dict[str, Any]:
     validation_result = validation_result if isinstance(validation_result, dict) else {}
     request = request if isinstance(request, dict) else {}
     pack_result = pack_result if isinstance(pack_result, dict) else {}
+    protocol = protocol if isinstance(protocol, dict) else {}
+    protocol_fields = _build_protocol_fields(
+        backtest_result=backtest_result,
+        validation_result=validation_result,
+        request=request,
+        protocol=protocol,
+    )
+    module = backtest_result.get("module")
+    run_id = backtest_result.get("run_id")
+    experiment_id = _stable_short_id(
+        module,
+        run_id,
+        protocol_fields["strategy_spec_hash"],
+        protocol_fields["compiled_plan_hash"],
+    )
     return {
+        "experiment_id": experiment_id,
         "ts": datetime.now().isoformat(timespec="seconds"),
-        "module": backtest_result.get("module"),
-        "run_id": backtest_result.get("run_id"),
+        "module": module,
+        "strategy_module": module,
+        "run_id": run_id,
         "request": request,
         "status": backtest_result.get("status"),
         "reason": backtest_result.get("reason", ""),
+        "strategy_spec_hash": protocol_fields["strategy_spec_hash"],
+        "compiled_plan_hash": protocol_fields["compiled_plan_hash"],
+        "config_hash": protocol_fields["config_hash"],
+        "data_manifest_hash": protocol_fields["data_manifest_hash"],
+        "audit_status": protocol_fields["audit_status"],
+        "robustness_status": protocol_fields["robustness_status"],
+        "decision": protocol_fields["decision"],
+        "decision_reason": protocol_fields["decision_reason"],
         "metrics": {
             "final_net_value": backtest_result.get("final_net_value"),
             "max_drawdown": backtest_result.get("max_drawdown"),
@@ -52,6 +164,19 @@ def build_experiment_record(
             "ok": bool(validation_result.get("ok")),
             "decision": validation_result.get("decision"),
             "summary": validation_result.get("summary", {}),
+        },
+        "protocol": {
+            "strategy_spec_hash": protocol_fields["strategy_spec_hash"],
+            "compiled_plan_hash": protocol_fields["compiled_plan_hash"],
+            "config_hash": protocol_fields["config_hash"],
+            "data_manifest_hash": protocol_fields["data_manifest_hash"],
+            "audit_status": protocol_fields["audit_status"],
+            "audit_issue_count": protocol_fields["audit_issue_count"],
+            "robustness_status": protocol_fields["robustness_status"],
+            "decision": protocol_fields["decision"],
+            "decision_reason": protocol_fields["decision_reason"],
+            "audit": protocol_fields["audit"],
+            "robustness": protocol_fields["robustness"],
         },
         "artifacts": {
             "pack_run_dir": pack_result.get("run_dir", ""),
@@ -119,6 +244,7 @@ def record_experiment(
     validation_result: dict[str, Any] | None = None,
     request: dict[str, Any] | None = None,
     pack_result: dict[str, Any] | None = None,
+    protocol: dict[str, Any] | None = None,
     next_hypothesis: str = "",
     memory_root: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -127,6 +253,7 @@ def record_experiment(
         validation_result=validation_result,
         request=request,
         pack_result=pack_result,
+        protocol=protocol,
         next_hypothesis=next_hypothesis,
     )
     experiments_path = append_experiment_record(record, memory_root=memory_root)

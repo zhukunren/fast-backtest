@@ -6,6 +6,7 @@ from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
 from .runtime import RuntimeContext
+from .run_protocol_artifacts import write_artifact_manifest, write_completed_run_protocol_artifacts
 
 
 def read_session_meta_extra(meta: dict[str, Any] | None) -> dict[str, Any]:
@@ -47,6 +48,18 @@ def _run_event_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
     return build_run_event_snapshot(getattr(ctx, "event_logger", None))
 
 
+def _universe_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
+    resolution = getattr(ctx, "universe_resolution", None)
+    to_dict = getattr(resolution, "to_dict", None)
+    if callable(to_dict):
+        try:
+            payload = to_dict()
+        except Exception:
+            return None
+        return payload if isinstance(payload, dict) else None
+    return None
+
+
 def _ensure_session_metadata(
     ctx: RuntimeContext,
     *,
@@ -68,6 +81,9 @@ def _ensure_session_metadata(
         risk_cfg=risk_cfg,
         extra={"status": "running"},
     )
+    universe = _universe_snapshot(ctx)
+    if universe:
+        meta["universe"] = universe
     ctx.meta = meta
     return meta
 
@@ -147,9 +163,27 @@ def write_completed_metadata(
         extra["run_events"] = run_events
     else:
         extra.pop("run_events", None)
+    universe = _universe_snapshot(ctx)
+    if universe:
+        meta["universe"] = universe
     meta["extra"] = extra
     meta["duration_sec"] = float(time.time() - ctx.start_ts)
+    ctx.meta = meta
+    protocol_paths: dict[str, Any] = {}
+    try:
+        protocol_paths = write_completed_run_protocol_artifacts(
+            ctx,
+            meta=meta,
+            result=result,
+        )
+    except Exception as exc:
+        ctx.logger.warning("run_protocol_artifacts_failed run_id=%s error=%s", ctx.run_id, exc)
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+    if protocol_paths:
+        try:
+            write_artifact_manifest(ctx, paths=protocol_paths)
+        except Exception as exc:
+            ctx.logger.warning("artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)
     ctx.meta = meta
     return meta
 

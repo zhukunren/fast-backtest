@@ -150,6 +150,62 @@ def test_validate_config_accepts_slot_broker_engine():
     assert not any("portfolio.engine invalid" in str(item) for item in errors)
 
 
+def test_validate_config_accepts_fixed_rebalance_engine():
+    cfg = _make_cfg()
+    cfg.backtest.start_time = "2024-01-01"
+    cfg.backtest.end_time = "2024-01-31"
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.mysql.driver = "pymysql"
+    cfg.joblib.n_jobs = 1
+    cfg.transaction_cost.commission_rate = 0.0003
+    cfg.transaction_cost.min_commission = 0.0
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.portfolio.empty_reentry_mode = "fill_all"
+    cfg.portfolio.slot_assignment_mode = "fixed"
+    cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "mark_to_market"
+    cfg.portfolio.max_per_group_per_day = 0
+    cfg.portfolio.initial_capital = 1000000
+    cfg.portfolio.cash_buffer_pct = 0.0
+    cfg.portfolio.max_gross_exposure = 1.0
+    cfg.portfolio.max_single_position_pct = 1.0
+    cfg.trade_constraints.limit_up_pct = 0.098
+    cfg.trade_constraints.limit_down_pct = 0.098
+    cfg.trade_constraints.max_participation_rate = 0.05
+    cfg.fixed_rebalance = SimpleNamespace(
+        target_weights='{"159919.SZ": 1.0}',
+        symbol_type="etf",
+        rebalance_frequency="month_start",
+        rebalance_dates="",
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+    )
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("portfolio.engine invalid" in str(item) for item in errors)
+    assert not any("fixed_rebalance." in str(item) for item in errors)
+
+
+def test_validate_config_rejects_fixed_rebalance_without_weights():
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.fixed_rebalance = SimpleNamespace(
+        target_weights="",
+        symbol_type="etf",
+        rebalance_frequency="month_start",
+        rebalance_dates="",
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+    )
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "fixed_rebalance.target_weights is required")
+
+
 def test_validate_config_warns_on_force_close_mode_force():
     cfg = _make_cfg()
     cfg.portfolio.engine = "broker"

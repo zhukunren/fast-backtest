@@ -33,11 +33,23 @@ def test_profile_backtest_writes_structured_stage_timings_json(tmp_path, monkeyp
 
 
 def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
-    calls: list[bool] = []
+    calls: list[dict[str, object]] = []
 
-    def _fake_run_offline_smoke_backtest(*, profile_timing: bool = False):
-        calls.append(bool(profile_timing))
+    def _fake_run_offline_smoke_backtest(
+        *,
+        profile_timing: bool = False,
+        price_cache_mode: str = "none",
+    ):
+        calls.append(
+            {
+                "profile_timing": bool(profile_timing),
+                "price_cache_mode": price_cache_mode,
+            }
+        )
         return SimpleNamespace(
+            setup_elapsed_sec=0.03,
+            backtest_elapsed_sec=0.5,
+            price_cache_mode=price_cache_mode,
             result=SimpleNamespace(
                 duration_sec=0.5,
                 signal_stock_count=1,
@@ -52,7 +64,10 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
 
     payload = profile_backtest._profile_offline_smoke()
 
-    assert calls == [True]
+    assert calls == [{"profile_timing": True, "price_cache_mode": "memory"}]
+    assert payload["setup_elapsed_sec"] == 0.03
+    assert payload["backtest_elapsed_sec"] == 0.5
+    assert payload["price_cache_mode"] == "memory"
     assert payload["stage_timings_sec"] == {"run_signal_pipeline": 0.2}
 
 

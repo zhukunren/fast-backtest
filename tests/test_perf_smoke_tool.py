@@ -38,6 +38,21 @@ def test_resolve_comparison_elapsed_prefers_profile_payload() -> None:
     assert source == "profile.elapsed_sec"
 
 
+def test_resolve_comparison_elapsed_prefers_backtest_elapsed_when_available() -> None:
+    elapsed, source = perf_smoke._resolve_comparison_elapsed(
+        {
+            "elapsed_sec": 0.8,
+            "profile": {
+                "elapsed_sec": 0.22,
+                "backtest_elapsed_sec": 0.09,
+            },
+        }
+    )
+
+    assert elapsed == 0.09
+    assert source == "profile.backtest_elapsed_sec"
+
+
 def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeypatch) -> None:
     tmp_path = _temp_test_dir()
     try:
@@ -62,7 +77,7 @@ def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeyp
 
         monkeypatch.setattr(perf_smoke, "_run", _fake_run)
 
-        rc = perf_smoke.main(["--baseline", str(baseline_path)])
+        rc = perf_smoke.main(["--baseline", str(baseline_path), "--repeat-runs", "1"])
 
         assert rc == 0
         out_files = sorted((tmp_path / "output" / "tools" / "perf_smoke").glob("perf_smoke_*.json"))
@@ -132,7 +147,7 @@ def test_perf_smoke_main_discards_warmup_run(monkeypatch) -> None:
 
         monkeypatch.setattr(perf_smoke, "_run", _fake_run)
 
-        rc = perf_smoke.main(["--baseline", str(baseline_path), "--warmup-runs", "1"])
+        rc = perf_smoke.main(["--baseline", str(baseline_path), "--warmup-runs", "1", "--repeat-runs", "1"])
 
         assert rc == 0
         assert len(seen) == 2

@@ -1,5 +1,5 @@
 """用途:
-- 对结构化回测 case 做定时剖析，输出总耗时与阶段耗时 JSON。
+- 对结构化回测 case 做定时剖析，输出总耗时、回测内核耗时与阶段耗时 JSON。
 - 当前主要用于 `offline_smoke` 基准、性能回归排查和基线采样。
 
 用法:
@@ -88,10 +88,27 @@ def _profile_offline_smoke() -> dict[str, object]:
     import pandas  # noqa: F401
     _warm_offline_smoke_imports()
 
+    price_cache_mode = str(os.environ.get("PROFILE_OFFLINE_PRICE_CACHE_MODE") or "memory").strip() or "memory"
     started = perf_counter()
-    run = run_offline_smoke_backtest(profile_timing=True)
+    run = run_offline_smoke_backtest(
+        profile_timing=True,
+        price_cache_mode=price_cache_mode,
+    )
     elapsed = perf_counter() - started
-    return _profile_payload_from_result(case="offline_smoke", elapsed=elapsed, result=run.result)
+    extra: dict[str, object] = {}
+    setup_elapsed_sec = getattr(run, "setup_elapsed_sec", None)
+    backtest_elapsed_sec = getattr(run, "backtest_elapsed_sec", None)
+    if setup_elapsed_sec is not None:
+        extra["setup_elapsed_sec"] = float(setup_elapsed_sec)
+    if backtest_elapsed_sec is not None:
+        extra["backtest_elapsed_sec"] = float(backtest_elapsed_sec)
+    extra["price_cache_mode"] = str(getattr(run, "price_cache_mode", price_cache_mode) or price_cache_mode)
+    return _profile_payload_from_result(
+        case="offline_smoke",
+        elapsed=elapsed,
+        result=run.result,
+        extra=extra,
+    )
 
 
 _MYSQL_TABLE_RE = re.compile(r"^(?P<code>\d{6})[_\.](?P<suffix>SH|SZ|BJ)$", re.IGNORECASE)

@@ -7,7 +7,10 @@ from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides
 from backtest.portfolio_runner import run_portfolio_backtest_result
+from core.portfolio_engine import is_fixed_rebalance_portfolio_engine
 from core.runtime_flags import runtime_flags_scope
+from core.strategy_spec import RiskControlSpec, StrategySpec
+from core.universe import build_fixed_rebalance_universe_resolution
 from runtime_lifecycle.reset import reset_runtime_state
 
 from .console import WarningCollector
@@ -27,6 +30,26 @@ class BacktestSessionOutcome:
     ctx: RuntimeContext
     strategy: object | None
     result: object | None
+
+
+class _FixedRebalanceStrategy:
+    STRATEGY_META = {
+        "top_n": 1,
+        "sort_spec": [("fixed_rebalance", False)],
+        "portfolio_num_j": 1,
+        "portfolio_num_i": 1,
+        "price_columns": ("open", "high", "low", "close"),
+        "use_index_timing": False,
+        "use_board_timing": False,
+        "require_board_member": False,
+    }
+
+    @staticmethod
+    def trade_function(df):
+        return df
+
+    def __repr__(self) -> str:
+        return "FixedRebalanceStrategy()"
 
 
 def _outcome(
@@ -61,6 +84,80 @@ def _bind_strategy_runtime_context(
     ensure_meta = _make_running_meta_callback(ctx)
     ctx.meta = ensure_meta()
     return ensure_meta
+
+
+def _can_resolve_config_universe(cfg: AppConfig) -> bool:
+    backtest = getattr(cfg, "backtest", None)
+    return all(
+        hasattr(backtest, attr)
+        for attr in ("universe_prefixes", "exclude_bj", "exclude_st")
+    )
+
+
+def _attach_universe_to_meta(ctx: RuntimeContext) -> None:
+    resolution = getattr(ctx, "universe_resolution", None)
+    if resolution is None or not isinstance(ctx.meta, dict):
+        return
+    to_dict = getattr(resolution, "to_dict", None)
+    if callable(to_dict):
+        ctx.meta["universe"] = to_dict()
+
+
+def _bind_runtime_universe(
+    ctx: RuntimeContext,
+    *,
+    stock_code_list: Sequence[str] | None,
+    fixed_rebalance: bool,
+) -> tuple[str, ...] | None:
+    if fixed_rebalance:
+        ctx.universe_resolution = build_fixed_rebalance_universe_resolution(cfg=ctx.cfg)
+        _attach_universe_to_meta(ctx)
+        return None
+
+    if stock_code_list is None and not _can_resolve_config_universe(ctx.cfg):
+        return None
+
+    from backtest.engine_batch_support import resolve_backtest_universe
+
+    resolution = resolve_backtest_universe(
+        cfg=ctx.cfg,
+        stock_code_list=stock_code_list,
+        strategy_spec=ctx.strategy_spec,
+    )
+    ctx.universe_resolution = resolution
+    _attach_universe_to_meta(ctx)
+    return tuple(resolution.stock_code_list)
+
+
+def _is_fixed_rebalance_cfg(cfg: AppConfig) -> bool:
+    return is_fixed_rebalance_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
+
+
+def _fixed_rebalance_contract() -> tuple[StrategySpec, RiskControlSpec]:
+    spec = StrategySpec(
+        top_n=1,
+        sort_spec=(("fixed_rebalance", False),),
+        price_columns=("open", "high", "low", "close"),
+        use_index_timing=False,
+        use_board_timing=False,
+        board_index_codes=(),
+        require_board_member=False,
+        portfolio_num_j=1,
+        portfolio_num_i=1,
+    )
+    risk_cfg = RiskControlSpec(
+        enable_nv=False,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        nv_ratios=(1.0, 0.8, 0.5, 0.3),
+        dd_ratios=(1.0, 0.8, 0.5, 0.3),
+    )
+    return spec, risk_cfg
 
 
 def _complete_successful_session(
@@ -111,6 +208,7 @@ def _run_backtest_execution(
             risk_cfg=risk_cfg,
             runtime_cache=getattr(ctx, "runtime_cache", None),
             stock_code_list=stock_code_list,
+            universe_resolution=getattr(ctx, "universe_resolution", None),
             strategy=strategy,
         )
     except Exception as exc:
@@ -182,21 +280,34 @@ def run_backtest_session(
             return _outcome(ctx)
 
         bootstrap.log_run_start(ctx)
-        load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
-        with load_span:
-            strategy = bootstrap.load_strategy_or_fail(ctx)
-        if strategy is None:
-            if event_logger is not None:
-                event_logger.emit("run_failed", stage="load_strategy", status="failed")
-            return _outcome(ctx)
-        clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
-        with clear_span:
-            bootstrap.clear_outputs_if_needed(ctx)
-
-        contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
-        with contract_span:
-            spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
+        fixed_rebalance = _is_fixed_rebalance_cfg(cfg)
+        if fixed_rebalance:
+            clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
+            with clear_span:
+                bootstrap.clear_outputs_if_needed(ctx)
+            strategy = _FixedRebalanceStrategy()
+            spec, risk_cfg = _fixed_rebalance_contract()
+            ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
+        else:
+            load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
+            with load_span:
+                strategy = bootstrap.load_strategy_or_fail(ctx)
+            if strategy is None:
+                if event_logger is not None:
+                    event_logger.emit("run_failed", stage="load_strategy", status="failed")
+                return _outcome(ctx)
+            clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
+            with clear_span:
+                bootstrap.clear_outputs_if_needed(ctx)
+            contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
+            with contract_span:
+                spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
+        resolved_stock_code_list = _bind_runtime_universe(
+            ctx,
+            stock_code_list=stock_code_list,
+            fixed_rebalance=fixed_rebalance,
+        )
 
         backtest_stage = "run_portfolio_backtest_result"
         backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
@@ -207,7 +318,7 @@ def run_backtest_session(
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
-                stock_code_list=stock_code_list,
+                stock_code_list=resolved_stock_code_list,
             )
         diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
         with diagnostics_span:

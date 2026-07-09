@@ -66,7 +66,7 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 
 ## 性能
 
-- `tools/perf_smoke.py`：offline smoke 性能基线。
+- `tools/perf_smoke.py`：offline smoke 性能基线；默认采样 3 次取中位数并比较 `profile.backtest_elapsed_sec`，同时保留端到端 `elapsed_sec` 和 setup 耗时用于排查。
 - `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径。
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
@@ -119,9 +119,10 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
-- `tools/agent_strategy_backtest.py`：agent 单候选策略回测 runner；限制默认策略目录为 `strategy_library/generated/`，先跑静态检查，再用主链 override 回测，并写出 `request/precheck/static_check/overrides/metrics/objective/summary` JSON。
+- `tools/agent_strategy_backtest.py`：agent 单候选策略回测 runner；限制默认策略目录为 `strategy_library/generated/`，先跑静态检查，再用主链 override 回测，并写出 `request/precheck/static_check/overrides/metrics/strategy_spec/contract_check/protocol/objective/summary` JSON；`summary` 包含建议性的 `suggested_decision/suggested_next_action`，用于 AI 快速导航下一步，但不限制 Codex 继续阅读源码、日志、CSV 和 run metadata。
 - `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
+- `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：策略验真。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
@@ -130,6 +131,7 @@ $env:MYSQL_PASSWORD="..."
 python tools/agent_strategy_backtest.py --module strategy_library.generated.agent_demo_alpha --start-time 20240101 --end-time 20260626 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
+python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
 python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10

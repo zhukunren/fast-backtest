@@ -19,6 +19,7 @@ from .models import AppConfig, BacktestConfig
 from .sections import (
     build_backtest,
     build_diagnostics,
+    build_fixed_rebalance,
     build_joblib,
     build_mysql,
     build_panel,
@@ -95,6 +96,7 @@ def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[t
         ("diagnostics", build_diagnostics, {}),
         ("transaction_cost", build_transaction_cost, {}),
         ("portfolio", build_portfolio, {}),
+        ("fixed_rebalance", build_fixed_rebalance, {}),
         ("trade_constraints", build_trade_constraints, {}),
     )
 

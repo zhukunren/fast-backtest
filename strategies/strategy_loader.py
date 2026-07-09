@@ -114,7 +114,7 @@ def import_strategy_module(module_path: str) -> ModuleType:
 # Strategy loading & validation
 # ---------------------------------------------------------------------------
 
-def load_strategy(module_path: str) -> BaseStrategy:
+def load_strategy(module_path: str, *, engine: str = "v1") -> BaseStrategy:
     """
     动态加载策略模块
 
@@ -125,6 +125,8 @@ def load_strategy(module_path: str) -> BaseStrategy:
     返回:
         BaseStrategy 实例
     """
+    if str(engine or "v1").strip().lower() != "v1":
+        raise ValueError(f"不支持的策略引擎: {engine}")
     module: Any = import_strategy_module(module_path)
     return _load_v1_strategy(module, module_path=module_path)
 

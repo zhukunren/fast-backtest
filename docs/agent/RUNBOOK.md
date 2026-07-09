@@ -164,7 +164,9 @@ python tools/agent_strategy_backtest.py `
 - 通过 `apply_config_overrides()` / `run_backtest_session_with_overrides()` 进入主链，不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini`；
 - 默认 `panel.source=parquet`，让 agent 高频研究不依赖 MySQL 密码；
 - 拒绝 `password/token/secret/api_key` 等敏感 override；
-- 写出 `request.json`、`precheck.json`、`static_check.json`、`overrides.json`、`metrics.json`、`objective.json` 和 `summary.json`。
+- 写出 `request.json`、`precheck.json`、`static_check.json`、`overrides.json`、`metrics.json`、`strategy_spec.json`、`contract_check.json`、`protocol.json`、`objective.json` 和 `summary.json`；
+- `summary.json` 会汇总建议性的 `suggested_decision/suggested_decision_reason/suggested_next_action`，以及 contract、universe、audit、robustness、artifact 和 experiment registry 摘要，AI 应先读它作为导航索引，再结合源码、日志、CSV、run metadata 判断是否继续改策略。
+- `decision_authority=advisory` 且 `codex_override_allowed=true` 表示 runner 不限制 Codex 继续阅读完整项目；覆盖建议时需记录原因和证据来源。
 
 ### 5.6 对关键日期做 slice 校验
 
@@ -306,22 +308,25 @@ python -m integrations.agent_runtime.mcp_server stdio
 1. `output/agent_strategy_runs/<run>/summary.json`
 2. `output/agent_strategy_runs/<run>/metrics.json`
 3. `output/agent_strategy_runs/<run>/objective.json`
-4. `validation_report.json` / `validation_report.md`
-5. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
-6. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
-7. backtest JSON 摘要里的：
+4. `output/agent_strategy_runs/<run>/contract_check.json`
+5. `output/agent_strategy_runs/<run>/protocol.json`
+6. `validation_report.json` / `validation_report.md`
+7. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
+8. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
+9. backtest JSON 摘要里的：
    - `status`
    - `reason`
    - `final_net_value`
    - `max_drawdown`
    - `stage_timings_sec`
-8. `tools/check_topn_slice.py` 输出
-9. 必要时再深挖 `output/` 下原始 CSV / 明细
+10. `tools/check_topn_slice.py` 输出
+11. 必要时再深挖 `output/` 下原始 CSV / 明细
 
 原则：
 
 - 先看结构化摘要；
 - 不够再看原始产物；
+- JSON 是稳定索引，不是唯一证据；源码、日志、CSV 和 run metadata 都是一等证据；
 - 不要每轮一上来就人工翻所有 CSV。
 
 ## 7. 当前决策边界

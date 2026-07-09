@@ -12,9 +12,16 @@ interface Trade {
   return_rate: number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   trades: Trade[] | null
-}>()
+  title?: string
+  note?: string
+  showControls?: boolean
+}>(), {
+  title: '交易分布分析',
+  note: '按不同维度统计交易次数和平均收益率',
+  showControls: true,
+})
 
 const chartRef = ref<HTMLDivElement | null>(null)
 const viewMode = ref<'month' | 'weekday' | 'holding_days'>('month')
@@ -317,10 +324,10 @@ function renderChart() {
   <section class="panel">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">交易分布分析</h2>
-        <p class="panel-note">按不同维度统计交易次数和平均收益率</p>
+        <h2 class="panel-title">{{ props.title }}</h2>
+        <p v-if="props.note" class="panel-note">{{ props.note }}</p>
       </div>
-      <div class="detail-toolbar">
+      <div v-if="props.showControls" class="detail-toolbar">
         <div class="range-chip-group">
           <button
             class="toolbar-btn"

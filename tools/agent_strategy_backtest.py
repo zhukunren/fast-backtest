@@ -23,6 +23,13 @@ if str(ROOT) not in sys.path:
 GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "agent_strategy_runs"
 SENSITIVE_KEY_PARTS = ("password", "passwd", "pwd", "secret", "token", "api_key", "apikey")
+FIRST_CLASS_EVIDENCE = (
+    "source_code",
+    "run_metadata",
+    "logs",
+    "csv_artifacts",
+    "json_artifacts",
+)
 
 
 def _json_safe(value: Any) -> Any:
@@ -265,6 +272,317 @@ def _strategy_spec_from_strategy(strategy: Any) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
+def _contract_check_from_strategy(strategy: Any, *, strict: bool) -> dict[str, Any]:
+    if strategy is None:
+        return {
+            "ok": False,
+            "status": "fail",
+            "strict": bool(strict),
+            "issues": [
+                {
+                    "severity": "error",
+                    "code": "strategy_unavailable",
+                    "message": "Strategy object is unavailable; contract cannot be validated.",
+                }
+            ],
+        }
+    try:
+        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+
+        spec, _risk_cfg = get_strategy_runtime_specs(module=strategy)
+        return validate_strategy_contract(spec, strict=bool(strict))
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "fail",
+            "strict": bool(strict),
+            "issues": [
+                {
+                    "severity": "error",
+                    "code": "strategy_contract_validation_failed",
+                    "message": f"{type(exc).__name__}: {exc}",
+                }
+            ],
+        }
+
+
+def _read_json_file(path: str | Path | None) -> dict[str, Any]:
+    if not path:
+        return {}
+    try:
+        candidate = Path(path)
+    except TypeError:
+        return {}
+    try:
+        if not candidate.is_file():
+            return {}
+        payload = json.loads(candidate.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _runtime_meta_from_ctx(ctx: Any) -> dict[str, Any]:
+    if ctx is None:
+        return {}
+    meta = getattr(ctx, "meta", None)
+    if isinstance(meta, dict):
+        return meta
+
+    run_id = str(getattr(ctx, "run_id", "") or "").strip()
+    run_meta_dir = str(getattr(ctx, "run_meta_dir", "") or "").strip()
+    if not run_id or not run_meta_dir:
+        return {}
+    return _read_json_file(Path(run_meta_dir) / f"{run_id}.json")
+
+
+def _compact_issues(raw_issues: Any, *, max_items: int = 50) -> list[dict[str, Any]]:
+    if not isinstance(raw_issues, list):
+        return []
+    compact: list[dict[str, Any]] = []
+    for issue in raw_issues[:max_items]:
+        if not isinstance(issue, dict):
+            continue
+        item = {
+            key: issue.get(key)
+            for key in ("severity", "code", "message", "phase", "source", "path")
+            if key in issue
+        }
+        if item:
+            compact.append(item)
+    return compact
+
+
+def _compact_sections(raw_sections: Any) -> Any:
+    if isinstance(raw_sections, list):
+        return raw_sections
+    if not isinstance(raw_sections, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for name, section in sorted(raw_sections.items(), key=lambda item: str(item[0]).casefold()):
+        if isinstance(section, dict):
+            out[str(name)] = {
+                key: section.get(key)
+                for key in ("status", "issue_count", "warning_count", "error_count")
+                if key in section
+            }
+    return out
+
+
+def _compact_audit(report: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(report, Mapping):
+        return {}
+    issues = _compact_issues(report.get("issues"))
+    payload: dict[str, Any] = {
+        "status": report.get("status", ""),
+        "issue_count": report.get("issue_count", 0),
+        "warning_count": report.get("warning_count", 0),
+        "error_count": report.get("error_count", 0),
+        "sections": _compact_sections(report.get("section_summary", report.get("sections"))),
+        "issues": issues,
+    }
+    if isinstance(report.get("strategy_contract_check"), dict):
+        payload["strategy_contract_check"] = report.get("strategy_contract_check")
+    if isinstance(report.get("strategy_universe_check"), dict):
+        payload["strategy_universe_check"] = report.get("strategy_universe_check")
+    if isinstance(report.get("static_strategy_check"), dict):
+        payload["static_strategy_check"] = report.get("static_strategy_check")
+    if isinstance(report.get("issues"), list) and len(report.get("issues", [])) > len(issues):
+        payload["issues_truncated"] = True
+    return payload
+
+
+def _compact_robustness(report: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(report, Mapping):
+        return {}
+    multi_start = report.get("multi_start")
+    robust_score = report.get("robust_score")
+    if robust_score is None and isinstance(multi_start, dict):
+        robust_score = multi_start.get("robust_score")
+    return {
+        "status": report.get("status", ""),
+        "multi_start_enabled": report.get("multi_start_enabled"),
+        "robust_score": robust_score,
+        "result": report.get("result") if isinstance(report.get("result"), dict) else {},
+        "config": report.get("config") if isinstance(report.get("config"), dict) else {},
+    }
+
+
+def _runtime_protocol_from_meta(meta: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(meta, Mapping):
+        return {
+            "universe": {},
+            "audit": {},
+            "robustness": {},
+            "artifacts": {},
+            "experiment_registry": {},
+            "compiled_plan": {},
+        }
+
+    artifacts = meta.get("artifacts") if isinstance(meta.get("artifacts"), dict) else {}
+    audit_report = _read_json_file(artifacts.get("audit_research_path"))
+    robustness_report = _read_json_file(artifacts.get("robustness_path"))
+    compiled_plan = _read_json_file(artifacts.get("compiled_plan_path"))
+
+    audit_source = audit_report if audit_report else meta.get("audit")
+    robustness_source = robustness_report if robustness_report else meta.get("robustness")
+    universe = meta.get("universe")
+    if not isinstance(universe, dict) and isinstance(compiled_plan.get("universe"), dict):
+        universe = compiled_plan.get("universe")
+
+    compiled_plan_summary: dict[str, Any] = {}
+    if compiled_plan:
+        compiled_plan_summary = {
+            "path": artifacts.get("compiled_plan_path", ""),
+            "strategy_spec_hash": compiled_plan.get("strategy_spec_hash", ""),
+            "compiled_plan_hash": compiled_plan.get("compiled_plan_hash", ""),
+            "config_hash": compiled_plan.get("config_hash", ""),
+        }
+
+    return {
+        "universe": universe if isinstance(universe, dict) else {},
+        "audit": _compact_audit(audit_source if isinstance(audit_source, Mapping) else None),
+        "robustness": _compact_robustness(robustness_source if isinstance(robustness_source, Mapping) else None),
+        "artifacts": dict(artifacts),
+        "experiment_registry": dict(meta.get("experiment_registry")) if isinstance(meta.get("experiment_registry"), dict) else {},
+        "compiled_plan": compiled_plan_summary,
+    }
+
+
+def _status_value(payload: Mapping[str, Any] | None) -> str:
+    if not isinstance(payload, Mapping):
+        return ""
+    return str(payload.get("status") or "").strip().casefold()
+
+
+def _contract_has_errors(contract_check: Mapping[str, Any] | None) -> bool:
+    if not isinstance(contract_check, Mapping):
+        return False
+    issues = contract_check.get("issues")
+    return isinstance(issues, list) and any(str(item.get("severity") or "").casefold() == "error" for item in issues if isinstance(item, dict))
+
+
+def _derive_iteration_suggestion(
+    *,
+    runtime_ok: bool,
+    objective: Mapping[str, Any] | None,
+    contract_check: Mapping[str, Any] | None,
+    audit: Mapping[str, Any] | None,
+    robustness: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    reasons: list[str] = []
+    objective = objective if isinstance(objective, Mapping) else {}
+    contract_check = contract_check if isinstance(contract_check, Mapping) else {}
+    audit = audit if isinstance(audit, Mapping) else {}
+    robustness = robustness if isinstance(robustness, Mapping) else {}
+
+    if not runtime_ok:
+        return {
+            "suggested_decision": "reject",
+            "suggested_decision_reason": "backtest did not produce a usable result",
+            "suggested_decision_reasons": ["runtime_failed"],
+            "suggested_next_action": "fix_strategy_and_retry",
+            "promotable": False,
+        }
+
+    if objective.get("passed") is False:
+        unmet = objective.get("unmet")
+        if isinstance(unmet, list) and unmet:
+            reasons.append("objective_unmet=" + ",".join(str(item) for item in unmet))
+        else:
+            reasons.append("objective_unmet")
+        return {
+            "suggested_decision": "iterate",
+            "suggested_decision_reason": "; ".join(reasons),
+            "suggested_decision_reasons": reasons,
+            "suggested_next_action": "revise_strategy",
+            "promotable": False,
+        }
+
+    contract_status = _status_value(contract_check)
+    audit_status = _status_value(audit)
+    robustness_status = _status_value(robustness)
+
+    if contract_status == "fail" or _contract_has_errors(contract_check) or contract_check.get("ok") is False:
+        reasons.append(f"contract={contract_status or 'fail'}")
+        return {
+            "suggested_decision": "reject",
+            "suggested_decision_reason": "; ".join(reasons),
+            "suggested_decision_reasons": reasons,
+            "suggested_next_action": "fix_contract",
+            "promotable": False,
+        }
+    if audit_status == "fail":
+        reasons.append("audit=fail")
+        return {
+            "suggested_decision": "reject",
+            "suggested_decision_reason": "; ".join(reasons),
+            "suggested_decision_reasons": reasons,
+            "suggested_next_action": "inspect_audit",
+            "promotable": False,
+        }
+
+    if objective.get("passed") is None:
+        reasons.append("objective_not_requested")
+    if not audit_status:
+        reasons.append("audit_unavailable")
+    elif audit_status == "warn":
+        reasons.append("audit=warn")
+    if contract_status == "warn":
+        reasons.append("contract=warn")
+    if not robustness_status:
+        reasons.append("robustness_unavailable")
+    elif robustness_status in {"warn", "missing"}:
+        reasons.append(f"robustness={robustness_status}")
+
+    if reasons:
+        return {
+            "suggested_decision": "watch",
+            "suggested_decision_reason": "; ".join(reasons),
+            "suggested_decision_reasons": reasons,
+            "suggested_next_action": "inspect_protocol_evidence",
+            "promotable": False,
+        }
+
+    return {
+        "suggested_decision": "promote_candidate",
+        "suggested_decision_reason": "objective and protocol checks passed",
+        "suggested_decision_reasons": ["objective_and_protocol_passed"],
+        "suggested_next_action": "promotion_review",
+        "promotable": True,
+    }
+
+
+def _with_advisory_suggestion_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(payload)
+    out["decision_authority"] = "advisory"
+    out["codex_override_allowed"] = True
+    out["evidence_policy"] = {
+        "json_artifacts_role": "stable_index",
+        "first_class_evidence": list(FIRST_CLASS_EVIDENCE),
+        "codex_may_inspect_full_workspace": True,
+        "override_requires_reason": True,
+        "strict_contract_default": False,
+        "strict_contract_scope": "promotion_or_release",
+    }
+    return out
+
+
+def _failure_iteration_suggestion(*, status: str, reason: str) -> dict[str, Any]:
+    suggested_next_action = "fix_request"
+    if status in {"static_check_failed", "runtime_exception", "failed"}:
+        suggested_next_action = "fix_strategy_and_retry"
+    elif status == "precheck_failed":
+        suggested_next_action = "fix_precheck"
+    return {
+        "suggested_decision": "reject",
+        "suggested_decision_reason": str(reason or status),
+        "suggested_decision_reasons": [str(status or "failed")],
+        "suggested_next_action": suggested_next_action,
+        "promotable": False,
+    }
+
+
 def parse_min_slots(raw: str) -> tuple[int, int] | None:
     text = str(raw or "").strip().lower()
     if not text:
@@ -350,7 +668,7 @@ def _failure_payload(
     static_check: Mapping[str, Any] | None = None,
     request: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload = {
         "ok": False,
         "status": status,
         "reason": reason,
@@ -361,6 +679,8 @@ def _failure_payload(
         "static_check": dict(static_check or {}),
         "request": dict(request or {}),
     }
+    payload.update(_with_advisory_suggestion_fields(_failure_iteration_suggestion(status=status, reason=reason)))
+    return payload
 
 
 def run_agent_strategy_backtest(
@@ -380,6 +700,7 @@ def run_agent_strategy_backtest(
     max_drawdown: float | None = None,
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
+    strict_contract: bool = False,
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
@@ -397,6 +718,7 @@ def run_agent_strategy_backtest(
         "profile_timing": bool(profile_timing),
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
+        "strict_contract": bool(strict_contract),
         "objective": {
             "min_return": min_return,
             "max_drawdown": max_drawdown,
@@ -496,6 +818,8 @@ def run_agent_strategy_backtest(
     strategy = getattr(outcome, "strategy", None)
     metrics = _metrics_from_result(result)
     strategy_spec = _strategy_spec_from_strategy(strategy)
+    contract_check = _contract_check_from_strategy(strategy, strict=bool(strict_contract))
+    runtime_protocol = _runtime_protocol_from_meta(_runtime_meta_from_ctx(ctx))
     objective = evaluate_objective(
         metrics=metrics,
         strategy_spec=strategy_spec,
@@ -506,9 +830,20 @@ def run_agent_strategy_backtest(
     )
     _write_json(out_dir / "metrics.json", metrics)
     _write_json(out_dir / "strategy_spec.json", strategy_spec)
+    _write_json(out_dir / "contract_check.json", contract_check)
+    _write_json(out_dir / "protocol.json", runtime_protocol)
     _write_json(out_dir / "objective.json", objective)
 
     ok = result is not None
+    suggestion_payload = _with_advisory_suggestion_fields(
+        _derive_iteration_suggestion(
+            runtime_ok=bool(ok),
+            objective=objective,
+            contract_check=contract_check,
+            audit=runtime_protocol.get("audit"),
+            robustness=runtime_protocol.get("robustness"),
+        )
+    )
     payload = {
         "ok": bool(ok),
         "status": "completed" if ok else "failed",
@@ -523,9 +858,17 @@ def run_agent_strategy_backtest(
         "static_check": static_check,
         "metrics": metrics,
         "strategy_spec": strategy_spec,
+        "contract_check": contract_check,
+        "universe": runtime_protocol.get("universe", {}),
+        "audit": runtime_protocol.get("audit", {}),
+        "robustness": runtime_protocol.get("robustness", {}),
+        "artifacts": runtime_protocol.get("artifacts", {}),
+        "compiled_plan": runtime_protocol.get("compiled_plan", {}),
+        "experiment_registry": runtime_protocol.get("experiment_registry", {}),
         "objective": objective,
         "request": request_payload,
     }
+    payload.update(suggestion_payload)
     _write_json(out_dir / "summary.json", payload)
     return payload
 
@@ -549,6 +892,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-drawdown", type=float, default=None, help="Optional maximum drawdown, e.g. 0.35.")
     parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
+    parser.add_argument("--strict-contract", action="store_true", help="Treat incomplete research-contract fields as non-promotable.")
     parser.add_argument("--json-out", default="", help="Optional copy of summary JSON.")
     return parser
 
@@ -577,6 +921,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_drawdown=args.max_drawdown,
             min_win_rate=args.min_win_rate,
             min_slots=min_slots,
+            strict_contract=bool(args.strict_contract),
         )
     except Exception as exc:
         payload = {
@@ -584,6 +929,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "status": "argument_failed",
             "reason": str(exc),
         }
+        payload.update(
+            _with_advisory_suggestion_fields(
+                _failure_iteration_suggestion(status="argument_failed", reason=str(exc))
+            )
+        )
     if args is not None and str(getattr(args, "json_out", "") or "").strip():
         _write_json(Path(args.json_out), payload)
     print(json.dumps(_json_safe(payload), ensure_ascii=True, sort_keys=True))

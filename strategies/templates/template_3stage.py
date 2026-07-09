@@ -1,7 +1,11 @@
-"""Three-stage AI strategy template.
+"""Legacy three-stage AI strategy template.
 
 External contract: strategies/templates/AI_STRATEGY_CONTRACT.md
 AI_EDITABLE_LAYOUT: factor_engine, ranking, signal
+
+Default strategy generation should start from strategies/templates/template.py,
+which uses rule-first hooks. This file is retained only for A/B comparison with
+the previous factor/ranking/signal shape.
 """
 from __future__ import annotations
 
@@ -12,6 +16,19 @@ from strategies.templates.runtime import create_template_runtime
 
 
 STRATEGY_META = {
+    "name": "template_3stage_hybrid_topn",
+    "hypothesis": "A three-stage factor, ranking, and signal pipeline can produce auditable TopN candidates.",
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+    "universe_assumption": {
+        "source": "runtime",
+        "locked": False,
+        "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
+    },
+    "validation": {
+        "train_period": ["2020-01-01", "2023-12-31"],
+        "test_period": ["2024-01-01", "2025-12-31"],
+    },
+    "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["-score"],
     "use_market_features": False,
     "market_rank_specs": [],

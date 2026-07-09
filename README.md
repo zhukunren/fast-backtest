@@ -56,6 +56,36 @@ For AI-generated strategy iteration, including the default
 `tools/agent_strategy_backtest.py` runner and the auditable evidence protocol,
 see `docs/agent/AI_STRATEGY_FACTORY.md`.
 
+## Fixed Rebalance Mode
+
+The full workspace can run target-weight portfolio rebalancing without a stock
+selection strategy. Set `portfolio.engine=fixed_rebalance` and configure
+`[fixed_rebalance]` in `config/config.local.ini`:
+
+```ini
+[portfolio]
+engine = fixed_rebalance
+initial_capital = 1000000
+lot_size = 100
+
+[fixed_rebalance]
+target_weights = {"159919.SZ":0.30,"511010.SH":0.15,"511260.SH":0.40,"518880.SH":0.075,"510170.SH":0.075}
+symbol_type = etf
+rebalance_frequency = month_start
+```
+
+Then run the normal workspace entry point:
+
+```powershell
+python main.py
+```
+
+For ad hoc runs, use:
+
+```powershell
+python tools\run_static_allocation_backtest.py --symbol-type etf --start 20240101 --end 20260702 --weights '{"159919.SZ":0.30,"511010.SH":0.15,"511260.SH":0.40,"518880.SH":0.075,"510170.SH":0.075}'
+```
+
 ## Core API Quickstart
 
 For core package development, install the editable package:

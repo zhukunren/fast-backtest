@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -16,207 +17,186 @@ pytestmark = pytest.mark.unit
 TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template.py"
 THREE_STAGE_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_3stage.py"
 BASELINE_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_current_baseline.py"
+ORIGINAL_FULL_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_original_full.py"
 CONTRACT_PATH = ROOT / "strategies" / "templates" / "AI_STRATEGY_CONTRACT.md"
+README_PATH = ROOT / "strategies" / "templates" / "README.md"
+
+RULE_FIRST_EDITABLES = [
+    "feature_engine",
+    "market_feature_sources",
+    "entry_exit_rules",
+    "priority_score",
+    "index_timing",
+    "board_timing",
+]
 
 
-def _template_text() -> str:
-    return TEMPLATE_PATH.read_text(encoding="utf-8")
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
-def _three_stage_text() -> str:
-    return THREE_STAGE_TEMPLATE_PATH.read_text(encoding="utf-8")
+def _editable_ids(source: str) -> list[str]:
+    return re.findall(r"<editable\s+id=[\"']([^\"']+)[\"']", source)
 
 
-def test_template_preserves_ai_strategy_contract_sections() -> None:
-    text = _template_text()
+def test_default_template_is_rule_first_runtime_template() -> None:
+    text = _text(TEMPLATE_PATH)
 
     for token in (
         "AI_STRATEGY_CONTRACT",
-        "SCOPE",
-        "AI_EXECUTION_MAP",
-        "AI_RUNTIME_BOUNDARIES",
-        "AI_HOOK: STRATEGY_SEMANTICS",
-        "AI_HOOK: STRATEGY_DESCRIPTION",
-        "AI_HOOK: STRATEGY_LIMITS",
-        "AI_HOOK: STRATEGY_META",
-        "AI_FEATURE_DECISION_RULES",
-        "AI_SELF_CHECKLIST",
-        "AI_HOOK: build_time_ok",
-        "AI_HOOK: build_board_time_ok",
-        "AI_HOOK: _add_shared_indicators",
-        "AI_HOOK: build_market_features",
-        "AI_HOOK: trade_function",
-        "AI_LOCKED_BLOCK",
-        "=== SIGNAL BLOCK BEGIN (DO NOT EDIT) ===",
-        "=== SIGNAL BLOCK END ===",
-        "Strategy = create_strategy_class",
-    ):
-        assert token in text
-
-
-def test_template_preserves_expected_ai_edit_tasks() -> None:
-    text = _template_text()
-
-    for task in (
-        "index_code",
-        "timing_filter",
-        "board_timing_filter",
-        "shared_indicators",
-        "market_features",
-        "indicators",
-        "topn_features",
-        "timing",
-        "conditions",
-    ):
-        assert f"AI_EDIT_TASK: {task}" in text
-        assert f'id="{task}"' in text
-
-
-def test_three_stage_template_exposes_only_core_strategy_editables() -> None:
-    text = _three_stage_text()
-
-    assert "AI_EDITABLE_LAYOUT: factor_engine, ranking, signal" in text
-    for task in ("factor_engine", "ranking", "signal"):
-        assert f"AI_EDIT_TASK: {task}" in text
-        assert f'id="{task}"' in text
-
-    forbidden_core_tasks = (
-        "shared_indicators",
-        "market_features",
-        "indicators",
-        "topn_features",
-        "conditions",
-        "timing",
-    )
-    for task in forbidden_core_tasks:
-        assert f'id="{task}"' not in text
-
-    assert "AI_STRATEGY_CONTRACT.md" in text
-    assert "Strategy = _RUNTIME.create_strategy_class" in text
-
-
-def test_contract_and_baseline_template_are_available_for_ab_testing() -> None:
-    contract = CONTRACT_PATH.read_text(encoding="utf-8")
-    baseline = BASELINE_TEMPLATE_PATH.read_text(encoding="utf-8")
-
-    assert "AI Strategy Contract" in contract
-    assert "factor_engine -> ranking -> signal" in contract
-    assert "template_3stage.py" in contract
-    assert "AI_STRATEGY_CONTRACT" in baseline
-    assert "AI_HOOK: _add_shared_indicators" in baseline
-
-
-def test_template_declares_market_feature_layer_semantics() -> None:
-    text = _template_text()
-
-    for token in (
-        "市场特征预计算层",
-        "Market Feature Layer",
+        "Rule-first AI strategy template",
+        "AI_EDITABLE_LAYOUT: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing",
+        "CAPABILITY_MAP",
+        "Single-stock time-series rules",
+        "Cross-sectional ranks",
+        "Market breadth / daily aggregates",
+        "Candidate priority",
+        "SWITCH_GUIDE",
+        "use_market_features=True",
         "market_rank_specs",
         "market_aggregate_specs",
-        "market_feature_passthrough_cols",
-        "market_pct_rank",
-        "market_rank_count",
-        "rank_col/pct_col/count_col",
-        "市场宽度",
-        "market_pos_ratio",
-        "MARKET_RANK_SPECS_CHAIN",
-        "MARKET_AGGREGATE_SPECS_CHAIN",
-        "Sort Feature Layer",
-        "最终排序分数",
-        "market_rank/mf_rank/mom_rank",
-        "最终 score 和交易条件仍在 trade_function 中组合",
-        "AI_QUICK_DECISION_GUIDE",
-        "use_market_features=True 表示启用 Market Feature Layer",
-        "策略语义声明",
-        "STRATEGY_SEMANTICS",
-        "STRATEGY_DESCRIPTION",
-        "STRATEGY_LIMITS",
-        "strategy_semantics=STRATEGY_SEMANTICS",
-        "strategy_description=STRATEGY_DESCRIPTION",
-        "strategy_limits=STRATEGY_LIMITS",
-        "本字典不驱动买卖",
-        "只用于解释、比较、审计",
-        "超预算只产生静态检查 warning",
-        "strategy_type",
-        "holding_period",
-        "模板只约束函数输出格式和回测语义",
-        "各函数只约束返回格式和生效语义",
-        "模板不限制计算方法",
-        "AI 可自由选择任何指标、因子、统计方法",
-        "signal_strength/entry_gate 都可删除、替换或不用",
-        "示例代码仅为示例，不是推荐上限或强制范式",
-        "score 可以直接由规则、因子、模型输出或横截面特征生成",
-        "不需要先生成 signal_strength",
-        "signal_strength/entry_gate 只是默认示例",
-        "entry_gate",
-        "buy_threshold",
-        "sell_threshold",
-        "计算方法、指标、模型和中间列自由",
-        "可自由生成辅助指标、门控",
-        "常规路径下是单只股票的日线 df",
-        "框架会对多只股票分别调用后拼接全市场结果",
-        '不要在本函数里对单票 df 做 groupby("trade_date").rank()',
-        "timing_ok 变量默认仅用于保持公共调用兼容",
-        "本模板只用于生成 V1 日线 TopN 股票策略",
-        "trade_function 只处理单只股票的日线序列",
-        "buy_cond=True 只表示进入买入候选，不保证成交",
-        "sort_spec 只影响同一天多个候选之间的优先级",
-        "use_board_timing=True 且 require_board_member=False 时，board_index_codes 不能留空",
-        "rolling(center=True)",
-        "STRATEGY_DESCRIPTION 是否和实际条件、排序字段一致",
-        "市场特征层输出建议使用 mf_ 前缀",
-        "最终 TopN 排序 score 只在 trade_function 中生成",
-        "mf_rank_score",
-        "score 是最终 TopN 排序列",
-        "buy_threshold/sell_threshold 默认只作用于 0~1 的 signal_strength",
-        "use_market_features=False 时，禁止引用 market_rank",
+        "use_index_timing",
+        "use_board_timing / require_board_member",
+        "feature_engine -> entry_exit_rules -> priority_score",
+        "buy_cond=True means",
+        "score only ranks same-day",
+        "create_template_runtime",
+        "AI_LOCKED_BLOCK",
+        "Strategy = _RUNTIME.create_strategy_class",
+    ):
+        assert token in text
+
+    assert "factor_engine -> ranking -> signal" not in text
+    assert "signal_strength" not in text
+
+
+def test_default_template_exposes_rule_first_editables_in_order() -> None:
+    text = _text(TEMPLATE_PATH)
+
+    assert _editable_ids(text) == RULE_FIRST_EDITABLES
+    for task in RULE_FIRST_EDITABLES:
+        assert f"AI_EDIT_TASK: {task}" in text
+
+
+def test_default_template_declares_research_contract_defaults() -> None:
+    text = _text(TEMPLATE_PATH)
+
+    for token in (
+        '"name":',
+        '"hypothesis":',
+        '"required_fields":',
+        '"universe_assumption":',
+        '"validation":',
+        '"train_period":',
+        '"test_period":',
+        '"expected_market_regimes":',
+        '"source": "runtime"',
+        '"locked": False',
     ):
         assert token in text
 
 
-def test_template_defaults_keep_advanced_filters_disabled() -> None:
-    text = _template_text()
+def test_default_template_keeps_advanced_features_visible_but_disabled() -> None:
+    text = _text(TEMPLATE_PATH)
 
-    assert '"use_index_timing": False' in text
-    assert '"use_board_timing": False' in text
-    assert '"require_board_member": False' in text
-    assert '"market_rank_specs": []' in text
-    assert '"market_aggregate_specs": []' in text
+    for token in (
+        '"use_market_features": False',
+        '"market_rank_specs": []',
+        '"market_aggregate_specs": []',
+        '"market_feature_passthrough_cols": []',
+        '"use_index_timing": False',
+        '"use_board_timing": False',
+        '"require_board_member": False',
+        '"board_index_codes": []',
+        "mf_rank_score",
+        "mf_is_up",
+        "market_pos_ratio",
+        "market_feature_sources",
+        "framework-generated market features",
+        "Do not do cross-sectional rank/aggregate inside a single-stock df",
+        "The framework builds the full market panel",
+        "single-stock groupby(\"trade_date\") cross-sectional calculations",
+    ):
+        assert token in text
 
 
-def test_template_readme_declares_single_template_source_of_truth() -> None:
-    readme = (ROOT / "strategies" / "templates" / "README.md").read_text(encoding="utf-8")
+def test_default_template_preserves_rule_signal_semantics() -> None:
+    text = _text(TEMPLATE_PATH)
 
-    assert "唯一权威入口" in readme
-    assert "template.py" in readme
+    for token in (
+        "entry_exit_rules",
+        "directly generate a first-class rule output",
+        "buy_cond/sell_cond",
+        "priority_score",
+        "score ranks",
+        "it is not a signal state or weight",
+        "df.loc[~candidate_mask, \"score\"] = -1e9",
+        "Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal",
+        "Do not implement a portfolio state machine",
+        "no shift(-1)",
+    ):
+        assert token in text
+
+
+def test_contract_and_legacy_templates_are_available_for_ab_testing() -> None:
+    contract = _text(CONTRACT_PATH)
+    legacy = _text(THREE_STAGE_TEMPLATE_PATH)
+    baseline = _text(BASELINE_TEMPLATE_PATH)
+    original_full = _text(ORIGINAL_FULL_TEMPLATE_PATH)
+
+    assert "默认模板是 `template.py`，采用 rule-first hook" in contract
+    assert "feature_engine -> entry_exit_rules -> priority_score" in contract
+    assert "旧 `factor_engine -> ranking -> signal` 命名只属于 `template_3stage.py`" in contract
+    assert "`template_original_full.py` 是从该快照恢复出的原版完整模板副本" in contract
+    assert "Legacy three-stage AI strategy template" in legacy
+    assert "AI_EDITABLE_LAYOUT: factor_engine, ranking, signal" in legacy
+    assert "AI_STRATEGY_CONTRACT" in baseline
+    assert "AI_HOOK: _add_shared_indicators" in baseline
+    assert "AI_STRATEGY_CONTRACT" in original_full
+    assert "AI_HOOK: _add_shared_indicators" in original_full
+    assert original_full == baseline
+
+
+def test_template_readme_matches_rule_first_default() -> None:
+    readme = _text(README_PATH)
+
+    for token in (
+        "默认生成入口是 `template.py`",
+        "rule-first",
+        "feature_engine/market_feature_sources/entry_exit_rules/priority_score",
+        "旧三段式对比模板",
+        "不推荐作为新策略默认起点",
+        "score` 只表示同一天候选之间的 TopN 优先级",
+        "market_rank_specs",
+        "market_aggregate_specs",
+        "buy_cond=True",
+        "contract_check.json",
+        "template_current_baseline.py",
+        "template_original_full.py",
+        "template_3stage.py",
+        "AI_STRATEGY_CONTRACT.md",
+        "--expected-editables feature_engine,market_feature_sources,entry_exit_rules,priority_score,index_timing,board_timing",
+    ):
+        assert token in readme
+
+    assert "唯一权威入口" not in readme
     assert "thin_template.py" not in readme
-    assert "市场特征预计算层" in readme
-    assert "signal_strength" in readme
-    assert "entry_gate" in readme
-    assert "模板只约束函数输出格式和回测语义" in readme
-    assert "各函数只约束返回格式和生效语义" in readme
-    assert "STRATEGY_SEMANTICS" in readme
-    assert "STRATEGY_DESCRIPTION" in readme
-    assert "STRATEGY_LIMITS" in readme
-    assert "market_rank_specs" in readme
-    assert "market_aggregate_specs" in readme
-    assert "透传列" in readme
-    assert "mf_pct_rank" in readme
-    assert "运行时边界" in readme
-    assert "功能选择" in readme
-    assert "自检清单" in readme
-    assert "minimal_momentum.py" in readme
-    assert "mean_reversion_example.py" in readme
-    assert "market_rank_example.py" in readme
-    assert "template_current_baseline.py" in readme
-    assert "template_3stage.py" in readme
-    assert "AI_STRATEGY_CONTRACT.md" in readme
-    assert "factor_engine/ranking/signal" in readme
-    assert "buy_cond=True" in readme
-    assert "rolling(center=True)" in readme
-    assert "market_feature_source_col" not in _template_text()
-    assert "market_rank_ascending" not in _template_text()
-    assert "use_market_rank" not in _template_text()
-    assert "market_rank_feature_col" not in _template_text()
-    assert "market_rank_passthrough_cols" not in _template_text()
+
+
+def test_removed_market_rank_fields_do_not_reappear() -> None:
+    combined = "\n".join(
+        [
+            _text(TEMPLATE_PATH),
+            _text(README_PATH),
+            _text(CONTRACT_PATH),
+        ]
+    )
+
+    for removed in (
+        "market_feature_source_col",
+        "market_rank_ascending",
+        "use_market_rank",
+        "market_rank_feature_col",
+        "market_rank_passthrough_cols",
+    ):
+        assert removed not in combined

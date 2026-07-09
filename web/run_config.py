@@ -23,8 +23,17 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "transaction_cost.enable",
         "portfolio.engine",
         "portfolio.initial_capital",
+        "fixed_rebalance.target_weights",
+        "fixed_rebalance.symbol_type",
+        "fixed_rebalance.rebalance_frequency",
+        "fixed_rebalance.rebalance_dates",
+        "fixed_rebalance.buy_price_col",
+        "fixed_rebalance.sell_price_col",
+        "fixed_rebalance.mark_price_col",
+        "fixed_rebalance.normalize_weights",
         "panel.source",
         "mysql.daily_fields",
+        "mysql.etf_db",
     }
 )
 

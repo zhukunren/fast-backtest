@@ -16,7 +16,7 @@ import pandas as pd
 
 from core.logging import log_info, log_metric, log_warn
 from core.output_utils import should_write_outputs
-from core.portfolio_engine import is_broker_portfolio_engine
+from core.portfolio_engine import is_broker_portfolio_engine, is_fixed_rebalance_portfolio_engine
 from core.strategy_protocol import StrategyLike, TradeFunction
 from core.strategy_runtime import resolve_strategy
 
@@ -576,6 +576,8 @@ class PortfolioBacktestRunner:
         return self._finalize_result(result)
 
     def _run_mode_result(self, *, started_at: float) -> PortfolioRunResult:
+        if is_fixed_rebalance_portfolio_engine(getattr(self.cfg.portfolio, "engine", "legacy")):
+            return self._run_fixed_rebalance_mode(start_ts=started_at)
         mode = getattr(self.cfg.run, "run_mode", "curve")
         if mode == "single":
             return self._run_single_mode_result(start_ts=started_at)
@@ -612,6 +614,30 @@ class PortfolioBacktestRunner:
             signal_stock_count=1 if isinstance(data, pd.DataFrame) and not data.empty else 0,
             duration_sec=time.time() - start_ts,
         )
+
+    def _run_fixed_rebalance_mode(self, *, start_ts: float) -> PortfolioRunResult:
+        from .fixed_rebalance_runner import build_fixed_rebalance_stage_result
+
+        with self.timer.measure("fixed_rebalance"):
+            stage_result = build_fixed_rebalance_stage_result(
+                cfg=self.cfg,
+                start_time=self.start_time,
+                end_time=self.end_time,
+                logger=self.logger,
+            )
+        merged_df = stage_result.merged_df
+        artifacts = self._build_artifacts(stage_result=stage_result)
+        self._maybe_plot_curve_result(merged_df)
+        diagnostics = stage_result.diagnostics if isinstance(stage_result.diagnostics, dict) else {}
+        result = self._build_mode_result(
+            mode="fixed_rebalance",
+            data=merged_df,
+            artifacts=artifacts,
+            signal_stock_count=int(diagnostics.get("target_count", 0) or 0),
+            start_ts=start_ts,
+        )
+        self._log_curve_result_summary(result)
+        return result
 
     def _build_artifacts(
         self,
@@ -798,6 +824,22 @@ class PortfolioBacktestRunner:
         )
 
     def _log_run_header(self) -> None:
+        if is_fixed_rebalance_portfolio_engine(getattr(self.cfg.portfolio, "engine", "legacy")):
+            fixed_cfg = getattr(self.cfg, "fixed_rebalance", None)
+            log_info(
+                "[STRATEGY] fixed_rebalance "
+                f"symbol_type={getattr(fixed_cfg, 'symbol_type', 'stock')} "
+                f"frequency={getattr(fixed_cfg, 'rebalance_frequency', 'month_start')}",
+                self.logger,
+            )
+            if self.logger is not None:
+                self.logger.info(
+                    "run_portfolio_backtest_result start run_id=%s start=%s end=%s engine=fixed_rebalance",
+                    self.run_id,
+                    self.start_time,
+                    self.end_time,
+                )
+            return
         log_info(
             f"[STRATEGY] TopN={int(self.spec.top_n)} "
             f"sort_spec={list(self.spec.sort_spec)} "
@@ -894,6 +936,7 @@ def run_portfolio_backtest_result(
     runtime_cache=None,
     price_cache=None,
     stock_code_list: list[str] | tuple[str, ...] | None = None,
+    universe_resolution=None,
     strategy: StrategyLike | None = None,
     logger=None,
     run_id: str | None = None,
@@ -912,6 +955,7 @@ def run_portfolio_backtest_result(
         runtime_cache=runtime_cache,
         price_cache=price_cache,
         stock_code_list=tuple(stock_code_list) if stock_code_list is not None else None,
+        universe_resolution=universe_resolution,
         strategy=strategy,
         logger=logger,
         run_id=run_id,

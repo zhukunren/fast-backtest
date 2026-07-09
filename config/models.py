@@ -100,6 +100,7 @@ class MysqlConfig:
     charset: str
     stock_db: str
     index_db: str
+    etf_db: str
     ths_index_db: str
     ths_index_member_db: str
     driver: str
@@ -168,6 +169,18 @@ class PortfolioConfig:
 
 
 @dataclass(frozen=True)
+class FixedRebalanceConfig:
+    target_weights: str
+    symbol_type: str = "stock"
+    rebalance_frequency: str = "month_start"
+    rebalance_dates: str = ""
+    buy_price_col: str = "open"
+    sell_price_col: str = "open"
+    mark_price_col: str = "close"
+    normalize_weights: bool = False
+
+
+@dataclass(frozen=True)
 class TradeConstraintConfig:
     enable_no_trade_day: bool
     enable_limit: bool
@@ -192,6 +205,7 @@ class AppConfig:
     diagnostics: DiagnosticsConfig
     transaction_cost: TransactionCostConfig
     portfolio: PortfolioConfig
+    fixed_rebalance: FixedRebalanceConfig
     trade_constraints: TradeConstraintConfig
 
 
@@ -199,6 +213,7 @@ __all__ = [
     "AppConfig",
     "BacktestConfig",
     "DiagnosticsConfig",
+    "FixedRebalanceConfig",
     "JoblibConfig",
     "MysqlConfig",
     "PanelConfig",

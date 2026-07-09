@@ -143,6 +143,18 @@ def _resolve_ohlcv_base_columns(cfg) -> list[str]:
     return _dedupe_requested_columns(base_cols)
 
 
+def _mysql_daily_db_name(cfg, symbol_type: str) -> str:
+    value = str(symbol_type or "stock").strip().lower()
+    mysql_cfg = getattr(cfg, "mysql", None)
+    if value == "stock":
+        return str(getattr(mysql_cfg, "stock_db", "stock_data"))
+    if value == "index":
+        return str(getattr(mysql_cfg, "index_db", "index_data"))
+    if value == "etf":
+        return str(getattr(mysql_cfg, "etf_db", "etf_data"))
+    raise DataValidationError(f"symbol_type must be stock/index/etf, got {symbol_type!r}")
+
+
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
@@ -1013,7 +1025,7 @@ def read_daily_from_mysql(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
-    Read daily bars from MySQL/local source for stock/index symbol.
+    Read daily bars from MySQL/local source for stock/index/ETF symbol.
     """
     local_df = _try_read_local_market_daily(
         symbol_code,
@@ -1025,7 +1037,7 @@ def read_daily_from_mysql(
         return local_df
 
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
+    db_name = _mysql_daily_db_name(cfg, symbol_type)
 
     engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
@@ -1256,7 +1268,7 @@ def read_ohlcv_from_mysql(
     if local_df is not None:
         return local_df
 
-    db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
+    db_name = _mysql_daily_db_name(cfg, symbol_type)
     l2_cache, l2_mode, write_l2 = _build_mysql_l2_cache_bundle(cfg, db_name=db_name)
 
     l2_df = _try_read_mysql_ohlcv_from_l2(
@@ -1315,7 +1327,7 @@ def probe_ohlcv_availability(
         )
 
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
+    db_name = _mysql_daily_db_name(cfg, symbol_type)
     engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
         config_loader=config_loader,

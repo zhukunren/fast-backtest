@@ -52,6 +52,15 @@ python tools/run_curated_regression.py --group gate
   `use_market_features=True` 时必须至少声明非空 `market_rank_specs` 或 `market_aggregate_specs`；
   `market_aggregate_specs[].agg` 仅支持 `mean/sum/median/count/min/max/std`，输出列不能和源列、
   rank 输出列或 passthrough 列重名。
+  策略可选研究契约字段包括 `name`、`hypothesis`、`required_fields`、`universe_assumption`、
+  `validation` 和 `expected_market_regime(s)`；缺失这些字段默认只生成 warning，使用
+  `python tools/validate_strategy_spec.py --module <module> --strict` 可将缺失项作为失败处理。
+  `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
+  和 `evidence_policy` 是 agent 导航索引语义，不属于 Pydantic 校验模型；Codex 仍可读取源码、
+  日志、CSV、run metadata 和完整协议产物，并在记录原因后覆盖 runner 建议。
+  `universe_assumption` 只声明策略适用股票池假设，不负责读取或过滤股票池；运行层会解析实际
+  Universe 并写入 run metadata / compiled plan，research audit 会对可验证的 symbols、prefixes、
+  `exclude_bj`、`exclude_st` 不一致生成 warning，声明 `universe_locked` 时不一致会升级为 error。
   `STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION`、`STRATEGY_LIMITS` 只允许作为 dict 静态声明，不驱动回测执行。
 - `tools/strategy_static_check.py` 会读取 `STRATEGY_LIMITS` 并对超预算的 rolling 窗口、rolling 次数、
   df 列赋值数量和 buy/sell 条件复杂度生成 warning；这些 warning 不会把策略判为失败。

@@ -26,10 +26,10 @@ Last verified: 2026-06-24
 ## Specialized Indexes
 
 - `docs/agent/README.md` - agent 策略生成、验证和晋级边界入口。
-- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 策略生成闭环、真实回测性能入口和可审计证据协议说明。
-- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约和结构化产物说明。
+- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 策略生成闭环、真实回测性能入口、advisory JSON 索引和可审计证据协议说明。
+- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约、结构化产物和建议字段语义说明。
 - `docs/full/README.md` - 完整工作区交付入口：V1 CLI、Web、数据、策略库和 full gate。
-- `strategies/templates/README.md` - AI 策略模板、运行时边界、功能选择和自检清单。
+- `strategies/templates/README.md` - rule-first AI 策略模板、运行时边界、功能选择和自检清单。
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库说明。
 
@@ -60,4 +60,4 @@ python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-`tools/perf_smoke.py` 默认包含 warmup，降低 Windows 冷启动噪声。触及热路径时不要跳过 `hotpath_smoke`。
+`tools/perf_smoke.py` 默认包含 warmup，并正式采样 3 次取中位数；比较 profile 中的回测内核耗时 `backtest_elapsed_sec`，降低 Windows 冷启动和 fixture 读盘噪声；端到端耗时仍会写入报告。触及热路径时不要跳过 `hotpath_smoke`。

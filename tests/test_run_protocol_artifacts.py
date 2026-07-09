@@ -1,0 +1,319 @@
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.run_protocol_artifacts import build_compiled_plan, build_research_audit
+from app.session_metadata import write_completed_metadata
+from config import get_config
+from core.caching.runtime_cache import create_runtime_cache
+from core.strategy_spec import RiskControlSpec, StrategySpec
+from core.universe import UniverseResolution, UniverseSpec
+from tools.inspect_run_artifacts import inspect_run_artifacts
+
+
+pytestmark = pytest.mark.unit
+
+
+def _strategy_spec() -> StrategySpec:
+    return StrategySpec(
+        top_n=2,
+        sort_spec=(("score", False),),
+        price_columns=("open", "close"),
+        use_index_timing=False,
+        use_board_timing=False,
+        board_index_codes=(),
+        require_board_member=False,
+        portfolio_num_j=2,
+        portfolio_num_i=1,
+    )
+
+
+def _risk_cfg() -> RiskControlSpec:
+    return RiskControlSpec(
+        enable_nv=False,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        nv_ratios=(1.0, 0.8, 0.5, 0.3),
+        dd_ratios=(1.0, 0.8, 0.5, 0.3),
+    )
+
+
+def _ctx(tmp_path: Path, *, strategy_file: Path | None = None):
+    cfg = get_config(reload=True)
+    output_root = tmp_path / "run_out"
+    signal_data = output_root / "signal_data"
+    net_value_dir = output_root / "net_value_unique_date"
+    strategy_module = str(strategy_file) if strategy_file is not None else "strategy_library.builtin.breakout_20"
+    cfg = replace(
+        cfg,
+        paths=replace(
+            cfg.paths,
+            data_root=tmp_path,
+            signal_data=signal_data,
+            stock_data=output_root / "stock_data",
+            trade_data=output_root / "trade_data",
+            return_date=output_root / "return_date",
+            return_date_with_returns=output_root / "return_date_with_returns",
+            net_value_unique_date=net_value_dir,
+        ),
+        strategy=replace(cfg.strategy, module=strategy_module),
+        run=replace(cfg.run, fast_pipeline=True),
+        diagnostics=replace(cfg.diagnostics, enabled=True, multi_start_enabled=False),
+        transaction_cost=replace(cfg.transaction_cost, enable=False),
+    )
+    return SimpleNamespace(
+        cfg=cfg,
+        start_ts=time.time() - 1.0,
+        run_id="run_protocol_test",
+        runtime_cache=create_runtime_cache(),
+        output_root=output_root,
+        run_meta_dir=output_root / "run_meta",
+        tag_log_path=output_root / "logs" / "backtest_run_protocol_test.log",
+        logger=logging.getLogger("test_run_protocol_artifacts"),
+        raw_print=lambda *args: None,
+        warn_collector=None,
+        execution_policy=SimpleNamespace(
+            to_dict=lambda: {
+                "buy_timing": "next_open",
+                "sell_timing": "signal_close",
+                "shift_t1_sell": True,
+                "allow_intraday": False,
+            }
+        ),
+        strategy_spec=_strategy_spec(),
+        risk_cfg=_risk_cfg(),
+        meta=None,
+        diagnostic_report=None,
+        diagnostic_path=None,
+        event_logger=None,
+    )
+
+
+def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.universe_resolution = UniverseResolution(
+        spec=UniverseSpec(
+            kind="runtime_symbols",
+            source="runtime.stock_code_list",
+            prefixes=("300",),
+            exclude_bj=True,
+            exclude_st=True,
+            symbols=("300001.SZ", "300002.SZ"),
+        ),
+        stock_code_list=("300001.SZ", "300002.SZ"),
+        source="runtime.stock_code_list",
+    )
+    meta = {
+        "config": {
+            "panel": {"source": "parquet"},
+            "portfolio": {"engine": "legacy"},
+            "transaction_cost": {"enable": False},
+            "trade_constraints": {"require_next_bar": True},
+        },
+        "strategy_meta": _strategy_spec().to_dict(),
+        "risk_control": _risk_cfg().to_dict(),
+        "execution_policy": ctx.execution_policy.to_dict(),
+    }
+
+    plan = build_compiled_plan(ctx, meta)
+
+    assert plan["artifact_type"] == "compiled_plan"
+    assert plan["strategy_module"] == ctx.cfg.strategy.module
+    assert plan["universe"]["source"] == "runtime.stock_code_list"
+    assert plan["universe"]["prefixes"] == ["300"]
+    assert plan["universe"]["stock_count"] == 2
+    assert plan["universe"]["stock_code_list"] == ["300001.SZ", "300002.SZ"]
+    assert plan["window"]["start_time"] == ctx.cfg.backtest.start_time
+    assert len(plan["strategy_spec_hash"]) == 64
+    assert len(plan["compiled_plan_hash"]) == 64
+
+
+def test_build_research_audit_combines_static_and_runtime_warnings(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "strategy.py"
+    strategy_path.write_text(
+        "\n".join(
+            [
+                "STRATEGY_META = {'sort_spec': ['score'], 'portfolio_num_j': 1, 'portfolio_num_i': 1}",
+                "def trade_function(df):",
+                "    df['future'] = df['close'].shift(-1)",
+                "    return df",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    ctx = _ctx(tmp_path, strategy_file=strategy_path)
+    meta = {"git": {"dirty": True}}
+
+    audit = build_research_audit(ctx, meta, result=None)
+
+    codes = {issue["code"] for issue in audit["issues"]}
+    assert audit["status"] == "fail"
+    assert "future_data_shift" in codes
+    assert "git_worktree_dirty" in codes
+    assert "transaction_cost_disabled" in codes
+    assert audit["sections"]["static"]["status"] == "fail"
+    assert audit["sections"]["pre_run"]["status"] == "warn"
+    assert audit["sections"]["post_run"]["status"] == "warn"
+    phases = {issue["phase"] for issue in audit["issues"]}
+    assert {"static", "pre_run", "post_run"}.issubset(phases)
+    assert {item["name"] for item in audit["section_summary"]} == {"static", "pre_run", "post_run"}
+
+
+def test_build_research_audit_includes_strategy_contract_warnings(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    meta = {"data_manifest": {"source": "unit"}}
+
+    audit = build_research_audit(ctx, meta, result=None)
+
+    assert audit["strategy_contract_check"]["status"] == "warn"
+    assert any(
+        issue["code"] == "missing_hypothesis"
+        and issue["phase"] == "pre_run"
+        and issue["source"] == "strategy_contract"
+        for issue in audit["issues"]
+    )
+
+
+def test_build_research_audit_warns_on_universe_assumption_mismatch(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.strategy_spec = StrategySpec(
+        top_n=2,
+        sort_spec=(("score", False),),
+        price_columns=("open", "close"),
+        use_index_timing=False,
+        use_board_timing=False,
+        board_index_codes=(),
+        require_board_member=False,
+        portfolio_num_j=2,
+        portfolio_num_i=1,
+        universe_assumption={
+            "prefixes": ["688"],
+            "filters": {"exclude_st": True},
+        },
+    )
+    ctx.universe_resolution = UniverseResolution(
+        spec=UniverseSpec(
+            kind="config_filters",
+            source="config.backtest",
+            prefixes=("300",),
+            exclude_st=False,
+        ),
+        stock_code_list=("300001.SZ",),
+        source="config.backtest",
+    )
+
+    audit = build_research_audit(ctx, {"data_manifest": {"source": "unit"}}, result=None)
+    codes = {issue["code"] for issue in audit["issues"] if issue.get("source") == "strategy_universe"}
+
+    assert "universe_prefixes_mismatch" in codes
+    assert "universe_filter_exclude_st_mismatch" in codes
+    assert audit["strategy_universe_check"]["status"] == "warn"
+
+
+def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.diagnostic_report = {
+        "multi_start": {"robust_score": 0.2, "window_count": 2},
+        "issues": [],
+    }
+    result = SimpleNamespace(
+        final_net_value=1.23,
+        max_drawdown=0.1,
+        signal_stock_count=5,
+        actual_segment_trade_count=12,
+        duration_sec=2.5,
+        stage_timings_or_empty=lambda: {"stage": 0.1},
+    )
+    monkeypatch.setattr(
+        "app.run_protocol_artifacts.record_run_experiment",
+        lambda ctx, result, audit_report, **kwargs: {
+            "ok": True,
+            "experiments_jsonl": str(ctx.output_root / "experiments" / "experiments.jsonl"),
+            "best_candidates_json": str(ctx.output_root / "experiments" / "best_candidates.json"),
+        },
+    )
+
+    meta = write_completed_metadata(
+        ctx,
+        result=result,
+        strategy_meta=ctx.strategy_spec,
+        risk_cfg=ctx.risk_cfg,
+    )
+
+    artifacts = meta["artifacts"]
+    for key in ("compiled_plan_path", "audit_research_path", "robustness_path", "artifact_manifest_path"):
+        assert Path(artifacts[key]).exists()
+    run_meta_path = ctx.run_meta_dir / f"{ctx.run_id}.json"
+    assert run_meta_path.exists()
+    run_meta = json.loads(run_meta_path.read_text(encoding="utf-8"))
+    assert run_meta["audit"]["status"] in {"pass", "warn"}
+    assert set(run_meta["audit"]["sections"]) == {"static", "pre_run", "post_run"}
+    assert run_meta["robustness"]["status"] == "pass"
+    manifest = json.loads(Path(artifacts["artifact_manifest_path"]).read_text(encoding="utf-8"))
+    names = {item["name"] for item in manifest["artifacts"]}
+    assert "compiled_plan" in names
+    assert "audit_research" in names
+    assert "robustness" in names
+    assert manifest["required_artifacts"] == ["audit_research", "compiled_plan", "robustness", "run_metadata"]
+    assert manifest["summary"]["missing_required"] == []
+
+    inspection = inspect_run_artifacts(run_meta_path)
+    assert inspection["ok"] is True
+    assert inspection["summary"]["fail"] == 0
+    check_names = {item["name"] for item in inspection["checks"]}
+    assert "compiled_plan_hash" in check_names
+    assert "artifact_manifest.compiled_plan.sha256" in check_names
+    assert "audit_research.sections.static" in check_names
+    assert "audit_research.sections.pre_run" in check_names
+    assert "audit_research.sections.post_run" in check_names
+
+
+def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _ctx(tmp_path)
+    result = SimpleNamespace(
+        final_net_value=1.23,
+        max_drawdown=0.1,
+        signal_stock_count=5,
+        actual_segment_trade_count=12,
+        duration_sec=2.5,
+        stage_timings_or_empty=lambda: {},
+    )
+    monkeypatch.setattr(
+        "app.run_protocol_artifacts.record_run_experiment",
+        lambda ctx, result, audit_report, **kwargs: None,
+    )
+    meta = write_completed_metadata(
+        ctx,
+        result=result,
+        strategy_meta=ctx.strategy_spec,
+        risk_cfg=ctx.risk_cfg,
+    )
+    compiled_plan_path = Path(meta["artifacts"]["compiled_plan_path"])
+    plan = json.loads(compiled_plan_path.read_text(encoding="utf-8"))
+    plan["strategy_module"] = "tampered.strategy"
+    compiled_plan_path.write_text(json.dumps(plan, ensure_ascii=True, indent=2), encoding="utf-8")
+
+    inspection = inspect_run_artifacts(ctx.run_meta_dir / f"{ctx.run_id}.json")
+
+    assert inspection["ok"] is False
+    assert any(item["name"] == "compiled_plan_hash" and item["status"] == "fail" for item in inspection["checks"])

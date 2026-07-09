@@ -10,6 +10,7 @@ from core.execution_policy import ExecutionPolicy
 from core.caching.runtime_cache import RuntimeCache
 from core.run_events import JsonlRunEventLogger
 from core.strategy_spec import RiskControlSpec, StrategySpec
+from core.universe import UniverseResolution
 
 from .console import WarningCollector
 
@@ -36,6 +37,7 @@ class RuntimeStrategyContext:
     execution_policy: ExecutionPolicy | None = None
     strategy_spec: StrategySpec | None = None
     risk_cfg: RiskControlSpec | None = None
+    universe_resolution: UniverseResolution | None = None
 
 
 @dataclass
@@ -62,6 +64,7 @@ class RuntimeContext:
     execution_policy: ExecutionPolicy | None = None
     strategy_spec: StrategySpec | None = None
     risk_cfg: RiskControlSpec | None = None
+    universe_resolution: UniverseResolution | None = None
     meta: dict[str, Any] | None = None
     diagnostic_report: dict[str, Any] | None = None
     diagnostic_path: Path | None = None
@@ -87,6 +90,7 @@ class RuntimeContext:
             execution_policy=self.execution_policy,
             strategy_spec=self.strategy_spec,
             risk_cfg=self.risk_cfg,
+            universe_resolution=self.universe_resolution,
         )
 
     @property

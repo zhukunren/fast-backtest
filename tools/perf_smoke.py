@@ -1,6 +1,7 @@
 """用途:
 - 运行轻量性能 smoke case，并与基线文件比较，判断是否出现明显性能回退。
 - 默认调用 `tools/profile_backtest.py` 的 `offline_smoke` case，并输出结构化 JSON 记录。
+- 当 profile JSON 提供 `backtest_elapsed_sec` 时，比较该回测内核耗时；端到端耗时仍保留在记录里。
 
 用法:
 - 使用默认基线检查：`python tools/perf_smoke.py`
@@ -53,6 +54,9 @@ def _resolve_comparison_elapsed(record: dict | None) -> tuple[float, str]:
             return comparison_elapsed, "comparison_elapsed_sec"
         profile = record.get("profile")
         if isinstance(profile, dict):
+            backtest_elapsed = _coerce_positive_float(profile.get("backtest_elapsed_sec"))
+            if backtest_elapsed > 0:
+                return backtest_elapsed, "profile.backtest_elapsed_sec"
             profile_elapsed = _coerce_positive_float(profile.get("elapsed_sec"))
             if profile_elapsed > 0:
                 return profile_elapsed, "profile.elapsed_sec"
@@ -188,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--repeat-runs",
         type=int,
-        default=int(os.environ.get("PERF_SMOKE_REPEAT_RUNS", "1") or "1"),
+        default=int(os.environ.get("PERF_SMOKE_REPEAT_RUNS", "3") or "3"),
         help="正式采样次数；>1 时用中位数与基线比较。",
     )
     args = parser.parse_args(argv)

@@ -94,6 +94,7 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
         charset=_pick_section_text(parser, "mysql", "charset", env="MYSQL_CHARSET", fallback="utf8mb4"),
         stock_db=_pick_section_text(parser, "mysql", "stock_db", fallback="stock_data"),
         index_db=_pick_section_text(parser, "mysql", "index_db", fallback="index_data"),
+        etf_db=_pick_section_text(parser, "mysql", "etf_db", env="MYSQL_ETF_DB", fallback="etf_data"),
         ths_index_db=_pick_section_text(
             parser, "mysql", "ths_index_db", env="THS_INDEX_DB", fallback="ths_index_daily"
         ),

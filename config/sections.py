@@ -13,11 +13,12 @@ from .sections_runtime import (
     build_run,
     build_strategy,
 )
-from .sections_trading import build_portfolio, build_trade_constraints, build_transaction_cost
+from .sections_trading import build_fixed_rebalance, build_portfolio, build_trade_constraints, build_transaction_cost
 
 __all__ = [
     "build_backtest",
     "build_diagnostics",
+    "build_fixed_rebalance",
     "build_joblib",
     "build_mysql",
     "build_panel",

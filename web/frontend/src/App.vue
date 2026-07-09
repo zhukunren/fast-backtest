@@ -88,12 +88,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'app-shell-research-detail': route.kind === 'detail' }">
     <header class="app-topbar">
       <div class="app-topbar-brand">
         <p class="app-topbar-kicker">Quant Research Console</p>
         <h1 class="app-topbar-title">急速回测研究平台</h1>
       </div>
+      <div v-if="route.kind === 'detail'" id="detail-topbar-breadcrumb" class="app-detail-breadcrumb-slot"></div>
       <div class="app-topbar-meta">
         <span class="app-topbar-chip">{{ currentSectionLabel }}</span>
         <span class="app-topbar-note">策略研究 · 回测执行 · 结果复盘</span>

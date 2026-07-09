@@ -185,6 +185,60 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
     assert "sum_net_value" in out.columns
 
 
+def test_fixed_rebalance_engine_bypasses_signal_pipeline():
+    cfg = _make_cfg(mode="curve")
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.fixed_rebalance = SimpleNamespace(symbol_type="etf", rebalance_frequency="month_start")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.05],
+        }
+    )
+    stage_result = PortfolioStageResult(
+        merged_df=merged_df,
+        portfolio_orders_df=pd.DataFrame([{"order_id": "order_1"}]),
+        portfolio_fills_df=pd.DataFrame([{"order_id": "order_1"}]),
+        diagnostics={"target_count": 2},
+    )
+
+    with (
+        patch(
+            "backtest.fixed_rebalance_runner.build_fixed_rebalance_stage_result",
+            return_value=stage_result,
+        ) as fixed_run,
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            side_effect=AssertionError("fixed_rebalance should not call SignalPipelineRunner.run"),
+        ),
+        patch.object(
+            PortfolioStageRunner,
+            "run",
+            side_effect=AssertionError("fixed_rebalance should not call PortfolioStageRunner.run"),
+        ),
+    ):
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+
+    fixed_run.assert_called_once()
+    assert result.mode == "fixed_rebalance"
+    assert result.signal_stock_count == 2
+    assert result.final_net_value == 1.05
+    assert result.portfolio_orders_df_or_none() is not None
+    assert result.portfolio_fills_df_or_none() is not None
+
+
 def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
     cfg = _make_cfg(mode="curve")
     spec = _make_spec()

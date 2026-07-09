@@ -18,6 +18,11 @@ from core.caching.price_frame import (
     parse_price_cache_trade_day,
     slice_price_frame_by_date,
 )
+from core.universe import (
+    UniverseResolution,
+    build_config_universe_spec,
+    build_runtime_symbols_universe_spec,
+)
 from data import get_all_stocks
 
 
@@ -144,8 +149,43 @@ def _backtest_stock_code_list(universe_df: pd.DataFrame) -> list[str]:
 
 
 def resolve_backtest_stock_codes(*, cfg) -> list[str]:
+    return list(resolve_backtest_universe(cfg=cfg).stock_code_list)
+
+
+def resolve_backtest_universe(
+    *,
+    cfg,
+    stock_code_list: Iterable[object] | None = None,
+    strategy_spec: object | None = None,
+) -> UniverseResolution:
+    if stock_code_list is not None:
+        raw_codes = list(stock_code_list)
+        normalized_codes = tuple(_normalized_nonempty_stock_codes(raw_codes))
+        return UniverseResolution(
+            spec=build_runtime_symbols_universe_spec(
+                symbols=normalized_codes,
+                cfg=cfg,
+                strategy_spec=strategy_spec,
+            ),
+            stock_code_list=normalized_codes,
+            source="runtime.stock_code_list",
+            metadata={
+                "input_count": len(raw_codes),
+                "resolved_count": len(normalized_codes),
+            },
+        )
+
     universe_df = build_backtest_universe_df(cfg=cfg)
-    return _backtest_stock_code_list(universe_df)
+    stock_codes = tuple(_backtest_stock_code_list(universe_df))
+    return UniverseResolution(
+        spec=build_config_universe_spec(cfg=cfg, strategy_spec=strategy_spec),
+        stock_code_list=stock_codes,
+        source="config.backtest",
+        metadata={
+            "stock_basic_rows_after_filters": int(len(universe_df)),
+            "resolved_count": len(stock_codes),
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -616,5 +656,6 @@ __all__ = [
     "adapt_batch_price_cache",
     "build_backtest_universe_df",
     "get_all_stocks",
+    "resolve_backtest_universe",
     "resolve_backtest_stock_codes",
 ]

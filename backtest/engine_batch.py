@@ -13,6 +13,7 @@ import pandas as pd
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.logging import log_info, log_warn
 from core.output_utils import is_fast_pipeline, should_write_outputs
+from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
 
 from .joblib_backend import classify_joblib_backend_error
@@ -24,6 +25,7 @@ from .engine_batch_support import (
     _should_attach_industry_to_signals,
     adapt_batch_price_cache,
     build_backtest_universe_df,
+    resolve_backtest_universe,
     resolve_backtest_stock_codes,
 )
 from .engine_batch_worker import (
@@ -314,6 +316,36 @@ def _source_off_preload_enabled(cfg=None) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
+def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFrame | None]:
+    universe_resolution = getattr(ctx, "universe_resolution", None)
+    if universe_resolution is not None:
+        return universe_resolution, None
+    if getattr(ctx, "stock_code_list", None) is not None:
+        return (
+            resolve_backtest_universe(
+                cfg=cfg,
+                stock_code_list=getattr(ctx, "stock_code_list", None),
+                strategy_spec=getattr(ctx, "spec", None),
+            ),
+            None,
+        )
+
+    universe_df = build_backtest_universe_df(cfg=cfg)
+    stock_code_list = tuple(_backtest_stock_code_list(universe_df))
+    return (
+        UniverseResolution(
+            spec=build_config_universe_spec(cfg=cfg, strategy_spec=getattr(ctx, "spec", None)),
+            stock_code_list=stock_code_list,
+            source="config.backtest",
+            metadata={
+                "stock_basic_rows_after_filters": int(len(universe_df)),
+                "resolved_count": len(stock_code_list),
+            },
+        ),
+        universe_df,
+    )
+
+
 def _cleanup_shared_cache(shared_cache) -> None:
     if shared_cache is None:
         return
@@ -438,12 +470,8 @@ def run_backtest_all_stocks(
         except Exception as exc:
             raise ConfigurationError(f"offset_days 总览计算失败: {exc}") from exc
 
-    universe_df: pd.DataFrame | None = None
-    if getattr(ctx, "stock_code_list", None) is not None:
-        stock_code_list = list(ctx.stock_code_list)
-    else:
-        universe_df = build_backtest_universe_df(cfg=cfg)
-        stock_code_list = _backtest_stock_code_list(universe_df)
+    universe_resolution, universe_df = _resolve_batch_universe(ctx, cfg=cfg)
+    stock_code_list = list(universe_resolution.stock_code_list)
     price_cache = adapt_batch_price_cache(getattr(ctx, "price_cache", None))
     serial_strategy = getattr(ctx, "strategy", None)
     stock_industry_map = None

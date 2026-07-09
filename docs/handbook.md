@@ -113,6 +113,8 @@ python tools/profile_backtest.py --case offline_smoke
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 ```
 
+`perf_smoke.py` 默认正式采样 3 次取中位数，并优先比较 `profile.backtest_elapsed_sec`，用于跟踪回测内核耗时；报告中仍保留端到端 `elapsed_sec` 和 setup 耗时，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。
+
 ## 8. Web 策略库
 
 启动：

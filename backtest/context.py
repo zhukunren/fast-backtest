@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from core.caching.runtime_cache import RuntimeCache
     from core.strategy_protocol import StrategyLike
     from core.strategy_spec import RiskControlSpec, StrategySpec
+    from core.universe import UniverseResolution
     from backtest.signal.board_cache import BoardTimeCache
 
 
@@ -30,6 +31,7 @@ class BacktestContext:
     board_time_cache: BoardTimeCache
     price_cache: object | None = None
     stock_code_list: tuple[str, ...] | None = None
+    universe_resolution: UniverseResolution | None = None
     strategy: StrategyLike | None = None
     logger: logging.Logger | None = None
     run_id: str | None = None
@@ -51,6 +53,7 @@ def create_backtest_context(
     board_time_cache: BoardTimeCache | None = None,
     price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
+    universe_resolution: UniverseResolution | None = None,
     strategy: StrategyLike | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
@@ -71,6 +74,7 @@ def create_backtest_context(
         board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
         price_cache=price_cache,
         stock_code_list=stock_code_list,
+        universe_resolution=universe_resolution,
         strategy=strategy,
         logger=logger,
         run_id=run_id,

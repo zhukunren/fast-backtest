@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +59,12 @@ class StrategySpec:
     market_rank_specs: tuple[MarketRankSpec, ...] = ()
     market_aggregate_specs: tuple[MarketAggregateSpec, ...] = ()
     market_feature_passthrough_cols: tuple[str, ...] = ()
+    name: str = ""
+    hypothesis: str = ""
+    required_fields: tuple[str, ...] = ()
+    universe_assumption: dict[str, Any] = field(default_factory=dict)
+    validation: dict[str, Any] = field(default_factory=dict)
+    expected_market_regimes: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         return {
@@ -75,6 +81,12 @@ class StrategySpec:
             "market_rank_specs": [item.to_dict() for item in self.market_rank_specs],
             "market_aggregate_specs": [item.to_dict() for item in self.market_aggregate_specs],
             "market_feature_passthrough_cols": list(self.market_feature_passthrough_cols),
+            "name": str(self.name),
+            "hypothesis": str(self.hypothesis),
+            "required_fields": list(self.required_fields),
+            "universe_assumption": dict(self.universe_assumption),
+            "validation": dict(self.validation),
+            "expected_market_regimes": list(self.expected_market_regimes),
         }
 
 
@@ -286,6 +298,38 @@ def parse_string_columns(raw: Any, *, field: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _normalize_json_value(value: Any, *, field: str) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ConfigurationError(f"{field} 只允许非空字符串 key。")
+            out[str(key)] = _normalize_json_value(item, field=f"{field}.{key}")
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_normalize_json_value(item, field=f"{field}[]") for item in value]
+    raise ConfigurationError(
+        f"{field} 包含不支持 JSON 序列化的值: {type(value).__name__}"
+    )
+
+
+def _optional_json_object(value: Any, *, field: str) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigurationError(f"{field} 类型不支持: {type(value).__name__} (需要 dict)")
+    return _normalize_json_value(value, field=field)
+
+
+def _first_present(meta: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for key in keys:
+        if key in meta:
+            return meta.get(key)
+    return None
+
+
 def _required_string(value: Any, *, field: str) -> str:
     if value is None:
         raise ConfigurationError(f"{field} 不能为空字符串。")
@@ -429,6 +473,135 @@ def validate_market_feature_specs(
     if duplicate_passthrough:
         dup = sorted(duplicate_passthrough)
         raise ConfigurationError(f"market_feature_passthrough_cols 不能与市场特征输出列重名: {dup}")
+
+
+def _contract_issue(*, severity: str, code: str, message: str) -> dict[str, str]:
+    return {"severity": severity, "code": code, "message": message}
+
+
+def _period_value(validation: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for key in keys:
+        if key in validation:
+            return validation.get(key)
+    return None
+
+
+def _period_is_valid(value: Any) -> bool:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return False
+    return all(str(item).strip() for item in value)
+
+
+def validate_strategy_contract(spec: StrategySpec, *, strict: bool = False) -> dict[str, Any]:
+    """
+    Validate optional research contract fields.
+
+    Runtime-required fields are already enforced while building ``StrategySpec``.
+    Missing research fields stay warnings by default so old strategies remain
+    loadable while new strategies can opt into a stronger declarative contract.
+    """
+    issues: list[dict[str, str]] = []
+
+    if not str(spec.name or "").strip():
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_strategy_name",
+                message="STRATEGY_META.name is recommended for run comparison and reports.",
+            )
+        )
+    if not str(spec.hypothesis or "").strip():
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_hypothesis",
+                message="STRATEGY_META.hypothesis is recommended for auditability.",
+            )
+        )
+    if not spec.required_fields:
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_required_fields",
+                message="STRATEGY_META.required_fields is recommended to document input data dependencies.",
+            )
+        )
+    if not spec.universe_assumption:
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_universe_assumption",
+                message="STRATEGY_META.universe_assumption is recommended to document stock-pool assumptions.",
+            )
+        )
+    if not spec.expected_market_regimes:
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_expected_market_regimes",
+                message="STRATEGY_META.expected_market_regime(s) is recommended to record expected market regimes.",
+            )
+        )
+
+    validation = spec.validation
+    if not validation:
+        issues.append(
+            _contract_issue(
+                severity="warning",
+                code="missing_validation_plan",
+                message="STRATEGY_META.validation is recommended to document IS/OOS periods.",
+            )
+        )
+    else:
+        train_period = _period_value(
+            validation,
+            ("train_period", "in_sample_period", "is_period"),
+        )
+        test_period = _period_value(
+            validation,
+            ("test_period", "out_of_sample_period", "oos_period"),
+        )
+        if train_period is None:
+            issues.append(
+                _contract_issue(
+                    severity="warning",
+                    code="missing_train_period",
+                    message="STRATEGY_META.validation should include train_period or in_sample_period.",
+                )
+            )
+        elif not _period_is_valid(train_period):
+            issues.append(
+                _contract_issue(
+                    severity="error",
+                    code="invalid_train_period",
+                    message="STRATEGY_META.validation train period must be a two-item sequence.",
+                )
+            )
+        if test_period is None:
+            issues.append(
+                _contract_issue(
+                    severity="warning",
+                    code="missing_test_period",
+                    message="STRATEGY_META.validation should include test_period or out_of_sample_period.",
+                )
+            )
+        elif not _period_is_valid(test_period):
+            issues.append(
+                _contract_issue(
+                    severity="error",
+                    code="invalid_test_period",
+                    message="STRATEGY_META.validation test period must be a two-item sequence.",
+                )
+            )
+
+    has_errors = any(issue["severity"] == "error" for issue in issues)
+    has_warnings = any(issue["severity"] == "warning" for issue in issues)
+    return {
+        "ok": (not has_errors) and ((not strict) or (not has_warnings)),
+        "strict": bool(strict),
+        "status": "fail" if has_errors or (strict and has_warnings) else ("warn" if has_warnings else "pass"),
+        "issues": issues,
+    }
 
 
 def _collect_strategy_meta(module: Any) -> dict[str, Any]:
@@ -650,6 +823,32 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         board_index_codes=board_tokens,
         require_board_member=require_board_member,
     )
+    name = _optional_string(
+        _first_present(meta, ("name", "strategy_name")),
+        field="name",
+        default="",
+    )
+    hypothesis = _optional_string(
+        _first_present(meta, ("hypothesis", "research_hypothesis")),
+        field="hypothesis",
+        default="",
+    )
+    required_fields = parse_string_columns(
+        _first_present(meta, ("required_fields", "input_columns")),
+        field="required_fields",
+    )
+    universe_assumption = _optional_json_object(
+        meta.get("universe_assumption"),
+        field="universe_assumption",
+    )
+    validation = _optional_json_object(
+        _first_present(meta, ("validation", "validation_plan")),
+        field="validation",
+    )
+    expected_market_regimes = parse_string_columns(
+        _first_present(meta, ("expected_market_regimes", "expected_market_regime")),
+        field="expected_market_regimes",
+    )
 
     return StrategySpec(
         top_n=top_n,
@@ -665,6 +864,12 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         market_rank_specs=market_rank_specs,
         market_aggregate_specs=market_aggregate_specs,
         market_feature_passthrough_cols=market_feature_passthrough_cols,
+        name=name,
+        hypothesis=hypothesis,
+        required_fields=required_fields,
+        universe_assumption=universe_assumption,
+        validation=validation,
+        expected_market_regimes=expected_market_regimes,
     )
 
 

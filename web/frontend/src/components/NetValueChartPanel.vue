@@ -27,10 +27,18 @@ interface DragState {
   currentY: number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   data: NetValuePayload | null
   focusDate: string
-}>()
+  title?: string
+  note?: string
+  showControls?: boolean
+  showDataZoom?: boolean
+}>(), {
+  title: '净值走势图',
+  showControls: true,
+  showDataZoom: true,
+})
 
 const emit = defineEmits<{
   focusDate: [date: string]
@@ -95,6 +103,7 @@ const chartNote = computed(() => {
   }
   return parts.join(' · ')
 })
+const displayChartNote = computed(() => props.note ?? chartNote.value)
 
 watch(chartData, async () => {
   await nextTick()
@@ -240,7 +249,7 @@ function buildOption(): EChartsOption {
         ]
       },
     },
-    grid: { left: 56, right: 24, top: (hasBenchmark || hasExcess) ? 56 : 28, bottom: 48 },
+    grid: { left: 56, right: 24, top: (hasBenchmark || hasExcess) ? 56 : 28, bottom: props.showDataZoom ? 48 : 22 },
     xAxis: {
       type: 'category',
       data: chartData.value.dates,
@@ -254,19 +263,21 @@ function buildOption(): EChartsOption {
       axisLabel: { color: '#8494a8', formatter: (value: number) => Number(value).toFixed(2) },
       splitLine: { lineStyle: { color: '#edf2f8' } },
     },
-    dataZoom: [
-      { id: 'detail-zoom-inside', type: 'inside' },
-      {
-        id: 'detail-zoom-slider',
-        type: 'slider',
-        height: 12,
-        bottom: 14,
-        borderColor: '#d9e2ec',
-        fillerColor: 'rgba(37, 99, 235, 0.14)',
-        backgroundColor: 'rgba(217, 226, 236, 0.28)',
-        textStyle: { color: '#8494a8' },
-      },
-    ],
+    dataZoom: props.showDataZoom
+      ? [
+          { id: 'detail-zoom-inside', type: 'inside' },
+          {
+            id: 'detail-zoom-slider',
+            type: 'slider',
+            height: 12,
+            bottom: 14,
+            borderColor: '#d9e2ec',
+            fillerColor: 'rgba(37, 99, 235, 0.14)',
+            backgroundColor: 'rgba(217, 226, 236, 0.28)',
+            textStyle: { color: '#8494a8' },
+          },
+        ]
+      : undefined,
     series,
   }
 }
@@ -365,10 +376,12 @@ function applyRange(value: 'all' | 10 | 60) {
 
   chart.setOption({
     yAxis: buildYAxisOption(rangeValue.value),
-    dataZoom: [
-      { id: 'detail-zoom-inside', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
-      { id: 'detail-zoom-slider', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
-    ],
+    dataZoom: props.showDataZoom
+      ? [
+          { id: 'detail-zoom-inside', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
+          { id: 'detail-zoom-slider', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
+        ]
+      : [],
   })
   clearSelection()
   syncFocusToIndex(lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1)
@@ -587,10 +600,10 @@ function attachSelectionHandlers() {
   <section class="panel">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">净值走势图</h2>
-        <p class="panel-note">{{ chartNote }}</p>
+        <h2 class="panel-title">{{ props.title }}</h2>
+        <p v-if="displayChartNote" class="panel-note">{{ displayChartNote }}</p>
       </div>
-      <div class="detail-toolbar">
+      <div v-if="props.showControls" class="detail-toolbar">
         <div class="range-chip-group">
           <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" @click="applyRange(10)">近10日</button>
           <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" @click="applyRange(60)">近60日</button>

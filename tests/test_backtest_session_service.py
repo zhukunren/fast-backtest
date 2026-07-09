@@ -216,6 +216,68 @@ def test_run_backtest_session_does_not_clear_outputs_when_strategy_load_fails() 
     assert clear_calls == []
 
 
+def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -> None:
+    cfg = _make_cfg()
+    cfg.portfolio = SimpleNamespace(engine="fixed_rebalance")
+    ctx = _make_ctx(cfg)
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=None,
+        spec=None,
+        risk_cfg=None,
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+    clear_calls = []
+    run_calls: list[dict[str, object]] = []
+    fake_result = PortfolioRunResult(
+        mode="fixed_rebalance",
+        data=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        final_net_value=1.0,
+        max_drawdown=0.0,
+    )
+
+    bootstrap.load_strategy_or_fail = lambda current_ctx: pytest.fail("fixed_rebalance should not load strategy")
+    bootstrap.log_strategy_contract = lambda current_ctx, strategy: pytest.fail(
+        "fixed_rebalance should not log a real strategy contract"
+    )
+    bootstrap.clear_outputs_if_needed = lambda current_ctx: clear_calls.append(current_ctx)
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
+    )
+
+    def _fake_run_portfolio_backtest_result(*args, **kwargs):
+        run_calls.append({"args": args, "kwargs": dict(kwargs)})
+        return fake_result
+
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", _fake_run_portfolio_backtest_result)
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert outcome.result is fake_result
+    assert type(outcome.strategy).__name__ == "_FixedRebalanceStrategy"
+    assert clear_calls == [ctx]
+    assert len(run_calls) == 1
+    assert run_calls[0]["kwargs"]["strategy"] is outcome.strategy
+    assert run_calls[0]["kwargs"]["trade_func"] is outcome.strategy.trade_function
+    assert run_calls[0]["kwargs"]["spec"].top_n == 1
+    assert run_calls[0]["kwargs"]["risk_cfg"].enabled is False
+
+
 def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
@@ -354,3 +416,52 @@ def test_run_backtest_session_uses_v1_portfolio_runner_directly(monkeypatch) -> 
     assert calls[0]["kwargs"]["execution_policy"] is execution_policy
     assert calls[0]["kwargs"]["risk_cfg"] is risk_cfg
     assert calls[0]["kwargs"]["strategy"] is strategy
+
+
+def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    spec = SimpleNamespace(top_n=3, universe_assumption={"type": "runtime_symbols"})
+    risk_cfg = SimpleNamespace(enabled=False)
+    execution_policy = SimpleNamespace(name="policy")
+    bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
+    fake_result = PortfolioRunResult(
+        mode="curve",
+        data=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        final_net_value=1.0,
+        max_drawdown=0.0,
+    )
+    calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
+    )
+
+    def _fake_run_portfolio_backtest_result(*args, **kwargs):
+        calls.append({"args": args, "kwargs": dict(kwargs)})
+        return fake_result
+
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", _fake_run_portfolio_backtest_result)
+
+    session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        stock_code_list=(" aaa.sz ", "BBB.SZ"),
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert ctx.universe_resolution.source == "runtime.stock_code_list"
+    assert ctx.universe_resolution.stock_code_list == ("AAA.SZ", "BBB.SZ")
+    assert calls[0]["kwargs"]["stock_code_list"] == ("AAA.SZ", "BBB.SZ")
+    assert calls[0]["kwargs"]["universe_resolution"] is ctx.universe_resolution

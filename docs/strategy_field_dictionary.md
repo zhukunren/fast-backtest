@@ -1,6 +1,6 @@
 # Strategy Field Dictionary
 
-本页说明 AI 策略作者在 V1 日线策略中可以依赖的常用字段口径。真实策略仍应以 `strategies/templates/template.py` 的 `AI_STRATEGY_CONTRACT` 为唯一模板入口。
+本页说明 AI 策略作者在 V1 日线策略中可以依赖的常用字段口径。真实策略默认从 `strategies/templates/template.py` 的 rule-first 契约出发。
 
 ## 必备字段
 

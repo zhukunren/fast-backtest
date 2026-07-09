@@ -172,6 +172,30 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             errors.append("portfolio.max_gross_exposure must be in (0,1].")
         if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
             errors.append("portfolio.max_single_position_pct must be in (0,1].")
+        if engine == "fixed_rebalance":
+            fixed = getattr(cfg, "fixed_rebalance", None)
+            if not str(getattr(fixed, "target_weights", "") or "").strip():
+                errors.append("fixed_rebalance.target_weights is required when portfolio.engine=fixed_rebalance.")
+            symbol_type = str(getattr(fixed, "symbol_type", "stock") or "stock").strip().lower()
+            if symbol_type not in {"stock", "index", "etf"}:
+                errors.append("fixed_rebalance.symbol_type invalid: expected stock/index/etf.")
+            frequency = str(getattr(fixed, "rebalance_frequency", "month_start") or "month_start").strip().lower()
+            custom_dates = str(getattr(fixed, "rebalance_dates", "") or "").strip()
+            valid_freq = {
+                "month_start", "monthly", "month",
+                "quarter_start", "quarterly", "quarter", "q",
+                "year_start", "yearly", "annual", "year", "y",
+                "daily", "day", "every_day",
+                "custom", "fixed_dates", "dates",
+            }
+            if frequency not in valid_freq:
+                errors.append("fixed_rebalance.rebalance_frequency invalid.")
+            if frequency in {"custom", "fixed_dates", "dates"} and not custom_dates:
+                errors.append("fixed_rebalance.rebalance_dates is required for custom fixed rebalance dates.")
+            for field_name in ("buy_price_col", "sell_price_col", "mark_price_col"):
+                price_col = str(getattr(fixed, field_name, "") or "").strip().lower()
+                if price_col not in {"open", "high", "low", "close"}:
+                    errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
     except Exception as e:
         warnings.append(f"portfolio config invalid: {e}")
 

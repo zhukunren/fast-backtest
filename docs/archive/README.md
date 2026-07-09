@@ -14,7 +14,6 @@
 - `docs/archive/plans/`：已归档的研究草案、探索性规划与 superseded 精简计划
 - `docs/archive/reports/`：历史报告与对外/管理层材料
 - `docs/archive/reviews/`：已关闭的代码审查与问题跟踪材料
-- `docs/archive/web_screenshots/`：历史界面截图
 - `docs/archive/IMPROVEMENTS_SUMMARY.md`：更早一轮改进总结
 - `docs/archive/COMPLETE_SYSTEM_SUMMARY.txt`：更早一轮系统汇总快照
 

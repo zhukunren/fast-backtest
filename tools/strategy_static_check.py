@@ -844,7 +844,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--expected-editables",
         default="",
-        help="Comma-separated editable id layout to require, e.g. factor_engine,ranking,signal.",
+        help=(
+            "Comma-separated editable id layout to require, "
+            "e.g. feature_engine,market_feature_sources,entry_exit_rules,priority_score,index_timing,board_timing."
+        ),
     )
     parser.add_argument("--json-out", default="", help="Optional output JSON path.")
     return parser

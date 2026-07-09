@@ -29,6 +29,8 @@
 
 AI 必须把这类请求转换成可验证的回测约束，而不是直接给出未经复现的策略结论。
 
+Codex 是本项目的 agent 核心，不是只会消费模板或 JSON 的外部黑盒。Codex 可以阅读完整源码、策略模板、运行日志、CSV 明细、run metadata、协议产物和回测结果。`output/agent_strategy_runs/` 下的 JSON 只提供稳定事实索引和可复现摘要，不能替代源码和明细产物分析。
+
 ## 2. 首读文件
 
 每次开始策略生成任务前，优先读取：
@@ -65,7 +67,7 @@ AI 生成策略时只需要先掌握以下操作地图；完整目录说明以 `
 | `config/config.ini` / `config/config.local.ini` | 主项目配置；AI 高频回测不要修改这些文件，不创建 `config.ini.ini` |
 | `tools/agent_strategy_backtest.py` | agent 单候选策略回测默认入口：静态检查、override 主链回测、结构化结果 |
 | `main.py` | 人工直接运行完整项目的主入口；agent runner 底层复用同一条主链 |
-| `output/agent_strategy_runs/` | `agent_strategy_backtest.py` 的 request、overrides、metrics、objective 和 summary |
+| `output/agent_strategy_runs/` | `agent_strategy_backtest.py` 的 request、overrides、metrics、contract、protocol、objective 和 summary |
 | `output/run_meta/` | 直接运行 `main.py` 时的回测元信息、配置快照和状态 |
 | `output/logs/` | 直接运行 `main.py` 时的回测日志 |
 | `output/pipeline/` | 信号、净值、成交、持仓等主链产物 |
@@ -204,7 +206,7 @@ python tools/agent_strategy_backtest.py `
   --max-drawdown 0.30
 ```
 
-runner 会先做 `strategy_static_check`，再用 `run_backtest_session_with_overrides()` 进入主项目 V1 回测链，并把每轮请求、覆盖配置、指标和目标检查写入 `output/agent_strategy_runs/`。这比让 agent 手写环境变量、创建 `config.ini.ini` 或修改长期 ini 更容易复现，也避免把 MySQL 密码暴露给 AI。
+runner 会先做 `strategy_static_check`，再用 `run_backtest_session_with_overrides()` 进入主项目 V1 回测链，并把每轮请求、覆盖配置、指标、目标检查、策略契约、运行股票池、审计、稳健性和迭代建议写入 `output/agent_strategy_runs/`。这比让 agent 手写环境变量、创建 `config.ini.ini` 或修改长期 ini 更容易复现，也避免把 MySQL 密码暴露给 AI。
 
 如果人工只想直接运行完整项目，仍可使用 `main.py`：
 
@@ -219,7 +221,7 @@ python main.py
 
 `agent_runtime.cli backtest` 适合 precheck、CLI/MCP contract 验证、`--pack`、`--record-memory` 和结构化对比；若为了晋级证据需要 `output/agent_runs/` 结构化包，可以在候选基本收敛后再用 `agent_runtime` 复跑确认。
 
-回测完成后，优先读取 `output/agent_strategy_runs/<run>/summary.json`、`metrics.json` 和 `objective.json`，再读 `runtime/run_meta`、`runtime/logs` 和明细。
+回测完成后，优先读取 `output/agent_strategy_runs/<run>/summary.json` 作为导航索引。若 `summary.suggested_decision=iterate`，先看 `objective.unmet` 决定下一轮策略修改；若为 `reject`，先看 `contract_check` 或 `audit`；若为 `watch`，先看 `protocol.json` 和 `runtime/run_meta`；若为 `promote_candidate`，再做复跑、切片和人工晋级复核。Codex 可以基于源码、日志、CSV 或 run metadata 覆盖该建议，但必须记录覆盖原因。
 
 ### 5.5 读取产物
 
@@ -228,9 +230,26 @@ python main.py
 1. `output/agent_strategy_runs/<run>/summary.json`
 2. `output/agent_strategy_runs/<run>/metrics.json`
 3. `output/agent_strategy_runs/<run>/objective.json`
-4. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
-5. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
-6. 必要时读取 runtime 下的净值、信号、成交和持仓明细
+4. `output/agent_strategy_runs/<run>/contract_check.json`
+5. `output/agent_strategy_runs/<run>/protocol.json`
+6. `output/agent_strategy_runs/<run>/runtime/run_meta/<run_id>.json`
+7. `output/agent_strategy_runs/<run>/runtime/logs/backtest_<run_id>.log`
+8. 必要时读取 runtime 下的净值、信号、成交和持仓明细
+
+`summary.json` 是本轮 AI 决策导航入口，关键字段包括：
+
+- `suggested_decision`：`iterate/reject/watch/promote_candidate`，表示 runner 的默认建议。
+- `suggested_decision_reason`：为什么继续迭代、拒绝、观察或进入候选晋级。
+- `suggested_decision_reasons`：机器可读的建议原因列表。
+- `suggested_next_action`：下一步建议改策略、查审计、补合同，还是进入晋级复核。
+- `decision_authority`：固定为 `advisory`，表示 JSON 不限制 Codex 继续阅读项目。
+- `codex_override_allowed`：固定为 `true`，表示 Codex 可在说明原因后覆盖建议。
+- `evidence_policy`：说明源码、日志、CSV、run metadata 和 JSON 都是一等证据。
+- `contract_check`：`STRATEGY_META` 的研究契约检查。
+- `universe`：本轮实际运行股票池解析结果。
+- `audit`：未来函数、交易成本、数据 manifest、股票池假设等审计摘要。
+- `robustness`：multi-start 等稳健性摘要。
+- `artifacts`：主链协议产物路径，可继续读取完整 JSON。
 
 如果本轮使用的是 `agent_runtime --pack`，再优先读取 `output/agent_runs/<run_id>/summary.json`、`metrics.json`、`validation_summary.json` 和 `artifacts_index.json`。
 
@@ -257,6 +276,8 @@ AI 每轮必须记录：
 - 交易次数；
 - 是否满足用户硬约束；
 - 本轮失败的主要原因；
+- `summary.suggested_decision`、`suggested_decision_reason` 和 `suggested_next_action`；
+- 若覆盖 runner 建议，记录覆盖原因和额外证据来源；
 - 当前 evidence label；
 - 下一轮要修改的具体逻辑。
 
@@ -285,6 +306,10 @@ python tools/check_topn_slice.py `
 
 | 回测问题 | 优先调整 |
 | --- | --- |
+| `suggested_decision=iterate` | 根据 `objective.unmet` 修改排序、入场、出场或持仓配置 |
+| `suggested_decision=reject` 且合同失败 | 补齐或修正 `STRATEGY_META` 的研究契约，不改主链；若覆盖建议，必须引用额外证据 |
+| `suggested_decision=reject` 且审计失败 | 读取 `audit.issues` 和完整 audit artifact，先消除未来函数或股票池假设错误 |
+| `suggested_decision=watch` | 目标可能已过，但 warning 未清，先补审计/稳健性证据再复跑 |
 | 收益不足 | 强化排序因子、提高趋势确认、扩大候选池、放宽入场门槛 |
 | 回撤过大 | 增加市场择时、降低持仓数量、强化止损/出场、避开高波动衰退段 |
 | 胜率过高但用户要求低胜率 | 允许少数大波段、降低小额止盈频率、让出场更依赖趋势破坏 |
