@@ -578,7 +578,7 @@ def _build_price_meta(
         raise DataValidationError(
             f"{code}: price_df.trade_date 必须严格升序且唯一，无法使用 searchsorted 构造价格索引。"
         )
-    dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
+    dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=True)
     if SIGNAL_COL_SELL in price_df.columns:
         sell_mask = price_df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool, copy=False)
         sell_pos = np.flatnonzero(sell_mask)

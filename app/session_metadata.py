@@ -60,6 +60,12 @@ def _universe_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
     return None
 
 
+def _log_metadata_warning(ctx: RuntimeContext, message: str, *args: Any) -> None:
+    warning = getattr(getattr(ctx, "logger", None), "warning", None)
+    if callable(warning):
+        warning(message, *args)
+
+
 def _ensure_session_metadata(
     ctx: RuntimeContext,
     *,
@@ -170,20 +176,21 @@ def write_completed_metadata(
     meta["duration_sec"] = float(time.time() - ctx.start_ts)
     ctx.meta = meta
     protocol_paths: dict[str, Any] = {}
-    try:
-        protocol_paths = write_completed_run_protocol_artifacts(
-            ctx,
-            meta=meta,
-            result=result,
-        )
-    except Exception as exc:
-        ctx.logger.warning("run_protocol_artifacts_failed run_id=%s error=%s", ctx.run_id, exc)
+    if getattr(ctx, "cfg", None) is not None:
+        try:
+            protocol_paths = write_completed_run_protocol_artifacts(
+                ctx,
+                meta=meta,
+                result=result,
+            )
+        except Exception as exc:
+            _log_metadata_warning(ctx, "run_protocol_artifacts_failed run_id=%s error=%s", ctx.run_id, exc)
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
     if protocol_paths:
         try:
             write_artifact_manifest(ctx, paths=protocol_paths)
         except Exception as exc:
-            ctx.logger.warning("artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)
+            _log_metadata_warning(ctx, "artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)
     ctx.meta = meta
     return meta
 

@@ -3,4 +3,6 @@ Backtest package.
 """
 from __future__ import annotations
 
-__all__: list[str] = []
+from . import reporting as reporting
+
+__all__: list[str] = ["reporting"]
