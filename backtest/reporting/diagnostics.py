@@ -13,6 +13,7 @@ import pandas as pd
 from core.invariants import ensure_trade_date_normalized
 
 from ..results import PortfolioArtifacts, compute_max_drawdown
+from .capacity import build_capacity_diagnostics
 
 
 def _safe_float(value: object, default: float = 0.0) -> float:
@@ -540,6 +541,29 @@ def _build_issues(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[st
                 f"多起始点稳健性较差: robust_score={robust_score:.4f}, oos_gap={oos_gap:.4f}。"
             )
 
+    capacity = report.get("capacity") or {}
+    if capacity:
+        p95_participation = _safe_float(capacity.get("p95_participation_rate"), 0.0)
+        unknown_liquidity = _safe_float(capacity.get("unknown_liquidity_fill_count"), 0.0)
+        if p95_participation > 0.05:
+            issues.append(
+                {
+                    "issue_type": "capacity_participation_high",
+                    "severity": 0.8,
+                    "evidence": {"p95_participation_rate": p95_participation},
+                }
+            )
+            feedback.append(f"成交参与率偏高: p95_participation_rate={p95_participation:.2%}，需做容量/冲击成本复核。")
+        if unknown_liquidity > 0:
+            issues.append(
+                {
+                    "issue_type": "capacity_liquidity_unknown",
+                    "severity": 0.5,
+                    "evidence": {"unknown_liquidity_fill_count": unknown_liquidity},
+                }
+            )
+            feedback.append(f"存在无法匹配成交量的成交记录: unknown_liquidity_fill_count={unknown_liquidity:.0f}。")
+
     return issues, feedback
 
 
@@ -581,6 +605,10 @@ def _build_report_core(
         "risk_control_summary_head": _head_records(resolved_artifacts.risk_control_summary_df_or_none()),
         "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df_or_none()),
         "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df_or_none()),
+        "capacity": build_capacity_diagnostics(
+            fills_df=fills_df,
+            processed_dfs=processed_dfs,
+        ),
         "trade_segments_head": _head_records(trades_df),
         "portfolio_fills_head": _head_records(fills_df),
         "portfolio_daily_state_head": _head_records(daily_state_df),

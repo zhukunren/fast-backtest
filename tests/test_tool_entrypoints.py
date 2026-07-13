@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
+import tools.build_validation_protocol as build_validation_protocol  # noqa: E402
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
 import tools.ci_smoke as ci_smoke  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
@@ -309,6 +310,76 @@ def test_data_quality_audit_price_frame_quality_target_writes_reports(tmp_path) 
     assert payload["target"] == "price-frame-quality"
     assert payload["file_count"] == 1
     assert payload["reports"][0]["ok"] is True
+
+
+def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> None:
+    manifest = tmp_path / "stock_daily.manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "format": "parquet",
+                "schema_version": 2,
+                "created_at_utc": "2026-01-01T00:00:00+00:00",
+                "source": "unit",
+                "output": "stock_daily.parquet",
+                "file_sha256": "a" * 64,
+                "source_config_hash": "b" * 64,
+                "rows": 2,
+                "stocks": 1,
+                "min_trade_date": "2024-01-02",
+                "max_trade_date": "2024-01-03",
+                "duplicate_keys": 0,
+                "columns": ["trade_date", "stock_code", "open", "high", "low", "close"],
+                "symbol_coverage": [{"stock_code": "AAA.SZ", "rows": 2}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    json_out = tmp_path / "manifest_audit.json"
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "panel-manifest",
+            "--input",
+            str(manifest),
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["ok"] is True
+    assert payload["report"]["dataset_type"] == "panel_manifest"
+
+
+def test_data_quality_audit_point_in_time_target_rejects_future_rows(tmp_path) -> None:
+    data_path = tmp_path / "features.csv"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "available_at": ["20240102", "20240104"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+        }
+    ).to_csv(data_path, index=False)
+    json_out = tmp_path / "pit.json"
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "point-in-time",
+            "--input",
+            str(data_path),
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 1
+    assert payload["ok"] is False
+    assert payload["report"]["issues"][0]["code"] == "future_available_at"
 
 
 def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
@@ -891,5 +962,32 @@ def test_performance_budget_detects_elapsed_regression() -> None:
 
     assert payload["ok"] is False
     assert payload["violations"][0]["kind"] == "elapsed_regression_exceeded"
+
+
+def test_build_validation_protocol_generates_walk_forward_group_gates(tmp_path) -> None:
+    out = tmp_path / "wf_protocol.json"
+
+    rc = build_validation_protocol.main(
+        [
+            "--start",
+            "20240101",
+            "--end",
+            "20240731",
+            "--train-days",
+            "30",
+            "--test-days",
+            "30",
+            "--step-days",
+            "30",
+            "--out",
+            str(out),
+        ]
+    )
+
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["cases"][0]["name"] == "base_full"
+    assert any(case["name"].startswith("wf_") for case in payload["cases"])
+    assert {gate["kind"] for gate in payload["gates"]} >= {"min_fraction_pass", "worst_case_threshold"}
 
 

@@ -191,6 +191,26 @@
       "value": 0.0,
       "level": "warn",
       "description": "Broker replay is observation only and does not block promotion."
+    },
+    {
+      "name": "capacity_p95_participation_observation",
+      "kind": "threshold",
+      "case": "base_full",
+      "path": "diagnostics.capacity.p95_participation_rate",
+      "op": "<=",
+      "value": 0.05,
+      "level": "warn",
+      "description": "Capacity observation: p95 fill participation should stay under 5% when volume data is available."
+    },
+    {
+      "name": "capacity_impact_cost_observation",
+      "kind": "threshold",
+      "case": "base_full",
+      "path": "diagnostics.capacity.impact_cost_bps_estimate",
+      "op": "<=",
+      "value": 50.0,
+      "level": "warn",
+      "description": "Capacity observation: estimated impact cost should stay under 50 bps."
     }
   ]
 }

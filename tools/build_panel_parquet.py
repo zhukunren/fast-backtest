@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config  # noqa: E402
+from core.data_quality import sha256_file, stable_hash_payload  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier  # noqa: E402
@@ -52,6 +53,7 @@ class VerifyStats:
     max_trade_date: str | None
     duplicate_keys: int
     columns: list[str]
+    symbol_coverage: list[dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class _StatsAccumulator:
         self.max_trade_date: pd.Timestamp | None = None
         self.duplicate_keys = 0
         self.columns = list(columns)
+        self.symbol_coverage: dict[str, dict[str, object]] = {}
 
     def add(self, frame: pd.DataFrame) -> None:
         if frame.empty:
@@ -90,8 +93,50 @@ class _StatsAccumulator:
         self.min_trade_date = batch_min if self.min_trade_date is None else min(self.min_trade_date, batch_min)
         self.max_trade_date = batch_max if self.max_trade_date is None else max(self.max_trade_date, batch_max)
         self.columns = list(frame.columns)
+        for code, group in frame.assign(trade_date=dates).groupby("stock_code", sort=False):
+            code_text = str(code).strip().upper()
+            if not code_text:
+                continue
+            group_dates = pd.to_datetime(group["trade_date"], errors="coerce").dropna()
+            if group_dates.empty:
+                continue
+            duplicate_count = int(group.duplicated(["stock_code", "trade_date"]).sum())
+            prior = self.symbol_coverage.get(code_text)
+            rows = int(len(group))
+            min_date = group_dates.min()
+            max_date = group_dates.max()
+            if prior is None:
+                self.symbol_coverage[code_text] = {
+                    "stock_code": code_text,
+                    "rows": rows,
+                    "min_trade_date": min_date,
+                    "max_trade_date": max_date,
+                    "duplicate_keys": duplicate_count,
+                }
+            else:
+                prior["rows"] = int(prior.get("rows") or 0) + rows
+                prior["min_trade_date"] = min(prior["min_trade_date"], min_date)
+                prior["max_trade_date"] = max(prior["max_trade_date"], max_date)
+                prior["duplicate_keys"] = int(prior.get("duplicate_keys") or 0) + duplicate_count
 
     def snapshot(self) -> VerifyStats:
+        coverage: list[dict[str, object]] = []
+        for code, row in sorted(self.symbol_coverage.items(), key=lambda item: str(item[0]).casefold()):
+            min_date = row.get("min_trade_date")
+            max_date = row.get("max_trade_date")
+            coverage.append(
+                {
+                    "stock_code": code,
+                    "rows": int(row.get("rows") or 0),
+                    "min_trade_date": (
+                        pd.Timestamp(min_date).strftime("%Y-%m-%d") if min_date is not None else None
+                    ),
+                    "max_trade_date": (
+                        pd.Timestamp(max_date).strftime("%Y-%m-%d") if max_date is not None else None
+                    ),
+                    "duplicate_keys": int(row.get("duplicate_keys") or 0),
+                }
+            )
         return VerifyStats(
             rows=self.rows,
             stocks=len(self.stocks),
@@ -99,6 +144,7 @@ class _StatsAccumulator:
             max_trade_date=self.max_trade_date.strftime("%Y-%m-%d") if self.max_trade_date is not None else None,
             duplicate_keys=self.duplicate_keys,
             columns=list(self.columns),
+            symbol_coverage=coverage,
         )
 
 
@@ -398,14 +444,26 @@ def write_panel_manifest(
     columns: list[str],
     stats: VerifyStats,
 ) -> dict[str, object]:
-    payload = {
-        "format": "parquet",
-        "schema_version": 1,
-        "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    dataset_path = _dataset_path(output)
+    source_config = {
         "source": "mysql_tables",
         "source_table": "mysql_stock_tables",
         "source_db": source_db,
-        "output": str(_dataset_path(output)),
+        "columns": list(columns),
+        "output": str(dataset_path),
+    }
+    payload = {
+        "format": "parquet",
+        "schema_version": 2,
+        "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "dataset_type": "daily_a_share_price_panel",
+        "source": "mysql_tables",
+        "source_table": "mysql_stock_tables",
+        "source_db": source_db,
+        "source_config_hash": stable_hash_payload(source_config),
+        "output": str(dataset_path),
+        "file_sha256": sha256_file(dataset_path) if dataset_path.exists() else "",
+        "price_adjustment": "source_native",
         "partition_by_year": False,
         "mode": "full",
         "refresh_start_date": None,
@@ -416,6 +474,7 @@ def write_panel_manifest(
         "max_trade_date": stats.max_trade_date,
         "duplicate_keys": stats.duplicate_keys,
         "columns": list(columns),
+        "symbol_coverage": list(stats.symbol_coverage),
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

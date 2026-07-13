@@ -22,6 +22,7 @@ Last verified: 2026-06-24
 - `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank/市场宽度聚合契约、策略语义声明和 AI 生成策略注意事项。
 - `docs/validation/README.md` - 校验文档索引。
 - `docs/validation/performance_budget.example.json` - 性能预算示例。
+- `tools/build_validation_protocol.py` - rolling OOS / walk-forward 策略验真协议生成器。
 
 ## Specialized Indexes
 

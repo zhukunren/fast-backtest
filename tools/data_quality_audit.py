@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.data_quality import check_price_frame_quality
+from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality  # noqa: E402
+from core.data_quality import read_panel_manifest  # noqa: E402
 
 
 def build_audit_env(*, sample_size: int) -> dict[str, str]:
@@ -75,6 +76,10 @@ def build_audit_command(*, target: str) -> list[str]:
             "-q",
         ]
     if normalized == "price-frame-quality":
+        return []
+    if normalized == "panel-manifest":
+        return []
+    if normalized == "point-in-time":
         return []
     raise ValueError(f"unsupported audit target: {target!r}")
 
@@ -141,6 +146,107 @@ def run_price_frame_quality_audit(
     }
 
 
+def _resolve_input_path(raw: str, *, default: str = "") -> Path:
+    value = str(raw or default or "").strip()
+    if not value:
+        return Path()
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    return ROOT / path
+
+
+def _read_tabular(path: Path) -> pd.DataFrame:
+    suffix = path.suffix.lower()
+    if suffix == ".parquet":
+        return pd.read_parquet(path)
+    if suffix in {".csv", ".txt"}:
+        return pd.read_csv(path)
+    if suffix in {".xlsx", ".xls"}:
+        return pd.read_excel(path)
+    raise ValueError(f"unsupported tabular input type: {path}")
+
+
+def run_panel_manifest_audit(
+    *,
+    input_path: Path,
+    required_columns: tuple[str, ...],
+) -> dict[str, Any]:
+    if not input_path:
+        input_path = ROOT / "data" / "panel_cache" / "stock_daily.parquet"
+    manifest_path = input_path.with_suffix(".manifest.json") if input_path.suffix.lower() == ".parquet" else input_path
+    try:
+        payload = read_panel_manifest(manifest_path)
+        report = audit_panel_manifest_payload(payload, source=str(manifest_path), required_columns=required_columns)
+        report_payload = report.to_dict()
+    except Exception as exc:
+        report_payload = {
+            "artifact_type": "data_quality_report",
+            "dataset_type": "panel_manifest",
+            "source": str(manifest_path),
+            "ok": False,
+            "issues": [
+                {
+                    "severity": "error",
+                    "code": "manifest_read_failed",
+                    "message": str(exc),
+                    "count": 1,
+                    "sample": [],
+                }
+            ],
+        }
+    return {
+        "ok": bool(report_payload.get("ok")),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "target": "panel-manifest",
+        "input_path": str(input_path),
+        "manifest_path": str(manifest_path),
+        "report": report_payload,
+    }
+
+
+def run_point_in_time_audit(
+    *,
+    input_path: Path,
+    trade_date_col: str,
+    available_at_col: str,
+) -> dict[str, Any]:
+    try:
+        df = _read_tabular(input_path)
+        report = check_point_in_time_frame(
+            df,
+            source=str(input_path),
+            trade_date_col=trade_date_col,
+            available_at_col=available_at_col,
+        )
+        report_payload = report.to_dict()
+    except Exception as exc:
+        report_payload = {
+            "artifact_type": "data_quality_report",
+            "dataset_type": "point_in_time_frame",
+            "source": str(input_path),
+            "ok": False,
+            "issues": [
+                {
+                    "severity": "error",
+                    "code": "point_in_time_read_failed",
+                    "message": str(exc),
+                    "count": 1,
+                    "sample": [],
+                }
+            ],
+        }
+    return {
+        "ok": bool(report_payload.get("ok")),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "target": "point-in-time",
+        "input_path": str(input_path),
+        "trade_date_col": trade_date_col,
+        "available_at_col": available_at_col,
+        "report": report_payload,
+    }
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
@@ -161,6 +267,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "mysql-boundary-dry-run",
             "price-cache-normalization",
             "price-frame-quality",
+            "panel-manifest",
+            "point-in-time",
         ),
         default="offline-smoke",
         help="审计目标。",
@@ -193,12 +301,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0.5,
         help="price-frame-quality 的单日收盘收益绝对值告警阈值。",
     )
+    parser.add_argument(
+        "--trade-date-col",
+        default="trade_date",
+        help="point-in-time 目标的交易日期列名。",
+    )
+    parser.add_argument(
+        "--available-at-col",
+        default="available_at",
+        help="point-in-time 目标的数据可见时间列名。",
+    )
+    parser.add_argument(
+        "--required-columns",
+        default="trade_date,stock_code,open,high,low,close",
+        help="panel-manifest 必须声明的列，逗号分隔。",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if str(args.target).strip().lower() == "price-frame-quality":
+    normalized_target = str(args.target).strip().lower()
+    if normalized_target == "price-frame-quality":
         input_raw = args.input or os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR") or ""
         if not input_raw:
             payload = {
@@ -226,6 +350,37 @@ def main(argv: list[str] | None = None) -> int:
             f"failed={payload.get('failed_count', 0)}"
         )
         return 1
+    if normalized_target == "panel-manifest":
+        required_columns = tuple(item.strip() for item in str(args.required_columns or "").split(",") if item.strip())
+        payload = run_panel_manifest_audit(
+            input_path=_resolve_input_path(args.input),
+            required_columns=required_columns,
+        )
+        if args.json_out:
+            _write_json(Path(args.json_out), payload)
+        status = "[OK]" if payload["ok"] else "[FAIL]"
+        print(f"{status} data_quality_audit target={args.target} manifest={payload.get('manifest_path')}")
+        return 0 if payload["ok"] else 1
+    if normalized_target == "point-in-time":
+        input_path = _resolve_input_path(args.input)
+        if not input_path:
+            payload = {
+                "ok": False,
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "target": args.target,
+                "reason": "missing_input",
+            }
+        else:
+            payload = run_point_in_time_audit(
+                input_path=input_path,
+                trade_date_col=str(args.trade_date_col or "trade_date"),
+                available_at_col=str(args.available_at_col or "available_at"),
+            )
+        if args.json_out:
+            _write_json(Path(args.json_out), payload)
+        status = "[OK]" if payload["ok"] else "[FAIL]"
+        print(f"{status} data_quality_audit target={args.target} input={payload.get('input_path', '')}")
+        return 0 if payload["ok"] else 1
 
     command = build_audit_command(target=args.target)
     env = build_audit_env(sample_size=args.sample_size)

@@ -26,6 +26,7 @@ class StrategyValidationGate:
     base_case: str = ""
     level: str = "hard"
     description: str = ""
+    min_fraction: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)

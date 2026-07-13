@@ -12,15 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioRunResult
-from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol
-from app.strategy_validation.runner import run_validation_case
-from app.strategy_validation.gates import build_verdict, evaluate_gates
-from app.strategy_validation.protocol import load_protocol
-from app.strategy_validation_service import StrategyValidationService
-from config import apply_config_overrides, get_config
-from tests_support.offline_smoke_support import prepare_sample_data, with_test_env
-from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE
+from backtest.results import PortfolioRunResult  # noqa: E402
+from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol  # noqa: E402
+from app.strategy_validation.runner import run_validation_case  # noqa: E402
+from app.strategy_validation.gates import build_verdict, evaluate_gates  # noqa: E402
+from app.strategy_validation.protocol import load_protocol  # noqa: E402
+from app.strategy_validation_service import StrategyValidationService  # noqa: E402
+from config import apply_config_overrides, get_config  # noqa: E402
+from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE  # noqa: E402
+from tests_support.offline_smoke_support import prepare_sample_data, with_test_env  # noqa: E402
 
 
 pytestmark = pytest.mark.integration
@@ -80,6 +80,16 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
                         "value": 0.2,
                         "level": "hard",
                     },
+                    {
+                        "name": "wf_pass_fraction",
+                        "kind": "min_fraction_pass",
+                        "case": "wf_*",
+                        "path": "result.cum_return",
+                        "op": ">=",
+                        "value": 0.0,
+                        "min_fraction": 0.7,
+                        "level": "hard",
+                    },
                 ],
             },
             ensure_ascii=False,
@@ -95,9 +105,11 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
     assert len(protocol.cases) == 2
     assert protocol.cases[0].name == "base_full"
     assert protocol.cases[0].overrides["diagnostics.multi_start_enabled"] is True
-    assert len(protocol.gates) == 2
+    assert len(protocol.gates) == 3
     assert protocol.gates[1].kind == "max_relative_drop"
     assert protocol.gates[1].base_case == "base_full"
+    assert protocol.gates[2].kind == "min_fraction_pass"
+    assert protocol.gates[2].min_fraction == 0.7
 
 
 def test_default_protocol_full_windows_start_on_available_trading_day() -> None:
@@ -110,7 +122,6 @@ def test_default_protocol_full_windows_start_on_available_trading_day() -> None:
 
 
 def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
-    service = StrategyValidationService(session=lambda *args, **kwargs: None)
     case_results = {
         "base_full": {
             "name": "base_full",
@@ -171,6 +182,61 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
     assert verdict["passed"] is True
     assert verdict["required_case_failures"] == []
     assert len(verdict["warn_gate_failures"]) == 1
+
+
+def test_evaluate_gates_supports_walk_forward_group_gates():
+    case_results = {
+        "wf_001": {
+            "status": "completed",
+            "gate_required": True,
+            "result": {"cum_return": 0.10, "max_drawdown": 0.08},
+            "diagnostics": {},
+        },
+        "wf_002": {
+            "status": "completed",
+            "gate_required": True,
+            "result": {"cum_return": -0.02, "max_drawdown": 0.18},
+            "diagnostics": {},
+        },
+        "wf_003": {
+            "status": "completed",
+            "gate_required": True,
+            "result": {"cum_return": 0.03, "max_drawdown": 0.12},
+            "diagnostics": {},
+        },
+    }
+    gates = load_protocol(
+        ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
+    ).gates
+    group_gates = (
+        type(gates[0])(
+            name="wf_return_fraction",
+            kind="min_fraction_pass",
+            case="wf_*",
+            path="result.cum_return",
+            value=0.0,
+            op=">=",
+            level="hard",
+            min_fraction=0.6,
+        ),
+        type(gates[0])(
+            name="wf_worst_drawdown",
+            kind="worst_case_threshold",
+            case="wf_*",
+            path="result.max_drawdown",
+            value=0.20,
+            op="<=",
+            level="hard",
+        ),
+    )
+
+    results = evaluate_gates(case_results, group_gates)
+    by_name = {item["name"]: item for item in results}
+
+    assert by_name["wf_return_fraction"]["passed"] is True
+    assert by_name["wf_return_fraction"]["actual"] == pytest.approx(2 / 3)
+    assert by_name["wf_worst_drawdown"]["actual"] == pytest.approx(0.18)
+    assert by_name["wf_worst_drawdown"]["passed"] is True
 
 
 def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, tmp_path: Path) -> None:

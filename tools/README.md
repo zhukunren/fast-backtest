@@ -102,6 +102,8 @@ python tools/build_panel_parquet.py --db stock_data --verify
 python tools/build_panel_parquet.py --workers 4 --verify
 python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --dry-run
 python tools/data_quality_audit.py --target local-source
+python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
+python tools/data_quality_audit.py --target point-in-time --input data/factors.csv --available-at-col available_at
 ```
 
 数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
@@ -124,6 +126,7 @@ $env:MYSQL_PASSWORD="..."
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：策略验真。
+- `tools/build_validation_protocol.py`：生成 rolling OOS / walk-forward 策略验真协议。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
 
@@ -133,6 +136,7 @@ python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
 python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke
+python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```

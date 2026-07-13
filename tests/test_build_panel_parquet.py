@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pandas as pd
@@ -153,7 +154,12 @@ def test_build_panel_parquet_reads_tushare_list_and_mysql_tables(monkeypatch, tm
     assert stats.verify is not None
     assert stored["stock_code"].tolist() == ["000001.SZ", "000001.SZ", "600000.SH"]
     assert manifest.exists()
-    assert '"source": "mysql_tables"' in manifest.read_text(encoding="utf-8")
+    manifest_payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert manifest_payload["source"] == "mysql_tables"
+    assert manifest_payload["schema_version"] == 2
+    assert manifest_payload["file_sha256"]
+    assert manifest_payload["source_config_hash"]
+    assert manifest_payload["symbol_coverage"][0]["stock_code"] == "000001.SZ"
 
 
 def test_build_panel_parquet_drops_incomplete_ohlcv_rows(monkeypatch, tmp_path) -> None:
@@ -252,3 +258,4 @@ def test_verify_panel_parquet_reports_stats(tmp_path) -> None:
     assert stats.min_trade_date == "2024-01-02"
     assert stats.max_trade_date == "2024-01-03"
     assert stats.duplicate_keys == 0
+    assert stats.symbol_coverage[0]["stock_code"] == "000001.SZ"

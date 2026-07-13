@@ -56,6 +56,15 @@ For AI-generated strategy iteration, including the default
 `tools/agent_strategy_backtest.py` runner and the auditable evidence protocol,
 see `docs/agent/AI_STRATEGY_FACTORY.md`.
 
+For promotion-grade validation, use `tools/validate_strategy.py` with a protocol
+from `docs/validation/` or generate a rolling walk-forward protocol:
+
+```powershell
+python tools\build_validation_protocol.py --start 20240102 --end 20260630 --out docs\validation\generated_walk_forward.json
+python tools\validate_strategy.py --module strategy_library.generated.<name> --protocol docs\validation\generated_walk_forward.json
+python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
+```
+
 ## Fixed Rebalance Mode
 
 The full workspace can run target-weight portfolio rebalancing without a stock

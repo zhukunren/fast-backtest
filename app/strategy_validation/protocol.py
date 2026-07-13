@@ -73,9 +73,10 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
         level = str(item.get("level") or "hard").strip().lower() or "hard"
         if not name:
             raise ValueError("validation gate.name is required")
-        if case_name not in seen_case_names:
+        is_group_gate = case_name.endswith("*")
+        if not is_group_gate and case_name not in seen_case_names:
             raise ValueError(f"validation gate case not found: {case_name}")
-        if kind not in {"threshold", "max_relative_drop"}:
+        if kind not in {"threshold", "max_relative_drop", "min_fraction_pass", "worst_case_threshold"}:
             raise ValueError(f"unsupported validation gate kind: {kind}")
         if level not in {"hard", "warn"}:
             raise ValueError(f"unsupported validation gate level: {level}")
@@ -87,6 +88,13 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
         base_case = str(item.get("base_case") or "").strip()
         if kind == "max_relative_drop" and base_case not in seen_case_names:
             raise ValueError(f"validation gate base_case not found: {name}")
+        min_fraction = to_float(item.get("min_fraction", 1.0))
+        if min_fraction is None:
+            raise ValueError(f"validation gate min_fraction must be numeric: {name}")
+        if kind == "min_fraction_pass" and not case_name.endswith("*"):
+            raise ValueError(f"min_fraction_pass gate case must end with '*': {name}")
+        if kind == "worst_case_threshold" and not case_name.endswith("*"):
+            raise ValueError(f"worst_case_threshold gate case must end with '*': {name}")
         gates.append(
             StrategyValidationGate(
                 name=name,
@@ -98,6 +106,7 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
                 base_case=base_case,
                 level=level,
                 description=str(item.get("description") or "").strip(),
+                min_fraction=float(min_fraction),
             )
         )
 

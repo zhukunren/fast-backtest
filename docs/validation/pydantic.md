@@ -29,6 +29,8 @@ pydantic_validate_sample = 200
 ```powershell
 python tools/data_quality_audit.py --target offline-smoke
 python tools/data_quality_audit.py --target local-source
+python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
+python tools/data_quality_audit.py --target point-in-time --input output/features.csv --available-at-col available_at
 python tools/run_curated_regression.py --group gate
 ```
 
@@ -70,3 +72,7 @@ python tools/run_curated_regression.py --group gate
 - `projects/engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
 - 策略验真协议窗口必须落在当前数据 manifest 覆盖范围内；默认 full-window 起点使用
   `20240102`，避免早于 Parquet panel 最早交易日。
+- `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
+  文件 hash、source 配置 hash 和逐股票覆盖摘要；缺 hash 或逐股票覆盖会生成 warning。
+- `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等
+  非价格数据的可见时间检查；缺少 `available_at` 或出现未来可见时间会失败。

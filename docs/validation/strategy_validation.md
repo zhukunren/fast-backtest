@@ -91,15 +91,21 @@ output/strategy_validation/<run_id>_<strategy_slug>/
 - `kind`
   - `threshold`
   - `max_relative_drop`
+  - `min_fraction_pass`
+  - `worst_case_threshold`
 - `case`
 - `path`
 - `value`
 - `op`：仅 `threshold` 使用
 - `base_case`：仅 `max_relative_drop` 使用
+- `min_fraction`：仅 `min_fraction_pass` 使用
 - `level`
   - `hard`
   - `warn`
 - `description`
+
+`min_fraction_pass` 和 `worst_case_threshold` 的 `case` 支持前缀通配，例如 `wf_*`，用于 rolling
+OOS / walk-forward case 组。
 
 ## 路径语义
 
@@ -112,6 +118,9 @@ output/strategy_validation/<run_id>_<strategy_slug>/
 - `diagnostics.concentration.top1_slot_profit_share`
 - `diagnostics.concentration.trade_return_hhi`
 - `diagnostics.multi_start.robust_score`
+- `diagnostics.capacity.p95_participation_rate`
+- `diagnostics.capacity.impact_cost_bps_estimate`
+- `diagnostics.capacity.exposure.max_single_name_weight`
 
 `max_relative_drop` 会用同一路径同时读取：
 
@@ -122,6 +131,32 @@ output/strategy_validation/<run_id>_<strategy_slug>/
 
 ```text
 max(0, (base_value - actual_value) / abs(base_value))
+```
+
+`min_fraction_pass` 会对所有匹配 case 逐个执行 `op/value`，再要求通过比例不低于
+`min_fraction`。`worst_case_threshold` 会取匹配 case 中最差值：`>=`/`>` 使用最小值，
+`<=`/`<` 使用最大值。
+
+## Walk-forward 协议生成
+
+可用工具生成 rolling OOS 协议：
+
+```powershell
+python tools/build_validation_protocol.py `
+  --start 20240102 `
+  --end 20260630 `
+  --train-days 250 `
+  --test-days 60 `
+  --step-days 60 `
+  --out docs/validation/generated_walk_forward.json
+```
+
+生成后继续使用统一入口：
+
+```powershell
+python tools/validate_strategy.py `
+  --module strategy_library.generated.<name> `
+  --protocol docs/validation/generated_walk_forward.json
 ```
 
 ## 默认协议说明
@@ -139,6 +174,7 @@ max(0, (base_value - actual_value) / abs(base_value))
 - `broker_replay_full` 仅作观测，不参与 required case 阻断
 - `base_full` 开启 `multi_start`
 - `cost_stress_full` 开启交易成本压力
+- 容量/冲击成本 gate 目前为 `warn`，读取 `diagnostics.capacity.*`，不改变成交价格
 
 ## 报告判定
 
