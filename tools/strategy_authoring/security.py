@@ -15,6 +15,7 @@ _BANNED_IMPORT_ROOTS = {
     "pathlib",
     "requests",
     "shutil",
+    "sqlite3",
     "socket",
     "subprocess",
     "sys",

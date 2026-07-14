@@ -15,7 +15,9 @@ ACTIVE_SOURCE_ROOTS = {
     "config",
     "core",
     "data",
+    "integrations",
     "runtime_lifecycle",
+    "src",
     "strategies",
     "strategy_library",
     "tests",
@@ -25,18 +27,7 @@ ACTIVE_SOURCE_ROOTS = {
     "web",
 }
 
-OVERSIZE_FILE_BUDGETS: dict[str, int] = {
-    "backtest/netvalue/positions.py": 1770,
-    "data/market_data.py": 1471,
-    "strategies/templates/template.py": 1212,
-    "tests/test_agent_runtime.py": 1399,
-    "tests/test_broker_edge_regressions.py": 1203,
-    "tests/test_batch_session_cache.py": 3115,
-    "tools/updata_localdata.py": 1583,
-    "web/exporter.py": 1869,
-    "web/library.py": 3953,
-    "web/tests/test_library_regressions.py": 2409,
-}
+OVERSIZE_FILE_BUDGETS: dict[str, int] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,14 +38,20 @@ class FileSizeRecord:
 
 def collect_python_files(root: Path = ROOT) -> list[Path]:
     try:
-        completed = subprocess.run(
+        commands = (
             ["git", "ls-files", "*.py"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=True,
+            ["git", "ls-files", "--others", "--exclude-standard", "*.py"],
         )
-        raw_paths = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+        raw_paths: set[str] = set()
+        for command in commands:
+            completed = subprocess.run(
+                command,
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            raw_paths.update(line.strip() for line in completed.stdout.splitlines() if line.strip())
         paths = [root / raw for raw in raw_paths]
     except Exception:
         paths = list(root.rglob("*.py"))
@@ -79,7 +76,9 @@ def evaluate_file_sizes(
     budgets: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     budgets = dict(OVERSIZE_FILE_BUDGETS if budgets is None else budgets)
+    records = list(records)
     oversize = [record for record in records if record.lines > line_limit]
+    records_by_path = {record.path: record for record in records}
     violations: list[dict[str, Any]] = []
     for record in oversize:
         budget = budgets.get(record.path)
@@ -102,13 +101,29 @@ def evaluate_file_sizes(
                 }
             )
 
-    missing_budget_paths = sorted(path for path in budgets if not any(record.path == path for record in records))
+    missing_budget_paths = sorted(path for path in budgets if path not in records_by_path)
+    for path in missing_budget_paths:
+        violations.append({"kind": "missing_budget_file", "path": path, "budget": budgets[path]})
+    stale_budget_paths = sorted(
+        path for path in budgets if path in records_by_path and records_by_path[path].lines <= line_limit
+    )
+    for path in stale_budget_paths:
+        violations.append(
+            {
+                "kind": "stale_oversize_budget",
+                "path": path,
+                "lines": records_by_path[path].lines,
+                "line_limit": line_limit,
+                "budget": budgets[path],
+            }
+        )
     return {
         "ok": not violations,
         "line_limit": int(line_limit),
         "oversize": [{"path": record.path, "lines": record.lines} for record in oversize],
         "budgets": budgets,
         "missing_budget_paths": missing_budget_paths,
+        "stale_budget_paths": stale_budget_paths,
         "violations": violations,
     }
 

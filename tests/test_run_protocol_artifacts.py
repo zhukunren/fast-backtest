@@ -141,6 +141,9 @@ def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path
     assert plan["universe"]["stock_count"] == 2
     assert plan["universe"]["stock_code_list"] == ["300001.SZ", "300002.SZ"]
     assert plan["window"]["start_time"] == ctx.cfg.backtest.start_time
+    assert plan["strategy_source"]["exists"] is True
+    assert len(plan["strategy_source_hash"]) == 64
+    assert len(plan["data"]["panel_identity"]["identity_hash"]) == 64
     assert len(plan["strategy_spec_hash"]) == 64
     assert len(plan["compiled_plan_hash"]) == 64
 

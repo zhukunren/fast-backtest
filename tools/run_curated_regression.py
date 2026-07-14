@@ -1,10 +1,11 @@
 """用途:
 - 按预先整理好的分组运行回归测试，减少每次手写长串 `pytest` 命令的成本。
-- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 debt/audit/maintainability/perf/gate 守卫组。
+- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 research trust/debt/audit/maintainability/perf/gate 守卫组。
 
 用法:
 - 跑全部 curated 回归：`python tools/run_curated_regression.py --group all`
 - 仅查看底层命令：`python tools/run_curated_regression.py --group integration --dry-run`
+- 跑研究可信度回归：`python tools/run_curated_regression.py --group research_trust`
 - 跑债务守卫组：`python tools/run_curated_regression.py --group gate`"""
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
-SPECIAL_GROUP_ORDER = ("debt", "audit", "maintainability", "perf", "hotpath")
+SPECIAL_GROUP_ORDER = ("debt", "research_trust", "audit", "maintainability", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -77,6 +78,18 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_local_source.py",
         "tests/test_trade_calendar_local.py",
         "tests/test_mysql_support.py",
+    ),
+    "research_trust": (
+        "tests/test_strategy_validation_service.py",
+        "tests/test_run_protocol_artifacts.py",
+        "tests/test_agent_strategy_backtest_tool.py",
+        "tests/test_strategy_authoring_security.py",
+        "tests/test_experiment_registry_tools.py",
+        "tests/test_data_quality.py",
+        "tests/test_tool_entrypoints.py",
+        "tests/test_agent_runtime.py",
+        "tests/test_research_campaign.py",
+        "tests/test_codex_strategy_runtime.py",
     ),
 }
 

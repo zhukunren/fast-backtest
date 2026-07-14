@@ -1,15 +1,20 @@
 # Agent Runtime Skeleton
 
-本目录是阶段 2 的预留命名空间，将承接项目专用的通用 agent runtime。
+> **Deprecated compatibility surface (2026-07-14).** 本目录不再承接未来 canonical
+> runtime。Codex 是唯一主动 agent；新工作流使用 `tools/codex_strategy.py`、
+> `tools/codex_campaign.py` 和 `docs/agent/CODEX_ONLY_WORKFLOW.md`。本目录只保留旧脚本、旧
+> payload 和定向回归兼容，不再新增主动决策、记忆或晋级能力。
 
-当前状态（2026-04-22）：
+本目录是旧阶段 2 预留命名空间，现已冻结为兼容层。
 
-- 状态：minimal transition skeleton
-- 阶段：阶段 2 预留
-- 角色：未来 canonical path
-- 当前 canonical runtime：`integrations/openclaw/`
+当前状态（2026-07-14）：
 
-## 目标
+- 状态：deprecated compatibility
+- 阶段：frozen
+- 角色：旧 CLI/MCP/result-pack payload 兼容
+- 当前 canonical workflow：`docs/agent/CODEX_ONLY_WORKFLOW.md`
+
+## 历史目标（不再推进）
 
 本目录未来将统一承接：
 
@@ -45,9 +50,9 @@
 - `integrations/agent_runtime/runtime.py` 已对 `validate/backtest` 增加首批 runtime-level `error_code` 分类
 - `integrations/agent_runtime/promote.py` 已提供 guarded promotion helper：`generated -> validated` 允许 dry run / 显式 approval 执行，`builtin` 仍保持 assessment-only
 
-## 当前可用命令
+## 兼容命令（不推荐用于新工作流）
 
-当前推荐优先使用以下过渡入口：
+仅在维护旧调用时使用以下入口：
 
 ```powershell
 python -m integrations.agent_runtime.cli health
@@ -104,11 +109,11 @@ integrations/agent_runtime/
   mcp_server.py
 ```
 
-## 迁移原则
+## 冻结原则
 
-- 先抽象通用 runtime，再迁移 CLI，再补 MCP
+- 不再迁移主动工作流或补充 MCP 能力
 - 只做薄封装，优先复用现有稳定入口
-- 保持 `integrations/openclaw/` 在过渡期内可兼容使用
+- 保持旧 `integrations/openclaw/` 调用在必要范围内可兼容使用
 - 不允许在 runtime 层重写 `backtest/` 主链
 
 ## 文档入口
@@ -122,12 +127,8 @@ integrations/agent_runtime/
 5. `tools/strategy_authoring/`
 6. `integrations/openclaw/README.md`
 
-## 下一步
+## 后续维护
 
-阶段 2 开始时，本目录的第一批真实实现优先级是：
-
-1. 扩展 `runtime.py`，接入更完整的统一结果模型
-2. 扩展 `result_pack.py`
-3. 扩展 `memory_store.py`
-4. 扩展 `mcp_server.py`
-5. 继续细化 promotion evidence 选择优先级与 tool contract
+- 只修复阻断旧调用的兼容性缺陷。
+- 新研究治理、worker 隔离和主入口能力只进入 Codex-only 工具。
+- 新文档不得把本目录描述为 future canonical path。

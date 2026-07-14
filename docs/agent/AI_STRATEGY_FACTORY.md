@@ -1,6 +1,11 @@
 # AI Strategy Factory
 
-本文档面向 Codex 和其它仓库内 AI 代理，说明本项目的真实工作方式：
+> **Codex-only 说明（2026-07-14）。** Codex 是本项目唯一主动 agent，当前命令、
+> campaign、sealed holdout 和引擎可比性合同以 `docs/agent/CODEX_ONLY_WORKFLOW.md`
+> 为准。本文保留模板与迭代背景；其中其他 agent、OpenClaw、MCP 或
+> `agent_runtime` 的主动工作流描述均已废弃。
+
+本文档面向 Codex，说明本项目的真实工作方式：
 用户用自然语言给出策略目标，AI 在模板约束下生成策略模块，运行回测和验证，
 再迭代改进，直到产出可复现的候选策略或明确说明未找到合格结果。
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tools.audit_complexity as audit_complexity  # noqa: E402
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
 import tools.build_validation_protocol as build_validation_protocol  # noqa: E402
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
@@ -37,11 +39,24 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             seen["protocol_path"] = path
             return {"version": "1"}
 
-        def run(self, *, base_cfg, module, protocol, output_root):
+        def run(
+            self,
+            *,
+            base_cfg,
+            module,
+            protocol,
+            output_root,
+            campaign_id,
+            candidate_id,
+            campaign_db,
+        ):
             seen["base_cfg"] = base_cfg
             seen["module"] = module
             seen["protocol"] = protocol
             seen["output_root"] = output_root
+            seen["campaign_id"] = campaign_id
+            seen["candidate_id"] = candidate_id
+            seen["campaign_db"] = campaign_db
             return {
                 "module": module,
                 "protocol_version": "1",
@@ -61,6 +76,9 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             module="strategy_library.generated.demo",
             protocol=str(tmp_path / "protocol.json"),
             output_root=str(tmp_path / "custom_out"),
+            campaign_id="campaign-001",
+            candidate_id="candidate-001",
+            campaign_db=str(tmp_path / "campaign.sqlite3"),
         ),
     )
 
@@ -71,6 +89,9 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
     assert seen["module"] == "strategy_library.generated.demo"
     assert seen["protocol"] == {"version": "1"}
     assert seen["output_root"] == (tmp_path / "custom_out")
+    assert seen["campaign_id"] == "campaign-001"
+    assert seen["candidate_id"] == "candidate-001"
+    assert seen["campaign_db"] == (tmp_path / "campaign.sqlite3")
     stdout = capsys.readouterr().out
     assert "decision=accept" in stdout
 
@@ -144,14 +165,16 @@ def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(mon
     lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert lines == [
         run_curated_regression.format_curated_command("debt"),
+        run_curated_regression.format_curated_command("research_trust"),
         run_curated_regression.format_curated_command("audit"),
         run_curated_regression.format_curated_command("maintainability"),
         run_curated_regression.format_curated_command("perf"),
         run_curated_regression.format_curated_command("hotpath"),
     ]
-    assert "tools/data_quality_audit.py" in lines[1]
-    assert "tools/audit_maintainability.py" in lines[2]
-    assert "tools/hotpath_smoke.py" in lines[4]
+    assert "tests/test_strategy_validation_service.py" in lines[1]
+    assert "tools/data_quality_audit.py" in lines[2]
+    assert "tools/audit_maintainability.py" in lines[3]
+    assert "tools/hotpath_smoke.py" in lines[5]
 
 
 def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) -> None:
@@ -313,6 +336,8 @@ def test_data_quality_audit_price_frame_quality_target_writes_reports(tmp_path) 
 
 
 def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> None:
+    panel = tmp_path / "stock_daily.parquet"
+    panel.write_bytes(b"panel-v1")
     manifest = tmp_path / "stock_daily.manifest.json"
     manifest.write_text(
         json.dumps(
@@ -322,7 +347,7 @@ def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> Non
                 "created_at_utc": "2026-01-01T00:00:00+00:00",
                 "source": "unit",
                 "output": "stock_daily.parquet",
-                "file_sha256": "a" * 64,
+                "file_sha256": data_quality_audit.sha256_file(panel),
                 "source_config_hash": "b" * 64,
                 "rows": 2,
                 "stocks": 1,
@@ -352,6 +377,57 @@ def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> Non
     assert rc == 0
     assert payload["ok"] is True
     assert payload["report"]["dataset_type"] == "panel_manifest"
+    assert payload["panel_path"] == str(panel)
+    assert payload["identity"]["verified"] is True
+
+
+def test_data_quality_audit_panel_manifest_rejects_tampered_panel(tmp_path) -> None:
+    panel = tmp_path / "stock_daily.parquet"
+    panel.write_bytes(b"panel-v1")
+    original_stat = panel.stat()
+    manifest = tmp_path / "stock_daily.manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "format": "parquet",
+                "schema_version": 2,
+                "created_at_utc": "2026-01-01T00:00:00+00:00",
+                "source": "unit",
+                "output": str(panel),
+                "file_sha256": data_quality_audit.sha256_file(panel),
+                "source_config_hash": "b" * 64,
+                "rows": 2,
+                "stocks": 1,
+                "min_trade_date": "2024-01-02",
+                "max_trade_date": "2024-01-03",
+                "duplicate_keys": 0,
+                "columns": ["trade_date", "stock_code", "open", "high", "low", "close"],
+                "symbol_coverage": [{"stock_code": "AAA.SZ", "rows": 2}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    panel.write_bytes(b"panel-v2")
+    os.utime(panel, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+    json_out = tmp_path / "manifest_audit_tampered.json"
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "panel-manifest",
+            "--input",
+            str(panel),
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    issue_codes = {item["code"] for item in payload["report"]["issues"]}
+    assert rc == 1
+    assert payload["ok"] is False
+    assert payload["identity"]["verified"] is False
+    assert "panel_file_sha256_mismatch" in issue_codes
 
 
 def test_data_quality_audit_point_in_time_target_rejects_future_rows(tmp_path) -> None:
@@ -401,6 +477,42 @@ def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
             "line_limit": 1200,
         }
     ]
+
+
+def test_maintainability_audit_rejects_stale_budget() -> None:
+    payload = audit_maintainability.evaluate_file_sizes(
+        [audit_maintainability.FileSizeRecord(path="resolved.py", lines=1100)],
+        line_limit=1200,
+        budgets={"resolved.py": 1300},
+    )
+
+    assert payload["ok"] is False
+    assert payload["stale_budget_paths"] == ["resolved.py"]
+    assert payload["violations"][0]["kind"] == "stale_oversize_budget"
+
+
+def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
+    records = [
+        audit_complexity.ComplexityRecord(path="core/new.py", symbol="new_hotspot", complexity=31, line=10),
+        audit_complexity.ComplexityRecord(path="core/old.py", symbol="old_hotspot", complexity=42, line=20),
+    ]
+
+    payload = audit_complexity.evaluate_complexity(
+        records,
+        threshold=30,
+        budgets={
+            "core/old.py::old_hotspot": 40,
+            "core/resolved.py::resolved_hotspot": 35,
+        },
+    )
+
+    kinds = {item["kind"] for item in payload["violations"]}
+    assert payload["ok"] is False
+    assert kinds == {
+        "unbudgeted_complexity",
+        "complexity_budget_exceeded",
+        "stale_complexity_budget",
+    }
 
 
 def test_smoke_remote_install_builds_testpypi_install_command() -> None:

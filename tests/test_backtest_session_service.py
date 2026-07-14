@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -16,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 import app.backtest_session_service as session_service
 from backtest.results import PortfolioRunResult
+from config import get_session_config
 from core.run_events import JsonlRunEventLogger
 
 
@@ -160,6 +162,51 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
         (spec, risk_cfg),
         (spec, risk_cfg),
     ]
+
+
+def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypatch) -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=strategy,
+        spec=SimpleNamespace(top_n=1),
+        risk_cfg=SimpleNamespace(enabled=False),
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+    fake_result = PortfolioRunResult(mode="curve", data=pd.DataFrame(), final_net_value=1.0, max_drawdown=0.0)
+    seen: list[object] = []
+
+    def _fake_run(*args, **kwargs):
+        seen.append(get_session_config())
+        assert os.environ["RUN_QUIET"] == "outer-quiet"
+        assert os.environ["TAG_LOG_PATH"] == "outer-log"
+        return fake_result
+
+    monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda *args, **kwargs: {"duration_sec": 0.0},
+    )
+    monkeypatch.setattr(session_service, "run_portfolio_backtest_result", _fake_run)
+    monkeypatch.setenv("RUN_QUIET", "outer-quiet")
+    monkeypatch.setenv("TAG_LOG_PATH", "outer-log")
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert outcome.result is fake_result
+    assert seen == [cfg]
+    assert os.environ["RUN_QUIET"] == "outer-quiet"
+    assert os.environ["TAG_LOG_PATH"] == "outer-log"
 
 
 def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> None:

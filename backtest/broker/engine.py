@@ -3,9 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import logging
 import math
-from typing import Dict, Iterable, Optional
+from typing import Dict, Optional
 
-from .order import Order, Fill, Position, Side
+from .order import Order, Fill, Position
 from ..costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
 from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
 

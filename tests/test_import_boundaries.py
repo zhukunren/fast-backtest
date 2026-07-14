@@ -17,7 +17,10 @@ SOURCE_DIRS = (
     "config",
     "core",
     "data",
+    "integrations",
     "strategies",
+    "strategy_library",
+    "src",
     "tests",
     "tests_support",
     "tools",
@@ -368,6 +371,13 @@ def test_domain_layers_do_not_depend_on_application_entrypoints():
     _assert_no_forbidden_import_prefixes(
         base_dirs=("backtest", "data", "strategies", "strategy_library", "trading"),
         forbidden_prefixes=("app", "web"),
+    )
+
+
+def test_application_layer_does_not_depend_on_integrations() -> None:
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("app",),
+        forbidden_prefixes=("integrations",),
     )
 
 

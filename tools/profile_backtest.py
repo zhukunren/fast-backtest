@@ -4,7 +4,7 @@
 
 用法:
 - 直接打印结果：`python tools/profile_backtest.py --case offline_smoke`
-- MySQL 真实股票数据：`python tools/profile_backtest.py --case mysql_real --stock-limit 200`
+- 真实股票数据（MySQL 或 Parquet panel）：`python tools/profile_backtest.py --case mysql_real --stock-limit 200`
 - 输出到文件：`python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json`"""
 from __future__ import annotations
 
@@ -203,6 +203,32 @@ def _list_mysql_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
     return out
 
 
+def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
+    from data.market_panel import _load_panel_manifest, _resolve_panel_path
+
+    panel_path = _resolve_panel_path(getattr(cfg.panel, "path", ""), cfg=cfg)
+    manifest = _load_panel_manifest(panel_path)
+    if manifest is None:
+        raise RuntimeError(f"Parquet panel 缺少 manifest: {panel_path}")
+    coverage = manifest.get("symbol_coverage")
+    if not isinstance(coverage, list):
+        raise RuntimeError(f"Parquet panel manifest 缺少 symbol_coverage: {panel_path}")
+
+    codes = [
+        str(item.get("stock_code") or "")
+        for item in coverage
+        if isinstance(item, dict)
+    ]
+    out = tuple(
+        code
+        for code in _unique_sorted_stock_codes(codes)
+        if _mysql_profile_table_code_allowed(cfg, code)
+    )
+    if stock_limit is not None and stock_limit > 0:
+        return out[:stock_limit]
+    return out
+
+
 def _resolve_mysql_profile_stock_codes(
     cfg,
     *,
@@ -212,6 +238,9 @@ def _resolve_mysql_profile_stock_codes(
     explicit = _unique_sorted_stock_codes(_split_csv(raw_stock_codes))
     if explicit:
         return explicit
+    panel_source = str(getattr(getattr(cfg, "panel", None), "source", "") or "").strip().lower()
+    if panel_source == "parquet":
+        return _list_parquet_panel_stock_codes(cfg, stock_limit=stock_limit)
     return _list_mysql_stock_codes(cfg, stock_limit=stock_limit)
 
 
@@ -279,8 +308,9 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     )
     if not stock_codes:
         raise RuntimeError(
-            f"mysql_real profile 未找到可用股票表: stock_db={cfg.mysql.stock_db!r} "
-            "请检查 MySQL 配置，或通过 --stock-codes 显式指定。"
+            "mysql_real profile 未找到可用股票代码: "
+            f"panel_source={getattr(cfg.panel, 'source', '')!r} stock_db={cfg.mysql.stock_db!r}; "
+            "请检查 Parquet manifest 或 MySQL 配置，或通过 --stock-codes 显式指定。"
         )
 
     reset_runtime_state(clear_strategy_cache=True)

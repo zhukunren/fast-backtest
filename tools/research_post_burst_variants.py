@@ -571,9 +571,8 @@ def _run_variant(
     }
 
 
-def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
-    variants: list[tuple[str, dict[str, Any]]] = []
-    base: dict[str, Any] = {
+def _quiet_base() -> dict[str, Any]:
+    return {
         "pos_min": 0.42,
         "strong_min": 0.018,
         "strong_max": 0.22,
@@ -595,36 +594,55 @@ def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
         "hold_days": 5,
         "score_mode": "pbqr",
     }
+
+
+def _extend_quiet_variants(
+    variants: list[tuple[str, dict[str, Any]]],
+    base: dict[str, Any],
+) -> None:
     variants.append(("base_pbqr_score", dict(base)))
     for rank in (4, 6, 8, 10, 15, 20):
-        p = dict(base, rank_max=rank)
-        variants.append((f"rank{rank}", p))
-    for cp in (0.60, 0.65, 0.70, 0.75):
+        variants.append((f"rank{rank}", dict(base, rank_max=rank)))
+    for close_position in (0.60, 0.65, 0.70, 0.75):
         for rank in (4, 8, 12):
-            p = dict(base, close_pos_min=cp, rank_max=rank)
-            variants.append((f"cp{cp:.2f}_rank{rank}", p))
+            params = dict(base, close_pos_min=close_position, rank_max=rank)
+            variants.append((f"cp{close_position:.2f}_rank{rank}", params))
     for strong_min in (0.03, 0.05, 0.07, 0.09):
         for rank in (6, 10, 15):
-            p = dict(base, strong_min=strong_min, rank_max=rank)
-            variants.append((f"strong{strong_min:.2f}_rank{rank}", p))
-    for hold in (2, 3, 4, 5, 6, 7):
-        for take in (None, 0.045, 0.065, 0.085):
-            p = dict(base, rank_max=10, hold_days=hold, ma_stop=True, ma_stop_guard=0.965, stop_ret3=-0.055)
-            if take is not None:
-                p["take_ret3"] = take
-            variants.append((f"exit_h{hold}_take{take}", p))
-    for rmax in (0.032, 0.038, 0.045, 0.055):
-        for vmax in (0.95, 1.05, 1.20, 1.45):
-            p = dict(base, range_max=rmax, vol_max=vmax, rank_max=12)
-            variants.append((f"range{rmax:.3f}_vol{vmax:.2f}", p))
-    for pb_min, pb_max in ((-0.12, 0.03), (-0.08, 0.02), (-0.05, 0.01), (-0.03, 0.03)):
+            params = dict(base, strong_min=strong_min, rank_max=rank)
+            variants.append((f"strong{strong_min:.2f}_rank{rank}", params))
+    for hold_days in (2, 3, 4, 5, 6, 7):
+        for take_return in (None, 0.045, 0.065, 0.085):
+            params = dict(
+                base,
+                rank_max=10,
+                hold_days=hold_days,
+                ma_stop=True,
+                ma_stop_guard=0.965,
+                stop_ret3=-0.055,
+            )
+            if take_return is not None:
+                params["take_ret3"] = take_return
+            variants.append((f"exit_h{hold_days}_take{take_return}", params))
+    for range_max in (0.032, 0.038, 0.045, 0.055):
+        for volume_max in (0.95, 1.05, 1.20, 1.45):
+            params = dict(base, range_max=range_max, vol_max=volume_max, rank_max=12)
+            variants.append((f"range{range_max:.3f}_vol{volume_max:.2f}", params))
+    for pullback_min, pullback_max in ((-0.12, 0.03), (-0.08, 0.02), (-0.05, 0.01), (-0.03, 0.03)):
         for rank in (8, 12, 20):
-            p = dict(base, pullback20_min=pb_min, pullback20_max=pb_max, rank_max=rank)
-            variants.append((f"pb{pb_min:.2f}_{pb_max:.2f}_rank{rank}", p))
+            params = dict(
+                base,
+                pullback20_min=pullback_min,
+                pullback20_max=pullback_max,
+                rank_max=rank,
+            )
+            variants.append((f"pb{pullback_min:.2f}_{pullback_max:.2f}_rank{rank}", params))
     for score_min in (2.0, 2.4, 2.8, 3.2, 3.6):
-        p = dict(base, score_min=score_min)
-        variants.append((f"score{score_min:.1f}", p))
-    burst_base = {
+        variants.append((f"score{score_min:.1f}", dict(base, score_min=score_min)))
+
+
+def _burst_base() -> dict[str, Any]:
+    return {
         "family": "burst",
         "score_mode": "burst",
         "pos_min": 0.42,
@@ -651,22 +669,35 @@ def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
         "ma_stop": True,
         "ma_stop_guard": 0.965,
     }
+
+
+def _extend_burst_variants(
+    variants: list[tuple[str, dict[str, Any]]],
+    base: dict[str, Any],
+) -> None:
     for rank in (4, 6, 8, 10, 12, 16):
-        p = dict(burst_base, burst_rank_max=rank)
-        variants.append((f"burst_rank{rank}", p))
-    for r3 in (0.10, 0.14, 0.18):
-        for r5 in (0.16, 0.22, 0.28):
-            p = dict(burst_base, burst_ret3_min=r3, burst_ret5_min=r5, burst_rank_max=12)
-            variants.append((f"burst_r3{r3:.2f}_r5{r5:.2f}", p))
-    for hold in (2, 3, 4, 5):
-        for take in (0.045, 0.065, 0.085, 0.105):
-            p = dict(burst_base, burst_rank_max=12, hold_days=hold, take_ret3=take)
-            variants.append((f"burst_exit_h{hold}_t{take:.3f}", p))
-    for cp in (0.72, 0.78, 0.84):
-        for upper in (0.18, 0.24, 0.30):
-            p = dict(burst_base, burst_close_pos_min=cp, burst_upper_max=upper, burst_rank_max=12)
-            variants.append((f"burst_cp{cp:.2f}_u{upper:.2f}", p))
-    hybrid_base = dict(
+        variants.append((f"burst_rank{rank}", dict(base, burst_rank_max=rank)))
+    for return3 in (0.10, 0.14, 0.18):
+        for return5 in (0.16, 0.22, 0.28):
+            params = dict(base, burst_ret3_min=return3, burst_ret5_min=return5, burst_rank_max=12)
+            variants.append((f"burst_r3{return3:.2f}_r5{return5:.2f}", params))
+    for hold_days in (2, 3, 4, 5):
+        for take_return in (0.045, 0.065, 0.085, 0.105):
+            params = dict(base, burst_rank_max=12, hold_days=hold_days, take_ret3=take_return)
+            variants.append((f"burst_exit_h{hold_days}_t{take_return:.3f}", params))
+    for close_position in (0.72, 0.78, 0.84):
+        for upper_max in (0.18, 0.24, 0.30):
+            params = dict(
+                base,
+                burst_close_pos_min=close_position,
+                burst_upper_max=upper_max,
+                burst_rank_max=12,
+            )
+            variants.append((f"burst_cp{close_position:.2f}_u{upper_max:.2f}", params))
+
+
+def _hybrid_base(base: dict[str, Any]) -> dict[str, Any]:
+    return dict(
         base,
         family="hybrid",
         score_mode="hybrid",
@@ -684,15 +715,33 @@ def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
         ma_stop=True,
         ma_stop_guard=0.965,
     )
-    for qrank in (6, 8, 10):
-        for brank in (8, 12, 16, 20):
-            p = dict(hybrid_base, quiet_rank_max=qrank, rank_max=qrank, burst_rank_max=brank)
-            variants.append((f"hybrid_q{qrank}_b{brank}", p))
-    for hold in (3, 4, 5, 6):
-        for take in (0.045, 0.065, 0.085):
-            p = dict(hybrid_base, hold_days=hold, take_ret3=take)
-            variants.append((f"hybrid_exit_h{hold}_t{take:.3f}", p))
-    learned_base = dict(
+
+
+def _extend_hybrid_variants(
+    variants: list[tuple[str, dict[str, Any]]],
+    base: dict[str, Any],
+) -> None:
+    for quiet_rank in (6, 8, 10):
+        for burst_rank in (8, 12, 16, 20):
+            params = dict(
+                base,
+                quiet_rank_max=quiet_rank,
+                rank_max=quiet_rank,
+                burst_rank_max=burst_rank,
+            )
+            variants.append((f"hybrid_q{quiet_rank}_b{burst_rank}", params))
+    for hold_days in (3, 4, 5, 6):
+        for take_return in (0.045, 0.065, 0.085):
+            variants.append(
+                (
+                    f"hybrid_exit_h{hold_days}_t{take_return:.3f}",
+                    dict(base, hold_days=hold_days, take_ret3=take_return),
+                )
+            )
+
+
+def _learned_base(base: dict[str, Any]) -> dict[str, Any]:
+    return dict(
         base,
         family="hybrid",
         score_mode="hybrid",
@@ -715,14 +764,20 @@ def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
         ma_stop=True,
         ma_stop_guard=0.965,
     )
+
+
+def _extend_learned_variants(
+    variants: list[tuple[str, dict[str, Any]]],
+    base: dict[str, Any],
+) -> None:
     for pos_min in (0.90, 0.94, 0.947, 0.96):
         for median20_max in (0.04, 0.055, 0.08):
-            p = dict(learned_base, pos_min=pos_min, median20_max=median20_max, strong_max=0.35)
-            variants.append((f"learn_pos{pos_min:.3f}_m20{median20_max:.3f}", p))
+            params = dict(base, pos_min=pos_min, median20_max=median20_max, strong_max=0.35)
+            variants.append((f"learn_pos{pos_min:.3f}_m20{median20_max:.3f}", params))
     for limit_min, limit_max in ((0.018, 0.047), (0.022, 0.047), (0.018, 0.060), (0.030, 0.070)):
         for range_min in (0.028, 0.032, 0.038):
-            p = dict(
-                learned_base,
+            params = dict(
+                base,
                 limit_min=limit_min,
                 limit_max=limit_max,
                 range_min=range_min,
@@ -730,30 +785,39 @@ def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
                 close_pos_min=0.58,
                 strong_max=0.28,
             )
-            variants.append((f"learn_lim{limit_min:.3f}_{limit_max:.3f}_r{range_min:.3f}", p))
-    for dev_min in (0.12, 0.16, 0.18, 0.22):
+            variants.append((f"learn_lim{limit_min:.3f}_{limit_max:.3f}_r{range_min:.3f}", params))
+    for deviation_min in (0.12, 0.16, 0.18, 0.22):
         for pos_max in (0.78, 0.83, 0.88):
-            p = dict(
-                learned_base,
+            params = dict(
+                base,
                 limit_max=0.022,
-                dev_ma20_min=dev_min,
-                burst_dev_ma20_min=dev_min,
+                dev_ma20_min=deviation_min,
+                burst_dev_ma20_min=deviation_min,
                 pos_max=pos_max,
                 range_min=0.030,
                 close_pos_min=0.58,
             )
-            variants.append((f"learn_dev{dev_min:.2f}_posmax{pos_max:.2f}", p))
+            variants.append((f"learn_dev{deviation_min:.2f}_posmax{pos_max:.2f}", params))
     for strong_min in (0.10, 0.12, 0.14):
         for median20_max in (0.08, 0.12, 0.15):
-            p = dict(
-                learned_base,
+            params = dict(
+                base,
                 strong_min=strong_min,
                 strong_max=0.28,
                 limit_max=0.044,
                 median20_max=median20_max,
                 pos_min=0.50,
             )
-            variants.append((f"learn_str{strong_min:.2f}_m20{median20_max:.2f}", p))
+            variants.append((f"learn_str{strong_min:.2f}_m20{median20_max:.2f}", params))
+
+
+def _variant_grid() -> list[tuple[str, dict[str, Any]]]:
+    variants: list[tuple[str, dict[str, Any]]] = []
+    quiet_base = _quiet_base()
+    _extend_quiet_variants(variants, quiet_base)
+    _extend_burst_variants(variants, _burst_base())
+    _extend_hybrid_variants(variants, _hybrid_base(quiet_base))
+    _extend_learned_variants(variants, _learned_base(quiet_base))
     return variants
 
 

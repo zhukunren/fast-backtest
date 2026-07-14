@@ -13,7 +13,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from integrations.openclaw.runtime import (
-    build_generated_module_name,
     emit_json,
     module_to_path,
     run_backtest,
@@ -38,7 +37,7 @@ def _candidate_strategy_name(spec: dict[str, Any]) -> str:
 
 
 def _candidate_source(spec: dict[str, Any]) -> str:
-    strategy_name = _candidate_strategy_name(spec)
+    _candidate_strategy_name(spec)
     entry_step = int(spec["entry_step"])
     hold_days = int(spec["hold_days"])
     phase = int(spec.get("phase", 0))

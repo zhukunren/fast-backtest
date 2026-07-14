@@ -1,6 +1,15 @@
 # OpenClaw Integration
 
+> **Deprecated compatibility surface (2026-07-14).** OpenClaw 不再是本仓库的主动
+> agent 或推荐编排入口。Codex 是唯一主动 agent；新策略研究使用
+> `tools/codex_strategy.py`、`tools/codex_campaign.py` 和
+> `docs/agent/CODEX_ONLY_WORKFLOW.md`。本目录只保留旧脚本、示例和 payload 兼容，不再扩展
+> workflow、HTTP 或 MCP 能力。
+
 This folder keeps a standalone integration surface for OpenClaw. It does not change the default V1 CLI, and it does not mix the still-incubating V2 CLI into the main entrypoint.
+
+Everything below is retained for compatibility and historical reference. It is
+not the current operating procedure.
 
 ## Files
 
@@ -86,6 +95,12 @@ Routes:
 - `POST /workflow/init`
 - `POST /workflow/full`
 
+The compatibility server keeps health checks responsive while execution is in
+progress. `/validate`, `/backtest`, and `/workflow/full` share one non-blocking
+execution slot because the V1 process reset boundary is serialized. A second
+execution request receives HTTP `409` with `status=busy`,
+`error_code=session_busy`, and `retryable=true`; callers should retry later.
+
 Example request:
 
 ```json
@@ -114,5 +129,6 @@ All adapters return JSON to stdout or over HTTP. The contract is intentionally s
 
 - backtests use the stable V1 session service under `app/backtest_session_service.py`
 - validation uses `app/strategy_validation_service.py`
+- same-process validation/backtest execution is serialized; use separate worker processes for parallel throughput
 - strategy modules still must export `class Strategy(BaseStrategy)`
 - this folder is a repo-local adapter layer, not a new engine

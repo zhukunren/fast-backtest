@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -37,6 +37,7 @@ class StrategyValidationProtocol:
     defaults: dict[str, Any]
     cases: tuple[StrategyValidationCase, ...]
     gates: tuple[StrategyValidationGate, ...]
+    research_governance: dict[str, Any] = field(default_factory=dict)
 
 
 __all__ = [

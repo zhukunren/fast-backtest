@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides
@@ -36,6 +38,38 @@ def _result_payload(result: Any) -> dict[str, Any]:
         return {}
     final_net_value = getattr(result, "final_net_value", None)
     max_drawdown = getattr(result, "max_drawdown", None)
+    statistical: dict[str, Any] = {
+        "daily_return_count": 0,
+        "mean_daily_return": None,
+        "daily_return_std": None,
+        "annualized_sharpe": None,
+        "positive_mean_p_value": None,
+    }
+    net_value_fn = getattr(result, "net_value_df_or_none", None)
+    net_value_df = net_value_fn() if callable(net_value_fn) else None
+    if hasattr(net_value_df, "columns") and len(net_value_df) > 1:
+        value_col = next(
+            (name for name in ("sum_net_value", "net_value", "portfolio_value") if name in net_value_df.columns),
+            None,
+        )
+        if value_col is not None:
+            returns = net_value_df[value_col].astype(float).pct_change().replace([float("inf"), float("-inf")], float("nan")).dropna()
+            count = int(len(returns))
+            mean = float(returns.mean()) if count else None
+            std = float(returns.std(ddof=1)) if count > 1 else None
+            p_value = None
+            sharpe = None
+            if count >= 20 and std is not None and std > 0.0 and mean is not None:
+                z_score = mean / (std / math.sqrt(count))
+                p_value = float(1.0 - NormalDist().cdf(z_score))
+                sharpe = float(mean / std * math.sqrt(252.0))
+            statistical = {
+                "daily_return_count": count,
+                "mean_daily_return": mean,
+                "daily_return_std": std,
+                "annualized_sharpe": sharpe,
+                "positive_mean_p_value": p_value,
+            }
     return {
         "final_net_value": float(final_net_value) if final_net_value is not None else None,
         "cum_return": (float(final_net_value) - 1.0) if final_net_value is not None else None,
@@ -45,6 +79,7 @@ def _result_payload(result: Any) -> dict[str, Any]:
         "actual_segment_avg_trade_return": float(getattr(result, "actual_segment_avg_trade_return", 0.0) or 0.0),
         "actual_segment_win_rate": float(getattr(result, "actual_segment_win_rate", 0.0) or 0.0),
         "duration_sec": float(getattr(result, "duration_sec", 0.0) or 0.0),
+        **statistical,
     }
 
 

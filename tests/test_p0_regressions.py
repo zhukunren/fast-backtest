@@ -504,7 +504,6 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
 def main() -> int:
     try:
         test_metrics_return_numeric()
-        test_same_day_buy_sell_roundtrips_on_signal_close()
         test_forced_final_exit_reason_for_next_open()
         test_shift_fail_does_not_fallback_to_same_day_sell()
         test_broker_window_end_mark_to_market_does_not_emit_forced_sell()

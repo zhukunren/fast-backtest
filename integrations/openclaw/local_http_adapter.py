@@ -6,6 +6,7 @@ import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Any, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,10 @@ from integrations.openclaw.runtime import (
     run_validation,
     scaffold_strategy_module,
 )
+
+
+_EXECUTION_PATHS = frozenset({"/validate", "/backtest", "/workflow/full"})
+_EXECUTION_SLOT = BoundedSemaphore(value=1)
 
 
 def _normalize_overrides(payload: dict[str, Any]) -> dict[str, Any]:
@@ -39,9 +44,7 @@ def _require_text(payload: dict[str, Any], name: str) -> str:
     return value
 
 
-def dispatch_request(method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
-    payload = payload or {}
-
+def _dispatch_request(method: str, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, build_health_report()
 
@@ -87,6 +90,27 @@ def dispatch_request(method: str, path: str, payload: dict[str, Any] | None = No
         "ok": False,
         "error": f"unsupported route: {method} {path}",
     }
+
+
+def dispatch_request(method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+    normalized_method = str(method).upper()
+    normalized_payload = payload or {}
+    requires_execution_slot = normalized_method == "POST" and path in _EXECUTION_PATHS
+    if not requires_execution_slot:
+        return _dispatch_request(normalized_method, path, normalized_payload)
+
+    if not _EXECUTION_SLOT.acquire(blocking=False):
+        return HTTPStatus.CONFLICT, {
+            "ok": False,
+            "status": "busy",
+            "error_code": "session_busy",
+            "error": "another validation or backtest session is already running",
+            "retryable": True,
+        }
+    try:
+        return _dispatch_request(normalized_method, path, normalized_payload)
+    finally:
+        _EXECUTION_SLOT.release()
 
 
 class OpenClawRequestHandler(BaseHTTPRequestHandler):

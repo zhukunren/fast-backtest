@@ -346,3 +346,19 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
     assert "decision" not in stdout_payload
     assert "next_action" not in stdout_payload
     assert file_payload == stdout_payload
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "strategy.module=strategy_library.generated.other",
+        "backtest.start_time=19900101",
+        "panel.source=mysql",
+        "panel.path=outside.parquet",
+        "joblib.n_jobs=16",
+        "paths.output=outside",
+    ],
+)
+def test_agent_strategy_backtest_rejects_identity_and_storage_overrides(item) -> None:
+    with pytest.raises(ValueError, match="identity or storage override"):
+        agent_strategy_backtest.parse_override_items([item])

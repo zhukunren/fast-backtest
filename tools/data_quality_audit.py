@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality  # noqa: E402
 from core.data_quality import read_panel_manifest  # noqa: E402
+from core.research_identity import sha256_file  # noqa: E402
 
 
 def build_audit_env(*, sample_size: int) -> dict[str, str]:
@@ -167,40 +168,149 @@ def _read_tabular(path: Path) -> pd.DataFrame:
     raise ValueError(f"unsupported tabular input type: {path}")
 
 
+def _panel_manifest_path(input_path: Path) -> Path:
+    if input_path.suffix.casefold() == ".parquet":
+        return input_path.with_suffix(".manifest.json")
+    return input_path
+
+
+def _panel_path_from_manifest(manifest_path: Path, payload: dict[str, Any]) -> Path:
+    declared = str(payload.get("output") or "").strip()
+    if declared:
+        declared_path = Path(declared)
+        if declared_path.is_absolute():
+            return declared_path.resolve()
+        candidates = (
+            (manifest_path.parent / declared_path).resolve(),
+            (ROOT / declared_path).resolve(),
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return candidates[0]
+
+    suffix = ".manifest.json"
+    name = manifest_path.name
+    if name.casefold().endswith(suffix):
+        return manifest_path.with_name(f"{name[:-len(suffix)]}.parquet")
+    return manifest_path.with_suffix(".parquet")
+
+
+def _identity_issue(*, code: str, message: str) -> dict[str, Any]:
+    return {
+        "severity": "error",
+        "code": str(code),
+        "message": str(message),
+        "count": 1,
+        "sample": [],
+    }
+
+
+def _append_identity_issue(report: dict[str, Any], *, code: str, message: str) -> None:
+    issues = report.setdefault("issues", [])
+    if not isinstance(issues, list):
+        issues = []
+        report["issues"] = issues
+    issues.append(_identity_issue(code=code, message=message))
+    report["ok"] = False
+
+
 def run_panel_manifest_audit(
     *,
     input_path: Path,
     required_columns: tuple[str, ...],
 ) -> dict[str, Any]:
-    if not input_path:
+    if str(input_path).strip() in {"", "."}:
         input_path = ROOT / "data" / "panel_cache" / "stock_daily.parquet"
-    manifest_path = input_path.with_suffix(".manifest.json") if input_path.suffix.lower() == ".parquet" else input_path
-    try:
-        payload = read_panel_manifest(manifest_path)
-        report = audit_panel_manifest_payload(payload, source=str(manifest_path), required_columns=required_columns)
-        report_payload = report.to_dict()
-    except Exception as exc:
+    input_path = input_path.resolve()
+    manifest_path = _panel_manifest_path(input_path)
+    panel_path = input_path if input_path.suffix.casefold() == ".parquet" else Path()
+    identity: dict[str, Any] = {
+        "panel_path": str(panel_path) if str(panel_path) != "." else "",
+        "manifest_path": str(manifest_path),
+        "declared_sha256": "",
+        "actual_sha256": "",
+        "verified": False,
+    }
+
+    if not manifest_path.is_file():
         report_payload = {
             "artifact_type": "data_quality_report",
             "dataset_type": "panel_manifest",
             "source": str(manifest_path),
             "ok": False,
             "issues": [
-                {
-                    "severity": "error",
-                    "code": "manifest_read_failed",
-                    "message": str(exc),
-                    "count": 1,
-                    "sample": [],
-                }
+                _identity_issue(
+                    code="manifest_file_missing",
+                    message=f"panel manifest file does not exist: {manifest_path}",
+                )
             ],
         }
+    else:
+        try:
+            payload = read_panel_manifest(manifest_path)
+            report = audit_panel_manifest_payload(payload, source=str(manifest_path), required_columns=required_columns)
+            report_payload = report.to_dict()
+            if input_path.suffix.casefold() != ".parquet":
+                panel_path = _panel_path_from_manifest(manifest_path, payload)
+                identity["panel_path"] = str(panel_path)
+
+            declared_sha256 = str(payload.get("file_sha256") or "").strip().casefold()
+            identity["declared_sha256"] = declared_sha256
+            if not panel_path.is_file():
+                _append_identity_issue(
+                    report_payload,
+                    code="panel_file_missing",
+                    message=f"panel file referenced by manifest does not exist: {panel_path}",
+                )
+            elif not declared_sha256:
+                _append_identity_issue(
+                    report_payload,
+                    code="manifest_file_sha256_missing",
+                    message=f"panel manifest does not declare file_sha256: {manifest_path}",
+                )
+            else:
+                try:
+                    actual_sha256 = sha256_file(panel_path).casefold()
+                except OSError as exc:
+                    _append_identity_issue(
+                        report_payload,
+                        code="panel_file_hash_failed",
+                        message=f"failed to hash panel file {panel_path}: {exc}",
+                    )
+                else:
+                    identity["actual_sha256"] = actual_sha256
+                    identity["verified"] = actual_sha256 == declared_sha256
+                    if not identity["verified"]:
+                        _append_identity_issue(
+                            report_payload,
+                            code="panel_file_sha256_mismatch",
+                            message=(
+                                "panel file SHA-256 does not match manifest: "
+                                f"panel={panel_path} declared={declared_sha256} actual={actual_sha256}"
+                            ),
+                        )
+        except Exception as exc:
+            report_payload = {
+                "artifact_type": "data_quality_report",
+                "dataset_type": "panel_manifest",
+                "source": str(manifest_path),
+                "ok": False,
+                "issues": [
+                    _identity_issue(
+                        code="manifest_read_failed",
+                        message=f"failed to read panel manifest {manifest_path}: {exc}",
+                    )
+                ],
+            }
     return {
         "ok": bool(report_payload.get("ok")),
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "target": "panel-manifest",
         "input_path": str(input_path),
         "manifest_path": str(manifest_path),
+        "panel_path": str(panel_path) if str(panel_path) != "." else "",
+        "identity": identity,
         "report": report_payload,
     }
 

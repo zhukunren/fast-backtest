@@ -662,7 +662,7 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
             return_value=SimpleNamespace(
                 write_strategy_spec=lambda *args, **kwargs: None,
                 write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
-                plot_net_value=lambda df: seen.__setitem__("plot_called", True),
+                plot_net_value=lambda df: None,
             ),
         ),
         patch.object(

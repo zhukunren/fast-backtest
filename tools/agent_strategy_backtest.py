@@ -30,6 +30,17 @@ FIRST_CLASS_EVIDENCE = (
     "csv_artifacts",
     "json_artifacts",
 )
+PROTECTED_OVERRIDE_KEYS = frozenset(
+    {
+        "strategy.module",
+        "backtest.start_time",
+        "backtest.end_time",
+        "panel.path",
+        "panel.source",
+        "joblib.n_jobs",
+    }
+)
+PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
 
 
 def _json_safe(value: Any) -> Any:
@@ -77,6 +88,8 @@ def parse_override_items(items: Sequence[str]) -> dict[str, Any]:
             raise ValueError(f"override key cannot be blank: {item!r}")
         if _is_sensitive_key(key):
             raise ValueError(f"sensitive override is not allowed in agent runner: {key!r}")
+        if key in PROTECTED_OVERRIDE_KEYS or key.startswith(PROTECTED_OVERRIDE_PREFIXES):
+            raise ValueError(f"identity or storage override is not allowed in agent runner: {key!r}")
         try:
             value = json.loads(value_text)
         except json.JSONDecodeError:
@@ -135,8 +148,9 @@ def _module_slug(module: str) -> str:
 
 
 def default_output_dir(module: str) -> Path:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return DEFAULT_OUTPUT_ROOT / f"{_module_slug(module)}_{timestamp}"
+    from core.run_metadata import create_run_id
+
+    return DEFAULT_OUTPUT_ROOT / f"{_module_slug(module)}_{create_run_id()}"
 
 
 def build_precheck(
@@ -171,8 +185,26 @@ def build_precheck(
 
 def run_static_check(path: Path) -> dict[str, Any]:
     from tools.strategy_static_check import check_strategy_files
+    from tools.strategy_authoring.security import validate_strategy_path_security
 
-    return check_strategy_files([path])
+    payload = check_strategy_files([path])
+    try:
+        validate_strategy_path_security(path)
+    except Exception as exc:
+        payload["ok"] = False
+        payload["security"] = {"ok": False, "status": "fail", "error": str(exc)}
+        reports = payload.get("reports")
+        if isinstance(reports, list) and reports:
+            reports[0].setdefault("issues", []).append(
+                {
+                    "severity": "error",
+                    "code": "strategy_security_failed",
+                    "message": str(exc),
+                }
+            )
+    else:
+        payload["security"] = {"ok": True, "status": "pass"}
+    return payload
 
 
 def _coerce_n_jobs(raw: str) -> int:
@@ -225,6 +257,8 @@ def build_backtest_overrides(
         for key, value in extra_overrides.items():
             if _is_sensitive_key(str(key)):
                 raise ValueError(f"sensitive override is not allowed in agent runner: {key!r}")
+            if str(key) in PROTECTED_OVERRIDE_KEYS or str(key).startswith(PROTECTED_OVERRIDE_PREFIXES):
+                raise ValueError(f"identity or storage override is not allowed in agent runner: {key!r}")
             overrides[str(key)] = value
     return overrides
 
@@ -683,7 +717,7 @@ def _failure_payload(
     return payload
 
 
-def run_agent_strategy_backtest(
+def _run_agent_strategy_backtest_once(
     *,
     module_or_path: str,
     start_time: str,
@@ -873,9 +907,130 @@ def run_agent_strategy_backtest(
     return payload
 
 
+def run_agent_strategy_backtest(
+    *,
+    module_or_path: str,
+    start_time: str,
+    end_time: str,
+    output_dir: Path | None = None,
+    panel_source: str = "parquet",
+    panel_path: str = "",
+    n_jobs: str = "auto",
+    profile_timing: bool = False,
+    allow_outside_generated: bool = False,
+    skip_static_check: bool = False,
+    extra_overrides: Mapping[str, Any] | None = None,
+    min_return: float | None = None,
+    max_drawdown: float | None = None,
+    min_win_rate: float | None = None,
+    min_slots: tuple[int, int] | None = None,
+    strict_contract: bool = False,
+    campaign_id: str = "",
+    candidate_id: str = "",
+    campaign_db: str | Path | None = None,
+) -> dict[str, Any]:
+    campaign_id = str(campaign_id or "").strip()
+    candidate_id = str(candidate_id or "").strip()
+    db_path = Path(campaign_db or "output/codex_campaigns/campaigns.sqlite3")
+    if not db_path.is_absolute():
+        db_path = ROOT / db_path
+    module, path = resolve_strategy_target(module_or_path)
+    source_hash = ""
+    if path.is_file():
+        from core.research_identity import sha256_file
+
+        source_hash = sha256_file(path)
+    if campaign_id:
+        if not candidate_id:
+            return {
+                "ok": False,
+                "status": "campaign_precheck_failed",
+                "reason": "candidate_id is required when campaign_id is set",
+                "module": module,
+                "path": str(path),
+            }
+        if not source_hash:
+            return {
+                "ok": False,
+                "status": "campaign_precheck_failed",
+                "reason": "candidate source must exist before campaign registration",
+                "module": module,
+                "path": str(path),
+            }
+        try:
+            from core.research_campaign import register_candidate
+
+            register_candidate(
+                db_path,
+                campaign_id=campaign_id,
+                candidate_id=candidate_id,
+                source_sha256=source_hash,
+                module=module,
+            )
+        except Exception as exc:
+            return {
+                "ok": False,
+                "status": "campaign_precheck_failed",
+                "reason": str(exc),
+                "module": module,
+                "path": str(path),
+            }
+
+    payload = _run_agent_strategy_backtest_once(
+        module_or_path=module_or_path,
+        start_time=start_time,
+        end_time=end_time,
+        output_dir=output_dir,
+        panel_source=panel_source,
+        panel_path=panel_path,
+        n_jobs=n_jobs,
+        profile_timing=profile_timing,
+        allow_outside_generated=allow_outside_generated,
+        skip_static_check=skip_static_check,
+        extra_overrides=extra_overrides,
+        min_return=min_return,
+        max_drawdown=max_drawdown,
+        min_win_rate=min_win_rate,
+        min_slots=min_slots,
+        strict_contract=strict_contract,
+    )
+    payload["identity"] = {
+        "strategy_source_sha256": source_hash,
+        "strategy_module": module,
+    }
+    payload["research_governance"] = {
+        "role": "discovery",
+        "campaign_id": campaign_id,
+        "candidate_id": candidate_id,
+        "campaign_db": str(db_path) if campaign_id else "",
+    }
+    if campaign_id:
+        from core.research_campaign import record_attempt
+
+        record_attempt(
+            db_path,
+            campaign_id=campaign_id,
+            candidate_id=candidate_id,
+            source_sha256=source_hash,
+            phase="discovery",
+            status=str(payload.get("status") or "unknown"),
+            run_ref=str(payload.get("run_id") or payload.get("output_dir") or ""),
+            payload={
+                "ok": bool(payload.get("ok")),
+                "objective": payload.get("objective", {}),
+                "reason": payload.get("reason", ""),
+            },
+        )
+    out_dir = str(payload.get("output_dir") or "").strip()
+    if out_dir:
+        _write_json(Path(out_dir) / "summary.json", payload)
+    return payload
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run one generated strategy through static checks and the V1 backtest chain.",
+        allow_abbrev=False,
     )
     parser.add_argument("--module", required=True, help="Strategy module or repo-relative .py path.")
     parser.add_argument("--start-time", required=True, help="Backtest start date, YYYYMMDD.")
@@ -893,6 +1048,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
     parser.add_argument("--strict-contract", action="store_true", help="Treat incomplete research-contract fields as non-promotable.")
+    parser.add_argument("--campaign-id", default="", help="Pre-registered Codex search campaign id.")
+    parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
+    parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
     parser.add_argument("--json-out", default="", help="Optional copy of summary JSON.")
     return parser
 
@@ -922,6 +1080,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_win_rate=args.min_win_rate,
             min_slots=min_slots,
             strict_contract=bool(args.strict_contract),
+            campaign_id=str(args.campaign_id or "").strip(),
+            candidate_id=str(args.candidate_id or "").strip(),
+            campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
         )
     except Exception as exc:
         payload = {

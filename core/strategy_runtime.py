@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import importlib
 from threading import RLock
-from typing import Any, cast
+from typing import cast
 
 from core.exceptions import StrategyError
 from core.strategy_protocol import StrategyLike, TradeFunction

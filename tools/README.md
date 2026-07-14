@@ -22,6 +22,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/quality_gate.py`：统一质量门禁。
 - `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
 - `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起审计、边界、smoke、性能和维护性检查。
+- `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 以上只允许具名精确预算，预算不得增长或过期滞留。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/ci_smoke.py`：本地轻量 CI。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -30,6 +31,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 python tools/quality_gate.py --dry-run
 python tools/audit_full_release.py
 python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
+python tools/full_quality_gate.py --profile ci
 python tools/ci_smoke.py
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
@@ -74,6 +76,7 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 - `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
 - `tools/compare_post_burst_reclaim_paths.py`：`codex_post_burst_quiet_reclaim` 专用路径一致性对比；用同一份 Parquet 行情对比 `source_off_like` 逐股路径和 `panel_signals` 快路径，避免无 MySQL 密码时无法验证迁移。
 - `tools/audit_maintainability.py`：活动源码超长文件预算，防止复杂度继续膨胀。
+- `tools/audit_complexity.py`：复杂度热点精确预算；与大文件预算一样覆盖 tracked/untracked 活动源码范围。
 
 ```powershell
 python tools/perf_smoke.py --repeat-runs 3
@@ -84,7 +87,10 @@ python tools/run_long_window_validation.py --case mysql_real --start-date 202401
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 python tools/compare_post_burst_reclaim_paths.py --stock-limit 0 --n-jobs 24
 python tools/audit_maintainability.py
+python tools/audit_complexity.py
 ```
+
+CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普通用户安装仍使用 `requirements.txt`/`pyproject.toml` 的兼容下界；复现 CI 时追加 `-c constraints-ci.txt`。
 
 ## 数据
 
@@ -121,21 +127,25 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
-- `tools/agent_strategy_backtest.py`：agent 单候选策略回测 runner；限制默认策略目录为 `strategy_library/generated/`，先跑静态检查，再用主链 override 回测，并写出 `request/precheck/static_check/overrides/metrics/strategy_spec/contract_check/protocol/objective/summary` JSON；`summary` 包含建议性的 `suggested_decision/suggested_next_action`，用于 AI 快速导航下一步，但不限制 Codex 继续阅读源码、日志、CSV 和 run metadata。
+- `tools/codex_strategy.py`：Codex 唯一主动 backtest / validate 入口；使用受限子进程，禁止安全检查绕过并限制写入根。
+- `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
+- `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
 - `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
-- `tools/validate_strategy.py`：策略验真。
-- `tools/build_validation_protocol.py`：生成 rolling OOS / walk-forward 策略验真协议。
+- `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具。
+- `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
 
 ```powershell
-python tools/agent_strategy_backtest.py --module strategy_library.generated.agent_demo_alpha --start-time 20240101 --end-time 20260626 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
+$sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
+python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
+python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --campaign-id demo_20260714 --candidate-id c001 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
-python tools/validate_strategy.py --module strategy_library.builtin.offline_smoke
+python tools/codex_strategy.py validate --module strategy_library.builtin.offline_smoke
 python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10

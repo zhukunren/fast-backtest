@@ -513,7 +513,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "inferHoldingDays(buyDate, sellDate)" in detail_source
     assert "readRateValue(returnRateValue)" in detail_source
     assert "ReturnHeatmapPanel" in detail_source
-    assert '<ReturnHeatmapPanel :data="netValue" />' in detail_source
+    assert '<ReturnHeatmapPanel :data="visibleNetValue" />' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 

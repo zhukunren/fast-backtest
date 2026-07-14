@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from config import get_session_config
 from backtest.engine_one_stock_signals import _apply_trade_func_and_state_machine, _build_signal_payload
 from core.constants import (
     COL_STOCK_CODE,
@@ -41,6 +42,35 @@ def _trade_func(df: pd.DataFrame) -> pd.DataFrame:
     out[SIGNAL_COL_SELL_RAW] = pd.Series([False, False, True], index=out.index, dtype=bool)
     out["score"] = [1.0, 2.0, 3.0]
     return out
+
+
+def test_apply_trade_func_binds_worker_session_config() -> None:
+    cfg = SimpleNamespace(
+        run=SimpleNamespace(apply_timing_in_trade_function=False),
+        marker="worker-config",
+    )
+    seen: list[object] = []
+
+    def trade_func(df: pd.DataFrame) -> pd.DataFrame:
+        seen.append(get_session_config())
+        return _trade_func(df)
+
+    out_df, _trade_sec, _state_sec, _t1_stats, skip_reason = _apply_trade_func_and_state_machine(
+        _base_price_df(),
+        trade_func=trade_func,
+        spec=SimpleNamespace(sort_spec=[("score", False)], use_index_timing=False),
+        cfg=cfg,
+        stock_code="AAA.SZ",
+        offset_days=0,
+        start_eval=None,
+        end_eval=None,
+        shift_t1_sell=False,
+        aggregate_t1_stats=False,
+    )
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert seen == [cfg]
 
 
 def test_apply_trade_func_and_state_machine_handles_copy_on_write_raw_signals():

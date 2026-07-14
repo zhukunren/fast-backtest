@@ -8,14 +8,13 @@ import json
 import os
 from pathlib import Path
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError, StrategyError
-from core.strategy_protocol import PanelFeatureFunction, PanelSignalFunction
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -413,7 +412,6 @@ def _validate_panel_manifest(
     min_ts = _parse_date_yyyymmdd_or_iso(manifest.get("min_trade_date"))
     max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
     if start_ts is not None and min_ts is not None and min_ts > start_ts:
         raise DataValidationError(
             f"Parquet panel manifest 起始日期不足: min_trade_date={min_ts.date()} start_date={start_ts.date()}"
@@ -565,7 +563,7 @@ def read_price_panel_from_parquet(
         raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {exc}") from exc
     except DataValidationError:
         raise
-    except Exception as exc:
+    except Exception:
         try:
             raw = _read_parquet_with_pandas(panel_path=panel_path, columns=requested)
         except ImportError as import_exc:

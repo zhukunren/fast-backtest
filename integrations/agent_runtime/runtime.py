@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from integrations.agent_runtime.memory_store import record_experiment
 from integrations.agent_runtime.result_pack import DEFAULT_AGENT_RUNS_DIR, pack_run_result
 from integrations.openclaw import runtime as openclaw_runtime
 
@@ -784,14 +783,11 @@ def run_backtest(
         )
         final_result["pack_result"] = pack_result
     if record_memory:
-        memory_result = record_experiment(
-            backtest_result=final_result,
-            validation_result=validation_result,
-            request=request,
-            pack_result=pack_result,
-            memory_root=memory_root,
-        )
-        final_result["memory_result"] = memory_result
+        final_result["memory_result"] = {
+            "ok": False,
+            "status": "removed_use_codex_campaign_sqlite",
+            "memory_root": str(memory_root or ""),
+        }
     return final_result
 
 
@@ -855,14 +851,11 @@ def run_offline_smoke(
         )
         final_result["pack_result"] = pack_result
     if record_memory:
-        memory_result = record_experiment(
-            backtest_result=final_result,
-            validation_result=validation_result,
-            request=request,
-            pack_result=pack_result,
-            memory_root=memory_root,
-        )
-        final_result["memory_result"] = memory_result
+        final_result["memory_result"] = {
+            "ok": False,
+            "status": "removed_use_codex_campaign_sqlite",
+            "memory_root": str(memory_root or ""),
+        }
     return final_result
 
 
@@ -890,7 +883,6 @@ __all__ = [
     "module_to_path",
     "parse_override_items",
     "pack_run_result",
-    "record_experiment",
     "resolve_run_dir",
     "run_backtest",
     "run_offline_smoke",

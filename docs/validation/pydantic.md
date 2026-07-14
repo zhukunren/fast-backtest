@@ -45,6 +45,11 @@ python tools/run_curated_regression.py --group gate
 
 - `docs/agent/AI_STRATEGY_FACTORY.md` 中的可审计证据协议是研究记录和候选晋级约束，不属于
   Pydantic 行级校验模型，也不应接入默认回测热路径。
+- `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
+  Bonferroni 和 engine/protocol 可比性同样属于研究治理，不属于 Pydantic 行级校验。Codex 是
+  唯一主动 agent；`tools/codex_strategy.py` / `tools/codex_campaign.py` 是治理入口。
+  sealed protocol 语义 hash 必须在候选 discovery 前预注册，这一门禁也不受
+  `PYDANTIC_VALIDATE` 开关影响。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
 - 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
@@ -73,6 +78,7 @@ python tools/run_curated_regression.py --group gate
 - 策略验真协议窗口必须落在当前数据 manifest 覆盖范围内；默认 full-window 起点使用
   `20240102`，避免早于 Parquet panel 最早交易日。
 - `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
-  文件 hash、source 配置 hash 和逐股票覆盖摘要；缺 hash 或逐股票覆盖会生成 warning。
+  source 配置 hash 和逐股票覆盖摘要；CLI 还会重算当前 Parquet 实际 SHA-256。
+  panel/manifest 缺失、`file_sha256` 缺失或实际内容不匹配都是 hard failure，不是 warning。
 - `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等
   非价格数据的可见时间检查；缺少 `available_at` 或出现未来可见时间会失败。

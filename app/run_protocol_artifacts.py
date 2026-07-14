@@ -16,6 +16,8 @@ from core.artifact_schema import (
     ROBUSTNESS_REPORT_SCHEMA_VERSION,
     artifact_schema_fields,
 )
+from core.experiment_registry import record_experiment
+from core.research_identity import panel_data_identity, strategy_source_identity
 
 from .runtime import RuntimeContext
 
@@ -399,11 +401,14 @@ def _runtime_universe_payload(ctx: RuntimeContext) -> dict[str, Any]:
 def build_compiled_plan(ctx: RuntimeContext, meta: dict[str, Any]) -> dict[str, Any]:
     config = meta.get("config") if isinstance(meta, dict) else {}
     strategy_spec = meta.get("strategy_meta") if isinstance(meta, dict) else None
+    strategy_module = getattr(getattr(ctx.cfg, "strategy", None), "module", None)
+    repo_root = Path(getattr(getattr(ctx.cfg, "paths", None), "repo_root", Path.cwd()))
     plan = {
         **artifact_schema_fields("compiled_plan", COMPILED_PLAN_SCHEMA_VERSION),
         "run_id": ctx.run_id,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "strategy_module": getattr(getattr(ctx.cfg, "strategy", None), "module", None),
+        "strategy_module": strategy_module,
+        "strategy_source": strategy_source_identity(str(strategy_module or ""), repo_root=repo_root),
         "strategy_spec": strategy_spec,
         "risk_control": meta.get("risk_control") if isinstance(meta, dict) else None,
         "execution_policy": meta.get("execution_policy") if isinstance(meta, dict) else None,
@@ -418,12 +423,14 @@ def build_compiled_plan(ctx: RuntimeContext, meta: dict[str, Any]) -> dict[str, 
             "mysql": _json_safe(config.get("mysql", {})) if isinstance(config, dict) else {},
             "data_manifest": meta.get("data_manifest") if isinstance(meta, dict) else None,
             "price_l2_cache": meta.get("price_l2_cache") if isinstance(meta, dict) else None,
+            "panel_identity": panel_data_identity(ctx.cfg, verify_content=False),
         },
         "portfolio": _json_safe(config.get("portfolio", {})) if isinstance(config, dict) else {},
         "transaction_cost": _json_safe(config.get("transaction_cost", {})) if isinstance(config, dict) else {},
         "trade_constraints": _json_safe(config.get("trade_constraints", {})) if isinstance(config, dict) else {},
     }
     plan["strategy_spec_hash"] = _stable_hash(strategy_spec or {})
+    plan["strategy_source_hash"] = str(plan["strategy_source"].get("sha256") or "")
     plan["config_hash"] = _stable_hash(config or {})
     plan["compiled_plan_hash"] = _stable_hash({key: value for key, value in plan.items() if key != "compiled_plan_hash"})
     return plan
@@ -699,10 +706,6 @@ def record_run_experiment(
     compiled_plan: dict[str, Any] | None = None,
     robustness_report: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    try:
-        from integrations.agent_runtime.memory_store import record_experiment
-    except Exception:
-        return None
     status = str(audit_report.get("status") or "").casefold()
     protocol = _experiment_protocol_payload(
         compiled_plan=compiled_plan,

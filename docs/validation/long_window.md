@@ -19,6 +19,20 @@ python tools/run_long_window_validation.py --allow-skip-on-error
 CI or nightly jobs should omit `--allow-skip-on-error`, so missing data,
 misconfigured credentials, or performance-budget failures stop the run.
 
+## Scheduled Validation
+
+`.github/workflows/nightly-long-window.yml` runs the fixed 2024-01-01 through
+2025-12-31 window at 02:30 Asia/Shanghai on business days. It uses the
+`self-hosted`, `windows`, and `long-window-data` runner labels because the
+runner must own `data/panel_cache/stock_daily.parquet`, its matching manifest,
+and private local configuration. The profile reads selected stock codes from
+the Parquet manifest rather than enumerating MySQL tables.
+
+The workflow deliberately does not use `--allow-skip-on-error`. A missing
+snapshot, unavailable MySQL instance, invalid credentials, or failed profile
+must fail the job. It uploads the wrapper report and profile JSON from
+`output/tools/long_window_validation/` on every run for diagnosis.
+
 ## Performance Budget
 
 Pass a budget file when the run should enforce elapsed or stage limits:
@@ -36,6 +50,6 @@ The wrapper writes:
 
 ## Data Requirements
 
-The default `mysql_real` case depends on local MySQL or configured panel data.
-Secrets must come from environment variables such as `MYSQL_PASSWORD`; do not
-commit local credentials or generated reports.
+The `mysql_real` case supports either local MySQL or a configured Parquet
+panel. Secrets must come from environment variables such as `MYSQL_PASSWORD`;
+do not commit local credentials or generated reports.

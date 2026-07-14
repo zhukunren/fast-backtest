@@ -690,7 +690,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         require_board_member = bool(board_codes)
     # </editable>
 
-    timing_ok = apply_timing_filter(
+    apply_timing_filter(
         df,
         build_time_ok=build_time_ok,
         use_index_timing=use_index_timing,

@@ -355,7 +355,8 @@ def _coerce_rank_spec(raw: object, *, index: int) -> MarketRankSpec:
     if isinstance(raw, dict):
         getter = raw.get
     else:
-        getter = lambda name, default=None: getattr(raw, name, default)
+        def getter(name, default=None):
+            return getattr(raw, name, default)
     required = ("feature_col", "rank_col", "pct_col", "count_col", "ascending")
     missing = [name for name in required if getter(name, None) is None or str(getter(name, "")).strip() == ""]
     if missing:
@@ -386,7 +387,8 @@ def _coerce_aggregate_spec(raw: object, *, index: int) -> MarketAggregateSpec:
     if isinstance(raw, dict):
         getter = raw.get
     else:
-        getter = lambda name, default=None: getattr(raw, name, default)
+        def getter(name, default=None):
+            return getattr(raw, name, default)
     required = ("source_col", "output_col", "agg")
     missing = [name for name in required if getter(name, None) is None or str(getter(name, "")).strip() == ""]
     if missing:

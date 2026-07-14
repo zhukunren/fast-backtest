@@ -39,9 +39,18 @@ def _build_env_overrides(
     profile_timing: bool = False,
     panel_source: str = "off",
     panel_path: Path | str | None = None,
+    output_root: Path | str | None = None,
 ) -> dict[str, str]:
+    isolated_output_root = Path(output_root) if output_root is not None else sample_dir / "output"
+    isolated_output_root = isolated_output_root.resolve()
     overrides = {
         "LOCAL_DATA_DIR": str(sample_dir.resolve()),
+        "SIGNAL_DATA_DIR": str(isolated_output_root / "signal_data"),
+        "STOCK_DATA_DIR": str(isolated_output_root / "stock_data"),
+        "TRADE_DATA_DIR": str(isolated_output_root / "trade_data"),
+        "RETURN_DATE_DIR": str(isolated_output_root / "return_date"),
+        "RETURN_DATE_WITH_RETURNS_DIR": str(isolated_output_root / "return_date_with_returns"),
+        "NET_VALUE_UNIQUE_DATE_DIR": str(isolated_output_root / "net_value_unique_date"),
         "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
         "FAST_PIPELINE": "1",
         "COMPUTE_METRICS": "1",
@@ -96,6 +105,7 @@ def with_test_env(
     profile_timing: bool = False,
     panel_source: str = "off",
     panel_path: Path | str | None = None,
+    output_root: Path | str | None = None,
 ):
     return temporary_env(
         _build_env_overrides(
@@ -103,6 +113,7 @@ def with_test_env(
             profile_timing=profile_timing,
             panel_source=panel_source,
             panel_path=panel_path,
+            output_root=output_root,
         )
     )
 

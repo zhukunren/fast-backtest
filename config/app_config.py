@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import configparser
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from collections.abc import Iterator
 from typing import Optional
@@ -31,6 +32,12 @@ from .sections import (
     build_trade_constraints,
     build_transaction_cost,
     build_tushare,
+)
+
+
+_SESSION_CONFIG: ContextVar[AppConfig | None] = ContextVar(
+    "session_config",
+    default=None,
 )
 
 
@@ -138,6 +145,25 @@ def get_config(*, reload: bool = False, cache: ConfigCache | None = None) -> App
     """
     cache_state = cache if cache is not None else get_global_config_cache()
     return cache_state.get(load_config, reload=reload, fingerprint_loader=_config_env_fingerprint)
+
+
+def get_session_config() -> AppConfig:
+    """Return the config bound to the current run, falling back to the process cache."""
+    config = _SESSION_CONFIG.get()
+    return config if config is not None else get_config()
+
+
+@contextmanager
+def session_config_scope(config: AppConfig | None) -> Iterator[AppConfig | None]:
+    """Bind an immutable config to the current thread/task for strategy callbacks."""
+    if config is None:
+        yield _SESSION_CONFIG.get()
+        return
+    token = _SESSION_CONFIG.set(config)
+    try:
+        yield config
+    finally:
+        _SESSION_CONFIG.reset(token)
 
 
 def clear_config_cache(*, cache: ConfigCache | None = None) -> None:

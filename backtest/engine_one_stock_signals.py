@@ -9,6 +9,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from config import session_config_scope
 from core.dataframe_schema import normalize_trade_output
 from core.constants import (
     COL_STOCK_CODE,
@@ -155,7 +156,8 @@ def _apply_trade_func_and_state_machine(
     t1_stats = {"shift": 0, "shift_fail": 0}
     t_trade_start = time.perf_counter()
     try:
-        df = trade_func(df)
+        with session_config_scope(cfg):
+            df = trade_func(df)
     except Exception as exc:
         raise StrategyError(f"{stock_code}: trade_function 执行失败: {exc}") from exc
     t_trade_func_sec = time.perf_counter() - t_trade_start

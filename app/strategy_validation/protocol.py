@@ -118,6 +118,10 @@ def load_protocol(path: str | Path) -> StrategyValidationProtocol:
         defaults=ensure_dict(payload.get("defaults"), label="protocol.defaults"),
         cases=tuple(cases),
         gates=tuple(gates),
+        research_governance=ensure_dict(
+            payload.get("research_governance"),
+            label="protocol.research_governance",
+        ),
     )
 
 
@@ -129,6 +133,7 @@ def protocol_to_dict(protocol: StrategyValidationProtocol) -> dict[str, Any]:
         "defaults": dict(protocol.defaults),
         "cases": [serialize_dataclass(item) for item in protocol.cases],
         "gates": [serialize_dataclass(item) for item in protocol.gates],
+        "research_governance": dict(protocol.research_governance),
     }
 
 

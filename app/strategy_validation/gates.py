@@ -181,7 +181,14 @@ def build_verdict(
     case_results: Mapping[str, dict[str, Any]],
     gate_results: list[dict[str, Any]],
     protocol: StrategyValidationProtocol,
+    *,
+    preflight: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    preflight_failures = [
+        dict(item)
+        for item in (preflight or {}).get("issues", []) or []
+        if isinstance(item, dict) and str(item.get("severity") or "error").casefold() == "error"
+    ]
     failed_required_cases = [
         {
             "case": name,
@@ -201,7 +208,25 @@ def build_verdict(
         for item in gate_results
         if str(item.get("level") or "hard") == "warn" and not bool(item.get("passed"))
     ]
-    passed = not failed_required_cases and not failed_hard_gates
+    trust_failures: list[dict[str, Any]] = []
+    for name, case_result in case_results.items():
+        if not bool(case_result.get("gate_required", True)):
+            continue
+        meta = case_result.get("meta")
+        meta = meta if isinstance(meta, Mapping) else {}
+        audit = meta.get("audit")
+        audit = audit if isinstance(audit, Mapping) else {}
+        audit_status = str(audit.get("status") or "missing").casefold()
+        if audit_status not in {"pass", "warn"}:
+            trust_failures.append(
+                {
+                    "case": name,
+                    "kind": "research_audit",
+                    "status": audit_status or "missing",
+                    "error": "required case research audit did not pass",
+                }
+            )
+    passed = not preflight_failures and not failed_required_cases and not failed_hard_gates and not trust_failures
     return {
         "passed": passed,
         "decision": "PASS" if passed else "REJECT",
@@ -209,6 +234,8 @@ def build_verdict(
         "required_case_failures": failed_required_cases,
         "hard_gate_failures": failed_hard_gates,
         "warn_gate_failures": failed_warn_gates,
+        "preflight_failures": preflight_failures,
+        "trust_failures": trust_failures,
         "required_case_count": sum(1 for item in case_results.values() if bool(item.get("gate_required", True))),
         "hard_gate_count": sum(1 for item in gate_results if str(item.get("level") or "hard") == "hard"),
         "warn_gate_count": sum(1 for item in gate_results if str(item.get("level") or "hard") == "warn"),

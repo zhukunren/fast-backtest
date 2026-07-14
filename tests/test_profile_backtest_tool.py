@@ -71,6 +71,35 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
     assert payload["stage_timings_sec"] == {"run_signal_pipeline": 0.2}
 
 
+def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> None:
+    panel_path = tmp_path / "stock_daily.parquet"
+    panel_path.with_suffix(".manifest.json").write_text(
+        json.dumps(
+            {
+                "symbol_coverage": [
+                    {"stock_code": "600001.SH"},
+                    {"stock_code": "000001.SZ"},
+                    {"stock_code": "830001.BJ"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = SimpleNamespace(
+        panel=SimpleNamespace(source="parquet", path=str(panel_path)),
+        paths=SimpleNamespace(repo_root=tmp_path),
+        backtest=SimpleNamespace(exclude_bj=True, universe_prefixes=("00", "60")),
+    )
+
+    stock_codes = profile_backtest._resolve_mysql_profile_stock_codes(
+        cfg,
+        raw_stock_codes="",
+        stock_limit=1,
+    )
+
+    assert stock_codes == ("000001.SZ",)
+
+
 def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
     calls: dict[str, object] = {}
     cfg = SimpleNamespace(

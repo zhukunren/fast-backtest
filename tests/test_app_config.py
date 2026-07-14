@@ -186,6 +186,20 @@ def test_config_cache_scope_restores_previous_cache_value() -> None:
     assert app_config.get_config(cache=cache) == "outer"
 
 
+def test_session_config_scope_is_nested_and_does_not_mutate_global_cache() -> None:
+    cache = app_config.create_config_cache()
+    cache.replace("global")
+
+    assert app_config.get_session_config() != "outer"
+    with app_config.session_config_scope("outer"):
+        assert app_config.get_session_config() == "outer"
+        with app_config.session_config_scope("inner"):
+            assert app_config.get_session_config() == "inner"
+        assert app_config.get_session_config() == "outer"
+
+    assert app_config.get_config(cache=cache) == "global"
+
+
 def test_replace_config_cache_returns_previous_value() -> None:
     cache = app_config.create_config_cache()
 

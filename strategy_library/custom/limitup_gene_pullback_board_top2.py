@@ -171,6 +171,7 @@ def _load_board_strength_snapshot(
     board_intraday_weight: float,
     board_ret1_min: float,
     board_intraday_min: float,
+    cfg,
 ) -> pd.DataFrame:
     rows: list[pd.DataFrame] = []
     failed_boards: list[tuple[str, str]] = []
@@ -276,11 +277,12 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     board_code = str(board_code or "").strip()
     if not board_code:
         raise ValueError("board_code 不能为空")
-    _cfg, start_date, end_date = _resolve_window(board_code)
+    cfg, start_date, end_date = _resolve_window(board_code)
     snapshot = _load_board_strength_snapshot(
         start_date,
         end_date,
         *_board_strength_snapshot_params(),
+        cfg,
     )
     board_df = snapshot.loc[snapshot["board_code"] == board_code, ["trade_date", "board_time_ok"]].copy()
     if board_df.empty:

@@ -17,10 +17,10 @@ _BOARD_COLUMNS = ["trade_date", "close", "volume", "open", "high", "low"]
 
 def resolve_backtest_window(symbol_code: str) -> tuple[Any, str, str]:
     """Return cfg/start/end with offset handled once in the fixed runtime layer."""
-    from config import get_config
+    from config import get_session_config
     from data import compute_trade_date_offset
 
-    cfg = get_config()
+    cfg = get_session_config()
     start_date = str(cfg.backtest.start_time)
     end_date = str(cfg.backtest.end_time)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)

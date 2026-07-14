@@ -121,6 +121,7 @@ STRATEGY_META = {
     "use_board_timing": False,
     "board_index_codes": [],
     "require_board_member": False,
+    "runtime_parameters": dict(PARAMS),
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
     "risk_control": {

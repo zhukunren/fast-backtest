@@ -9,10 +9,10 @@ from data.timing_readers import read_board_index_for_timing, read_index_for_timi
 
 def resolve_backtest_window(symbol_code: str) -> tuple[object, str, str]:
     """Resolve the configured backtest window for strategy timing helpers."""
-    from config import get_config
+    from config import get_session_config
     from data import compute_trade_date_offset
 
-    cfg = get_config()
+    cfg = get_session_config()
     start_date = str(cfg.backtest.start_time)
     end_date = str(cfg.backtest.end_time)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
@@ -65,10 +65,10 @@ def read_board_timing_frame(
 
 
 def resolve_main_limit_percent_for_strategy() -> float:
-    from config import get_config
+    from config import get_session_config
     from trading.market_rules import resolve_main_limit_percent
 
-    return resolve_main_limit_percent(cfg=get_config())
+    return resolve_main_limit_percent(cfg=get_session_config())
 
 
 __all__ = [

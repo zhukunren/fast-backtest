@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from contextlib import nullcontext
 from collections.abc import Sequence
+from threading import RLock
 from typing import Any, Callable, Mapping
 
-from config import AppConfig, apply_config_overrides
+from config import AppConfig, apply_config_overrides, session_config_scope
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from core.portfolio_engine import is_fixed_rebalance_portfolio_engine
 from core.runtime_flags import runtime_flags_scope
@@ -23,6 +24,9 @@ from .session_metadata import (
     write_failed_metadata,
     write_running_metadata,
 )
+
+
+_SESSION_RUN_LOCK = RLock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,9 +260,10 @@ def run_backtest_session(
     )
     strategy = None
     result = None
-    with runtime_flags_scope(
+    with _SESSION_RUN_LOCK, session_config_scope(cfg), runtime_flags_scope(
         quiet=bool(cfg.run.quiet),
         tag_log_path=ctx.tag_log_path,
+        sync_env=False,
     ):
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:

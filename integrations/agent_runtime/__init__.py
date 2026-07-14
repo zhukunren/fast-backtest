@@ -1,8 +1,8 @@
-"""Project-specific agent runtime skeleton.
+"""Deprecated compatibility exports for the former generic agent runtime.
 
-This package is reserved as the future canonical namespace for repo-local
-agent tooling. During the transition period, the active implementation still
-lives under ``integrations.openclaw``.
+Codex-only workflows use ``tools.codex_strategy`` and
+``tools.codex_campaign``. This package remains importable for old scripts and
+payload contracts, but it is not an active agent or a canonical entrypoint.
 """
 
 from .runtime import (
@@ -15,7 +15,6 @@ from .runtime import (
     load_run_pack,
     module_to_path,
     pack_run_result,
-    record_experiment,
     resolve_run_dir,
     run_backtest,
     run_offline_smoke,
@@ -36,7 +35,6 @@ __all__ = [
     "module_to_path",
     "pack_run_result",
     "promote_candidate",
-    "record_experiment",
     "resolve_run_dir",
     "run_backtest",
     "run_offline_smoke",

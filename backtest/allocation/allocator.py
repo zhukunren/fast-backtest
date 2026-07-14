@@ -13,7 +13,7 @@ from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
 )
-from core.constants import DIRECTION_BUY, DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
 from core.logging import log_info, log_warn

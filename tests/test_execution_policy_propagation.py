@@ -15,7 +15,6 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.allocation.allocator import build_trade_segments
-from config import get_config
 from core.exceptions import ConfigurationError, DataValidationError
 
 

@@ -7,6 +7,7 @@ import importlib
 import importlib.util
 import logging
 import os
+import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -64,7 +65,7 @@ def _require_strategy_callable(
     )
 
 
-def import_strategy_module(module_path: str) -> ModuleType:
+def import_strategy_module(module_path: str, *, reload_module: bool = False) -> ModuleType:
     """
     Import strategy from Python module path or file path.
 
@@ -73,6 +74,8 @@ def import_strategy_module(module_path: str) -> ModuleType:
     via ``ALLOW_UNSAFE_STRATEGY_PATH=1``.
     """
     try:
+        if reload_module and module_path in sys.modules:
+            return importlib.reload(sys.modules[module_path])
         return importlib.import_module(module_path)
     except ImportError:
         path = Path(module_path)
@@ -114,7 +117,12 @@ def import_strategy_module(module_path: str) -> ModuleType:
 # Strategy loading & validation
 # ---------------------------------------------------------------------------
 
-def load_strategy(module_path: str, *, engine: str = "v1") -> BaseStrategy:
+def load_strategy(
+    module_path: str,
+    *,
+    engine: str = "v1",
+    reload_module: bool = False,
+) -> BaseStrategy:
     """
     动态加载策略模块
 
@@ -127,7 +135,7 @@ def load_strategy(module_path: str, *, engine: str = "v1") -> BaseStrategy:
     """
     if str(engine or "v1").strip().lower() != "v1":
         raise ValueError(f"不支持的策略引擎: {engine}")
-    module: Any = import_strategy_module(module_path)
+    module: Any = import_strategy_module(module_path, reload_module=reload_module)
     return _load_v1_strategy(module, module_path=module_path)
 
 

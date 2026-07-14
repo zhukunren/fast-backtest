@@ -3,7 +3,7 @@ Net value merge and risk summary helpers.
 """
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Dict
 
 import numpy as np
 import pandas as pd
@@ -258,38 +258,21 @@ def _resolve_trailing_price_tail_end(df: pd.DataFrame) -> pd.Timestamp | None:
     return pd.Timestamp(temp.iloc[last_valid_pos][COL_TRADE_DATE]).normalize()
 
 
-def merge_net_value_result_from_trading_dfs(
+def _process_trading_frames(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
-    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
-    execution_policy=None,
-    ctx=None,
-    cfg=None,
-    spec=None,
-    risk_cfg=None,
-) -> NetValueMergeResult:
-    cfg = cfg or getattr(ctx, "cfg", None)
-    spec = spec or getattr(ctx, "spec", None)
-    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
-    if cfg is None or spec is None or execution_policy is None:
-        raise DataValidationError(
-            "merge_net_value_result_from_trading_dfs 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
-        )
-    if not trading_dfs:
-        raise DataValidationError("trading_dfs 为空，无法合并净值。")
-
-    risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
-    if risk_cfg is None:
-        raise DataValidationError(
-            "merge_net_value_result_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
-        )
-
-    processed = {}
-    processed_for_trade_segments = {}
+    cfg,
+    spec,
+    execution_policy,
+    risk_cfg,
+) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+    processed: dict[str, pd.DataFrame] = {}
+    raw_processed: dict[str, pd.DataFrame] = {}
+    slot_like = is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
-        if is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
+        if slot_like:
             processed_df = add_position_and_returns_cash(
                 df,
                 initial_capital=_slot_initial_capital(cfg, spec=spec),
@@ -303,7 +286,7 @@ def merge_net_value_result_from_trading_dfs(
                 execution_policy=execution_policy,
                 cfg=cfg,
             )
-        processed_for_trade_segments[name] = processed_df
+        raw_processed[name] = processed_df
         cost_summary = processed_df.attrs.get("cost_summary")
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
@@ -324,152 +307,148 @@ def merge_net_value_result_from_trading_dfs(
             if cost_summary is not None:
                 processed_df.attrs["cost_summary"] = cost_summary
         processed[name] = processed_df
+    return processed, raw_processed
 
-    risk_summary_df = None
-    risk_events_df = None
-    if risk_cfg.enabled:
-        risk_summary_df = _build_risk_summary_df(processed)
-        risk_events_df = _build_risk_events_df(processed)
 
-    trade_segments_df = build_trade_segments_from_processed_dfs(processed_for_trade_segments)
-    trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
+def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
+    if df is None or df.empty or COL_TRADE_DATE not in df.columns:
+        return df
+    temp = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    if not temp[COL_TRADE_DATE].is_monotonic_increasing:
+        temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    elif not isinstance(temp.index, pd.RangeIndex):
+        temp = temp.reset_index(drop=True)
+    if temp[COL_TRADE_DATE].duplicated().any():
+        duplicate_count = int(temp[COL_TRADE_DATE].duplicated().sum())
+        sample = temp.loc[temp[COL_TRADE_DATE].duplicated(), [COL_TRADE_DATE]].head(5).to_dict(
+            orient="records"
+        )
+        log_warn(
+            f"交易日历对齐：发现 trade_date 重复 {duplicate_count}，已保留最后一条，sample={sample}"
+        )
+        temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
+    temp = temp.set_index(COL_TRADE_DATE).reindex(days_idx).ffill()
+    temp.index.name = COL_TRADE_DATE
+    return temp.reset_index()
 
-    # Reindex processed curves to full trade calendar for smooth net-value curves.
-    if trade_days is None:
-        raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
-    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-    effective_trade_days_idx = trade_days_idx
 
-    def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
-        if df is None or df.empty or COL_TRADE_DATE not in df.columns:
-            return df
-        temp = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-        if not temp[COL_TRADE_DATE].is_monotonic_increasing:
-            temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        elif not isinstance(temp.index, pd.RangeIndex):
-            temp = temp.reset_index(drop=True)
-        if temp[COL_TRADE_DATE].duplicated().any():
-            dup_cnt = int(temp[COL_TRADE_DATE].duplicated().sum())
-            sample = temp.loc[temp[COL_TRADE_DATE].duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
-            log_warn(f"交易日历对齐：发现 trade_date 重复 {dup_cnt}，已保留最后一条，sample={sample}")
-            temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
-        temp = temp.set_index(COL_TRADE_DATE)
-        temp = temp.reindex(days_idx)
-        temp = temp.ffill()
-        temp.index.name = COL_TRADE_DATE
-        return temp.reset_index()
-
-    if not processed:
-        raise DataValidationError("processed 为空，无法合并净值。")
-
+def _validate_processed_dates(
+    processed: dict[str, pd.DataFrame],
+    *,
+    trade_days_idx: pd.DatetimeIndex,
+) -> None:
     for name, df in processed.items():
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
             continue
-        normalized_df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-        series = normalized_df[COL_TRADE_DATE]
+        normalized = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+        series = normalized[COL_TRADE_DATE]
         if series.isna().any():
             raise DataValidationError(f"{name}: processed.trade_date 存在 NaT，无法对齐净值窗口。")
-        processed_days_idx = pd.DatetimeIndex(sorted(series.unique()))
-        missing_days = processed_days_idx.difference(trade_days_idx)
+        missing_days = pd.DatetimeIndex(sorted(series.unique())).difference(trade_days_idx)
         if len(missing_days) > 0:
-            sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_days[:5]]
+            sample = [pd.Timestamp(day).strftime("%Y-%m-%d") for day in missing_days[:5]]
             raise DataValidationError(f"{name}: processed.trade_date 存在不在 trade_days 中的日期：{sample}")
 
-    aligned: dict[str, pd.DataFrame] = {}
-    for name, df in processed.items():
-        aligned[name] = _align_to_trade_calendar(df, effective_trade_days_idx)
-    merge_sources = aligned
 
-    cost_df = _build_cost_summary_df(processed, cfg=cfg)
-    portfolio_orders_df = None
-    portfolio_fills_df = None
-    if normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")) == "slot_broker":
-        portfolio_orders_df, portfolio_fills_df = build_slot_broker_orders_and_fills(processed_for_trade_segments)
-        risk_fills_df = build_slot_broker_risk_fills(
-            raw_processed_dfs=processed_for_trade_segments,
-            risk_processed_dfs=processed,
-            initial_slot_capital=_slot_initial_capital(cfg, spec=spec),
-            lot_size=max(int(getattr(cfg.portfolio, "lot_size", 1) or 1), 1),
-            allow_partial_fill=bool(getattr(cfg.portfolio, "allow_partial_fill", True)),
-            cost_cfg=cfg.transaction_cost,
-            starting_order_index=(len(portfolio_fills_df) + 1) if isinstance(portfolio_fills_df, pd.DataFrame) else 1,
-        )
-        if not isinstance(portfolio_fills_df, pd.DataFrame):
-            portfolio_fills_df = pd.DataFrame()
-        if not isinstance(portfolio_orders_df, pd.DataFrame):
-            portfolio_orders_df = pd.DataFrame()
-        risk_orders_df = build_slot_broker_risk_orders(risk_fills_df)
-        portfolio_fills_df.attrs["risk_fills_df"] = risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else pd.DataFrame()
-        portfolio_orders_df.attrs["risk_orders_df"] = risk_orders_df if isinstance(risk_orders_df, pd.DataFrame) else pd.DataFrame()
-    if cost_df is not None and not cost_df.empty:
-        if not bool(cfg.run.quiet):
-            log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
-            log_info(cost_df.to_string(index=False))
-        total_buy = int(pd.to_numeric(cost_df["buy_cnt"], errors="coerce").fillna(0).sum())
-        total_sell = int(pd.to_numeric(cost_df["sell_cnt"], errors="coerce").fillna(0).sum())
-        avg_pre = float(pd.to_numeric(cost_df["net_value_pre_cost"], errors="coerce").mean())
-        avg_post = float(pd.to_numeric(cost_df["net_value_post_cost"], errors="coerce").mean())
-        total_drag = np.nan
-        if np.isfinite(avg_pre) and avg_pre:
-            if np.isfinite(avg_post):
-                total_drag = 1.0 - (avg_post / avg_pre)
-        if not bool(cfg.run.quiet):
-            drag_pct = f"{total_drag * 100:.2f}%" if np.isfinite(total_drag) else "nan"
-            log_info(
-                "[COST_SUMMARY] total_buy="
-                f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
-            )
+def _build_slot_broker_artifacts(
+    *,
+    cfg,
+    spec,
+    raw_processed: dict[str, pd.DataFrame],
+    risk_processed: dict[str, pd.DataFrame],
+) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    if normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")) != "slot_broker":
+        return None, None
+    orders_df, fills_df = build_slot_broker_orders_and_fills(raw_processed)
+    risk_fills_df = build_slot_broker_risk_fills(
+        raw_processed_dfs=raw_processed,
+        risk_processed_dfs=risk_processed,
+        initial_slot_capital=_slot_initial_capital(cfg, spec=spec),
+        lot_size=max(int(getattr(cfg.portfolio, "lot_size", 1) or 1), 1),
+        allow_partial_fill=bool(getattr(cfg.portfolio, "allow_partial_fill", True)),
+        cost_cfg=cfg.transaction_cost,
+        starting_order_index=(len(fills_df) + 1) if isinstance(fills_df, pd.DataFrame) else 1,
+    )
+    if not isinstance(fills_df, pd.DataFrame):
+        fills_df = pd.DataFrame()
+    if not isinstance(orders_df, pd.DataFrame):
+        orders_df = pd.DataFrame()
+    risk_orders_df = build_slot_broker_risk_orders(risk_fills_df)
+    fills_df.attrs["risk_fills_df"] = (
+        risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else pd.DataFrame()
+    )
+    orders_df.attrs["risk_orders_df"] = (
+        risk_orders_df if isinstance(risk_orders_df, pd.DataFrame) else pd.DataFrame()
+    )
+    return orders_df, fills_df
 
-    if len(merge_sources) == 1:
-        merge_name, merge_df = next(iter(merge_sources.items()))
-        out = _build_single_merged_df(merge_name, merge_df)
-        return NetValueMergeResult(
-            merged_df=out,
-            processed_dfs=dict(processed),
-            trade_segments_df=trade_segments_df,
-            trade_segments_summary_df=trade_segments_summary_df,
-            risk_control_summary_df=risk_summary_df,
-            risk_control_events_df=risk_events_df,
-            cost_summary_df=cost_df,
-            portfolio_orders_df=portfolio_orders_df,
-            portfolio_fills_df=portfolio_fills_df,
+
+def _log_cost_summary(cost_df: pd.DataFrame | None, *, quiet: bool) -> None:
+    if cost_df is None or cost_df.empty:
+        return
+    if not quiet:
+        log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
+        log_info(cost_df.to_string(index=False))
+    total_buy = int(pd.to_numeric(cost_df["buy_cnt"], errors="coerce").fillna(0).sum())
+    total_sell = int(pd.to_numeric(cost_df["sell_cnt"], errors="coerce").fillna(0).sum())
+    avg_pre = float(pd.to_numeric(cost_df["net_value_pre_cost"], errors="coerce").mean())
+    avg_post = float(pd.to_numeric(cost_df["net_value_post_cost"], errors="coerce").mean())
+    total_drag = np.nan
+    if np.isfinite(avg_pre) and avg_pre and np.isfinite(avg_post):
+        total_drag = 1.0 - (avg_post / avg_pre)
+    if not quiet:
+        drag_pct = f"{total_drag * 100:.2f}%" if np.isfinite(total_drag) else "nan"
+        log_info(
+            "[COST_SUMMARY] total_buy="
+            f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} "
+            f"avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
         )
 
-    dfs = []
-    pos_frames = []
+
+def _merge_multiple_sources(merge_sources: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    net_frames: list[pd.DataFrame] = []
+    position_frames: list[pd.DataFrame] = []
     for name, df in merge_sources.items():
-        _temp, net_df, pos_df = _prepare_merge_source_frame(name, df)
-        dfs.append(net_df)
-        pos_frames.append(pos_df)
-
-    if not dfs:
+        _temp, net_df, position_df = _prepare_merge_source_frame(name, df)
+        net_frames.append(net_df)
+        position_frames.append(position_df)
+    if not net_frames:
         raise DataValidationError("dfs 为空，无法合并净值。")
-
-    merged = pd.concat(dfs, axis=1, sort=True).sort_index()
+    merged = pd.concat(net_frames, axis=1, sort=True).sort_index()
     value_cols = list(merged.columns)
-    merged[value_cols] = merged[value_cols].ffill()
-    # 槽位未激活期（仅前导 NaN）按净值=1.0 处理，避免 skipna 均值导致分母变化。
-    merged[value_cols] = merged[value_cols].fillna(1.0)
+    merged[value_cols] = merged[value_cols].ffill().fillna(1.0)
     avg_net_value = merged[value_cols].mean(axis=1, skipna=False)
     merged["avg_net_value"] = avg_net_value
     merged["sum_net_value"] = avg_net_value
-
-    if pos_frames:
-        pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
-        pos_cols = list(pos_df.columns)
-        pos_df = pos_df.reindex(merged.index).ffill().fillna(0.0)
-        sum_nv = merged[value_cols].sum(axis=1, skipna=False)
-        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=False)
-        ratio = sum_pos / sum_nv.replace(0, np.nan)
-        merged["utilization_rate"] = ratio.fillna(0.0).to_numpy()
-        avg_position_value = (sum_pos / len(pos_cols)).to_numpy()
+    if position_frames:
+        position_df = pd.concat(position_frames, axis=1, sort=True).sort_index()
+        position_cols = list(position_df.columns)
+        position_df = position_df.reindex(merged.index).ffill().fillna(0.0)
+        sum_net_value = merged[value_cols].sum(axis=1, skipna=False)
+        sum_position = position_df[position_cols].sum(axis=1, skipna=False)
+        merged["utilization_rate"] = (
+            sum_position / sum_net_value.replace(0, np.nan)
+        ).fillna(0.0).to_numpy()
+        avg_position_value = (sum_position / len(position_cols)).to_numpy()
         merged["avg_position_value"] = avg_position_value
         merged["position_value"] = avg_position_value
+    return merged.reset_index().rename(columns={"index": "trade_date"})
 
-    out = merged.reset_index().rename(columns={"index": "trade_date"})
 
+def _build_merge_result(
+    *,
+    merged_df: pd.DataFrame,
+    processed: dict[str, pd.DataFrame],
+    trade_segments_df: pd.DataFrame,
+    trade_segments_summary_df: pd.DataFrame,
+    risk_summary_df: pd.DataFrame | None,
+    risk_events_df: pd.DataFrame | None,
+    cost_df: pd.DataFrame | None,
+    portfolio_orders_df: pd.DataFrame | None,
+    portfolio_fills_df: pd.DataFrame | None,
+) -> NetValueMergeResult:
     return NetValueMergeResult(
-        merged_df=out,
+        merged_df=merged_df,
         processed_dfs=dict(processed),
         trade_segments_df=trade_segments_df,
         trade_segments_summary_df=trade_segments_summary_df,
@@ -479,5 +458,79 @@ def merge_net_value_result_from_trading_dfs(
         portfolio_orders_df=portfolio_orders_df,
         portfolio_fills_df=portfolio_fills_df,
     )
+
+
+def merge_net_value_result_from_trading_dfs(
+    trading_dfs: Dict[str, pd.DataFrame],
+    *,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
+    execution_policy=None,
+    ctx=None,
+    cfg=None,
+    spec=None,
+    risk_cfg=None,
+) -> NetValueMergeResult:
+    cfg = cfg or getattr(ctx, "cfg", None)
+    spec = spec or getattr(ctx, "spec", None)
+    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
+    if cfg is None or spec is None or execution_policy is None:
+        raise DataValidationError(
+            "merge_net_value_result_from_trading_dfs 需要显式传入 "
+            "cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
+        )
+    if not trading_dfs:
+        raise DataValidationError("trading_dfs 为空，无法合并净值。")
+    risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
+    if risk_cfg is None:
+        raise DataValidationError(
+            "merge_net_value_result_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
+        )
+    if trade_days is None:
+        raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
+
+    processed, raw_processed = _process_trading_frames(
+        trading_dfs,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=execution_policy,
+        risk_cfg=risk_cfg,
+    )
+    if not processed:
+        raise DataValidationError("processed 为空，无法合并净值。")
+    risk_summary_df = _build_risk_summary_df(processed) if risk_cfg.enabled else None
+    risk_events_df = _build_risk_events_df(processed) if risk_cfg.enabled else None
+    trade_segments_df = build_trade_segments_from_processed_dfs(raw_processed)
+    trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
+    _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
+    merge_sources = {
+        name: _align_to_trade_calendar(df, trade_days_idx)
+        for name, df in processed.items()
+    }
+    cost_df = _build_cost_summary_df(processed, cfg=cfg)
+    portfolio_orders_df, portfolio_fills_df = _build_slot_broker_artifacts(
+        cfg=cfg,
+        spec=spec,
+        raw_processed=raw_processed,
+        risk_processed=processed,
+    )
+    _log_cost_summary(cost_df, quiet=bool(cfg.run.quiet))
+    if len(merge_sources) == 1:
+        name, df = next(iter(merge_sources.items()))
+        merged_df = _build_single_merged_df(name, df)
+    else:
+        merged_df = _merge_multiple_sources(merge_sources)
+    return _build_merge_result(
+        merged_df=merged_df,
+        processed=processed,
+        trade_segments_df=trade_segments_df,
+        trade_segments_summary_df=trade_segments_summary_df,
+        risk_summary_df=risk_summary_df,
+        risk_events_df=risk_events_df,
+        cost_df=cost_df,
+        portfolio_orders_df=portfolio_orders_df,
+        portfolio_fills_df=portfolio_fills_df,
+    )
+
 
 __all__ = ["merge_net_value_result_from_trading_dfs"]

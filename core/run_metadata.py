@@ -311,7 +311,17 @@ def _version_snapshot() -> dict[str, Any]:
         "python": sys.version.split()[0],
         "platform": platform.platform(),
     }
-    for dist_name in ("numpy", "pandas", "joblib"):
+    for dist_name in (
+        "numpy",
+        "pandas",
+        "joblib",
+        "numba",
+        "pyarrow",
+        "pydantic",
+        "SQLAlchemy",
+        "PyMySQL",
+        "tushare",
+    ):
         resolved = _distribution_version(dist_name)
         if resolved:
             versions[dist_name] = resolved

@@ -8,7 +8,6 @@ import sys
 from time import perf_counter
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 

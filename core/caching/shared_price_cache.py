@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from multiprocessing.shared_memory import SharedMemory
-from typing import Iterable, Mapping
+from typing import Mapping
 
 import numpy as np
 import pandas as pd
 
-from core.exceptions import DataValidationError, PriceDataError
+from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.caching.price_frame import (
     normalize_price_cache_code,

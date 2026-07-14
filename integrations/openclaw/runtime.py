@@ -183,6 +183,9 @@ def run_validation(
         "json_report": str(output_dir / "validation_report.json") if output_dir is not None else "",
         "markdown_report": str(output_dir / "validation_report.md") if output_dir is not None else "",
         "summary": _json_safe(summary),
+        "preflight": _json_safe(report.get("preflight") or {}),
+        "identity": _json_safe(report.get("identity") or {}),
+        "research_governance": _json_safe(report.get("research_governance") or {}),
     }
 
 

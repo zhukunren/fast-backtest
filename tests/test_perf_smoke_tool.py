@@ -4,7 +4,6 @@ import json
 import shutil
 import sys
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
@@ -18,10 +17,8 @@ import tools.perf_smoke as perf_smoke
 pytestmark = pytest.mark.unit
 
 
-def _temp_test_dir() -> Path:
-    base = ROOT / "output" / "test_tmp"
-    base.mkdir(parents=True, exist_ok=True)
-    path = base / f"perf_smoke_{uuid4().hex}"
+def _temp_test_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "perf_smoke"
     path.mkdir(parents=True, exist_ok=False)
     return path
 
@@ -53,8 +50,8 @@ def test_resolve_comparison_elapsed_prefers_backtest_elapsed_when_available() ->
     assert source == "profile.backtest_elapsed_sec"
 
 
-def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeypatch) -> None:
-    tmp_path = _temp_test_dir()
+def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeypatch, tmp_path: Path) -> None:
+    tmp_path = _temp_test_dir(tmp_path)
     try:
         monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
         baseline_path = tmp_path / "baseline.json"
@@ -90,8 +87,8 @@ def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeyp
         shutil.rmtree(tmp_path, ignore_errors=True)
 
 
-def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch) -> None:
-    tmp_path = _temp_test_dir()
+def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch, tmp_path: Path) -> None:
+    tmp_path = _temp_test_dir(tmp_path)
     try:
         monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
         monkeypatch.setenv("PERF_SMOKE_TMP_ROOT", str(tmp_path / "perf_tmp_override"))
@@ -119,8 +116,8 @@ def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch) -> None:
         shutil.rmtree(tmp_path, ignore_errors=True)
 
 
-def test_perf_smoke_main_discards_warmup_run(monkeypatch) -> None:
-    tmp_path = _temp_test_dir()
+def test_perf_smoke_main_discards_warmup_run(monkeypatch, tmp_path: Path) -> None:
+    tmp_path = _temp_test_dir(tmp_path)
     try:
         monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
         baseline_path = tmp_path / "baseline.json"
@@ -161,8 +158,8 @@ def test_perf_smoke_main_discards_warmup_run(monkeypatch) -> None:
         shutil.rmtree(tmp_path, ignore_errors=True)
 
 
-def test_perf_smoke_main_uses_median_sample_when_repeated(monkeypatch) -> None:
-    tmp_path = _temp_test_dir()
+def test_perf_smoke_main_uses_median_sample_when_repeated(monkeypatch, tmp_path: Path) -> None:
+    tmp_path = _temp_test_dir(tmp_path)
     try:
         monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
         baseline_path = tmp_path / "baseline.json"

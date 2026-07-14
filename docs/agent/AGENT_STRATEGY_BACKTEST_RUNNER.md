@@ -1,6 +1,10 @@
 # Agent Strategy Backtest Runner
 
-本文档冻结 `tools/agent_strategy_backtest.py` 的当前用途和边界。它是 agent 生成单个候选策略后的默认回测入口，用于把“策略文件 -> 静态检查 -> 主链回测 -> 结构化结果”收口成一条可复现路径。
+> **Internal worker contract (2026-07-14).** Codex 是唯一主动 agent；新流程从
+> `tools/codex_strategy.py` 调用本 runner。本文只定义底层参数和产物，不定义
+> 另一个 agent 或决策入口。
+
+本文档冻结 `tools/agent_strategy_backtest.py` 的当前用途和边界。它是 Codex 隔离入口调用的单候选底层 runner，用于把“策略文件 -> 静态检查 -> 主链回测 -> 结构化结果”收口成一条可复现路径。
 
 ## 定位
 

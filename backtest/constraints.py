@@ -88,11 +88,11 @@ def is_limit_locked(
     try:
         o = float(open_price)
         h = float(high_price)
-        l = float(low_price)
+        low = float(low_price)
         c = float(close_price)
     except Exception:
         return False
-    if not all(math.isfinite(x) for x in (o, h, l, c)):
+    if not all(math.isfinite(x) for x in (o, h, low, c)):
         return False
 
     limit_up_pct, limit_down_pct = infer_limit_pct(
@@ -105,7 +105,7 @@ def is_limit_locked(
     tol = FLOAT_TOLERANCE
     if side == "buy":
         limit_up = _limit_price(pc, limit_up_pct, side="up")
-        return l >= limit_up - tol and c >= limit_up - tol
+        return low >= limit_up - tol and c >= limit_up - tol
     if side == "sell":
         limit_down = _limit_price(pc, limit_down_pct, side="down")
         return h <= limit_down + tol and c <= limit_down + tol

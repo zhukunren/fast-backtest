@@ -1,12 +1,17 @@
 # Agent Runtime CLI Contract
 
+> **Deprecated compatibility contract (2026-07-14).** `agent_runtime` CLI 不再是主动
+> agent 或推荐入口。Codex 是唯一主动 agent；新调用使用 `tools/codex_strategy.py`、
+> `tools/codex_campaign.py`，规范见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。本文仅用于旧脚本和
+> 旧 JSON payload 兼容，不接受新的工作流或决策能力。
+
 本文件描述当前过渡期 `agent_runtime` CLI 的机器友好命令面与 JSON 约定。
 
-当前状态（2026-04-22）：
+当前状态（2026-07-14）：
 
-- 阶段：阶段 2 过渡实现
+- 阶段：deprecated compatibility
 - 范围：当前已落地的 CLI 子命令
-- 目标：为 Codex / 其他 repo-local agent 提供稳定、可脚本化的最小命令面
+- 目标：只维持旧调用和旧 payload 可读性；不承载主动 agent 决策
 
 相关入口：
 
@@ -14,7 +19,7 @@
 - `docs/agent/RUNBOOK.md`
 - `integrations/agent_runtime/README.md`
 
-## 1. 当前支持的命令
+## 1. 兼容命令（不推荐用于新工作流）
 
 ```powershell
 python -m integrations.agent_runtime.cli health
@@ -55,7 +60,7 @@ python -m integrations.agent_runtime.cli promote --module strategy_library.gener
 用途：
 
 - 返回当前 runtime 迁移状态；
-- 让 agent 识别当前 canonical path 仍在从 `integrations/openclaw/` 过渡到 `integrations/agent_runtime/`。
+- 让旧调用识别该 surface 已弃用；canonical path 是 Codex-only 工具，而非另一套 integration runtime。
 
 首批关键字段：
 

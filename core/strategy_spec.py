@@ -65,6 +65,7 @@ class StrategySpec:
     universe_assumption: dict[str, Any] = field(default_factory=dict)
     validation: dict[str, Any] = field(default_factory=dict)
     expected_market_regimes: tuple[str, ...] = ()
+    runtime_parameters: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -87,6 +88,7 @@ class StrategySpec:
             "universe_assumption": dict(self.universe_assumption),
             "validation": dict(self.validation),
             "expected_market_regimes": list(self.expected_market_regimes),
+            "runtime_parameters": dict(self.runtime_parameters),
         }
 
 
@@ -849,6 +851,10 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         _first_present(meta, ("expected_market_regimes", "expected_market_regime")),
         field="expected_market_regimes",
     )
+    runtime_parameters = _optional_json_object(
+        meta.get("runtime_parameters"),
+        field="runtime_parameters",
+    )
 
     return StrategySpec(
         top_n=top_n,
@@ -870,6 +876,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         universe_assumption=universe_assumption,
         validation=validation,
         expected_market_regimes=expected_market_regimes,
+        runtime_parameters=runtime_parameters,
     )
 
 

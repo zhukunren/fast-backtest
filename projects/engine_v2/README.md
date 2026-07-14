@@ -39,8 +39,8 @@ Current V2 status should be read from `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.
 
 ## Allowed Surfaces
 
-- Repo-local shadow CLI: `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`
-- V2 internal Python shadow adapter: `ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`
+- Repo-local standalone case CLI: `python -m engine_v2.adapters.cli --case all --engine v2 --output-dir <temp-dir>`
+- V2 internal standalone case adapter: `ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`; the historical class names are retained for compatibility, but no V1 bridge is loaded.
 - V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `ProductionIOImplementationPlanContract` / `ProductionIOImplementationExecutionApprovalContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract` / `ProductionCalendarCorporateActionAdapterContract` / `ProductionCalendarCorporateActionImplementationPlanContract` / `ProductionCalendarCorporateActionImplementationExecutionApprovalContract` / `ProductionBrokerRuleProfileContract` / `ProductionBrokerRuleProfileImplementationPlanContract` / `ProductionBrokerRuleProfileImplementationExecutionApprovalContract` / `ProductionRolloutObservabilityContract` / `ProductionRolloutObservabilityImplementationPlanContract` / `ProductionRolloutObservabilityImplementationExecutionApprovalContract` / `ProductionExecutionApprovalGrantDiscussionContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `describe_production_runtime_implementation_boundary_contract` / `describe_production_runtime_consumer_ownership_contract` / `describe_production_io_adapter_contract` / `describe_production_io_implementation_plan_contract` / `describe_production_io_implementation_execution_approval_contract` / `describe_production_io_implementation_execution_approval_grant_evidence_contract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract` / `describe_production_calendar_corporate_action_adapter_contract` / `describe_production_calendar_corporate_action_implementation_plan_contract` / `describe_production_calendar_corporate_action_implementation_execution_approval_contract` / `describe_production_broker_rule_profile_contract` / `describe_production_broker_rule_profile_implementation_plan_contract` / `describe_production_broker_rule_profile_implementation_execution_approval_contract` / `describe_production_rollout_observability_contract` / `describe_production_rollout_observability_implementation_plan_contract` / `describe_production_rollout_observability_implementation_execution_approval_contract` / `describe_production_execution_approval_grant_discussion_contract` / `run_runtime_adapter`
 - Standalone production runtime: `ProductionRuntimeRequest` / `ProductionRuntimeResult` / `ProductionRuntimeApproval` / `run_production_runtime`
 - Standalone interleaved runner: `run_backtest_v2_interleaved`
@@ -71,18 +71,15 @@ projects/engine_v2/
 From `projects/engine_v2/`:
 
 ```powershell
-New-Item -ItemType Directory -Force .tmp_pyc | Out-Null
-$env:PYTHONPYCACHEPREFIX=(Resolve-Path '.tmp_pyc').Path
-python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gates/assessment.py src/engine_v2/adapters/gates/production_evidence.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_cases/__init__.py src/engine_v2/adapters/shadow_cases/builders.py src/engine_v2/adapters/shadow_cases/basic.py src/engine_v2/adapters/shadow_cases/control.py src/engine_v2/adapters/shadow_cases/cash.py src/engine_v2/adapters/shadow_cases/microstructure.py src/engine_v2/adapters/shadow_cases/trade_function.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/runtime.py src/engine_v2/adapters/runtime_surfaces.py src/engine_v2/adapters/production_contracts.py src/engine_v2/execution/terminal_rejections.py src/engine_v2/execution/attempt_decisions.py src/engine_v2/execution/fill_state_transitions.py src/engine_v2/execution/run_end_orchestration.py src/engine_v2/execution/attempt_orchestration.py src/engine_v2/execution/fill_rejections.py src/engine_v2/execution/long_short_maintenance_closeout.py src/engine_v2/execution/long_short_borrow_locate.py src/engine_v2/execution/cash_margin_closeout.py src/engine_v2/execution/orderbook_liquidity.py src/engine_v2/execution/order_control.py src/engine_v2/execution/simulator.py src/engine_v2/execution/long_short_simulator.py tests/test_cli_shadow.py tests/test_cli_shadow_cash_cases.py tests/test_cli_shadow_orderbook_cases.py tests/test_cli_shadow_control_cases.py tests/test_cli_shadow_manifest_contract.py tests/test_cli_shadow_selectors.py tests/test_runtime_adapter.py tests/test_execution_policy.py
-python -m pytest tests/test_cli_shadow_manifest_contract.py -q
-python -m pytest tests/test_cli_shadow_selectors.py -q
-python -m pytest tests/test_cli_shadow_control_cases.py -q
-python -m pytest tests/test_cli_shadow_cash_cases.py -q
-python -m pytest tests/test_cli_shadow_orderbook_cases.py -q
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/shadow_runner.py
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
-python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir .tmp_shadow_smoke
+python -m engine_v2.adapters.cli --case all --engine v2 --output-dir .tmp_v2_smoke
 ```
+
+The removed V1 comparison suite is retained as audit text under
+`docs/archive/legacy_shadow_tests_2026-07-14/`; it is not an executable test
+surface for the standalone V2 project.
 
 From repo root, prefix paths with `projects/engine_v2/`.
 

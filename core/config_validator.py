@@ -33,73 +33,33 @@ def _parse_bool(value: object, *, default: bool = False) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def validate_config(cfg) -> Tuple[List[str], List[str]]:
-    errors: List[str] = []
-    warnings: List[str] = []
+def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
+    fixed = getattr(cfg, "fixed_rebalance", None)
+    if not str(getattr(fixed, "target_weights", "") or "").strip():
+        errors.append("fixed_rebalance.target_weights is required when portfolio.engine=fixed_rebalance.")
+    symbol_type = str(getattr(fixed, "symbol_type", "stock") or "stock").strip().lower()
+    if symbol_type not in {"stock", "index", "etf"}:
+        errors.append("fixed_rebalance.symbol_type invalid: expected stock/index/etf.")
+    frequency = str(getattr(fixed, "rebalance_frequency", "month_start") or "month_start").strip().lower()
+    custom_dates = str(getattr(fixed, "rebalance_dates", "") or "").strip()
+    valid_freq = {
+        "month_start", "monthly", "month",
+        "quarter_start", "quarterly", "quarter", "q",
+        "year_start", "yearly", "annual", "year", "y",
+        "daily", "day", "every_day",
+        "custom", "fixed_dates", "dates",
+    }
+    if frequency not in valid_freq:
+        errors.append("fixed_rebalance.rebalance_frequency invalid.")
+    if frequency in {"custom", "fixed_dates", "dates"} and not custom_dates:
+        errors.append("fixed_rebalance.rebalance_dates is required for custom fixed rebalance dates.")
+    for field_name in ("buy_price_col", "sell_price_col", "mark_price_col"):
+        price_col = str(getattr(fixed, field_name, "") or "").strip().lower()
+        if price_col not in {"open", "high", "low", "close"}:
+            errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
 
-    # Date range sanity
-    try:
-        start = _parse_date(cfg.backtest.start_time)
-        end = _parse_date(cfg.backtest.end_time)
-        if start > end:
-            errors.append(f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})")
-    except Exception as e:
-        errors.append(f"invalid backtest date range: {e}")
 
-    # Tushare availability
-    if not cfg.tushare.token:
-        warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
-
-    # Plotly dependency
-    if cfg.run.plot_net_value:
-        try:
-            import plotly  # noqa: F401
-        except Exception:
-            warnings.append("plot_net_value=1 but plotly is not installed; plotting will fail.")
-
-    # Driver sanity
-    driver = str(cfg.mysql.driver or "").strip()
-    if any(ch in driver for ch in ("#", ";")) or (" " in driver):
-        warnings.append(
-            f"mysql.driver contains whitespace or comment markers: {driver!r}; "
-            "ensure it is a clean value like 'pymysql' or 'mysqldb'."
-        )
-
-    # Joblib sanity
-    cpu_cnt = os.cpu_count() or 1
-    if cfg.joblib.n_jobs <= 0:
-        warnings.append(f"n_jobs={cfg.joblib.n_jobs} is non-positive; joblib may fail to start.")
-    elif cfg.joblib.n_jobs > cpu_cnt * 2:
-        warnings.append(
-            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); may slow down due to contention."
-        )
-
-    # Extra-cost switches
-    if cfg.run.build_topn_trade_segments_report:
-        warnings.append(
-            "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
-        )
-    try:
-        candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0))
-        if candidate_factor < 1.0:
-            errors.append("run.topn_candidate_factor must be >= 1.0.")
-    except Exception as e:
-        errors.append(f"run.topn_candidate_factor invalid: {e}")
-
-    # Transaction cost validation
-    try:
-        tc = cfg.transaction_cost
-        if tc.commission_rate < 0 or tc.stamp_duty_rate < 0 or tc.slippage_bps < 0:
-            errors.append("transaction_cost rates must be non-negative.")
-        if tc.min_commission < 0:
-            errors.append("transaction_cost min_commission must be non-negative.")
-        engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
-        if tc.enable and engine == "legacy" and tc.min_commission > 0:
-            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
-    except Exception as e:
-        warnings.append(f"transaction_cost config invalid: {e}")
-
-    # Portfolio config validation
+def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> None:
     try:
         engine = normalize_portfolio_engine(cfg.portfolio.engine)
         empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
@@ -173,31 +133,78 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
             errors.append("portfolio.max_single_position_pct must be in (0,1].")
         if engine == "fixed_rebalance":
-            fixed = getattr(cfg, "fixed_rebalance", None)
-            if not str(getattr(fixed, "target_weights", "") or "").strip():
-                errors.append("fixed_rebalance.target_weights is required when portfolio.engine=fixed_rebalance.")
-            symbol_type = str(getattr(fixed, "symbol_type", "stock") or "stock").strip().lower()
-            if symbol_type not in {"stock", "index", "etf"}:
-                errors.append("fixed_rebalance.symbol_type invalid: expected stock/index/etf.")
-            frequency = str(getattr(fixed, "rebalance_frequency", "month_start") or "month_start").strip().lower()
-            custom_dates = str(getattr(fixed, "rebalance_dates", "") or "").strip()
-            valid_freq = {
-                "month_start", "monthly", "month",
-                "quarter_start", "quarterly", "quarter", "q",
-                "year_start", "yearly", "annual", "year", "y",
-                "daily", "day", "every_day",
-                "custom", "fixed_dates", "dates",
-            }
-            if frequency not in valid_freq:
-                errors.append("fixed_rebalance.rebalance_frequency invalid.")
-            if frequency in {"custom", "fixed_dates", "dates"} and not custom_dates:
-                errors.append("fixed_rebalance.rebalance_dates is required for custom fixed rebalance dates.")
-            for field_name in ("buy_price_col", "sell_price_col", "mark_price_col"):
-                price_col = str(getattr(fixed, field_name, "") or "").strip().lower()
-                if price_col not in {"open", "high", "low", "close"}:
-                    errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
+            _validate_fixed_rebalance_config(cfg, errors)
     except Exception as e:
         warnings.append(f"portfolio config invalid: {e}")
+
+
+def validate_config(cfg) -> Tuple[List[str], List[str]]:
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    # Date range sanity
+    try:
+        start = _parse_date(cfg.backtest.start_time)
+        end = _parse_date(cfg.backtest.end_time)
+        if start > end:
+            errors.append(f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})")
+    except Exception as e:
+        errors.append(f"invalid backtest date range: {e}")
+
+    # Tushare availability
+    if not cfg.tushare.token:
+        warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
+
+    # Plotly dependency
+    if cfg.run.plot_net_value:
+        try:
+            import plotly  # noqa: F401
+        except Exception:
+            warnings.append("plot_net_value=1 but plotly is not installed; plotting will fail.")
+
+    # Driver sanity
+    driver = str(cfg.mysql.driver or "").strip()
+    if any(ch in driver for ch in ("#", ";")) or (" " in driver):
+        warnings.append(
+            f"mysql.driver contains whitespace or comment markers: {driver!r}; "
+            "ensure it is a clean value like 'pymysql' or 'mysqldb'."
+        )
+
+    # Joblib sanity
+    cpu_cnt = os.cpu_count() or 1
+    if cfg.joblib.n_jobs <= 0:
+        warnings.append(f"n_jobs={cfg.joblib.n_jobs} is non-positive; joblib may fail to start.")
+    elif cfg.joblib.n_jobs > cpu_cnt * 2:
+        warnings.append(
+            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); may slow down due to contention."
+        )
+
+    # Extra-cost switches
+    if cfg.run.build_topn_trade_segments_report:
+        warnings.append(
+            "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
+        )
+    try:
+        candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0))
+        if candidate_factor < 1.0:
+            errors.append("run.topn_candidate_factor must be >= 1.0.")
+    except Exception as e:
+        errors.append(f"run.topn_candidate_factor invalid: {e}")
+
+    # Transaction cost validation
+    try:
+        tc = cfg.transaction_cost
+        if tc.commission_rate < 0 or tc.stamp_duty_rate < 0 or tc.slippage_bps < 0:
+            errors.append("transaction_cost rates must be non-negative.")
+        if tc.min_commission < 0:
+            errors.append("transaction_cost min_commission must be non-negative.")
+        engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
+        if tc.enable and engine == "legacy" and tc.min_commission > 0:
+            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
+    except Exception as e:
+        warnings.append(f"transaction_cost config invalid: {e}")
+
+    _validate_portfolio_config(cfg, errors, warnings)
 
     # Trade constraints validation
     try:

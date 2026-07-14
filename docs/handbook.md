@@ -96,7 +96,9 @@ class Strategy(BaseStrategy):
 
 ## 7. A 股交易语义
 
-- 默认组合引擎为 `portfolio.engine=broker`；`legacy` 保留用于高速历史对比，但不是严格现金撮合口径。
+- `portfolio.engine=legacy` 与 `portfolio.engine=broker` 是两套独立、受支持的 V1 组合引擎。`legacy` 使用历史向量化/收益率口径，`broker` 使用现金、订单、成交和持仓账本口径。
+- 两套引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
+- 默认验真协议中的 `broker_replay_full` 只是可选跨引擎观察，不是 legacy/broker 数值一致性 gate，也不替代同引擎比较。
 - 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须使用 `exec_buy_timing=next_open`。
 - `exec_buy_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
 - `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。
@@ -131,7 +133,17 @@ Web 只负责策略库：
 
 Web 不再包含生成终端、替代引擎接口或研究脚本入口。
 
-## 8. 验证
+## 9. Codex 策略工厂
+
+Codex 是仓库内唯一主动策略研究 agent：
+
+- `python tools/codex_strategy.py backtest ...`：隔离执行单候选 discovery 回测。
+- `python tools/codex_strategy.py validate ...`：隔离执行 diagnostic 或 sealed validation。
+- `python tools/codex_campaign.py protocol-hash/init/status/freeze ...`：预注册 sealed protocol，登记候选预算、查询状态和冻结 shortlist。
+
+`integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 deprecated compatibility，不能作为新工作流或决策权来源。完整操作顺序、一次 sealed holdout 与 Bonferroni 规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。
+
+## 10. 验证
 
 最小 smoke：
 
@@ -154,3 +166,5 @@ python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
 ```
+
+默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。

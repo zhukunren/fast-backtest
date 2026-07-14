@@ -1,7 +1,6 @@
 """动量因子策略示例"""
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from strategies.templates.runtime import create_template_runtime

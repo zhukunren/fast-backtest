@@ -41,8 +41,19 @@ jshs = ["py.typed"]
 
 [tool.ruff]
 line-length = 120
+extend-exclude = [
+    "projects/engine_v2/docs/archive",
+    "strategy_library/generated",
+    "web/.claude",
+    "web/strategy_library",
+]
 
 [tool.ruff.lint.per-file-ignores]
+"config/__init__.py" = ["F401"]
 "examples/*.py" = ["E402"]
-"tests/test_public_api.py" = ["E402"]
-"tests/test_public_contracts.py" = ["E402"]
+"integrations/**/*.py" = ["E402"]
+"strategy_library/**/*.py" = ["E402"]
+"tests/**/*.py" = ["E402"]
+"tests_support/**/*.py" = ["E402"]
+"tools/**/*.py" = ["E402"]
+"web/**/*.py" = ["E402"]

@@ -13,6 +13,10 @@ internal entry points.
 - Concrete strategy modules export `class Strategy(BaseStrategy)` and implement
   `trade_function(df)`.
 - Web is only for strategy-library browsing, backtests, and comparison panels.
+- Codex is the only active strategy-research agent. Its canonical worker and
+  campaign entry points are `tools/codex_strategy.py` and
+  `tools/codex_campaign.py`; old agent runtime, OpenClaw, and MCP surfaces are
+  deprecated compatibility only.
 - V2 is isolated under `projects/engine_v2/`; it is not called by the main
   project config, CLI, Web UI, or strategy loader.
 - Research experiments and generated Web flows are outside the current main
@@ -40,8 +44,15 @@ placed in `config/config.local.ini`; do not commit secrets.
 
 ## A-Share Trading Semantics
 
-- Default portfolio engine: `portfolio.engine=broker`, which is closer to real
-  cash and trade-ledger accounting than `legacy`.
+- `portfolio.engine=legacy` and `portfolio.engine=broker` are separate,
+  supported V1 engines. `legacy` keeps the historical vectorized return
+  semantics; `broker` uses cash, orders, fills, and ledger accounting.
+- The two engines are not parity implementations, so their trades, returns,
+  drawdowns, and utilization are not expected to match. Any candidate or
+  baseline comparison must bind the same engine and the same resolved
+  validation protocol/config/data identity.
+- `broker_replay_full` is an optional cross-engine observation only. It must not
+  be interpreted as a legacy/broker equality gate.
 - Default signal timing: `run.signal_available_at=after_close` and
   `exec_buy_timing=next_open`, avoiding same-close execution from after-close
   signals.
@@ -95,6 +106,8 @@ python tools/run_curated_regression.py --group e2e
 - `docs/ACTIVE_ENTRYPOINTS.md` - shortest daily internal entry points.
 - `docs/handbook.md` - internal run, config, directory, strategy, and validation
   handbook.
+- `docs/agent/CODEX_ONLY_WORKFLOW.md` - canonical Codex strategy workflow,
+  campaign freeze, sealed holdout, and engine comparison contract.
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - current internal architecture.
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - score target boundaries and
   performance budget.

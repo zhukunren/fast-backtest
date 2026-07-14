@@ -1,5 +1,10 @@
 # Codex 运行手册
 
+> **Deprecated compatibility runbook (2026-07-14).** 当前唯一主动 agent 合同已迁移到
+> `docs/agent/CODEX_ONLY_WORKFLOW.md`。日常策略研究只使用
+> `tools/codex_strategy.py` 与 `tools/codex_campaign.py`；下文保留用于解释旧命令、旧产物和
+> 历史迁移背景，不再定义推荐路径。若下文与 Codex-only 合同冲突，以新合同为准。
+
 本手册面向当前阶段的实际使用方式：Codex 直接读取完整仓库、模板、文档、回测产物与日志，在明确边界下完成策略迭代。
 
 当前仍处于阶段 1 `Codex-native`，因此本手册优先描述：
@@ -22,7 +27,7 @@
 
 - Codex 在本仓库中进行策略生成与迭代
 - 人工按 Codex-native 方式执行同样的闭环
-- 阶段 2 `agent_runtime` 尚未成为 canonical tool surface 之前的过渡操作
+- deprecated `agent_runtime` / OpenClaw / MCP 兼容操作的历史查询
 
 ## 2. 推荐阅读顺序
 
@@ -87,7 +92,8 @@
 
 ### 5.1 先做结构与最小可运行检查
 
-当前推荐先跑 `agent_runtime preflight`，再决定走离线 smoke 还是真实 validation/backtest：
+以下 `agent_runtime preflight` 只用于兼容性排查，不再是 Codex 主流程；新流程从
+`tools/codex_campaign.py` 与 `tools/codex_strategy.py` 开始：
 
 ```powershell
 python -m integrations.agent_runtime.cli preflight
@@ -196,11 +202,13 @@ python integrations/openclaw/strategy_workflow.py full `
 说明：
 
 - 这是过渡期工具；
-- 阶段 2 会由 `integrations/agent_runtime/` 统一接管。
+- 该过渡工具已冻结，不再由 `integrations/agent_runtime/` 接管主动工作流。
 
 ### 5.8 真实策略回测的性能入口
 
-AI 生成候选策略后，真实目标窗口和多轮搜索优先使用 `tools/agent_strategy_backtest.py`。它底层仍走主项目 V1 session 和 `[joblib] n_jobs`，但额外提供目录隔离、静态检查、安全 override 和机器可读产物。
+Codex 生成候选策略后，真实目标窗口和多轮搜索使用
+`tools/codex_strategy.py backtest`。它在隔离 worker 中调用底层
+`tools/agent_strategy_backtest.py`，并由 `tools/codex_campaign.py` 记录候选预算和 shortlist 状态。
 
 人工调试或一次性完整项目运行时，可以直接运行 `main.py`：
 
@@ -213,7 +221,7 @@ $env:N_JOBS="auto"
 python main.py
 ```
 
-过渡期 `agent_runtime` 入口仍可用于结构化打包、记忆记录和 CLI/MCP contract 验证：
+deprecated `agent_runtime` 入口仅可用于旧结构化包、旧记忆和 CLI/MCP contract 兼容验证：
 
 ```powershell
 python -m integrations.agent_runtime.cli backtest `
@@ -226,7 +234,8 @@ python -m integrations.agent_runtime.cli backtest `
 
 用途：
 
-- `tools/agent_strategy_backtest.py`：agent 高频真实回测和大窗口搜索的默认入口
+- `tools/codex_strategy.py`：Codex 高频真实回测和验真的 canonical 入口
+- `tools/agent_strategy_backtest.py`：由 Codex wrapper 调用的底层兼容 runner
 - `main.py`：人工直接运行完整项目的主入口
 - 在 `output/agent_runs/` 下写结构化摘要包
 - 在 `output/agent_memory/` 下追加实验记录
@@ -282,7 +291,7 @@ python -m integrations.agent_runtime.cli promote `
 
 ### 5.11 需要 MCP-style tool surface 时
 
-当前已补最小 MCP-style skeleton，可先做本地 smoke：
+MCP-style skeleton 已弃用为 compatibility surface；只有维护旧接入时才运行以下 smoke：
 
 ```powershell
 python -m integrations.agent_runtime.mcp_server list-tools
@@ -299,7 +308,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 - 冻结最小 tool names 与 input schema；
 - 证明 MCP tool surface 与 CLI/runtime 走同一套底层逻辑；
-- 为后续 sidecar 或外部 agent 适配做准备。
+- 不再为 sidecar 或外部主动 agent 扩展新能力。
 
 ## 6. 产物阅读顺序
 
@@ -361,8 +370,9 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 ## 8. 当前阶段的工具定位说明
 
-- `integrations/openclaw/`：当前仍可用的 repo-local tool surface
-- `integrations/agent_runtime/`：阶段 2 的目标 canonical path，当前已具备 transition runtime / CLI / MCP / result_pack / memory_store / promote helper
+- `tools/codex_strategy.py` / `tools/codex_campaign.py`：当前 canonical Codex-only tool surface
+- `integrations/openclaw/`：deprecated compatibility surface
+- `integrations/agent_runtime/`：deprecated compatibility surface，不再是未来 canonical path
 - `integrations/agent_runtime/README.md`：当前阶段 2 skeleton 说明文档与迁移入口
 - `integrations/agent_runtime/runtime.py`：当前最小过渡 runtime 骨架
 - `integrations/agent_runtime/cli.py`：当前过渡 CLI 命令面，已支持 `preflight` / `offline-smoke` / `compare-runs` / `promote`
