@@ -538,10 +538,26 @@ def _run_worker(
         root_process = psutil.Process(child.pid)
         known = {root_process.pid: root_process}
         peak_rss = 0
+        peak_root_rss = 0
+        peak_descendant_rss = 0
         while child.poll() is None:
-            peak_rss = max(peak_rss, _process_tree_rss(root_process, known))
+            current_rss = _process_tree_rss(root_process, known)
+            if current_rss > peak_rss:
+                peak_rss = current_rss
+                try:
+                    peak_root_rss = int(root_process.memory_info().rss)
+                except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+                    peak_root_rss = 0
+                peak_descendant_rss = max(peak_rss - peak_root_rss, 0)
             time.sleep(RSS_POLL_INTERVAL_SEC)
-        peak_rss = max(peak_rss, _process_tree_rss(root_process, known))
+        current_rss = _process_tree_rss(root_process, known)
+        if current_rss > peak_rss:
+            peak_rss = current_rss
+            try:
+                peak_root_rss = int(root_process.memory_info().rss)
+            except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+                peak_root_rss = 0
+            peak_descendant_rss = max(peak_rss - peak_root_rss, 0)
     elapsed = time.perf_counter() - started
     payload = json.loads(output_path.read_text(encoding="utf-8")) if output_path.is_file() else {}
     if child.returncode != 0 or not payload.get("ok"):
@@ -550,6 +566,8 @@ def _run_worker(
     return {
         "outer_elapsed_sec": elapsed,
         "peak_process_tree_rss_bytes": peak_rss,
+        "peak_root_rss_bytes": peak_root_rss,
+        "peak_descendant_rss_bytes": peak_descendant_rss,
         "worker_json": str(output_path),
         "worker_log": str(log_path),
         **payload,
