@@ -1,11 +1,18 @@
 """Shared schema and value helpers for web artifact exporters."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
 
-from backtest.results import PortfolioArtifacts
+from backtest.result import (
+    AssessPayload,
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    RunResult,
+    VectorizedExecutionArtifacts,
+)
 
 EXECUTION_COLUMNS = [
     "日期", "组合", "股票代码", "方向", "股数", "成交价", "手续费", "印花税", "滑点",
@@ -27,15 +34,35 @@ def _safe_float(value: Any) -> float:
         return 0.0
 
 
-def _resolved_trades_df(artifacts: PortfolioArtifacts) -> pd.DataFrame | None:
-    df = artifacts.trade_segments_df_or_none()
+def _execution_from_result(result: RunResult):
+    payload = result.payload
+    if isinstance(payload, (CurvePayload, AssessPayload)):
+        return payload.execution
+    return None
+
+
+def _resolved_trades_df(result: RunResult) -> pd.DataFrame | None:
+    execution = _execution_from_result(result)
+    if not isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts)):
+        return None
+    df = execution.trade_segments_df
     if isinstance(df, pd.DataFrame) and not df.empty:
         return df
-    return artifacts.trade_segments_summary_df_or_none()
+    return execution.trade_segments_summary_df
 
 
-def _sorted_return_frames(artifacts: PortfolioArtifacts) -> list[tuple[str, pd.DataFrame]]:
-    return artifacts.sorted_return_date_with_returns_items()
+def _sorted_return_frames(result: RunResult) -> list[tuple[str, pd.DataFrame]]:
+    execution = _execution_from_result(result)
+    if not isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts)):
+        return []
+    frames = execution.processed_frames
+    if not isinstance(frames, Mapping):
+        return []
+    return [
+        (str(name), frame)
+        for name, frame in sorted(frames.items(), key=lambda item: str(item[0]).casefold())
+        if isinstance(frame, pd.DataFrame) and not frame.empty
+    ]
 
 
 def _slot_label(name: str) -> str:

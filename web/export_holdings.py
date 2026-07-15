@@ -5,7 +5,7 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.results import PortfolioArtifacts
+from backtest.result import CurvePayload, LedgerExecutionArtifacts, RunResult
 from core.artifact_schema import DAILY_HOLDINGS_SCHEMA_VERSION, artifact_schema_fields
 from web.export_common import (
     _clean_float,
@@ -16,6 +16,17 @@ from web.export_common import (
     _slot_label,
     _sorted_return_frames,
 )
+
+
+def _net_value_df(result: RunResult) -> pd.DataFrame | None:
+    payload = result.payload
+    return payload.equity_curve if isinstance(payload, CurvePayload) else None
+
+
+def _ledger_execution(result: RunResult) -> LedgerExecutionArtifacts | None:
+    payload = result.payload
+    execution = payload.execution if isinstance(payload, CurvePayload) else None
+    return execution if isinstance(execution, LedgerExecutionArtifacts) else None
 
 def _normalize_holding_value(
     *,
@@ -113,13 +124,13 @@ def _normalize_trade_date_key(value: Any) -> str | None:
 
 def _resolve_holding_dates(
     *,
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     holdings_by_date: dict[str, list[dict[str, Any]]],
     summary_by_date: dict[str, dict[str, Any]],
 ) -> list[str]:
     dates: list[str] = []
     seen: set[str] = set()
-    merged_df = artifacts.net_value_df_or_none()
+    merged_df = _net_value_df(artifacts)
     if isinstance(merged_df, pd.DataFrame) and "trade_date" in merged_df.columns:
         for value in pd.to_datetime(merged_df["trade_date"], errors="coerce"):
             if pd.isna(value):
@@ -204,21 +215,20 @@ def _average_holding_net_value(rows: list[dict[str, Any]]) -> float | None:
     return round(sum(values) / len(values), 4)
 
 
-def _normalized_portfolio_fills_df(artifacts: PortfolioArtifacts) -> pd.DataFrame:
-    df = artifacts.portfolio_fills_df_or_none()
-    if not isinstance(df, pd.DataFrame):
+def _normalized_portfolio_fills_df(artifacts: RunResult) -> pd.DataFrame:
+    execution = _ledger_execution(artifacts)
+    if execution is None:
         return pd.DataFrame()
 
     frames: list[pd.DataFrame] = []
-    risk_fills_df = df.attrs.get("risk_fills_df") if hasattr(df, "attrs") else None
-    if not df.empty:
-        base_df = df.copy()
-        if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+    if not execution.fills_df.empty:
+        base_df = execution.fills_df.copy()
+        if "source" in base_df.columns and not execution.risk_fills_df.empty:
             source_series = base_df["source"].astype(str).str.strip().str.lower()
             base_df = base_df.loc[~source_series.eq("risk")].copy()
         frames.append(base_df)
-    if isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
-        frames.append(risk_fills_df.copy())
+    if not execution.risk_fills_df.empty:
+        frames.append(execution.risk_fills_df.copy())
     if not frames:
         return pd.DataFrame()
 
@@ -266,7 +276,7 @@ def _lookup_unique_state_by_code(
 
 
 def _build_fill_accounting_snapshots(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     ordered_dates: list[str],
 ) -> tuple[dict[str, dict[tuple[str, str], dict[str, Any]]], dict[str, float]]:
@@ -362,7 +372,7 @@ def _build_fill_accounting_snapshots(
 
 
 def _build_slot_like_cost_snapshots(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
 ) -> dict[str, dict[tuple[str, str], dict[str, Any]]]:
     out: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
     for slot_name, df in _sorted_return_frames(artifacts):
@@ -398,7 +408,7 @@ def _build_slot_like_cost_snapshots(
 
 
 def _enrich_holdings_rows_with_accounting(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     holdings_by_date: dict[str, list[dict[str, Any]]],
     ordered_dates: list[str],
@@ -494,7 +504,7 @@ def _slot_like_terminal_rows(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _collect_slot_like_account_metrics_by_date(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
 ) -> dict[str, dict[str, Any]]:
     by_date: dict[str, dict[str, Any]] = {}
     for _, df in _sorted_return_frames(artifacts):
@@ -571,13 +581,13 @@ def _resolve_slot_like_initial_asset(
 
 
 def _build_slot_like_daily_summary_payload(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     holdings_by_date: dict[str, list[dict[str, Any]]],
     realized_cum_by_date: dict[str, float] | None = None,
     initial_asset_hint: Any = None,
 ) -> dict[str, dict[str, Any]]:
-    merged_df = artifacts.net_value_df_or_none()
+    merged_df = _net_value_df(artifacts)
     merged_metrics: dict[str, dict[str, Any]] = {}
     ordered_dates: list[str] = []
     if isinstance(merged_df, pd.DataFrame) and not merged_df.empty and "trade_date" in merged_df.columns:
@@ -679,12 +689,12 @@ def _build_slot_like_daily_summary_payload(
 
 
 def _build_broker_daily_summary_payload(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     holdings_by_date: dict[str, list[dict[str, Any]]],
     realized_cum_by_date: dict[str, float] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    merged_df = artifacts.net_value_df_or_none()
+    merged_df = _net_value_df(artifacts)
     if not isinstance(merged_df, pd.DataFrame) or merged_df.empty or "trade_date" not in merged_df.columns:
         return {}
 
@@ -757,7 +767,7 @@ def _build_broker_daily_summary_payload(
 
 
 def _build_slot_like_daily_holdings_payload(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     initial_asset_hint: Any = None,
 ) -> dict[str, list[dict[str, Any]]] | None:
@@ -889,13 +899,14 @@ def _build_slot_like_daily_holdings_payload(
 
 
 def _build_broker_daily_holdings_payload(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
 ) -> dict[str, list[dict[str, Any]]] | None:
-    merged_df = artifacts.net_value_df_or_none()
+    merged_df = _net_value_df(artifacts)
     if not isinstance(merged_df, pd.DataFrame) or merged_df.empty:
         return None
-    snapshots = merged_df.attrs.get("daily_position_snapshots") if hasattr(merged_df, "attrs") else None
-    if not isinstance(snapshots, list) or not snapshots:
+    execution = _ledger_execution(artifacts)
+    snapshots = execution.daily_position_snapshots if execution is not None else ()
+    if not snapshots:
         return None
 
     work = merged_df.copy()
@@ -1023,7 +1034,7 @@ def _build_broker_daily_holdings_payload(
 
 
 def build_daily_holdings_payload(
-    artifacts: PortfolioArtifacts,
+    artifacts: RunResult,
     *,
     initial_asset_hint: Any = None,
 ) -> dict[str, Any] | None:

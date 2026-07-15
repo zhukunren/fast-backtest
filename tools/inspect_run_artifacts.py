@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from backtest.artifacts import GenerationSnapshot, resolve_current_generation, resolve_generation
+
 
 _PROTOCOL_META_KEYS = {
     "compiled_plan_path": ("compiled_plan", "compiled_plan"),
@@ -118,7 +120,13 @@ def _inspect_compiled_plan(path: Path, payload: dict[str, Any], checks: list[dic
     _check(checks, name="compiled_plan_hash", status="pass", message="compiled_plan_hash matches payload")
 
 
-def _inspect_manifest(path: Path, payload: dict[str, Any], checks: list[dict[str, Any]]) -> None:
+def _inspect_manifest(
+    path: Path,
+    payload: dict[str, Any],
+    checks: list[dict[str, Any]],
+    *,
+    verify_file_paths: bool = True,
+) -> None:
     artifacts = payload.get("artifacts")
     if not isinstance(artifacts, list):
         _check(checks, name="artifact_manifest.artifacts", status="fail", message="manifest artifacts is not a list")
@@ -145,6 +153,8 @@ def _inspect_manifest(path: Path, payload: dict[str, Any], checks: list[dict[str
         _check(checks, name=f"artifact_manifest.{name}", status="pass", message="required artifact exists")
 
     for name, entry in sorted(by_name.items(), key=lambda item: item[0].casefold()):
+        if not verify_file_paths:
+            continue
         path_text = str(entry.get("path") or "").strip()
         if not path_text:
             continue
@@ -224,7 +234,12 @@ def _inspect_audit(payload: dict[str, Any], checks: list[dict[str, Any]]) -> Non
             )
 
 
-def inspect_run_artifacts(run_meta_path: str | Path) -> dict[str, Any]:
+def inspect_run_artifacts(
+    run_meta_path: str | Path,
+    *,
+    protocol_paths: dict[str, Path] | None = None,
+    verify_protocol_manifest_paths: bool = True,
+) -> dict[str, Any]:
     run_meta_path = Path(run_meta_path)
     checks: list[dict[str, Any]] = []
     run_meta = _load_json(run_meta_path)
@@ -239,7 +254,8 @@ def inspect_run_artifacts(run_meta_path: str | Path) -> dict[str, Any]:
 
     loaded_protocol_artifacts: dict[str, dict[str, Any]] = {}
     for meta_key, (logical_name, artifact_type) in sorted(_PROTOCOL_META_KEYS.items(), key=lambda item: item[0].casefold()):
-        raw_path = str(artifacts.get(meta_key) or "").strip()
+        override_path = (protocol_paths or {}).get(logical_name)
+        raw_path = str(override_path or artifacts.get(meta_key) or "").strip()
         if not raw_path:
             _check(checks, name=meta_key, status="fail", message=f"missing {meta_key} in run metadata artifacts")
             continue
@@ -267,7 +283,12 @@ def inspect_run_artifacts(run_meta_path: str | Path) -> dict[str, Any]:
         if logical_name == "compiled_plan":
             _inspect_compiled_plan(path, payload, checks)
         elif logical_name == "artifact_manifest":
-            _inspect_manifest(path, payload, checks)
+            _inspect_manifest(
+                path,
+                payload,
+                checks,
+                verify_file_paths=verify_protocol_manifest_paths,
+            )
 
     audit = loaded_protocol_artifacts.get("audit_research")
     if isinstance(audit, dict):
@@ -299,10 +320,74 @@ def inspect_run_artifacts(run_meta_path: str | Path) -> dict[str, Any]:
     }
 
 
+def _single_generation_path(snapshot: GenerationSnapshot, catalog_key: str) -> Path:
+    paths = snapshot.paths_for_catalog(catalog_key)
+    if len(paths) != 1:
+        raise ValueError(
+            f"generation {snapshot.generation_id!r} expected one {catalog_key!r} artifact, found {len(paths)}"
+        )
+    return paths[0]
+
+
+def inspect_artifact_generation(
+    output_root: str | Path,
+    generation_id: str | None = None,
+) -> dict[str, Any]:
+    snapshot = (
+        resolve_generation(Path(output_root), generation_id)
+        if str(generation_id or "").strip()
+        else resolve_current_generation(Path(output_root))
+    )
+    generation_details = {
+        "release_id": snapshot.release_id,
+        "generation_id": snapshot.generation_id,
+        "generation_dir": str(snapshot.generation_dir),
+        "artifact_count": len(snapshot.manifest.get("artifacts", [])),
+    }
+    run_metadata_paths = snapshot.paths_for_catalog("run_metadata")
+    if not run_metadata_paths:
+        return {
+            "ok": True,
+            "run_id": snapshot.generation_id,
+            "summary": {"pass": 1, "warn": 1, "fail": 0},
+            "checks": [
+                {
+                    "name": "artifact_generation.integrity",
+                    "status": "pass",
+                    "message": "generation manifest, READY marker, pointer, and file hashes are valid",
+                },
+                {
+                    "name": "artifact_generation.protocol",
+                    "status": "warn",
+                    "message": "run-result-only generation has no session protocol artifacts",
+                },
+            ],
+            "artifact_generation": {**generation_details, "scope": "run_result_only"},
+        }
+    protocol_paths = {
+        "artifact_manifest": _single_generation_path(snapshot, "artifact_manifest"),
+        "audit_research": _single_generation_path(snapshot, "research_audit"),
+        "compiled_plan": _single_generation_path(snapshot, "compiled_plan"),
+        "robustness": _single_generation_path(snapshot, "robustness_report"),
+    }
+    payload = inspect_run_artifacts(
+        _single_generation_path(snapshot, "run_metadata"),
+        protocol_paths=protocol_paths,
+        verify_protocol_manifest_paths=False,
+    )
+    payload["artifact_generation"] = {**generation_details, "scope": "session_complete"}
+    return payload
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Inspect standard protocol artifacts for a completed backtest run.")
     parser.add_argument("target", nargs="?", default="", help="Run metadata JSON, run_meta directory, or run_id.")
     parser.add_argument("--run-meta-dir", default="", help="Directory used when target is a run_id. Defaults to output/run_meta.")
+    parser.add_argument(
+        "--generation-root",
+        default="",
+        help="Read an atomic artifact generation from this output root. Target is an optional generation id; blank/current uses current.json.",
+    )
     parser.add_argument("--json-out", default="", help="Optional path to write the full inspection JSON.")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero when warnings are present.")
     return parser
@@ -311,11 +396,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     try:
-        run_meta_path = resolve_run_meta_path(
-            args.target,
-            run_meta_dir=args.run_meta_dir or None,
-        )
-        payload = inspect_run_artifacts(run_meta_path)
+        if str(args.generation_root or "").strip():
+            generation_id = str(args.target or "").strip()
+            payload = inspect_artifact_generation(
+                args.generation_root,
+                None if generation_id.casefold() in {"", "current"} else generation_id,
+            )
+        else:
+            run_meta_path = resolve_run_meta_path(
+                args.target,
+                run_meta_dir=args.run_meta_dir or None,
+            )
+            payload = inspect_run_artifacts(run_meta_path)
     except Exception as exc:
         payload = {
             "ok": False,

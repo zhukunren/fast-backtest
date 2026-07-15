@@ -26,6 +26,8 @@ net_value_unique_date/
 **/.codex/
 _pytest_tmp*/
 .pytest_cache/
+.coverage
+.coverage.*
 _compare_*/
 *.prof
 build/

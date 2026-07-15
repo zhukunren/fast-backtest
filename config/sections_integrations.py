@@ -113,6 +113,14 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
                 fallback=parser.get("mysql", "daily_fields", fallback=""),
             )
         ),
+        allow_local_auth_fallback=_pick_section_bool(
+            parser,
+            "mysql",
+            "allow_local_auth_fallback",
+            env="MYSQL_ALLOW_LOCAL_AUTH_FALLBACK",
+            fallback="0",
+            default=False,
+        ),
     )
 
 

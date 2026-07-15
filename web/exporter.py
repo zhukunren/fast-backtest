@@ -16,7 +16,7 @@ import pandas as pd
 from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
 from backtest.reporting.fills_ledger import build_fills_ledger_payload
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from backtest.result import AssessPayload, CurvePayload, RunResult
 from core.artifact_schema import (
     MARKET_STATE_SCHEMA_VERSION,
     NET_VALUE_SCHEMA_VERSION,
@@ -57,24 +57,9 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
-def require_explicit_artifacts(
-    *,
-    artifacts: PortfolioArtifacts | None = None,
-    run_result: PortfolioRunResult | None = None,
-) -> PortfolioArtifacts:
-    error_msg = "需要显式 PortfolioArtifacts：请传入 artifacts，或传入带 artifacts 的 run_result。"
-    if isinstance(artifacts, PortfolioArtifacts):
-        return artifacts
-    if isinstance(run_result, PortfolioRunResult):
-        try:
-            return run_result.require_artifacts()
-        except ValueError as exc:
-            raise ValueError(error_msg) from exc
-    raise ValueError(error_msg)
-
-
-def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    df = artifacts.net_value_df_or_none()
+def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
+    payload = result.payload
+    df = payload.equity_curve if isinstance(payload, CurvePayload) else None
     if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns:
         return None
 
@@ -118,8 +103,8 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
     return data
 
 
-def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "", cfg=None) -> dict[str, Any] | None:
-    nv_data = build_net_value_payload(artifacts)
+def build_market_state_payload(result: RunResult, *, name: str = "", cfg=None) -> dict[str, Any] | None:
+    nv_data = build_net_value_payload(result)
     if not isinstance(nv_data, dict):
         return None
     benchmark_payload = (
@@ -138,43 +123,49 @@ def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "",
     return payload
 
 
-def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
+def build_trades_payload(result: RunResult) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         **artifact_schema_fields("trades", TRADES_SCHEMA_VERSION),
     }
-    stage_diagnostics = getattr(artifacts.stage_or_empty(), "diagnostics", None)
+    result_payload = result.payload
+    execution = (
+        result_payload.execution
+        if isinstance(result_payload, (CurvePayload, AssessPayload))
+        else None
+    )
+    stage_diagnostics = getattr(execution, "diagnostics", None)
     if isinstance(stage_diagnostics, dict) and stage_diagnostics:
         payload["diagnostics"] = stage_diagnostics
 
-    df = _resolved_trades_df(artifacts)
+    df = _resolved_trades_df(result)
     if isinstance(df, pd.DataFrame) and not df.empty:
         payload["columns"] = list(df.columns)
         payload["records"] = _df_to_json_safe(df)
 
-    execution_rows, execution_meta = _build_execution_payload(artifacts)
+    execution_rows, execution_meta = _build_execution_payload(result)
     if execution_rows:
         payload["execution_columns"] = EXECUTION_COLUMNS
         payload["execution_records"] = execution_rows
     if execution_meta:
         payload["execution_meta"] = execution_meta
 
-    order_rows, order_meta = _build_order_rows_from_portfolio_orders(artifacts)
+    order_rows, order_meta = _build_order_rows_from_portfolio_orders(result)
     if order_rows:
         payload["order_columns"] = ORDER_COLUMNS
         payload["order_records"] = order_rows
     if order_meta:
         payload["order_meta"] = order_meta
 
-    fills_ledger = build_fills_ledger_payload(artifacts)
+    fills_ledger = build_fills_ledger_payload(result)
     if isinstance(fills_ledger, dict):
         payload["fills_ledger"] = fills_ledger
 
     return payload if len(payload) > 2 else None
 
 
-def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    result: list[dict[str, Any]] = []
-    for name, df in _sorted_return_frames(artifacts):
+def build_positions_payload(result: RunResult) -> list[dict[str, Any]]:
+    positions: list[dict[str, Any]] = []
+    for name, df in _sorted_return_frames(result):
         keep_cols = []
         for col in (
             "trade_date", "stock_code", "direction", "open", "close",
@@ -188,8 +179,8 @@ def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any
         sub = df[keep_cols].copy()
         if "trade_date" in sub.columns:
             sub["trade_date"] = pd.to_datetime(sub["trade_date"]).dt.strftime("%Y-%m-%d")
-        result.append({"name": name, "records": _df_to_json_safe(sub)})
-    return result
+        positions.append({"name": name, "records": _df_to_json_safe(sub)})
+    return positions
 
 
 def _write_json_if_present(path: Path, payload: Any) -> None:
@@ -205,8 +196,7 @@ def _write_json_if_present(path: Path, payload: Any) -> None:
 def export_run(
     run_id: str,
     *,
-    artifacts: PortfolioArtifacts | None = None,
-    run_result: PortfolioRunResult | None = None,
+    run_result: RunResult,
     cfg=None,
 ) -> Path:
     """
@@ -216,43 +206,41 @@ def export_run(
     """
     out_dir = _web_data_dir(run_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    resolved_artifacts = require_explicit_artifacts(
-        artifacts=artifacts,
-        run_result=run_result,
-    )
+    if not isinstance(run_result, RunResult):
+        raise TypeError("export_run requires RunResult")
 
-    _export_net_value(resolved_artifacts, out_dir)
-    _export_trades(resolved_artifacts, out_dir)
-    _export_positions(resolved_artifacts, out_dir)
-    _export_daily_holdings(resolved_artifacts, out_dir)
-    _export_market_state(resolved_artifacts, out_dir, cfg=cfg)
+    _export_net_value(run_result, out_dir)
+    _export_trades(run_result, out_dir)
+    _export_positions(run_result, out_dir)
+    _export_daily_holdings(run_result, out_dir)
+    _export_market_state(run_result, out_dir, cfg=cfg)
 
     return out_dir
 
 
-def _export_net_value(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+def _export_net_value(result: RunResult, out_dir: Path) -> None:
     """Export merged net value curve."""
-    _write_json_if_present(out_dir / "net_value.json", build_net_value_payload(artifacts))
+    _write_json_if_present(out_dir / "net_value.json", build_net_value_payload(result))
 
 
-def _export_trades(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+def _export_trades(result: RunResult, out_dir: Path) -> None:
     """Export trade segment summary."""
-    _write_json_if_present(out_dir / "trades.json", build_trades_payload(artifacts))
+    _write_json_if_present(out_dir / "trades.json", build_trades_payload(result))
 
 
-def _export_positions(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+def _export_positions(result: RunResult, out_dir: Path) -> None:
     """Export per-portfolio position details."""
-    _write_json_if_present(out_dir / "positions.json", build_positions_payload(artifacts))
+    _write_json_if_present(out_dir / "positions.json", build_positions_payload(result))
 
 
-def _export_daily_holdings(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+def _export_daily_holdings(result: RunResult, out_dir: Path) -> None:
     """Export per-day holdings snapshots."""
-    _write_json_if_present(out_dir / "daily_holdings.json", build_daily_holdings_payload(artifacts))
+    _write_json_if_present(out_dir / "daily_holdings.json", build_daily_holdings_payload(result))
 
 
-def _export_market_state(artifacts: PortfolioArtifacts, out_dir: Path, *, cfg=None) -> None:
+def _export_market_state(result: RunResult, out_dir: Path, *, cfg=None) -> None:
     """Export market-state slices computed from the net-value curve."""
-    payload = build_market_state_payload(artifacts, cfg=cfg)
+    payload = build_market_state_payload(result, cfg=cfg)
     _write_json_if_present(out_dir / "market_state.json", payload)
     print(summarize_market_state_payload(payload))
 
@@ -264,5 +252,4 @@ __all__ = [
     "build_positions_payload",
     "build_trades_payload",
     "export_run",
-    "require_explicit_artifacts",
 ]

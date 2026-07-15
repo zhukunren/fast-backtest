@@ -68,7 +68,6 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "debt": (
         "tests/test_documentation_contracts.py",
-        "tests/test_reset_registry.py",
         "tests/test_runtime_reset.py",
         "tests/test_runtime_cache_boundaries.py",
         "tests/test_runtime_cache_diagnostics.py",

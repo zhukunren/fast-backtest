@@ -11,6 +11,10 @@ from typing import Any, Iterable, Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_THRESHOLD = 30
+DEFAULT_ADVISORY_THRESHOLD = 15
+ADVISORY_HOTSPOT_COUNT_BUDGET = 52
+ADVISORY_EXCESS_BUDGET = 273
+ADVISORY_MAX_COMPLEXITY_BUDGET = 29
 ACTIVE_SOURCE_PATHS = (
     "app",
     "backtest",
@@ -77,8 +81,13 @@ def evaluate_complexity(
     *,
     threshold: int = DEFAULT_THRESHOLD,
     budgets: Mapping[str, int] | None = None,
+    advisory_threshold: int | None = None,
+    advisory_count_budget: int | None = None,
+    advisory_excess_budget: int | None = None,
+    advisory_max_budget: int | None = None,
 ) -> dict[str, Any]:
     effective_budgets = dict(COMPLEXITY_BUDGETS if budgets is None else budgets)
+    records = list(records)
     hotspots = sorted(
         (record for record in records if record.complexity > threshold),
         key=lambda item: (-item.complexity, item.path.casefold(), item.symbol.casefold()),
@@ -105,12 +114,52 @@ def evaluate_complexity(
                 "threshold": threshold,
             }
         )
+
+    advisory_hotspots = sorted(
+        (record for record in records if advisory_threshold is not None and record.complexity > advisory_threshold),
+        key=lambda item: (-item.complexity, item.path.casefold(), item.symbol.casefold()),
+    )
+    advisory_excess = sum(record.complexity - int(advisory_threshold) for record in advisory_hotspots)
+    advisory_max = max((record.complexity for record in advisory_hotspots), default=0)
+    for metric, actual, budget in (
+        ("count", len(advisory_hotspots), advisory_count_budget),
+        ("excess", advisory_excess, advisory_excess_budget),
+        ("max", advisory_max, advisory_max_budget),
+    ):
+        if budget is None:
+            continue
+        if actual > int(budget):
+            violations.append(
+                {
+                    "kind": f"advisory_complexity_{metric}_budget_exceeded",
+                    "actual": actual,
+                    "budget": int(budget),
+                    "advisory_threshold": advisory_threshold,
+                }
+            )
+        elif actual < int(budget):
+            violations.append(
+                {
+                    "kind": f"stale_advisory_complexity_{metric}_budget",
+                    "actual": actual,
+                    "budget": int(budget),
+                    "advisory_threshold": advisory_threshold,
+                }
+            )
     return {
         "ok": not violations,
         "threshold": int(threshold),
         "hotspots": [asdict(record) for record in hotspots],
         "budgets": effective_budgets,
         "stale_budgets": stale_budgets,
+        "advisory_threshold": advisory_threshold,
+        "advisory_hotspots": [asdict(record) for record in advisory_hotspots],
+        "advisory_count": len(advisory_hotspots),
+        "advisory_excess": advisory_excess,
+        "advisory_max": advisory_max,
+        "advisory_count_budget": advisory_count_budget,
+        "advisory_excess_budget": advisory_excess_budget,
+        "advisory_max_budget": advisory_max_budget,
         "violations": violations,
     }
 
@@ -149,13 +198,21 @@ def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD)
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit cyclomatic-complexity debt ceilings for active Python source.")
     parser.add_argument("--threshold", type=int, default=DEFAULT_THRESHOLD)
+    parser.add_argument("--advisory-threshold", type=int, default=DEFAULT_ADVISORY_THRESHOLD)
+    parser.add_argument("--advisory-count-budget", type=int, default=ADVISORY_HOTSPOT_COUNT_BUDGET)
+    parser.add_argument("--advisory-excess-budget", type=int, default=ADVISORY_EXCESS_BUDGET)
+    parser.add_argument("--advisory-max-budget", type=int, default=ADVISORY_MAX_COMPLEXITY_BUDGET)
     parser.add_argument("--json-out", default="")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
     payload = evaluate_complexity(
-        collect_complexity(root=ROOT, threshold=args.threshold),
+        collect_complexity(root=ROOT, threshold=min(args.threshold, args.advisory_threshold)),
         threshold=args.threshold,
+        advisory_threshold=args.advisory_threshold,
+        advisory_count_budget=args.advisory_count_budget,
+        advisory_excess_budget=args.advisory_excess_budget,
+        advisory_max_budget=args.advisory_max_budget,
     )
     if args.json_out:
         out = Path(args.json_out)
@@ -164,10 +221,16 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     if payload["violations"]:
         for violation in payload["violations"]:
-            print(f"[FAIL] {violation['kind']}: {violation.get('key') or violation.get('path')}")
+            target = violation.get("key") or violation.get("path") or "aggregate"
+            print(f"[FAIL] {violation['kind']}: {target} actual={violation.get('actual', '')}")
         return 1
     if not args.quiet:
-        print(f"[OK] complexity audit: hotspots={len(payload['hotspots'])} threshold={payload['threshold']}")
+        print(
+            f"[OK] complexity audit: hard_hotspots={len(payload['hotspots'])} "
+            f"hard_threshold={payload['threshold']} advisory_hotspots={payload['advisory_count']} "
+            f"advisory_excess={payload['advisory_excess']} "
+            f"advisory_threshold={payload['advisory_threshold']}"
+        )
     return 0
 
 

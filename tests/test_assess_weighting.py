@@ -140,6 +140,7 @@ def test_assess_summary_applies_risk_position_weighting():
             ctx,
             {"df_1_1": trading_df},
             assess_stock_count=1,
+            accounting_mode="close",
         )
     finally:
         for p in reversed(patches):
@@ -199,6 +200,7 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
         ctx,
         {"df_1_1": trading_df},
         assess_stock_count=2,
+        accounting_mode="close",
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -256,6 +258,7 @@ def test_assess_summary_uses_processed_slot_trades_for_partial_sell_roundtrip():
         ctx,
         {"df_1_1": trading_df},
         assess_stock_count=1,
+        accounting_mode="cash",
     )
 
     assert isinstance(out, pd.DataFrame)

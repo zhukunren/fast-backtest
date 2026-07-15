@@ -49,6 +49,37 @@ def test_public_api_executes_signal_at_next_open() -> None:
     assert result.metrics["trades"] == 1.0
 
 
+def test_public_api_keeps_position_when_sell_execution_bar_is_missing() -> None:
+    class SparseSellStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:
+            df = data.copy()
+            dates = sorted(df["trade_date"].unique())
+            df["buy_signal"] = df["trade_date"] == dates[0]
+            df["sell_signal"] = df["trade_date"] == dates[1]
+            df["score"] = 1.0
+            return df
+
+    data = pd.DataFrame(
+        [
+            {"trade_date": "2024-01-02", "stock_code": "AAA.SZ", "open": 10.0, "high": 10.0, "low": 10.0, "close": 10.0, "volume": 1000},
+            {"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "open": 11.0, "high": 11.0, "low": 11.0, "close": 11.0, "volume": 1000},
+            {"trade_date": "2024-01-04", "stock_code": "BBB.SZ", "open": 5.0, "high": 5.0, "low": 5.0, "close": 5.0, "volume": 1000},
+        ]
+    )
+
+    result = Backtest(
+        strategy=SparseSellStrategy(),
+        data=data,
+        broker=Broker(cash=1_000.0, commission_rate=0.0, stamp_duty_rate=0.0, lot_size=1, max_positions=1),
+    ).run()
+
+    assert result.trades[["side", "quantity"]].to_dict("records") == [{"side": "buy", "quantity": 90}]
+    assert result.positions.to_dict("records") == [
+        {"stock_code": "AAA.SZ", "quantity": 90, "avg_price": 11.0}
+    ]
+    assert result.equity_curve.iloc[-1]["equity"] == pytest.approx(1_000.0)
+
+
 def test_load_prices_requires_public_price_contract() -> None:
     bad = pd.DataFrame([{"trade_date": "2024-01-02", "stock_code": "AAA.SZ"}])
 

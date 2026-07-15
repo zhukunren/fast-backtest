@@ -9,6 +9,9 @@ from typing import Any, Iterable, Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
+DEFAULT_LARGE_FILE_THRESHOLD = 500
+LARGE_FILE_COUNT_BUDGET = 73
+LARGE_FILE_LINES_BUDGET = 57_191
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",
@@ -74,6 +77,9 @@ def evaluate_file_sizes(
     *,
     line_limit: int = DEFAULT_LINE_LIMIT,
     budgets: Mapping[str, int] | None = None,
+    large_file_threshold: int | None = None,
+    large_file_count_budget: int | None = None,
+    large_file_lines_budget: int | None = None,
 ) -> dict[str, Any]:
     budgets = dict(OVERSIZE_FILE_BUDGETS if budgets is None else budgets)
     records = list(records)
@@ -117,6 +123,37 @@ def evaluate_file_sizes(
                 "budget": budgets[path],
             }
         )
+
+    large_files = (
+        [record for record in records if record.lines > int(large_file_threshold)]
+        if large_file_threshold is not None
+        else []
+    )
+    large_file_lines = sum(record.lines for record in large_files)
+    for metric, actual, budget in (
+        ("count", len(large_files), large_file_count_budget),
+        ("lines", large_file_lines, large_file_lines_budget),
+    ):
+        if budget is None:
+            continue
+        if actual > int(budget):
+            violations.append(
+                {
+                    "kind": f"large_file_{metric}_budget_exceeded",
+                    "actual": actual,
+                    "budget": int(budget),
+                    "large_file_threshold": large_file_threshold,
+                }
+            )
+        elif actual < int(budget):
+            violations.append(
+                {
+                    "kind": f"stale_large_file_{metric}_budget",
+                    "actual": actual,
+                    "budget": int(budget),
+                    "large_file_threshold": large_file_threshold,
+                }
+            )
     return {
         "ok": not violations,
         "line_limit": int(line_limit),
@@ -124,6 +161,12 @@ def evaluate_file_sizes(
         "budgets": budgets,
         "missing_budget_paths": missing_budget_paths,
         "stale_budget_paths": stale_budget_paths,
+        "large_file_threshold": large_file_threshold,
+        "large_files": [{"path": record.path, "lines": record.lines} for record in large_files],
+        "large_file_count": len(large_files),
+        "large_file_lines": large_file_lines,
+        "large_file_count_budget": large_file_count_budget,
+        "large_file_lines_budget": large_file_lines_budget,
         "violations": violations,
     }
 
@@ -131,12 +174,21 @@ def evaluate_file_sizes(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit active Python files for maintainability size budgets.")
     parser.add_argument("--line-limit", type=int, default=DEFAULT_LINE_LIMIT)
+    parser.add_argument("--large-file-threshold", type=int, default=DEFAULT_LARGE_FILE_THRESHOLD)
+    parser.add_argument("--large-file-count-budget", type=int, default=LARGE_FILE_COUNT_BUDGET)
+    parser.add_argument("--large-file-lines-budget", type=int, default=LARGE_FILE_LINES_BUDGET)
     parser.add_argument("--json-out", default="", help="Optional JSON report output path.")
     parser.add_argument("--quiet", action="store_true", help="Only print failures.")
     args = parser.parse_args(argv)
 
     records = measure_files(collect_python_files(ROOT), root=ROOT)
-    payload = evaluate_file_sizes(records, line_limit=args.line_limit)
+    payload = evaluate_file_sizes(
+        records,
+        line_limit=args.line_limit,
+        large_file_threshold=args.large_file_threshold,
+        large_file_count_budget=args.large_file_count_budget,
+        large_file_lines_budget=args.large_file_lines_budget,
+    )
     if args.json_out:
         out = Path(args.json_out)
         out = out if out.is_absolute() else ROOT / out
@@ -144,10 +196,16 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     if payload["violations"]:
         for violation in payload["violations"]:
-            print(f"[FAIL] {violation['kind']}: {violation['path']} lines={violation['lines']}")
+            target = violation.get("path") or "aggregate"
+            actual = violation.get("lines", violation.get("actual", ""))
+            print(f"[FAIL] {violation['kind']}: {target} actual={actual}")
         return 1
     if not args.quiet:
-        print(f"[OK] maintainability audit: oversize={len(payload['oversize'])} limit={args.line_limit}")
+        print(
+            f"[OK] maintainability audit: oversize={len(payload['oversize'])} "
+            f"limit={args.line_limit} large={payload['large_file_count']} "
+            f"large_lines={payload['large_file_lines']} threshold={args.large_file_threshold}"
+        )
     return 0
 
 

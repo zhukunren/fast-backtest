@@ -1,5 +1,27 @@
 {
+  "baseline_provenance": {
+    "added_cases": [
+      "parquet_l2_roundtrip"
+    ],
+    "migration": "schema-v1 case-set completion",
+    "preserved_cases": [
+      "price_normalize",
+      "price_slice",
+      "shared_slice"
+    ]
+  },
   "cases": {
+    "parquet_l2_roundtrip": {
+      "elapsed_ms": 2.7098999998997897,
+      "result_rows": 5000,
+      "samples_ms": [
+        46.5282,
+        3.0764,
+        2.6326,
+        2.7099,
+        2.7056
+      ]
+    },
     "price_normalize": {
       "elapsed_ms": 2.9961999971419573,
       "result_rows": 5000,
@@ -36,5 +58,6 @@
   },
   "repeat": 5,
   "rows": 5000,
-  "timestamp": "2026-05-04T10:29:34"
+  "schema_version": 1,
+  "timestamp": "2026-07-15T18:00:58"
 }

@@ -322,7 +322,10 @@ def _optional_json_object(value: Any, *, field: str) -> dict[str, Any]:
         return {}
     if not isinstance(value, dict):
         raise ConfigurationError(f"{field} 类型不支持: {type(value).__name__} (需要 dict)")
-    return _normalize_json_value(value, field=field)
+    normalized = _normalize_json_value(value, field=field)
+    if not isinstance(normalized, dict):
+        raise ConfigurationError(f"{field} 规范化结果必须是 dict")
+    return normalized
 
 
 def _first_present(meta: dict[str, Any], keys: tuple[str, ...]) -> Any:
@@ -447,11 +450,11 @@ def validate_market_feature_specs(
     aggregate_source_keys = {spec.source_col.casefold() for spec in market_aggregate_specs}
     source_keys = rank_feature_keys | aggregate_source_keys
     output_cols: dict[str, str] = {}
-    for spec in market_rank_specs:
+    for rank_spec in market_rank_specs:
         for field_name, col in (
-            ("rank_col", spec.rank_col),
-            ("pct_col", spec.pct_col),
-            ("count_col", spec.count_col),
+            ("rank_col", rank_spec.rank_col),
+            ("pct_col", rank_spec.pct_col),
+            ("count_col", rank_spec.count_col),
         ):
             key = col.casefold()
             if key in source_keys:
@@ -461,15 +464,15 @@ def validate_market_feature_specs(
             if key in output_cols:
                 raise ConfigurationError(f"市场特征输出列重复: {col!r}")
             output_cols[key] = col
-    for spec in market_aggregate_specs:
-        key = spec.output_col.casefold()
+    for aggregate_spec in market_aggregate_specs:
+        key = aggregate_spec.output_col.casefold()
         if key in source_keys:
             raise ConfigurationError(
-                f"market_aggregate_specs output_col 不能与市场特征源列重名: {spec.output_col!r}"
+                f"market_aggregate_specs output_col 不能与市场特征源列重名: {aggregate_spec.output_col!r}"
             )
         if key in output_cols:
-            raise ConfigurationError(f"市场特征输出列重复: {spec.output_col!r}")
-        output_cols[key] = spec.output_col
+            raise ConfigurationError(f"市场特征输出列重复: {aggregate_spec.output_col!r}")
+        output_cols[key] = aggregate_spec.output_col
     passthrough_keys = {col.casefold() for col in market_feature_passthrough_cols}
     duplicate_passthrough = passthrough_keys & set(output_cols)
     if duplicate_passthrough:
@@ -813,12 +816,12 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
-        board_tokens = [s.strip() for s in str(board_raw).split(",") if s.strip()]
+        board_token_list = [s.strip() for s in str(board_raw).split(",") if s.strip()]
     elif isinstance(board_raw, (list, tuple)):
-        board_tokens = [str(s).strip() for s in board_raw if str(s).strip()]
+        board_token_list = [str(s).strip() for s in board_raw if str(s).strip()]
     else:
-        board_tokens = []
-    board_tokens = tuple(dict.fromkeys(board_tokens))  # 去重保持顺序
+        board_token_list = []
+    board_tokens = tuple(dict.fromkeys(board_token_list))  # 去重保持顺序
     require_board_member = _require_bool(meta.get("require_board_member", bool(board_tokens)), field="require_board_member")
     validate_board_timing_config(
         use_board_timing=use_board_timing,

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.allocator import build_trade_segments
-from backtest.results import AllocationBuildResult
+from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy

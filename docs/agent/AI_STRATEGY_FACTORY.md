@@ -97,11 +97,12 @@ main.py
 -> app.runtime_bootstrap_service.RuntimeBootstrapService
 -> strategies.load_strategy()
 -> strategy_library.generated.<module>.Strategy
--> backtest.portfolio_runner.run_portfolio_backtest_result()
+-> backtest.orchestration.run_backtest()
+-> BacktestOrchestrator -> SignalDecisionPipeline
 -> backtest.engine_batch.run_backtest_all_stocks()
 -> strategy.trade_function(df)
 -> signal pipeline / TopN
--> portfolio engine / net value
+-> Decision -> engine preset -> EngineResult -> RunResult
 -> output/run_meta + logs + pipeline artifacts
 ```
 

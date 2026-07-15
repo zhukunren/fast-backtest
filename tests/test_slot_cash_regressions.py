@@ -285,6 +285,7 @@ def test_allocator_caps_segments_within_explicit_trade_window():
 
         merged = merge_net_value_result_from_trading_dfs(
             trading_dfs.trading_dfs,
+            accounting_mode="cash",
             trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,

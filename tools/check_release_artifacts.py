@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "paths",
         nargs="*",
-        help="Artifact files, directories, or glob patterns. Defaults to dist_public and dist.",
+        help="Artifact files, directories, or glob patterns. Defaults to dist_public.",
     )
     parser.add_argument("--quiet", action="store_true", help="Only print failures.")
     args = parser.parse_args(argv)
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 def resolve_artifacts(raw_paths: Iterable[str]) -> tuple[list[Path], list[str]]:
     explicit_paths = list(raw_paths)
     default_scan = not explicit_paths
-    paths = explicit_paths or ["dist_public", "dist"]
+    paths = explicit_paths or ["dist_public"]
     artifacts: list[Path] = []
     failures: list[str] = []
 

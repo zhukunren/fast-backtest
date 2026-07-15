@@ -14,7 +14,7 @@ EXAMPLE_SCRIPTS = ("quickstart.py", "custom_strategy.py", "cross_sectional_rank.
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install a built jshs wheel and run public smoke checks.")
-    parser.add_argument("wheel", nargs="?", help="Path to a jshs wheel. Defaults to the newest dist/*.whl.")
+    parser.add_argument("wheel", nargs="?", help="Path to a jshs wheel. Defaults to the newest dist_public/*.whl.")
     parser.add_argument(
         "--keep-temp",
         action="store_true",
@@ -39,12 +39,12 @@ def _resolve_wheel(raw: str | None) -> Path:
         wheel = Path(raw)
     else:
         wheels = sorted(
-            [wheel for directory in ("dist_public", "dist") for wheel in (ROOT / directory).glob("jshs-*.whl")],
+            (ROOT / "dist_public").glob("jshs-*.whl"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
         if not wheels:
-            raise SystemExit("No wheel provided and no dist_public/dist jshs wheel found. Run `python -m build` first.")
+            raise SystemExit("No wheel provided and no dist_public jshs wheel found. Run `python -m build --outdir dist_public` first.")
         wheel = wheels[0]
     wheel = wheel.resolve()
     if not wheel.is_file():

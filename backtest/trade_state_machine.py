@@ -10,7 +10,6 @@ import numpy as np
 
 from core.exceptions import DataValidationError
 from core.logging import log_info
-from runtime_lifecycle.process_reset import register_reset_callback
 
 
 class TradeStateRuntime:
@@ -267,18 +266,6 @@ def _should_use_state_machine_jit(cfg=None) -> bool:
 def reset_state_machine_cache() -> None:
     """Reset cached state-machine acceleration flag between runs."""
     _TRADE_STATE_RUNTIME.reset_state_machine_cache()
-
-
-register_reset_callback(
-    "backtest.trade_state_machine.reset_state_machine_cache",
-    reset_state_machine_cache,
-    default=True,
-)
-register_reset_callback(
-    "backtest.trade_state_machine.reset_t1_stats",
-    reset_t1_stats,
-    default=True,
-)
 
 
 def apply_trade_state_machine(

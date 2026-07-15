@@ -18,7 +18,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import web.library as library
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from backtest.result import CurveMetrics
+from tests_support.run_result_factory import curve_result, ledger_execution
 
 
 def _snapshot_progress() -> dict:
@@ -35,13 +36,15 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     )
 
     captured: dict[str, object] = {}
-    fake_artifacts = object()
-    fake_result = SimpleNamespace(
-        final_net_value=1.23,
-        max_drawdown=0.12,
-        actual_segment_trade_count=7,
-        actual_segment_avg_trade_return=0.015,
-        actual_segment_win_rate=0.571,
+    fake_result = curve_result(
+        equity_curve=pd.DataFrame({"sum_net_value": [1.23]}),
+        metrics=CurveMetrics(
+            final_net_value=1.23,
+            max_drawdown=0.12,
+            actual_segment_trade_count=7,
+            actual_segment_avg_trade_return=0.015,
+            actual_segment_win_rate=0.571,
+        ),
         duration_sec=8.5,
     )
 
@@ -56,14 +59,13 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
             error=None,
             meta={"run_id": "demo_run", "extra": {"status": "running"}},
             run_result=fake_result,
-            artifacts=fake_artifacts,
         ),
     )
     monkeypatch.setattr(
         library,
         "_export_cache",
-        lambda artifacts, meta, cache_dir: captured.update({
-            "artifacts": artifacts,
+        lambda run_result, meta, cache_dir: captured.update({
+            "run_result": run_result,
             "meta": meta,
             "cache_dir": cache_dir,
         }),
@@ -72,7 +74,7 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     result = library._run_single("demo")
 
     assert result["status"] == "completed"
-    assert captured["artifacts"] is fake_artifacts
+    assert captured["run_result"] is fake_result
     meta = captured["meta"]
     assert meta["extra"]["status"] == "completed"
     assert meta["result"]["final_net_value"] == 1.23
@@ -140,15 +142,17 @@ def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(t
     ):
         (cache_dir / filename).write_text('{"stale": true}', encoding="utf-8")
 
-    artifacts = PortfolioArtifacts.empty()
+    run_result = curve_result()
 
     monkeypatch.setattr(library, "build_net_value_payload", lambda artifacts_arg: None)
     monkeypatch.setattr(library, "build_trades_payload", lambda artifacts_arg: {})
-    monkeypatch.setattr(library, "build_daily_holdings_payload", lambda artifacts_arg: None)
+    monkeypatch.setattr(
+        library,
+        "build_daily_holdings_payload",
+        lambda run_result_arg, *, initial_asset_hint=None: None,
+    )
     monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [])
-    monkeypatch.setattr(library, "_collect_position_changes_payload", lambda artifacts_arg: [])
-
-    library._export_cache(artifacts, {"strategy_module": "strategy_library.builtin.demo"}, cache_dir)
+    library._export_cache(run_result, {"strategy_module": "strategy_library.builtin.demo"}, cache_dir)
 
     assert (cache_dir / "meta.json").is_file()
     assert not (cache_dir / "net_value.json").exists()
@@ -169,7 +173,10 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
     )
 
     cfg = SimpleNamespace(run=SimpleNamespace(fast_pipeline=True))
-    fake_artifacts = PortfolioArtifacts.empty()
+    fake_result = curve_result(
+        equity_curve=pd.DataFrame({"sum_net_value": [1.0]}),
+        duration_sec=1.0,
+    )
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
@@ -182,15 +189,7 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
             status="completed",
             error=None,
             meta={"extra": {"status": "running"}},
-            run_result=SimpleNamespace(
-                final_net_value=1.0,
-                max_drawdown=0.0,
-                actual_segment_trade_count=0,
-                actual_segment_avg_trade_return=0.0,
-                actual_segment_win_rate=0.0,
-                duration_sec=1.0,
-            ),
-            artifacts=fake_artifacts,
+            run_result=fake_result,
             outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
         ),
     )
@@ -198,13 +197,13 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
     monkeypatch.setattr(
         library,
         "_persist_library_outputs",
-        lambda artifacts, cfg_arg: captured.update({"artifacts": artifacts, "cfg": cfg_arg}),
+        lambda run_result, cfg_arg: captured.update({"run_result": run_result, "cfg": cfg_arg}),
     )
 
     result = library._run_single("demo")
 
     assert result["status"] == "completed"
-    assert captured["artifacts"] is fake_artifacts
+    assert captured["run_result"] is fake_result
     assert captured["cfg"] is cfg
 
 
@@ -219,7 +218,7 @@ def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
             "source": "strategy",
         }
     ])
-    fills_df.attrs["risk_fills_df"] = pd.DataFrame([
+    risk_fills_df = pd.DataFrame([
         {
             "order_id": "risk_1",
             "trade_date": "2024-01-04",
@@ -229,12 +228,16 @@ def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
             "source": "risk",
         }
     ])
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-        stage=PortfolioStageResult(
-            merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-            portfolio_orders_df=pd.DataFrame(),
-            portfolio_fills_df=fills_df,
+    equity_curve = pd.DataFrame(
+        {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
+    )
+    run_result = curve_result(
+        engine_id="broker",
+        equity_curve=equity_curve,
+        execution=ledger_execution(
+            equity_curve=equity_curve,
+            fills_df=fills_df,
+            risk_fills_df=risk_fills_df,
         ),
     )
     cfg = SimpleNamespace(
@@ -248,7 +251,7 @@ def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
         ),
     )
 
-    library._persist_library_outputs(artifacts, cfg)
+    library._persist_library_outputs(run_result, cfg)
 
     fills_path = tmp_path / "net_value_unique_date" / "portfolio_fills.csv"
     assert fills_path.exists()

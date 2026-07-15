@@ -24,7 +24,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip setuptools wheel -c constraints-ci.txt
           python -m pip install -r requirements.txt -c constraints-ci.txt
           python -m pip install -e ".[dev]" -c constraints-ci.txt
 
@@ -40,14 +40,23 @@ jobs:
       - name: Full release audit
         run: python tools/audit_full_release.py
 
-      - name: Full quality gate
-        run: python tools/full_quality_gate.py --profile ci
-
-      - name: Frontend build
+      - name: Install frontend dependencies
         working-directory: web/frontend
-        run: |
-          npm ci
-          npm run build
+        run: npm ci
+
+      - name: Full quality gate
+        run: >
+          python tools/full_quality_gate.py
+          --profile ci
+          --include-web-build
+          --json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-quality-gate-${{ github.sha }}
+          path: output/tools/full_quality_gate/
+          if-no-files-found: error
 
   engine-v2:
     runs-on: windows-latest
@@ -62,7 +71,7 @@ jobs:
       - name: Install Engine V2
         working-directory: projects/engine_v2
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip setuptools wheel -c ../../constraints-ci.txt
           python -m pip install -e ".[test]" -c ../../constraints-ci.txt
 
       - name: Test standalone Engine V2
@@ -82,7 +91,7 @@ jobs:
       - name: Install Engine V3
         working-directory: projects/engine_v3
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip setuptools wheel -c ../../constraints-ci.txt
           python -m pip install -e ".[test]" -c ../../constraints-ci.txt
 
       - name: Test standalone Engine V3

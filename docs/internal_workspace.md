@@ -7,7 +7,7 @@ internal entry points.
 ## Current Boundary
 
 - Main internal entry point: `python main.py`
-- Main internal engine: `backtest.portfolio_runner.run_portfolio_backtest_result()`
+- Main internal engine: `backtest.orchestration.run_backtest()` returning schema-v2 `backtest.result.RunResult`
 - Strategy runtime contract: `strategies/` keeps loading, validation, templates,
   and runtime boundaries; concrete strategies live under `strategy_library/`.
 - Concrete strategy modules export `class Strategy(BaseStrategy)` and implement
@@ -92,6 +92,10 @@ scheduling, net value, or Web export, also run:
 python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
+
+The hotpath gate requires an exact schema/rows/repeat/case-set match and fails
+closed for missing or malformed baselines. Use `--update-baseline` only for an
+explicit full baseline re-freeze, never as an automatic CI fallback.
 
 Curated regression entry points:
 

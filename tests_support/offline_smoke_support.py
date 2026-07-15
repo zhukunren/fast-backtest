@@ -182,7 +182,7 @@ def run_offline_smoke_backtest(
             panel_source=panel_source,
             panel_path=panel_path,
         ):
-            from backtest.portfolio_runner import run_portfolio_backtest_result
+            from backtest.orchestration import run_backtest
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from runtime_lifecycle.reset import reset_runtime_state
@@ -205,7 +205,7 @@ def run_offline_smoke_backtest(
             )
             setup_elapsed_sec = perf_counter() - setup_started
             backtest_started = perf_counter()
-            result = run_portfolio_backtest_result(
+            result = run_backtest(
                 "20250102",
                 "20250331",
                 trade_func=strategy.trade_function,

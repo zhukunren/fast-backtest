@@ -3,7 +3,7 @@ Trade/equity helpers for backtest metrics.
 """
 from __future__ import annotations
 
-import os
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -34,12 +34,18 @@ from ..execution_semantics import (
 from .engine_metrics_stats import _empty_trade_stats
 
 
+@dataclass(frozen=True, slots=True)
+class TradeBuildResult:
+    trades_df: pd.DataFrame
+    direction_override: pd.Series | None = None
+
+
 def _prefer_returns_jit(cfg=None) -> bool:
     performance = getattr(cfg, "performance", None)
     return bool(getattr(performance, "net_value_jit", False))
 
 
-def build_trades_from_signals(
+def build_trades_result_from_signals(
     df: pd.DataFrame,
     signal_df: pd.DataFrame | None = None,
     stock_code: str | None = None,
@@ -49,7 +55,7 @@ def build_trades_from_signals(
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
     cfg=None,
-) -> pd.DataFrame:
+) -> TradeBuildResult:
     """
     从买卖信号构建交易详细记录。
     """
@@ -259,19 +265,19 @@ def build_trades_from_signals(
         }
     )
 
+    direction_override_series = None
     if direction_override is not None and len(trades_df) > 0 and stop_loss_signal_indices:
-        override_series = pd.Series(direction_override, index=df.index, name=SIGNAL_COL_DIRECTION)
-        trades_df.attrs["direction_override"] = override_series
+        direction_override_series = pd.Series(
+            direction_override,
+            index=df.index,
+            name=SIGNAL_COL_DIRECTION,
+        )
 
     maybe_validate_trade_records(
         trades_df,
         source=f"engine.build_trades_from_signals:{stock_code or ''}".strip(":"),
     )
 
-    if stock_code is not None and cfg is not None:
-        os.makedirs(cfg.paths.trade_data, exist_ok=True)
-        path = os.path.join(str(cfg.paths.trade_data), f"{stock_code}_trades.csv")
-        trades_df.to_csv(path, index=False)
     if skipped_last_buy or orphan_sell:
         msg = []
         if skipped_last_buy:
@@ -280,7 +286,34 @@ def build_trades_from_signals(
             msg.append(f"无持仓卖信号 {orphan_sell}")
         log_warn(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
 
-    return trades_df
+    return TradeBuildResult(
+        trades_df=trades_df,
+        direction_override=direction_override_series,
+    )
+
+
+def build_trades_from_signals(
+    df: pd.DataFrame,
+    signal_df: pd.DataFrame | None = None,
+    stock_code: str | None = None,
+    use_stop_loss: bool = False,
+    execution_policy: ExecutionPolicy | None = None,
+    buy_trade: np.ndarray | None = None,
+    sell_trade: np.ndarray | None = None,
+    assume_sorted: bool = False,
+    cfg=None,
+) -> pd.DataFrame:
+    return build_trades_result_from_signals(
+        df,
+        signal_df=signal_df,
+        stock_code=stock_code,
+        use_stop_loss=use_stop_loss,
+        execution_policy=execution_policy,
+        buy_trade=buy_trade,
+        sell_trade=sell_trade,
+        assume_sorted=assume_sorted,
+        cfg=cfg,
+    ).trades_df
 
 
 def build_daily_equity_curve(
@@ -441,5 +474,7 @@ __all__ = [
     "_summarize_equity_from_exec_flags",
     "_summarize_trades_from_exec_flags",
     "build_daily_equity_curve",
+    "build_trades_result_from_signals",
     "build_trades_from_signals",
+    "TradeBuildResult",
 ]

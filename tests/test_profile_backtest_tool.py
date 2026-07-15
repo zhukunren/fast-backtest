@@ -5,11 +5,14 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.profile_backtest as profile_backtest
+from tests_support.run_result_factory import curve_result
 
 
 def test_profile_backtest_writes_structured_stage_timings_json(tmp_path, monkeypatch) -> None:
@@ -50,12 +53,12 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
             setup_elapsed_sec=0.03,
             backtest_elapsed_sec=0.5,
             price_cache_mode=price_cache_mode,
-            result=SimpleNamespace(
+            result=curve_result(
+                equity_curve=pd.DataFrame({"sum_net_value": [1.01]}),
                 duration_sec=0.5,
                 signal_stock_count=1,
-                final_net_value=1.01,
-                stage_timings_or_empty=lambda: {"run_signal_pipeline": 0.2},
-            )
+                timings_sec={"run_signal_pipeline": 0.2},
+            ),
         )
 
     monkeypatch.setitem(sys.modules, "tests_support.offline_smoke_support", SimpleNamespace(
@@ -158,20 +161,20 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     strategy = SimpleNamespace(trade_function=lambda df: df)
     monkeypatch.setitem(sys.modules, "strategies", SimpleNamespace(load_strategy=lambda module: strategy))
 
-    def _fake_run_portfolio_backtest_result(*args, **kwargs):
+    def _fake_run_backtest(*args, **kwargs):
         calls["run_args"] = args
         calls["run_kwargs"] = kwargs
-        return SimpleNamespace(
+        return curve_result(
+            equity_curve=pd.DataFrame({"sum_net_value": [1.02]}),
             duration_sec=0.3,
             signal_stock_count=2,
-            final_net_value=1.02,
-            stage_timings_or_empty=lambda: {"backtest_all_stocks": 0.2},
+            timings_sec={"backtest_all_stocks": 0.2},
         )
 
     monkeypatch.setitem(
         sys.modules,
-        "backtest.portfolio_runner",
-        SimpleNamespace(run_portfolio_backtest_result=_fake_run_portfolio_backtest_result),
+        "backtest.orchestration",
+        SimpleNamespace(run_backtest=_fake_run_backtest),
     )
 
     payload = profile_backtest._profile_mysql_real(

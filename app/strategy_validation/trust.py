@@ -39,7 +39,7 @@ def build_validation_preflight(module: str, *, repo_root: Path) -> dict[str, Any
         )
     else:
         source = source_path.read_text(encoding="utf-8")
-        from tools.strategy_static_check import check_strategy_source
+        from strategies.static_check import check_strategy_source
 
         static_check = check_strategy_source(source, path=str(source_path))
         for item in static_check.get("issues", []) or []:
@@ -69,7 +69,7 @@ def build_validation_preflight(module: str, *, repo_root: Path) -> dict[str, Any
         if in_generated:
             security_check = {"required": True, "ok": True, "status": "pass"}
             try:
-                from tools.strategy_authoring.security import validate_strategy_code_security
+                from strategies.code_security import validate_strategy_code_security
 
                 validate_strategy_code_security(source, source=str(source_path))
             except Exception as exc:

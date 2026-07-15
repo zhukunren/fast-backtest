@@ -202,6 +202,15 @@ def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     assert cfg.password == "secret-from-env"
 
 
+def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeypatch) -> None:
+    parser = _parser({"mysql": {"allow_local_auth_fallback": "0"}})
+
+    assert build_mysql(parser).allow_local_auth_fallback is False
+
+    monkeypatch.setenv("MYSQL_ALLOW_LOCAL_AUTH_FALLBACK", "1")
+    assert build_mysql(parser).allow_local_auth_fallback is True
+
+
 def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")

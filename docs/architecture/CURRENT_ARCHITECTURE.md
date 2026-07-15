@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-14
+**更新日期**: 2026-07-15
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -9,42 +9,43 @@
 - 主项目只运行 V1 回测引擎。
 - `projects/engine_v2/` 和 `projects/engine_v3/` 是独立项目，不由主项目 CLI、Web、配置或策略 loader 调用。
 - `src/jshs/` 是独立的轻量公共包 surface，不是 V1 runtime 的替代入口。
-- 研究实验目录不属于当前主系统。
 - Web 只保留策略库能力。
-- `integrations/` 只能依赖主系统稳定入口；`app/` 不得反向依赖 adapter。
+- `integrations/` 只能依赖主系统稳定入口；`app/` 不得反向依赖 adapter 或 `tools/`。
 
 ## 2. 分层
 
 ```text
 main.py
--> app/
-   -> config/
-   -> strategies/
-   -> strategy_library/
-   -> backtest/
-      -> data/
-      -> trading/
-      -> core/
+-> app/                         session/application orchestration
+   -> backtest/orchestration/   mode router and composition root
+      -> backtest/decisions/    immutable decision contracts
+      -> backtest/engines/      five statically composed presets
+      -> backtest/result/       schema-v2 run result contracts
+      -> backtest/reporting/    artifact projection and output paths
+      -> backtest/artifacts/    immutable generation publication and reading
 ```
 
 目录职责：
 
-- `app/`：单次会话编排、配置校验、策略加载、诊断、摘要、元数据。
-- `config/`：配置 dataclass、INI/env 解析、显式覆盖。
-- `strategies/`：策略运行时契约、模板、loader、策略元信息校验。
+- `app/`：单次会话编排、配置校验、策略加载、诊断、摘要和元数据。
+- `config/`：配置 dataclass、INI/env 解析和显式覆盖。
+- `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
 - `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层。
-- `backtest/`：V1 回测域逻辑。
-- `backtest/metrics/`：交易、权益曲线和指标计算。
+- `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
+- `backtest/decisions/`：`SignalDecision`、`TargetWeightDecision` 和只读 `MarketDataView`。
+- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset；engine 不调用策略代码。
+- `backtest/result/`：schema-v2 `RunResult`、discriminated payload 和显式 execution artifacts。
+- `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
 - `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
-- `data/`：行情、交易日历、股票池、panel 数据读取。
+- `backtest/artifacts/`：活动 artifact catalog、release 隔离的 generation staging/publish、完整性 reader 和 current 指针回切。
+- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留 reader facade/MySQL 编排，`market_data_l2.py` 独立拥有 Parquet L2 policy、窗口校验与缓存 IO。
 - `core/`：通用基础设施，不反向依赖 app/backtest/web/data。
-- `core/experiment_registry.py`：通用实验 JSONL/候选记录兼容实现；旧 agent 路径只保留 re-export。
 - `trading/`：市场规则和信号 guardrails。
-- `runtime_lifecycle/`：进程级 reset 边界。
-- `integrations/`：OpenClaw/agent 等兼容 adapter，不拥有领域实现。
+- `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
+- `integrations/`：OpenClaw/agent adapter，不拥有领域实现。
 - `src/jshs/`：可单独安装、测试和发布的轻量公共 API。
 - `web/`：策略库 UI/API。
-- `tools/`：验证、性能、数据维护脚本，以及 `tools/strategy_authoring/` 本地策略 authoring 校验 helper。
+- `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
 
 ## 3. 主调用链
 
@@ -52,91 +53,112 @@ main.py
 main.py
 -> app.run_application()
 -> app.backtest_session_service.run_backtest_session()
--> RuntimeBootstrapService.build_runtime()
--> RuntimeBootstrapService.load_strategy_or_fail()
--> strategy_library.<family>.<module>.Strategy
--> backtest.portfolio_runner.run_portfolio_backtest_result()
--> PortfolioBacktestRunner.run()
+-> RuntimeBootstrapService
+-> strategies.load_strategy()
+-> backtest.orchestration.run_backtest()
+-> BacktestOrchestrator
+   -> SignalDecisionPipeline
+   -> SignalDecision | TargetWeightDecision
+   -> compose_engine(engine_id).run(EngineRequest)
+   -> EngineResult
+-> backtest.result.RunResult
 ```
 
-`run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。它不选择引擎，只调用 V1 runner。
+`run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。旧
+`backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
 
-### 3.1 会话隔离与并发
+### 3.1 会话状态
 
-- `config.session_config_scope()` 通过 `ContextVar` 绑定当前 session 配置；策略 helper 和单股 worker 读取当前上下文。
-- session bootstrap 会重新加载策略模块，因此环境参数会在新 session 中重新解析，并写入 `StrategySpec.runtime_parameters`。
-- 进程级 reset 仍会触及遗留全局状态，所以 `run_backtest_session()` 使用进程内 `RLock` 串行化完整 session。
-- 多进程可以并行；同一进程内的两个 session 不承诺并行，只承诺配置隔离和确定性恢复。
-- 兼容 OpenClaw HTTP adapter 对 `/validate`、`/backtest`、`/workflow/full` 使用单执行槽；忙时返回 `409` 和 `error_code=session_busy`，`/health` 不受阻塞。
+- `config.session_config_scope()` 通过 `ContextVar` 绑定当前 session 配置。
+- run 级行情、诊断和缓存状态由 `BacktestContext`、`EngineServices` 与 `RuntimeCache` 显式传递。
+- session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
+- `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
+- adapter 可以按自身部署约束串行请求；同进程并发仍要求策略实现不修改模块级可变状态。
 
-## 4. 回测结果契约
+## 4. 决策与 Engine 合同
 
-`run_portfolio_backtest_result()` 返回 `PortfolioRunResult`：
+`SignalDecisionPipeline` 是唯一调用批量策略与 TopN 信号处理的组合层。engine 接收：
 
-- `data`：当前模式的主结果 DataFrame。
-- `final_net_value` / `max_drawdown` 等摘要字段。
-- `artifacts`：`PortfolioArtifacts`，包含 `merged_df`、`signals`、`topn_segments`、`stage`。
-- `stage_timings_sec`：可选结构化耗时。
+- `RunSpec`：mode 和日期范围；
+- `EngineSpec`：engine id、受限 runtime config 和可选策略合同；
+- `Decision`：信号选择或目标权重；
+- execution/risk policy；
+- 只读 market-data view；
+- run-scoped services。
 
-读侧必须通过 `summary_df_or_none()`、`net_value_df_or_none()`、`require_artifacts()`、`PortfolioArtifacts.*_or_none()` 等显式访问器。
+`compose_engine()` 只允许五个已登记 id。`fixed_rebalance` 只接受 `curve`；非法 mode/engine
+组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，`broker` 使用账本
+preset，`fixed_rebalance` 使用目标权重 preset。
 
-## 5. 热路径
+engine id 元组由 `core.portfolio_engine.PORTFOLIO_ENGINE_IDS` 唯一拥有，catalog 只负责 id 到 preset
+的静态映射。preset 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式声明评估输入；
+evaluation 不读取配置中的 engine 名称。close/cash 记账与是否收集账本同样由 preset 传入净值原语。
+
+## 5. 结果合同
+
+`run_backtest()` 返回 schema version 2 的 `RunResult`：
+
+- `identity/request/diagnostics/timings_sec/provenance/duration_sec` 是 run 级事实；
+- `CurvePayload` 持有 decision artifacts、equity curve、metrics 和 execution；
+- `AssessPayload` 持有 summary、decision artifacts 和 execution；
+- `SinglePayload` 持有单票 frame；
+- `VectorizedExecutionArtifacts` 显式持有 trading/processed frames、交易段、风控和成本表；
+- `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和 position snapshots；
+- `RebalanceExecutionArtifacts` 显式持有权益、订单、成交、日状态和持仓。
+
+读侧按 payload/execution 类型收窄后读取字段。运行结果不再使用可选容器、反射 accessor 或
+`DataFrame.attrs` 传递账本事实。
+
+## 6. 热路径与缓存
 
 ```text
-engine_batch.backtest_all_stocks()
--> engine_one_stock.backtest_one_stock()
-   -> strategy.trade_function(df)
-   -> backtest.trade_state_machine.apply_trade_state_machine()
+SignalDecisionPipeline
+-> engine_batch.backtest_all_stocks()
 -> signal.processor.run_signal_pipeline()
--> allocation/allocator.py 或 broker/runner.py
--> netvalue/merge.py
--> reporting/artifact_outputs.py
+-> SignalDecision
+-> VectorizedPreset | BrokerPreset | FixedRebalancePreset
+-> netvalue / ledger execution
+-> RunResult
+-> reporting
 ```
 
-性能原则：
+- 数据源、交易日历和股票池函数显式接收 `cfg`。
+- engine 只接收受限 `EngineRuntimeConfig`，不调用 `get_config()`。
+- `FAST_PIPELINE=1` 下结果通过 dataclass 传递，不把结果镜像进缓存，也不发布 result generation。
+- mode-specific 重依赖延迟导入。
+- `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
 
-- 数据源、交易日历、股票池函数显式接收 `cfg`。
-- run 级状态放入 `BacktestContext` 和 `RuntimeCache`。
-- `FAST_PIPELINE=1` 下结果通过 dataclass 传递，不把结果镜像进缓存。
-- mode-specific 重依赖延迟导入，降低 CLI 和测试启动成本。
-- Pydantic 行级校验按需开启，不进入默认热路径。
+## 7. Web 与输出
 
-## 6. 缓存
+`web/execution.py` 调用 session facade，只接受 `RunResult`。`web/exporter.py` 从显式
+payload/execution 生成净值、交易、订单、持仓和 market-state JSON。CSV 输出由
+`backtest.reporting.write_run_result_outputs()` 统一投影，并返回本次实际写入的精确路径集合。
 
-- `core.caching.runtime_cache.RuntimeCache`：单 run、单进程缓存和输出清理容器。
-- `core.caching.price_data_cache.PriceDataCache`：单对象价格读取 facade。
-- `core.caching.shared_price_cache.SharedPriceFrameCache`：跨进程共享内存缓存，owner 清理生命周期。
-- `core.caching.price_l2.PriceParquetL2Cache`：本地 Parquet L2。
+V1 后端写盘产物使用 `v1-schema-v2` release 隔离目录：先写
+`.staging/<run_id>`，校验 catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
+为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证
+manifest/READY/current 身份、协议版本和文件 hash；旧 READY generation 可用显式管理命令回切。
 
-缓存生命周期不依赖全局 reset。全局 reset 只服务遗留状态清理和测试隔离。
+direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
+run metadata、compiled plan、research audit、robustness 和 artifact manifest 全部完成，再发布
+`scope=session_complete`。协议失败时 session fail closed，旧 current 不变。完成后仍会追加的
+`run_log`/`run_events` 是 `external_append_only`，不进入 immutable generation。
 
-## 7. Web
-
-`web/execution.py` 调用 `run_backtest_session_with_overrides()`，只接受 V1 `PortfolioRunResult`。`web/exporter.py` 将 `PortfolioArtifacts` 导出为策略库 JSON。
-
-Web API 不包含替代引擎路由或生成终端路由。
+Web strategy cache 的固定路径/layout 尚未迁移到 generation，integration/Web cache 全量重建的
+耗时、磁盘占用和失败恢复也未测量。generation 指针回切测试只验证后端 reader/writer 原语，
+不能替代 D4 的真实 release rollback drill。
 
 ## 8. 验证边界
 
-结构边界由以下测试守住：
+- 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py` 和 `test_run_protocol_artifacts.py`。
+- 正确性：完整 `tests + web/tests`、离线 baseline 和 75% 语句/分支联合覆盖率。
+- 类型：严格 V1 contract Mypy（当前 13 个合同文件）与独立公共包 Mypy。
+- 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
+- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema/rows/repeat 和四项完整 case 集，缺失、损坏、参数或 case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
+- 交付：依赖闭包、前端 build/bundle、release audit 和带工作树身份检查的 full gate。
 
-- `tests/test_import_boundaries.py`
-- `tests/test_runtime_cache_boundaries.py`
-- `tests/test_runtime_artifact_boundaries.py`
-- `tests/test_documentation_contracts.py`
+主命令：
 
-性能边界由以下脚本守住：
-
-- `tools/perf_smoke.py`
-- `tools/hotpath_smoke.py`
-- `tools/profile_backtest.py`
-
-工程质量边界由以下门禁守住：
-
-- `python -m ruff check app backtest config core data integrations runtime_lifecycle src strategies strategy_library tests tests_support tools trading web`
-- `python tools/audit_maintainability.py`：活动源码大文件精确预算，包含 tracked 与 untracked Python 文件。
-- `python tools/audit_complexity.py`：复杂度 30 以上的具名、不可增长预算。
-- `python tools/full_quality_gate.py --profile ci`：完整 V1 pytest、公共包 Mypy、边界、审计、smoke 与性能。
-- `.github/workflows/full-ci.yml`：V1 主门禁以及 V2/V3 独立测试 job。
-
-CI 和发布工具使用 `constraints-ci.txt` 固定证据环境；`pyproject.toml` 与 `requirements.txt` 继续表达用户安装的兼容下界。
+```powershell
+python tools/full_quality_gate.py --profile ci --include-web-build
+```

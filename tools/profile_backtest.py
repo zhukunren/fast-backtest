@@ -21,58 +21,46 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.result import CurvePayload, RunResult
+
 
 def _warm_offline_smoke_imports() -> None:
     # Keep the structured timer focused on the backtest path itself
     # rather than one-time import cost from the runner stack.
-    from backtest.portfolio_runner import (
-        _load_signal_pipeline_deps,
-        _load_vectorized_stage_deps,
-        run_portfolio_backtest_result,  # noqa: F401
-    )
+    from backtest.engines import compose_engine
+    from backtest.orchestration import run_backtest  # noqa: F401
+    from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
-    from runtime_lifecycle.process_reset import list_reset_callbacks
-    from runtime_lifecycle.reset import reset_runtime_state  # noqa: F401
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: F401
     from strategies import load_strategy  # noqa: F401
 
     _load_signal_pipeline_deps()
-    _load_vectorized_stage_deps()
-    list_reset_callbacks(load_defaults=True)
+    compose_engine("legacy")
 
 
-def _stage_timings_from_result(result: object) -> dict[str, float]:
-    if hasattr(result, "stage_timings_or_empty"):
-        return {
-            str(name): float(value)
-            for name, value in sorted(result.stage_timings_or_empty().items())
-        }
-    if isinstance(getattr(result, "stage_timings_sec", None), dict):
-        return {
-            str(name): float(value)
-            for name, value in sorted(getattr(result, "stage_timings_sec").items())
-        }
-    return {}
+def _stage_timings_from_result(result: RunResult) -> dict[str, float]:
+    return {
+        str(name): float(value)
+        for name, value in sorted(result.timings_sec.items(), key=lambda item: str(item[0]).casefold())
+    }
 
 
 def _profile_payload_from_result(
     *,
     case: str,
     elapsed: float,
-    result: object,
+    result: RunResult,
     extra: dict[str, object] | None = None,
 ) -> dict[str, object]:
+    curve_payload = result.payload if isinstance(result.payload, CurvePayload) else None
+    metrics = curve_payload.metrics if curve_payload is not None else None
     payload: dict[str, object] = {
         "case": case,
         "elapsed_sec": float(elapsed),
-        "duration_sec": float(getattr(result, "duration_sec", 0.0) or 0.0),
-        "signal_stock_count": int(getattr(result, "signal_stock_count", 0) or 0),
-        "final_net_value": (
-            None
-            if getattr(result, "final_net_value", None) is None
-            else float(getattr(result, "final_net_value"))
-        ),
+        "duration_sec": float(result.duration_sec or 0.0),
+        "signal_stock_count": int(result.request.signal_stock_count),
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
         "stage_timings_sec": _stage_timings_from_result(result),
     }
     if extra:
@@ -289,10 +277,9 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
 def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     import pandas  # noqa: F401
 
-    from backtest.portfolio_runner import run_portfolio_backtest_result
+    from backtest.orchestration import run_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
-    from runtime_lifecycle.reset import reset_runtime_state
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
     from strategies import load_strategy
 
@@ -313,14 +300,13 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "请检查 Parquet manifest 或 MySQL 配置，或通过 --stock-codes 显式指定。"
         )
 
-    reset_runtime_state(clear_strategy_cache=True)
     strategy = load_strategy(cfg.strategy.module)
     spec = get_strategy_spec(module=strategy)
     execution_policy = get_execution_policy(cfg)
     risk_cfg = get_strategy_risk_config(module=strategy)
 
     started = perf_counter()
-    result = run_portfolio_backtest_result(
+    result = run_backtest(
         cfg.backtest.start_time,
         cfg.backtest.end_time,
         trade_func=strategy.trade_function,

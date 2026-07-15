@@ -1,0 +1,50 @@
+"""Map configured output files to stable artifact-generation paths."""
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+from typing import Iterable
+
+from .catalog import infer_catalog_key
+from .generation import ArtifactGenerationError, ArtifactSource
+
+
+def _relative_output_path(cfg, artifact_path: Path) -> str:
+    path = Path(artifact_path).resolve()
+    categories = (
+        ("signal_data", Path(cfg.paths.signal_data).resolve()),
+        ("stock_data", Path(cfg.paths.stock_data).resolve()),
+        ("trade_data", Path(cfg.paths.trade_data).resolve()),
+        ("return_date", Path(cfg.paths.return_date).resolve()),
+        ("return_date_with_returns", Path(cfg.paths.return_date_with_returns).resolve()),
+        ("net_value_unique_date", Path(cfg.paths.net_value_unique_date).resolve()),
+    )
+    for category, root in categories:
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            continue
+        return PurePosixPath(category, *relative.parts).as_posix()
+    output_root = Path(cfg.paths.signal_data).resolve().parent
+    try:
+        return PurePosixPath(*path.relative_to(output_root).parts).as_posix()
+    except ValueError as exc:
+        raise ArtifactGenerationError(f"artifact source is outside configured output roots: {path}") from exc
+
+
+def sources_from_output_paths(cfg, paths: Iterable[Path]) -> tuple[ArtifactSource, ...]:
+    by_path: dict[str, ArtifactSource] = {}
+    for raw_path in paths:
+        path = Path(raw_path)
+        if not path.is_file():
+            continue
+        relative_path = _relative_output_path(cfg, path)
+        source = ArtifactSource(
+            path=path,
+            relative_path=relative_path,
+            catalog_key=infer_catalog_key(relative_path),
+        )
+        by_path[relative_path] = source
+    return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
+
+
+__all__ = ["sources_from_output_paths"]

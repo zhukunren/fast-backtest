@@ -15,45 +15,42 @@ from integrations.agent_runtime import cli as agent_cli
 from integrations.agent_runtime import promote as agent_promote
 from integrations.agent_runtime import result_pack as agent_result_pack
 from integrations.agent_runtime import runtime as agent_runtime
+from backtest.result import CurveMetrics
 from tests_support import offline_smoke_support
+from tests_support.run_result_factory import curve_result, signal_artifacts
 
 
 pytestmark = pytest.mark.unit
 
 
-class _FakeOfflineSmokeResult:
-    mode = "offline_fixture"
-    final_net_value = 1.23
-    max_drawdown = 0.08
-    signal_stock_count = 4
-    duration_sec = 1.5
-    actual_segment_trade_count = 3
-    actual_segment_avg_trade_return = 0.02
-    actual_segment_win_rate = 0.67
-
-    def net_value_df_or_none(self):
-        return pd.DataFrame(
-            [
-                {"trade_date": "20250102", "net_value": 1.0},
-                {"trade_date": "20250331", "net_value": 1.23},
-            ]
-        )
-
-    def summary_df_or_none(self):
-        return pd.DataFrame(
-            [
-                {"metric": "final_net_value", "value": 1.23},
-                {"metric": "max_drawdown", "value": 0.08},
-            ]
-        )
-
-    def stage_timings_or_empty(self):
-        return {"load_data": 0.1, "portfolio": 0.2}
-
-
 class _FakeOfflineSmokeRun:
     def __init__(self) -> None:
-        self.result = _FakeOfflineSmokeResult()
+        self.result = curve_result(
+            equity_curve=pd.DataFrame(
+                [
+                    {"trade_date": "20250102", "sum_net_value": 1.0},
+                    {"trade_date": "20250331", "sum_net_value": 1.23},
+                ]
+            ),
+            decision_artifacts=signal_artifacts(
+                backtest_summary_df=pd.DataFrame(
+                    [
+                        {"metric": "final_net_value", "value": 1.23},
+                        {"metric": "max_drawdown", "value": 0.08},
+                    ]
+                )
+            ),
+            metrics=CurveMetrics(
+                final_net_value=1.23,
+                max_drawdown=0.08,
+                actual_segment_trade_count=3,
+                actual_segment_avg_trade_return=0.02,
+                actual_segment_win_rate=0.67,
+            ),
+            signal_stock_count=4,
+            duration_sec=1.5,
+            timings_sec={"load_data": 0.1, "portfolio": 0.2},
+        )
 
 
 def _write_run_pack(
@@ -400,7 +397,7 @@ def test_runtime_run_offline_smoke_can_pack_and_record_memory(monkeypatch, tmp_p
 
     assert result["ok"] is True
     assert result["module"] == "strategy_library.builtin.offline_smoke"
-    assert result["mode"] == "offline_fixture"
+    assert result["mode"] == "curve"
     assert result["trade_date_start"] == "20250102"
     assert result["trade_date_end"] == "20250331"
     assert result["stage_timings_sec"]["load_data"] == 0.1
@@ -550,7 +547,7 @@ def test_run_backtest_maps_execution_failure(monkeypatch) -> None:
             "module": module_name,
             "run_id": "run-failed",
             "status": "failed",
-            "reason": "run_portfolio_backtest_result: division by zero",
+            "reason": "run_backtest: division by zero",
             "log_path": "output/logs/backtest_run-failed.log",
             "run_meta_dir": "output/run_meta",
         },

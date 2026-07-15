@@ -49,7 +49,8 @@ from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_runtime_specs
 from backtest.engine_batch_worker import _suppress_strategy_module_warnings
-from backtest.portfolio_runner import run_portfolio_backtest_result
+from backtest.orchestration import run_backtest
+from backtest.result import CurvePayload
 from strategies import load_strategy
 
 
@@ -726,7 +727,7 @@ def run_one(
                         )
 
                     try:
-                        result = run_portfolio_backtest_result(
+                        result = run_backtest(
                             cfg.backtest.start_time,
                             cfg.backtest.end_time,
                             trade_func=strategy.trade_function,
@@ -744,7 +745,7 @@ def run_one(
                         meta = _write_metadata(
                             strategy_meta=spec,
                             risk_cfg=risk_cfg,
-                            extra={"status": "failed", "reason": f"run_portfolio_backtest_result: {e}"},
+                            extra={"status": "failed", "reason": f"run_backtest: {e}"},
                             duration_sec=time.time() - t0,
                         )
                         return _strategy_result(
@@ -753,20 +754,26 @@ def run_one(
                             error=str(e),
                         )
 
-            final_net_value = None if result.final_net_value is None else float(result.final_net_value)
+            payload = result.payload
+            metrics = payload.metrics if isinstance(payload, CurvePayload) else None
+            final_net_value = metrics.final_net_value if metrics is not None else None
             cum_return = None if final_net_value is None else float(final_net_value - 1.0)
-            max_dd = None if result.max_drawdown is None else float(result.max_drawdown)
-            trade_count = int(result.actual_segment_trade_count or 0)
-            win_rate = float(result.actual_segment_win_rate) if trade_count > 0 else None
+            max_dd = metrics.max_drawdown if metrics is not None else None
+            trade_count = int(metrics.actual_segment_trade_count) if metrics is not None else 0
+            win_rate = metrics.actual_segment_win_rate if metrics is not None and trade_count > 0 else None
             status = "completed" if cum_return is not None else "no_signal"
             result_payload = {
                 "final_net_value": final_net_value,
                 "cum_return": cum_return,
                 "max_drawdown": max_dd,
-                "signal_stock_count": int(getattr(result, "signal_stock_count", 0) or 0),
+                "signal_stock_count": int(result.request.signal_stock_count),
                 "actual_segment_trade_count": trade_count,
-                "actual_segment_avg_trade_return": float(getattr(result, "actual_segment_avg_trade_return", 0.0) or 0.0),
-                "actual_segment_win_rate": float(getattr(result, "actual_segment_win_rate", 0.0) or 0.0),
+                "actual_segment_avg_trade_return": (
+                    float(metrics.actual_segment_avg_trade_return) if metrics is not None else 0.0
+                ),
+                "actual_segment_win_rate": (
+                    float(metrics.actual_segment_win_rate) if metrics is not None else 0.0
+                ),
             }
             meta = _write_metadata(
                 strategy_meta=spec,

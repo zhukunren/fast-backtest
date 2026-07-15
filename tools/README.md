@@ -21,8 +21,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 - `tools/quality_gate.py`：统一质量门禁。
 - `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
-- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起审计、边界、smoke、性能和维护性检查。
-- `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 以上只允许具名精确预算，预算不得增长或过期滞留。
+- `tools/audit_ci_constraints.py`：验证 CI 安装闭包中的直接和传递依赖均有精确版本约束。
+- `tools/audit_frontend_bundle.py`：读取 Vite manifest，拒绝超过 500 KB 或缺失的生产 JavaScript chunk。
+- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定报告；运行前后仓库身份不一致时硬失败。
+- `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/ci_smoke.py`：本地轻量 CI。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -30,14 +32,33 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```powershell
 python tools/quality_gate.py --dry-run
 python tools/audit_full_release.py
+python tools/audit_ci_constraints.py
 python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
-python tools/full_quality_gate.py --profile ci
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/local-ci.json
 python tools/ci_smoke.py
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
 python tools/run_curated_regression.py --group gate --dry-run
 ```
+
+## Artifact generation 运维
+
+- `tools/inspect_run_artifacts.py`：既可检查旧 run metadata/protocol 文件，也可通过 generation reader 校验当前或指定 generation。
+- `tools/manage_artifact_generations.py`：确定性列出 READY generation、检查完整性，并原子切换 `current.json`。
+
+```powershell
+python tools/inspect_run_artifacts.py --generation-root output current
+python tools/inspect_run_artifacts.py --generation-root output <generation-id>
+python tools/manage_artifact_generations.py --output-root output list
+python tools/manage_artifact_generations.py --output-root output inspect current
+python tools/manage_artifact_generations.py --output-root output activate <generation-id>
+```
+
+direct run 的 inspector scope 为 `run_result_only`，完整 application session 为 `session_complete`。
+`FAST_PIPELINE=1` 不发布 result generation；`run_log`/`run_events` 是 `external_append_only`，不受
+immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作为真实 release rollback drill
+的替代证据。Web 固定路径 cache 仍待 D4 integration/full rebuild。
 
 ## 公开包发布校验
 
@@ -68,19 +89,20 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 
 ## 性能
 
-- `tools/perf_smoke.py`：offline smoke 性能基线；默认采样 3 次取中位数并比较 `profile.backtest_elapsed_sec`，同时保留端到端 `elapsed_sec` 和 setup 耗时用于排查。
-- `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径。
+- `tools/perf_smoke.py`：offline smoke 性能与内存基线；每次调用使用唯一 fixture 子目录，默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
+- `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema/rows/repeat/case 集与 canonical baseline 必须完全一致，缺失、损坏、漏 case、非正耗时或非法 tolerance 都会 fail closed，且不会隐式创建 baseline。
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
 - `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
 - `tools/compare_post_burst_reclaim_paths.py`：`codex_post_burst_quiet_reclaim` 专用路径一致性对比；用同一份 Parquet 行情对比 `source_off_like` 逐股路径和 `panel_signals` 快路径，避免无 MySQL 密码时无法验证迁移。
-- `tools/audit_maintainability.py`：活动源码超长文件预算，防止复杂度继续膨胀。
-- `tools/audit_complexity.py`：复杂度热点精确预算；与大文件预算一样覆盖 tracked/untracked 活动源码范围。
+- `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
+- `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
 
 ```powershell
 python tools/perf_smoke.py --repeat-runs 3
 python tools/hotpath_smoke.py
+python tools/hotpath_smoke.py --update-baseline  # 仅在明确重冻结完整 canonical baseline 时执行
 python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
 python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500

@@ -47,12 +47,31 @@ once it leaves alpha.
 
 ### Changed
 
+- Replaced the full-workspace V1 portfolio runner with a static five-preset
+  composition root and explicit Decision, EngineRequest, EngineResult, and
+  schema-v2 RunResult contracts. The legacy runner/result facades and
+  compatibility accessors were removed.
+- Replaced domain `DataFrame.attrs` channels for orders, fills, risk fills,
+  position snapshots, costs, precheck diagnostics, and direction overrides
+  with typed result artifacts and explicit assessment sources.
+- Replaced the process-global reset callback registry and import-time module
+  registration with one lazy, explicit worker/test lifecycle reset surface.
 - Open-source plan now treats the current package as an alpha skeleton rather
   than a release-ready public repository.
 - Release documentation now makes local gates, artifact promotion, TestPyPI,
   and PyPI publishing explicit.
 - Public data and strategy validation now reject ambiguous invalid inputs with
   `DataError` or `StrategyError`.
+
+### Fixed
+
+- Broker assessment and actual-trade projections now include explicit risk
+  fills, and assess stock scopes no longer treat null values as a stock code.
+- Performance smoke runs now isolate generated fixtures per invocation, and the
+  full gate runs microbenchmarks before coverage-heavy suites without changing
+  the baseline or regression tolerance.
+- Public backtests retain a position when a pending sell cannot execute because
+  the next daily bar is absent, instead of dropping the holding without a fill.
 
 ## [0.1.0a0] - 2026-06-19
 

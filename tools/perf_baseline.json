@@ -29,5 +29,10 @@
     "price_cache_mode": "memory"
   },
   "comparison_elapsed_sec": 0.05399159999797121,
-  "comparison_source": "median_sample"
+  "comparison_source": "median_sample",
+  "comparison_peak_rss_bytes": 94523392,
+  "rss_comparison_source": "median_sample_peak",
+  "rss_baseline_timestamp": "2026-07-15T15:29:30",
+  "rss_baseline_sample_count": 7,
+  "rss_baseline_observed_max_bytes": 94720000
 }

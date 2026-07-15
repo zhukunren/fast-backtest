@@ -534,6 +534,7 @@ def _run_variant(
     )
     merge_result = merge_net_value_result_from_trading_dfs(
         allocation_result.trading_dfs,
+        accounting_mode="close",
         trade_days=signal_result.trade_days,
         execution_policy=execution_policy,
         cfg=cfg,
@@ -544,7 +545,7 @@ def _run_variant(
     final_net_value = float(net["sum_net_value"].iloc[-1]) if net is not None and not net.empty else None
     max_dd = None
     if net is not None and not net.empty:
-        from backtest.results import compute_max_drawdown
+        from backtest.result import compute_max_drawdown
 
         max_dd = float(compute_max_drawdown(net["sum_net_value"]))
     summary = merge_result.trade_segments_summary_df

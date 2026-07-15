@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from collections.abc import Iterator
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
 from core.exceptions import ConfigurationError
 
@@ -39,6 +39,7 @@ _SESSION_CONFIG: ContextVar[AppConfig | None] = ContextVar(
     "session_config",
     default=None,
 )
+_SectionT = TypeVar("_SectionT")
 
 
 def _resolve_config_roots() -> tuple[Path, Path]:
@@ -80,17 +81,26 @@ def _iter_dynamic_config_env_keys(parser: configparser.ConfigParser) -> tuple[st
 def _config_env_fingerprint() -> str:
     config_dir, repo_root = _resolve_config_roots()
     parser = _build_parser(config_dir, repo_root)
-    return compute_env_fingerprint(_iter_dynamic_config_env_keys(parser))
+    return str(compute_env_fingerprint(_iter_dynamic_config_env_keys(parser)))
 
 
-def _build_section(name: str, fn, *args, **kwargs):
+def _build_section(
+    name: str,
+    fn: Callable[..., _SectionT],
+    *args: object,
+    **kwargs: object,
+) -> _SectionT:
     try:
         return fn(*args, **kwargs)
     except Exception as exc:
         raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
 
 
-def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[tuple[str, object, dict[str, object]], ...]:
+def _iter_section_specs(
+    *,
+    repo_root: Path,
+    backtest: BacktestConfig,
+) -> tuple[tuple[str, Callable[..., object], dict[str, object]], ...]:
     return (
         ("paths", build_paths, {"repo_root": repo_root}),
         ("run", build_run, {}),

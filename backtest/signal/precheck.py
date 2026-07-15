@@ -3,6 +3,8 @@ Pre-check tradability for merged buy signals.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
@@ -24,6 +26,12 @@ from trading.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
 from core.caching.price_data_cache import PriceDataCache
 from core.normalizers import normalize_direction_series
+
+
+@dataclass(frozen=True, slots=True)
+class PrecheckResult:
+    frame: pd.DataFrame
+    diagnostics: dict[str, int | str | bool]
 
 
 def _buy_row_mask(group: pd.DataFrame) -> np.ndarray:
@@ -107,14 +115,14 @@ def _log_precheck_diagnostics(diagnostics: dict[str, int | str | bool]) -> None:
         log_info("预检结果：" + "，".join(parts) + "。")
 
 
-def precheck_tradable(
+def precheck_tradable_result(
     df: pd.DataFrame,
     *,
     cfg=None,
     price_frames: dict[str, pd.DataFrame] | None = None,
     execution_policy=None,
     runtime_cache=None,
-) -> pd.DataFrame:
+) -> PrecheckResult:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
@@ -126,7 +134,14 @@ def precheck_tradable(
         raise ValueError("precheck_tradable 需要显式传入 cfg。")
     cons = cfg.trade_constraints
     if not (cfg.run.precheck_tradable_topn and cons):
-        return df
+        return PrecheckResult(
+            frame=df,
+            diagnostics={
+                "enabled": False,
+                "input_rows": int(len(df)),
+                "output_rows": int(len(df)),
+            },
+        )
     buy_timing = str(
         getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", "next_open")) or ""
     ).strip().lower() or "next_open"
@@ -296,9 +311,25 @@ def precheck_tradable(
         "drop_limit": int(drop_limit),
         "warn_exception": int(warn_exception),
     }
-    out.attrs["precheck_diagnostics"] = diagnostics
     _log_precheck_diagnostics(diagnostics)
-    return out
+    return PrecheckResult(frame=out, diagnostics=diagnostics)
 
 
-__all__ = ["precheck_tradable"]
+def precheck_tradable(
+    df: pd.DataFrame,
+    *,
+    cfg=None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
+    execution_policy=None,
+    runtime_cache=None,
+) -> pd.DataFrame:
+    return precheck_tradable_result(
+        df,
+        cfg=cfg,
+        price_frames=price_frames,
+        execution_policy=execution_policy,
+        runtime_cache=runtime_cache,
+    ).frame
+
+
+__all__ = ["PrecheckResult", "precheck_tradable", "precheck_tradable_result"]

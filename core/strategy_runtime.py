@@ -9,7 +9,6 @@ from typing import cast
 
 from core.exceptions import StrategyError
 from core.strategy_protocol import StrategyLike, TradeFunction
-from runtime_lifecycle.process_reset import register_reset_callback
 
 class LoadedStrategyCache:
     """Own cached strategy instances for one runtime scope."""
@@ -55,13 +54,6 @@ def clear_loaded_strategy_cache(
     """Clear cached loaded strategy instances used by worker processes."""
     target = _STRATEGY_CACHE if cache is None else cache
     target.clear(module_name=module_name)
-
-
-register_reset_callback(
-    "core.strategy_runtime.clear_loaded_strategy_cache",
-    clear_loaded_strategy_cache,
-    default=True,
-)
 
 
 def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike | None:

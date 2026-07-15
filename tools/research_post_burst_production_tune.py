@@ -1,6 +1,6 @@
 """Production-path tune for codex_post_burst_quiet_reclaim.
 
-This runs candidates through ``run_portfolio_backtest_result`` so transaction
+This runs candidates through the V1 ``run_backtest`` orchestrator so transaction
 costs, the configured stock universe, and the configured portfolio allocation
 path match ``python main.py`` more closely than the lightweight research tools.
 """
@@ -22,6 +22,12 @@ if str(ROOT) not in sys.path:
 
 
 from config import apply_config_overrides, get_config  # noqa: E402
+from backtest.decisions import SignalDecisionArtifacts  # noqa: E402
+from backtest.result import (  # noqa: E402
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    VectorizedExecutionArtifacts,
+)
 from core.execution_policy import get_execution_policy  # noqa: E402
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: E402
 from runtime_lifecycle.reset import reset_runtime_state  # noqa: E402
@@ -144,7 +150,7 @@ def _build_cfg(args: argparse.Namespace):
 
 
 def _run_one(name: str, params: dict[str, Any], *, cfg) -> dict[str, Any]:
-    from backtest.portfolio_runner import run_portfolio_backtest_result
+    from backtest.orchestration import run_backtest
 
     started = perf_counter()
     original = strat._build_raw_signal_conditions
@@ -153,7 +159,7 @@ def _run_one(name: str, params: dict[str, Any], *, cfg) -> dict[str, Any]:
         reset_runtime_state(clear_strategy_cache=True)
         spec = get_strategy_spec(module=strat.Strategy)
         risk_cfg = get_strategy_risk_config(module=strat.Strategy)
-        result = run_portfolio_backtest_result(
+        result = run_backtest(
             cfg.backtest.start_time,
             cfg.backtest.end_time,
             trade_func=strat.trade_function,
@@ -164,18 +170,35 @@ def _run_one(name: str, params: dict[str, Any], *, cfg) -> dict[str, Any]:
             strategy=strat.Strategy,
             run_id=f"prod_tune_{name}",
         )
-        cost_df = result.cost_summary_df_or_none()
+        payload = result.payload
+        metrics = payload.metrics if isinstance(payload, CurvePayload) else None
+        execution = payload.execution if isinstance(payload, CurvePayload) else None
+        cost_df = (
+            execution.cost_summary_df
+            if isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts))
+            else None
+        )
+        decision_artifacts = (
+            payload.decision_artifacts
+            if isinstance(payload, CurvePayload)
+            and isinstance(payload.decision_artifacts, SignalDecisionArtifacts)
+            else None
+        )
+        topn_df = decision_artifacts.selected_df if decision_artifacts is not None else None
+        final_net_value = metrics.final_net_value if metrics is not None else 0.0
         return {
             "name": name,
             "status": "completed",
-            "final_net_value": float(result.final_net_value or 0.0),
-            "cum_return_pct": (float(result.final_net_value or 0.0) - 1.0) * 100.0,
-            "max_dd_pct": float(result.max_drawdown or 0.0) * 100.0,
-            "trade_count": int(result.actual_segment_trade_count or 0),
-            "avg_trade_return": float(result.actual_segment_avg_trade_return or 0.0),
-            "win_rate": float(result.actual_segment_win_rate or 0.0),
-            "signal_stock_count": int(result.signal_stock_count or 0),
-            "topn_rows": 0 if result.topn_df_or_none() is None else int(len(result.topn_df_or_none())),
+            "final_net_value": float(final_net_value),
+            "cum_return_pct": (float(final_net_value) - 1.0) * 100.0,
+            "max_dd_pct": float(metrics.max_drawdown if metrics is not None else 0.0) * 100.0,
+            "trade_count": int(metrics.actual_segment_trade_count if metrics is not None else 0),
+            "avg_trade_return": float(
+                metrics.actual_segment_avg_trade_return if metrics is not None else 0.0
+            ),
+            "win_rate": float(metrics.actual_segment_win_rate if metrics is not None else 0.0),
+            "signal_stock_count": int(result.request.signal_stock_count),
+            "topn_rows": 0 if topn_df is None else int(len(topn_df)),
             "cost_avg_pre_nv": None if cost_df is None or cost_df.empty else float(pd.to_numeric(cost_df["net_value_pre_cost"], errors="coerce").mean()),
             "cost_avg_post_nv": None if cost_df is None or cost_df.empty else float(pd.to_numeric(cost_df["net_value_post_cost"], errors="coerce").mean()),
             "elapsed_sec": perf_counter() - started,

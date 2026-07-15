@@ -12,8 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import backtest.fixed_rebalance_runner as fixed_runner
+import data.market_data as market_data
+import data.market_panel as market_panel
 from backtest.fixed_rebalance_runner import (
-    build_fixed_rebalance_stage_result,
+    build_target_weight_decision,
     parse_fixed_rebalance_dates,
     parse_fixed_rebalance_weights,
 )
@@ -88,7 +90,7 @@ def test_parse_fixed_rebalance_dates_accepts_json_and_csv() -> None:
     )
 
 
-def test_build_fixed_rebalance_stage_result_routes_symbol_type_and_artifacts(monkeypatch, tmp_path: Path) -> None:
+def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeypatch, tmp_path: Path) -> None:
     captured: dict[str, object] = {}
 
     def _fake_loader(codes, *, cfg, symbol_type, start_date, end_date):
@@ -100,7 +102,7 @@ def test_build_fixed_rebalance_stage_result_routes_symbol_type_and_artifacts(mon
 
     monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_price_frames", _fake_loader)
 
-    stage = build_fixed_rebalance_stage_result(
+    decision = build_target_weight_decision(
         cfg=_cfg(tmp_path),
         start_time="20240101",
         end_time="20240201",
@@ -108,7 +110,39 @@ def test_build_fixed_rebalance_stage_result_routes_symbol_type_and_artifacts(mon
 
     assert captured["codes"] == ("AAA.SH", "BBB.SH")
     assert captured["symbol_type"] == "etf"
-    assert not stage.merged_df.empty
-    assert not stage.portfolio_orders_df.empty
-    assert not stage.portfolio_fills_df.empty
-    assert stage.diagnostics["target_count"] == 2
+    assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
+    assert decision.symbol_type == "etf"
+    assert len(decision.market_data.trade_days) == 3
+    assert tuple(decision.market_data.price_frames) == ("AAA.SH", "BBB.SH")
+
+
+def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.fixed_rebalance.symbol_type = "stock"
+    cfg.panel = SimpleNamespace(source="parquet")
+    expected = {code: _price_frame(code) for code in ("AAA.SH", "BBB.SH")}
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(market_data, "_get_local_data_dir", lambda: None)
+    monkeypatch.setattr(market_panel, "panel_source_from_env", lambda cfg: "parquet")
+
+    def _fake_panel_loader(codes, **kwargs):
+        captured["codes"] = tuple(codes)
+        captured.update(kwargs)
+        return expected
+
+    monkeypatch.setattr(market_panel, "preload_panel_ohlcv_frames", _fake_panel_loader)
+
+    frames = fixed_runner.load_fixed_rebalance_price_frames(
+        ["AAA.SH", "BBB.SH"],
+        cfg=cfg,
+        symbol_type="stock",
+        start_date="20240101",
+        end_date="20240201",
+    )
+
+    assert frames == expected
+    assert captured["codes"] == ("AAA.SH", "BBB.SH")
+    assert captured["start_date"] == "20240101"
+    assert captured["end_date"] == "20240201"
+    assert captured["cfg"] is cfg

@@ -18,13 +18,47 @@ if str(ROOT) not in sys.path:
 
 import web.library as library
 import web.run_config as run_config
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from web.exporter import build_trades_payload
 from web.server import app
 
 
 def _snapshot_progress() -> dict:
     return library.get_progress()
+
+
+def _vectorized_run_result(
+    *,
+    equity_curve: pd.DataFrame | None = None,
+    processed_frames: dict[str, pd.DataFrame] | None = None,
+    trade_segments_df: pd.DataFrame | None = None,
+):
+    execution = vectorized_execution(
+        equity_curve=equity_curve,
+        processed_frames=processed_frames,
+        trade_segments_df=trade_segments_df,
+    )
+    return curve_result(equity_curve=equity_curve, execution=execution)
+
+
+def _ledger_run_result(
+    *,
+    equity_curve: pd.DataFrame | None = None,
+    fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
+    orders_df: pd.DataFrame | None = None,
+    risk_orders_df: pd.DataFrame | None = None,
+    trade_segments_df: pd.DataFrame | None = None,
+):
+    execution = ledger_execution(
+        equity_curve=equity_curve,
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
+        orders_df=orders_df,
+        risk_orders_df=risk_orders_df,
+        trade_segments_df=trade_segments_df,
+    )
+    return curve_result(equity_curve=equity_curve, engine_id="broker", execution=execution)
 
 def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
@@ -327,8 +361,8 @@ def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
 
 
 def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkeypatch):
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    run_result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02"]),
                 "sum_net_value": [1.0],
@@ -349,12 +383,14 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
     monkeypatch.setattr(
         library,
         "build_daily_holdings_payload",
-        lambda artifacts_arg: {"dates": ["2024-01-02"], "holdings_by_date": {}, "summary_by_date": {}},
+        lambda artifacts_arg, **kwargs: {
+            "dates": ["2024-01-02"],
+            "holdings_by_date": {},
+            "summary_by_date": {},
+        },
     )
     monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [{"name": "slot"}])
-    monkeypatch.setattr(library, "_collect_position_changes_payload", lambda artifacts_arg: [{"slot": "1-1"}])
-
-    library._export_cache(artifacts, {"name": "demo"}, cache_dir)
+    library._export_cache(run_result, {"name": "demo"}, cache_dir)
 
     assert writes == [
         "meta.json",
@@ -362,7 +398,6 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
         "trades.json",
         "daily_holdings.json",
         "positions.json",
-        "position_changes.json",
     ]
 
 
@@ -484,16 +519,14 @@ def test_resolve_effective_backtest_window_clips_requested_end_time(monkeypatch)
 
 
 def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({
+    equity_curve = pd.DataFrame({
             "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
             "sum_net_value": [1.0, 0.98, 1.01],
             "final_position_ratio": [1.0, 0.8, 1.0],
             "risk_state": ["normal", "warning", "normal"],
             "dd_state": ["normal", "warning", "normal"],
-        }),
-        stage=PortfolioStageResult(
-            portfolio_fills_df=pd.DataFrame([
+        })
+    fills_df = pd.DataFrame([
                 {
                     "order_id": "O1",
                     "trade_date": "2024-01-02",
@@ -542,16 +575,19 @@ def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
                     "risk_state": "NORMAL",
                     "dd_state": "WARNING",
                 },
-            ]),
-            trade_segments_df=pd.DataFrame({
+            ])
+    trade_segments_df = pd.DataFrame({
                 "股票代码": ["300001.SZ"],
                 "买入日期": ["20240102"],
                 "卖出日期": ["20240104"],
-            }),
-        ),
+            })
+    run_result = _ledger_run_result(
+        equity_curve=equity_curve,
+        fills_df=fills_df,
+        trade_segments_df=trade_segments_df,
     )
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["columns"] == ["股票代码", "买入日期", "卖出日期"]
@@ -571,10 +607,9 @@ def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
     assert "组合仓位 1.0000 -> 0.8000" in payload["execution_records"][1]["备注"]
 
 
-def test_build_trades_payload_falls_back_to_legacy_execution_rows():
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+def test_build_trades_payload_builds_vectorized_execution_rows():
+    run_result = _vectorized_run_result(
+        processed_frames={
                 "df_2_1_with_returns": pd.DataFrame({
                     "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
                     "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
@@ -587,10 +622,9 @@ def test_build_trades_payload_falls_back_to_legacy_execution_rows():
                     "total_cost": [0.0, 5.2, 6.78],
                 })
             },
-        ),
     )
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["execution_meta"] == {"count": 2, "fill_count": 2, "risk_count": 0}
@@ -603,10 +637,9 @@ def test_build_trades_payload_falls_back_to_legacy_execution_rows():
     assert payload["execution_records"][1]["手续费"] == 5.0
 
 
-def test_build_trades_payload_falls_back_to_legacy_execution_rows_without_shares():
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+def test_build_trades_payload_builds_vectorized_execution_rows_without_shares():
+    run_result = _vectorized_run_result(
+        processed_frames={
                 "df_1_1_with_returns": pd.DataFrame({
                     "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
                     "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
@@ -614,10 +647,9 @@ def test_build_trades_payload_falls_back_to_legacy_execution_rows_without_shares
                     "sell_price": [None, None, 10.8],
                 })
             },
-        ),
     )
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["execution_meta"] == {"count": 2, "fill_count": 2, "risk_count": 0}
@@ -645,7 +677,7 @@ def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
             "source": "strategy",
         }
     ])
-    fills_df.attrs["risk_fills_df"] = pd.DataFrame([
+    risk_fills_df = pd.DataFrame([
         {
             "order_id": "risk_1",
             "trade_date": "2024-01-03",
@@ -668,8 +700,7 @@ def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
         }
     ])
 
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({
+    equity_curve = pd.DataFrame({
             "trade_date": ["2024-01-02", "2024-01-03"],
             "sum_net_value": [1.0, 0.99],
             "final_position_ratio": [1.0, 0.8],
@@ -677,11 +708,14 @@ def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
             "utilization_rate_raw": [1.0, 1.0],
             "risk_state": ["normal", "warning"],
             "dd_state": ["normal", "warning"],
-        }),
-        stage=PortfolioStageResult(portfolio_fills_df=fills_df),
+        })
+    run_result = _ledger_run_result(
+        equity_curve=equity_curve,
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
     )
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["execution_meta"] == {"count": 2, "fill_count": 1, "risk_count": 1}
@@ -711,18 +745,16 @@ def test_build_trades_payload_uses_slot_labels_for_broker_execution_rows():
             "source": "strategy",
         }
     ])
-    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_fills_df=fills_df))
+    run_result = _ledger_run_result(fills_df=fills_df)
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["execution_records"][0]["组合"] == "2-1"
 
 
 def test_build_trades_payload_sorts_broker_execution_rows_by_numeric_order_suffix():
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            portfolio_fills_df=pd.DataFrame([
+    fills_df = pd.DataFrame([
                 {
                     "order_id": "order_10",
                     "trade_date": "2024-01-03",
@@ -743,11 +775,10 @@ def test_build_trades_payload_sorts_broker_execution_rows_by_numeric_order_suffi
                     "note": "earlier",
                     "source": "strategy",
                 },
-            ]),
-        ),
-    )
+            ])
+    run_result = _ledger_run_result(fills_df=fills_df)
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert [row["股票代码"] for row in payload["execution_records"]] == ["300002.SZ", "300010.SZ"]
@@ -755,9 +786,7 @@ def test_build_trades_payload_sorts_broker_execution_rows_by_numeric_order_suffi
 
 
 def test_build_trades_payload_exports_order_records_for_ledger_engines():
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            portfolio_orders_df=pd.DataFrame(
+    orders_df = pd.DataFrame(
                 [
                     {
                         "order_id": "order_3",
@@ -805,11 +834,10 @@ def test_build_trades_payload_exports_order_records_for_ledger_engines():
                         "note": "filled",
                     },
                 ]
-            ),
-        ),
-    )
+            )
+    run_result = _ledger_run_result(orders_df=orders_df)
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["order_columns"][0] == "日期"
@@ -863,7 +891,7 @@ def test_build_trades_payload_sorts_order_records_by_numeric_suffix_across_sourc
             },
         ]
     )
-    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+    risk_orders_df = pd.DataFrame(
         [
             {
                 "order_id": "risk_11",
@@ -882,9 +910,9 @@ def test_build_trades_payload_sorts_order_records_by_numeric_suffix_across_sourc
             }
         ]
     )
-    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_orders_df=orders_df))
+    run_result = _ledger_run_result(orders_df=orders_df, risk_orders_df=risk_orders_df)
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert [row["订单号"] for row in payload["order_records"]] == ["risk_11", "order_10", "order_2"]
@@ -912,7 +940,7 @@ def test_build_trades_payload_merges_risk_orders_into_order_records():
             }
         ]
     )
-    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+    risk_orders_df = pd.DataFrame(
         [
             {
                 "order_id": "risk_1",
@@ -931,9 +959,9 @@ def test_build_trades_payload_merges_risk_orders_into_order_records():
             }
         ]
     )
-    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_orders_df=orders_df))
+    run_result = _ledger_run_result(orders_df=orders_df, risk_orders_df=risk_orders_df)
 
-    payload = build_trades_payload(artifacts)
+    payload = build_trades_payload(run_result)
 
     assert payload is not None
     assert payload["order_meta"] == {

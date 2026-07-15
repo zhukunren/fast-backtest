@@ -3,10 +3,11 @@ from __future__ import annotations
 import builtins
 from dataclasses import replace
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 from config import get_config
-from core.run_metadata import build_run_metadata
+from core.run_metadata import _build_data_manifest, build_run_metadata
 
 
 def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():
@@ -159,6 +160,20 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
 
     assert meta["data_manifest"] == fake_manifest
     manifest_mock.assert_called_once()
+
+
+def test_data_manifest_collection_does_not_write_into_input_directory_by_default(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DATA_MANIFEST_WRITE", raising=False)
+
+    manifest = _build_data_manifest()
+
+    assert manifest is not None
+    assert "manifest_path" not in manifest
+    assert not (tmp_path / "manifest.json").exists()
 
 
 def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_path):

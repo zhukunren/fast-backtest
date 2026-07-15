@@ -23,6 +23,7 @@ from backtest.engine_batch import (
 from backtest.engine_batch_support import (
     adapt_batch_price_cache,
 )
+from backtest.result import CurveMetrics
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
@@ -34,6 +35,7 @@ from tests_support.batch_session_cache_support import (
     _set_worker_runtime,
     _worker_runtime,
 )
+from tests_support.run_result_factory import curve_result
 from tools.multi_strategy_backtest import (
     _build_strategy_cfg,
     _cleanup_output_root,
@@ -45,6 +47,28 @@ from tools.multi_strategy_backtest import (
     _validate_batch_output_dir,
     run_one,
 )
+
+
+def _fake_curve_result(
+    *,
+    final_net_value: float,
+    max_drawdown: float,
+    trade_count: int,
+    win_rate: float,
+    avg_trade_return: float = 0.0,
+    signal_stock_count: int = 0,
+):
+    return curve_result(
+        equity_curve=pd.DataFrame({"sum_net_value": [final_net_value]}),
+        metrics=CurveMetrics(
+            final_net_value=final_net_value,
+            max_drawdown=max_drawdown,
+            actual_segment_trade_count=trade_count,
+            actual_segment_avg_trade_return=avg_trade_return,
+            actual_segment_win_rate=win_rate,
+        ),
+        signal_stock_count=signal_stock_count,
+    )
 
 def test_worker_shared_price_cache_proxy_reuses_slice_and_preserves_base_frame():
     class _FakeSharedCache:
@@ -753,11 +777,11 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    fake_result = SimpleNamespace(
+    fake_result = _fake_curve_result(
         final_net_value=1.12,
         max_drawdown=0.08,
-        actual_segment_trade_count=5,
-        actual_segment_win_rate=0.6,
+        trade_count=5,
+        win_rate=0.6,
     )
     out_root = tmp_path / "alpha"
     out_root.mkdir(parents=True, exist_ok=True)
@@ -771,7 +795,7 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
                         return_value=({"top_n": 1}, {"enable_nv": False}),
                     ) as specs_mock:
                         with patch(
-                            "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                            "tools.multi_strategy_backtest.run_backtest",
                             return_value=fake_result,
                         ):
                             result = run_one(
@@ -793,11 +817,11 @@ def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    fake_result = SimpleNamespace(
+    fake_result = _fake_curve_result(
         final_net_value=1.08,
         max_drawdown=0.04,
-        actual_segment_trade_count=3,
-        actual_segment_win_rate=2 / 3,
+        trade_count=3,
+        win_rate=2 / 3,
     )
     out_root = tmp_path / "alpha"
     out_root.mkdir(parents=True, exist_ok=True)
@@ -817,7 +841,7 @@ def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
                     return_value=({"top_n": 1}, {"enable_nv": False}),
                 ):
                     with patch(
-                        "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                        "tools.multi_strategy_backtest.run_backtest",
                         return_value=fake_result,
                     ):
                         result = run_one(
@@ -843,7 +867,7 @@ def test_run_one_converts_strategy_spec_errors_to_result(tmp_path):
                 "tools.multi_strategy_backtest.get_strategy_runtime_specs",
                 side_effect=ValueError("bad STRATEGY_META"),
             ):
-                with patch("tools.multi_strategy_backtest.run_portfolio_backtest_result") as run_mock:
+                with patch("tools.multi_strategy_backtest.run_backtest") as run_mock:
                     result = run_one(
                         "strategy_library.generated.alpha",
                         base_cfg=base_cfg,
@@ -859,11 +883,11 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    fake_result = SimpleNamespace(
+    fake_result = _fake_curve_result(
         final_net_value=1.03,
         max_drawdown=0.01,
-        actual_segment_trade_count=1,
-        actual_segment_win_rate=1.0,
+        trade_count=1,
+        win_rate=1.0,
     )
     out_root = tmp_path / "alpha"
     out_root.mkdir(parents=True, exist_ok=True)
@@ -887,7 +911,7 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
                 return_value=({"top_n": 1}, {"enable_nv": False}),
             ):
                 with patch(
-                    "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                    "tools.multi_strategy_backtest.run_backtest",
                     side_effect=_fake_run,
                 ):
                     result = run_one(
@@ -908,13 +932,13 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    fake_result = SimpleNamespace(
+    fake_result = _fake_curve_result(
         final_net_value=1.05,
         max_drawdown=0.03,
         signal_stock_count=7,
-        actual_segment_trade_count=2,
-        actual_segment_avg_trade_return=0.01,
-        actual_segment_win_rate=0.5,
+        trade_count=2,
+        avg_trade_return=0.01,
+        win_rate=0.5,
     )
     work_output = tmp_path / "_work"
     out_root = work_output / "alpha"
@@ -926,7 +950,7 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
                 return_value=({"top_n": 1}, {"enable_nv": False}),
             ):
                 with patch(
-                    "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                    "tools.multi_strategy_backtest.run_backtest",
                     return_value=fake_result,
                 ):
                     result = run_one(

@@ -17,7 +17,6 @@ from core.constants import (
 from core.exceptions import ConfigurationError
 from core.logging import log_warn
 from core.invariants import ensure_trade_date_normalized
-from runtime_lifecycle.process_reset import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns, defer_entry_day_signal_close_exits
 from core.normalizers import normalize_direction_series
 
@@ -28,6 +27,7 @@ from .cost_helpers import (
     _resolve_slot_like_single_position_ratio,
     _trade_cost_rates_from_config,
 )
+from .result import PositionAccountingResult
 
 class NetValueRuntime:
     """Own net-value JIT warning and compiled-function state for one runtime scope."""
@@ -64,13 +64,6 @@ def create_net_value_runtime() -> NetValueRuntime:
 def reset_net_value_jit_warning() -> None:
     """重置 JIT 告警标记（用于多次运行的全局状态隔离）。"""
     _NET_VALUE_RUNTIME.reset_jit_warning()
-
-
-register_reset_callback(
-    "backtest.netvalue.positions.reset_net_value_jit_warning",
-    reset_net_value_jit_warning,
-    default=True,
-)
 
 
 def _use_net_value_jit(cfg=None) -> bool:
@@ -474,21 +467,20 @@ def _build_cost_summary(
     }
 
 
-def _attach_cost_summary(
+def _build_frame_cost_summary(
     df: pd.DataFrame,
     *,
     buy_exec: pd.Series,
     sell_exec: pd.Series,
     pre_net_value: float,
-) -> pd.DataFrame:
-    df.attrs["cost_summary"] = _build_cost_summary(
+) -> dict[str, object]:
+    return _build_cost_summary(
         df,
         buy_exec=buy_exec,
         sell_exec=sell_exec,
         pre_net_value=pre_net_value,
         post_net_value=_safe_last_value(df["net_value"]) if "net_value" in df.columns else np.nan,
     )
-    return df
 
 
 def _build_trade_return(
@@ -545,7 +537,7 @@ def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]
     return buy_exec, sell_exec
 
 
-def add_position_and_returns_cash(
+def build_position_and_returns_cash_result(
     df: pd.DataFrame,
     *,
     initial_capital: float,
@@ -553,7 +545,7 @@ def add_position_and_returns_cash(
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
-) -> pd.DataFrame:
+) -> PositionAccountingResult:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
     """
@@ -627,7 +619,11 @@ def add_position_and_returns_cash(
         df["stamp_tax"] = np.array([], dtype="float64")
         df["slippage_cost"] = np.array([], dtype="float64")
         df["total_cost"] = np.array([], dtype="float64")
-        return df
+        return PositionAccountingResult(
+            frame=df,
+            orders_df=pd.DataFrame(),
+            fills_df=pd.DataFrame(),
+        )
 
     cost_enabled = is_cost_enabled(cfg)
     sim = _simulate_cash_execution(
@@ -685,12 +681,10 @@ def add_position_and_returns_cash(
     slot_fills_df = pd.DataFrame(sim.get("fill_events", []))
     if not slot_fills_df.empty:
         slot_fills_df = ensure_trade_date_normalized(slot_fills_df, col="trade_date")
-    df.attrs["slot_fills_df"] = slot_fills_df
     slot_orders_df = pd.DataFrame(sim.get("order_events", []))
     if not slot_orders_df.empty:
         slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
-    df.attrs["slot_orders_df"] = slot_orders_df
-
+    cost_summary = None
     if cost_enabled:
         pre_run = _simulate_cash_execution(
             open_arr=open_arr,
@@ -718,13 +712,37 @@ def add_position_and_returns_cash(
             collect_arrays=False,
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
-        df = _attach_cost_summary(
+        cost_summary = _build_frame_cost_summary(
             df,
             buy_exec=buy_exec,
             sell_exec=sell_exec,
             pre_net_value=pre_nv,
         )
-    return df
+    return PositionAccountingResult(
+        frame=df,
+        cost_summary=cost_summary,
+        orders_df=slot_orders_df,
+        fills_df=slot_fills_df,
+    )
+
+
+def add_position_and_returns_cash(
+    df: pd.DataFrame,
+    *,
+    initial_capital: float,
+    portfolio_initial_capital: float | None = None,
+    allow_intraday: bool | None = None,
+    execution_policy=None,
+    cfg=None,
+) -> pd.DataFrame:
+    return build_position_and_returns_cash_result(
+        df,
+        initial_capital=initial_capital,
+        portfolio_initial_capital=portfolio_initial_capital,
+        allow_intraday=allow_intraday,
+        execution_policy=execution_policy,
+        cfg=cfg,
+    ).frame
 
 
 def add_position_and_returns_close_jit(
@@ -771,13 +789,13 @@ def add_position_and_returns_close_jit(
     return df
 
 
-def add_position_and_returns_close_auto(
+def build_position_and_returns_close_result(
     df: pd.DataFrame,
     *,
     execution_policy=None,
     cfg=None,
     runtime: NetValueRuntime | None = None,
-) -> pd.DataFrame:
+) -> PositionAccountingResult:
     """
     根据配置选择 numba / 纯 Python 版本。
     """
@@ -801,13 +819,13 @@ def add_position_and_returns_close_auto(
             sell_exec=sell_exec,
             cfg=cfg,
         )
-        out = _attach_cost_summary(
+        cost_summary = _build_frame_cost_summary(
             out,
             buy_exec=buy_exec,
             sell_exec=sell_exec,
             pre_net_value=pre_nv,
         )
-        return out
+        return PositionAccountingResult(frame=out, cost_summary=cost_summary)
 
     out: pd.DataFrame | None = None
     if use_jit and buy_timing == "next_open":
@@ -839,14 +857,29 @@ def add_position_and_returns_close_auto(
         sell_exec=sell_exec,
         cfg=cfg,
     )
-    out = _attach_cost_summary(
+    cost_summary = _build_frame_cost_summary(
         out,
         buy_exec=buy_exec,
         sell_exec=sell_exec,
         pre_net_value=pre_nv,
     )
 
-    return out
+    return PositionAccountingResult(frame=out, cost_summary=cost_summary)
+
+
+def add_position_and_returns_close_auto(
+    df: pd.DataFrame,
+    *,
+    execution_policy=None,
+    cfg=None,
+    runtime: NetValueRuntime | None = None,
+) -> pd.DataFrame:
+    return build_position_and_returns_close_result(
+        df,
+        execution_policy=execution_policy,
+        cfg=cfg,
+        runtime=runtime,
+    ).frame
 
 
 def add_position_and_returns_close(
@@ -924,5 +957,7 @@ __all__ = [
     "add_position_and_returns_close",
     "add_position_and_returns_close_auto",
     "add_position_and_returns_close_jit",
+    "build_position_and_returns_cash_result",
+    "build_position_and_returns_close_result",
     "create_net_value_runtime",
 ]

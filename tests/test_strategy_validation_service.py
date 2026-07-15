@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioRunResult  # noqa: E402
+from tests_support.run_result_factory import curve_result  # noqa: E402
 from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol  # noqa: E402
 from app.strategy_validation.runner import run_validation_case  # noqa: E402
 from app.strategy_validation.gates import build_verdict, evaluate_gates  # noqa: E402
@@ -360,14 +360,13 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
             "diagnostics.multi_start_enabled": "1",
         },
     )
-    run_result = PortfolioRunResult.from_data(
-        mode="curve",
-        data=pd.DataFrame(
+    run_result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.1],
             }
-        ),
+        )
     )
     captured: dict[str, object] = {}
 

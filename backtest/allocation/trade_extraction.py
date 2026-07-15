@@ -18,7 +18,7 @@ from core.logging import log_info, log_warn
 from core.caching.price_data_cache import PriceDataCache
 
 from ..context import BacktestContext
-from ..results import TradeSegmentsBuildResult
+from ..pipeline_result import TradeSegmentsBuildResult
 from ..topn_trade_segments import (
     build_topn_trade_segments_summary_df,
     finalize_topn_trade_segments_df,

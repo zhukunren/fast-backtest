@@ -32,6 +32,10 @@ For CI where runtime is limited:
 python tools\full_quality_gate.py --profile ci --skip-hotpath
 ```
 
+This reduced command is diagnostic only. A release-candidate report must run
+the hotpath gate against its checked-in canonical baseline; `--skip-hotpath`
+cannot be used as D4/release evidence.
+
 ## Optional Real-Data Evidence
 
 Run these only when the machine has the required local data or credentials:

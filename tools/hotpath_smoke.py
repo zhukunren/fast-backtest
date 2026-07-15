@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from datetime import datetime
@@ -23,6 +24,9 @@ from core.caching.shared_price_cache import SharedPriceFrameCache
 
 DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice", "parquet_l2_roundtrip")
 DEFAULT_BASELINE_PATH = ROOT / "tools" / "hotpath_baseline.json"
+HOTPATH_REPORT_SCHEMA_VERSION = 1
+DEFAULT_ROWS = 5000
+DEFAULT_REPEAT = 5
 
 
 def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bool = True) -> pd.DataFrame:
@@ -81,7 +85,103 @@ def _case_elapsed(payload: dict[str, Any], case: str) -> float:
         value = float(result.get("elapsed_ms") or 0.0)
     except Exception:
         return 0.0
-    return value if value > 0 else 0.0
+    return value if math.isfinite(value) and value > 0 else 0.0
+
+
+def _failed_comparison(status: str, *, reason: str, **details: Any) -> dict[str, Any]:
+    failure = {"reason": reason, **details}
+    return {"ok": False, "status": status, "failures": [failure]}
+
+
+def _positive_int(payload: dict[str, Any], field: str) -> int:
+    value = payload.get(field)
+    if not isinstance(value, int) or isinstance(value, bool):
+        return 0
+    return value if value > 0 else 0
+
+
+def _validated_tolerance(value: object) -> float | None:
+    try:
+        tolerance = float(value)
+    except (TypeError, ValueError):
+        return None
+    return tolerance if math.isfinite(tolerance) and tolerance >= 0 else None
+
+
+def _validate_hotpath_report(
+    report: dict[str, Any],
+    *,
+    label: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    schema_version = report.get("schema_version")
+    if (
+        not isinstance(schema_version, int)
+        or isinstance(schema_version, bool)
+        or schema_version != HOTPATH_REPORT_SCHEMA_VERSION
+    ):
+        return None, _failed_comparison(
+            f"invalid_{label}",
+            reason="schema_version_mismatch",
+            report=label,
+            observed=schema_version,
+            expected=HOTPATH_REPORT_SCHEMA_VERSION,
+        )
+    rows = _positive_int(report, "rows")
+    repeat = _positive_int(report, "repeat")
+    if rows <= 0 or repeat <= 0:
+        return None, _failed_comparison(
+            f"invalid_{label}",
+            reason="invalid_benchmark_parameters",
+            report=label,
+            rows=report.get("rows"),
+            repeat=report.get("repeat"),
+        )
+    cases = report.get("cases")
+    if not isinstance(cases, dict) or not cases:
+        return None, _failed_comparison(f"invalid_{label}", reason="missing_cases")
+    if not all(isinstance(case, str) and case.strip() for case in cases):
+        return None, _failed_comparison(f"invalid_{label}", reason="invalid_case_name")
+    return {
+        "rows": rows,
+        "repeat": repeat,
+        "cases": cases,
+        "case_names": set(cases),
+    }, None
+
+
+def _compare_case_timings(
+    payload: dict[str, Any],
+    baseline: dict[str, Any],
+    *,
+    case_names: set[str],
+    tolerance_pct: float,
+) -> list[dict[str, Any]]:
+    failures: list[dict[str, Any]] = []
+    for case in sorted(case_names, key=str.casefold):
+        current_ms = _case_elapsed(payload, case)
+        baseline_ms = _case_elapsed(baseline, case)
+        if current_ms <= 0 or baseline_ms <= 0:
+            failures.append(
+                {
+                    "reason": "invalid_elapsed_ms",
+                    "case": case,
+                    "current_ms": current_ms,
+                    "baseline_ms": baseline_ms,
+                }
+            )
+            continue
+        allowed_ms = baseline_ms * (1.0 + tolerance_pct / 100.0)
+        if current_ms > allowed_ms:
+            failures.append(
+                {
+                    "reason": "regression",
+                    "case": case,
+                    "current_ms": current_ms,
+                    "baseline_ms": baseline_ms,
+                    "allowed_ms": allowed_ms,
+                }
+            )
+    return failures
 
 
 def compare_hotpath_baseline(
@@ -90,32 +190,58 @@ def compare_hotpath_baseline(
     *,
     tolerance_pct: float,
 ) -> dict[str, Any]:
-    if not baseline:
-        return {"ok": True, "status": "missing_baseline", "failures": []}
-    current_cases = payload.get("cases")
-    baseline_cases = baseline.get("cases")
-    if not isinstance(current_cases, dict) or not isinstance(baseline_cases, dict):
-        return {"ok": True, "status": "invalid_baseline", "failures": []}
+    tolerance = _validated_tolerance(tolerance_pct)
+    if tolerance is None:
+        return _failed_comparison(
+            "invalid_tolerance",
+            reason="invalid_tolerance_pct",
+            observed=tolerance_pct,
+        )
+    if baseline is None:
+        return _failed_comparison("missing_baseline", reason="baseline_not_found")
+    current_report, current_failure = _validate_hotpath_report(payload, label="current")
+    if current_failure is not None:
+        return current_failure
+    baseline_report, baseline_failure = _validate_hotpath_report(baseline, label="baseline")
+    if baseline_failure is not None:
+        return baseline_failure
+    assert current_report is not None and baseline_report is not None
 
-    failures: list[dict[str, Any]] = []
-    for case in sorted(current_cases, key=str.casefold):
-        current_ms = _case_elapsed(payload, case)
-        baseline_ms = _case_elapsed(baseline, case)
-        if current_ms <= 0 or baseline_ms <= 0:
-            continue
-        allowed_ms = baseline_ms * (1.0 + float(tolerance_pct) / 100.0)
-        if current_ms > allowed_ms:
-            failures.append(
-                {
-                    "case": case,
-                    "current_ms": current_ms,
-                    "baseline_ms": baseline_ms,
-                    "allowed_ms": allowed_ms,
-                }
-            )
+    current_parameters = {"rows": current_report["rows"], "repeat": current_report["repeat"]}
+    baseline_parameters = {"rows": baseline_report["rows"], "repeat": baseline_report["repeat"]}
+    if current_parameters != baseline_parameters:
+        return _failed_comparison(
+            "parameter_mismatch",
+            reason="benchmark_parameters_mismatch",
+            current=current_parameters,
+            baseline=baseline_parameters,
+        )
+
+    current_case_names = current_report["case_names"]
+    baseline_case_names = baseline_report["case_names"]
+    if current_case_names != baseline_case_names:
+        return _failed_comparison(
+            "case_set_mismatch",
+            reason="case_set_mismatch",
+            missing_from_baseline=sorted(current_case_names - baseline_case_names, key=str.casefold),
+            unexpected_in_baseline=sorted(baseline_case_names - current_case_names, key=str.casefold),
+        )
+
+    failures = _compare_case_timings(
+        payload,
+        baseline,
+        case_names=current_case_names,
+        tolerance_pct=tolerance,
+    )
     return {
         "ok": not failures,
-        "status": "completed" if not failures else "regression",
+        "status": (
+            "completed"
+            if not failures
+            else "invalid_measurement"
+            if any(failure["reason"] == "invalid_elapsed_ms" for failure in failures)
+            else "regression"
+        ),
         "failures": failures,
     }
 
@@ -166,6 +292,7 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
         if shared_cache is not None:
             shared_cache.cleanup()
     return {
+        "schema_version": HOTPATH_REPORT_SCHEMA_VERSION,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "rows": int(rows),
         "repeat": max(int(repeat), 1),
@@ -184,8 +311,8 @@ def _parse_cases(raw: str) -> tuple[str, ...]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="运行本地核心 hot-path smoke timing。")
     parser.add_argument("--case", default="all", help="逗号分隔 case；默认 all。")
-    parser.add_argument("--rows", type=int, default=5000, help="生成的本地价格行数。")
-    parser.add_argument("--repeat", type=int, default=5, help="每个 case 重复次数，记录中位数。")
+    parser.add_argument("--rows", type=int, default=DEFAULT_ROWS, help="生成的本地价格行数。")
+    parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT, help="每个 case 重复次数，记录中位数。")
     parser.add_argument("--max-ms", type=float, default=0.0, help="可选：任一 case 超过该中位数则失败。")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH), help="hotpath baseline JSON 路径。")
     parser.add_argument("--update-baseline", action="store_true", help="用本次结果更新 baseline。")
@@ -196,10 +323,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    tolerance_pct = float(args.tolerance_pct)
+    if not math.isfinite(tolerance_pct) or tolerance_pct < 0:
+        print("[FAIL] hotpath tolerance_pct must be finite and non-negative")
+        return 2
+    selected_cases = _parse_cases(args.case)
+    rows = max(int(args.rows), 1)
+    repeat = max(int(args.repeat), 1)
     payload = run_hotpath_cases(
-        cases=_parse_cases(args.case),
-        rows=max(int(args.rows), 1),
-        repeat=max(int(args.repeat), 1),
+        cases=selected_cases,
+        rows=rows,
+        repeat=repeat,
     )
     if args.json_out:
         out_path = Path(args.json_out)
@@ -207,20 +341,33 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
 
     baseline_path = Path(args.baseline)
-    baseline = _load_json(baseline_path)
-    if args.update_baseline or baseline is None:
+    if args.update_baseline:
+        if baseline_path.resolve() == DEFAULT_BASELINE_PATH.resolve() and (
+            selected_cases != DEFAULT_CASES or rows != DEFAULT_ROWS or repeat != DEFAULT_REPEAT
+        ):
+            print("[FAIL] canonical hotpath baseline requires the default cases, rows, and repeat")
+            return 2
         _write_json(baseline_path, payload)
         print(f"[OK] hotpath baseline updated: {baseline_path}")
         return 0
 
-    comparison = compare_hotpath_baseline(payload, baseline, tolerance_pct=float(args.tolerance_pct))
+    baseline = _load_json(baseline_path)
+    comparison = compare_hotpath_baseline(payload, baseline, tolerance_pct=tolerance_pct)
+    if baseline is None and baseline_path.exists():
+        comparison = _failed_comparison("invalid_baseline", reason="baseline_json_is_invalid")
     if not comparison["ok"]:
+        if comparison["status"] != "regression":
+            print(
+                f"[FAIL] hotpath baseline check failed: status={comparison['status']} "
+                + json.dumps(comparison["failures"], ensure_ascii=True, sort_keys=True)
+            )
+            return 1
         print(
             "[FAIL] hotpath regression detected: "
             + json.dumps(comparison["failures"], ensure_ascii=True, sort_keys=True)
         )
         return 1
-    print(f"[OK] hotpath within tolerance: tol={float(args.tolerance_pct):.1f}% status={comparison['status']}")
+    print(f"[OK] hotpath within tolerance: tol={tolerance_pct:.1f}% status={comparison['status']}")
 
     max_ms = float(args.max_ms or 0.0)
     if max_ms > 0:

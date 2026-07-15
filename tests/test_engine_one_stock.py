@@ -86,7 +86,7 @@ def test_backtest_one_stock_skips_strategy_resolution_when_trade_func_is_callabl
         "backtest.engine_one_stock._build_signal_payload",
         return_value=(signal_payload, signal_payload),
     ), patch(
-        "backtest.engine_one_stock._write_signal_and_price_outputs",
+        "backtest.engine_one_stock.write_single_stock_outputs",
     ), patch(
         "backtest.engine_one_stock.backtest_results",
         return_value=({"收益率": 0.1}, None, None),
@@ -133,7 +133,7 @@ def test_backtest_one_stock_fast_payload_keeps_price_frame_when_buy_row_directio
         "backtest.engine_one_stock._apply_trade_func_and_state_machine",
         return_value=(processed_df, 0.0, 0.0, {"shift": 0, "shift_fail": 0}, None),
     ), patch(
-        "backtest.engine_one_stock._write_signal_and_price_outputs",
+        "backtest.engine_one_stock.write_single_stock_outputs",
     ):
         result = backtest_one_stock(
             stock_code="AAA.SZ",
@@ -225,7 +225,7 @@ def test_backtest_one_stock_attaches_market_rank_before_trade_func():
         "backtest.engine_one_stock._build_signal_payload",
         return_value=(signal_payload, signal_payload),
     ), patch(
-        "backtest.engine_one_stock._write_signal_and_price_outputs",
+        "backtest.engine_one_stock.write_single_stock_outputs",
     ), patch(
         "backtest.engine_one_stock.backtest_results",
         return_value=({"收益率": 0.1}, None, None),

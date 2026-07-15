@@ -105,6 +105,7 @@ class MysqlConfig:
     ths_index_member_db: str
     driver: str
     daily_fields: tuple[str, ...] = ()
+    allow_local_auth_fallback: bool = False
 
     def sqlalchemy_url(self, db_name: str) -> str:
         driver = (self.driver or "").strip() or "pymysql"

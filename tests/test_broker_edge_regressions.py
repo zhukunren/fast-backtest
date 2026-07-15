@@ -639,7 +639,7 @@ def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
     assert result.fills_df is not None
     strategy_fills = result.fills_df.loc[result.fills_df["side"].astype(str) == "buy"].copy()
     assert not strategy_fills.empty
-    risk_fills_df = result.fills_df.attrs.get("risk_fills_df")
+    risk_fills_df = result.risk_fills_df
     assert isinstance(risk_fills_df, pd.DataFrame)
     assert not risk_fills_df.empty
     assert set(risk_fills_df["source"].astype(str)) == {"risk"}

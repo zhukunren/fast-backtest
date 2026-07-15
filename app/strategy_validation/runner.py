@@ -6,6 +6,7 @@ from pathlib import Path
 from statistics import NormalDist
 from typing import Any, Callable, Mapping
 
+from backtest.result import CurvePayload, RunResult
 from config import AppConfig, apply_config_overrides
 
 from ..backtest_session_service import BacktestSessionOutcome
@@ -34,10 +35,12 @@ def _case_path_overrides(case_root: Path) -> dict[str, Any]:
 
 
 def _result_payload(result: Any) -> dict[str, Any]:
-    if result is None:
+    if not isinstance(result, RunResult) or not isinstance(result.payload, CurvePayload):
         return {}
-    final_net_value = getattr(result, "final_net_value", None)
-    max_drawdown = getattr(result, "max_drawdown", None)
+    payload = result.payload
+    metrics = payload.metrics
+    final_net_value = metrics.final_net_value if metrics is not None else None
+    max_drawdown = metrics.max_drawdown if metrics is not None else None
     statistical: dict[str, Any] = {
         "daily_return_count": 0,
         "mean_daily_return": None,
@@ -45,8 +48,7 @@ def _result_payload(result: Any) -> dict[str, Any]:
         "annualized_sharpe": None,
         "positive_mean_p_value": None,
     }
-    net_value_fn = getattr(result, "net_value_df_or_none", None)
-    net_value_df = net_value_fn() if callable(net_value_fn) else None
+    net_value_df = payload.equity_curve
     if hasattr(net_value_df, "columns") and len(net_value_df) > 1:
         value_col = next(
             (name for name in ("sum_net_value", "net_value", "portfolio_value") if name in net_value_df.columns),
@@ -74,10 +76,12 @@ def _result_payload(result: Any) -> dict[str, Any]:
         "final_net_value": float(final_net_value) if final_net_value is not None else None,
         "cum_return": (float(final_net_value) - 1.0) if final_net_value is not None else None,
         "max_drawdown": float(max_drawdown) if max_drawdown is not None else None,
-        "signal_stock_count": int(getattr(result, "signal_stock_count", 0) or 0),
-        "actual_segment_trade_count": int(getattr(result, "actual_segment_trade_count", 0) or 0),
-        "actual_segment_avg_trade_return": float(getattr(result, "actual_segment_avg_trade_return", 0.0) or 0.0),
-        "actual_segment_win_rate": float(getattr(result, "actual_segment_win_rate", 0.0) or 0.0),
+        "signal_stock_count": int(result.request.signal_stock_count),
+        "actual_segment_trade_count": int(metrics.actual_segment_trade_count if metrics is not None else 0),
+        "actual_segment_avg_trade_return": float(
+            metrics.actual_segment_avg_trade_return if metrics is not None else 0.0
+        ),
+        "actual_segment_win_rate": float(metrics.actual_segment_win_rate if metrics is not None else 0.0),
         "duration_sec": float(getattr(result, "duration_sec", 0.0) or 0.0),
         **statistical,
     }

@@ -18,7 +18,7 @@
 - `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
 - `core/`：无数据访问的基础模型、校验、协议、日志和轻量工具。
 - `core/caching/`：进程内缓存与共享行情缓存实现。
-- `runtime_lifecycle/`：进程级重置注册表和运行生命周期边界。
+- `runtime_lifecycle/`：固定函数清单驱动的显式进程 reset 边界，不提供动态注册表。
 - `trading/`：交易规则和市场规则。
 - `data/`：行情读取、panel、MySQL 和本地数据适配。
 - `strategies/`：V1 策略运行时契约、loader、校验和模板。
@@ -39,8 +39,7 @@
 
 当前瘦身目标是边界清晰和维护成本下降，不继续按文件数硬砍。后续只针对明确痛点做局部重构，候选包括：
 
-- `backtest/portfolio_runner.py`：按 runner 阶段拆分长函数和阶段装配逻辑。
-- `backtest/results.py`：在不破坏结果契约的前提下拆分类型定义和访问器。
+- `backtest/orchestration/`、`backtest/decisions/`、`backtest/engines/`、`backtest/result/`：保持当前静态装配和 schema-v2 合同，不恢复旧 runner/result facade。
 - `backtest/engine_batch.py`：仅在批量调度测试覆盖充分时拆分调度、预加载和并发策略。
 
 ## 验证

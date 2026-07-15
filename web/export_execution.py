@@ -5,7 +5,7 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.results import PortfolioArtifacts
+from backtest.result import AssessPayload, CurvePayload, LedgerExecutionArtifacts, RunResult
 from web.export_common import (
     EXECUTION_COLUMNS,
     ORDER_COLUMNS,
@@ -114,23 +114,27 @@ def _append_order_row(
     rows.append(row)
 
 
-def _build_execution_rows_from_broker_fills(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    df = artifacts.portfolio_fills_df_or_none()
-    if not isinstance(df, pd.DataFrame):
+def _ledger_execution(result: RunResult) -> LedgerExecutionArtifacts | None:
+    payload = result.payload
+    execution = payload.execution if isinstance(payload, (CurvePayload, AssessPayload)) else None
+    return execution if isinstance(execution, LedgerExecutionArtifacts) else None
+
+
+def _build_execution_rows_from_broker_fills(result: RunResult) -> list[dict[str, Any]]:
+    execution = _ledger_execution(result)
+    if execution is None:
         return []
 
     rows: list[dict[str, Any]] = []
     frames: list[pd.DataFrame] = []
-    if not df.empty:
-        base_df = df.copy()
-        risk_fills_df = df.attrs.get("risk_fills_df") if hasattr(df, "attrs") else None
-        if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+    if not execution.fills_df.empty:
+        base_df = execution.fills_df.copy()
+        if "source" in base_df.columns and not execution.risk_fills_df.empty:
             source_series = base_df["source"].astype(str).str.strip().str.lower()
             base_df = base_df.loc[~source_series.eq("risk")].copy()
         frames.append(base_df)
-    risk_fills_df = df.attrs.get("risk_fills_df") if hasattr(df, "attrs") else None
-    if isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
-        frames.append(risk_fills_df.copy())
+    if not execution.risk_fills_df.empty:
+        frames.append(execution.risk_fills_df.copy())
     if not frames:
         return []
 
@@ -172,20 +176,19 @@ def _build_execution_rows_from_broker_fills(artifacts: PortfolioArtifacts) -> li
     return rows
 
 
-def _build_order_rows_from_portfolio_orders(artifacts: PortfolioArtifacts) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
-    df = artifacts.portfolio_orders_df_or_none()
-    if not isinstance(df, pd.DataFrame):
+def _build_order_rows_from_portfolio_orders(result: RunResult) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
+    execution = _ledger_execution(result)
+    if execution is None:
         return [], None
 
     frames: list[pd.DataFrame] = []
-    base_df = df.copy()
-    risk_orders_df = df.attrs.get("risk_orders_df") if hasattr(df, "attrs") else None
-    if "source" in base_df.columns and isinstance(risk_orders_df, pd.DataFrame) and not risk_orders_df.empty:
+    base_df = execution.orders_df.copy()
+    if "source" in base_df.columns and not execution.risk_orders_df.empty:
         source_series = base_df["source"].astype(str).str.strip().str.lower()
         base_df = base_df.loc[~source_series.eq("risk")].copy()
     frames.append(base_df)
-    if isinstance(risk_orders_df, pd.DataFrame) and not risk_orders_df.empty:
-        frames.append(risk_orders_df.copy())
+    if not execution.risk_orders_df.empty:
+        frames.append(execution.risk_orders_df.copy())
     if not any(isinstance(frame, pd.DataFrame) and not frame.empty for frame in frames):
         return [], None
     work = pd.concat(frames, ignore_index=True)
@@ -264,9 +267,9 @@ def _build_order_rows_from_portfolio_orders(artifacts: PortfolioArtifacts) -> tu
     return rows, meta
 
 
-def _build_execution_rows_from_legacy_frames(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
+def _build_execution_rows_from_legacy_frames(result: RunResult) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for slot_name, df in _sorted_return_frames(artifacts):
+    for slot_name, df in _sorted_return_frames(result):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
         required = {"trade_date", "stock_code", "buy_price", "sell_price"}
@@ -344,17 +347,18 @@ def _build_execution_rows_from_legacy_frames(artifacts: PortfolioArtifacts) -> l
     return rows
 
 
-def _build_risk_adjustment_rows(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    fills_df = artifacts.portfolio_fills_df_or_none()
-    if isinstance(fills_df, pd.DataFrame):
-        risk_fills_df = fills_df.attrs.get("risk_fills_df") if hasattr(fills_df, "attrs") else None
-        if isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+def _build_risk_adjustment_rows(result: RunResult) -> list[dict[str, Any]]:
+    execution = _ledger_execution(result)
+    if execution is not None:
+        fills_df = execution.fills_df
+        if not execution.risk_fills_df.empty:
             return []
         if "source" in fills_df.columns:
             source_series = fills_df["source"].astype(str).str.strip().str.lower()
             if source_series.eq("risk").any():
                 return []
-    df = artifacts.net_value_df_or_none()
+    payload = result.payload
+    df = payload.equity_curve if isinstance(payload, CurvePayload) else None
     if not isinstance(df, pd.DataFrame) or df.empty:
         return []
     if "trade_date" not in df.columns or "final_position_ratio" not in df.columns:
@@ -415,10 +419,10 @@ def _build_risk_adjustment_rows(artifacts: PortfolioArtifacts) -> list[dict[str,
     return rows
 
 
-def _build_execution_payload(artifacts: PortfolioArtifacts) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
-    broker_rows = _build_execution_rows_from_broker_fills(artifacts)
-    fill_rows = broker_rows if broker_rows else _build_execution_rows_from_legacy_frames(artifacts)
-    risk_rows = _build_risk_adjustment_rows(artifacts)
+def _build_execution_payload(result: RunResult) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
+    broker_rows = _build_execution_rows_from_broker_fills(result)
+    fill_rows = broker_rows if broker_rows else _build_execution_rows_from_legacy_frames(result)
+    risk_rows = _build_risk_adjustment_rows(result)
     all_rows = sorted(fill_rows + risk_rows, key=lambda row: signal_sort_key(row.get("日期")), reverse=True)
     if not all_rows:
         return [], None

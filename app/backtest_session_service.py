@@ -3,16 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from contextlib import nullcontext
 from collections.abc import Sequence
-from threading import RLock
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides, session_config_scope
-from backtest.portfolio_runner import run_portfolio_backtest_result
+from backtest.orchestration import run_backtest
+from backtest.result import CurvePayload, RunResult
 from core.portfolio_engine import is_fixed_rebalance_portfolio_engine
 from core.runtime_flags import runtime_flags_scope
-from core.strategy_spec import RiskControlSpec, StrategySpec
+from core.strategy_spec import RiskControlSpec
 from core.universe import build_fixed_rebalance_universe_resolution
-from runtime_lifecycle.reset import reset_runtime_state
 
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
@@ -20,47 +19,24 @@ from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
 from .session_metadata import (
-    write_completed_metadata,
+    write_completed_metadata_or_fail as write_completed_metadata,
     write_failed_metadata,
     write_running_metadata,
 )
-
-
-_SESSION_RUN_LOCK = RLock()
 
 
 @dataclass(frozen=True, slots=True)
 class BacktestSessionOutcome:
     ctx: RuntimeContext
     strategy: object | None
-    result: object | None
-
-
-class _FixedRebalanceStrategy:
-    STRATEGY_META = {
-        "top_n": 1,
-        "sort_spec": [("fixed_rebalance", False)],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-        "price_columns": ("open", "high", "low", "close"),
-        "use_index_timing": False,
-        "use_board_timing": False,
-        "require_board_member": False,
-    }
-
-    @staticmethod
-    def trade_function(df):
-        return df
-
-    def __repr__(self) -> str:
-        return "FixedRebalanceStrategy()"
+    result: RunResult | None
 
 
 def _outcome(
     ctx: RuntimeContext,
     *,
     strategy: object | None = None,
-    result: object | None = None,
+    result: RunResult | None = None,
 ) -> BacktestSessionOutcome:
     return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
 
@@ -137,19 +113,8 @@ def _is_fixed_rebalance_cfg(cfg: AppConfig) -> bool:
     return is_fixed_rebalance_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
 
 
-def _fixed_rebalance_contract() -> tuple[StrategySpec, RiskControlSpec]:
-    spec = StrategySpec(
-        top_n=1,
-        sort_spec=(("fixed_rebalance", False),),
-        price_columns=("open", "high", "low", "close"),
-        use_index_timing=False,
-        use_board_timing=False,
-        board_index_codes=(),
-        require_board_member=False,
-        portfolio_num_j=1,
-        portfolio_num_i=1,
-    )
-    risk_cfg = RiskControlSpec(
+def _disabled_risk_policy() -> RiskControlSpec:
+    return RiskControlSpec(
         enable_nv=False,
         enable_dd=False,
         warn_dd=-0.10,
@@ -161,14 +126,13 @@ def _fixed_rebalance_contract() -> tuple[StrategySpec, RiskControlSpec]:
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    return spec, risk_cfg
 
 
 def _complete_successful_session(
     ctx: RuntimeContext,
     *,
-    strategy: object,
-    result: object,
+    strategy: object | None,
+    result: RunResult,
 ) -> BacktestSessionOutcome:
     meta = write_completed_metadata(
         ctx,
@@ -179,12 +143,14 @@ def _complete_successful_session(
     ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
     event_logger = getattr(ctx, "event_logger", None)
     if event_logger is not None:
+        payload = result.payload if isinstance(result, RunResult) else None
+        metrics = payload.metrics if isinstance(payload, CurvePayload) else None
         event_logger.emit(
             "run_complete",
             status="completed",
             duration_sec=round(float(meta["duration_sec"]), 6),
-            final_net_value=getattr(result, "final_net_value", None),
-            max_drawdown=getattr(result, "max_drawdown", None),
+            final_net_value=metrics.final_net_value if metrics is not None else None,
+            max_drawdown=metrics.max_drawdown if metrics is not None else None,
         )
     return _outcome(ctx, strategy=strategy, result=result)
 
@@ -197,13 +163,14 @@ def _run_backtest_execution(
     execution_policy,
     risk_cfg,
     stock_code_list: Sequence[str] | None = None,
-) -> object:
-    failure_stage = "run_portfolio_backtest_result"
+) -> RunResult:
+    failure_stage = "run_backtest"
     try:
-        return run_portfolio_backtest_result(
+        trade_func = getattr(strategy, "trade_function", None) if strategy is not None else None
+        return run_backtest(
             ctx.cfg.backtest.start_time,
             ctx.cfg.backtest.end_time,
-            trade_func=strategy.trade_function,
+            trade_func=trade_func,
             logger=ctx.logger,
             run_id=ctx.run_id,
             cfg=ctx.cfg,
@@ -214,6 +181,7 @@ def _run_backtest_execution(
             stock_code_list=stock_code_list,
             universe_resolution=getattr(ctx, "universe_resolution", None),
             strategy=strategy,
+            defer_artifact_publish=True,
         )
     except Exception as exc:
         ctx.logger.exception("portfolio_backtest_failed run_id=%s", ctx.run_id)
@@ -260,7 +228,7 @@ def run_backtest_session(
     )
     strategy = None
     result = None
-    with _SESSION_RUN_LOCK, session_config_scope(cfg), runtime_flags_scope(
+    with session_config_scope(cfg), runtime_flags_scope(
         quiet=bool(cfg.run.quiet),
         tag_log_path=ctx.tag_log_path,
         sync_env=False,
@@ -276,7 +244,6 @@ def run_backtest_session(
                 run_mode=getattr(cfg.run, "run_mode", None),
                 engine="v1",
             )
-        reset_runtime_state(clear_strategy_cache=True)
         execution_policy = bootstrap.log_execution_policy(ctx)
         ctx.execution_policy = execution_policy
         if not bootstrap.validate_and_log_config(ctx):
@@ -290,8 +257,9 @@ def run_backtest_session(
             clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
             with clear_span:
                 bootstrap.clear_outputs_if_needed(ctx)
-            strategy = _FixedRebalanceStrategy()
-            spec, risk_cfg = _fixed_rebalance_contract()
+            strategy = None
+            spec = None
+            risk_cfg = _disabled_risk_policy()
             ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
         else:
             load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
@@ -314,7 +282,7 @@ def run_backtest_session(
             fixed_rebalance=fixed_rebalance,
         )
 
-        backtest_stage = "run_portfolio_backtest_result"
+        backtest_stage = "run_backtest"
         backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
         with backtest_span:
             result = _run_backtest_execution(

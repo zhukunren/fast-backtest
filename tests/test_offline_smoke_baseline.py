@@ -12,6 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests_support.offline_smoke_support import FIXTURE_ROOT, run_offline_smoke_backtest
+from backtest.decisions import SignalDecisionArtifacts
+from backtest.result import CurvePayload
 
 
 BASELINE_PATH = ROOT / "tests" / "baselines" / "offline_smoke_curve_baseline.json"
@@ -96,19 +98,25 @@ def _filter_offline_smoke_panel(
 
 
 def _offline_smoke_result_fingerprint(result) -> dict[str, object]:
-    merged_df = result.merged_df_or_none()
+    payload = result.payload
+    assert isinstance(payload, CurvePayload)
+    merged_df = payload.equity_curve
     assert isinstance(merged_df, pd.DataFrame)
-    topn_df = result.topn_df_or_none()
+    signals = payload.decision_artifacts
+    assert isinstance(signals, SignalDecisionArtifacts)
+    topn_df = signals.selected_df
     assert isinstance(topn_df, pd.DataFrame)
-    daily_summary_df = result.signal_daily_summary_df_or_none()
+    daily_summary_df = signals.daily_summary_df
     assert isinstance(daily_summary_df, pd.DataFrame)
+    metrics = payload.metrics
+    assert metrics is not None
     return {
-        "final_net_value": round(float(result.final_net_value or 0.0), 10),
-        "max_drawdown": round(float(result.max_drawdown or 0.0), 10),
-        "signal_stock_count": int(result.signal_stock_count),
-        "actual_segment_trade_count": int(result.actual_segment_trade_count),
-        "actual_segment_avg_trade_return": round(float(result.actual_segment_avg_trade_return), 10),
-        "actual_segment_win_rate": round(float(result.actual_segment_win_rate), 10),
+        "final_net_value": round(float(metrics.final_net_value), 10),
+        "max_drawdown": round(float(metrics.max_drawdown), 10),
+        "signal_stock_count": int(result.request.signal_stock_count),
+        "actual_segment_trade_count": int(metrics.actual_segment_trade_count),
+        "actual_segment_avg_trade_return": round(float(metrics.actual_segment_avg_trade_return), 10),
+        "actual_segment_win_rate": round(float(metrics.actual_segment_win_rate), 10),
         "merged_signals": _normalize_merged_signals(topn_df),
         "signal_daily_summary": _normalize_signal_daily_summary(daily_summary_df),
         "net_value": _normalize_net_value_records(merged_df),
@@ -118,26 +126,32 @@ def _offline_smoke_result_fingerprint(result) -> dict[str, object]:
 def test_offline_smoke_curve_baseline_is_stable():
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     run = run_offline_smoke_backtest()
-    merged_signals_df = run.result.topn_df_or_none()
+    payload = run.result.payload
+    assert isinstance(payload, CurvePayload)
+    signals = payload.decision_artifacts
+    assert isinstance(signals, SignalDecisionArtifacts)
+    merged_signals_df = signals.selected_df
     assert isinstance(merged_signals_df, pd.DataFrame)
     assert _normalize_merged_signals(merged_signals_df) == baseline["merged_signals"]
 
-    signal_daily_summary_df = run.result.signal_daily_summary_df_or_none()
+    signal_daily_summary_df = signals.daily_summary_df
     assert isinstance(signal_daily_summary_df, pd.DataFrame)
     assert _normalize_signal_daily_summary(signal_daily_summary_df) == baseline["signal_daily_summary"]
 
     result = run.result
-    merged_df = result.merged_df_or_none()
+    merged_df = payload.equity_curve
     assert merged_df is not None
+    metrics = payload.metrics
+    assert metrics is not None
     assert len(merged_df) == int(baseline["result"]["row_count"])
-    assert round(float(result.final_net_value or 0.0), 6) == float(baseline["result"]["final_net_value"])
-    assert round(float(result.max_drawdown or 0.0), 6) == float(baseline["result"]["max_drawdown"])
-    assert int(result.signal_stock_count) == int(baseline["result"]["signal_stock_count"])
-    assert int(result.actual_segment_trade_count) == int(baseline["result"]["actual_segment_trade_count"])
-    assert round(float(result.actual_segment_avg_trade_return), 6) == float(
+    assert round(float(metrics.final_net_value), 6) == float(baseline["result"]["final_net_value"])
+    assert round(float(metrics.max_drawdown), 6) == float(baseline["result"]["max_drawdown"])
+    assert int(result.request.signal_stock_count) == int(baseline["result"]["signal_stock_count"])
+    assert int(metrics.actual_segment_trade_count) == int(baseline["result"]["actual_segment_trade_count"])
+    assert round(float(metrics.actual_segment_avg_trade_return), 6) == float(
         baseline["result"]["actual_segment_avg_trade_return"]
     )
-    assert round(float(result.actual_segment_win_rate), 6) == float(baseline["result"]["actual_segment_win_rate"])
+    assert round(float(metrics.actual_segment_win_rate), 6) == float(baseline["result"]["actual_segment_win_rate"])
     assert _normalize_net_value_records(merged_df.head(5)) == baseline["net_value_head"]
     assert _normalize_net_value_records(merged_df.tail(5)) == baseline["net_value_tail"]
 

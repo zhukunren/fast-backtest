@@ -14,7 +14,8 @@
 strategy_library/generated/<candidate>.py
 -> tools.strategy_static_check
 -> app.backtest_session_service.run_backtest_session_with_overrides()
--> backtest.portfolio_runner.run_portfolio_backtest_result()
+-> backtest.orchestration.run_backtest()
+-> backtest.result.RunResult
 -> output/agent_strategy_runs/<candidate_run>/
 ```
 

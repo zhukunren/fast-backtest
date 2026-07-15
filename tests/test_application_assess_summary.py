@@ -17,7 +17,7 @@ from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from app.run_summary_support import build_assess_summary_metrics, build_universe_summary_line
 from app.runtime_bootstrap_service import RuntimeBootstrapService
-from backtest.results import PortfolioRunResult
+from tests_support.run_result_factory import assess_result
 
 
 pytestmark = pytest.mark.unit
@@ -87,7 +87,7 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
 
     service.print_final_summary(
         ctx,
-        PortfolioRunResult(mode="assess", data=summary_df),
+        assess_result(summary_df=summary_df),
     )
 
     text = "\n".join(outputs)
@@ -133,7 +133,7 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
 
     service.print_final_summary(
         ctx,
-        PortfolioRunResult(mode="assess", data=summary_df),
+        assess_result(summary_df=summary_df),
     )
 
     text = "\n".join(outputs)
@@ -233,6 +233,6 @@ def test_print_final_summary_rejects_non_run_result() -> None:
     try:
         service.print_final_summary(ctx, None)
     except TypeError as exc:
-        assert "PortfolioRunResult" in str(exc)
+        assert "RunResult" in str(exc)
     else:
         raise AssertionError("non-run-result input should fail fast")

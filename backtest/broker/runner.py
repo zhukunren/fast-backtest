@@ -226,7 +226,13 @@ def _empty_broker_result(trade_days: list[pd.Timestamp], *, initial_capital: flo
             "sum_net_value": [1.0] * len(trade_days),
         }
     )
-    return BrokerPortfolioResult(merged_df=df_out, orders_df=pd.DataFrame(), fills_df=pd.DataFrame())
+    return BrokerPortfolioResult(
+        merged_df=df_out,
+        orders_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
+        risk_fills_df=pd.DataFrame(),
+        daily_position_snapshots=(),
+    )
 
 
 def _log_signal_preparation(prepared, *, logger: Any, last_trade_date: pd.Timestamp) -> None:
@@ -303,7 +309,7 @@ def _prepare_broker_execution(
     *,
     candidate_df: pd.DataFrame | None,
     price_frames: dict[str, pd.DataFrame] | None,
-    ctx: Any,
+    runtime_cache: object | None,
     cfg: Any,
     spec: Any,
     execution_policy: Any,
@@ -340,7 +346,7 @@ def _prepare_broker_execution(
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
     price_cache = PriceDataCache(
         cfg=cfg,
-        runtime_cache=getattr(ctx, "runtime_cache", None),
+        runtime_cache=runtime_cache,
         frames=price_frames,
         use_runtime_cache=True,
         allow_missing=allow_missing_stock_data,
@@ -835,11 +841,10 @@ def _apply_risk_overlay(
     run: _BrokerExecution,
     df_out: pd.DataFrame,
     fills_df: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     risk_cfg = run.risk_cfg
     if risk_cfg is None or not bool(getattr(risk_cfg, "enabled", False)):
-        fills_df.attrs["risk_fills_df"] = pd.DataFrame()
-        return df_out, fills_df
+        return df_out, fills_df, pd.DataFrame()
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
     daily_returns = pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(
         dtype="float64",
@@ -902,8 +907,7 @@ def _apply_risk_overlay(
         allow_partial_fill=bool(run.cfg.portfolio.allow_partial_fill),
         cost_cfg=run.cfg.transaction_cost,
     )
-    fills_df.attrs["risk_fills_df"] = risk_fills_df
-    return df_out, fills_df
+    return df_out, fills_df, risk_fills_df
 
 
 def run_broker_portfolio(
@@ -915,19 +919,15 @@ def run_broker_portfolio(
     logger=None,
     run_id: str | None = None,
     log_dir=None,
-    ctx=None,
     cfg=None,
     spec=None,
     execution_policy=None,
     risk_cfg=None,
+    runtime_cache=None,
 ) -> BrokerPortfolioResult:
-    cfg = cfg or getattr(ctx, "cfg", None)
-    spec = spec or getattr(ctx, "spec", None)
-    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
-    risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
-            "run_broker_portfolio 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
+            "run_broker_portfolio 需要显式传入 cfg/spec/execution_policy。"
         )
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)
@@ -940,7 +940,7 @@ def run_broker_portfolio(
         trade_days,
         candidate_df=candidate_df,
         price_frames=price_frames,
-        ctx=ctx,
+        runtime_cache=runtime_cache,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
@@ -951,9 +951,14 @@ def run_broker_portfolio(
         return prepared
     _run_broker_days(prepared)
     df_out, orders_df, fills_df = _build_broker_frames(prepared)
-    df_out, fills_df = _apply_risk_overlay(prepared, df_out, fills_df)
-    df_out.attrs["daily_position_snapshots"] = list(prepared.daily_position_snapshots)
-    return BrokerPortfolioResult(merged_df=df_out, orders_df=orders_df, fills_df=fills_df)
+    df_out, fills_df, risk_fills_df = _apply_risk_overlay(prepared, df_out, fills_df)
+    return BrokerPortfolioResult(
+        merged_df=df_out,
+        orders_df=orders_df,
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
+        daily_position_snapshots=tuple(dict(item) for item in prepared.daily_position_snapshots),
+    )
 
 
 __all__ = ["run_broker_portfolio"]

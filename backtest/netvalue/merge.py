@@ -3,7 +3,7 @@ Net value merge and risk summary helpers.
 """
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, Literal
 
 import numpy as np
 import pandas as pd
@@ -12,7 +12,6 @@ from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info, log_warn
-from core.portfolio_engine import is_slot_like_portfolio_engine, normalize_portfolio_engine
 
 from ..evaluation.trade_segment_summary import (
     build_trade_segments_from_processed_dfs,
@@ -21,8 +20,8 @@ from ..evaluation.trade_segment_summary import (
 from ..risk_control import apply_risk_control
 from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_fills, build_slot_broker_risk_orders
 from ..trade_calendar import normalize_trade_days_index
-from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
-from .result import NetValueMergeResult
+from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
+from .result import NetValueMergeResult, PositionAccountingResult
 
 _UTILIZATION_COL_CANDIDATES = (
     "effective_position_ratio",
@@ -150,10 +149,12 @@ def _build_risk_events_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame | 
     return pd.DataFrame(rows)
 
 
-def _build_cost_summary_df(processed: dict[str, pd.DataFrame], *, cfg) -> pd.DataFrame | None:
+def _build_cost_summary_df(
+    accounting_results: dict[str, PositionAccountingResult],
+) -> pd.DataFrame | None:
     cost_rows = []
-    for name, df in processed.items():
-        summary = df.attrs.get("cost_summary")
+    for name, result in accounting_results.items():
+        summary = result.cost_summary
         if not summary:
             continue
         row = {"portfolio": name}
@@ -265,15 +266,23 @@ def _process_trading_frames(
     spec,
     execution_policy,
     risk_cfg,
-) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+    accounting_mode: Literal["close", "cash"],
+) -> tuple[
+    dict[str, pd.DataFrame],
+    dict[str, pd.DataFrame],
+    dict[str, PositionAccountingResult],
+]:
     processed: dict[str, pd.DataFrame] = {}
     raw_processed: dict[str, pd.DataFrame] = {}
-    slot_like = is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
+    accounting_results: dict[str, PositionAccountingResult] = {}
+    if accounting_mode not in {"close", "cash"}:
+        raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
+    cash_accounting = accounting_mode == "cash"
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
-        if slot_like:
-            processed_df = add_position_and_returns_cash(
+        if cash_accounting:
+            accounting_result = build_position_and_returns_cash_result(
                 df,
                 initial_capital=_slot_initial_capital(cfg, spec=spec),
                 portfolio_initial_capital=float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0),
@@ -281,13 +290,14 @@ def _process_trading_frames(
                 cfg=cfg,
             )
         else:
-            processed_df = add_position_and_returns_close_auto(
+            accounting_result = build_position_and_returns_close_result(
                 df,
                 execution_policy=execution_policy,
                 cfg=cfg,
             )
+        processed_df = accounting_result.frame
+        accounting_results[name] = accounting_result
         raw_processed[name] = processed_df
-        cost_summary = processed_df.attrs.get("cost_summary")
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
                 processed_df,
@@ -304,10 +314,8 @@ def _process_trading_frames(
                 nv_ratios=risk_cfg.nv_ratios,
                 dd_ratios=risk_cfg.dd_ratios,
             )
-            if cost_summary is not None:
-                processed_df.attrs["cost_summary"] = cost_summary
         processed[name] = processed_df
-    return processed, raw_processed
+    return processed, raw_processed, accounting_results
 
 
 def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
@@ -352,17 +360,33 @@ def _validate_processed_dates(
 
 def _build_slot_broker_artifacts(
     *,
+    collect_ledger_artifacts: bool,
     cfg,
     spec,
     raw_processed: dict[str, pd.DataFrame],
     risk_processed: dict[str, pd.DataFrame],
-) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
-    if normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")) != "slot_broker":
-        return None, None
-    orders_df, fills_df = build_slot_broker_orders_and_fills(raw_processed)
+    accounting_results: dict[str, PositionAccountingResult],
+) -> tuple[pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None]:
+    if not collect_ledger_artifacts:
+        return None, None, None, None
+    slot_orders = {
+        name: result.orders_df
+        for name, result in accounting_results.items()
+        if isinstance(result.orders_df, pd.DataFrame)
+    }
+    slot_fills = {
+        name: result.fills_df
+        for name, result in accounting_results.items()
+        if isinstance(result.fills_df, pd.DataFrame)
+    }
+    orders_df, fills_df = build_slot_broker_orders_and_fills(
+        slot_orders=slot_orders,
+        slot_fills=slot_fills,
+    )
     risk_fills_df = build_slot_broker_risk_fills(
         raw_processed_dfs=raw_processed,
         risk_processed_dfs=risk_processed,
+        strategy_fills_dfs=slot_fills,
         initial_slot_capital=_slot_initial_capital(cfg, spec=spec),
         lot_size=max(int(getattr(cfg.portfolio, "lot_size", 1) or 1), 1),
         allow_partial_fill=bool(getattr(cfg.portfolio, "allow_partial_fill", True)),
@@ -374,13 +398,7 @@ def _build_slot_broker_artifacts(
     if not isinstance(orders_df, pd.DataFrame):
         orders_df = pd.DataFrame()
     risk_orders_df = build_slot_broker_risk_orders(risk_fills_df)
-    fills_df.attrs["risk_fills_df"] = (
-        risk_fills_df if isinstance(risk_fills_df, pd.DataFrame) else pd.DataFrame()
-    )
-    orders_df.attrs["risk_orders_df"] = (
-        risk_orders_df if isinstance(risk_orders_df, pd.DataFrame) else pd.DataFrame()
-    )
-    return orders_df, fills_df
+    return orders_df, fills_df, risk_orders_df, risk_fills_df
 
 
 def _log_cost_summary(cost_df: pd.DataFrame | None, *, quiet: bool) -> None:
@@ -446,6 +464,8 @@ def _build_merge_result(
     cost_df: pd.DataFrame | None,
     portfolio_orders_df: pd.DataFrame | None,
     portfolio_fills_df: pd.DataFrame | None,
+    risk_orders_df: pd.DataFrame | None,
+    risk_fills_df: pd.DataFrame | None,
 ) -> NetValueMergeResult:
     return NetValueMergeResult(
         merged_df=merged_df,
@@ -457,43 +477,40 @@ def _build_merge_result(
         cost_summary_df=cost_df,
         portfolio_orders_df=portfolio_orders_df,
         portfolio_fills_df=portfolio_fills_df,
+        risk_orders_df=risk_orders_df,
+        risk_fills_df=risk_fills_df,
     )
 
 
 def merge_net_value_result_from_trading_dfs(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
+    accounting_mode: Literal["close", "cash"],
+    collect_ledger_artifacts: bool = False,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
     execution_policy=None,
-    ctx=None,
     cfg=None,
     spec=None,
     risk_cfg=None,
 ) -> NetValueMergeResult:
-    cfg = cfg or getattr(ctx, "cfg", None)
-    spec = spec or getattr(ctx, "spec", None)
-    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
-            "merge_net_value_result_from_trading_dfs 需要显式传入 "
-            "cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
+            "merge_net_value_result_from_trading_dfs 需要显式传入 cfg/spec/execution_policy。"
         )
     if not trading_dfs:
         raise DataValidationError("trading_dfs 为空，无法合并净值。")
-    risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
     if risk_cfg is None:
-        raise DataValidationError(
-            "merge_net_value_result_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
-        )
+        raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式 risk_cfg。")
     if trade_days is None:
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
 
-    processed, raw_processed = _process_trading_frames(
+    processed, raw_processed, accounting_results = _process_trading_frames(
         trading_dfs,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
+        accounting_mode=accounting_mode,
     )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
@@ -507,12 +524,14 @@ def merge_net_value_result_from_trading_dfs(
         name: _align_to_trade_calendar(df, trade_days_idx)
         for name, df in processed.items()
     }
-    cost_df = _build_cost_summary_df(processed, cfg=cfg)
-    portfolio_orders_df, portfolio_fills_df = _build_slot_broker_artifacts(
+    cost_df = _build_cost_summary_df(accounting_results)
+    portfolio_orders_df, portfolio_fills_df, risk_orders_df, risk_fills_df = _build_slot_broker_artifacts(
+        collect_ledger_artifacts=collect_ledger_artifacts,
         cfg=cfg,
         spec=spec,
         raw_processed=raw_processed,
         risk_processed=processed,
+        accounting_results=accounting_results,
     )
     _log_cost_summary(cost_df, quiet=bool(cfg.run.quiet))
     if len(merge_sources) == 1:
@@ -530,6 +549,8 @@ def merge_net_value_result_from_trading_dfs(
         cost_df=cost_df,
         portfolio_orders_df=portfolio_orders_df,
         portfolio_fills_df=portfolio_fills_df,
+        risk_orders_df=risk_orders_df,
+        risk_fills_df=risk_fills_df,
     )
 
 

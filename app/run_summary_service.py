@@ -5,7 +5,7 @@ from typing import Callable
 
 import pandas as pd
 
-from backtest.results import PortfolioRunResult
+from backtest.result import AssessPayload, CurvePayload, RunResult
 
 from .run_summary_support import (
     build_assess_summary_lines,
@@ -28,22 +28,22 @@ class RunSummaryService:
         ensure_meta: Callable[[], dict] | None = None,
     ) -> None:
         if result is None:
-            raise TypeError("print_final_summary 需要 PortfolioRunResult。")
-        if isinstance(result, PortfolioRunResult):
+            raise TypeError("print_final_summary 需要 RunResult。")
+        if isinstance(result, RunResult):
             self.print_portfolio_run_summary(ctx, result, ensure_meta=ensure_meta)
             return
-        raise TypeError("print_final_summary 需要 PortfolioRunResult。")
+        raise TypeError("print_final_summary 需要 RunResult。")
 
     def print_portfolio_run_summary(
         self,
         ctx: RuntimeContext,
-        result: PortfolioRunResult | None,
+        result: RunResult | None,
         *,
         ensure_meta: Callable[[], dict] | None = None,
     ) -> None:
-        if not isinstance(result, PortfolioRunResult):
-            raise TypeError("print_final_summary 需要显式 PortfolioRunResult。")
-        run_mode = result.mode
+        if not isinstance(result, RunResult):
+            raise TypeError("print_final_summary 需要显式 RunResult。")
+        run_mode = result.request.mode
 
         ctx.warn_collector.emit_summary(ctx.raw_print)
         ctx.raw_print("\n" + "=" * 50)
@@ -53,10 +53,14 @@ class RunSummaryService:
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == "assess":
-            self.print_assess_summary(ctx, result.backtest_summary_df_or_none())
+            payload = result.payload
+            self.print_assess_summary(
+                ctx,
+                payload.summary_df if isinstance(payload, AssessPayload) else None,
+            )
             return
 
-        if not result.has_curve_summary_metrics():
+        if not isinstance(result.payload, CurvePayload) or result.payload.metrics is None:
             return
 
         market_state_line = build_market_state_summary_line(result, cfg=ctx.cfg)

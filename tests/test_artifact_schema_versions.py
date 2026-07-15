@@ -6,8 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from backtest.reporting.artifact_outputs import write_run_result_outputs
 from core.artifact_schema import (
     DAILY_HOLDINGS_SCHEMA_VERSION,
     MARKET_STATE_SCHEMA_VERSION,
@@ -20,45 +19,46 @@ from web.exporter import (
     build_net_value_payload,
     build_trades_payload,
 )
+from tests_support.run_result_factory import curve_result, vectorized_execution
 
 
-def _artifacts_with_curve() -> PortfolioArtifacts:
+def _result_with_curve():
     values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
-    return PortfolioArtifacts(
-        merged_df=pd.DataFrame(
-            {
-                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
-                "sum_net_value": values,
-            }
-        ),
-        stage=PortfolioStageResult(
-            trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1]}),
-            return_date_with_returns_dict={
-                "df_1_1": pd.DataFrame(
-                    {
-                        "trade_date": pd.to_datetime(["2024-01-02"]),
-                        "stock_code": ["AAA.SZ"],
-                        "direction": ["buy"],
-                        "close": [10.0],
-                        "shares": [100],
-                        "equity": [1000.0],
-                        "net_value": [1.0],
-                        "effective_position_ratio": [1.0],
-                    }
-                )
-            },
-        ),
+    curve = pd.DataFrame(
+        {
+            "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
+            "sum_net_value": values,
+        }
     )
+    execution = vectorized_execution(
+        equity_curve=curve,
+        trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1]}),
+        processed_frames={
+            "df_1_1": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "direction": ["buy"],
+                    "close": [10.0],
+                    "shares": [100],
+                    "equity": [1000.0],
+                    "net_value": [1.0],
+                    "effective_position_ratio": [1.0],
+                }
+            )
+        },
+    )
+    return curve_result(equity_curve=curve, execution=execution)
 
 
 def test_web_artifacts_include_schema_versions(monkeypatch) -> None:
     monkeypatch.setattr("web.exporter.build_benchmark_curves_from_net_value_payload", lambda payload: {})
-    artifacts = _artifacts_with_curve()
+    result = _result_with_curve()
 
-    net_value = build_net_value_payload(artifacts)
-    trades = build_trades_payload(artifacts)
-    daily_holdings = build_daily_holdings_payload(artifacts)
-    market_state = build_market_state_payload(artifacts)
+    net_value = build_net_value_payload(result)
+    trades = build_trades_payload(result)
+    daily_holdings = build_daily_holdings_payload(result)
+    market_state = build_market_state_payload(result)
 
     assert net_value is not None
     assert net_value["schema_version"] == NET_VALUE_SCHEMA_VERSION
@@ -86,9 +86,9 @@ def test_stage_market_state_artifact_includes_schema_version(tmp_path: Path, mon
             net_value_unique_date=tmp_path / "net_value_unique_date",
         ),
     )
-    artifacts = _artifacts_with_curve()
+    result = _result_with_curve()
 
-    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+    write_run_result_outputs(cfg=cfg, result=result)
 
     payload = json.loads((tmp_path / "market_state.json").read_text(encoding="utf-8"))
     assert payload["artifact_type"] == "market_state"

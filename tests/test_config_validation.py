@@ -106,6 +106,16 @@ def test_validate_config_rejects_invalid_portfolio_caps():
     _assert_contains(errors, "portfolio.max_single_position_pct must be in (0,1].")
 
 
+def test_validate_config_reports_portfolio_type_errors_as_errors() -> None:
+    cfg = _make_cfg()
+    cfg.portfolio.initial_capital = "bad"
+
+    errors, warnings = validate_config(cfg)
+
+    _assert_contains(errors, "portfolio config invalid")
+    assert not any("portfolio config invalid" in str(item) for item in warnings)
+
+
 def test_validate_config_rejects_invalid_group_cap_settings():
     cfg = _make_cfg()
     errors, _warnings = validate_config(cfg)

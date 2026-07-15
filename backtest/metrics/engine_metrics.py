@@ -19,6 +19,7 @@ from .engine_metrics_trade_ops import (
     _summarize_equity_from_exec_flags,
     _summarize_trades_from_exec_flags,
     build_daily_equity_curve,
+    build_trades_result_from_signals,
     build_trades_from_signals,
 )
 
@@ -92,7 +93,7 @@ def backtest_results(
     trades_df = pd.DataFrame()
     equity_curve = pd.DataFrame()
     if return_details or use_stop_loss:
-        trades_df = build_trades_from_signals(
+        trade_result = build_trades_result_from_signals(
             df,
             stock_code=stock_code,
             execution_policy=execution_policy,
@@ -102,9 +103,10 @@ def backtest_results(
             assume_sorted=True,
             cfg=cfg,
         )
+        trades_df = trade_result.trades_df
         df_equity = df
         if use_stop_loss:
-            override = trades_df.attrs.get("direction_override")
+            override = trade_result.direction_override
             if override is not None and len(override) == len(df):
                 df_equity = df.copy()
                 df_equity[SIGNAL_COL_DIRECTION] = override

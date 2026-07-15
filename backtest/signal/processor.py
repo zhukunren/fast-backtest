@@ -26,7 +26,7 @@ from data.timing_readers import get_all_board_codes, get_board_members
 
 from .board_cache import build_board_time_cache_scope, get_board_time_series_cached
 from ..context import BacktestContext
-from ..results import SignalSelectionResult
+from ..pipeline_result import SignalSelectionResult
 from .inputs import (
     get_trade_days as _get_trade_days_impl,
     read_and_concat_signal_dict as _read_and_concat_signal_dict_impl,
@@ -641,16 +641,16 @@ def run_signal_pipeline(
     log_info(f"Tushare 返回 {len(trade_days)} 个交易日", logger)
 
     signal_dir = str(cfg.paths.signal_data)
-    if fast_pipeline:
-        if not signal_frames:
-            raise SignalExtractionError(
-                "fast_pipeline=1 但未提供 signal_frames。"
-                "主链现已改为显式透传信号帧，不再回退读取历史运行时缓存中的 signal_data_dict。"
-            )
+    if signal_frames:
         df, read_report = read_and_concat_signal_dict(
             signal_frames,
             allowed_stock_codes=allowed_stock_codes,
             build_report=(not bool(cfg.run.quiet)),
+        )
+    elif fast_pipeline:
+        raise SignalExtractionError(
+            "fast_pipeline=1 但未提供 signal_frames。"
+            "主链现已改为显式透传信号帧，不再回退读取历史运行时缓存中的 signal_data_dict。"
         )
     else:
         df, read_report = read_and_concat_signal_files(signal_dir, allowed_stock_codes=allowed_stock_codes)

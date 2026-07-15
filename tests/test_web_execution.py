@@ -11,9 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from backtest.result import CurvePayload, VectorizedExecutionArtifacts
 from config import get_config
 from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE, prepare_sample_data, with_test_env
+from tests_support.run_result_factory import curve_result
 from web import data_reader as web_data_reader
 import web.exporter as web_exporter
 import web.execution as web_execution
@@ -22,9 +23,9 @@ import web.execution as web_execution
 pytestmark = pytest.mark.unit
 
 
-def test_execute_web_backtest_returns_completed_with_explicit_artifacts(monkeypatch) -> None:
+def test_execute_web_backtest_returns_completed_with_explicit_result(monkeypatch) -> None:
     merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]})
-    run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=PortfolioArtifacts())
+    run_result = curve_result(equity_curve=merged_df)
     outcome = SimpleNamespace(
         result=run_result,
         ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}}),
@@ -35,7 +36,7 @@ def test_execute_web_backtest_returns_completed_with_explicit_artifacts(monkeypa
     monkeypatch.setattr(
         web_execution,
         "export_run",
-        lambda run_id, run_result=None, artifacts=None: export_calls.append((run_id, run_result or artifacts)),
+        lambda run_id, *, run_result, cfg=None: export_calls.append((run_id, run_result)),
     )
 
     execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
@@ -43,14 +44,12 @@ def test_execute_web_backtest_returns_completed_with_explicit_artifacts(monkeypa
     assert execution_result.status == "completed"
     assert execution_result.error is None
     assert execution_result.run_result is run_result
-    assert execution_result.artifacts is run_result.artifacts_or_none()
     assert execution_result.merged_df is not None
     assert export_calls == [("web_run", run_result)]
 
 
-def test_execute_web_backtest_fails_fast_when_run_result_lacks_artifacts(monkeypatch) -> None:
-    merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]})
-    run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=None)
+def test_execute_web_backtest_rejects_unsupported_result_contract(monkeypatch) -> None:
+    run_result = SimpleNamespace(payload=None)
     outcome = SimpleNamespace(
         result=run_result,
         ctx=SimpleNamespace(run_id="web_run", meta={"extra": {"status": "completed"}}),
@@ -61,8 +60,8 @@ def test_execute_web_backtest_fails_fast_when_run_result_lacks_artifacts(monkeyp
     execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
 
     assert execution_result.status == "failed"
-    assert "PortfolioArtifacts" in str(execution_result.error)
-    assert execution_result.artifacts is None
+    assert "unsupported run result type" in str(execution_result.error)
+    assert execution_result.run_result is None
     assert execution_result.merged_df is None
 
 
@@ -85,8 +84,7 @@ def test_execute_web_backtest_uses_reason_for_config_failed(monkeypatch) -> None
 
 
 def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch) -> None:
-    merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"])})
-    run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=PortfolioArtifacts())
+    run_result = curve_result()
     outcome = SimpleNamespace(
         result=run_result,
         ctx=SimpleNamespace(
@@ -102,13 +100,13 @@ def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch
 
     assert execution_result.status == "failed"
     assert execution_result.error == "backtest_failed: empty signal set"
-    assert execution_result.artifacts is run_result.artifacts_or_none()
+    assert execution_result.run_result is run_result
 
 
 def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> None:
     cfg = get_config(reload=True)
     merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]})
-    run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=PortfolioArtifacts())
+    run_result = curve_result(equity_curve=merged_df)
     captured: dict[str, object] = {}
 
     def _fake_session(base_cfg, overrides, **kwargs):
@@ -156,10 +154,11 @@ def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch,
     assert execution_result.run_result is not None
     assert execution_result.merged_df is not None
     assert "sum_net_value" in execution_result.merged_df.columns
-    assert execution_result.artifacts is not None
-    stage = execution_result.artifacts.stage_or_empty()
-    assert stage.diagnostics is not None
-    assert stage.diagnostics["input_signal_rows"] >= 1
+    payload = execution_result.run_result.payload
+    assert isinstance(payload, CurvePayload)
+    assert isinstance(payload.execution, VectorizedExecutionArtifacts)
+    assert payload.execution.diagnostics is not None
+    assert payload.execution.diagnostics["input_signal_rows"] >= 1
 
 
 def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:

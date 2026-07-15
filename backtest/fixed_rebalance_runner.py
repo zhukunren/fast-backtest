@@ -6,17 +6,18 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
 
 from core.exceptions import DataValidationError
 
-from .results import PortfolioStageResult
-from .static_allocation import (
-    StaticAllocationConfig,
-    StaticAllocationCostConfig,
-    run_static_allocation_backtest,
+from .decisions import (
+    DecisionIdentity,
+    MarketDataView,
+    TargetWeightDecision,
+    TargetWeightDecisionArtifacts,
 )
 
 
@@ -138,26 +139,13 @@ def load_fixed_rebalance_price_frames(
     return {code: by_code[code] for code in requested}
 
 
-def _static_cost_from_cfg(cfg) -> StaticAllocationCostConfig:
-    tc = getattr(cfg, "transaction_cost", None)
-    return StaticAllocationCostConfig(
-        enable=bool(getattr(tc, "enable", False)),
-        commission_rate=float(getattr(tc, "commission_rate", 0.0) or 0.0),
-        min_commission=float(getattr(tc, "min_commission", 0.0) or 0.0),
-        stamp_duty_rate=float(getattr(tc, "stamp_duty_rate", 0.0) or 0.0),
-        slippage_bps=float(getattr(tc, "slippage_bps", 0.0) or 0.0),
-        include_buy_commission=bool(getattr(tc, "include_buy_commission", True)),
-        include_sell_commission=bool(getattr(tc, "include_sell_commission", True)),
-    )
-
-
-def build_fixed_rebalance_stage_result(
+def build_target_weight_decision(
     *,
     cfg,
     start_time: str,
     end_time: str,
     logger: Any = None,
-) -> PortfolioStageResult:
+) -> TargetWeightDecision:
     fixed_cfg = getattr(cfg, "fixed_rebalance", None)
     base_dir = Path(getattr(getattr(cfg, "paths", None), "repo_root", "."))
     weights = parse_fixed_rebalance_weights(
@@ -175,50 +163,45 @@ def build_fixed_rebalance_stage_result(
         start_date=start_time,
         end_date=end_time,
     )
-    result = run_static_allocation_backtest(
-        price_frames,
-        StaticAllocationConfig(
-            target_weights=weights,
-            initial_capital=float(getattr(cfg.portfolio, "initial_capital", 1_000_000.0) or 1_000_000.0),
-            lot_size=int(getattr(cfg.portfolio, "lot_size", 100) or 100),
-            cash_buffer_pct=float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0),
-            rebalance_frequency=str(getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"),
-            rebalance_dates=parse_fixed_rebalance_dates(getattr(fixed_cfg, "rebalance_dates", "")),
-            buy_price_col=str(getattr(fixed_cfg, "buy_price_col", "open") or "open"),
-            sell_price_col=str(getattr(fixed_cfg, "sell_price_col", "open") or "open"),
-            mark_price_col=str(getattr(fixed_cfg, "mark_price_col", "close") or "close"),
-            start_date=start_time,
-            end_date=end_time,
-            cost=_static_cost_from_cfg(cfg),
-            normalize_weights=bool(getattr(fixed_cfg, "normalize_weights", False)),
-        ),
+    trade_days = pd.DatetimeIndex(
+        sorted(
+            {
+                pd.Timestamp(value).normalize()
+                for frame in price_frames.values()
+                for value in pd.to_datetime(frame["trade_date"], errors="raise").tolist()
+            }
+        )
     )
-    diagnostics = {
-        "engine": "fixed_rebalance",
-        "target_weights": result.target_weights,
-        "target_count": int(len(result.target_weights)),
-        "symbol_type": symbol_type,
-        "rebalance_frequency": str(getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"),
-        "final_positions": result.positions_df.to_dict(orient="records"),
-    }
     if logger is not None:
         logger.info(
-            "fixed_rebalance completed symbols=%d rows=%d fills=%d",
-            len(result.target_weights),
-            len(result.merged_df),
-            len(result.fills_df),
+            "fixed_rebalance decision built symbols=%d trade_days=%d",
+            len(weights),
+            len(trade_days),
         )
-    return PortfolioStageResult(
-        merged_df=result.merged_df,
-        portfolio_orders_df=result.orders_df,
-        portfolio_fills_df=result.fills_df,
-        portfolio_daily_state_df=result.merged_df,
-        diagnostics=diagnostics,
+    immutable_weights = MappingProxyType(dict(weights))
+    market_data = MarketDataView.from_frames(
+        trade_days=trade_days,
+        price_frames=price_frames,
+    )
+    return TargetWeightDecision(
+        identity=DecisionIdentity(source="config.fixed_rebalance"),
+        target_weights=immutable_weights,
+        symbol_type=symbol_type,
+        rebalance_frequency=str(
+            getattr(fixed_cfg, "rebalance_frequency", "month_start") or "month_start"
+        ),
+        rebalance_dates=parse_fixed_rebalance_dates(getattr(fixed_cfg, "rebalance_dates", "")),
+        buy_price_col=str(getattr(fixed_cfg, "buy_price_col", "open") or "open"),
+        sell_price_col=str(getattr(fixed_cfg, "sell_price_col", "open") or "open"),
+        mark_price_col=str(getattr(fixed_cfg, "mark_price_col", "close") or "close"),
+        normalize_weights=bool(getattr(fixed_cfg, "normalize_weights", False)),
+        market_data=market_data,
+        artifacts=TargetWeightDecisionArtifacts(target_weights=immutable_weights),
     )
 
 
 __all__ = [
-    "build_fixed_rebalance_stage_result",
+    "build_target_weight_decision",
     "load_fixed_rebalance_price_frames",
     "parse_fixed_rebalance_dates",
     "parse_fixed_rebalance_weights",

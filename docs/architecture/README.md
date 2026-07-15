@@ -1,9 +1,9 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-06-24
+Last verified: 2026-07-15
 
-本目录只保留当前主项目仍需要的架构事实源和长期边界。已完成计划、代码审查和修复记录从 `docs/archive/README.md` 进入。
+本目录只保留当前主项目仍需要的架构事实源、长期边界和活动架构项目。活动项目必须准确标注已落地阶段与剩余验收；已完成计划、代码审查和修复记录从 `docs/archive/README.md` 进入。
 
 ## 当前入口
 
@@ -12,6 +12,12 @@ Last verified: 2026-06-24
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标、验收边界和剩余风险。
 - `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
 - `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` - 独立项目/轨道隔离规则。
+
+## 活动项目
+
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式回测核心破坏式重构立项与验收合同；D0-D3、旧兼容层删除和后端 generation 原子发布已落地，D4 真实数据、Web cache/integration 重建与真实 release rollback 演练仍在进行。
+
+活动项目不能覆盖 `CURRENT_ARCHITECTURE.md` 的事实源地位；当前运行形态与剩余发布风险均以该事实文档为准。
 
 ## 公开包边界
 

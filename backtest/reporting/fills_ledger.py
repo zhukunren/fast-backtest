@@ -7,7 +7,13 @@ import pandas as pd
 
 from core.artifact_schema import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
 
-from ..results import PortfolioArtifacts
+from backtest.result import (
+    AssessPayload,
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    RunResult,
+    VectorizedExecutionArtifacts,
+)
 
 
 FILLS_LEDGER_COLUMNS = [
@@ -102,25 +108,29 @@ def _append_row(
     rows.append(row)
 
 
-def _broker_fill_frames(df: pd.DataFrame) -> list[pd.DataFrame]:
+def _broker_fill_frames(df: pd.DataFrame, risk_fills_df: pd.DataFrame) -> list[pd.DataFrame]:
     frames: list[pd.DataFrame] = []
     base_df = df.copy()
-    risk_fills_df = df.attrs.get("risk_fills_df") if hasattr(df, "attrs") else None
-    if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+    if "source" in base_df.columns and not risk_fills_df.empty:
         source_series = base_df["source"].astype(str).str.strip().str.lower()
         base_df = base_df.loc[~source_series.eq("risk")].copy()
     if not base_df.empty:
         frames.append(base_df)
-    if isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+    if not risk_fills_df.empty:
         frames.append(risk_fills_df.copy())
     return frames
 
 
-def _rows_from_broker_fills(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    df = artifacts.portfolio_fills_df_or_none()
-    if not isinstance(df, pd.DataFrame):
+def _execution_from_result(result: RunResult):
+    payload = result.payload
+    return payload.execution if isinstance(payload, (CurvePayload, AssessPayload)) else None
+
+
+def _rows_from_broker_fills(result: RunResult) -> list[dict[str, Any]]:
+    execution = _execution_from_result(result)
+    if not isinstance(execution, LedgerExecutionArtifacts):
         return []
-    frames = _broker_fill_frames(df)
+    frames = _broker_fill_frames(execution.fills_df, execution.risk_fills_df)
     if not frames:
         return []
     work = pd.concat(frames, ignore_index=True)
@@ -155,15 +165,21 @@ def _rows_from_broker_fills(artifacts: PortfolioArtifacts) -> list[dict[str, Any
             total_cost=record.get("total_cost"),
             source=source,
             order_id=str(record.get("order_id", "") or ""),
-            engine="broker",
+            engine=result.request.engine_id or "broker",
             note=str(record.get("note", "") or ""),
         )
     return rows
 
 
-def _rows_from_vectorized_frames(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
+def _rows_from_vectorized_frames(result: RunResult) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for slot_name, df in artifacts.sorted_return_date_with_returns_items():
+    execution = _execution_from_result(result)
+    if not isinstance(execution, VectorizedExecutionArtifacts):
+        return rows
+    for slot_name, df in sorted(
+        execution.processed_frames.items(),
+        key=lambda item: str(item[0]).casefold(),
+    ):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
         required = {"trade_date", "stock_code", "buy_price", "sell_price"}
@@ -243,13 +259,13 @@ def _ledger_meta(rows: list[dict[str, Any]], *, engine: str) -> dict[str, Any]:
     }
 
 
-def build_fills_ledger_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    broker_rows = _rows_from_broker_fills(artifacts)
+def build_fills_ledger_payload(result: RunResult) -> dict[str, Any] | None:
+    broker_rows = _rows_from_broker_fills(result)
     if broker_rows:
         rows = broker_rows
         engine = "broker"
     else:
-        rows = _rows_from_vectorized_frames(artifacts)
+        rows = _rows_from_vectorized_frames(result)
         engine = "vectorized"
     if not rows:
         return None

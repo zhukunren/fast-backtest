@@ -167,12 +167,13 @@ class Backtest:
         sell_rows = pending.loc[pending[self.strategy.sell_column]]
         for row in sell_rows.sort_values("stock_code", kind="mergesort").itertuples(index=False):
             stock_code = str(row.stock_code)
-            position = positions.pop(stock_code, None)
+            position = positions.get(stock_code)
             if position is None or stock_code not in today_by_stock.index:
                 continue
             open_price = self._frame_float(today_by_stock, stock_code, "open")
             price = self.broker.sell_price(open_price)
             proceeds, fee = self.broker.sell_proceeds(price, position.quantity)
+            positions.pop(stock_code)
             cash += proceeds
             trades.append(self._trade_row(trade_date, stock_code, "sell", price, position.quantity, fee))
         return cash

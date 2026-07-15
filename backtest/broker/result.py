@@ -13,6 +13,8 @@ class BrokerPortfolioResult:
     merged_df: pd.DataFrame
     orders_df: pd.DataFrame
     fills_df: pd.DataFrame
+    risk_fills_df: pd.DataFrame
+    daily_position_snapshots: tuple[dict[str, object], ...]
 
 
 __all__ = ["BrokerPortfolioResult"]

@@ -8,12 +8,6 @@ import pandas as pd
 
 from core.exceptions import ValidationError
 
-try:
-    from runtime_lifecycle.process_reset import register_reset_callback
-except Exception:  # pragma: no cover - defensive for unusual import environments
-    register_reset_callback = None
-
-
 @dataclass(frozen=True)
 class ValidationSettings:
     enabled: bool
@@ -50,14 +44,6 @@ def clear_validation_cache() -> None:
     global _PYDANTIC_VALIDATION_ERROR_CLS
     _PYDANTIC_VALIDATION_ERROR_CLS = None
     _MODEL_CLS_CACHE.clear()
-
-
-if register_reset_callback is not None:
-    register_reset_callback(
-        "core.validation.clear_validation_cache",
-        clear_validation_cache,
-        default=True,
-    )
 
 
 def _parse_bool(value: Optional[str], default: bool) -> bool:

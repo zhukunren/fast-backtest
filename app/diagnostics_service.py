@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from backtest.results import PortfolioRunResult
+from backtest.result import CurvePayload, RunResult
 
 from .diagnostics.multi_start import MultiStartRerunDiagnosticsService
 from .diagnostics.reporting import diagnostic_output_path, write_diagnostic_report
@@ -30,7 +30,7 @@ class BacktestDiagnosticsService:
     def collect_and_write(
         self,
         ctx: RuntimeContext,
-        result: PortfolioRunResult | None,
+        result: RunResult | None,
         *,
         ensure_meta: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
@@ -42,7 +42,8 @@ class BacktestDiagnosticsService:
             report = self.single_run.build_report(ctx=ctx, result=result)
             if not isinstance(report, dict):
                 return
-            merged_df = result.net_value_df_or_none() if isinstance(result, PortfolioRunResult) else None
+            payload = result.payload if isinstance(result, RunResult) else None
+            merged_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
             if merged_df is None:
                 return
             report = self.multi_start.maybe_attach(

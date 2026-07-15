@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from backtest.result import CurvePayload, RunResult
 from core.artifact_schema import (
     ARTIFACT_MANIFEST_SCHEMA_VERSION,
     COMPILED_PLAN_SCHEMA_VERSION,
@@ -22,7 +23,7 @@ from core.research_identity import panel_data_identity, strategy_source_identity
 from .runtime import RuntimeContext
 
 
-RUN_PROTOCOL_SCHEMA_VERSION = 1
+RUN_PROTOCOL_SCHEMA_VERSION = 2
 _HASH_MAX_BYTES = 50 * 1024 * 1024
 _ROWS_MAX_BYTES = 50 * 1024 * 1024
 _REQUIRED_MANIFEST_ARTIFACTS = frozenset(
@@ -33,6 +34,25 @@ _REQUIRED_MANIFEST_ARTIFACTS = frozenset(
         "run_metadata",
     }
 )
+
+
+def _run_result_metrics(result: object | None) -> dict[str, object | None]:
+    if not isinstance(result, RunResult) or not isinstance(result.payload, CurvePayload):
+        return {
+            "final_net_value": None,
+            "max_drawdown": None,
+            "signal_stock_count": None,
+            "actual_segment_trade_count": None,
+        }
+    metrics = result.payload.metrics
+    return {
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
+        "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+        "signal_stock_count": result.request.signal_stock_count,
+        "actual_segment_trade_count": (
+            metrics.actual_segment_trade_count if metrics is not None else None
+        ),
+    }
 
 
 def _json_safe(value: Any) -> Any:
@@ -156,7 +176,7 @@ def _static_strategy_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
         return None
     try:
         source = source_path.read_text(encoding="utf-8")
-        from tools.strategy_static_check import check_strategy_source
+        from strategies.static_check import check_strategy_source
 
         return check_strategy_source(source, path=str(source_path))
     except Exception as exc:
@@ -529,7 +549,7 @@ def build_research_audit(ctx: RuntimeContext, meta: dict[str, Any], result: obje
             message=f"Diagnostics reported {int(diagnostics.get('issue_count') or 0)} issue(s).",
         )
 
-    if result is not None and getattr(result, "final_net_value", None) is None:
+    if result is not None and _run_result_metrics(result)["final_net_value"] is None:
         _append_issue(
             post_run_issues,
             severity="warning",
@@ -592,6 +612,7 @@ def build_robustness_report(ctx: RuntimeContext, result: object | None) -> dict[
     elif enabled:
         status = "missing"
 
+    result_metrics = _run_result_metrics(result)
     return {
         **artifact_schema_fields("robustness_report", ROBUSTNESS_REPORT_SCHEMA_VERSION),
         "run_id": ctx.run_id,
@@ -599,12 +620,7 @@ def build_robustness_report(ctx: RuntimeContext, result: object | None) -> dict[
         "status": status,
         "multi_start_enabled": enabled,
         "multi_start": multi_start if isinstance(multi_start, dict) else None,
-        "result": {
-            "final_net_value": getattr(result, "final_net_value", None),
-            "max_drawdown": getattr(result, "max_drawdown", None),
-            "signal_stock_count": getattr(result, "signal_stock_count", None),
-            "actual_segment_trade_count": getattr(result, "actual_segment_trade_count", None),
-        },
+        "result": result_metrics,
         "config": {
             "multi_start_step_days": getattr(diagnostics_cfg, "multi_start_step_days", None),
             "multi_start_window_days": getattr(diagnostics_cfg, "multi_start_window_days", None),
@@ -618,15 +634,16 @@ def build_robustness_report(ctx: RuntimeContext, result: object | None) -> dict[
 
 def _result_payload(ctx: RuntimeContext, result: object | None) -> dict[str, Any]:
     extra = (ctx.meta or {}).get("extra") if isinstance(ctx.meta, dict) else {}
+    metrics = _run_result_metrics(result)
     return {
         "ok": result is not None,
         "module": getattr(getattr(ctx.cfg, "strategy", None), "module", ""),
         "run_id": ctx.run_id,
         "status": str(extra.get("status") if isinstance(extra, dict) else "completed") or "completed",
         "reason": str(extra.get("reason") if isinstance(extra, dict) else ""),
-        "final_net_value": getattr(result, "final_net_value", None),
-        "max_drawdown": getattr(result, "max_drawdown", None),
-        "signal_stock_count": getattr(result, "signal_stock_count", None),
+        "final_net_value": metrics["final_net_value"],
+        "max_drawdown": metrics["max_drawdown"],
+        "signal_stock_count": metrics["signal_stock_count"],
         "duration_sec": getattr(result, "duration_sec", None),
         "log_path": str(ctx.tag_log_path),
         "run_meta_dir": str(ctx.run_meta_dir),
@@ -749,7 +766,6 @@ def _known_artifact_paths(ctx: RuntimeContext, paths: dict[str, Path]) -> dict[s
     net_value_dir = Path(ctx.cfg.paths.net_value_unique_date)
     known = {
         "run_metadata": Path(ctx.run_meta_dir) / f"{ctx.run_id}.json",
-        "tag_log": Path(ctx.tag_log_path),
         "strategy_spec": signal_dir / "strategy_spec.json",
         "backtest_summary": output_root / "backtest_summary.csv",
         "market_state": output_root / "market_state.json",

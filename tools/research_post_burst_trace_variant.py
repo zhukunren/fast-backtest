@@ -334,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     merge_result = merge_net_value_result_from_trading_dfs(
         allocation_result.trading_dfs,
+        accounting_mode="close",
         trade_days=signal_result.trade_days,
         execution_policy=execution_policy,
         cfg=cfg,
@@ -349,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     enriched = _feature_rows_for_trades(merge_result.trade_segments_df, signal_result.topn_df, panel_features)
     enriched.to_csv(out_dir / "trade_features.csv", index=False, encoding="utf-8-sig")
     final_net_value = float(merge_result.merged_df["sum_net_value"].iloc[-1])
-    from backtest.results import compute_max_drawdown
+    from backtest.result import compute_max_drawdown
 
     summary = {
         "variant": str(args.variant),

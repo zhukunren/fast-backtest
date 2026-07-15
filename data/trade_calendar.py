@@ -13,7 +13,6 @@ from typing import Callable
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
-from runtime_lifecycle.process_reset import register_reset_callback
 
 
 ConfigLoader = Callable[[], object]
@@ -396,13 +395,6 @@ def get_trade_days_cached(
         cache=calendar_cache,
     )
     return [d for d in trade_days if start_ts <= d <= end_ts]
-
-
-register_reset_callback(
-    "data.trade_calendar.clear_trade_calendar_cache",
-    clear_trade_calendar_cache,
-    default=True,
-)
 
 
 __all__ = [

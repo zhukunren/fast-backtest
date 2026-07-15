@@ -10,7 +10,7 @@ import pandas as pd
 
 from core.logging import log_info, log_warn
 
-from .results import BatchBacktestResult
+from .pipeline_result import BatchBacktestResult
 
 
 def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:

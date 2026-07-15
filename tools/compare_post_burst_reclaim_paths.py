@@ -26,6 +26,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.decisions import SignalDecisionArtifacts
+from backtest.result import (
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    RunResult,
+    VectorizedExecutionArtifacts,
+)
+
 
 DEFAULT_STRATEGY = "strategy_library/generated/codex_post_burst_quiet_reclaim.py"
 DEFAULT_PANEL_PATH = "data/panel_cache/stock_daily.parquet"
@@ -210,13 +218,11 @@ def _load_strategy_spec(strategy_module: str):
     return get_strategy_spec(module=strategy)
 
 
-def _stage_timings(result: object) -> dict[str, float]:
-    if hasattr(result, "stage_timings_or_empty"):
-        return {str(k): float(v) for k, v in result.stage_timings_or_empty().items()}
-    timings = getattr(result, "stage_timings_sec", None)
-    if isinstance(timings, dict):
-        return {str(k): float(v) for k, v in sorted(timings.items())}
-    return {}
+def _stage_timings(result: RunResult) -> dict[str, float]:
+    return {
+        str(key): float(value)
+        for key, value in sorted(result.timings_sec.items(), key=lambda item: str(item[0]).casefold())
+    }
 
 
 def _df_digest(df: pd.DataFrame | None, *, columns: tuple[str, ...]) -> str | None:
@@ -236,29 +242,40 @@ def _df_digest(df: pd.DataFrame | None, *, columns: tuple[str, ...]) -> str | No
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _result_payload(case: str, *, result: object, elapsed_sec: float) -> dict[str, Any]:
-    artifacts = result.artifacts_or_none() if hasattr(result, "artifacts_or_none") else None
-    topn_df = result.topn_df_or_none() if hasattr(result, "topn_df_or_none") else None
-    candidate_df = result.candidate_df_or_none() if hasattr(result, "candidate_df_or_none") else None
-    trade_segments_df = result.trade_segments_df_or_none() if hasattr(result, "trade_segments_df_or_none") else None
-    net_value_df = result.net_value_df_or_none() if hasattr(result, "net_value_df_or_none") else None
+def _result_payload(case: str, *, result: RunResult, elapsed_sec: float) -> dict[str, Any]:
+    if not isinstance(result, RunResult) or not isinstance(result.payload, CurvePayload):
+        raise TypeError("path comparison requires a curve RunResult")
+    payload = result.payload
+    signals = payload.decision_artifacts
+    topn_df = signals.selected_df if isinstance(signals, SignalDecisionArtifacts) else None
+    candidate_df = signals.candidate_df if isinstance(signals, SignalDecisionArtifacts) else None
+    execution = payload.execution
+    trade_segments_df = (
+        execution.trade_segments_df
+        if isinstance(execution, (VectorizedExecutionArtifacts, LedgerExecutionArtifacts))
+        else None
+    )
+    net_value_df = payload.equity_curve
+    metrics = payload.metrics
     final_trade_date = None
     if net_value_df is not None and not net_value_df.empty and "trade_date" in net_value_df.columns:
         final_trade_date = pd.to_datetime(net_value_df["trade_date"].iloc[-1]).strftime("%Y-%m-%d")
-    final_net_value = getattr(result, "final_net_value", None)
-    max_drawdown = getattr(result, "max_drawdown", None)
+    final_net_value = metrics.final_net_value if metrics is not None else None
+    max_drawdown = metrics.max_drawdown if metrics is not None else None
     return {
         "case": case,
         "elapsed_sec": float(elapsed_sec),
-        "duration_sec": float(getattr(result, "duration_sec", 0.0) or 0.0),
-        "signal_stock_count": int(getattr(result, "signal_stock_count", 0) or 0),
+        "duration_sec": float(result.duration_sec or 0.0),
+        "signal_stock_count": int(result.request.signal_stock_count),
         "final_net_value": None if final_net_value is None else float(final_net_value),
         "cumulative_return_pct": None if final_net_value is None else (float(final_net_value) - 1.0) * 100.0,
         "max_drawdown": None if max_drawdown is None else float(max_drawdown),
         "max_drawdown_pct": None if max_drawdown is None else float(max_drawdown) * 100.0,
-        "actual_segment_trade_count": int(getattr(result, "actual_segment_trade_count", 0) or 0),
-        "actual_segment_avg_trade_return": float(getattr(result, "actual_segment_avg_trade_return", 0.0) or 0.0),
-        "actual_segment_win_rate": float(getattr(result, "actual_segment_win_rate", 0.0) or 0.0),
+        "actual_segment_trade_count": int(metrics.actual_segment_trade_count if metrics is not None else 0),
+        "actual_segment_avg_trade_return": float(
+            metrics.actual_segment_avg_trade_return if metrics is not None else 0.0
+        ),
+        "actual_segment_win_rate": float(metrics.actual_segment_win_rate if metrics is not None else 0.0),
         "stage_timings_sec": _stage_timings(result),
         "topn_rows": 0 if topn_df is None else int(len(topn_df)),
         "candidate_rows": 0 if candidate_df is None else int(len(candidate_df)),
@@ -273,7 +290,7 @@ def _result_payload(case: str, *, result: object, elapsed_sec: float) -> dict[st
             net_value_df,
             columns=("trade_date", "sum_net_value", "avg_net_value", "utilization_rate"),
         ),
-        "has_artifacts": artifacts is not None,
+        "has_execution": execution is not None,
     }
 
 
@@ -284,7 +301,7 @@ def _run_backtest(
     stock_codes: tuple[str, ...],
     price_cache: object | None,
 ) -> dict[str, Any]:
-    from backtest.portfolio_runner import run_portfolio_backtest_result
+    from backtest.orchestration import run_backtest
     from runtime_lifecycle.reset import reset_runtime_state
 
     reset_runtime_state(clear_strategy_cache=True)
@@ -292,7 +309,7 @@ def _run_backtest(
     execution_policy = get_execution_policy(cfg)
 
     started = perf_counter()
-    result = run_portfolio_backtest_result(
+    result = run_backtest(
         cfg.backtest.start_time,
         cfg.backtest.end_time,
         trade_func=strategy.trade_function,

@@ -399,7 +399,7 @@ def _run_target_backtest(
 ) -> StrategySmokeResult:
     t0 = time.perf_counter()
     try:
-        from backtest.portfolio_runner import run_portfolio_backtest_result
+        from backtest.orchestration import run_backtest
         from config import apply_config_overrides, get_config
         import config.app_config as app_config_module
         from core.execution_policy import get_execution_policy
@@ -447,7 +447,7 @@ def _run_target_backtest(
                 devnull_ctx = open(os.devnull, "w", encoding="utf-8") if quiet else None
                 try:
                     if devnull_ctx is None:
-                        result = run_portfolio_backtest_result(
+                        result = run_backtest(
                             start,
                             end,
                             trade_func=strategy.trade_function,
@@ -460,7 +460,7 @@ def _run_target_backtest(
                         )
                     else:
                         with devnull_ctx as devnull, redirect_stdout(devnull), redirect_stderr(devnull):
-                            result = run_portfolio_backtest_result(
+                            result = run_backtest(
                                 start,
                                 end,
                                 trade_func=strategy.trade_function,

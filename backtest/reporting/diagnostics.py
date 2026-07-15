@@ -12,7 +12,8 @@ import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
 
-from ..results import PortfolioArtifacts, compute_max_drawdown
+from backtest.decisions import SignalDecisionArtifacts
+from backtest.result import ExecutionArtifacts, LedgerExecutionArtifacts, VectorizedExecutionArtifacts
 from .capacity import build_capacity_diagnostics
 
 
@@ -26,6 +27,14 @@ def _safe_float(value: object, default: float = 0.0) -> float:
     if not math.isfinite(out):
         return float(default)
     return out
+
+
+def _compute_max_drawdown(series: pd.Series) -> float:
+    if series.empty:
+        return 0.0
+    roll_max = series.cummax()
+    drawdown = (series - roll_max) / roll_max
+    return float(abs(drawdown.min()))
 
 
 def _safe_int(value: object, default: int = 0) -> int:
@@ -57,7 +66,7 @@ def _metrics_from_equity(merged_df: pd.DataFrame) -> dict[str, float]:
     final_net = float(series.iloc[-1])
     start_net = float(series.iloc[0])
     cum_return = (final_net / start_net - 1.0) if start_net > 0 else 0.0
-    max_dd = float(compute_max_drawdown(series))
+    max_dd = _compute_max_drawdown(series)
     daily_returns = series.pct_change().dropna()
     num_days = len(series)
     annualized_return = (1.0 + cum_return) ** (252.0 / float(num_days)) - 1.0 if num_days > 1 else 0.0
@@ -576,16 +585,48 @@ def _extract_trade_dates(merged_df: pd.DataFrame | None) -> pd.DatetimeIndex | N
 def _build_report_core(
     *,
     merged_df: pd.DataFrame,
-    artifacts: PortfolioArtifacts | None,
+    execution: ExecutionArtifacts | None,
+    decision_artifacts: SignalDecisionArtifacts | None,
     start_time: str,
     end_time: str,
 ) -> dict[str, Any]:
     merged_df = _normalize_dates(merged_df, column="trade_date") if isinstance(merged_df, pd.DataFrame) else merged_df
-    resolved_artifacts = artifacts if isinstance(artifacts, PortfolioArtifacts) else PortfolioArtifacts.empty()
-    trades_df = resolved_artifacts.trade_segments_df_or_none()
-    fills_df = resolved_artifacts.portfolio_fills_df_or_none()
-    daily_state_df = resolved_artifacts.portfolio_daily_state_df_or_none()
-    processed_dfs = resolved_artifacts.return_date_with_returns_dict_or_none()
+    trades_df = None
+    fills_df = None
+    daily_state_df = None
+    processed_dfs = None
+    trade_summary_df = None
+    risk_summary_df = None
+    risk_events_df = None
+    cost_summary_df = None
+    if isinstance(execution, VectorizedExecutionArtifacts):
+        trades_df = execution.trade_segments_df
+        processed_dfs = execution.processed_frames
+        trade_summary_df = execution.trade_segments_summary_df
+        risk_summary_df = execution.risk_control_summary_df
+        risk_events_df = execution.risk_control_events_df
+        cost_summary_df = execution.cost_summary_df
+    elif isinstance(execution, LedgerExecutionArtifacts):
+        trades_df = execution.trade_segments_df
+        processed_dfs = execution.processed_frames
+        trade_summary_df = execution.trade_segments_summary_df
+        risk_summary_df = execution.risk_control_summary_df
+        risk_events_df = execution.risk_control_events_df
+        cost_summary_df = execution.cost_summary_df
+        daily_state_df = execution.daily_state_df
+        fill_frames = [frame for frame in (execution.fills_df, execution.risk_fills_df) if not frame.empty]
+        if fill_frames:
+            fills_df = pd.concat(fill_frames, ignore_index=True) if len(fill_frames) > 1 else fill_frames[0]
+    signal_artifacts = (
+        decision_artifacts
+        if isinstance(decision_artifacts, SignalDecisionArtifacts)
+        else SignalDecisionArtifacts()
+    )
+    topn_summary_df = (
+        signal_artifacts.topn_segments.topn_trade_segments_summary_df
+        if signal_artifacts.topn_segments is not None
+        else None
+    )
     return {
         "window": {
             "start_time": str(start_time),
@@ -599,12 +640,12 @@ def _build_report_core(
             **_build_trade_concentration(trades_df),
             **_build_fill_concentration(fills_df),
         },
-        "actual_trade_segments_summary": _summary_row(resolved_artifacts.trade_segments_summary_df_or_none()),
-        "topn_trade_segments_summary": _summary_row(resolved_artifacts.topn_trade_segments_summary_df_or_none()),
-        "signal_daily_summary_head": _head_records(resolved_artifacts.signal_daily_summary_df_or_none()),
-        "risk_control_summary_head": _head_records(resolved_artifacts.risk_control_summary_df_or_none()),
-        "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df_or_none()),
-        "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df_or_none()),
+        "actual_trade_segments_summary": _summary_row(trade_summary_df),
+        "topn_trade_segments_summary": _summary_row(topn_summary_df),
+        "signal_daily_summary_head": _head_records(signal_artifacts.daily_summary_df),
+        "risk_control_summary_head": _head_records(risk_summary_df),
+        "risk_control_events_head": _head_records(risk_events_df),
+        "cost_summary_head": _head_records(cost_summary_df),
         "capacity": build_capacity_diagnostics(
             fills_df=fills_df,
             processed_dfs=processed_dfs,
@@ -619,13 +660,15 @@ def _build_report_core(
 def build_backtest_single_run_report(
     *,
     merged_df: pd.DataFrame,
-    artifacts: PortfolioArtifacts | None,
+    execution: ExecutionArtifacts | None,
+    decision_artifacts: SignalDecisionArtifacts | None,
     start_time: str,
     end_time: str,
 ) -> dict[str, Any]:
     report = _build_report_core(
         merged_df=merged_df,
-        artifacts=artifacts,
+        execution=execution,
+        decision_artifacts=decision_artifacts,
         start_time=start_time,
         end_time=end_time,
     )
@@ -679,7 +722,8 @@ def attach_multi_start_to_diagnostic_report(
 def build_backtest_diagnostic_report(
     *,
     merged_df: pd.DataFrame,
-    artifacts: PortfolioArtifacts | None,
+    execution: ExecutionArtifacts | None,
+    decision_artifacts: SignalDecisionArtifacts | None,
     start_time: str,
     end_time: str,
     multi_start_runner: Callable[[str, str], dict[str, float]] | None = None,
@@ -692,7 +736,8 @@ def build_backtest_diagnostic_report(
 ) -> dict[str, Any]:
     report = build_backtest_single_run_report(
         merged_df=merged_df,
-        artifacts=artifacts,
+        execution=execution,
+        decision_artifacts=decision_artifacts,
         start_time=start_time,
         end_time=end_time,
     )

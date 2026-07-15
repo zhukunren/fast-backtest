@@ -25,7 +25,7 @@ from core.invariants import ensure_trade_date_normalized
 from backtest.raw_signal_events import filter_raw_signal_events
 
 from .engine_batch_support import _normalized_nonempty_stock_codes
-from .results import BatchBacktestResult
+from .pipeline_result import BatchBacktestResult
 
 
 def _attach_panel_signal_industry(

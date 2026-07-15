@@ -24,10 +24,18 @@ class _FakeSQLAlchemyError(Exception):
 
 
 class _FakeMysqlCfg:
-    def __init__(self, prefix: str, *, user: str = "user", password: str = "password") -> None:
+    def __init__(
+        self,
+        prefix: str,
+        *,
+        user: str = "user",
+        password: str = "password",
+        allow_local_auth_fallback: bool = False,
+    ) -> None:
         self.prefix = prefix
         self.user = user
         self.password = password
+        self.allow_local_auth_fallback = allow_local_auth_fallback
 
     def sqlalchemy_url(self, db_name: str) -> str:
         return f"{self.prefix}/{db_name}"
@@ -170,6 +178,7 @@ def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None
             user="tester",
             password="secret",
             driver="pymysql",
+            allow_local_auth_fallback=False,
             stock_db="stock_data",
             index_db="index_data",
             ths_index_db="ths_index_daily",
@@ -181,6 +190,7 @@ def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None
 
     assert "password" not in json.dumps(diag, ensure_ascii=False)
     assert diag["host"] == "db.local"
+    assert diag["allow_local_auth_fallback"] is False
     assert diag["databases"]["stock_db"] == "stock_data"
 
 
@@ -241,7 +251,12 @@ def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
 
     _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
 
-    primary_cfg = _FakeMysqlCfg("mysql://primary", user="bad_user", password="bad_password")
+    primary_cfg = _FakeMysqlCfg(
+        "mysql://primary",
+        user="bad_user",
+        password="bad_password",
+        allow_local_auth_fallback=True,
+    )
     fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="good_user", password="good_password")
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
 
@@ -252,6 +267,32 @@ def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
     assert seen_queries == [("mysql://fallback/stock_data", "SELECT 1")]
     assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://fallback/stock_data": engine}
     assert "mysql_login_failed_fallback_used db=stock_data" in caplog.text
+
+
+def test_get_mysql_engine_does_not_read_file_fallback_unless_explicitly_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fallback_calls: list[str] = []
+
+    class _FakeConnection:
+        def __enter__(self):
+            raise _FakeSQLAlchemyError("connect failed", orig="Access denied for user")
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+    class _FakeEngine:
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection()
+
+    _install_fake_sqlalchemy(monkeypatch, lambda url, **kwargs: _FakeEngine())
+    monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_calls.append("called"))
+    cfg = SimpleNamespace(mysql=_FakeMysqlCfg("mysql://primary", user="tester", password="secret"))
+
+    with pytest.raises(mysql_support.DataSourceError, match="allow_local_auth_fallback 未启用"):
+        mysql_support._get_mysql_engine("stock_data", cfg=cfg)
+
+    assert fallback_calls == []
 
 
 def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
@@ -382,7 +423,12 @@ def test_get_mysql_engine_does_not_retry_fallback_when_file_cfg_credentials_matc
         return _FakeEngine()
 
     _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
-    primary_cfg = _FakeMysqlCfg("mysql://primary", user="tester", password="secret")
+    primary_cfg = _FakeMysqlCfg(
+        "mysql://primary",
+        user="tester",
+        password="secret",
+        allow_local_auth_fallback=True,
+    )
     fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="tester", password="secret")
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
 

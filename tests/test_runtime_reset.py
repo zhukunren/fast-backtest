@@ -19,10 +19,10 @@ def test_runtime_reset_clears_loaded_strategy_cache():
     assert third is not first
 
 
-def test_runtime_reset_clears_registered_process_globals() -> None:
+def test_runtime_reset_clears_explicit_process_globals() -> None:
     executed = reset_runtime_state()
 
-    assert "backtest.portfolio_runner.dep_caches" in executed
+    assert "backtest.portfolio_runner.dep_caches" not in executed
     assert "core.dataframe_schema.clear_dataframe_schema_cache" in executed
     assert "data.mysql_support.clear_mysql_engine_cache" in executed
     assert "data.trade_calendar.clear_trade_calendar_cache" in executed

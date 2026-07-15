@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from backtest.result import CurvePayload, RunResult
 from config import get_config
 from web.execution import execute_web_backtest
 from web.exporter import build_daily_holdings_payload, build_net_value_payload, build_positions_payload, build_trades_payload
@@ -111,13 +111,14 @@ def _write_json_or_remove(
     _write_json_atomic(path, payload, default=default)
 
 
-def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) -> None:
+def _export_cache(run_result: RunResult, meta: dict, cache_dir: Path) -> None:
     """将回测结果导出到策略缓存目录。"""
     import pandas as pd
 
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    nv_df = artifacts.net_value_df_or_none()
+    payload = run_result.payload
+    nv_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
     sparkline = None
     if isinstance(nv_df, pd.DataFrame):
         nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
@@ -127,7 +128,7 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
     meta["sparkline"] = sparkline
     _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
-    nv_data = build_net_value_payload(artifacts)
+    nv_data = build_net_value_payload(run_result)
     _write_json_or_remove(cache_dir / "net_value.json", nv_data)
 
     market_state_nv_data = dict(nv_data) if isinstance(nv_data, dict) else None
@@ -143,7 +144,7 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
     _write_json_or_remove(cache_dir / "market_state.json", market_state)
     print(summarize_market_state_payload(market_state, name=cache_dir.parent.name))
 
-    trades_data = build_trades_payload(artifacts)
+    trades_data = build_trades_payload(run_result)
     _write_json_or_remove(cache_dir / "trades.json", trades_data)
 
     initial_asset_hint = (
@@ -153,24 +154,22 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
         if isinstance(meta, dict)
         else None
     )
-    try:
-        daily_holdings = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
-    except TypeError:
-        daily_holdings = build_daily_holdings_payload(artifacts)
+    daily_holdings = build_daily_holdings_payload(
+        run_result,
+        initial_asset_hint=initial_asset_hint,
+    )
     _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
 
-    positions_data = build_positions_payload(artifacts)
+    positions_data = build_positions_payload(run_result)
     _write_json_or_remove(cache_dir / "positions.json", positions_data)
-
-    position_changes = _collect_position_changes_payload(artifacts)
-    _write_json_or_remove(cache_dir / "position_changes.json", position_changes)
+    _remove_cache_file(cache_dir / "position_changes.json")
 
 
-def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> None:
-    if not isinstance(artifacts, PortfolioArtifacts) or cfg is None:
+def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
+    if not isinstance(run_result, RunResult) or cfg is None:
         return
     try:
-        from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
+        from backtest.reporting.artifact_outputs import write_run_result_outputs
 
         output_cfg = SimpleNamespace(
             run=SimpleNamespace(
@@ -187,43 +186,14 @@ def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> 
                 net_value_unique_date=Path(getattr(getattr(cfg, "paths", None), "net_value_unique_date")),
             ),
         )
-        write_portfolio_artifact_outputs(cfg=output_cfg, artifacts=artifacts)
+        write_run_result_outputs(cfg=output_cfg, result=run_result)
     except Exception:
         return
 
 
-def _export_daily_holdings(runtime_obj, cache_dir: Path) -> None:
-    rwr = getattr(runtime_obj.portfolio, "return_date_with_returns_dict", None)
-    if not isinstance(rwr, dict) or not rwr:
-        return
-    merged_df = getattr(runtime_obj.portfolio, "merged_df", None)
-    initial_asset_hint = getattr(getattr(getattr(runtime_obj, "cfg", None), "portfolio", None), "initial_capital", None)
-    artifacts = PortfolioArtifacts(
-        merged_df=merged_df if hasattr(merged_df, "columns") else None,
-        stage=PortfolioStageResult(return_date_with_returns_dict=rwr),
-    )
-    payload = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
-    if isinstance(payload, dict) and payload:
-        _write_json_atomic(cache_dir / "daily_holdings.json", payload)
-
-
-def _collect_position_changes_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    changes: list[dict[str, Any]] = []
-    for portfolio_name, df in artifacts.sorted_return_date_with_returns_items():
-        position_changes = df.attrs.get("position_changes", []) if hasattr(df, "attrs") else []
-        for change in position_changes:
-            if not isinstance(change, dict):
-                continue
-            item = dict(change)
-            item["portfolio"] = portfolio_name
-            changes.append(item)
-    changes.sort(key=lambda item: (str(item.get("date", "")), str(item.get("portfolio", ""))))
-    return changes
-
-
 def _enrich_meta_with_run_result(
     meta: dict[str, Any],
-    run_result,
+    run_result: RunResult,
     *,
     status: str,
 ) -> dict[str, Any]:
@@ -235,25 +205,25 @@ def _enrich_meta_with_run_result(
         meta["extra"] = extra
     extra["status"] = status
 
-    if run_result is None:
-        return meta
+    if not isinstance(run_result, RunResult):
+        raise TypeError("_enrich_meta_with_run_result requires RunResult")
 
     result = meta.get("result")
     if not isinstance(result, dict):
         result = {}
         meta["result"] = result
 
-    if getattr(run_result, "final_net_value", None) is not None:
-        result["final_net_value"] = float(run_result.final_net_value)
-        result["cum_return"] = float(run_result.final_net_value) - 1.0
-    if getattr(run_result, "max_drawdown", None) is not None:
-        result["max_drawdown"] = float(run_result.max_drawdown)
+    payload = run_result.payload
+    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
+    if metrics is not None:
+        result["final_net_value"] = float(metrics.final_net_value)
+        result["cum_return"] = float(metrics.final_net_value) - 1.0
+        result["max_drawdown"] = float(metrics.max_drawdown)
+        result["actual_segment_trade_count"] = int(metrics.actual_segment_trade_count)
+        result["actual_segment_avg_trade_return"] = float(metrics.actual_segment_avg_trade_return)
+        result["actual_segment_win_rate"] = float(metrics.actual_segment_win_rate)
 
-    result["actual_segment_trade_count"] = int(getattr(run_result, "actual_segment_trade_count", 0) or 0)
-    result["actual_segment_avg_trade_return"] = float(getattr(run_result, "actual_segment_avg_trade_return", 0.0) or 0.0)
-    result["actual_segment_win_rate"] = float(getattr(run_result, "actual_segment_win_rate", 0.0) or 0.0)
-
-    if meta.get("duration_sec") in (None, "") and getattr(run_result, "duration_sec", None) is not None:
+    if meta.get("duration_sec") in (None, "") and run_result.duration_sec is not None:
         meta["duration_sec"] = float(run_result.duration_sec)
 
     return meta
@@ -432,7 +402,7 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
         else:
             result["status"] = "no_signal"
 
-        if execution.artifacts is not None:
+        if execution.run_result is not None:
             meta = _enrich_meta_with_run_result(
                 dict(execution.meta or {}),
                 execution.run_result,
@@ -451,10 +421,10 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
                 strategy_dir=strategy_dir,
                 source_path=source_path,
             )
-            _export_cache(execution.artifacts, meta, _cache_dir(name))
+            _export_cache(execution.run_result, meta, _cache_dir(name))
             output_cfg = getattr(getattr(execution, "outcome", None), "ctx", None)
             _persist_library_outputs(
-                execution.artifacts,
+                execution.run_result,
                 getattr(output_cfg, "cfg", None),
             )
     except Exception as exc:

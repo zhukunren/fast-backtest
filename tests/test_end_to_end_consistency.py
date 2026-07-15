@@ -122,6 +122,8 @@ def _run_once(engine: str) -> pd.DataFrame:
         )
         merged = merge_net_value_result_from_trading_dfs(
             trading_dfs.trading_dfs,
+            accounting_mode="cash" if engine in {"slot", "slot_broker"} else "close",
+            collect_ledger_artifacts=engine == "slot_broker",
             trade_days=list(trade_days),
             execution_policy=policy,
             cfg=cfg,

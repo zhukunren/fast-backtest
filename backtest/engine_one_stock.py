@@ -26,13 +26,13 @@ from core.schema import PRICE_NORMALIZED_ATTR
 from core.strategy_runtime import resolve_strategy, resolve_trade_callable
 
 from .metrics.engine_metrics import backtest_results, build_trades_from_signals
+from .reporting.single_stock_outputs import write_single_stock_outputs
 from .engine_one_stock_data import (
     _check_trade_calendar,
     _collect_warmup_shortfall,
     _is_expected_missing_data_error,
     _read_price_df,
     _resolve_trade_window,
-    _write_signal_and_price_outputs,
 )
 from .engine_one_stock_signals import _apply_trade_func_and_state_machine, _build_signal_payload
 
@@ -408,19 +408,19 @@ def backtest_one_stock(
         )
 
     df_price = _prepare_price_projection(df, fast_pipeline=fast_pipeline)
-    _write_signal_and_price_outputs(
-        cfg=cfg,
-        write_outputs=write_outputs,
-        stock_code=stock_code,
-        signal_payload=signal_payload,
-        df_price=df_price,
-    )
     if write_outputs:
-        build_trades_from_signals(
+        trades_df = build_trades_from_signals(
             df_price,
             stock_code=stock_code,
             execution_policy=execution_policy,
             cfg=cfg,
+        )
+        write_single_stock_outputs(
+            cfg=cfg,
+            stock_code=stock_code,
+            signal_payload=signal_payload,
+            price_df=df_price,
+            trades_df=trades_df,
         )
     diagnostics = {
         "t1_stats": t1_stats,

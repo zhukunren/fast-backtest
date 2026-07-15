@@ -23,7 +23,6 @@ digraph module_deps {
   "app" -> "backtest";
   "app" -> "config";
   "app" -> "core";
-  "app" -> "runtime_lifecycle";
   "app" -> "strategies";
   "app" -> "strategy_library";
 
@@ -37,7 +36,9 @@ digraph module_deps {
   "data" -> "config";
   "data" -> "core";
   "data" -> "core/caching";
-  "runtime_lifecycle" -> "core";
+  "runtime_lifecycle" -> "backtest" [style=dashed, label="lazy reset"];
+  "runtime_lifecycle" -> "core" [style=dashed, label="lazy reset"];
+  "runtime_lifecycle" -> "data" [style=dashed, label="lazy reset"];
 
   "strategies" -> "core";
   "strategy_library" -> "core";

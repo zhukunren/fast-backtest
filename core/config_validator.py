@@ -5,7 +5,7 @@ import os
 import re
 from typing import Tuple, List
 
-from core.portfolio_engine import VALID_PORTFOLIO_ENGINES, normalize_portfolio_engine
+from core.portfolio_engine import PORTFOLIO_ENGINE_IDS, normalize_portfolio_engine
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
@@ -77,8 +77,8 @@ def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> N
         )
         force_close_mode = _FORCE_CLOSE_ALIASES.get(force_close_mode, force_close_mode)
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-        if engine not in VALID_PORTFOLIO_ENGINES:
-            expected = "/".join(VALID_PORTFOLIO_ENGINES)
+        if engine not in PORTFOLIO_ENGINE_IDS:
+            expected = "/".join(PORTFOLIO_ENGINE_IDS)
             errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(
@@ -135,7 +135,7 @@ def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> N
         if engine == "fixed_rebalance":
             _validate_fixed_rebalance_config(cfg, errors)
     except Exception as e:
-        warnings.append(f"portfolio config invalid: {e}")
+        errors.append(f"portfolio config invalid: {e}")
 
 
 def validate_config(cfg) -> Tuple[List[str], List[str]]:

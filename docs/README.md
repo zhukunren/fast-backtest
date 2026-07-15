@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-14
+Last verified: 2026-07-15
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
@@ -16,10 +16,15 @@ Last verified: 2026-07-14
 
 - `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 零例外维护性基线、已关闭债务和重新引入规则。
-- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
-- `constraints-ci.txt` - CI 与发布证据环境的直接依赖固定版本。
-- `tools/audit_complexity.py` - 活动源码复杂度 30 的零例外审计。
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3 和后端 READY/current generation 协议已落地，真实数据 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback drill 仍待完成。
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、活动结构项目和重新引入规则。
+- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算、运行前后工作树身份门禁和剩余风险。
+- `constraints-ci.txt` - CI 与发布证据环境的直接及传递依赖精确版本。
+- `tools/audit_ci_constraints.py` - 当前安装依赖闭包与精确约束一致性审计。
+- `tools/audit_complexity.py` - 复杂度 30 硬红线和复杂度 15 存量债务棘轮。
+- `tools/audit_frontend_bundle.py` - 基于 Vite manifest 的 500 KB JavaScript chunk 门禁。
+- `tools/inspect_run_artifacts.py` - 校验旧 run metadata/protocol 文件或当前/指定 immutable generation。
+- `tools/manage_artifact_generations.py` - 列出、校验并原子回切 READY generation；不切换 engine runtime。
 - `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
 - `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
 - `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank/市场宽度聚合契约、策略语义声明和 AI 生成策略注意事项。
@@ -69,4 +74,4 @@ python tools/audit_complexity.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-`tools/perf_smoke.py` 默认包含 warmup，并正式采样 3 次取中位数；比较 profile 中的回测内核耗时 `backtest_elapsed_sec`，降低 Windows 冷启动和 fixture 读盘噪声；端到端耗时仍会写入报告。触及热路径时不要跳过 `hotpath_smoke`。
+`tools/perf_smoke.py` 默认包含 warmup，并在唯一 fixture 子目录中正式采样 3 次；同时门禁 profile 回测内核耗时中位数和完整子进程树峰值 RSS 中位数。时间基线容忍 20%，RSS 基线容忍 5%，缺失或非法基线会直接失败；端到端耗时与最大 RSS 仍写入报告。`hotpath_smoke.py` 同样 fail closed：schema、rows、repeat 和四个 case 必须与 canonical baseline 完全一致，缺失、损坏、漏 case 或非正耗时都会失败；只有显式 `--update-baseline` 才能刷新基线。触及热路径时不要跳过该门禁。

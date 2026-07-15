@@ -10,6 +10,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_RELEASE_FILE_BYTES = 5_000_000
+GENERATED_BUILD_PREFIXES = ("dist", "dist_public", "src/jshs.egg-info")
 
 REQUIRED_FILES = (
     "README.md",
@@ -21,6 +22,8 @@ REQUIRED_FILES = (
     "docs/full/engine_boundary.md",
     "docs/full/release_candidate.md",
     "tools/audit_full_release.py",
+    "tools/audit_frontend_bundle.py",
+    "tools/audit_ci_constraints.py",
     "tools/full_quality_gate.py",
     "tools/syntax_check.py",
 )
@@ -148,6 +151,7 @@ def audit_full_release(root: Path = ROOT) -> dict[str, Any]:
     failures: list[str] = []
     failures.extend(check_required_files(root))
     failures.extend(check_default_strategy(root))
+    failures.extend(check_tracked_build_artifacts(root))
     for path in files:
         failures.extend(check_file(root, path))
     return {
@@ -156,6 +160,36 @@ def audit_full_release(root: Path = ROOT) -> dict[str, Any]:
         "files_checked": len(files),
         "failures": failures,
     }
+
+
+def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
+    """Reject generated build outputs that still exist as tracked files."""
+    if not (root / ".git").exists():
+        return []
+    try:
+        completed = subprocess.run(
+            ["git", "ls-files", "-z", "--cached"],
+            cwd=str(root),
+            capture_output=True,
+            check=True,
+        )
+    except Exception:
+        return []
+    tracked = [
+        Path(item.decode("utf-8", errors="surrogateescape"))
+        for item in completed.stdout.split(b"\0")
+        if item
+    ]
+    offenders = [
+        path.as_posix()
+        for path in tracked
+        if (root / path).exists()
+        and any(
+            path.as_posix() == prefix or path.as_posix().startswith(f"{prefix}/")
+            for prefix in GENERATED_BUILD_PREFIXES
+        )
+    ]
+    return [f"tracked generated build artifact: {path}" for path in sorted(offenders, key=str.casefold)]
 
 
 def collect_candidate_files(root: Path = ROOT) -> list[Path]:
@@ -229,6 +263,8 @@ def _git_candidate_paths(root: Path) -> list[Path] | None:
 
 def _is_excluded(relative: Path) -> bool:
     normalized = relative.as_posix()
+    if normalized == ".coverage" or normalized.startswith(".coverage."):
+        return True
     if any(normalized == prefix or normalized.startswith(f"{prefix}/") for prefix in EXCLUDED_PREFIXES):
         return True
     return any(part in EXCLUDED_PARTS for part in relative.parts)

@@ -7,7 +7,7 @@ import pandas as pd
 
 from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from backtest.results import PortfolioRunResult
+from backtest.result import CurvePayload, RunResult
 
 _UNIVERSE_PREFIX_LABELS = {
     "300": "创业板",
@@ -103,28 +103,30 @@ def build_assess_summary_lines(summary_df: pd.DataFrame | None) -> list[str]:
 
 def build_curve_summary_lines(
     *,
-    result: PortfolioRunResult,
+    result: RunResult,
     diagnostic_path,
     diagnostic_report: dict[str, Any] | None,
 ) -> list[str]:
-    if not result.has_curve_summary_metrics():
+    payload = result.payload
+    if not isinstance(payload, CurvePayload) or payload.metrics is None:
         return []
+    metrics = payload.metrics
 
     lines: list[str] = []
-    if result.signal_stock_count > 0:
-        lines.append(f"出现买入信号的股票数量: {result.signal_stock_count}")
+    if result.request.signal_stock_count > 0:
+        lines.append(f"出现买入信号的股票数量: {result.request.signal_stock_count}")
     lines.extend(
         [
-            f"累计收益率: {(result.final_net_value - 1) * 100:.2f}%",
-            f"最大回撤: {result.max_drawdown * 100:.2f}%",
+            f"累计收益率: {(metrics.final_net_value - 1) * 100:.2f}%",
+            f"最大回撤: {metrics.max_drawdown * 100:.2f}%",
         ]
     )
-    if result.actual_segment_trade_count > 0:
+    if metrics.actual_segment_trade_count > 0:
         lines.extend(
             [
-                f"实际交易段交易笔数: {result.actual_segment_trade_count}",
-                f"实际交易段平均每笔收益率: {result.actual_segment_avg_trade_return * 100:.2f}%",
-                f"实际交易段胜率: {result.actual_segment_win_rate * 100:.2f}%",
+                f"实际交易段交易笔数: {metrics.actual_segment_trade_count}",
+                f"实际交易段平均每笔收益率: {metrics.actual_segment_avg_trade_return * 100:.2f}%",
+                f"实际交易段胜率: {metrics.actual_segment_win_rate * 100:.2f}%",
             ]
         )
 
@@ -169,13 +171,9 @@ def build_universe_summary_line(cfg) -> str:
     return f"回测范围: {scope}{suffix}"
 
 
-def build_market_state_summary_line(result: PortfolioRunResult, *, cfg=None) -> str | None:
-    df = None
-    artifacts = result.artifacts_or_none()
-    if artifacts is not None:
-        df = artifacts.net_value_df_or_none()
-    if df is None:
-        df = result.net_value_df_or_none()
+def build_market_state_summary_line(result: RunResult, *, cfg=None) -> str | None:
+    payload = result.payload
+    df = payload.equity_curve if isinstance(payload, CurvePayload) else None
     if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns or "sum_net_value" not in df.columns:
         return None
 
@@ -201,17 +199,19 @@ def build_market_state_summary_line(result: PortfolioRunResult, *, cfg=None) -> 
     return summarize_market_state_payload(payload) if isinstance(payload, dict) else None
 
 
-def build_result_meta_payload(result: PortfolioRunResult) -> dict[str, Any] | None:
-    if result.final_net_value is None or result.max_drawdown is None:
+def build_result_meta_payload(result: RunResult) -> dict[str, Any] | None:
+    payload = result.payload
+    if not isinstance(payload, CurvePayload) or payload.metrics is None:
         return None
+    metrics = payload.metrics
     return {
-        "final_net_value": float(result.final_net_value),
-        "cum_return": float(result.final_net_value - 1),
-        "max_drawdown": float(result.max_drawdown),
-        "signal_stock_count": int(result.signal_stock_count),
-        "actual_segment_trade_count": int(result.actual_segment_trade_count),
-        "actual_segment_avg_trade_return": float(result.actual_segment_avg_trade_return),
-        "actual_segment_win_rate": float(result.actual_segment_win_rate),
+        "final_net_value": float(metrics.final_net_value),
+        "cum_return": float(metrics.final_net_value - 1),
+        "max_drawdown": float(metrics.max_drawdown),
+        "signal_stock_count": int(result.request.signal_stock_count),
+        "actual_segment_trade_count": int(metrics.actual_segment_trade_count),
+        "actual_segment_avg_trade_return": float(metrics.actual_segment_avg_trade_return),
+        "actual_segment_win_rate": float(metrics.actual_segment_win_rate),
     }
 
 

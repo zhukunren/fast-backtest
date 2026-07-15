@@ -22,9 +22,8 @@ from core.output_utils import is_fast_pipeline
 from core.caching.price_data_cache import PriceDataCache
 from ..constraints import HardRuleConstraint, DiversifyConstraint
 
-from ..context import BacktestContext
 from ..portfolio_signals import prepare_portfolio_signals
-from ..results import AllocationBuildResult
+from ..pipeline_result import AllocationBuildResult
 from .reentry_policy import EmptyReentryController
 
 
@@ -746,18 +745,14 @@ def build_trade_segments(
     trade_days: Optional[pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     execution_policy=None,
-    ctx: BacktestContext | None = None,
     cfg=None,
     spec=None,
+    runtime_cache=None,
 ) -> AllocationBuildResult:
-    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
     if execution_policy is None:
-        raise DataValidationError(
-            "execution_policy 不能为空：请显式传入 execution_policy（或提供包含 execution_policy 的 ctx）。"
-        )
-    cfg = cfg or getattr(ctx, "cfg", None)
+        raise DataValidationError("execution_policy 不能为空：请显式传入 execution_policy。")
     if cfg is None:
-        raise DataValidationError("build_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
+        raise DataValidationError("build_trade_segments 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
 
@@ -766,9 +761,8 @@ def build_trade_segments(
     if signal_df is None or signal_df.empty:
         raise DataValidationError("未提供 signal_df：请使用 run_signal_pipeline(return_data=True) 传入本次回测的 TopN。")
 
-    spec = spec or getattr(ctx, "spec", None)
     if spec is None:
-        raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
+        raise DataValidationError("build_trade_segments 需要显式传入 spec。")
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
     stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
@@ -829,7 +823,7 @@ def build_trade_segments(
 
     price_cache = PriceDataCache(
         cfg=cfg,
-        runtime_cache=getattr(ctx, "runtime_cache", None),
+        runtime_cache=runtime_cache,
         frames=price_frames,
         use_runtime_cache=True,
         allow_missing=allow_missing_stock_data,
@@ -1080,8 +1074,6 @@ def build_trade_segments(
         "group_cap_relax_assign": int(group_cap_relax_assign),
     }
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
-    for frame in out.values():
-        frame.attrs["allocation_diagnostics"] = dict(diagnostics)
 
     _log_constraint_summary(
         skip_missing_price=skip_missing_price,

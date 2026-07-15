@@ -14,8 +14,13 @@ if str(ROOT) not in sys.path:
 
 from backtest.broker.runner import run_broker_portfolio
 from backtest.allocation.allocator import build_trade_segments
-from backtest.netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
-from backtest.results import AllocationBuildResult
+from backtest.netvalue.positions import (
+    add_position_and_returns_cash,
+    add_position_and_returns_close_auto,
+    build_position_and_returns_cash_result,
+    build_position_and_returns_close_result,
+)
+from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.strategy_spec import get_strategy_spec
 from core.execution_policy import get_execution_policy
@@ -281,13 +286,19 @@ def test_legacy_next_open_forces_final_exit():
             }
         )
 
-        out = add_position_and_returns_close_auto(df, execution_policy=policy, cfg=cfg)
+        accounting = build_position_and_returns_close_result(
+            df,
+            execution_policy=policy,
+            cfg=cfg,
+        )
+        out = accounting.frame
 
         assert int(out["position"].iloc[-1]) == 0
         assert float(out["sell_price"].iloc[-1]) == float(out["close"].iloc[-1])
         assert float(out["net_value"].iloc[-1]) < (14.0 / 11.0)
-        assert out.attrs["cost_summary"]["buy_cnt"] == 1
-        assert out.attrs["cost_summary"]["sell_cnt"] == 1
+        assert accounting.cost_summary is not None
+        assert accounting.cost_summary["buy_cnt"] == 1
+        assert accounting.cost_summary["sell_cnt"] == 1
 
 
 def test_slot_next_open_forces_final_exit():
@@ -307,18 +318,20 @@ def test_slot_next_open_forces_final_exit():
             }
         )
 
-        out = add_position_and_returns_cash(
+        accounting = build_position_and_returns_cash_result(
             df,
             initial_capital=1000.0,
             execution_policy=policy,
             cfg=cfg,
         )
+        out = accounting.frame
 
         assert int(out["position"].iloc[-1]) == 0
         assert int(out["shares"].iloc[-1]) == 0
         assert pd.notna(out["sell_price"].iloc[-1])
-        assert out.attrs["cost_summary"]["buy_cnt"] == 1
-        assert out.attrs["cost_summary"]["sell_cnt"] == 1
+        assert accounting.cost_summary is not None
+        assert accounting.cost_summary["buy_cnt"] == 1
+        assert accounting.cost_summary["sell_cnt"] == 1
 
 
 def test_slot_next_open_sell_uses_following_open_from_allocator_segment():

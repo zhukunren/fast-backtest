@@ -4,7 +4,7 @@
 
 本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，不再把研究脚本、生成式 Web 链路或 replacement 逻辑混入主执行链。
 
-V2 位于 `projects/engine_v2/`，作为独立项目维护；主项目不依赖它的文件。
+V2、V3 分别位于 `projects/engine_v2/`、`projects/engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
 
 ## 2. 目录
 
@@ -20,6 +20,11 @@ strategies/              # 策略运行时契约、loader、校验、templates
 strategy_library/        # builtin / generated / custom / validated 具体策略
 data/                    # 本地 CSV、MySQL、交易日历、股票池、panel 读取
 backtest/                # V1 回测域：单票、批量、TopN、组合、broker、净值、评估
+backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
+backtest/decisions/      # SignalDecision / TargetWeightDecision / MarketDataView
+backtest/engines/        # legacy / slot / slot_broker / broker / fixed_rebalance presets
+backtest/result/         # schema-v2 RunResult 与显式 execution artifacts
+backtest/artifacts/      # artifact catalog、immutable generation writer/reader
 backtest/metrics/        # 交易、权益曲线和指标计算
 backtest/reporting/      # 诊断、benchmark、market state、artifact 写盘
 web/                     # 策略库浏览、回测、对比
@@ -27,6 +32,7 @@ tools/                   # smoke、性能、数据、策略校验和运维脚本
 tools/strategy_authoring/ # 本地策略 authoring 安全校验 helper
 tests/                   # 回归与 smoke
 projects/engine_v2/      # 独立 V2 项目，不侵入主项目
+projects/engine_v3/      # 独立 V3 项目，不侵入主项目
 ```
 
 ## 3. 主调用链
@@ -38,8 +44,10 @@ main.py
 -> app.runtime_bootstrap_service.RuntimeBootstrapService
 -> strategies.load_strategy()
 -> strategy_library.<family>.<module>.Strategy
--> backtest.portfolio_runner.run_portfolio_backtest_result()
--> PortfolioBacktestRunner.run()
+-> backtest.orchestration.run_backtest()
+-> BacktestOrchestrator
+-> Decision -> compose_engine().run(EngineRequest)
+-> backtest.result.RunResult
 ```
 
 `run_mode` 支持：
@@ -48,7 +56,9 @@ main.py
 - `assess`：批量信号 -> 交易段评估。
 - `single`：单票净值和可选图表。
 
-结果统一返回 `backtest.results.PortfolioRunResult`。运行产物通过 `PortfolioRunResult.artifacts` 和 `PortfolioArtifacts.*_or_none()` 读取，不从运行时缓存回读。
+结果统一返回 schema-v2 `backtest.result.RunResult`。读侧先按 `CurvePayload`、`AssessPayload`
+或 `SinglePayload` 收窄，再读取显式 decision/execution 字段；orders、fills、risk fills、daily
+state 和 position snapshots 不再通过可选容器、反射 accessor 或 `DataFrame.attrs` 传递。
 
 ## 4. 策略契约
 
@@ -82,22 +92,25 @@ class Strategy(BaseStrategy):
 - `RuntimeCache`：单 run、单进程价格帧与诊断容器，生命周期跟随 `BacktestContext`。
 - `PriceDataCache`：单对象读取 facade，优先显式 frames / runtime cache，其次对象内缓存，再可选 Parquet L2 或数据源读取。
 - `SharedPriceFrameCache`：跨进程共享内存缓存，owner 负责 `cleanup()` / `close()`，worker 只 attach/read slice。
-- `runtime_lifecycle.reset`：只清理遗留进程级状态和测试隔离，不提供同进程多 run 并发安全。
+- `data.market_data` 保留 reader facade 与 MySQL/local 编排；`data.market_data_l2` 独立拥有 Parquet L2 policy、窗口校验、缓存读写和错误分类，避免缓存职责继续堆入大 facade。
+- `runtime_lifecycle.reset`：以固定、延迟导入的函数清单清理 worker/测试进程状态；没有动态 registry 或模块导入期 callback 注册，也不提供同进程多 run 并发安全。
 
-并发运行应依赖独立 `BacktestContext` / `RuntimeCache` / 显式数据对象，而不是依赖 reset 回调。
+并发运行应依赖独立 `BacktestContext` / `RuntimeCache` / 显式数据对象，而不是在运行中调用进程 reset。
 
 ## 6. 性能原则
 
 - 热路径优先局部变量、显式参数、结构化结果对象，不为抽象牺牲日线批量速度。
-- `FAST_PIPELINE=1` 默认内存模式。
+- `FAST_PIPELINE=1` 默认内存模式，不写 reporting 文件，也不发布 result generation。
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
 - 需要保留 `panel.source=off` 旧表路径时，可用 `SOURCE_OFF_PRELOAD=1` 先构建 `SharedPriceFrameCache`，再执行逐股策略和状态机；真实收益需用 `tools/profile_backtest.py --case mysql_real --panel-source off` 对比。
 
 ## 7. A 股交易语义
 
-- `portfolio.engine=legacy` 与 `portfolio.engine=broker` 是两套独立、受支持的 V1 组合引擎。`legacy` 使用历史向量化/收益率口径，`broker` 使用现金、订单、成交和持仓账本口径。
-- 两套引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
+- V1 静态支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 五个 engine id；`single` 不进入组合 engine，`fixed_rebalance` 只支持 `curve`。
+- `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费目标权重 Decision。
+- engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
+- 各引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
 - 默认验真协议中的 `broker_replay_full` 只是可选跨引擎观察，不是 legacy/broker 数值一致性 gate，也不替代同引擎比较。
 - 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须使用 `exec_buy_timing=next_open`。
 - `exec_buy_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
@@ -115,9 +128,40 @@ python tools/profile_backtest.py --case offline_smoke
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 ```
 
-`perf_smoke.py` 默认正式采样 3 次取中位数，并优先比较 `profile.backtest_elapsed_sec`，用于跟踪回测内核耗时；报告中仍保留端到端 `elapsed_sec` 和 setup 耗时，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。
+`perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用唯一 fixture 子目录，避免历史临时文件污染；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
 
-## 8. Web 策略库
+`hotpath_smoke.py` 的 canonical baseline 使用 schema version 1，固定 `rows=5000`、`repeat=5` 和 `price_normalize/price_slice/shared_slice/parquet_l2_roundtrip` 四个 case。缺失、非法、参数或 case 集不一致、非正/非有限耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖。
+
+## 8. Artifact generation
+
+写盘模式把 V1 后端产物发布到 release 隔离目录：
+
+```text
+output/artifact_generations/v1-schema-v2/
+  .staging/<run_id>/
+  generations/<run_id>/
+  current.json
+```
+
+- direct `run_backtest()` 在 reporting 文件全部完成后立即发布 `run_result_only` generation。
+- application session 先暂存结果，等 run metadata、compiled plan、research audit、robustness 和 artifact manifest 完成后再发布 `session_complete` generation。
+- writer 先校验 catalog/schema/size/hash，再写 `manifest.json` 和 `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；失败时旧 current 保持不变。
+- reader 拒绝路径穿越、非法 generation id、未登记 catalog key、版本/身份不一致及 size/hash 篡改。
+- `run_log` 与 `run_events` 完成后仍可能追加，catalog 将其标为 `external_append_only`，不纳入 immutable hash generation。
+
+只读检查和显式回切：
+
+```powershell
+python tools\inspect_run_artifacts.py --generation-root output current
+python tools\inspect_run_artifacts.py --generation-root output <generation-id>
+python tools\manage_artifact_generations.py --output-root output list
+python tools\manage_artifact_generations.py --output-root output inspect current
+python tools\manage_artifact_generations.py --output-root output activate <generation-id>
+```
+
+`activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。Web strategy cache 仍使用既有固定路径；Web cache/integration 全量 generation 重建、耗时/磁盘/失败恢复测量属于 D4，当前未完成。
+
+## 9. Web 策略库
 
 启动：
 
@@ -133,7 +177,7 @@ Web 只负责策略库：
 
 Web 不再包含生成终端、替代引擎接口或研究脚本入口。
 
-## 9. Codex 策略工厂
+## 10. Codex 策略工厂
 
 Codex 是仓库内唯一主动策略研究 agent：
 
@@ -143,7 +187,7 @@ Codex 是仓库内唯一主动策略研究 agent：
 
 `integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 deprecated compatibility，不能作为新工作流或决策权来源。完整操作顺序、一次 sealed holdout 与 Bonferroni 规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。
 
-## 10. 验证
+## 11. 验证
 
 最小 smoke：
 
@@ -166,5 +210,15 @@ python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
 ```
+
+完整工程门禁：
+
+```powershell
+python tools/audit_ci_constraints.py
+python -m mypy --config-file mypy-v1-contracts.ini
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/local-ci.json
+```
+
+CI/full 模式收集 `tests` 与 `web/tests` 全部用例，并对主 V1 执行 75% 的语句/分支联合覆盖率门槛。结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由 `worktree_stability` 步骤硬失败。
 
 默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。

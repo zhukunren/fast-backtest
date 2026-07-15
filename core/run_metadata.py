@@ -233,7 +233,7 @@ def _build_data_manifest() -> dict[str, Any] | None:
     )
     manifest["prices_dir"] = _dir_stats(local_dir / "prices", max_files=max_files)
 
-    write_manifest = _truthy(os.environ.get("DATA_MANIFEST_WRITE"), default=True)
+    write_manifest = _truthy(os.environ.get("DATA_MANIFEST_WRITE"), default=False)
     if write_manifest:
         manifest_path = local_dir / "manifest.json"
         try:

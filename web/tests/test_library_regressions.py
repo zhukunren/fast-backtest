@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 import web.library as library
 from web.server import app
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
@@ -41,27 +41,23 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
     assert [item["rank"] for item in sorted_entries] == [1, 2, 3]
 
 
-def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
-    class Portfolio:
-        pass
+def test_build_daily_holdings_tolerates_missing_optional_columns():
+    result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
+                "df_2_1_with_returns": pd.DataFrame({
+                    "trade_date": ["2024-01-03", "2024-01-02"],
+                    "stock_code": ["300002.SZ", "300001.SZ"],
+                    "direction": ["", "buy"],
+                    "net_value": [1.1, 1.0],
+                })
+            }
+        )
+    )
 
-    class RuntimeBundle:
-        pass
+    payload = build_daily_holdings_payload(result)
 
-    runtime_bundle = RuntimeBundle()
-    runtime_bundle.portfolio = Portfolio()
-    runtime_bundle.portfolio.return_date_with_returns_dict = {
-        "df_2_1_with_returns": pd.DataFrame({
-            "trade_date": ["2024-01-03", "2024-01-02"],
-            "stock_code": ["300002.SZ", "300001.SZ"],
-            "direction": ["", "buy"],
-            "net_value": [1.1, 1.0],
-        })
-    }
-
-    library._export_daily_holdings(runtime_bundle, tmp_path)
-
-    payload = json.loads((tmp_path / "daily_holdings.json").read_text(encoding="utf-8"))
+    assert payload is not None
     assert payload["dates"] == ["2024-01-02", "2024-01-03"]
     assert payload["holdings_by_date"]["2024-01-02"] == [{
         "slot": "2-1",
@@ -128,21 +124,23 @@ def test_build_daily_holdings_payload_keeps_slot_like_summary_asset_consistent_w
         "utilization_rate": [0.0, 0.9467513410685956],
         "effective_position_ratio": [0.0, 0.9467513410685956],
     })
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({
+    merged_df = pd.DataFrame({
             "trade_date": ["2024-01-02", "2024-01-03"],
             "sum_net_value": [1.0, portfolio_nv],
             "daily_return": [0.0, portfolio_nv - 1.0],
-        }),
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+        })
+    result = curve_result(
+        equity_curve=merged_df,
+        execution=vectorized_execution(
+            equity_curve=merged_df,
+            processed_frames={
                 "df_1_1_with_returns": slot_a,
                 "df_1_2_with_returns": slot_b,
-            }
+            },
         ),
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(result)
 
     assert payload is not None
     summary = payload["summary_by_date"]["2024-01-03"]
@@ -187,24 +185,27 @@ def test_build_daily_holdings_payload_ignores_slot_like_empty_placeholder_rows_a
         "cash_delta": [-500000.0, 550000.0],
         "total_cost": [0.0, 0.0],
     })
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({
+    merged_df = pd.DataFrame({
             "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
             "sum_net_value": [1.0, 1.0, 1.05, 1.05],
             "daily_return": [0.0, 0.0, 0.05, 0.0],
-        }),
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+        })
+    result = curve_result(
+        engine_id="slot_broker",
+        equity_curve=merged_df,
+        execution=ledger_execution(
+            equity_curve=merged_df,
+            processed_frames={
                 "df_1_1_with_returns": slot_a,
                 "df_1_2_with_returns": slot_b,
             },
-            portfolio_fills_df=fills_df,
+            fills_df=fills_df,
         ),
     )
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", FutureWarning)
-        payload = build_daily_holdings_payload(artifacts, initial_asset_hint=1000000.0)
+        payload = build_daily_holdings_payload(result, initial_asset_hint=1000000.0)
 
     assert payload is not None
     assert "2024-01-02" not in payload["holdings_by_date"]
@@ -257,17 +258,25 @@ def test_build_daily_holdings_payload_broker_derives_per_position_effective_rati
         "utilization_rate_raw": [0.8],
         "effective_position_ratio": [0.5],
     })
-    merged_df.attrs["daily_position_snapshots"] = [
+    snapshots = (
         {
             "trade_date": "2024-01-03",
             "positions": [
                 {"stock_code": "AAA.SZ", "qty": 100, "close": 30.0},
                 {"stock_code": "BBB.SZ", "qty": 50, "close": 100.0},
             ],
-        }
-    ]
+        },
+    )
+    result = curve_result(
+        engine_id="broker",
+        equity_curve=merged_df,
+        execution=ledger_execution(
+            equity_curve=merged_df,
+            daily_position_snapshots=snapshots,
+        ),
+    )
 
-    payload = build_daily_holdings_payload(PortfolioArtifacts(merged_df=merged_df))
+    payload = build_daily_holdings_payload(result)
 
     assert payload is not None
     rows = sorted(payload["holdings_by_date"]["2024-01-03"], key=lambda item: item["code"])
@@ -285,15 +294,15 @@ def test_build_daily_holdings_payload_broker_derives_per_position_effective_rati
 
 
 def test_build_net_value_payload_sorts_dates_and_keeps_latest_duplicate():
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame({
+    result = curve_result(
+        equity_curve=pd.DataFrame({
             "trade_date": ["2024-01-03", "2024-01-02", "2024-01-03", "2024-01-04"],
             "sum_net_value": [1.3, 1.0, 1.2, 1.1],
             "utilization_rate": [0.3, 0.0, 0.2, 0.1],
-        })
+        }),
     )
 
-    payload = build_net_value_payload(artifacts)
+    payload = build_net_value_payload(result)
 
     assert payload is not None
     assert payload["dates"] == ["2024-01-02", "2024-01-03", "2024-01-04"]

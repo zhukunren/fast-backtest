@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests_support.offline_smoke_support import run_offline_smoke_backtest
+from backtest.result import CurvePayload
 
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
@@ -17,7 +18,8 @@ pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 def main() -> int:
     run = run_offline_smoke_backtest()
-    merged = run.result.merged_df_or_none()
+    payload = run.result.payload
+    merged = payload.equity_curve if isinstance(payload, CurvePayload) else None
 
     if merged is None or merged.empty:
         print("[FAIL] offline smoke: merged_df empty")

@@ -13,7 +13,8 @@ from backtest.reporting.diagnostics import (
     build_backtest_multi_start_summary,
     build_backtest_single_run_report,
 )
-from backtest.results import PortfolioRunResult
+from backtest.decisions import SignalDecisionArtifacts
+from backtest.result import CurvePayload, RunResult
 from config import AppConfig
 
 from ..runtime import RuntimeContext
@@ -114,14 +115,20 @@ def run_multi_start_window_metrics(
         ctx = getattr(outcome, "ctx", None)
         reason = read_session_meta_reason(getattr(ctx, "meta", None), default="backtest_session_failed")
         raise RuntimeError(f"多起始点窗口回测失败: {reason}")
-    if not isinstance(result, PortfolioRunResult):
+    if not isinstance(result, RunResult) or not isinstance(result.payload, CurvePayload):
         raise RuntimeError(f"多起始点窗口回测结果类型无效: {type(result).__name__}")
-    merged_df = result.net_value_df_or_none()
+    payload = result.payload
+    merged_df = payload.equity_curve
     if merged_df is None:
         raise RuntimeError("多起始点窗口回测结果为空")
     metrics = build_backtest_single_run_report(
         merged_df=merged_df,
-        artifacts=result.artifacts_or_none(),
+        execution=payload.execution,
+        decision_artifacts=(
+            payload.decision_artifacts
+            if isinstance(payload.decision_artifacts, SignalDecisionArtifacts)
+            else None
+        ),
         start_time=start_time,
         end_time=end_time,
     ).get("metrics", {})

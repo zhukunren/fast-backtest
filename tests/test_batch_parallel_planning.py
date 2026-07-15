@@ -99,7 +99,7 @@ def test_run_backtest_all_stocks_precomputes_market_rank_and_passes_store():
 
 def test_run_backtest_all_stocks_market_rank_preload_does_not_force_threading(monkeypatch):
     import backtest.engine_batch as engine_batch_module
-    from backtest.results import BatchBacktestResult
+    from backtest.pipeline_result import BatchBacktestResult
 
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 4
@@ -188,7 +188,7 @@ def test_run_backtest_all_stocks_market_rank_preload_does_not_force_threading(mo
 
 def test_run_backtest_all_stocks_market_rank_uses_shared_cache_when_price_cache_missing(monkeypatch):
     import backtest.engine_batch as engine_batch_module
-    from backtest.results import BatchBacktestResult
+    from backtest.pipeline_result import BatchBacktestResult
 
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 4

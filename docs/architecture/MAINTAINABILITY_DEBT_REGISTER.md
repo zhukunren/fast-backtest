@@ -1,21 +1,98 @@
 # Maintainability Debt Register
 
-Last verified: 2026-07-14
+Last verified: 2026-07-15
 
-This register records the active-source maintainability baseline. The current
-baseline has no cyclomatic-complexity or oversized-file exceptions.
+This register separates hard-limit violations from controlled debt. The current
+baseline has no hard-limit exceptions, but it does retain explicitly measured
+large-file, advisory-complexity, and bounded worker-process state.
 
 ## Current Priority
 
-Use `python tools\audit_maintainability.py` for the 1200-line active-source
-limit and `python tools\audit_complexity.py` for the cyclomatic-complexity limit
-of 30. The size audit combines tracked and untracked Python files. Both budget
-maps are empty; new threshold violations therefore fail without an exception.
+Use `python tools\audit_maintainability.py` and
+`python tools\audit_complexity.py`. Both scans combine tracked and untracked
+active Python files and enforce two levels:
 
-Closed in the 2026-07-14 debt-clearance round:
+- Hard limits remain zero-exception: no file above 1200 lines and no function
+  above cyclomatic complexity 30.
+- The 500-line debt ratchet is exactly 73 files / 57,191 lines.
+- The complexity-15 debt ratchet is exactly 52 functions / 273 excess points /
+  maximum complexity 29.
+
+Growth fails the gate. Improvement also makes the old aggregate ceiling stale
+and fails until the constants are lowered, so the baseline can only ratchet
+down. The next reduction should prioritize `data/market_data.py`, data-update
+orchestration, allocation, broker, and Web export modules; tests should be
+split by behavior rather than by arbitrary line ranges.
+
+## Active Structural Project
+
+The V1 composable backtest-engine refactor is tracked in
+`docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md`.
+The D0-D3 breaking cutover is implemented: no compatibility result objects,
+dual runtime or permanent rollback flags remain. `CURRENT_ARCHITECTURE.md` is
+the runtime source of truth; D4 real-data and release evidence remains open.
+
+The code cutover addressed cross-module ownership, engine leakage, hidden data
+contracts, and the dynamic process-reset registry. Remaining worker-global
+performance caches are reset only at explicit worker/test lifecycle boundaries;
+the normal session path neither registers callbacks nor invokes process reset.
+D4 must keep hard-limit budgets at zero and must not increase either advisory
+ratchet.
+
+The session path now uses ContextVar configuration and run-scoped context/cache
+without a repository-wide session lock. Strategies that mutate module globals
+still require caller-level serialization or process isolation.
+
+Closed in the 2026-07-14/15 debt-clearance rounds:
+
+- Public sparse-panel sells no longer remove a position without a fill; the
+  regression fixes the corresponding equity collapse in `src/jshs`.
+- Config-cache identity now includes all active env aliases, portfolio type
+  failures remain errors, and MySQL credential fallback is explicit and
+  fail-closed by default.
+- Single-stock CSV writes are owned by `backtest.reporting`; run metadata no
+  longer writes a manifest into an input directory unless explicitly enabled.
+- Unused Runtime projection contexts were removed instead of being preserved by
+  existence-only tests, and the strategy base contract now matches framework
+  signal ownership.
+- Tracked `dist`, `dist_public`, and `src/jshs.egg-info` outputs were removed;
+  release tooling has one generated artifact root and rejects tracked rebuilds.
+- The preload progress helper moved out of `data/market_data.py`, lowering the
+  large-file debt ratchet without changing the hot data path.
+- `app -> tools` was removed: reusable strategy static/security analysis now
+  belongs to `strategies`, while `tools` retains compatibility CLI wrappers.
+- Full V1 CI now collects all `tests` and `web/tests`, enforces 75% combined
+  statement/branch coverage, and runs a strict typed-contract slice.
+- Full-gate reports bind start/end Git and dirty worktree content, fail when
+  repository identity changes during a run, and audit the pinned CI dependency
+  closure transitively.
+- ECharts was split into sub-500 KB production chunks guarded by a manifest
+  bundle audit.
+- V1 orchestration now uses explicit Decision, EngineRequest/EngineResult and
+  discriminated schema-v2 RunResult contracts. The old runner/result modules,
+  optional container accessors and ledger facts carried in DataFrame attrs were
+  deleted across app, Web, tools, integrations and tests.
+- The reset callback registry and its process-global module loader were removed;
+  explicit reset targets are resolved lazily only when reset is requested.
+- Engine ids now have one stable tuple; the catalog owns only the static id-to-preset
+  mapping. Net-value and evaluation primitives receive explicit accounting and
+  assessment policies instead of branching on engine names.
+- `SegmentAssessmentSource` and `LedgerAssessmentSource` make assess inputs a
+  required engine result contract, including broker risk fills.
+- Backend artifacts now have a catalog plus release-isolated immutable
+  generation staging, READY/current publication, integrity readers, and an
+  explicit pointer activation tool. Direct and session generations expose
+  distinct scopes; append-only logs/events stay outside the hash set. Web
+  fixed-path cache rebuilding and a real release rollback drill remain D4 work.
 
 - Eight functions above complexity 30 were split across broker lifecycle/risk-fill, one-stock projection, batch planning, net-value merge/cash execution, signal diagnostics, and declarative research-variant helpers.
 - `backtest/netvalue/positions.py` moved cash execution to `cash_execution.py`; `data/market_data.py` moved frame/query helpers to `market_data_frames.py`.
+- `data/market_data.py` moved Parquet L2 policy, window validation, cache I/O,
+  and error classification into `data/market_data_l2.py`, reducing the facade
+  to 946 lines while preserving its supported reader entry points.
+- The hotpath gate now rejects missing, malformed, partial, parameter-mismatched,
+  and invalid-measurement baselines; canonical baseline writes require an
+  explicit full `--update-baseline` operation.
 - `web/exporter.py` now delegates execution and holding projections to `export_execution.py` and `export_holdings.py` with shared value helpers in `export_common.py`.
 - `web/library.py` is now a compatibility facade over metadata, catalog, curve, runtime, and insight modules while retaining existing monkeypatch boundaries.
 - `tools/updata_data.py` and `tools/updata_localdata.py` delegate low-frequency orchestration to state-aware runner modules; TuShare, MySQL, and `DRY_RUN` state remains synchronized.
@@ -23,16 +100,25 @@ Closed in the 2026-07-14 debt-clearance round:
 
 ## Verification Evidence
 
-- maintainability audit: `oversize=0`, line limit `1200`.
-- complexity audit: `hotspots=0`, threshold `30`.
-- Ruff: all active-source roots passed.
-- regression: V1 `1289 passed`, V2 `407 passed`, V3 `57 passed`.
-- performance: comparison median `0.039s` versus `0.054s` baseline; all hotpath cases passed.
+Final counts, coverage, performance, and the worktree fingerprint are recorded
+in the current structured full-gate report referenced by
+`docs/architecture/PROJECT_9_SCORE_READINESS.md`. V2/V3 are outside this debt
+score and are not used as compensating evidence for V1.
+
+- V1/Web regression: `1419 passed`.
+- statement/branch coverage: above the `75%` floor; the exact value is in the structured gate report.
+- maintainability: hard oversize `0`; advisory `73` files / `57,191` lines.
+- complexity: hard hotspots `0`; advisory `52` / excess `273` / max `29`.
+- performance: the focused seven-run comparison median was `0.053s` against the
+  `0.054s` baseline; median process-tree peak RSS was `91.0 MiB` against the
+  approximately `90.1 MiB` baseline with a 5% budget; all hotpath cases passed. Real-data
+  old/new paired RSS evidence remains a D4 release item.
+- frontend: largest manifest-referenced JavaScript chunk `307,105` bytes.
 
 ## Reopening Rules
 
-Do not add a budget entry as a routine workaround. Any proposed exception must
+Do not raise a hard or advisory budget as a routine workaround. Any proposed exception must
 name an owner, document a reduction plan and expiry, include focused regression
 evidence, and demonstrate that a behavior-preserving split is not currently
-practical. Lowering an exception below the hard threshold makes it stale and
-fails the audit until removed.
+practical. Lower hard/advisory measurements make their old ceilings stale and
+must be committed together with the reduced baseline.

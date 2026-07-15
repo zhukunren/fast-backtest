@@ -11,32 +11,32 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
+from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from web.exporter import build_daily_holdings_payload, build_market_state_payload, export_run
 
 
 pytestmark = pytest.mark.integration
 
 
-def test_export_run_prefers_explicit_artifacts(tmp_path: Path, monkeypatch) -> None:
+def test_export_run_uses_explicit_run_result(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    equity_curve = pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.1],
                 "slot_01_with_returns_net_value": [1.0, 1.2],
             }
-        ),
-        stage=PortfolioStageResult(
-            trade_segments_df=pd.DataFrame(
+        )
+    execution = vectorized_execution(
+        equity_curve=equity_curve,
+        trade_segments_df=pd.DataFrame(
                 {
                     "trade_date": pd.to_datetime(["2024-01-02"]),
                     "stock_code": ["AAA.SZ"],
                     "盈亏": [0.1],
                 }
             ),
-            return_date_with_returns_dict={
+        processed_frames={
                 "slot_01": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02"]),
@@ -48,10 +48,10 @@ def test_export_run_prefers_explicit_artifacts(tmp_path: Path, monkeypatch) -> N
                     }
                 )
             },
-        ),
     )
+    run_result = curve_result(equity_curve=equity_curve, execution=execution)
 
-    out_dir = export_run("artifacts_only", artifacts=artifacts)
+    out_dir = export_run("result_only", run_result=run_result)
 
     net_value = json.loads((out_dir / "net_value.json").read_text(encoding="utf-8"))
     trades = json.loads((out_dir / "trades.json").read_text(encoding="utf-8"))
@@ -67,29 +67,22 @@ def test_export_run_prefers_explicit_artifacts(tmp_path: Path, monkeypatch) -> N
 
 def test_export_run_accepts_run_result_without_store(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    equity_curve = pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.05],
             }
-        ),
-        stage=PortfolioStageResult(
-            trade_segments_summary_df=pd.DataFrame(
+        )
+    execution = vectorized_execution(
+        equity_curve=equity_curve,
+        trade_segments_summary_df=pd.DataFrame(
                 {
                     "实际交易段交易笔数": [1],
                     "实际交易段平均每笔收益率": [0.05],
                 }
             ),
-        ),
     )
-    run_result = PortfolioRunResult(
-        mode="curve",
-        data=artifacts.merged_df,
-        artifacts=artifacts,
-        final_net_value=1.05,
-        max_drawdown=0.0,
-    )
+    run_result = curve_result(equity_curve=equity_curve, execution=execution)
 
     out_dir = export_run("run_result_only", run_result=run_result)
 
@@ -103,8 +96,8 @@ def test_export_run_accepts_run_result_without_store(tmp_path: Path, monkeypatch
 def test_export_run_writes_market_state_json(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
     monkeypatch.setattr("web.exporter.build_benchmark_curves_from_net_value_payload", lambda payload: {})
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    run_result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.date_range("2024-01-02", periods=25, freq="D"),
                 "sum_net_value": [1.0 + index * 0.002 for index in range(25)],
@@ -112,7 +105,7 @@ def test_export_run_writes_market_state_json(tmp_path: Path, monkeypatch) -> Non
         )
     )
 
-    out_dir = export_run("market_state", artifacts=artifacts)
+    out_dir = export_run("market_state", run_result=run_result)
     payload = json.loads((out_dir / "market_state.json").read_text(encoding="utf-8"))
 
     assert payload["source"] == "strategy_fallback"
@@ -123,8 +116,8 @@ def test_export_run_writes_market_state_json(tmp_path: Path, monkeypatch) -> Non
 def test_build_market_state_payload_classifies_trend_states(monkeypatch) -> None:
     monkeypatch.setattr("web.exporter.build_benchmark_curves_from_net_value_payload", lambda payload: {})
     values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    run_result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
                 "sum_net_value": values,
@@ -132,7 +125,7 @@ def test_build_market_state_payload_classifies_trend_states(monkeypatch) -> None
         )
     )
 
-    payload = build_market_state_payload(artifacts, name="demo")
+    payload = build_market_state_payload(run_result, name="demo")
 
     assert payload is not None
     labels = {item["label"] for item in payload["states"]["trend"] if item["day_count"]}
@@ -149,8 +142,8 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
             "benchmark_net_value": values,
         },
     )
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    run_result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
                 "sum_net_value": values,
@@ -158,7 +151,7 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
         )
     )
 
-    payload = build_market_state_payload(artifacts, name="demo", cfg=object())
+    payload = build_market_state_payload(run_result, name="demo", cfg=object())
 
     assert payload is not None
     assert payload["source"] == "benchmark"
@@ -166,9 +159,9 @@ def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -
 
 
 def test_build_daily_holdings_payload_expands_slot_like_fields() -> None:
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    run_result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
@@ -188,7 +181,7 @@ def test_build_daily_holdings_payload_expands_slot_like_fields() -> None:
         )
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert payload["dates"] == ["2024-01-02", "2024-01-03"]
@@ -267,7 +260,7 @@ def test_build_daily_holdings_payload_supports_broker_snapshots() -> None:
             "effective_position_ratio": [1.0, 0.5],
         }
     )
-    merged_df.attrs["daily_position_snapshots"] = [
+    snapshots = (
         {
             "trade_date": "2024-01-02",
             "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
@@ -276,10 +269,11 @@ def test_build_daily_holdings_payload_supports_broker_snapshots() -> None:
             "trade_date": "2024-01-03",
             "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 12.0}],
         },
-    ]
-    artifacts = PortfolioArtifacts(merged_df=merged_df)
+    )
+    execution = ledger_execution(equity_curve=merged_df, daily_position_snapshots=snapshots)
+    run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert payload["dates"] == ["2024-01-02", "2024-01-03"]
@@ -385,16 +379,16 @@ def test_build_daily_holdings_payload_ignores_dataframe_attrs_on_slot_frames() -
     df_2_1.attrs["slot_fills_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
     df_2_1.attrs["slot_orders_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
 
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    run_result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": df_1_1,
                 "df_2_1": df_2_1,
             }
         )
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert payload["dates"] == ["2024-01-02"]
@@ -403,9 +397,9 @@ def test_build_daily_holdings_payload_ignores_dataframe_attrs_on_slot_frames() -
 
 
 def test_build_daily_holdings_payload_skips_zero_exposure_transition_rows() -> None:
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    run_result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
@@ -425,7 +419,7 @@ def test_build_daily_holdings_payload_skips_zero_exposure_transition_rows() -> N
         )
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert "2024-01-02" not in payload["holdings_by_date"]
@@ -434,9 +428,9 @@ def test_build_daily_holdings_payload_skips_zero_exposure_transition_rows() -> N
 
 
 def test_build_daily_holdings_payload_counts_each_slot_once_per_day() -> None:
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    run_result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
@@ -475,7 +469,7 @@ def test_build_daily_holdings_payload_counts_each_slot_once_per_day() -> None:
         )
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert payload["holdings_by_date"]["2024-01-02"] == [
@@ -513,9 +507,9 @@ def test_build_daily_holdings_payload_counts_each_slot_once_per_day() -> None:
 
 
 def test_build_daily_holdings_payload_backfills_scaled_shares() -> None:
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    run_result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-08-20"]),
@@ -536,7 +530,7 @@ def test_build_daily_holdings_payload_backfills_scaled_shares() -> None:
         )
     )
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     row = payload["holdings_by_date"]["2024-08-20"][0]
@@ -556,7 +550,7 @@ def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> 
             "position_value": [10000.0, 4200.0],
         }
     )
-    merged_df.attrs["daily_position_snapshots"] = [
+    snapshots = (
         {
             "trade_date": "2024-01-02",
             "positions": [{"stock_code": "AAA.SZ", "qty": 1000, "close": 10.0}],
@@ -565,7 +559,7 @@ def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> 
             "trade_date": "2024-01-03",
             "positions": [{"stock_code": "AAA.SZ", "qty": 300, "close": 14.0}],
         },
-    ]
+    )
     fills_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
@@ -577,12 +571,14 @@ def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> 
             "total_cost": [0.0, 0.0],
         }
     )
-    artifacts = PortfolioArtifacts(
-        merged_df=merged_df,
-        stage=PortfolioStageResult(portfolio_fills_df=fills_df),
+    execution = ledger_execution(
+        equity_curve=merged_df,
+        fills_df=fills_df,
+        daily_position_snapshots=snapshots,
     )
+    run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
 
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(run_result)
 
     assert payload is not None
     assert payload["holdings_by_date"]["2024-01-03"] == [
@@ -629,15 +625,16 @@ def test_export_run_writes_daily_holdings_json(tmp_path: Path, monkeypatch) -> N
             "effective_position_ratio": [1.0],
         }
     )
-    merged_df.attrs["daily_position_snapshots"] = [
+    snapshots = (
         {
             "trade_date": "2024-01-02",
             "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
-        }
-    ]
-    artifacts = PortfolioArtifacts(merged_df=merged_df)
+        },
+    )
+    execution = ledger_execution(equity_curve=merged_df, daily_position_snapshots=snapshots)
+    run_result = curve_result(equity_curve=merged_df, engine_id="broker", execution=execution)
 
-    out_dir = export_run("broker_holdings", artifacts=artifacts)
+    out_dir = export_run("broker_holdings", run_result=run_result)
 
     payload = json.loads((out_dir / "daily_holdings.json").read_text(encoding="utf-8"))
     assert payload["holdings_by_date"]["2024-01-02"][0]["slot"] == "组合"
@@ -645,24 +642,8 @@ def test_export_run_writes_daily_holdings_json(tmp_path: Path, monkeypatch) -> N
     assert payload["summary_by_date"]["2024-01-02"]["holding_count"] == 1
 
 
-def test_export_run_rejects_missing_artifacts(tmp_path: Path, monkeypatch) -> None:
+def test_export_run_rejects_unsupported_result_contract(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
-    run_result = PortfolioRunResult(
-        mode="curve",
-        data=pd.DataFrame(
-            {
-                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                "sum_net_value": [1.0, 1.05],
-            }
-        ),
-        artifacts=None,
-        final_net_value=1.05,
-        max_drawdown=0.0,
-    )
 
-    try:
-        export_run("missing_artifacts", run_result=run_result)
-    except ValueError as exc:
-        assert "artifacts" in str(exc)
-    else:
-        raise AssertionError("missing artifacts should fail fast")
+    with pytest.raises(TypeError, match="requires RunResult"):
+        export_run("unsupported_result", run_result=object())

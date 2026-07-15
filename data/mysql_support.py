@@ -12,7 +12,6 @@ from typing import Any, Callable
 from urllib.parse import quote_plus
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
-from runtime_lifecycle.process_reset import register_reset_callback
 
 
 class TableNotFoundError(Exception):
@@ -108,6 +107,7 @@ def mysql_config_diagnostics(
         "port": int(getattr(mysql, "port", 0) or 0),
         "user": str(getattr(mysql, "user", "")),
         "driver": str(getattr(mysql, "driver", "")),
+        "allow_local_auth_fallback": bool(getattr(mysql, "allow_local_auth_fallback", False)),
         "databases": {
             "stock_db": str(getattr(mysql, "stock_db", "")),
             "index_db": str(getattr(mysql, "index_db", "")),
@@ -218,9 +218,10 @@ def _get_mysql_engine(
     The helper intentionally keeps a conservative single-connection pool
     (``pool_size=1`` / ``max_overflow=0``). This data path favors predictable
     process-level reuse and avoids silently multiplying concurrent MySQL
-    connections when batch runners fan out. Only explicit authentication
-    failures trigger the local-config fallback path; other SQLAlchemy errors
-    fail fast with contextual db/url information.
+    connections when batch runners fan out. Authentication failures can use
+    the local-config fallback path only when the resolved config explicitly
+    enables it; other SQLAlchemy errors fail fast with contextual db/url
+    information.
     """
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     url = cfg.mysql.sqlalchemy_url(db_name)
@@ -260,6 +261,12 @@ def _get_mysql_engine(
                 f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={safe_url!r} err={err_msg}"
             ) from exc
 
+        if not bool(getattr(cfg.mysql, "allow_local_auth_fallback", False)):
+            raise DataSourceError(
+                "SQL 登录被拒绝，且 mysql.allow_local_auth_fallback 未启用: "
+                f"db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
+            ) from exc
+
         fallback_cfg = _load_mysql_cfg_from_files()
         if fallback_cfg is None:
             raise DataSourceError(
@@ -273,8 +280,13 @@ def _get_mysql_engine(
         try:
             fallback_engine = _build_engine(fallback_cfg)
             _probe_engine(fallback_engine)
-            logger.warning("mysql_login_failed_fallback_used db=%s", db_name)
             fallback_url = fallback_cfg.sqlalchemy_url(db_name)
+            logger.warning(
+                "mysql_login_failed_fallback_used db=%s primary_url=%s fallback_url=%s",
+                db_name,
+                safe_url,
+                _redact_mysql_url_passwords(fallback_url),
+            )
             _MYSQL_ENGINE_CACHE[fallback_url] = fallback_engine
             return fallback_engine
         except SQLAlchemyError as exc2:
@@ -284,13 +296,6 @@ def _get_mysql_engine(
                 f"primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
                 f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"
             ) from exc2
-
-
-register_reset_callback(
-    "data.mysql_support.clear_mysql_engine_cache",
-    clear_mysql_engine_cache,
-    default=True,
-)
 
 
 __all__ = [

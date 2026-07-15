@@ -16,11 +16,19 @@ if str(ROOT) not in sys.path:
 
 from app.run_protocol_artifacts import build_compiled_plan, build_research_audit
 from app.session_metadata import write_completed_metadata
+from backtest.artifacts import (
+    ArtifactGenerationError,
+    current_pointer_path,
+    has_pending_generation,
+    resolve_current_generation,
+    sources_from_output_paths,
+    stage_artifact_generation,
+)
 from config import get_config
 from core.caching.runtime_cache import create_runtime_cache
 from core.strategy_spec import RiskControlSpec, StrategySpec
 from core.universe import UniverseResolution, UniverseSpec
-from tools.inspect_run_artifacts import inspect_run_artifacts
+from tools.inspect_run_artifacts import inspect_artifact_generation, inspect_run_artifacts
 
 
 pytestmark = pytest.mark.unit
@@ -320,3 +328,70 @@ def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
 
     assert inspection["ok"] is False
     assert any(item["name"] == "compiled_plan_hash" and item["status"] == "fail" for item in inspection["checks"])
+
+
+def test_completed_metadata_atomically_publishes_pending_run_generation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _ctx(tmp_path)
+    core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
+    core_path.parent.mkdir(parents=True, exist_ok=True)
+    core_path.write_text("trade_date,stock_code\n2024-01-02,300001.SZ\n", encoding="utf-8")
+    stage_artifact_generation(
+        ctx.output_root,
+        ctx.run_id,
+        sources_from_output_paths(ctx.cfg, [core_path]),
+    )
+    monkeypatch.setattr("app.run_protocol_artifacts.record_run_experiment", lambda *args, **kwargs: None)
+
+    meta = write_completed_metadata(
+        ctx,
+        result=None,
+        strategy_meta=ctx.strategy_spec,
+        risk_cfg=ctx.risk_cfg,
+    )
+
+    snapshot = resolve_current_generation(ctx.output_root)
+    catalog_keys = {item["catalog_key"] for item in snapshot.manifest["artifacts"]}
+    assert snapshot.generation_id == ctx.run_id
+    assert {
+        "artifact_manifest",
+        "compiled_plan",
+        "decision_artifacts",
+        "research_audit",
+        "robustness_report",
+        "run_metadata",
+    }.issubset(catalog_keys)
+    assert meta["artifact_generation"]["generation_id"] == ctx.run_id
+    assert Path(meta["artifact_generation"]["current_pointer_path"]) == current_pointer_path(ctx.output_root)
+    assert not has_pending_generation(ctx.output_root, ctx.run_id)
+    inspection = inspect_artifact_generation(ctx.output_root)
+    assert inspection["ok"] is True
+    assert inspection["artifact_generation"]["generation_id"] == ctx.run_id
+    assert inspection["artifact_generation"]["artifact_count"] >= 6
+
+
+def test_protocol_failure_aborts_pending_generation_without_switching_current(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _ctx(tmp_path)
+    core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
+    core_path.parent.mkdir(parents=True, exist_ok=True)
+    core_path.write_text("trade_date,stock_code\n", encoding="utf-8")
+    stage_artifact_generation(
+        ctx.output_root,
+        ctx.run_id,
+        sources_from_output_paths(ctx.cfg, [core_path]),
+    )
+    monkeypatch.setattr(
+        "app.session_metadata.write_completed_run_protocol_artifacts",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("protocol write failed")),
+    )
+
+    with pytest.raises(ArtifactGenerationError, match="protocol artifacts failed"):
+        write_completed_metadata(ctx, result=None)
+
+    assert not current_pointer_path(ctx.output_root).exists()
+    assert not has_pending_generation(ctx.output_root, ctx.run_id)

@@ -120,6 +120,29 @@ def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
     assert second == {"price_l2_cache": "1"}
 
 
+@pytest.mark.parametrize(
+    "env_key",
+    [
+        "OFFSET_DAYS",
+        "LOOKBACK_DAYS",
+        "BENCHMARK_SOURCE_CODES",
+        "MYSQL_DAILY_FIELDS",
+        "DAILY_FIELDS",
+    ],
+)
+def test_get_config_reloads_for_all_config_env_aliases(monkeypatch, env_key: str) -> None:
+    cache = app_config.create_config_cache()
+    monkeypatch.setattr(app_config, "load_config", lambda: {env_key: os.environ.get(env_key, "")})
+
+    monkeypatch.setenv(env_key, "first")
+    first = app_config.get_config(cache=cache)
+    monkeypatch.setenv(env_key, "second")
+    second = app_config.get_config(cache=cache)
+
+    assert first == {env_key: "first"}
+    assert second == {env_key: "second"}
+
+
 def test_get_config_ignores_untracked_env_keys(monkeypatch) -> None:
     values = iter(["cfg-a", "cfg-b"])
     cache = app_config.create_config_cache()

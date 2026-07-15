@@ -322,7 +322,7 @@ def _classify_backtest_failure(result: dict[str, Any]) -> dict[str, Any]:
                 "re-run backtest after the strategy module imports cleanly",
             ],
         }
-    if "run_portfolio_backtest_result:" in lowered_reason:
+    if "run_backtest:" in lowered_reason:
         return {
             "error_stage": "runtime",
             "error_code": "backtest_execution_failed",
@@ -805,8 +805,18 @@ def run_offline_smoke(
 
     run = run_offline_smoke_backtest(profile_timing=profile_timing)
     result = run.result
-    net_value_df = result.net_value_df_or_none()
-    summary_df = result.summary_df_or_none()
+    from backtest.decisions import SignalDecisionArtifacts
+    from backtest.result import CurvePayload
+
+    payload = result.payload
+    net_value_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
+    summary_df = (
+        payload.decision_artifacts.backtest_summary_df
+        if isinstance(payload, CurvePayload)
+        and isinstance(payload.decision_artifacts, SignalDecisionArtifacts)
+        else None
+    )
+    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
     trade_date_start = None
     trade_date_end = None
     if net_value_df is not None and not net_value_df.empty and "trade_date" in net_value_df.columns:
@@ -818,7 +828,7 @@ def run_offline_smoke(
         "ok": True,
         "adapter": "agent_runtime",
         "backing_runtime": "tests_support.offline_smoke_support",
-        "mode": result.mode,
+        "mode": result.request.mode,
         "module": "strategy_library.builtin.offline_smoke",
         "run_id": run_id,
         "status": "completed",
@@ -827,19 +837,21 @@ def run_offline_smoke(
         "end_time": "20250331",
         "log_path": "",
         "run_meta_dir": "",
-        "final_net_value": result.final_net_value,
-        "max_drawdown": result.max_drawdown,
-        "signal_stock_count": result.signal_stock_count,
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
+        "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+        "signal_stock_count": result.request.signal_stock_count,
         "duration_sec": result.duration_sec,
         "net_value_rows": int(len(net_value_df)) if net_value_df is not None else 0,
         "trade_date_start": trade_date_start,
         "trade_date_end": trade_date_end,
         "summary_preview": openclaw_runtime.dataframe_preview(summary_df),
         "net_value_preview": openclaw_runtime.dataframe_preview(net_value_df),
-        "stage_timings_sec": result.stage_timings_or_empty(),
-        "actual_segment_trade_count": result.actual_segment_trade_count,
-        "actual_segment_avg_trade_return": result.actual_segment_avg_trade_return,
-        "actual_segment_win_rate": result.actual_segment_win_rate,
+        "stage_timings_sec": dict(result.timings_sec),
+        "actual_segment_trade_count": metrics.actual_segment_trade_count if metrics is not None else 0,
+        "actual_segment_avg_trade_return": (
+            metrics.actual_segment_avg_trade_return if metrics is not None else 0.0
+        ),
+        "actual_segment_win_rate": metrics.actual_segment_win_rate if metrics is not None else 0.0,
     }
     pack_result = None
     if pack:

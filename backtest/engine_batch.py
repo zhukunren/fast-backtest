@@ -39,7 +39,7 @@ from .engine_batch_worker import (
     _worker_df_cache_limit,
 )
 from .engine_batch_collect import BatchResultAccumulator
-from .results import BatchBacktestResult
+from .pipeline_result import BatchBacktestResult
 
 _PANEL_SOURCE_AUTO = "auto"
 _PANEL_SOURCE_PARQUET = "parquet"

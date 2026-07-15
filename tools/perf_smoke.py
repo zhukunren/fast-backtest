@@ -19,15 +19,56 @@ from datetime import datetime
 from pathlib import Path
 from statistics import median
 
+import psutil
+
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RSS_TOLERANCE_PCT = 5.0
+RSS_POLL_INTERVAL_SEC = 0.01
 
 
-def _run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float]:
+def _process_tree_rss_bytes(
+    root_process: psutil.Process,
+    known_processes: dict[int, psutil.Process],
+) -> int:
+    """Return the current RSS sum for the root process and observed descendants."""
+    try:
+        descendants = root_process.children(recursive=True)
+    except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+        descendants = []
+    for process in descendants:
+        known_processes[process.pid] = process
+
+    total = 0
+    for pid, process in list(known_processes.items()):
+        try:
+            total += int(process.memory_info().rss)
+        except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+            known_processes.pop(pid, None)
+    return total
+
+
+def _run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float, int]:
     t0 = time.perf_counter()
-    result = subprocess.run(cmd, cwd=str(ROOT), env=env)
+    child = subprocess.Popen(cmd, cwd=str(ROOT), env=env)
+    root_process = psutil.Process(child.pid)
+    known_processes = {root_process.pid: root_process}
+    peak_rss_bytes = 0
+    while True:
+        peak_rss_bytes = max(
+            peak_rss_bytes,
+            _process_tree_rss_bytes(root_process, known_processes),
+        )
+        returncode = child.poll()
+        if returncode is not None:
+            peak_rss_bytes = max(
+                peak_rss_bytes,
+                _process_tree_rss_bytes(root_process, known_processes),
+            )
+            break
+        time.sleep(RSS_POLL_INTERVAL_SEC)
     elapsed = time.perf_counter() - t0
-    return result.returncode, elapsed
+    return int(returncode), elapsed, peak_rss_bytes
 
 
 def _load_json(path: Path) -> dict | None:
@@ -66,6 +107,15 @@ def _resolve_comparison_elapsed(record: dict | None) -> tuple[float, str]:
     return 0.0, "elapsed_sec"
 
 
+def _resolve_comparison_peak_rss(record: dict | None) -> tuple[int, str]:
+    if isinstance(record, dict):
+        for field in ("comparison_peak_rss_bytes", "peak_rss_bytes"):
+            value = _coerce_positive_float(record.get(field))
+            if value > 0:
+                return int(value), field
+    return 0, "comparison_peak_rss_bytes"
+
+
 def _default_profile_command(*, profile_json_path: Path, case: str = "offline_smoke") -> list[str]:
     return [
         sys.executable,
@@ -96,11 +146,11 @@ def _run_with_optional_warmup(
     *,
     env: dict[str, str],
     warmup_runs: int,
-) -> tuple[int, float]:
+) -> tuple[int, float, int]:
     for _ in range(max(int(warmup_runs), 0)):
-        rc, _ = _run(cmd, env=env)
+        rc, _, _ = _run(cmd, env=env)
         if rc != 0:
-            return rc, 0.0
+            return rc, 0.0, 0
     return _run(cmd, env=env)
 
 
@@ -123,6 +173,7 @@ def _build_sample_record(
     index: int,
     cmd: list[str],
     elapsed: float,
+    peak_rss_bytes: int,
     profile_json_path: Path,
 ) -> dict:
     profile_payload = _load_json(profile_json_path)
@@ -130,6 +181,7 @@ def _build_sample_record(
         "index": int(index),
         "command": cmd,
         "elapsed_sec": float(elapsed),
+        "peak_rss_bytes": int(peak_rss_bytes),
         "profile_json": str(profile_json_path),
     }
     if profile_payload is not None:
@@ -173,6 +225,17 @@ def main(argv: list[str] | None = None) -> int:
         help="相对基线允许的性能回退百分比。",
     )
     parser.add_argument(
+        "--rss-tolerance-pct",
+        type=float,
+        default=float(os.environ.get("PERF_RSS_TOLERANCE_PCT", str(DEFAULT_RSS_TOLERANCE_PCT))),
+        help="相对基线允许的子进程树峰值 RSS 增长百分比。",
+    )
+    parser.add_argument(
+        "--skip-rss-check",
+        action="store_true",
+        help="仅用于诊断自定义命令；默认质量门禁不得跳过 RSS 比较。",
+    )
+    parser.add_argument(
         "--cmd",
         nargs="+",
         default=None,
@@ -198,10 +261,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     env = os.environ.copy()
-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     perf_tmp_root = _resolve_perf_tmp_root()
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
-    env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
+    fixture_tmp_root = perf_tmp_root / f"offline_smoke_{run_id}"
+    fixture_tmp_root.mkdir(parents=True, exist_ok=False)
+    env["OFFLINE_SMOKE_TMP_ROOT"] = str(fixture_tmp_root)
     env.setdefault("RUN_QUIET", "1")
     env.setdefault("PROFILE_TIMING", "0")
     repeat_runs = max(int(args.repeat_runs or 1), 1)
@@ -213,9 +278,13 @@ def main(argv: list[str] | None = None) -> int:
             case=args.case,
         )
         if index == 0:
-            rc, elapsed = _run_with_optional_warmup(cmd, env=env, warmup_runs=args.warmup_runs)
+            rc, elapsed, peak_rss_bytes = _run_with_optional_warmup(
+                cmd,
+                env=env,
+                warmup_runs=args.warmup_runs,
+            )
         else:
-            rc, elapsed = _run(cmd, env=env)
+            rc, elapsed, peak_rss_bytes = _run(cmd, env=env)
         if rc != 0:
             print(f"[FAIL] command failed: {' '.join(cmd)}")
             return rc
@@ -224,12 +293,17 @@ def main(argv: list[str] | None = None) -> int:
                 index=index + 1,
                 cmd=cmd,
                 elapsed=elapsed,
+                peak_rss_bytes=peak_rss_bytes,
                 profile_json_path=profile_json_path,
             )
         )
 
     elapsed = _median_positive([float(sample["elapsed_sec"]) for sample in samples])
     comparison_elapsed = _median_positive([_sample_comparison_elapsed(sample) for sample in samples])
+    comparison_peak_rss_bytes = int(
+        _median_positive([float(sample["peak_rss_bytes"]) for sample in samples])
+    )
+    peak_rss_sample_max_bytes = max(int(sample["peak_rss_bytes"]) for sample in samples)
     comparison_source = "median_sample" if repeat_runs > 1 else str(samples[0].get("comparison_source") or "elapsed_sec")
     profile_payload = samples[-1].get("profile")
     cmd = list(samples[-1]["command"])
@@ -243,6 +317,9 @@ def main(argv: list[str] | None = None) -> int:
         "warmup_runs": max(int(args.warmup_runs), 0),
         "repeat_runs": repeat_runs,
         "samples": samples,
+        "comparison_peak_rss_bytes": comparison_peak_rss_bytes,
+        "peak_rss_sample_max_bytes": peak_rss_sample_max_bytes,
+        "rss_comparison_source": "median_sample_peak" if repeat_runs > 1 else "sample_peak",
     }
     if profile_payload is not None:
         record["profile"] = profile_payload
@@ -255,22 +332,27 @@ def main(argv: list[str] | None = None) -> int:
     out_path.write_text(json.dumps(record, ensure_ascii=True, indent=2), encoding="utf-8")
     print(
         f"[OK] perf_smoke elapsed={elapsed:.3f}s compare={comparison_elapsed:.3f}s "
+        f"rss={comparison_peak_rss_bytes / (1024 * 1024):.1f}MiB "
         f"source={comparison_source} output={out_path}"
     )
 
     baseline_path = Path(args.baseline)
     baseline = _load_json(baseline_path)
 
-    if args.update_baseline or baseline is None:
+    if args.update_baseline:
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         baseline_path.write_text(json.dumps(record, ensure_ascii=True, indent=2), encoding="utf-8")
         print(f"[OK] baseline updated: {baseline_path}")
         return 0
 
+    if baseline is None:
+        print(f"[FAIL] performance baseline missing or invalid: {baseline_path}")
+        return 1
+
     base_elapsed, base_source = _resolve_comparison_elapsed(baseline)
     if base_elapsed <= 0:
-        print("[WARN] baseline invalid, skipping comparison")
-        return 0
+        print("[FAIL] performance baseline has no valid elapsed measurement")
+        return 1
 
     allowed = base_elapsed * (1 + args.tolerance_pct / 100.0)
     if comparison_elapsed > allowed:
@@ -281,11 +363,38 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    if not args.skip_rss_check:
+        base_peak_rss_bytes, base_rss_source = _resolve_comparison_peak_rss(baseline)
+        if base_peak_rss_bytes <= 0:
+            print("[FAIL] performance baseline has no valid process-tree peak RSS measurement")
+            return 1
+        if comparison_peak_rss_bytes <= 0:
+            print("[FAIL] current run has no valid process-tree peak RSS measurement")
+            return 1
+        rss_allowed = base_peak_rss_bytes * (1 + args.rss_tolerance_pct / 100.0)
+        if comparison_peak_rss_bytes > rss_allowed:
+            print(
+                "[FAIL] RSS regression detected: "
+                f"compare={comparison_peak_rss_bytes / (1024 * 1024):.1f}MiB "
+                f"baseline={base_peak_rss_bytes / (1024 * 1024):.1f}MiB "
+                f"tol={args.rss_tolerance_pct:.1f}% "
+                f"current_source={record['rss_comparison_source']} "
+                f"baseline_source={base_rss_source}"
+            )
+            return 1
+
     print(
         f"[OK] within tolerance: compare={comparison_elapsed:.3f}s "
         f"baseline={base_elapsed:.3f}s tol={args.tolerance_pct:.1f}% "
         f"current_source={comparison_source} baseline_source={base_source}"
     )
+    if not args.skip_rss_check:
+        print(
+            "[OK] RSS within tolerance: "
+            f"compare={comparison_peak_rss_bytes / (1024 * 1024):.1f}MiB "
+            f"baseline={base_peak_rss_bytes / (1024 * 1024):.1f}MiB "
+            f"tol={args.rss_tolerance_pct:.1f}%"
+        )
     return 0
 
 

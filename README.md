@@ -30,8 +30,24 @@ Copy-Item config\config.example.ini config\config.local.ini
 ```
 
 To reproduce the CI/release evidence environment exactly, install with
-`-c constraints-ci.txt`; normal workspace setup intentionally keeps compatible
-dependency lower bounds.
+the exact direct and transitive closure in `constraints-ci.txt`:
+
+```powershell
+python -m pip install pip setuptools wheel -c constraints-ci.txt
+python -m pip install -r requirements.txt -c constraints-ci.txt
+python -m pip install -e ".[dev]" -c constraints-ci.txt
+python tools/audit_ci_constraints.py
+```
+
+Normal workspace setup intentionally keeps compatible dependency lower bounds.
+
+MySQL authentication is fail-closed by default: the resolved configuration is
+the only credential source. Local INI credential fallback is available only
+when `[mysql] allow_local_auth_fallback = 1` (or
+`MYSQL_ALLOW_LOCAL_AUTH_FALLBACK=1`) is explicitly set for local development.
+Run metadata can collect a local-data manifest without modifying the input
+directory; writing `manifest.json` beside input data additionally requires
+`DATA_MANIFEST_WRITE=1`.
 
 Start with the offline path, then run the CLI and Web app:
 
@@ -71,11 +87,43 @@ python tools\codex_strategy.py validate --module strategy_library.generated.<nam
 python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
 ```
 
-In the full V1 workspace, `legacy` and `broker` are separate supported
-portfolio engines. Their trades and metrics are not expected to match. Compare
-candidates only when engine, protocol, resolved config, data identity, and date
-window are the same. The default protocol's `broker_replay_full` case is an
-optional cross-engine observation, not a parity requirement.
+The full V1 workspace statically supports `legacy`, `slot`, `slot_broker`,
+`broker`, and `fixed_rebalance`. The session path builds an explicit Decision,
+runs one preset through `EngineRequest` / `EngineResult`, and returns a
+schema-v2 `RunResult`; orders, fills, risk fills, and position snapshots are
+explicit artifacts rather than `DataFrame.attrs` metadata. Engine trades and
+metrics are not expected to match. Compare candidates only when engine,
+protocol, resolved config, data identity, and date window are the same. The
+default protocol's `broker_replay_full` case is an optional cross-engine
+observation, not a parity requirement.
+
+## Atomic V1 Artifacts
+
+Disk-writing V1 runs publish backend outputs as immutable, release-isolated
+generations under `output/artifact_generations/v1-schema-v2/`. A direct
+`run_backtest()` publishes a `run_result_only` generation after its reporting
+outputs are complete. The application session defers publication until run
+metadata, compiled plan, research audit, robustness, and artifact manifest are
+also complete, then publishes a `session_complete` generation.
+
+Writers stage and verify catalog ownership, schema, size, and SHA-256 before
+creating `manifest.json` and `READY.json`, renaming into `generations/<run_id>`,
+and atomically replacing `current.json`. Readers reject invalid versions,
+identities, paths, catalog keys, sizes, and hashes. `run_log` and `run_events`
+remain `external_append_only` because they can grow after completion. The
+in-memory `FAST_PIPELINE=1` path does not publish a result generation.
+
+```powershell
+python tools\inspect_run_artifacts.py --generation-root output current
+python tools\manage_artifact_generations.py --output-root output list
+python tools\manage_artifact_generations.py --output-root output inspect current
+python tools\manage_artifact_generations.py --output-root output activate <generation-id>
+```
+
+`activate` only atomically moves the generation pointer; it is not an engine
+runtime switch or a substitute for a real release rollback drill. Web strategy
+cache files still use their existing fixed layout and remain part of the D4
+cache/integration rebuild work.
 
 ## Fixed Rebalance Mode
 
@@ -223,13 +271,18 @@ python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
 python tools/smoke_remote_install.py --version 0.1.0a0
 python tools/audit_full_release.py
+python tools/audit_ci_constraints.py
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
-python tools/full_quality_gate.py --profile full
-cd web\frontend
-npm ci
-npm run build
+python -m mypy --config-file mypy-v1-contracts.ini
+python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/full_quality_gate/local-full.json
 ```
+
+Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
+schema, benchmark parameters, and complete four-case set to match
+`tools/hotpath_baseline.json`; missing, malformed, partial, or non-positive
+measurements fail. Baselines are created or refreshed only by the explicit
+maintenance command `python tools/hotpath_smoke.py --update-baseline`.
 
 ## Project Status
 

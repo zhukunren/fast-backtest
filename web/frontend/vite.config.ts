@@ -11,11 +11,23 @@ export default defineConfig(({ command }) => ({
         manualChunks(id) {
           const normalized = id.replaceAll('\\', '/')
 
+          if (normalized.includes('/node_modules/zrender/')) {
+            return 'vendor-zrender'
+          }
+          if (normalized.includes('/node_modules/echarts/lib/chart/')) {
+            return 'vendor-echarts-charts'
+          }
+          if (normalized.includes('/node_modules/echarts/lib/component/')) {
+            return 'vendor-echarts-components'
+          }
+          if (normalized.includes('/node_modules/echarts/lib/coord/')) {
+            return 'vendor-echarts-coordinates'
+          }
           if (
-            /node_modules\/.*echarts/.test(normalized)
+            normalized.includes('/node_modules/echarts/')
             || normalized.includes('/src/lib/echarts.ts')
           ) {
-            return 'vendor-echarts'
+            return 'vendor-echarts-core'
           }
           if (
             normalized.includes('node_modules/vue')

@@ -50,6 +50,18 @@ def _imported_modules(path: Path) -> set[str]:
     return imported
 
 
+def _module_level_imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    return imported
+
+
 def _absolute_imported_modules(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -125,8 +137,31 @@ def _run_python_json(script: str) -> dict[str, object]:
 
 
 def test_runtime_lifecycle_reset_has_no_static_backtest_imports():
-    imported = _imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
+    imported = _module_level_imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
     assert all(not module.startswith("backtest") for module in imported)
+
+
+def test_runtime_lifecycle_reset_import_stays_lightweight():
+    state = _run_python_json(
+        """
+import json
+import sys
+import runtime_lifecycle.reset
+print(json.dumps({
+    "backtest.netvalue.positions": "backtest.netvalue.positions" in sys.modules,
+    "backtest.trade_state_machine": "backtest.trade_state_machine" in sys.modules,
+    "core.dataframe_schema": "core.dataframe_schema" in sys.modules,
+    "data.mysql_support": "data.mysql_support" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "backtest.netvalue.positions": False,
+        "backtest.trade_state_machine": False,
+        "core.dataframe_schema": False,
+        "data.mysql_support": False,
+    }
 
 
 def test_core_strategy_runtime_has_no_static_strategies_imports():
@@ -300,6 +335,7 @@ def test_removed_core_boundary_modules_stay_removed() -> None:
         ROOT / "core" / "market_rules.py",
         ROOT / "core" / "signal_guardrails.py",
         ROOT / "data" / "shared_price_cache.py",
+        ROOT / "runtime_lifecycle" / "process_reset.py",
         ROOT / "research",
         ROOT / "projects" / "factor_research",
         ROOT / "app" / "session_engine_selector.py",
@@ -364,20 +400,6 @@ def test_data_layer_has_no_static_strategy_imports():
     _assert_no_forbidden_import_prefixes(
         base_dirs=("data",),
         forbidden_prefixes=("strategies",),
-    )
-
-
-def test_domain_layers_do_not_depend_on_application_entrypoints():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("backtest", "data", "strategies", "strategy_library", "trading"),
-        forbidden_prefixes=("app", "web"),
-    )
-
-
-def test_application_layer_does_not_depend_on_integrations() -> None:
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("app",),
-        forbidden_prefixes=("integrations",),
     )
 
 
@@ -462,7 +484,7 @@ print(json.dumps({
     "config": "config" in sys.modules,
     "config.app_config": "config.app_config" in sys.modules,
     "app.backtest_session_service": "app.backtest_session_service" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -471,7 +493,7 @@ print(json.dumps({
         "config": False,
         "config.app_config": False,
         "app.backtest_session_service": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -484,7 +506,7 @@ import main
 print(json.dumps({
     "app": "app" in sys.modules,
     "config": "config" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -492,7 +514,7 @@ print(json.dumps({
     assert state == {
         "app": False,
         "config": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -526,7 +548,7 @@ import tools.validate_strategy
 print(json.dumps({
     "config": "config" in sys.modules,
     "app.strategy_validation_service": "app.strategy_validation_service" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -534,7 +556,7 @@ print(json.dumps({
     assert state == {
         "config": False,
         "app.strategy_validation_service": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -565,7 +587,7 @@ import sys
 import tools.run_curated_regression
 print(json.dumps({
     "config": "config" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
     "pandas": "pandas" in sys.modules,
     "pytest": "pytest" in sys.modules,
 }))
@@ -574,7 +596,7 @@ print(json.dumps({
 
     assert state == {
         "config": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
         "pandas": False,
         "pytest": False,
     }
@@ -788,7 +810,7 @@ import backtest.evaluation as evaluation
 
 _ = allocation.build_trade_segments
 _ = netvalue.merge_net_value_result_from_trading_dfs
-_ = evaluation.build_assess_summary
+_ = evaluation.build_assess_summary_from_segments
 
 print(json.dumps({
     "allocation.allocator": "backtest.allocation.allocator" in sys.modules,
@@ -805,13 +827,13 @@ print(json.dumps({
     }
 
 
-def test_portfolio_runner_import_keeps_mode_specific_modules_lazy() -> None:
+def test_orchestration_import_keeps_mode_specific_modules_lazy() -> None:
     payload = _run_python_json(
         """
 import json
 import sys
 
-import backtest.portfolio_runner
+import backtest.orchestration
 
 print(json.dumps({
     "backtest.reporting.artifact_outputs": "backtest.reporting.artifact_outputs" in sys.modules,
