@@ -901,14 +901,30 @@ def _benchmark(args: argparse.Namespace) -> int:
     medians = {release: statistics.median(values) for release, values in elapsed.items()}
     trimmed = {release: _trimmed_mean(values) for release, values in elapsed.items()}
     rss_medians = {release: statistics.median(values) for release, values in rss.items()}
-    old_stage_names = {
+    baseline_engine_names = {
         "legacy": ("build_trade_segments", "merge_net_value"),
         "slot": ("build_trade_segments", "merge_net_value"),
         "slot_broker": ("build_trade_segments", "merge_net_value"),
-        "broker": ("broker_portfolio",),
+        "broker": (),
         "fixed_rebalance": ("fixed_rebalance",),
     }[engine]
-    baseline_engine = [_stage_value(pair["baseline"], old_stage_names) for pair in samples]
+    baseline_decision_names = ("backtest_all_stocks", "run_signal_pipeline")
+    baseline_decision = [
+        _stage_value(pair["baseline"], baseline_decision_names)
+        for pair in samples
+    ]
+    if engine == "broker":
+        # The old broker timer excluded its actual-trade projection. Compare the
+        # complete post-decision interval so both releases cover the same work.
+        baseline_engine = [
+            max(_profile_elapsed(pair["baseline"]) - decision, 0.0)
+            for pair, decision in zip(samples, baseline_decision)
+        ]
+    else:
+        baseline_engine = [
+            _stage_value(pair["baseline"], baseline_engine_names)
+            for pair in samples
+        ]
     candidate_engine_names = (
         ("decision_build", "engine_run", "result_projection")
         if engine == "fixed_rebalance"
@@ -916,12 +932,25 @@ def _benchmark(args: argparse.Namespace) -> int:
     )
     candidate_engine = [_stage_value(pair["candidate"], candidate_engine_names) for pair in samples]
     candidate_decision = [_stage_value(pair["candidate"], ("decision_build",)) for pair in samples]
-    baseline_decision = [max(_profile_elapsed(pair["baseline"]) - stage, 0.0) for pair, stage in zip(samples, baseline_engine)]
     decision_comparable = engine != "fixed_rebalance"
-    stage_values = baseline_engine + candidate_engine + candidate_decision
+    stage_values = baseline_engine + candidate_engine
     if decision_comparable:
-        stage_values += baseline_decision
-    stage_valid = all(value > 0 for value in stage_values)
+        stage_values += baseline_decision + candidate_decision
+    baseline_required_names = (
+        baseline_engine_names
+        if engine == "fixed_rebalance"
+        else baseline_decision_names + baseline_engine_names
+    )
+    candidate_required_names = ("decision_build", "engine_run", "result_projection")
+    stage_valid = all(value > 0 for value in stage_values) and all(
+        _stage_value(pair[release], (name,)) > 0
+        for pair in samples
+        for release, names in (
+            ("baseline", baseline_required_names),
+            ("candidate", candidate_required_names),
+        )
+        for name in names
+    )
     engine_increment = statistics.median(candidate_engine) - statistics.median(baseline_engine) if stage_valid else None
     engine_budget = max(statistics.median(baseline_engine) * 0.10, 0.020) if stage_valid else None
     formal = bool(args.formal)
@@ -951,11 +980,17 @@ def _benchmark(args: argparse.Namespace) -> int:
             "paired_ratio_ci95": list(ci) if ci is not None else None,
             "rss_bytes_median": rss_medians,
             "decision_build_sec_median": {
-                "baseline_proxy": statistics.median(baseline_decision) if decision_comparable else None,
+                "baseline": statistics.median(baseline_decision) if decision_comparable else None,
                 "candidate": statistics.median(candidate_decision),
-                "comparison_scope": "separate" if decision_comparable else "included_in_legacy_combined_fixed_rebalance",
+                "comparison_scope": "explicit_stage_sum" if decision_comparable else "included_in_legacy_combined_fixed_rebalance",
             } if stage_valid else None,
-            "engine_and_projection_sec_median": {"baseline": statistics.median(baseline_engine), "candidate": statistics.median(candidate_engine), "increment": engine_increment, "budget": engine_budget} if stage_valid else None,
+            "engine_and_projection_sec_median": {
+                "baseline": statistics.median(baseline_engine),
+                "candidate": statistics.median(candidate_engine),
+                "increment": engine_increment,
+                "budget": engine_budget,
+                "baseline_scope": "elapsed_minus_explicit_decision" if engine == "broker" else "explicit_stage_sum",
+            } if stage_valid else None,
         },
         "candidate": _release_identity(candidate_root),
         "baseline": _release_identity(baseline_root),
