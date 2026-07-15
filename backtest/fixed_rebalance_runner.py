@@ -163,15 +163,14 @@ def build_target_weight_decision(
         start_date=start_time,
         end_date=end_time,
     )
-    trade_days = pd.DatetimeIndex(
-        sorted(
-            {
-                pd.Timestamp(value).normalize()
-                for frame in price_frames.values()
-                for value in pd.to_datetime(frame["trade_date"], errors="raise").tolist()
-            }
-        )
+    trade_date_values = pd.to_datetime(
+        pd.concat(
+            [frame["trade_date"] for frame in price_frames.values()],
+            ignore_index=True,
+        ),
+        errors="raise",
     )
+    trade_days = pd.DatetimeIndex(trade_date_values).normalize().unique().sort_values()
     if logger is not None:
         logger.info(
             "fixed_rebalance decision built symbols=%d trade_days=%d",

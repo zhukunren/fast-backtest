@@ -112,7 +112,9 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
     assert captured["symbol_type"] == "etf"
     assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
     assert decision.symbol_type == "etf"
-    assert len(decision.market_data.trade_days) == 3
+    assert decision.market_data.trade_days.tolist() == pd.to_datetime(
+        ["2024-01-02", "2024-01-03", "2024-02-01"]
+    ).tolist()
     assert tuple(decision.market_data.price_frames) == ("AAA.SH", "BBB.SH")
 
 
