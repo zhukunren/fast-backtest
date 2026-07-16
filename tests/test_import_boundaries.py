@@ -136,32 +136,57 @@ def _run_python_json(script: str) -> dict[str, object]:
     return json.loads(completed.stdout)
 
 
+@pytest.mark.parametrize(
+    ("module_name", "unloaded_modules"),
+    (
+        (
+            "runtime_lifecycle.reset",
+            (
+                "backtest.netvalue.positions",
+                "backtest.trade_state_machine",
+                "core.dataframe_schema",
+                "data.mysql_support",
+            ),
+        ),
+        (
+            "app",
+            ("config", "config.app_config", "app.backtest_session_service", "backtest.orchestration"),
+        ),
+        ("main", ("app", "config", "backtest.orchestration")),
+        ("web.__main__", ("web.server", "web.library", "config")),
+        (
+            "tools.validate_strategy",
+            ("config", "app.strategy_validation_service", "backtest.orchestration"),
+        ),
+        ("tools.check_topn_slice", ("config", "pandas")),
+        (
+            "tools.run_curated_regression",
+            ("config", "backtest.orchestration", "pandas", "pytest"),
+        ),
+    ),
+    ids=(
+        "runtime_reset",
+        "app_package",
+        "main_module",
+        "web_module_entry",
+        "validate_strategy_tool",
+        "check_topn_slice_tool",
+        "run_curated_regression_tool",
+    ),
+)
+def test_import_stays_lightweight(module_name: str, unloaded_modules: tuple[str, ...]) -> None:
+    state = _run_python_json(
+        "import importlib, json, sys\n"
+        f"importlib.import_module({module_name!r})\n"
+        f"names = {unloaded_modules!r}\n"
+        "print(json.dumps({name: name in sys.modules for name in names}))\n"
+    )
+    assert state == {name: False for name in unloaded_modules}
+
+
 def test_runtime_lifecycle_reset_has_no_static_backtest_imports():
     imported = _module_level_imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
     assert all(not module.startswith("backtest") for module in imported)
-
-
-def test_runtime_lifecycle_reset_import_stays_lightweight():
-    state = _run_python_json(
-        """
-import json
-import sys
-import runtime_lifecycle.reset
-print(json.dumps({
-    "backtest.netvalue.positions": "backtest.netvalue.positions" in sys.modules,
-    "backtest.trade_state_machine": "backtest.trade_state_machine" in sys.modules,
-    "core.dataframe_schema": "core.dataframe_schema" in sys.modules,
-    "data.mysql_support": "data.mysql_support" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "backtest.netvalue.positions": False,
-        "backtest.trade_state_machine": False,
-        "core.dataframe_schema": False,
-        "data.mysql_support": False,
-    }
 
 
 def test_core_strategy_runtime_has_no_static_strategies_imports():
@@ -472,134 +497,6 @@ def test_web_entrypoints_use_shared_web_execution_facade():
 
     assert "web.execution" in library_imported
     assert "app.backtest_session_service" in execution_imported
-
-
-def test_app_package_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import app
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "config.app_config": "config.app_config" in sys.modules,
-    "app.backtest_session_service": "app.backtest_session_service" in sys.modules,
-    "backtest.orchestration": "backtest.orchestration" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "config.app_config": False,
-        "app.backtest_session_service": False,
-        "backtest.orchestration": False,
-    }
-
-
-def test_main_module_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import main
-print(json.dumps({
-    "app": "app" in sys.modules,
-    "config": "config" in sys.modules,
-    "backtest.orchestration": "backtest.orchestration" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "app": False,
-        "config": False,
-        "backtest.orchestration": False,
-    }
-
-
-def test_web_module_entry_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import web.__main__
-print(json.dumps({
-    "web.server": "web.server" in sys.modules,
-    "web.library": "web.library" in sys.modules,
-    "config": "config" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "web.server": False,
-        "web.library": False,
-        "config": False,
-    }
-
-
-def test_validate_strategy_tool_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import tools.validate_strategy
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "app.strategy_validation_service": "app.strategy_validation_service" in sys.modules,
-    "backtest.orchestration": "backtest.orchestration" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "app.strategy_validation_service": False,
-        "backtest.orchestration": False,
-    }
-
-
-def test_check_topn_slice_tool_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import tools.check_topn_slice
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "pandas": "pandas" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "pandas": False,
-    }
-
-
-def test_run_curated_regression_tool_import_stays_lightweight() -> None:
-    state = _run_python_json(
-        """
-import json
-import sys
-import tools.run_curated_regression
-print(json.dumps({
-    "config": "config" in sys.modules,
-    "backtest.orchestration": "backtest.orchestration" in sys.modules,
-    "pandas": "pandas" in sys.modules,
-    "pytest": "pytest" in sys.modules,
-}))
-"""
-    )
-
-    assert state == {
-        "config": False,
-        "backtest.orchestration": False,
-        "pandas": False,
-        "pytest": False,
-    }
 
 
 def test_session_metadata_updates_are_centralized_in_helper():
