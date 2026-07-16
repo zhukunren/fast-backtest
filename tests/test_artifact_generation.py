@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import backtest.artifacts.generation as generation_module
 from backtest.artifacts import (
     ARTIFACT_CATALOG,
     GENERATION_PROTOCOL_VERSION,
@@ -70,6 +71,66 @@ def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publis
         "stock_code\n300001.SZ\n"
     )
     assert resolve_current_generation(output_root).generation_id == "run-a"
+
+
+def test_generation_publish_retries_transient_directory_permission_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_root = tmp_path / "output"
+    source = _source(tmp_path, "signal_data/merged_signals.csv", "stock_code\n300001.SZ\n")
+    stage_artifact_generation(output_root, "run-a", [source])
+    original_replace = generation_module.os.replace
+    publish_attempts = 0
+
+    def _transient_replace(source_path: Path, destination_path: Path) -> None:
+        nonlocal publish_attempts
+        source_path = Path(source_path)
+        destination_path = Path(destination_path)
+        if source_path.parent.name == ".staging" and destination_path.parent.name == "generations":
+            publish_attempts += 1
+            if publish_attempts < 3:
+                raise PermissionError(5, "transient directory lock", str(source_path))
+        original_replace(source_path, destination_path)
+
+    monkeypatch.setattr(generation_module, "_REPLACE_PERMISSION_RETRY_DELAYS", (0.0, 0.0))
+    monkeypatch.setattr(generation_module.os, "replace", _transient_replace)
+
+    snapshot = publish_artifact_generation(output_root, "run-a")
+
+    assert publish_attempts == 3
+    assert snapshot.generation_id == "run-a"
+    assert resolve_current_generation(output_root).generation_id == "run-a"
+
+
+def test_generation_publish_permission_error_preserves_current_and_cleans_staging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_root = tmp_path / "output"
+    first = _source(tmp_path, "signal_data/merged_signals.csv", "first")
+    stage_artifact_generation(output_root, "run-a", [first])
+    publish_artifact_generation(output_root, "run-a")
+    second = _source(tmp_path, "signal_data/merged_signals.csv", "second")
+    staging_dir = stage_artifact_generation(output_root, "run-b", [second])
+    original_replace = generation_module.os.replace
+
+    def _locked_replace(source_path: Path, destination_path: Path) -> None:
+        source_path = Path(source_path)
+        destination_path = Path(destination_path)
+        if source_path.parent.name == ".staging" and destination_path.parent.name == "generations":
+            raise PermissionError(5, "persistent directory lock", str(source_path))
+        original_replace(source_path, destination_path)
+
+    monkeypatch.setattr(generation_module, "_REPLACE_PERMISSION_RETRY_DELAYS", ())
+    monkeypatch.setattr(generation_module.os, "replace", _locked_replace)
+
+    with pytest.raises(PermissionError, match="persistent directory lock"):
+        publish_artifact_generation(output_root, "run-b")
+
+    assert resolve_current_generation(output_root).generation_id == "run-a"
+    assert not staging_dir.exists()
+    assert "run-b" not in list_ready_generations(output_root)
 
 
 def test_generation_hash_failure_does_not_replace_current_and_cleans_staging(tmp_path: Path) -> None:

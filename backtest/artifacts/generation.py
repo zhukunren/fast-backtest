@@ -9,6 +9,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from time import sleep
 from typing import Any, Iterable
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ _PENDING_NAME = ".pending.json"
 _MANIFEST_NAME = "manifest.json"
 _READY_NAME = "READY.json"
 _CURRENT_NAME = "current.json"
+_REPLACE_PERMISSION_RETRY_DELAYS = (0.025, 0.05, 0.1, 0.2, 0.4, 0.8)
 
 
 class ArtifactGenerationError(RuntimeError):
@@ -103,12 +105,22 @@ def _json_bytes(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _replace_atomic(source: Path, destination: Path) -> None:
+    for delay in _REPLACE_PERMISSION_RETRY_DELAYS:
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            sleep(delay)
+    os.replace(source, destination)
+
+
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
     try:
         tmp.write_bytes(_json_bytes(payload))
-        os.replace(tmp, path)
+        _replace_atomic(tmp, path)
     finally:
         try:
             tmp.unlink()
@@ -139,7 +151,7 @@ def _copy_atomic(source: Path, destination: Path) -> None:
     tmp = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
     try:
         shutil.copy2(source, tmp)
-        os.replace(tmp, destination)
+        _replace_atomic(tmp, destination)
     finally:
         try:
             tmp.unlink()
@@ -371,7 +383,7 @@ def publish_artifact_generation(
             expected_manifest_sha256=manifest_sha256,
         )
         final_dir.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(staging_dir, final_dir)
+        _replace_atomic(staging_dir, final_dir)
         manifest = _validate_generation_dir(
             final_dir,
             expected_generation_id=generation_id,
