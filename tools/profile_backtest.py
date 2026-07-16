@@ -281,6 +281,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+    from runtime_lifecycle.reset import reset_runtime_state
     from strategies import load_strategy
 
     _warm_offline_smoke_imports()
@@ -300,6 +301,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "请检查 Parquet manifest 或 MySQL 配置，或通过 --stock-codes 显式指定。"
         )
 
+    reset_runtime_state(clear_strategy_cache=True)
     strategy = load_strategy(cfg.strategy.module)
     spec = get_strategy_spec(module=strategy)
     execution_policy = get_execution_policy(cfg)

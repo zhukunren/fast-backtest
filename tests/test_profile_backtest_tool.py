@@ -202,6 +202,7 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     assert calls["overrides"]["panel.batch_codes"] == 250
     assert calls["overrides"]["panel.read_workers"] == 4
     assert calls["overrides"]["panel.inject_market_rank"] is True
+    assert calls["reset"] == {"clear_strategy_cache": True}
     assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
     assert payload["case"] == "mysql_real"
     assert payload["stock_count"] == 2
