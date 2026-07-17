@@ -102,7 +102,7 @@ maintainability and complexity all pass with `identity_stable=true` and
 The D5 documentation successor must run:
 
 ```powershell
-python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate.json
+python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate_clean.json
 ```
 
 The final report must satisfy `ok=true`, `status=completed`,
@@ -110,6 +110,17 @@ The final report must satisfy `ok=true`, `status=completed`,
 attempts made while the Web service and other agents were concurrently active
 failed their unchanged budget and are not selected as release evidence; the
 final isolated full gate must pass without changing its baseline or tolerance.
+
+The first full-gate report is retained at
+`output/tools/v1_d4/final/full_quality_gate.json`. It has `status=failed`,
+`failed_step=web_frontend_build`, and `identity_stable=true`: every preceding
+backend step passed, but the isolated worktree had not yet run `npm ci`, so
+`vue-tsc` was unavailable. After installing exactly from `package-lock.json`,
+the standalone frontend build passed without tracked changes. The final gate
+uses the distinct `full_quality_gate_clean.json` path and does not overwrite
+that failure record. The documentation successor adds one public-release
+contract test, so its full V1/Web count is `1424 passed`; the runtime candidate
+preflight count above remains frozen at `1423 passed`.
 
 ## Scope And Cutover
 

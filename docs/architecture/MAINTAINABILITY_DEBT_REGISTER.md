@@ -108,7 +108,8 @@ in the current structured full-gate report referenced by
 `docs/architecture/PROJECT_9_SCORE_READINESS.md`. V2/V3 are outside this debt
 score and are not used as compensating evidence for V1.
 
-- V1/Web regression: `1423 passed`.
+- Current D5 candidate V1/Web regression: `1424 passed`; the frozen runtime
+  candidate `0aa2cc8` preflight remains `1423 passed`.
 - statement/branch coverage: `76.5%`, above the `75%` floor.
 - maintainability: hard oversize `0`; advisory `73` files / `57,118` lines.
 - complexity: hard hotspots `0`; advisory `52` / excess `273` / max `29`.
