@@ -11,9 +11,9 @@ def test_ai_web_auth_system_removed() -> None:
     assert not (root / "ai" / "web_server.py").exists()
 
 
-def test_local_data_update_tool_has_no_embedded_credentials() -> None:
+def test_data_update_tool_has_no_embedded_credentials() -> None:
     root = Path(__file__).resolve().parents[1]
-    text = (root / "tools" / "updata_localdata.py").read_text(encoding="utf-8")
+    text = (root / "tools" / "updata_data.py").read_text(encoding="utf-8")
 
     assert "DEFAULT_TS_TOKENS" not in text
     assert "7015194" not in text

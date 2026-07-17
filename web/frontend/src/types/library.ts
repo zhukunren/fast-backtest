@@ -1,6 +1,7 @@
 export interface FilterOption {
   label: string
   value: string
+  count?: number
 }
 
 export interface CatalogOverview {
@@ -18,6 +19,7 @@ export interface CatalogOverview {
     title?: string
     cum_return?: number | null
     max_drawdown?: number | null
+    timestamp?: string | null
   } | null
 }
 
@@ -70,6 +72,9 @@ export interface StrategyLibraryItem {
   git_dirty?: boolean | null
   cache_status?: string | null
   cache_reason?: string | null
+  cache_generation_id?: string | null
+  cache_artifact_count?: number | null
+  cache_size_bytes?: number | null
   cache_actual_start_time?: string | null
   cache_actual_end_time?: string | null
   cache_date_source?: string | null
@@ -138,6 +143,9 @@ export interface LibraryHealthItem {
   run_id?: string
   cache_status?: string
   cache_reason?: string
+  cache_generation_id?: string
+  cache_artifact_count?: number
+  cache_size_bytes?: number
   issues?: string[]
   cache_actual_start_time?: string
   cache_actual_end_time?: string
@@ -275,6 +283,7 @@ export interface LibraryReviewStockRow extends Record<string, unknown> {
   latest_holding_value?: number | null
   latest_unrealized_pnl?: number | null
   realized_pnl?: number | null
+  realized_return_sum?: number | null
   total_pnl?: number | null
   trade_count?: number | null
   avg_position_ratio?: number | null
@@ -467,10 +476,15 @@ export interface BacktestWindow {
 
 export interface BacktestProgress {
   running: boolean
+  task_id?: string
   total?: number
   completed?: number
   current?: string
   elapsed_sec?: number
+  task_age_sec?: number
+  updated_at?: string
+  finished_at?: string
+  cancelled?: boolean
   results?: BacktestRunResult[]
 }
 

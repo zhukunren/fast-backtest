@@ -57,6 +57,7 @@ const curves = ref<CompareCurves | null>(null)
 const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | null>(null)
 const heatmapStrategies = ref<CompareHeatmapStrategy[]>([])
 const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
+const comparedNames = ref<string[]>([])
 
 let loadToken = 0
 
@@ -70,8 +71,9 @@ watch(
 
 const selectedEntries = computed<StrategyLibraryItem[]>(() => {
   const byName = new Map((catalog.value?.items ?? []).map(item => [item.name, item]))
-  return normalizeNames(props.names)
-    .map(name => byName.get(name) || ({ name, title: name } as StrategyLibraryItem))
+  return comparedNames.value
+    .map(name => byName.get(name))
+    .filter((item): item is StrategyLibraryItem => Boolean(item))
 })
 const enhancedCompareRows = computed<TableRow[]>(() => {
   const rows = enhancedCompare.value?.rankings ?? enhancedCompare.value?.strategies ?? []
@@ -89,7 +91,7 @@ const enhancedCompareRows = computed<TableRow[]>(() => {
   }))
 })
 const showLegacyCompareLink = computed(() => hasSeparateLegacyOrigin())
-const legacyCompareUrl = computed(() => buildLegacyCompareUrl(props.names))
+const legacyCompareUrl = computed(() => buildLegacyCompareUrl(comparedNames.value))
 
 function normalizeNames(names: string[]): string[] {
   const out: string[] = []
@@ -113,25 +115,57 @@ async function loadPage() {
   correlationData.value = null
   heatmapStrategies.value = []
   enhancedCompare.value = null
+  comparedNames.value = []
 
   if (normalized.length < 2) {
     error.value = '请至少选择 2 个策略后再进入对比页。'
     loading.value = false
     return
   }
+  if (normalized.length > 4) {
+    error.value = '最多同时对比 4 个策略。'
+    loading.value = false
+    return
+  }
 
   try {
-    const [catalogPayload, payloadResults, enhancedResult] = await Promise.all([
-      fetchLibraryCatalog(),
-      Promise.allSettled(normalized.map(name => fetchLibraryNetValue(name))),
-      fetchEnhancedCompare(normalized).catch(() => null),
-    ])
+    const catalogPayload = await fetchLibraryCatalog()
     if (currentToken !== loadToken) return
-    const payloads = payloadResults.map(result => result.status === 'fulfilled' ? result.value : null)
     catalog.value = catalogPayload
-    curves.value = buildCompareCurves(normalized, catalogPayload.items, payloads)
-    correlationData.value = buildCorrelationData(normalized, payloads)
-    heatmapStrategies.value = buildCompareHeatmapStrategies(normalized, catalogPayload.items, payloads)
+    const knownNames = new Set(catalogPayload.items.map(item => item.name))
+    const validNames = normalized.filter(name => knownNames.has(name))
+    const unknownNames = normalized.filter(name => !knownNames.has(name))
+    if (validNames.length < 2) {
+      const suffix = unknownNames.length ? ` 未找到：${unknownNames.join('、')}。` : ''
+      error.value = `至少需要 2 个存在的策略才能对比。${suffix}`
+      return
+    }
+
+    const payloadResults = await Promise.allSettled(validNames.map(name => fetchLibraryNetValue(name)))
+    if (currentToken !== loadToken) return
+    const successful: Array<{ name: string; payload: NetValuePayload }> = []
+    const failedNames: string[] = [...unknownNames]
+    payloadResults.forEach((result, index) => {
+      if (result.status === 'fulfilled' && hasUsableNetValue(result.value)) {
+        successful.push({ name: validNames[index], payload: result.value })
+      } else {
+        failedNames.push(validNames[index])
+      }
+    })
+    if (successful.length < 2) {
+      const suffix = failedNames.length ? ` 无有效净值：${failedNames.join('、')}。` : ''
+      error.value = `至少需要 2 条有效净值曲线才能对比。${suffix}`
+      return
+    }
+
+    const activeNames = successful.map(item => item.name)
+    const payloads = successful.map(item => item.payload)
+    comparedNames.value = activeNames
+    curves.value = buildCompareCurves(activeNames, catalogPayload.items, payloads)
+    correlationData.value = buildCorrelationData(activeNames, payloads)
+    heatmapStrategies.value = buildCompareHeatmapStrategies(activeNames, catalogPayload.items, payloads)
+    const enhancedResult = await fetchEnhancedCompare(activeNames).catch(() => null)
+    if (currentToken !== loadToken) return
     enhancedCompare.value = enhancedResult
     if (!curves.value.dates.length) {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
@@ -144,6 +178,13 @@ async function loadPage() {
       loading.value = false
     }
   }
+}
+
+function hasUsableNetValue(payload: NetValuePayload): boolean {
+  const dates = Array.isArray(payload?.dates) ? payload.dates : []
+  const values = Array.isArray(payload?.net_value) ? payload.net_value : []
+  if (dates.length < 2 || dates.length !== values.length) return false
+  return values.every(value => Number.isFinite(Number(value)))
 }
 
 function buildCompareCurves(names: string[], items: StrategyLibraryItem[], payloads: Array<NetValuePayload | null>): CompareCurves {

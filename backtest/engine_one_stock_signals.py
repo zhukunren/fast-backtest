@@ -23,7 +23,11 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from core.exceptions import DataValidationError, StrategyError
-from core.invariants import ensure_trade_date_normalized
+from core.invariants import (
+    assert_price_frame_preserved,
+    capture_price_frame_invariants,
+    ensure_trade_date_normalized,
+)
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.strategy_spec import StrategySpec
 from backtest.raw_signal_events import filter_raw_signal_events
@@ -154,6 +158,7 @@ def _apply_trade_func_and_state_machine(
     aggregate_t1_stats: bool = True,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
+    expected_price_frame = capture_price_frame_invariants(df)
     t_trade_start = time.perf_counter()
     try:
         with session_config_scope(cfg):
@@ -161,9 +166,7 @@ def _apply_trade_func_and_state_machine(
     except Exception as exc:
         raise StrategyError(f"{stock_code}: trade_function 执行失败: {exc}") from exc
     t_trade_func_sec = time.perf_counter() - t_trade_start
-    if df is None or df.empty:
-        return None, t_trade_func_sec, 0.0, t1_stats, "trade_func_empty"
-
+    assert_price_frame_preserved(expected_price_frame, df, source=f"{stock_code}: trade_function")
     df = _canonicalize_raw_signal_cols(df)
     df = _validate_trade_frame_contract(df, stock_code=stock_code)
 

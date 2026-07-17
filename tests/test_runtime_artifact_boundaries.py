@@ -3,12 +3,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from core.runtime_layout import (
-    get_output_root,
-    get_strategy_library_root,
-)
-
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -20,11 +14,6 @@ FORBIDDEN_SOURCE_DIRS = (
     ROOT / "strategies" / "_probe_runtime",
     ROOT / "strategies" / "_tmp_reversal_probe",
 )
-
-
-def test_runtime_layout_roots_are_under_output() -> None:
-    assert get_output_root(repo_root=ROOT) == ROOT / "output"
-    assert get_strategy_library_root(repo_root=ROOT) == ROOT / "output" / "library"
 
 
 def test_source_tree_runtime_dirs_are_absent() -> None:

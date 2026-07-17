@@ -13,8 +13,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_one_stock import backtest_one_stock
+from backtest.engine_one_stock_signals import _apply_trade_func_and_state_machine
 from backtest.market_rank import MarketRankStore
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.exceptions import DataValidationError
 from core.strategy_spec import MarketRankSpec
 
 
@@ -45,6 +47,59 @@ def _make_policy():
 
 def _make_spec():
     return SimpleNamespace(sort_spec=[("score", False)])
+
+
+def _raw_price_frame() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "stock_code": ["AAA.SZ"] * 3,
+            "open": [10.0, 10.5, 11.0],
+            "high": [10.2, 10.7, 11.2],
+            "low": [9.8, 10.3, 10.8],
+            "close": [10.1, 10.6, 11.1],
+            "volume": [1000.0, 1100.0, 1200.0],
+        }
+    )
+
+
+def _run_trade_contract(trade_func) -> None:
+    _apply_trade_func_and_state_machine(
+        _raw_price_frame(),
+        trade_func=trade_func,
+        spec=SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)]),
+        execution_policy=_make_policy(),
+        cfg=None,
+        stock_code="AAA.SZ",
+        offset_days=0,
+        start_eval=None,
+        end_eval=None,
+    )
+
+
+def test_single_stock_engine_rejects_strategy_that_drops_price_rows() -> None:
+    def _trade(df: pd.DataFrame) -> pd.DataFrame:
+        out = df.iloc[1:].copy()
+        out["score"] = 0.0
+        out["buy_signal_raw"] = False
+        out["sell_signal_raw"] = False
+        return out
+
+    with pytest.raises(DataValidationError, match="preserve input row count"):
+        _run_trade_contract(_trade)
+
+
+def test_single_stock_engine_rejects_strategy_that_rewrites_close() -> None:
+    def _trade(df: pd.DataFrame) -> pd.DataFrame:
+        out = df.copy()
+        out["close"] = 999.0
+        out["score"] = 0.0
+        out["buy_signal_raw"] = False
+        out["sell_signal_raw"] = False
+        return out
+
+    with pytest.raises(DataValidationError, match="preserve input OHLCV"):
+        _run_trade_contract(_trade)
 
 
 def test_backtest_one_stock_skips_strategy_resolution_when_trade_func_is_callable():

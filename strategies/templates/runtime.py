@@ -6,6 +6,8 @@ from typing import Any
 
 import pandas as pd
 
+from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+from core.strategy_protocol import PanelFeatureFunction, PanelSignalFunction
 from strategies.factory import create_strategy_class as _create_strategy_class
 from strategies.templates.guardrails import apply_guardrails
 from strategies.templates.timing_runtime import (
@@ -36,16 +38,29 @@ class TemplateRuntime:
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
         out = self._prepare_price_frame(df)
+        expected = capture_price_frame_invariants(out, error_cls=ValueError)
         buy_cond, sell_cond, out = self.build_strategy_signals_hook(out)
         if out is None:
             raise ValueError("build_strategy_signals() must return the working DataFrame as the third value.")
+        assert_price_frame_preserved(expected, out, source="build_strategy_signals()", error_cls=ValueError)
         return apply_guardrails(out, buy_cond, sell_cond, self.strategy_meta["sort_spec"])
 
     def build_market_features(self, df: pd.DataFrame) -> pd.DataFrame:
         out = self._prepare_price_frame(df)
+        expected = capture_price_frame_invariants(
+            out,
+            include_price_values=False,
+            error_cls=ValueError,
+        )
         features = self.build_market_features_hook(out)
         if features is None or features.empty:
             raise ValueError("build_market_features_hook() returned an empty DataFrame.")
+        assert_price_frame_preserved(
+            expected,
+            features,
+            source="build_market_features_hook()",
+            error_cls=ValueError,
+        )
 
         rank_specs = self.strategy_meta.get("market_rank_specs", []) or []
         feature_cols = [
@@ -95,6 +110,8 @@ class TemplateRuntime:
         strategy_description: dict[str, Any] | None = None,
         strategy_limits: dict[str, Any] | None = None,
         build_market_features: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
+        build_panel_features: PanelFeatureFunction | None = None,
+        build_panel_signals: PanelSignalFunction | None = None,
         build_time_ok: Callable[[str], pd.DataFrame] | None = None,
         build_board_time_ok: Callable[[str], pd.DataFrame] | None = None,
         class_name: str = "Strategy",
@@ -106,6 +123,8 @@ class TemplateRuntime:
             strategy_description=strategy_description,
             strategy_limits=strategy_limits,
             build_market_features=build_market_features or self.build_market_features,
+            build_panel_features=build_panel_features,
+            build_panel_signals=build_panel_signals,
             build_time_ok=build_time_ok or self.build_time_ok,
             build_board_time_ok=build_board_time_ok or self.build_board_time_ok,
             reset_runtime_state=self.reset_runtime_state,

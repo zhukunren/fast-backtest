@@ -54,6 +54,15 @@ INTERNAL_DOCS = (
 )
 
 ACTIVE_DOCS = tuple(path for path in (*PUBLIC_DOCS, *INTERNAL_DOCS) if path.is_file())
+ACTIVE_AGENT_DOC_NAMES = {
+    "AGENT_STRATEGY_BACKTEST_RUNNER.md",
+    "CLI_CONTRACT.md",
+    "CODEX_ONLY_WORKFLOW.md",
+    "MCP_CONTRACT.md",
+    "README.md",
+    "RUNBOOK.md",
+    "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md",
+}
 
 
 def _read(path: Path) -> str:
@@ -111,6 +120,13 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in internal_workspace
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+
+
+def test_active_agent_doc_surface_stays_bounded() -> None:
+    _require_internal_workspace()
+    agent_root = ROOT / "docs" / "agent"
+    actual = {path.name for path in agent_root.glob("*.md")}
+    assert actual == ACTIVE_AGENT_DOC_NAMES
 
 
 def test_default_strategy_entrypoint_is_validated_or_builtin() -> None:

@@ -228,6 +228,7 @@ def build_gate_commands(
                 "-m",
                 "pytest",
                 "tests/test_import_boundaries.py",
+                "tests/test_runtime_import_footprint.py",
                 "tests/test_layer_ownership_boundaries.py",
                 "tests/test_runtime_cache_boundaries.py",
                 "tests/test_runtime_artifact_boundaries.py",

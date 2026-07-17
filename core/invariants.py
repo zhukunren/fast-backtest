@@ -1,10 +1,96 @@
 from __future__ import annotations
 
-import pandas as pd
+from dataclasses import dataclass
+
 import numpy as np
+import pandas as pd
+from pandas.api.extensions import ExtensionArray
 
 from core.constants import FLOAT_TOLERANCE, VALID_DIRECTIONS, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
+
+
+_PRICE_KEY_COLUMNS = ("trade_date", "stock_code")
+_PRICE_VALUE_COLUMNS = ("open", "high", "low", "close", "volume")
+
+
+@dataclass(frozen=True, slots=True)
+class PriceFrameInvariants:
+    """Compact immutable snapshot of engine-owned price columns."""
+
+    row_count: int
+    columns: tuple[str, ...]
+    dtypes: tuple[object, ...]
+    values: tuple[ExtensionArray, ...]
+
+
+def capture_price_frame_invariants(
+    df: pd.DataFrame,
+    *,
+    include_price_values: bool = True,
+    error_cls: type[Exception] = DataValidationError,
+) -> PriceFrameInvariants:
+    """Capture engine-owned row keys and OHLCV before strategy code runs."""
+    required = set(_PRICE_KEY_COLUMNS)
+    missing = sorted(required - set(getattr(df, "columns", ())), key=str.casefold)
+    if missing:
+        raise error_cls(f"price frame missing invariant columns: {missing}")
+    columns = list(_PRICE_KEY_COLUMNS)
+    if include_price_values:
+        columns.extend(col for col in _PRICE_VALUE_COLUMNS if col in df.columns)
+    return PriceFrameInvariants(
+        row_count=len(df),
+        columns=tuple(columns),
+        dtypes=tuple(df[col].dtype for col in columns),
+        values=tuple(df[col].array.copy() for col in columns),
+    )
+
+
+def assert_price_frame_preserved(
+    expected: PriceFrameInvariants,
+    actual: pd.DataFrame,
+    *,
+    source: str = "trade_function",
+    allow_price_projection: bool = False,
+    error_cls: type[Exception] = DataValidationError,
+) -> None:
+    """Require strategy hooks to preserve canonical rows and returned source OHLCV."""
+    if not isinstance(actual, pd.DataFrame):
+        raise error_cls(f"{source} must return a pandas DataFrame")
+    if len(actual) != expected.row_count:
+        raise error_cls(
+            f"{source} must preserve input row count "
+            f"({expected.row_count} expected, {len(actual)} returned)"
+        )
+
+    required = [
+        col
+        for col in expected.columns
+        if not allow_price_projection or col in _PRICE_KEY_COLUMNS
+    ]
+    missing = [col for col in required if col not in actual.columns]
+    if missing:
+        raise error_cls(f"{source} must preserve input columns: {missing}")
+
+    compared_columns = [col for col in expected.columns if col in actual.columns]
+    expected_by_column = dict(
+        zip(expected.columns, zip(expected.dtypes, expected.values, strict=True), strict=True)
+    )
+    preserved = {
+        col: actual[col].dtype == expected_by_column[col][0]
+        and actual[col].array.equals(expected_by_column[col][1])
+        for col in compared_columns
+    }
+    if not all(preserved[col] for col in _PRICE_KEY_COLUMNS):
+        raise error_cls(f"{source} must preserve input trade_date/stock_code rows and order")
+
+    changed = [
+        col
+        for col in expected.columns
+        if col not in _PRICE_KEY_COLUMNS and col in actual.columns and not preserved[col]
+    ]
+    if changed:
+        raise error_cls(f"{source} must preserve input OHLCV values: changed {changed}")
 
 
 def assert_sorted_unique(

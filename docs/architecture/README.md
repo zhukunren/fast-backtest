@@ -26,9 +26,7 @@ Last verified: 2026-07-15
 
 ## 历史记录
 
-- `docs/archive/architecture/` - 已完成的架构修复记录。
-- `docs/archive/plans/` - 已完成或 superseded 的架构计划和 roadmap。
-- `docs/archive/reviews/` - 已关闭的代码审查和审计材料。
+- `docs/archive/README.md` - 历史材料的 Git 取回方式；归档正文不再复制保存在活动树中。
 
 ## 独立项目
 

@@ -1,6 +1,6 @@
 # Project 9-Score Readiness
 
-**更新日期**: 2026-07-15
+**更新日期**: 2026-07-16
 
 本评分只覆盖主项目 V1、`src/jshs` 公共包和 Web。V2/V3 分别位于独立的 `projects/engine_v2/` 与 `projects/engine_v3/`，既不加分也不用于抵消 V1 风险。
 
@@ -21,10 +21,10 @@
 - `constraints-ci.txt` 精确固定直接及活动传递依赖闭包，`audit_ci_constraints.py` 校验安装环境。
 - full-gate JSON 记录运行前后 Git SHA、branch、dirty 状态、dirty worktree 内容 hash、UTC 时间、步骤耗时和测试/覆盖率摘要；前后身份不一致会硬失败。
 - 维护性审计区分硬红线与存量债务：1200/30 零例外；500 行和复杂度 15 使用不可增长、改善即过期的精确棘轮。
-- hotpath baseline 已升级为 schema-v1 完整四 case 合同；缺失、损坏、参数/case 集不一致和非法测量均 fail closed，不再隐式创建基线。
+- hotpath baseline 已升级为 schema-v2 自适应批量计时的完整四 case 合同；缺失、损坏、测量协议/参数/case 集不一致和非法测量均 fail closed，不再隐式创建基线。
 - ECharts 已拆分为多个按需 chunk，Vite manifest 中任何 JavaScript chunk 超过 500 KB 都会失败。
 
-V1 装配式核心重构的完整验收合同见 `COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md`；D0-D3 和后端 generation 协议已落地，离线子进程树 RSS 门禁已启用。D4 的真实数据 A/B/配对 RSS、Web cache/integration 全量 generation 重建和真实 release rollback drill 仍未完成。当前事实以 `CURRENT_ARCHITECTURE.md` 为准。
+V1 装配式核心重构的完整验收合同见 `COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md`；D0-D3、后端/Web cache generation 协议及 14/14 Web cache 全量重建已落地。D4 的真实数据 A/B/配对 RSS 和完整旧 release rollback drill 仍未完成。当前事实以 `CURRENT_ARCHITECTURE.md` 为准。
 
 ## 当前验收矩阵
 
@@ -52,7 +52,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | 架构边界 | 1.9/2.0 | Decision/Engine/RunResult 单轨合同、五 preset、显式 ownership 和后端 atomic generation 已落地；旧双轨模块与 accessor 已删除 |
 | 正确性与回归 | 1.8/2.0 | 完整 V1/Web `1419 passed`；语句/分支联合覆盖率高于 `75%`；真实长窗口仍需 self-hosted 数据 |
 | 可复现性 | 1.9/2.0 | 63 个精确 pins、活动闭包审计、源码/协议/配置/数据身份、Git/dirty-worktree 绑定报告 |
-| 可维护性 | 1.7/2.0 | Ruff 和两套 Mypy 通过；硬热点为零；73 个 500 行文件和 52 个复杂度 15 热点由精确棘轮约束 |
+| 可维护性 | 1.7/2.0 | Ruff 和两套 Mypy 通过；硬热点为零；68 个 500 行文件和 42 个复杂度 15 热点由精确棘轮约束 |
 | 交付与性能 | 1.8/2.0 | full gate、perf/hotpath、前端类型/构建和 500 KB bundle 门禁通过 |
 
 结构化门禁报告：`output/tools/full_quality_gate/v1_fixed_20260715_final.json`。本地报告必须同时满足 `status=completed` 与 `identity_stable=true`，明确标记 dirty worktree 并用内容 hash 绑定；提交后的 release/CI 证据必须重新生成 clean 报告。
@@ -63,8 +63,8 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 - 联合覆盖率高于 `75%` 门槛；精确值记录在结构化 full-gate 报告中。
 - 公共包：`58 passed`、覆盖率 `93%`；wheel/sdist 内容检查和 installed-wheel 三示例 smoke 通过。
 - V1 contract Mypy：13 个合同文件通过；公共包 Mypy：8 个文件通过。
-- maintainability：硬超限 `0`；500 行债务 `73` 个文件 / `57,191` 行。
-- complexity：硬热点 `0`；复杂度 15 热点 `52` 个 / excess `273` / max `29`。
+- maintainability：硬超限 `0`；500 行债务 `68` 个文件 / `53,253` 行。
+- complexity：硬热点 `0`；复杂度 15 热点 `42` 个 / excess `221` / max `29`。
 - perf 聚焦 7 次复测中位数 `0.053s`，相对 `0.054s` baseline 在 20% 容忍预算内；完整子进程树中位峰值 RSS `91.0 MiB`，相对约 `90.1 MiB` baseline 在 5% 预算内。
 - hotpath 四个 canonical case 通过；baseline schema、参数和 case-set 拒绝路径由单测覆盖。Decision/Engine/RunResult 切换已由结构和回归门禁覆盖。
 - 前端最大 manifest-referenced JavaScript chunk `307,105` bytes，门槛 `500,000` bytes。
@@ -73,7 +73,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 
 - session 主链不再持有仓库级锁，但修改模块级可变状态的第三方策略仍需调用方串行化或进程隔离。
 - 500 行和复杂度 15 存量债务必须继续下降，不能把当前精确棘轮解释为“债务清零”。
-- D4 尚缺固定真实数据 A/B 及配对 RSS、Web cache/integration generation 全量重建和真实 release rollback drill；本地离线 RSS 与后端 generation 回切测试不能替代发布认证。
-- Web strategy cache 仍使用固定路径/layout；当前后端 READY/current 协议没有覆盖其全量重建耗时、磁盘占用和失败恢复。
+- D4 尚缺固定真实数据 A/B 及配对 RSS和完整旧 release rollback drill；本地离线 RSS 与 generation 回切测试不能替代发布认证。
+- Web strategy cache 已切换 READY/current 协议并完成 14/14 真实策略全量重建；测得 `1085.47s`、`25,261,630 bytes` generation 和 `8,317,964,288 bytes` 进程树峰值 RSS。
 - 真实数据长窗口依赖带固定数据快照的 self-hosted runner，本地离线 fixture 不能替代该证据。
 - 本地 dirty-worktree 报告可复核当前内容，但不能替代提交后由 CI 产生的 clean release 报告。

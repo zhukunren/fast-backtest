@@ -1,271 +1,139 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { startBacktestRun, fetchBacktestStatus } from '../../api/backtest'
-import { fetchLibraryCatalog, fetchLibraryHealth, libraryExportUrl } from '../../api/library'
-import { fetchLogTail } from '../../api/logs'
-import type {
-  BacktestProgress,
-  BacktestRunResult,
-  BacktestWindow,
-  LibraryCatalogResponse,
-  LibraryHealthResponse,
-  StrategyLibraryItem,
-  WebLogEntry,
-} from '../../types/library'
-import CompareToolbar from './components/CompareToolbar.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
+import { fetchLibraryCatalog } from '../../api/library'
+import type { BacktestProgress, LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
 import StrategyCard from './components/StrategyCard.vue'
-
-const COMPARE_STORAGE_KEY = 'web-frontend-compare-selection'
-const WINDOW_STORAGE_KEY = 'web-frontend-backtest-window'
 
 const loading = ref(true)
 const actionPending = ref(false)
 const error = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
-const health = ref<LibraryHealthResponse | null>(null)
-const compareSelection = ref<string[]>(restoreCompareSelection())
-const backtestWindows = ref<Record<string, BacktestWindow>>(restoreBacktestWindows())
-const backtestProgress = ref<BacktestProgress>({
-  running: false,
-})
-const logsVisible = ref(false)
-const logsLoading = ref(false)
-const logsError = ref('')
-const logEntries = ref<WebLogEntry[]>([])
-const activeLogFile = ref('')
-const logFocusName = ref('')
+const searchQuery = ref('')
+const familyFilter = ref('all')
+const statusFilter = ref('all')
+const sortMode = ref('return_desc')
+const backtestProgress = ref<BacktestProgress>({ running: false })
+const backtestMessage = ref('')
+const runDialogOpen = ref(false)
+const runTargets = ref<StrategyLibraryItem[]>([])
+const runStartDate = ref('')
+const runEndDate = ref('')
+const runDialogError = ref('')
+const runStartInput = ref<HTMLInputElement | null>(null)
 
 let backtestPollTimer: number | null = null
-
-interface LogViewRow {
-  key: string
-  timestamp: string
-  level: string
-  levelClass: string
-  tag: string
-  message: string
-  detail: string
-}
-
-interface CatalogSummaryCard {
-  label: string
-  value: string
-  note: string
-  tone: 'primary' | 'positive' | 'risk' | 'neutral'
-}
+let backtestStatusRequestPending = false
+let awaitingBacktestCompletion = false
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
-const libraryExportCsvUrl = libraryExportUrl('csv')
-const libraryExportJsonUrl = libraryExportUrl('json')
+const overview = computed(() => catalog.value?.overview)
+const filteredItems = computed<StrategyLibraryItem[]>(() => {
+  const query = searchQuery.value.trim().toLowerCase()
+  const rows = items.value.filter((item) => {
+    if (familyFilter.value !== 'all' && item.family !== familyFilter.value) return false
+    if (statusFilter.value !== 'all' && item.status !== statusFilter.value) return false
+    if (!query) return true
+    return [item.name, item.title, item.summary, item.style_label, item.family_label, item.portfolio_label]
+      .map(value => String(value || '').toLowerCase())
+      .join(' ')
+      .includes(query)
+  })
 
-const selectedItems = computed(() => {
-  const byName = new Map(items.value.map(item => [item.name, item]))
-  return compareSelection.value
-    .map(name => byName.get(name))
-    .filter((item): item is StrategyLibraryItem => Boolean(item))
+  if (sortMode.value === 'return_desc') {
+    return rows.slice().sort((left, right) => numberOr(right.cum_return, -Infinity) - numberOr(left.cum_return, -Infinity))
+  }
+  if (sortMode.value === 'drawdown_asc') {
+    return rows.slice().sort((left, right) => Math.abs(numberOr(left.max_drawdown, Infinity)) - Math.abs(numberOr(right.max_drawdown, Infinity)))
+  }
+  if (sortMode.value === 'win_desc') {
+    return rows.slice().sort((left, right) => numberOr(right.win_rate, -Infinity) - numberOr(left.win_rate, -Infinity))
+  }
+  if (sortMode.value === 'trades_desc') {
+    return rows.slice().sort((left, right) => numberOr(right.trade_count, -Infinity) - numberOr(left.trade_count, -Infinity))
+  }
+  if (sortMode.value === 'updated_desc') {
+    return rows.slice().sort((left, right) => String(right.timestamp || '').localeCompare(String(left.timestamp || '')))
+  }
+  return rows.slice().sort((left, right) => String(left.title || left.name).localeCompare(String(right.title || right.name), 'zh-CN'))
 })
 
-const pageCountText = computed(() => {
-  if (loading.value && !catalog.value) return '正在加载...'
-  return `共 ${items.value.length} 个策略`
+const countText = computed(() => {
+  if (loading.value) return '正在同步策略目录'
+  const total = items.value.length
+  const visible = filteredItems.value.length
+  return visible === total ? `${total} 个策略` : `显示 ${visible} / ${total} 个策略`
 })
-
-const statusText = computed(() => `已选 ${selectedItems.value.length} / 4`)
-
+const hasActiveFilters = computed(() => Boolean(
+  searchQuery.value.trim()
+  || familyFilter.value !== 'all'
+  || statusFilter.value !== 'all',
+))
+const latestUpdateText = computed(() => formatDate(overview.value?.latest_timestamp) || '暂无回测记录')
+const completionRateText = computed(() => formatPercent(overview.value?.completion_rate, 0))
+const positiveRateText = computed(() => {
+  const total = Number(overview.value?.total || 0)
+  const positive = Number(overview.value?.positive || 0)
+  return total ? `${((positive / total) * 100).toFixed(0)}% 占比` : '暂无样本'
+})
+const backtestBusy = computed(() => backtestProgress.value.running || actionPending.value)
+const backtestPercent = computed(() => {
+  const total = Number(backtestProgress.value.total || 0)
+  const completed = Number(backtestProgress.value.completed || 0)
+  if (!total) return 0
+  return Math.min(100, Math.max(0, (completed / total) * 100))
+})
 const backtestStatusText = computed(() => {
-  if (!backtestProgress.value.running) return '回测空闲'
+  if (!backtestProgress.value.running) return backtestMessage.value
   const total = Number(backtestProgress.value.total || 0)
   const completed = Number(backtestProgress.value.completed || 0)
   const current = String(backtestProgress.value.current || '').trim()
   const elapsed = Number(backtestProgress.value.elapsed_sec || 0)
-  const parts = [`回测中 ${completed}/${total}`]
-  if (current) parts.push(`当前 ${current}`)
-  if (elapsed > 0) parts.push(`${elapsed.toFixed(1)}s`)
+  const parts = [`${completed}/${total}`]
+  if (current) {
+    const currentItem = items.value.find(item => item.name === current)
+    parts.push(currentItem?.title || current)
+  }
+  if (elapsed > 0) parts.push(`${elapsed.toFixed(0)} 秒`)
   return parts.join(' · ')
 })
-
-const catalogSummaryCards = computed<CatalogSummaryCard[]>(() => {
-  const overview = catalog.value?.overview
-  if (!overview) return []
-
-  const total = Number(overview.total || 0)
-  const completed = Number(overview.completed || 0)
-  const cached = Number(overview.cached || 0)
-  const positive = Number(overview.positive || 0)
-  const highRisk = Number(overview.high_risk || 0)
-  const completionRate = typeof overview.completion_rate === 'number'
-    ? overview.completion_rate
-    : (total ? cached / total : 0)
-  const best = overview.best
-  const bestName = String(best?.title || best?.name || '').trim()
-  const bestReturn = formatPercentValue(best?.cum_return)
-
-  return [
-    {
-      label: '策略总数',
-      value: String(total),
-      note: `${completed} 个已回测`,
-      tone: 'primary',
-    },
-    {
-      label: '缓存覆盖',
-      value: formatPercentValue(completionRate),
-      note: `${cached} 个缓存记录`,
-      tone: 'neutral',
-    },
-    {
-      label: '正收益策略',
-      value: String(positive),
-      note: `平均收益 ${formatPercentValue(overview.avg_return)}`,
-      tone: 'positive',
-    },
-    {
-      label: '高回撤策略',
-      value: String(highRisk),
-      note: '最大回撤不低于 25%',
-      tone: highRisk ? 'risk' : 'neutral',
-    },
-    {
-      label: '最佳策略',
-      value: bestName || '-',
-      note: bestName ? `${bestReturn} · ${formatCatalogTimestamp(overview.latest_timestamp)}` : '暂无完成记录',
-      tone: 'primary',
-    },
-  ]
+const runDialogTitle = computed(() => runTargets.value.length === 1 ? '回测策略' : `回测全部 ${runTargets.value.length} 个策略`)
+const runDialogTargetText = computed(() => {
+  if (runTargets.value.length !== 1) return `本次任务包含 ${runTargets.value.length} 个策略。`
+  const item = runTargets.value[0]
+  return item?.title || item?.name || ''
 })
 
-const governanceCards = computed(() => {
-  const overview = health.value?.overview
-  if (!overview) return []
-  return [
-    { label: '策略目录', value: `${overview.total} 个`, valueClass: '' },
-    { label: '健康', value: `${overview.ok} 个`, valueClass: 'metric-ok' },
-    { label: '需关注', value: `${overview.warning} 个`, valueClass: overview.warning ? 'metric-risk' : '' },
-    { label: '错误', value: `${overview.error} 个`, valueClass: overview.error ? 'metric-risk' : '' },
-    { label: '有效缓存', value: `${overview.valid_cache} 个`, valueClass: '' },
-    { label: '失效缓存', value: `${overview.invalid_cache + overview.failed_cache} 个`, valueClass: overview.invalid_cache + overview.failed_cache ? 'metric-risk' : '' },
-  ]
-})
-
-const governanceNote = computed(() => {
-  const overview = health.value?.overview
-  if (!overview) return '正在读取 `/api/library/health`，用于跟踪配置、模块与缓存状态。'
-  if (overview.error) return `发现 ${overview.error} 个工程配置错误，请优先修复模块路径或 config.ini。`
-  if (overview.warning) return `发现 ${overview.warning} 个缓存治理提醒，可按需清理或重新回测。`
-  return '策略库配置、模块路径与缓存状态均通过当前健康检查。'
-})
-
-const canOpenCompare = computed(() => selectedItems.value.length >= 2 && selectedItems.value.length <= 4)
-const canRunSelected = computed(() => !backtestProgress.value.running && selectedItems.value.length > 0 && !actionPending.value)
-const canRunAll = computed(() => !backtestProgress.value.running && items.value.length > 0 && !actionPending.value)
-const latestBacktestResultMap = computed(() => {
-  const resultMap = new Map<string, BacktestRunResult>()
-  const results = Array.isArray(backtestProgress.value.results) ? backtestProgress.value.results : []
-  for (const result of results) {
-    const name = String(result?.name || '').trim()
-    if (name) resultMap.set(name, result)
-  }
-  return resultMap
-})
-
-const logRows = computed<LogViewRow[]>(() => (
-  logEntries.value
-    .slice()
-    .reverse()
-    .map((entry, index) => ({
-      key: `${String(entry.timestamp || '')}-${String(entry.tag || '')}-${index}`,
-      timestamp: formatLogTimestamp(entry.timestamp),
-      level: normalizeLogLevel(entry.level),
-      levelClass: logLevelClass(entry.level),
-      tag: String(entry.tag || 'web'),
-      message: String(entry.message || '(empty)'),
-      detail: logEntryDetail(entry),
-    }))
-))
-
-function restoreCompareSelection(): string[] {
-  try {
-    const raw = sessionStorage.getItem(COMPARE_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? normalizeNameList(parsed) : []
-  } catch {
-    return []
-  }
+function numberOr(value: number | null | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function saveCompareSelection() {
-  sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(compareSelection.value))
+function formatPercent(value?: number | null, digits = 2, showSign = false): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '-'
+  const sign = showSign && value > 0 ? '+' : ''
+  return `${sign}${(value * 100).toFixed(digits)}%`
 }
 
-function restoreBacktestWindows(): Record<string, BacktestWindow> {
-  try {
-    const raw = sessionStorage.getItem(WINDOW_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return {}
-    const result: Record<string, BacktestWindow> = {}
-    for (const [name, value] of Object.entries(parsed as Record<string, Partial<BacktestWindow>>)) {
-      result[name] = {
-        start_time: normalizeDateInputValue(value?.start_time || ''),
-        end_time: normalizeDateInputValue(value?.end_time || ''),
-      }
-    }
-    return result
-  } catch {
-    return {}
-  }
-}
-
-function saveBacktestWindows() {
-  sessionStorage.setItem(WINDOW_STORAGE_KEY, JSON.stringify(backtestWindows.value))
-}
-
-function normalizeNameList(names: unknown[], limit = Number.MAX_SAFE_INTEGER): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const raw of names) {
-    const name = String(raw || '').trim()
-    if (!name || seen.has(name)) continue
-    seen.add(name)
-    out.push(name)
-    if (out.length >= limit) break
-  }
-  return out
-}
-
-function normalizeDateInputValue(value: string): string {
+function formatDate(value?: string | null): string {
   const text = String(value || '').trim()
-  if (!text) return ''
-  if (/^\d{8}$/.test(text)) {
-    return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
-  return ''
+  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+  return text ? text.replace('T', ' ').slice(0, 10) : ''
 }
 
-function toCompactDate(value: string): string {
-  return normalizeDateInputValue(value).replaceAll('-', '')
+function normalizeDateInput(value: string | null | undefined): string {
+  const text = String(value || '').trim()
+  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : ''
 }
 
-function syncBacktestWindowsWithCatalog() {
-  const next: Record<string, BacktestWindow> = {}
-  for (const item of items.value) {
-    const existing = backtestWindows.value[item.name]
-    next[item.name] = {
-      start_time: normalizeDateInputValue(existing?.start_time || item.start_time || ''),
-      end_time: normalizeDateInputValue(existing?.end_time || item.end_time || ''),
-    }
-  }
-  backtestWindows.value = next
-  saveBacktestWindows()
+function compactDate(value: string): string {
+  return normalizeDateInput(value).replaceAll('-', '')
 }
 
-function windowForStrategy(name: string): BacktestWindow {
-  return backtestWindows.value[name] || {
-    start_time: '',
-    end_time: '',
-  }
+function resetFilters() {
+  searchQuery.value = ''
+  familyFilter.value = 'all'
+  statusFilter.value = 'all'
 }
 
 async function loadCatalog() {
@@ -273,112 +141,131 @@ async function loadCatalog() {
   error.value = ''
   try {
     catalog.value = await fetchLibraryCatalog()
-    syncBacktestWindowsWithCatalog()
-    compareSelection.value = normalizeNameList(
-      compareSelection.value.filter(name => items.value.some(item => item.name === name)),
-      4,
-    )
-    saveCompareSelection()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'unknown_error'
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
     loading.value = false
   }
 }
 
-async function loadHealth() {
-  try {
-    health.value = await fetchLibraryHealth()
-  } catch {
-    health.value = null
-  }
+function openBacktestDialog(item?: StrategyLibraryItem) {
+  if (backtestBusy.value) return
+  const targets = item ? [item] : items.value.slice()
+  if (!targets.length) return
+  runTargets.value = targets
+  const useActualWindow = item?.cache_date_source === 'override'
+  runStartDate.value = item
+    ? normalizeDateInput(useActualWindow ? item.cache_actual_start_time : item.start_time)
+    : ''
+  runEndDate.value = item
+    ? normalizeDateInput(useActualWindow ? item.cache_actual_end_time : item.end_time)
+    : ''
+  runDialogError.value = ''
+  runDialogOpen.value = true
 }
 
-async function refreshCatalog() {
-  await Promise.all([loadCatalog(), loadHealth()])
+function closeBacktestDialog() {
+  if (actionPending.value) return
+  runDialogOpen.value = false
+  runDialogError.value = ''
 }
 
-async function loadBacktestStatus() {
-  try {
-    backtestProgress.value = await fetchBacktestStatus()
-  } catch {
-    backtestProgress.value = { running: false }
-  }
+function handleDialogKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && runDialogOpen.value) closeBacktestDialog()
 }
 
-function formatLogTimestamp(value: unknown): string {
-  const text = String(value || '').trim()
-  return text ? text.replace('T', ' ').slice(0, 19) : '-'
-}
-
-function formatCatalogTimestamp(value: unknown): string {
-  const text = String(value || '').trim()
-  return text ? text.replace('T', ' ').slice(0, 16) : '-'
-}
-
-function formatPercentValue(value?: number | null): string {
-  if (typeof value !== 'number' || Number.isNaN(value)) return '-'
-  return `${(value * 100).toFixed(1)}%`
-}
-
-function normalizeLogLevel(value: unknown): string {
-  const text = String(value || 'INFO').trim().toUpperCase()
-  return ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'].includes(text) ? text : 'INFO'
-}
-
-function logLevelClass(value: unknown): string {
-  return `log-level-${normalizeLogLevel(value).toLowerCase()}`
-}
-
-function logEntryDetail(entry: WebLogEntry): string {
-  const hiddenKeys = new Set(['timestamp', 'level', 'tag', 'message', 'pid', 'logger'])
-  const detail: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(entry)) {
-    if (!hiddenKeys.has(key)) detail[key] = value
-  }
-  const text = JSON.stringify(detail)
-  return text && text !== '{}' ? text : ''
-}
-
-async function loadLogTail(lines = 120) {
-  logsLoading.value = true
-  logsError.value = ''
-  try {
-    const payload = await fetchLogTail(lines)
-    activeLogFile.value = payload.file || ''
-    logEntries.value = Array.isArray(payload.entries) ? payload.entries : []
-  } catch (err) {
-    logsError.value = err instanceof Error ? err.message : 'unknown_error'
-  } finally {
-    logsLoading.value = false
-  }
-}
-
-async function openLogsPanel(name = '') {
-  logFocusName.value = String(name || '').trim()
-  logsVisible.value = true
-  await loadLogTail()
-}
-
-async function toggleLogsPanel() {
-  if (logsVisible.value) {
-    logsVisible.value = false
-    logFocusName.value = ''
+async function submitBacktest() {
+  if (backtestBusy.value || !runTargets.value.length) return
+  const start = compactDate(runStartDate.value)
+  const end = compactDate(runEndDate.value)
+  if (start && end && start > end) {
+    runDialogError.value = '起始日期不能晚于截止日期。'
     return
   }
-  await openLogsPanel()
+
+  for (const item of runTargets.value) {
+    const effectiveStart = start || compactDate(normalizeDateInput(item.start_time))
+    const effectiveEnd = end || compactDate(normalizeDateInput(item.end_time))
+    if (effectiveStart && effectiveEnd && effectiveStart > effectiveEnd) {
+      runDialogError.value = `${item.title || item.name} 的回测区间无效。`
+      return
+    }
+  }
+
+  const names = runTargets.value.map(item => item.name)
+  const dateOverrides: Record<string, { start_time?: string; end_time?: string }> = {}
+  if (start || end) {
+    for (const name of names) {
+      dateOverrides[name] = {}
+      if (start) dateOverrides[name].start_time = start
+      if (end) dateOverrides[name].end_time = end
+    }
+  }
+
+  actionPending.value = true
+  runDialogError.value = ''
+  try {
+    const response = await startBacktestRun({
+      names,
+      ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
+    })
+    if (response.ok) {
+      awaitingBacktestCompletion = true
+      backtestProgress.value = response.data?.progress || {
+        running: true,
+        total: names.length,
+        completed: 0,
+      }
+      backtestMessage.value = `已提交 ${names.length} 个策略。`
+      runDialogOpen.value = false
+      ensureBacktestPolling()
+      await syncBacktestStatus()
+      return
+    }
+    if (response.status === 409 && response.data?.progress) {
+      awaitingBacktestCompletion = true
+      backtestProgress.value = response.data.progress
+      runDialogOpen.value = false
+      ensureBacktestPolling()
+      return
+    }
+    runDialogError.value = response.data?.error || '回测启动失败，请稍后重试。'
+  } catch (reason) {
+    runDialogError.value = reason instanceof Error ? reason.message : '回测启动失败，请稍后重试。'
+  } finally {
+    actionPending.value = false
+  }
+}
+
+async function syncBacktestStatus() {
+  if (backtestStatusRequestPending) return
+  backtestStatusRequestPending = true
+  const wasRunning = backtestProgress.value.running
+  try {
+    backtestProgress.value = await fetchBacktestStatus()
+    if (backtestProgress.value.running) {
+      awaitingBacktestCompletion = true
+      ensureBacktestPolling()
+      return
+    }
+    if (wasRunning || awaitingBacktestCompletion) {
+      awaitingBacktestCompletion = false
+      stopBacktestPolling()
+      const failed = (backtestProgress.value.results ?? []).filter(result => String(result.status || '').includes('failed')).length
+      backtestMessage.value = failed ? `回测完成，${failed} 个策略失败。` : '回测完成，结果已更新。'
+      await loadCatalog()
+    }
+  } catch {
+    if (wasRunning) backtestMessage.value = '回测状态同步失败，正在重试。'
+  } finally {
+    backtestStatusRequestPending = false
+  }
 }
 
 function ensureBacktestPolling() {
   if (backtestPollTimer != null) return
-  backtestPollTimer = window.setInterval(async () => {
-    const wasRunning = backtestProgress.value.running
-    await loadBacktestStatus()
-    if (wasRunning && !backtestProgress.value.running) {
-      await loadCatalog()
-      await loadHealth()
-      stopBacktestPolling()
-    }
+  backtestPollTimer = window.setInterval(() => {
+    void syncBacktestStatus()
   }, 2000)
 }
 
@@ -388,248 +275,204 @@ function stopBacktestPolling() {
   backtestPollTimer = null
 }
 
-function toggleCompareSelection(name: string) {
-  if (compareSelection.value.includes(name)) {
-    compareSelection.value = compareSelection.value.filter(item => item !== name)
-  } else {
-    if (compareSelection.value.length >= 4) {
-      window.alert('最多同时对比 4 个策略。')
-      return
-    }
-    compareSelection.value = [...compareSelection.value, name]
+watch(runDialogOpen, async (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
+  if (open) {
+    await nextTick()
+    runStartInput.value?.focus()
   }
-  saveCompareSelection()
-}
-
-function removeCompareSelection(name: string) {
-  compareSelection.value = compareSelection.value.filter(item => item !== name)
-  saveCompareSelection()
-}
-
-function clearCompareSelection() {
-  compareSelection.value = []
-  saveCompareSelection()
-}
-
-function updateBacktestWindow(payload: { name: string; field: 'start_time' | 'end_time'; value: string }) {
-  backtestWindows.value = {
-    ...backtestWindows.value,
-    [payload.name]: {
-      ...windowForStrategy(payload.name),
-      [payload.field]: normalizeDateInputValue(payload.value),
-    },
-  }
-  saveBacktestWindows()
-}
-
-function collectDateOverrides(names: string[]) {
-  const overrides: Record<string, { start_time?: string; end_time?: string }> = {}
-  for (const name of normalizeNameList(names)) {
-    const windowValue = windowForStrategy(name)
-    const start = toCompactDate(windowValue.start_time)
-    const end = toCompactDate(windowValue.end_time)
-    if (start && end && start > end) {
-      throw new Error(`${name} 的起始时间不能晚于截止时间`)
-    }
-    if (!start && !end) continue
-    overrides[name] = {}
-    if (start) overrides[name].start_time = start
-    if (end) overrides[name].end_time = end
-  }
-  return overrides
-}
-
-async function startBacktest(names: string[]) {
-  const normalized = normalizeNameList(names)
-  if (!normalized.length) {
-    window.alert('没有可回测的策略。')
-    return
-  }
-  if (backtestProgress.value.running || actionPending.value) {
-    window.alert('已有回测任务在运行，请稍候。')
-    return
-  }
-
-  let dateOverrides: Record<string, { start_time?: string; end_time?: string }> = {}
-  try {
-    dateOverrides = collectDateOverrides(normalized)
-  } catch (err) {
-    window.alert(err instanceof Error ? err.message : '回测区间无效。')
-    return
-  }
-
-  actionPending.value = true
-  try {
-    const response = await startBacktestRun({
-      names: normalized,
-      date_overrides: dateOverrides,
-    })
-    if (response.ok) {
-      backtestProgress.value = response.data?.progress || {
-        running: true,
-        total: normalized.length,
-        completed: 0,
-      }
-      ensureBacktestPolling()
-      await loadBacktestStatus()
-      return
-    }
-    if (response.status === 409 && response.data?.progress) {
-      backtestProgress.value = response.data.progress
-      ensureBacktestPolling()
-      window.alert('已有回测任务在运行，请稍候。')
-      return
-    }
-    const errorMessage = response.data?.error ? `启动回测失败：${response.data.error}` : '启动回测失败，请稍后重试。'
-    window.alert(errorMessage)
-  } finally {
-    actionPending.value = false
-  }
-}
-
-function openComparePage() {
-  if (!canOpenCompare.value) return
-  const raw = selectedItems.value.map(item => item.name).join(',')
-  window.location.assign(`/compare?names=${encodeURIComponent(raw)}`)
-}
+})
 
 onMounted(async () => {
-  await Promise.all([loadCatalog(), loadBacktestStatus(), loadHealth()])
-  if (backtestProgress.value.running) {
-    ensureBacktestPolling()
-  }
+  window.addEventListener('keydown', handleDialogKeydown)
+  await Promise.all([loadCatalog(), syncBacktestStatus()])
 })
 
 onBeforeUnmount(() => {
   stopBacktestPolling()
+  document.body.style.overflow = ''
+  window.removeEventListener('keydown', handleDialogKeydown)
 })
 </script>
 
 <template>
-  <section class="catalog-layout">
-    <header class="page-head">
-      <div class="page-head-main">
-        <p class="eyebrow">Strategy Library</p>
+  <section class="strategy-index">
+    <header class="strategy-hero">
+      <div>
+        <p class="strategy-kicker">STRATEGY RESEARCH / A-SHARE</p>
         <h1>策略库</h1>
-        <p class="intro">
-          集中查看策略回测结果、设置单卡回测区间，并发起批量回测或多策略对比。
-        </p>
+        <p class="strategy-hero-meta">{{ countText }} · 最近回测 {{ latestUpdateText }}</p>
       </div>
-      <div class="page-side">
-        <div class="page-count">{{ pageCountText }}</div>
-        <div class="page-side-actions">
-          <button class="secondary-btn" type="button" :disabled="loading || actionPending" @click="refreshCatalog">
-            {{ loading ? '加载中...' : '刷新目录' }}
-          </button>
-        </div>
-      </div>
+      <button
+        class="catalog-run-all"
+        type="button"
+        :disabled="loading || !items.length || backtestBusy"
+        @click="openBacktestDialog()"
+      >
+        <span aria-hidden="true">&#9654;</span>
+        {{ backtestBusy ? '回测运行中' : '回测全部' }}
+      </button>
     </header>
 
-    <section v-if="catalogSummaryCards.length" class="catalog-summary-strip" aria-label="策略库概览">
-      <article
-        v-for="card in catalogSummaryCards"
-        :key="card.label"
-        class="catalog-summary-item"
-        :class="`catalog-summary-${card.tone}`"
-      >
-        <span class="catalog-summary-label">{{ card.label }}</span>
-        <strong class="catalog-summary-value">{{ card.value }}</strong>
-        <span class="catalog-summary-note">{{ card.note }}</span>
-      </article>
+    <section class="strategy-overview" aria-label="策略库概览">
+      <div class="overview-metric">
+        <span>策略总数</span>
+        <strong>{{ overview?.total ?? '-' }}</strong>
+        <small>{{ overview?.waiting ?? 0 }} 个待回测</small>
+      </div>
+      <div class="overview-metric">
+        <span>已有结果</span>
+        <strong>{{ overview?.completed ?? overview?.cached ?? '-' }}</strong>
+        <small>{{ completionRateText }} 覆盖</small>
+      </div>
+      <div class="overview-metric">
+        <span>正收益</span>
+        <strong class="metric-positive">{{ overview?.positive ?? '-' }}</strong>
+        <small>{{ positiveRateText }}</small>
+      </div>
+      <div class="overview-metric">
+        <span>平均累计收益</span>
+        <strong :class="numberOr(overview?.avg_return, 0) >= 0 ? 'metric-positive' : 'metric-negative'">
+          {{ formatPercent(overview?.avg_return, 2, true) }}
+        </strong>
+        <small>策略简单平均</small>
+      </div>
+      <div class="overview-leader">
+        <span>领先策略</span>
+        <a v-if="overview?.best?.name" :href="`/strategy/${encodeURIComponent(overview.best.name)}`">
+          <strong>{{ overview.best.title || overview.best.name }}</strong>
+          <small :class="numberOr(overview.best.cum_return, 0) >= 0 ? 'metric-positive' : 'metric-negative'">
+            {{ formatPercent(overview.best.cum_return, 2, true) }} <span aria-hidden="true">&#8594;</span>
+          </small>
+        </a>
+        <strong v-else>-</strong>
+      </div>
     </section>
 
-    <CompareToolbar
-      :items="selectedItems"
-      :status-text="statusText"
-      :backtest-status-text="backtestStatusText"
-      :can-open-compare="canOpenCompare"
-      :can-run-selected="canRunSelected"
-      :can-run-all="canRunAll"
-      @remove="removeCompareSelection"
-      @clear="clearCompareSelection"
-      @open-compare="openComparePage"
-      @run-selected="startBacktest(compareSelection)"
-      @run-all="startBacktest(items.map(item => item.name))"
-    />
-
-    <section class="log-service-card" :class="{ 'log-service-card-open': logsVisible }">
-      <div class="log-service-head">
-        <div>
-          <p class="eyebrow">WEB Logs</p>
-          <h2>日志服务</h2>
-          <p class="log-service-note">
-            记录回测启动、执行完成、失败原因与 API 错误{{ logFocusName ? `；当前关注 ${logFocusName}` : '' }}。
-          </p>
-        </div>
-        <div class="log-service-actions">
-          <span v-if="activeLogFile" class="log-file-pill">{{ activeLogFile }}</span>
-          <button class="secondary-btn" type="button" :disabled="logsLoading" @click="toggleLogsPanel">
-            {{ logsVisible ? '收起日志' : '查看日志' }}
-          </button>
-          <button v-if="logsVisible" class="secondary-btn" type="button" :disabled="logsLoading" @click="loadLogTail()">
-            {{ logsLoading ? '读取中...' : '刷新日志' }}
-          </button>
-        </div>
+    <section v-if="backtestProgress.running || backtestMessage" class="catalog-run-status" aria-live="polite">
+      <div class="catalog-run-status-copy">
+        <span class="run-status-indicator" :class="{ 'is-running': backtestProgress.running }" aria-hidden="true"></span>
+        <strong>{{ backtestProgress.running ? '正在回测' : '回测状态' }}</strong>
+        <span>{{ backtestStatusText }}</span>
       </div>
-      <div v-if="logsVisible" class="log-service-body">
-        <div v-if="logsLoading" class="log-empty">正在读取 `/api/logs/tail` ...</div>
-        <div v-else-if="logsError" class="log-error">日志读取失败：{{ logsError }}</div>
-        <div v-else-if="!logRows.length" class="log-empty">暂无 WEB 日志。</div>
-        <div v-else class="log-list">
-          <article v-for="row in logRows" :key="row.key" class="log-row">
-            <div class="log-row-meta">
-              <time>{{ row.timestamp }}</time>
-              <span class="log-level" :class="row.levelClass">{{ row.level }}</span>
-              <span class="log-tag">{{ row.tag }}</span>
+      <div v-if="backtestProgress.running" class="catalog-run-progress" aria-hidden="true">
+        <span :style="{ width: `${backtestPercent}%` }"></span>
+      </div>
+    </section>
+
+    <section class="catalog-toolbar" aria-label="筛选与排序">
+      <div class="catalog-filter-grid">
+        <label class="strategy-search">
+          <span>搜索</span>
+          <input v-model="searchQuery" type="search" placeholder="名称、代码或策略风格" />
+        </label>
+        <label>
+          <span>来源</span>
+          <select v-model="familyFilter">
+            <option v-for="option in catalog?.filters.families ?? []" :key="option.value" :value="option.value">
+              {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
+            </option>
+          </select>
+        </label>
+        <label>
+          <span>状态</span>
+          <select v-model="statusFilter">
+            <option v-for="option in catalog?.filters.statuses ?? []" :key="option.value" :value="option.value">
+              {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
+            </option>
+          </select>
+        </label>
+        <label>
+          <span>排序</span>
+          <select v-model="sortMode">
+            <option value="return_desc">累计收益从高到低</option>
+            <option value="drawdown_asc">最大回撤从低到高</option>
+            <option value="win_desc">胜率从高到低</option>
+            <option value="trades_desc">交易数从高到低</option>
+            <option value="updated_desc">最近回测优先</option>
+            <option value="name">策略名称</option>
+          </select>
+        </label>
+      </div>
+      <div class="catalog-toolbar-meta">
+        <span>{{ countText }}</span>
+        <button v-if="hasActiveFilters" type="button" @click="resetFilters">清除筛选</button>
+      </div>
+    </section>
+
+    <div v-if="loading" class="strategy-table-shell strategy-skeleton" aria-label="正在加载策略">
+      <div v-for="index in 6" :key="index" class="skeleton-row"><span></span><span></span><span></span></div>
+    </div>
+    <div v-else-if="error" class="catalog-state catalog-state-error" role="alert">
+      <strong>策略目录加载失败</strong>
+      <p>{{ error }}</p>
+      <button type="button" @click="loadCatalog">重新加载</button>
+    </div>
+    <div v-else-if="!items.length" class="catalog-state">
+      <strong>策略库为空</strong>
+      <p>当前没有可展示的策略记录。</p>
+    </div>
+    <div v-else-if="!filteredItems.length" class="catalog-state">
+      <strong>没有匹配的策略</strong>
+      <p>当前筛选条件未返回结果。</p>
+      <button type="button" @click="resetFilters">清除筛选</button>
+    </div>
+    <section v-else class="strategy-table-shell" role="table" aria-label="策略回测结果">
+      <div class="strategy-table-head" role="row">
+        <span role="columnheader">策略 / 核心逻辑</span>
+        <span role="columnheader">净值走势</span>
+        <span role="columnheader">累计收益</span>
+        <span role="columnheader">最大回撤</span>
+        <span role="columnheader">胜率</span>
+        <span role="columnheader">交易数</span>
+        <span role="columnheader">最近回测</span>
+        <span role="columnheader" class="sr-only">操作</span>
+      </div>
+      <div class="strategy-table-body" role="rowgroup">
+        <StrategyCard
+          v-for="item in filteredItems"
+          :key="item.name"
+          :item="item"
+          :running="backtestProgress.running && backtestProgress.current === item.name"
+          :run-disabled="backtestBusy"
+          @run="openBacktestDialog(item)"
+        />
+      </div>
+    </section>
+
+    <Teleport to="body">
+      <div v-if="runDialogOpen" class="backtest-dialog-backdrop" @mousedown.self="closeBacktestDialog">
+        <section class="backtest-dialog" role="dialog" aria-modal="true" aria-labelledby="backtest-dialog-title">
+          <header class="backtest-dialog-head">
+            <div>
+              <p>BACKTEST WINDOW</p>
+              <h2 id="backtest-dialog-title">{{ runDialogTitle }}</h2>
+              <span>{{ runDialogTargetText }}</span>
             </div>
-            <p class="log-message">{{ row.message }}</p>
-            <pre v-if="row.detail" class="log-detail">{{ row.detail }}</pre>
-          </article>
-        </div>
-      </div>
-    </section>
+            <button type="button" title="关闭" aria-label="关闭回测窗口" :disabled="actionPending" @click="closeBacktestDialog">&times;</button>
+          </header>
 
-    <section class="log-service-card governance-card">
-      <div class="log-service-head">
-        <div>
-          <p class="eyebrow">Governance</p>
-          <h2>策略库健康与导出</h2>
-          <p class="log-service-note">{{ governanceNote }}</p>
-        </div>
-        <div class="log-service-actions">
-          <a class="secondary-btn" :href="libraryExportCsvUrl" target="_blank" rel="noreferrer">导出目录 CSV</a>
-          <a class="secondary-btn" :href="libraryExportJsonUrl" target="_blank" rel="noreferrer">导出 JSON</a>
-        </div>
-      </div>
-      <div v-if="governanceCards.length" class="metric-list governance-metrics">
-        <div v-for="card in governanceCards" :key="card.label" class="metric-tile">
-          <span class="metric-tile-label">{{ card.label }}</span>
-          <span class="metric-tile-value" :class="card.valueClass">{{ card.value }}</span>
-        </div>
-      </div>
-      <div v-else class="log-empty">暂无健康检查结果。</div>
-    </section>
+          <div class="backtest-dialog-fields">
+            <label>
+              <span>起始日期</span>
+              <input ref="runStartInput" v-model="runStartDate" type="date" :disabled="actionPending" />
+            </label>
+            <label>
+              <span>截止日期</span>
+              <input v-model="runEndDate" type="date" :disabled="actionPending" />
+            </label>
+          </div>
+          <p v-if="runDialogError" class="backtest-dialog-error" role="alert">{{ runDialogError }}</p>
 
-    <div v-if="loading" class="empty-state">正在加载 `/api/library` ...</div>
-    <div v-else-if="error" class="error-state">
-      加载目录失败：{{ error }}。请确认 Flask 服务已启动且 `/api/library` 可访问。
-    </div>
-    <div v-else-if="!items.length" class="empty-state">当前策略库为空。</div>
-    <div v-else class="strategy-grid">
-      <StrategyCard
-        v-for="item in items"
-        :key="item.name"
-        :item="item"
-        :selected="compareSelection.includes(item.name)"
-        :running="backtestProgress.running && backtestProgress.current === item.name"
-        :run-disabled="backtestProgress.running || actionPending"
-        :window-value="windowForStrategy(item.name)"
-        :latest-run-result="latestBacktestResultMap.get(item.name) || null"
-        @run="startBacktest([item.name])"
-        @toggle-compare="toggleCompareSelection"
-        @update-window="updateBacktestWindow"
-        @open-logs="openLogsPanel"
-      />
-    </div>
+          <footer class="backtest-dialog-actions">
+            <button class="dialog-secondary" type="button" :disabled="actionPending" @click="closeBacktestDialog">取消</button>
+            <button class="dialog-primary" type="button" :disabled="actionPending" @click="submitBacktest">
+              <span aria-hidden="true">&#9654;</span>
+              {{ actionPending ? '提交中...' : '开始回测' }}
+            </button>
+          </footer>
+        </section>
+      </div>
+    </Teleport>
   </section>
 </template>

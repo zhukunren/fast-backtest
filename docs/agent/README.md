@@ -10,9 +10,8 @@ Last verified: 2026-07-14
 ## 当前唯一入口
 
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - canonical Codex-only 工作流；定义主命令、引擎可比性、campaign、冻结 shortlist、一次 sealed holdout 与 Bonferroni 门槛。
-- `tools/codex_strategy.py` - Codex 发起单候选 `backtest` / `validate` 的隔离 worker 入口。
+- `tools/codex_strategy.py` - Codex 发起单候选 `backtest` / `validate` 的可信本地高性能入口；独立进程运行并支持 Joblib 全核并行。
 - `tools/codex_campaign.py` - Codex campaign `protocol-hash` / `init` / `status` / `freeze` 研究治理入口。
-- `docs/agent/AI_STRATEGY_FACTORY.md` - 策略模板、生成与迭代背景说明；发生冲突时以 `CODEX_ONLY_WORKFLOW.md` 为准。
 - `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - 底层单候选 runner 产物合同；不是主动 agent 入口。
 - `docs/validation/strategy_validation.md` - diagnostic validation 与 sealed holdout 的统计语义。
 - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - `generated / validated / builtin` 写入与审批边界。
@@ -22,7 +21,7 @@ Last verified: 2026-07-14
 ```powershell
 $sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
 python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
-python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo --start-time 20240102 --end-time 20251231 --campaign-id demo_20260714 --candidate-id c001 --override portfolio.engine=legacy
+python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo --start-time 20240102 --end-time 20251231 --n-jobs auto --campaign-id demo_20260714 --candidate-id c001 --override portfolio.engine=legacy
 python tools/codex_campaign.py status --campaign-id demo_20260714
 ```
 
@@ -40,7 +39,7 @@ python tools/codex_campaign.py status --campaign-id demo_20260714
 
 ## Deprecated Compatibility
 
-以下文档和实现保留给旧脚本、旧产物读取和定向兼容测试，不再是推荐入口：
+以下短索引、合同和实现保留给旧脚本、旧产物读取和定向兼容测试，不再是推荐入口：
 
 - `docs/agent/RUNBOOK.md`
 - `docs/agent/CLI_CONTRACT.md`
@@ -50,15 +49,11 @@ python tools/codex_campaign.py status --campaign-id demo_20260714
 - `python -m integrations.agent_runtime.cli ...`
 - `python -m integrations.agent_runtime.mcp_server ...`
 
-这些 surface 不得新增主动决策、候选记忆或晋级权威。历史设计和 dry-run 记录继续保留，
-但其中的“未来 canonical path”“CLI first”或 OpenClaw 操作建议均已被
-`CODEX_ONLY_WORKFLOW.md` 取代。
+这些 surface 不得新增主动决策、候选记忆或晋级权威。历史设计由 Git 保存；活动树中的
+“未来 canonical path”“CLI first”或 OpenClaw 操作建议均已由 `CODEX_ONLY_WORKFLOW.md` 取代。
 
-## 历史文档
+## 兼容合同
 
-- `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - 早期 agent 化变更规则。
-- `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md` - 早期阶段冻结记录。
-- `docs/agent/archive/DRY_RUN_2026-04-22.md` - 首轮 dry run 历史记录。
 - `docs/agent/CLI_CONTRACT.md` - deprecated `agent_runtime` CLI payload 合同。
 - `docs/agent/MCP_CONTRACT.md` - deprecated MCP-style payload 合同。
 

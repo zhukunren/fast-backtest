@@ -324,16 +324,6 @@ def _stats_from_returns(
         "volatility": round(volatility, 6),
     }
 
-def _benchmark_values_for_market_state(nv_data: dict[str, Any], strategy_values: list[float]) -> tuple[list[float], str, str]:
-    raw_benchmark = nv_data.get("benchmark_net_value")
-    if isinstance(raw_benchmark, list) and len(raw_benchmark) == len(strategy_values):
-        values = [_coerce_finite_float(item) for item in raw_benchmark]
-        if all(value is not None and value > 0 for value in values):
-            return [float(value) for value in values if value is not None], "benchmark", str(
-                nv_data.get("benchmark_label") or "benchmark"
-            )
-    return list(strategy_values), "strategy_fallback", "策略净值代用"
-
 def _market_state_bucket(
     observations: list[dict[str, Any]],
     *,
@@ -452,7 +442,16 @@ def _record_number(record: dict[str, Any], keys: tuple[str, ...]) -> float | Non
     return None
 
 def _record_date_key(record: dict[str, Any]) -> str:
-    for key in ("trade_date", "date", "日期", "成交日期", "买入日期", "卖出日期"):
+    for key in (
+        "trade_date",
+        "date",
+        "日期",
+        "成交日期",
+        "卖出日",
+        "卖出日期",
+        "买入日",
+        "买入日期",
+    ):
         value = record.get(key)
         date_key = _normalize_yyyymmdd_text(value)
         if date_key:

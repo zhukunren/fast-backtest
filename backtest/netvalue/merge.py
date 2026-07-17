@@ -18,7 +18,6 @@ from ..evaluation.trade_segment_summary import (
     build_trade_segments_summary_df,
 )
 from ..risk_control import apply_risk_control
-from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_fills, build_slot_broker_risk_orders
 from ..trade_calendar import normalize_trade_days_index
 from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
 from .result import NetValueMergeResult, PositionAccountingResult
@@ -229,36 +228,6 @@ def _build_single_merged_df(name: str, df: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
-def _resolve_trailing_price_tail_end(df: pd.DataFrame) -> pd.Timestamp | None:
-    if df is None or df.empty or COL_TRADE_DATE not in df.columns:
-        return None
-    if "open" not in df.columns and "close" not in df.columns:
-        return None
-    temp = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-    if temp is df:
-        temp = df.copy()
-    if not temp[COL_TRADE_DATE].is_monotonic_increasing:
-        temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-    open_valid = (
-        pd.to_numeric(temp["open"], errors="coerce").notna()
-        if "open" in temp.columns
-        else pd.Series(False, index=temp.index)
-    )
-    close_valid = (
-        pd.to_numeric(temp["close"], errors="coerce").notna()
-        if "close" in temp.columns
-        else pd.Series(False, index=temp.index)
-    )
-    price_valid = open_valid | close_valid
-    if not bool(price_valid.any()):
-        return None
-    valid_positions = np.flatnonzero(price_valid.to_numpy(dtype=bool, copy=False))
-    last_valid_pos = int(valid_positions[-1])
-    if last_valid_pos >= len(temp) - 1:
-        return None
-    return pd.Timestamp(temp.iloc[last_valid_pos][COL_TRADE_DATE]).normalize()
-
-
 def _process_trading_frames(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
@@ -369,6 +338,12 @@ def _build_slot_broker_artifacts(
 ) -> tuple[pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None, pd.DataFrame | None]:
     if not collect_ledger_artifacts:
         return None, None, None, None
+    from ..slot_broker import (
+        build_slot_broker_orders_and_fills,
+        build_slot_broker_risk_fills,
+        build_slot_broker_risk_orders,
+    )
+
     slot_orders = {
         name: result.orders_df
         for name, result in accounting_results.items()

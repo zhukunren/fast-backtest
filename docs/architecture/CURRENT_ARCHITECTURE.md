@@ -128,6 +128,15 @@ SignalDecisionPipeline
 - mode-specific 重依赖延迟导入。
 - `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
 
+### 6.1 可选运行时导入边界
+
+- `legacy + curve` 黄金路径不得加载 broker preset、slot-broker 账本投影、现金执行、
+  fixed rebalance、single 或 assess 专属模块。
+- 可选 engine 的包级公开 API 使用惰性导出；共享模块只允许在确认进入对应行为分支后导入
+  可选实现，不能通过 `__init__.py` 重导出把整套实现带入默认路径。
+- `tests/test_runtime_import_footprint.py` 运行真实离线回测并检查禁入模块，同时把 V1 本地模块
+  数量门禁为 `117`。该预算只允许降低；提高预算必须先记录新增产品职责和不可复用现有边界的原因。
+
 ## 7. Web 与输出
 
 `web/execution.py` 调用 session facade，只接受 `RunResult`。`web/exporter.py` 从显式
@@ -144,17 +153,21 @@ run metadata、compiled plan、research audit、robustness 和 artifact manifest
 `scope=session_complete`。协议失败时 session fail closed，旧 current 不变。完成后仍会追加的
 `run_log`/`run_events` 是 `external_append_only`，不进入 immutable generation。
 
-Web strategy cache 的固定路径/layout 尚未迁移到 generation，integration/Web cache 全量重建的
-耗时、磁盘占用和失败恢复也未测量。generation 指针回切测试只验证后端 reader/writer 原语，
-不能替代 D4 的真实 release rollback drill。
+Web strategy cache 已在每个 `web/strategy_library/<name>/web_cache/` 下切换到同一
+`v1-schema-v2` generation 协议。成功、无信号和失败结果都原子发布；reader 固定一次逻辑读取的
+generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。2026-07-16 已完成 14/14
+真实策略全量重建与严格健康检查，耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、
+进程树峰值 RSS `8,317,964,288 bytes`。READY generation 的显式回切只验证 cache reader/writer
+原语，仍不能替代 D4 的完整旧 release rollback drill。
 
 ## 8. 验证边界
 
 - 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py` 和 `test_run_protocol_artifacts.py`。
+- 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和 75% 语句/分支联合覆盖率。
 - 类型：严格 V1 contract Mypy（当前 13 个合同文件）与独立公共包 Mypy。
 - 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
-- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema/rows/repeat 和四项完整 case 集，缺失、损坏、参数或 case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
+- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
 - 交付：依赖闭包、前端 build/bundle、release audit 和带工作树身份检查的 full gate。
 
 主命令：

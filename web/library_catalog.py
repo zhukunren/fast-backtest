@@ -5,6 +5,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from backtest.artifacts import ArtifactGenerationError
+from web.cache_generation import (
+    WebCacheSnapshot,
+    resolve_current_web_cache,
+    web_cache_current_pointer_path,
+)
 from web.library_metadata import (
     LIBRARY_ROOT,
     _FAMILY_FILTER_ORDER,
@@ -41,8 +47,48 @@ from web.library_metadata import (
 
 get_library_net_value: Any = None
 
-def _cache_dir(name: str) -> Path:
-    return LIBRARY_ROOT / name / "cache"
+def _resolve_library_cache_context(
+    name: str,
+) -> tuple[WebCacheSnapshot | None, dict[str, Any]]:
+    strategy_dir = LIBRARY_ROOT / name
+    try:
+        snapshot = resolve_current_web_cache(strategy_dir)
+    except ArtifactGenerationError as exc:
+        return None, {
+            "ok": False,
+            "has_pointer": web_cache_current_pointer_path(strategy_dir).is_file(),
+            "generation_id": "",
+            "cache_dir": "",
+            "artifact_count": 0,
+            "size_bytes": 0,
+            "error": str(exc),
+        }
+    summary = snapshot.manifest.get("summary")
+    summary = summary if isinstance(summary, dict) else {}
+    return snapshot, {
+        "ok": True,
+        "has_pointer": True,
+        "generation_id": snapshot.generation_id,
+        "cache_dir": str(snapshot.cache_dir),
+        "artifact_count": int(summary.get("artifact_count") or 0),
+        "size_bytes": int(summary.get("size_bytes") or 0),
+        "error": "",
+    }
+
+
+def _resolve_library_cache_snapshot(name: str) -> WebCacheSnapshot | None:
+    snapshot, _ = _resolve_library_cache_context(name)
+    return snapshot
+
+
+def _snapshot_artifact_path(
+    snapshot: WebCacheSnapshot,
+    filename: str,
+) -> Path | None:
+    try:
+        return snapshot.artifact_path(filename)
+    except (ArtifactGenerationError, KeyError):
+        return None
 
 
 def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: Any) -> bool:
@@ -126,9 +172,37 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
             "source": str(strat_cfg.get("panel.source") or "").strip(),
         }
     if "mysql.daily_fields" in strat_cfg:
-        static["mysql"] = {
-            "daily_fields": _split_csv_text(strat_cfg.get("mysql.daily_fields")),
-        }
+        static.setdefault("mysql", {})["daily_fields"] = _split_csv_text(
+            strat_cfg.get("mysql.daily_fields")
+        )
+    if "mysql.etf_db" in strat_cfg:
+        static.setdefault("mysql", {})["etf_db"] = str(
+            strat_cfg.get("mysql.etf_db") or ""
+        ).strip()
+
+    fixed_rebalance_keys = (
+        "target_weights",
+        "symbol_type",
+        "rebalance_frequency",
+        "rebalance_dates",
+        "buy_price_col",
+        "sell_price_col",
+        "mark_price_col",
+        "normalize_weights",
+    )
+    fixed_rebalance: dict[str, Any] = {}
+    for key in fixed_rebalance_keys:
+        config_key = f"fixed_rebalance.{key}"
+        if config_key not in strat_cfg:
+            continue
+        value: Any = str(strat_cfg.get(config_key) or "").strip()
+        if key == "rebalance_dates":
+            value = _split_csv_text(value)
+        elif key == "normalize_weights":
+            value = _parse_bool_text(value)
+        fixed_rebalance[key] = value
+    if fixed_rebalance:
+        static["fixed_rebalance"] = fixed_rebalance
     return static
 
 
@@ -331,9 +405,16 @@ def _cached_meta_config_compatible(
     return _legacy_cache_config_compatible(cached_meta, strat_cfg)
 
 
-def _read_cached_meta_raw(name: str) -> dict[str, Any] | None:
-    p = _cache_dir(name) / "meta.json"
-    if not p.is_file():
+def _read_cached_meta_raw(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    p = _snapshot_artifact_path(snapshot, "meta.json")
+    if p is None or not p.is_file():
         return None
     try:
         meta = json.loads(p.read_text(encoding="utf-8"))
@@ -344,8 +425,13 @@ def _read_cached_meta_raw(name: str) -> dict[str, Any] | None:
     return meta
 
 
-def _read_cached_meta(name: str, *, expected_module: Any = "") -> dict[str, Any] | None:
-    meta = _read_cached_meta_raw(name)
+def _read_cached_meta(
+    name: str,
+    *,
+    expected_module: Any = "",
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    meta = _read_cached_meta_raw(name, snapshot=snapshot)
     if meta is None:
         return None
     if not _cached_meta_matches_module(meta, expected_module):
@@ -427,20 +513,34 @@ def _cache_incompatibility_reason(
     return "关键配置不一致"
 
 
-def diagnose_library_cache(name: str) -> dict[str, Any]:
+def _diagnose_library_cache(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None,
+    generation_diag: dict[str, Any],
+) -> dict[str, Any]:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
-    cache_dir = _cache_dir(name)
     base: dict[str, Any] = {
         "name": name,
         "cache_status": "missing",
         "cache_reason": "",
-        "has_cache_dir": cache_dir.is_dir(),
+        "has_cache_dir": bool(generation_diag.get("ok")),
+        "cache_generation_id": str(generation_diag.get("generation_id") or ""),
+        "cache_artifact_count": int(generation_diag.get("artifact_count") or 0),
+        "cache_size_bytes": int(generation_diag.get("size_bytes") or 0),
         "cache_actual_start_time": "",
         "cache_actual_end_time": "",
         "cache_date_source": "",
     }
-    if not cache_dir.is_dir():
+    if not bool(generation_diag.get("ok")):
+        if bool(generation_diag.get("has_pointer")):
+            base.update({
+                "cache_status": "invalid",
+                "cache_reason": str(generation_diag.get("error") or "Web cache generation 校验失败"),
+            })
+        else:
+            base["cache_reason"] = "缺少 schema-v2 Web cache current generation"
         return base
     if not cfg_path.is_file():
         base.update({
@@ -458,7 +558,7 @@ def diagnose_library_cache(name: str) -> dict[str, Any]:
         return base
 
     strat_cfg = _parse_strategy_config(cfg_path)
-    cached_meta = _read_cached_meta_raw(name)
+    cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
     window = _cached_meta_window(cached_meta)
     base["cache_actual_start_time"] = window["start_time"]
     base["cache_actual_end_time"] = window["end_time"]
@@ -492,19 +592,35 @@ def diagnose_library_cache(name: str) -> dict[str, Any]:
     return base
 
 
-def _cache_compatible_with_config(name: str) -> bool:
+def diagnose_library_cache(name: str) -> dict[str, Any]:
+    snapshot, generation_diag = _resolve_library_cache_context(name)
+    return _diagnose_library_cache(
+        name,
+        snapshot=snapshot,
+        generation_diag=generation_diag,
+    )
+
+
+def _cache_compatible_with_config(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> bool:
     directory = LIBRARY_ROOT / name
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return False
     cfg_path = directory / "config.ini"
-    if not cfg_path.is_file():
-        return True
-    strat_cfg = _parse_strategy_config(cfg_path)
+    strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     expected_module = strat_cfg.get("strategy.module", "")
-    if not expected_module:
-        return True
-    cached_meta = _read_cached_meta(name)
+    cached_meta = _read_cached_meta(
+        name,
+        expected_module=expected_module,
+        snapshot=snapshot,
+    )
     if cached_meta is None:
         return False
-    if not _cached_meta_config_compatible(cached_meta, strat_cfg, directory=directory):
+    if strat_cfg and not _cached_meta_config_compatible(cached_meta, strat_cfg, directory=directory):
         return False
     return _cached_status(cached_meta) not in {"failed", "config_failed"}
 
@@ -522,11 +638,24 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     source_semantics = _extract_strategy_semantics(source_path)
     source_description = _extract_strategy_description(source_path)
     source_limits = _extract_strategy_limits(source_path)
-    cache_diag = diagnose_library_cache(directory.name)
-    raw_cached_meta = _read_cached_meta_raw(directory.name)
+    snapshot, generation_diag = _resolve_library_cache_context(directory.name)
+    cache_diag = _diagnose_library_cache(
+        directory.name,
+        snapshot=snapshot,
+        generation_diag=generation_diag,
+    )
+    raw_cached_meta = (
+        _read_cached_meta_raw(directory.name, snapshot=snapshot)
+        if snapshot is not None
+        else None
+    )
     cached_meta = None
-    if cache_diag.get("cache_status") in {"valid", "failed"}:
-        cached_meta = _read_cached_meta(directory.name, expected_module=module)
+    if snapshot is not None and cache_diag.get("cache_status") in {"valid", "failed"}:
+        cached_meta = _read_cached_meta(
+            directory.name,
+            expected_module=module,
+            snapshot=snapshot,
+        )
     strategy_meta = _pick_strategy_meta(cached_meta, source_meta)
 
     raw_title = notes.get("title", "").strip()
@@ -601,6 +730,9 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "has_cache": cached_meta is not None,
         "cache_status": cache_diag.get("cache_status"),
         "cache_reason": cache_diag.get("cache_reason"),
+        "cache_generation_id": cache_diag.get("cache_generation_id"),
+        "cache_artifact_count": cache_diag.get("cache_artifact_count"),
+        "cache_size_bytes": cache_diag.get("cache_size_bytes"),
         "cache_actual_start_time": cache_diag.get("cache_actual_start_time"),
         "cache_actual_end_time": cache_diag.get("cache_actual_end_time"),
         "cache_date_source": cache_diag.get("cache_date_source"),
@@ -748,6 +880,7 @@ def _build_catalog_overview(entries: list[dict[str, Any]]) -> dict[str, Any]:
             "title": best.get("title"),
             "cum_return": best.get("cum_return"),
             "max_drawdown": best.get("max_drawdown"),
+            "timestamp": best.get("timestamp"),
         } if best else None,
     }
 
@@ -775,7 +908,14 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     cfg_path = directory / "config.ini"
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     expected_module = strat_cfg.get("strategy.module", "")
-    meta = _read_cached_meta(name, expected_module=expected_module)
+    snapshot = _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    meta = _read_cached_meta(
+        name,
+        expected_module=expected_module,
+        snapshot=snapshot,
+    )
     if meta is None or (strat_cfg and not _cached_meta_config_compatible(meta, strat_cfg, directory=directory)):
         return None
     detail = dict(meta)

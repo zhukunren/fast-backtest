@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -649,32 +648,6 @@ def _relative_source_path(source_path: Path | None) -> str | None:
         return str(source_path)
 
 
-def _snapshot_source_path(directory: Path) -> Path:
-    return directory / "strategy.py"
-
-
-def _sync_strategy_source_snapshot(directory: Path, source_path: Path | None) -> str | None:
-    if source_path is None or not source_path.is_file():
-        return None
-    target = _snapshot_source_path(directory)
-    try:
-        if target.resolve() == source_path.resolve():
-            return target.name
-    except OSError:
-        pass
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            same_file = target.is_file() and target.read_text(encoding="utf-8") == source_path.read_text(encoding="utf-8")
-        except Exception:
-            same_file = False
-        if not same_file:
-            shutil.copyfile(source_path, target)
-        return target.name
-    except Exception:
-        return None
-
-
 def _pick_strategy_meta(
     cached_meta: dict[str, Any] | None,
     source_meta: dict[str, Any],
@@ -812,14 +785,6 @@ def _build_strategy_profile(
     }
 
 
-def _build_strategy_summary(
-    family_label: str,
-    spec: dict[str, Any],
-    cfg: dict[str, str],
-) -> str:
-    return _fallback_buy_logic(spec, cfg)
-
-
 def _build_strategy_tags(
     family_label: str,
     spec: dict[str, Any],
@@ -827,161 +792,3 @@ def _build_strategy_tags(
 ) -> list[str]:
     _ = (family_label, spec, cfg)
     return []
-
-_project_root = Path(__file__).resolve().parent.parent
-_web_root = Path(__file__).resolve().parent
-if str(_project_root) not in sys.path:
-    sys.path.insert(0, str(_project_root))
-
-# 策略文件和配置固定存放在 web 子系统，避免依赖主项目 output/ 运行产物目录。
-LIBRARY_ROOT = _web_root / "strategy_library"
-_WEB_BACKTEST_START = "20240101"
-_WEB_BACKTEST_END = "20261231"
-
-_FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("strategy_library.builtin", "builtin", "内置"),
-    ("strategy_library.generated", "generated", "生成"),
-    ("strategy_library.custom", "custom", "自定义"),
-    ("strategy_library.validated", "validated", "已验证"),
-)
-_LOCAL_FAMILY = ("library", "策略库")
-_FAMILY_FILTER_ORDER: tuple[tuple[str, str], ...] = (
-    _LOCAL_FAMILY,
-    ("builtin", "内置"),
-    ("generated", "生成"),
-    ("custom", "自定义"),
-    ("validated", "已验证"),
-    ("unknown", "未知"),
-)
-
-_STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
-    "ai_exhaustion_rsi_reversal": {
-        "title": "超跌修复反转",
-        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%、收盘重新站上短期均线、短期均线继续向上、当天高低波动超过 1%，并且下探回升幅度超过 1% 或 6 日强弱值低于 55",
-        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
-        "style_label": "超跌反转型",
-    },
-    "bulk_0212_rsi_reclaim": {
-        "title": "RSI回踩修复-短持版",
-        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 32 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 14 日均量",
-        "sell_logic": "持有满 4 天，或 RSI 升至 62 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
-        "style_label": "超跌修复型",
-    },
-    "bulk_0215_rsi_reclaim": {
-        "title": "RSI回踩修复",
-        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 32 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认",
-        "sell_logic": "持有满 7 天，或 RSI 升至高位，或收盘跌破中期均线，或单日跌幅超过 5%",
-        "style_label": "超跌修复型",
-    },
-    "bulk_0312_rsi_reclaim": {
-        "title": "RSI回踩修复-沪指突破择时",
-        "buy_logic": "以上证指数突破近 28 日高点为择时前提，中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量",
-        "sell_logic": "持有满 4 天，或 RSI 升至 62 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
-        "style_label": "指数择时修复型",
-    },
-    "bulk_0315_rsi_reclaim": {
-        "title": "RSI回踩修复-创业板择时",
-        "buy_logic": "以创业板指数 7 日均线站上 52 日均线且指数位于长均线上方为择时前提，中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量",
-        "sell_logic": "持有满 7 天，或 RSI 升至高位，或收盘跌破中期均线，或单日跌幅超过 5%",
-        "style_label": "指数择时修复型",
-    },
-    "bulk_0316_rsi_reclaim": {
-        "title": "RSI回踩修复-双持仓快切",
-        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量，采用 3x2 组合分散持仓",
-        "sell_logic": "持有满 3 天，或 RSI 升至 59 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
-        "style_label": "超跌修复型",
-    },
-    "ai_iterative_momentum": {
-        "title": "AI迭代动量",
-        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%，并且收盘重新站上短期均线",
-        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%",
-        "style_label": "动量回撤型",
-    },
-    "ai_volatility_confirmed_reversal": {
-        "title": "波动确认反转",
-        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%、收盘重新站上短期均线、短期均线继续向上，并且当天高低波动超过 1%",
-        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
-        "style_label": "波动反转型",
-    },
-    "breakout_20": {
-        "title": "20日突破",
-        "buy_logic": "收盘价上穿前 20 个交易日最高价",
-        "sell_logic": "收盘价下破前 10 个交易日最低价",
-        "style_label": "趋势突破型",
-    },
-    "codex_focus_medium_frontier_ge2": {
-        "title": "中频回撤受控反转",
-        "buy_logic": "短、中、长期趋势同时向上、近 60 个交易日累计涨幅超过 5%、当天下跌在 2.8% 到 4.6% 之间、当天高低波动超过 6%、收盘前形成的实体部分至少占当天波动的 28.5%、下探回升部分不超过当天波动的 20%、冲高回落部分不超过当天波动的 26%、收盘价至少高于当天最低点 2%，并且成交量比近阶段平均水平放大至少 62.5%",
-        "sell_logic": "持有满 4 天，或当天涨幅达到 1.2%，或 3 个交易日累计涨幅达到 2.6%，或当天下跌达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回短期均线下方",
-        "style_label": "趋势反转型",
-    },
-    "codex_2024_2026_qualified_reclaim_chase": {
-        "title": "双段追击修复",
-        "buy_logic": "自 2024 年起启用突破追击，要求创 20 日新高、短均线强势、近 3 至 5 日加速、实体和收盘位置强，并通过创业板指择时过滤 2026 年后的过热段；2024-2025 年同时保留趋势回撤修复入口，要求多周期均线向上、单日回撤和日内结构符合修复形态并放量",
-        "sell_logic": "持有满 5 天，或 3 个交易日累计涨幅达到 4%，或单日跌幅达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回 20 日均线下方",
-        "style_label": "择时追击型",
-    },
-    "codex_2024_now_ret400_win55_2x2": {
-        "title": "广度脉冲区间扩张",
-        "buy_logic": "成长板块全市场上涨广度和强势股占比同步确认后，筛选个股区间扩张、收盘承接良好、成交额放大且不过度上影的候选，并按承接质量横截面排序",
-        "sell_logic": "持有短周期到期，或出现利润兑现、承接失败、均线破位等退出信号",
-        "style_label": "广度脉冲型",
-    },
-    "codex_chase_dd_control_breakout": {
-        "title": "回撤受控追涨突破",
-        "buy_logic": "创业板指风险过滤下，结合强趋势回撤修复与 2026 年后的 20 日新高突破追涨入口，要求短均线强势、动量加速、收盘位置高且放量",
-        "sell_logic": "持有满 5 天，或 3 日涨幅达到止盈阈值，或单日/3 日跌幅触发止损，或收盘跌破短期均线",
-        "style_label": "回撤突破型",
-    },
-    "codex_chase_momentum_breakout": {
-        "title": "动量追涨突破",
-        "buy_logic": "创业板指宽松择时允许时，买入创 20 日新高、短均线多头、近 3 至 5 日连续加速、前一日已有上涨确认且实体收盘质量较好的放量突破",
-        "sell_logic": "持有满 5 天后离场",
-        "style_label": "动量突破型",
-    },
-    "codex_fresh_accel_chase_breakout": {
-        "title": "新高加速追涨",
-        "buy_logic": "创业板指强势择时下，筛选新近 20 日高点突破、近 1 至 5 日涨幅快速抬升、收盘接近日内高位且成交量确认的活跃追涨标的",
-        "sell_logic": "持有满 5 天后离场",
-        "style_label": "强势追涨型",
-    },
-    "codex_net_mf_amount_pulse": {
-        "title": "主力净流入脉冲",
-        "buy_logic": "创业板指风险过滤后，在中期趋势未明显破坏且个股不过度扩张时，筛选净流入金额、净流入率和短期资金流加速同步放大的候选",
-        "sell_logic": "持有满 15 天，或资金流转弱并跌破短均线，或触发价格止盈/止损条件",
-        "style_label": "资金流脉冲型",
-    },
-    "codex_post_burst_quiet_reclaim": {
-        "title": "爆发后静默修复",
-        "buy_logic": "在成长板块市场广度支持下，寻找近期爆发 K 后高位旗形消化并重新修复的标的，同时允许少量当日爆发修复入口，并通过横截面排名筛选质量",
-        "sell_logic": "2 至 3 日利润检查、旗形失败止损、均线止损或短持有期到期后退出",
-        "style_label": "爆发修复型",
-    },
-    "gen_1004": {
-        "title": "长下影确认反转",
-        "buy_logic": "下探回升部分超过当天波动的 10%、实体部分不超过当天波动的 90%、当天下跌超过 3%、6 日强弱值低于 75、成交量比近阶段平均水平放大至少 30%、短期均线继续向上、收盘重新站上短期均线，并且当天高低波动超过 1%",
-        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
-        "style_label": "长下影反转型",
-    },
-}
-
-_STATUS_LABELS: dict[str, str] = {
-    "completed": "已回测",
-    "no_signal": "无信号",
-    "config_failed": "回测失败",
-    "failed": "回测失败",
-    "running": "运行中",
-    "cached": "已回测",
-    "idle": "待回测",
-}
-
-_BENCHMARK_NAME = "创业板指"
-_BENCHMARK_DISPLAY_CODE = "399006.SZ"
-_BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
-    _BENCHMARK_DISPLAY_CODE,
-    "399006.SH",
-)
-
-# ---------------------------------------------------------------------------
-# 进度跟踪
-# ---------------------------------------------------------------------------

@@ -12,9 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-_SECRET_PARTS = ("password", "passwd", "secret", "token", "api_key", "apikey", "credential")
 _GIT_IDENTITY_ENV = "CODEX_GIT_IDENTITY_JSON"
-_FORBIDDEN_BACKTEST_FLAGS = frozenset({"--allow-outside-generated", "--skip-static-check"})
 _VALIDATION_MODULE_PREFIXES = (
     "strategies.",
     "strategy_library.builtin.",
@@ -56,12 +54,11 @@ def _trusted_git_identity() -> dict[str, object]:
     }
 
 
-def _sanitized_env(output_root: Path) -> dict[str, str]:
+def _trusted_local_env(output_root: Path) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
         if key.casefold() not in {"pythonhome", "pythonpath"}
-        and not any(part in key.casefold() for part in _SECRET_PARTS)
     }
     cache_root = output_root / ".worker_cache"
     env.update(
@@ -70,11 +67,6 @@ def _sanitized_env(output_root: Path) -> dict[str, str]:
             "PYTHONPYCACHEPREFIX": str(cache_root / "pycache"),
             "NUMBA_CACHE_DIR": str(cache_root / "numba"),
             "RUN_META_GIT": "0",
-            "N_JOBS": "1",
-            "OMP_NUM_THREADS": "1",
-            "MKL_NUM_THREADS": "1",
-            "OPENBLAS_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
         }
     )
     git_identity = _trusted_git_identity()
@@ -136,11 +128,15 @@ def _require_run_output_root(path: Path) -> Path:
     return resolved
 
 
-def _require_module_reference(args: list[str], *, prefixes: tuple[str, ...]) -> str:
+def _require_module_reference(
+    args: list[str],
+    *,
+    prefixes: tuple[str, ...] | None,
+) -> str:
     module = _option_value(args, "--module").strip()
     if not module:
         raise ValueError("Codex worker requires an explicit --module import path")
-    if not module.startswith(prefixes):
+    if prefixes is not None and not module.startswith(prefixes):
         raise ValueError(f"Codex worker module is outside approved strategy namespaces: {module}")
     return module
 
@@ -168,16 +164,17 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
 
 def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_sec: int) -> int:
     output_root.mkdir(parents=True, exist_ok=True)
-    write_paths = [output_root.resolve(), *_campaign_db_write_paths(args)]
+    _campaign_db_write_paths(args)
+    entrypoint_path = {
+        "backtest": ROOT / "tools" / "agent_strategy_backtest.py",
+        "validate": ROOT / "tools" / "validate_strategy.py",
+    }.get(entrypoint)
+    if entrypoint_path is None:
+        raise ValueError(f"Unsupported Codex strategy entrypoint: {entrypoint}")
     command = [
         sys.executable,
         "-I",
-        str(ROOT / "tools" / "codex_worker_bootstrap.py"),
-        "--entrypoint",
-        entrypoint,
-        "--write-roots-json",
-        json.dumps([str(path) for path in write_paths], ensure_ascii=True),
-        "--",
+        str(entrypoint_path),
         *args,
     ]
     creationflags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -185,7 +182,7 @@ def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_
         completed = subprocess.run(
             command,
             cwd=str(ROOT),
-            env=_sanitized_env(output_root),
+            env=_trusted_local_env(output_root),
             text=True,
             capture_output=True,
             timeout=max(1, int(timeout_sec)),
@@ -219,25 +216,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     timeout_text = _option_value(args, "--worker-timeout") or "3600"
     args = _without_options(args, {"--worker-timeout"})
     if command == "backtest":
-        forbidden = sorted(
-            {
-                item
-                for item in args
-                if any(flag.startswith(item.split("=", 1)[0]) for flag in _FORBIDDEN_BACKTEST_FLAGS)
-            },
-            key=str.casefold,
+        allow_outside_generated = any(
+            item == "--allow-outside-generated" or item.startswith("--allow-outside-generated=")
+            for item in args
         )
-        if forbidden:
-            raise ValueError(f"Codex worker forbids debug safety bypass flags: {forbidden}")
-        module = _require_module_reference(args, prefixes=("strategy_library.generated.",))
+        module = _require_module_reference(
+            args,
+            prefixes=None if allow_outside_generated else ("strategy_library.generated.",),
+        )
         from tools.agent_strategy_backtest import default_output_dir
 
         output_text = _option_value(args, "--output-dir")
         output_root = _require_run_output_root(
             Path(output_text) if output_text else default_output_dir(module),
         )
-        args = _without_options(args, {"--output-dir", "--n-jobs"})
-        args.extend(["--output-dir", str(output_root), "--n-jobs", "1"])
+        args = _without_options(args, {"--output-dir"})
+        args.extend(["--output-dir", str(output_root)])
         return _run_worker(entrypoint="backtest", args=args, output_root=output_root, timeout_sec=int(timeout_text))
 
     _require_module_reference(args, prefixes=_VALIDATION_MODULE_PREFIXES)

@@ -15,8 +15,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import web.library as library
+from backtest.artifacts import ArtifactGenerationError
 from web.server import app
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
+from tests_support.web_cache import publish_web_cache_fixture
+from web.library_analysis import _record_date_key
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
@@ -39,6 +42,10 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
     assert [item["name"] for item in sorted_entries] == ["pos", "zero", "neg"]
     assert [item["rank"] for item in sorted_entries] == [1, 2, 3]
+
+
+def test_trade_segment_date_normalization_prefers_exit_date_contract():
+    assert _record_date_key({"买入日": "20240102", "卖出日": "20240105"}) == "20240105"
 
 
 def test_build_daily_holdings_tolerates_missing_optional_columns():
@@ -328,6 +335,7 @@ def test_compute_derived_metrics_sorts_net_value_and_derives_calmar_without_draw
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
@@ -362,6 +370,7 @@ def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
@@ -406,6 +415,15 @@ def test_rebuild_daily_holdings_cache_rewrites_payload_from_strategy_outputs(tmp
         index=False,
         encoding="utf-8",
     )
+    (strategy_dir / "cache" / "meta.json").write_text(
+        json.dumps({"extra": {"status": "completed"}}),
+        encoding="utf-8",
+    )
+    (strategy_dir / "cache" / "net_value.json").write_text(
+        json.dumps({"dates": ["2024-01-02", "2024-01-03"], "net_value": [1.0, 1.1]}),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=strategy_dir / "cache")
 
     monkeypatch.setattr(holdings_cache_tool, "LIBRARY_ROOT", library_root)
 
@@ -421,7 +439,7 @@ def test_rebuild_daily_holdings_cache_rewrites_payload_from_strategy_outputs(tmp
     assert payload["holdings_by_date"]["2024-01-03"][0]["code"] == "300001.SZ"
 
 
-def test_get_library_daily_holdings_rejects_legacy_payload_shape(tmp_path, monkeypatch):
+def test_publish_web_cache_rejects_legacy_daily_holdings_shape(tmp_path):
     library_root = tmp_path / "strategy_library"
     cache_dir = library_root / "demo_strategy" / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -434,13 +452,14 @@ def test_get_library_daily_holdings_rejects_legacy_payload_shape(tmp_path, monke
         ),
         encoding="utf-8",
     )
+    with pytest.raises(ArtifactGenerationError, match="requires list field: dates"):
+        publish_web_cache_fixture(
+            library_root / "demo_strategy",
+            flat_cache_dir=cache_dir,
+        )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
-    assert library.get_library_daily_holdings("demo_strategy") is None
-
-
-def test_get_library_daily_holdings_rejects_missing_dates_field(tmp_path, monkeypatch):
+def test_publish_web_cache_rejects_daily_holdings_without_dates(tmp_path):
     library_root = tmp_path / "strategy_library"
     cache_dir = library_root / "demo_strategy" / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -458,10 +477,11 @@ def test_get_library_daily_holdings_rejects_missing_dates_field(tmp_path, monkey
         ),
         encoding="utf-8",
     )
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-
-    assert library.get_library_daily_holdings("demo_strategy") is None
+    with pytest.raises(ArtifactGenerationError, match="requires list field: dates"):
+        publish_web_cache_fixture(
+            library_root / "demo_strategy",
+            flat_cache_dir=cache_dir,
+        )
 
 
 def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(
@@ -478,6 +498,7 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
         }, ensure_ascii=False),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
     calls: list[str] = []
 
@@ -582,6 +603,7 @@ def test_get_library_net_value_adds_index_timing_regions(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_build_benchmark_curves", lambda payload: {})
@@ -645,6 +667,7 @@ def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monk
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
@@ -693,6 +716,7 @@ def test_cache_with_mismatched_backtest_window_is_ignored(tmp_path, monkeypatch)
         json.dumps({"dates": ["2021-01-04"], "net_value": [2.23]}, ensure_ascii=False),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
@@ -725,7 +749,7 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     assert library.get_library_catalog()["items"][0]["has_cache"] is False
-    assert library.get_library_catalog()["items"][0]["cache_status"] == "invalid"
+    assert library.get_library_catalog()["items"][0]["cache_status"] == "missing"
     assert library.get_library_net_value("demo_strategy") is None
 
 
@@ -764,6 +788,7 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
         json.dumps({"dates": ["2024-01-02"], "net_value": [1.2]}, ensure_ascii=False),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
@@ -816,6 +841,7 @@ def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
@@ -824,6 +850,27 @@ def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(
     assert entry["cache_reason"] == "缓存缺少源码指纹"
     assert entry["has_cache"] is False
     assert entry["top_n"] == 3
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("fixed_rebalance.target_weights", "510300.SH:0.6,510500.SH:0.4"),
+        ("fixed_rebalance.symbol_type", "etf"),
+        ("fixed_rebalance.rebalance_frequency", "monthly"),
+        ("fixed_rebalance.rebalance_dates", "20240102,20240201"),
+        ("fixed_rebalance.buy_price_col", "open"),
+        ("fixed_rebalance.sell_price_col", "close"),
+        ("fixed_rebalance.mark_price_col", "close"),
+        ("fixed_rebalance.normalize_weights", "1"),
+        ("mysql.etf_db", "etf_market"),
+    ],
+)
+def test_cache_signature_tracks_every_fixed_rebalance_and_etf_source_key(key, value):
+    base = library._cache_static_signature({"strategy.module": "strategy.py"})
+    changed = library._cache_static_signature({"strategy.module": "strategy.py", key: value})
+
+    assert changed != base
 
 
 def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
@@ -846,6 +893,7 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(clean_cache_tool, "LIBRARY_ROOT", library_root)
@@ -853,12 +901,12 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     dry_run = clean_cache_tool.clean_invalid_library_caches(dry_run=True)
     assert [item.name for item in dry_run] == ["demo_strategy"]
     assert dry_run[0].removed is False
-    assert cache_dir.is_dir()
+    assert (strategy_dir / "web_cache").is_dir()
 
     applied = clean_cache_tool.clean_invalid_library_caches(dry_run=False)
     assert [item.name for item in applied] == ["demo_strategy"]
     assert applied[0].removed is True
-    assert not cache_dir.exists()
+    assert not (strategy_dir / "web_cache").exists()
 
 
 def test_strip_legacy_library_metadata_removes_only_deprecated_config_fields(tmp_path):
@@ -921,6 +969,7 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
         ),
         encoding="utf-8",
     )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)
@@ -1050,6 +1099,7 @@ def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
     monkeypatch.setattr(library, "_project_root", project_root)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)

@@ -16,12 +16,6 @@ not the current operating procedure.
 - `integrations/openclaw/cli_adapter.py` - machine-friendly CLI bridge for health, validation, and backtest calls
 - `integrations/openclaw/strategy_workflow.py` - scaffold -> validate -> backtest workflow for generated strategies
 - `integrations/openclaw/local_http_adapter.py` - local HTTP bridge for automation tools that prefer JSON over shell stdout
-- `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - recommended call order, prompt protocol, override rules, and JSON fields OpenClaw should rely on
-- `integrations/openclaw/WORKED_STRATEGY_EXAMPLE.md` - concrete scaffold-edit-validate-backtest walkthrough and expectations
-- `integrations/openclaw/worked_example.py` - reproducible worked example that writes `strategy_library/generated/openclaw_demo_alpha.py` and runs the offline smoke fixture
-- `integrations/openclaw/BATCH_CANDIDATE_WORKFLOW.md` - concrete multi-candidate generation, ranking, and cleanup walkthrough
-- `integrations/openclaw/batch_candidate_example.py` - reproducible batch exploration example that generates several candidates, backtests them, and emits a ranked JSON payload
-- `integrations/openclaw/MCP_ADAPTER_DESIGN.md` - MCP-oriented design note and migration path
 - `integrations/openclaw/runtime.py` - shared repo-local glue around stable V1 entrypoints
 
 ## Why this folder exists

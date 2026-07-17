@@ -19,23 +19,19 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ## 回归
 
-- `tools/quality_gate.py`：统一质量门禁。
 - `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
 - `tools/audit_ci_constraints.py`：验证 CI 安装闭包中的直接和传递依赖均有精确版本约束。
 - `tools/audit_frontend_bundle.py`：读取 Vite manifest，拒绝超过 500 KB 或缺失的生产 JavaScript chunk。
 - `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定报告；运行前后仓库身份不一致时硬失败。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
-- `tools/ci_smoke.py`：本地轻量 CI。
 - `tools/run_curated_regression.py`：固定分组回归。
 
 ```powershell
-python tools/quality_gate.py --dry-run
 python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
 python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/local-ci.json
-python tools/ci_smoke.py
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
@@ -90,7 +86,7 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 ## 性能
 
 - `tools/perf_smoke.py`：offline smoke 性能与内存基线；每次调用使用唯一 fixture 子目录，默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
-- `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema/rows/repeat/case 集与 canonical baseline 必须完全一致，缺失、损坏、漏 case、非正耗时或非法 tolerance 都会 fail closed，且不会隐式创建 baseline。
+- `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema-v2 固定 3 轮、每轮 5 个至少 100ms 的墙钟批量样本、3 次预热和循环 GC 隔离，按单位调用最小值比较并记录进程 CPU 诊断。schema/rows/rounds/repeat/协议/case 集必须与 canonical baseline 完全一致，缺失、损坏、非法样本或 tolerance 都会 fail closed，且不会隐式创建 baseline。
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
@@ -118,8 +114,6 @@ CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普
 
 - `tools/build_panel_parquet.py`：默认用 TuShare 拉正常上市股票列表，再依次从 MySQL 单股表全量流式写入本地 Parquet panel，并覆盖当前回测配置使用的 `data/panel_cache/stock_daily.parquet`。
 - `tools/update_panel_cache.py`：`build_panel_parquet.py` 的薄别名，默认追加 `--verify`。
-- `tools/check_summary_table_indexes.py`：检查 MySQL 总表索引。
-- `tools/prewarm_price_l2_cache.py`：预热 Parquet L2 行情缓存。
 - `tools/data_quality_audit.py`：数据质量审计。
 - `tools/builde_summary_table.py`：构建 `stock_daily_all` 总表。
 
@@ -149,7 +143,7 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
-- `tools/codex_strategy.py`：Codex 唯一主动 backtest / validate 入口；使用受限子进程，禁止安全检查绕过并限制写入根。
+- `tools/codex_strategy.py`：Codex 唯一主动 backtest / validate 入口；面向可信本地环境，使用独立 `python -I` 进程和超时，保留本地环境与高级调试能力，并透传 `--n-jobs auto` 到现有 Joblib 全核并行。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
 - `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。

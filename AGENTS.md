@@ -4,8 +4,6 @@
 系统概览与配置细节请优先参考：
 - `docs/handbook.md`
 - `docs/README.md`（文档索引）
-- `docs/management_report_2026-02-11_final.docx`（管理层汇报，简版）
-- `docs/management_report_2026-02-11_fixed_v2.docx`（管理层汇报，长版）
 
 ---
 

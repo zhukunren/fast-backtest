@@ -17,9 +17,7 @@ import tools.audit_complexity as audit_complexity  # noqa: E402
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
 import tools.build_validation_protocol as build_validation_protocol  # noqa: E402
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
-import tools.ci_smoke as ci_smoke  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
-import tools.quality_gate as quality_gate  # noqa: E402
 import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
 import tools.run_curated_regression as run_curated_regression  # noqa: E402
 import tools.smoke_remote_install as smoke_remote_install  # noqa: E402
@@ -573,77 +571,6 @@ def test_data_quality_audit_builds_expanded_targets(target: str, expected_paths:
         assert path in command
 
 
-def test_ci_smoke_runs_curated_gate_by_default(monkeypatch) -> None:
-    seen: list[list[str]] = []
-
-    def _fake_run(cmd, *, env=None):
-        _ = env
-        seen.append(list(cmd))
-        return 0
-
-    monkeypatch.setattr(ci_smoke, "_run", _fake_run)
-
-    rc = ci_smoke.main([])
-
-    assert rc == 0
-    assert seen[0][:3] == [sys.executable, "-m", "compileall"]
-    assert seen[1][:2] == [sys.executable, "tests/test_offline_smoke.py"]
-    assert seen[2][:2] == [sys.executable, "tools/run_curated_regression.py"]
-    assert seen[3][:3] == [sys.executable, "-m", "pytest"]
-    assert seen[2][-2:] == ["--group", "gate"]
-
-
-def test_ci_smoke_can_skip_curated_gate(monkeypatch) -> None:
-    seen: list[list[str]] = []
-
-    def _fake_run(cmd, *, env=None):
-        _ = env
-        seen.append(list(cmd))
-        return 0
-
-    monkeypatch.setattr(ci_smoke, "_run", _fake_run)
-
-    rc = ci_smoke.main(["--skip-gate"])
-
-    assert rc == 0
-    assert all("tools/run_curated_regression.py" not in cmd for cmd in seen)
-
-
-def test_quality_gate_dry_run_builds_quick_gate_report(tmp_path) -> None:
-    json_out = tmp_path / "gate.json"
-
-    rc = quality_gate.main(["--dry-run", "--skip-perf", "--json-out", str(json_out)])
-
-    payload = json.loads(json_out.read_text(encoding="utf-8"))
-    assert rc == 0
-    assert payload["status"] == "dry_run"
-    step_names = [step["name"] for step in payload["steps"]]
-    assert step_names == ["compile", "debt_boundary", "offline_smoke", "strategy_static", "data_quality_audit"]
-
-
-def test_quality_gate_stops_on_required_step_failure(monkeypatch) -> None:
-    seen: list[str] = []
-
-    class _Completed:
-        def __init__(self, returncode: int) -> None:
-            self.returncode = returncode
-
-    def _fake_run(command, cwd, check):
-        assert cwd == str(ROOT)
-        assert check is False
-        name = "compile" if "-m" in command and "compileall" in command else "other"
-        seen.append(name)
-        return _Completed(1 if name == "compile" else 0)
-
-    monkeypatch.setattr(quality_gate.subprocess, "run", _fake_run)
-
-    payload = quality_gate.run_quality_gate(skip_perf=True)
-
-    assert payload["ok"] is False
-    assert payload["failed_step"] == "compile"
-    assert seen == ["compile"]
-
-
 def test_strategy_static_check_rejects_forbidden_get_config() -> None:
     source = """
 from config import get_config
@@ -744,12 +671,6 @@ def trade_function(df):
 
 def test_strategy_static_check_accepts_panel_template_shape() -> None:
     source = """
-def finalize_signals(df, buy_cond, sell_cond):
-    df["buy_signal_raw"] = buy_cond
-    df["sell_signal_raw"] = sell_cond
-    df["direction"] = ""
-    return df
-
 def build_panel_features(panel):
     panel = panel.sort_values(["stock_code", "trade_date"]).copy()
     panel["ma5"] = panel.groupby("stock_code")["close"].transform(lambda s: s.rolling(5).mean())
@@ -759,7 +680,7 @@ def trade_function(df):
     df = df.sort_values("trade_date").copy()
     buy_cond = (df["ma5"] > 1).fillna(False)
     sell_cond = (df["ma5"] < 1).fillna(False)
-    return finalize_signals(df, buy_cond, sell_cond)
+    return apply_guardrails(df, buy_cond, sell_cond, ["-ma5"])
 """
 
     report = strategy_static_check.check_strategy_source(source)
@@ -1028,7 +949,7 @@ def trade_function(df):
     assert any(issue["code"] == "direct_standard_signal_write" for issue in report["issues"])
 
 
-def test_strategy_static_check_allows_signal_writes_inside_finalize_signals() -> None:
+def test_strategy_static_check_rejects_local_finalize_signals_writer() -> None:
     source = """
 def finalize_signals(df, buy_cond, sell_cond):
     df["buy_signal_raw"] = buy_cond
@@ -1046,7 +967,8 @@ def trade_function(df):
 
     report = strategy_static_check.check_strategy_source(source)
 
-    assert report["ok"] is True
+    assert report["ok"] is False
+    assert any(issue["code"] == "direct_standard_signal_write" for issue in report["issues"])
 
 
 def test_strategy_static_check_warns_when_conditions_not_fillna_false() -> None:

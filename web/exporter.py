@@ -18,6 +18,7 @@ from backtest.reporting.fills_ledger import build_fills_ledger_payload
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.result import AssessPayload, CurvePayload, RunResult
 from core.artifact_schema import (
+    ARTIFACT_SCHEMA_VERSION,
     MARKET_STATE_SCHEMA_VERSION,
     NET_VALUE_SCHEMA_VERSION,
     TRADES_SCHEMA_VERSION,
@@ -183,6 +184,45 @@ def build_positions_payload(result: RunResult) -> list[dict[str, Any]]:
     return positions
 
 
+def build_positions_cache_payload(result: RunResult) -> dict[str, Any] | None:
+    records = build_positions_payload(result)
+    if not records:
+        return None
+    return {
+        **artifact_schema_fields("positions", ARTIFACT_SCHEMA_VERSION),
+        "records": records,
+    }
+
+
+def build_position_changes_payload(result: RunResult) -> dict[str, Any] | None:
+    """Project explicit risk-control events from RunResult for Web review."""
+    payload = result.payload
+    execution = payload.execution if isinstance(payload, (CurvePayload, AssessPayload)) else None
+    events = getattr(execution, "risk_control_events_df", None)
+    if not isinstance(events, pd.DataFrame) or events.empty:
+        return None
+
+    work = events.copy()
+    sort_columns = [
+        column
+        for column in ("trade_date", "date", "trigger_date", "end_date", "portfolio")
+        if column in work.columns
+    ]
+    for column in sort_columns:
+        if "date" in column:
+            work[column] = pd.to_datetime(work[column], errors="coerce")
+    if sort_columns:
+        work = work.sort_values(sort_columns, kind="mergesort", na_position="last")
+    work = work.reset_index(drop=True)
+    records = _df_to_json_safe(work)
+    if not records:
+        return None
+    return {
+        **artifact_schema_fields("position_changes", ARTIFACT_SCHEMA_VERSION),
+        "records": records,
+    }
+
+
 def _write_json_if_present(path: Path, payload: Any) -> None:
     if payload is None:
         return
@@ -249,6 +289,8 @@ __all__ = [
     "build_daily_holdings_payload",
     "build_market_state_payload",
     "build_net_value_payload",
+    "build_position_changes_payload",
+    "build_positions_cache_payload",
     "build_positions_payload",
     "build_trades_payload",
     "export_run",

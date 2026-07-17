@@ -857,66 +857,6 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     )
 
 
-def _parse_output_dir(argv: List[str]) -> tuple[Path, List[str]]:
-    args = list(argv)
-    output_dir: Path | None = None
-    for i, arg in enumerate(list(args)):
-        if arg == "--output-dir":
-            if i + 1 < len(args):
-                output_dir = Path(args[i + 1])
-                del args[i : i + 2]
-            break
-        if arg.startswith("--output-dir="):
-            output_dir = Path(arg.split("=", 1)[1])
-            del args[i]
-            break
-    env_dir = os.environ.get("MULTI_STRATEGY_OUTPUT_DIR", "").strip()
-    if output_dir is None and env_dir:
-        output_dir = Path(env_dir)
-    if output_dir is None:
-        output_dir = DEFAULT_BASE_OUTPUT
-    return output_dir, args
-
-
-def _parse_keep_artifacts(argv: List[str]) -> tuple[bool, List[str]]:
-    args = list(argv)
-    keep_artifacts = _bool_env("MULTI_STRATEGY_KEEP_ARTIFACTS", False)
-    if "--keep-artifacts" in args:
-        keep_artifacts = True
-        args.remove("--keep-artifacts")
-    if "--no-keep-artifacts" in args:
-        keep_artifacts = False
-        args.remove("--no-keep-artifacts")
-    return keep_artifacts, args
-
-
-def _parse_strategy_dir(argv: List[str]) -> tuple[Optional[Path], List[str]]:
-    args = list(argv)
-    strategy_dir: Optional[Path] = None
-    for flag in ("--dir", "--path"):
-        if flag in args:
-            i = args.index(flag)
-            if i + 1 < len(args):
-                strategy_dir = Path(args[i + 1])
-                del args[i : i + 2]
-            break
-        prefix = f"{flag}="
-        match = next((i for i, arg in enumerate(args) if arg.startswith(prefix)), None)
-        if match is not None:
-            strategy_dir = Path(args[match].split("=", 1)[1])
-            del args[match]
-            break
-    if strategy_dir is None and args:
-        p = Path(args[0])
-        if p.exists() and p.is_dir():
-            strategy_dir = p
-            del args[0]
-    env_dir = os.environ.get("STRATEGY_DIR", "").strip()
-    if strategy_dir is None and env_dir:
-        strategy_dir = Path(env_dir)
-    return strategy_dir, args
-
-
 def main(argv: Optional[List[str]] = None) -> int:
     args_in = list(sys.argv[1:] if argv is None else argv)
     try:

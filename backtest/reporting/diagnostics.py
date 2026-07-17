@@ -37,13 +37,6 @@ def _compute_max_drawdown(series: pd.Series) -> float:
     return float(abs(drawdown.min()))
 
 
-def _safe_int(value: object, default: int = 0) -> int:
-    try:
-        return int(value)
-    except Exception:
-        return int(default)
-
-
 def _normalize_dates(df: pd.DataFrame, *, column: str = "trade_date") -> pd.DataFrame:
     if df is None or df.empty or column not in df.columns:
         return df

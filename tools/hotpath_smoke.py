@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from statistics import median
+from tempfile import TemporaryDirectory
 from typing import Any, Callable
 
 import pandas as pd
@@ -21,13 +22,23 @@ from core.dataframe_schema import normalize_price_frame
 from core.caching.price_l2 import PriceParquetL2Cache
 from core.caching.price_frame import slice_price_frame_by_date
 from core.caching.shared_price_cache import SharedPriceFrameCache
+from tools.hotpath_protocol import (
+    HOTPATH_REPORT_SCHEMA_VERSION,
+    _aggregate_benchmark_reports,
+    _compare_case_timings,
+    _failed_comparison,
+    _measurement_protocol,
+    _validate_hotpath_report,
+    _validated_tolerance,
+)
 
 DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice", "parquet_l2_roundtrip")
 DEFAULT_BASELINE_PATH = ROOT / "tools" / "hotpath_baseline.json"
-HOTPATH_REPORT_SCHEMA_VERSION = 1
 DEFAULT_ROWS = 5000
 DEFAULT_REPEAT = 5
-
+DEFAULT_WARMUP = 3
+DEFAULT_MIN_SAMPLE_MS = 100.0
+DEFAULT_BENCHMARK_ROUNDS = 3
 
 def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bool = True) -> pd.DataFrame:
     dates = pd.bdate_range("2024-01-02", periods=max(int(rows), 1))
@@ -45,16 +56,62 @@ def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bo
     return pd.DataFrame(payload)
 
 
-def _time_call(fn: Callable[[], object], *, repeat: int) -> dict[str, object]:
-    samples: list[float] = []
+def _time_call(
+    fn: Callable[[], object],
+    *,
+    repeat: int,
+    warmup: int,
+    min_sample_ms: float,
+) -> dict[str, object]:
+    repeat_count = int(repeat)
+    warmup_count = int(warmup)
+    minimum_ms = float(min_sample_ms)
+    if repeat_count <= 0:
+        raise ValueError("repeat must be positive")
+    if warmup_count < 0:
+        raise ValueError("warmup must be non-negative")
+    if not math.isfinite(minimum_ms) or minimum_ms <= 0:
+        raise ValueError("min_sample_ms must be finite and positive")
+
     last_result: object = None
-    for _ in range(max(int(repeat), 1)):
-        started = time.perf_counter()
+    for _ in range(warmup_count):
         last_result = fn()
-        samples.append((time.perf_counter() - started) * 1000.0)
+
+    samples: list[float] = []
+    batch_elapsed_ms: list[float] = []
+    batch_process_cpu_ms: list[float] = []
+    batch_iterations: list[int] = []
+    minimum_ns = int(math.ceil(minimum_ms * 1_000_000.0))
+    for _ in range(repeat_count):
+        gc.collect()
+        gc_was_enabled = gc.isenabled()
+        if gc_was_enabled:
+            gc.disable()
+        started_ns = time.perf_counter_ns()
+        process_started_ns = time.process_time_ns()
+        calls = 0
+        try:
+            while True:
+                last_result = fn()
+                calls += 1
+                elapsed_ns = time.perf_counter_ns() - started_ns
+                if elapsed_ns >= minimum_ns:
+                    break
+        finally:
+            process_elapsed_ns = time.process_time_ns() - process_started_ns
+            if gc_was_enabled:
+                gc.enable()
+        elapsed_ms = elapsed_ns / 1_000_000.0
+        samples.append(elapsed_ms / calls)
+        batch_elapsed_ms.append(elapsed_ms)
+        batch_process_cpu_ms.append(process_elapsed_ns / 1_000_000.0)
+        batch_iterations.append(calls)
     return {
-        "elapsed_ms": float(median(samples)),
+        "elapsed_ms": float(min(samples)),
         "samples_ms": [round(value, 6) for value in samples],
+        "batch_elapsed_ms": [round(value, 6) for value in batch_elapsed_ms],
+        "batch_process_cpu_ms": [round(value, 6) for value in batch_process_cpu_ms],
+        "batch_iterations": batch_iterations,
         "result_rows": int(len(last_result)) if hasattr(last_result, "__len__") else None,
     }
 
@@ -72,116 +129,6 @@ def _load_json(path: Path) -> dict[str, Any] | None:
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
-
-
-def _case_elapsed(payload: dict[str, Any], case: str) -> float:
-    cases = payload.get("cases")
-    if not isinstance(cases, dict):
-        return 0.0
-    result = cases.get(case)
-    if not isinstance(result, dict):
-        return 0.0
-    try:
-        value = float(result.get("elapsed_ms") or 0.0)
-    except Exception:
-        return 0.0
-    return value if math.isfinite(value) and value > 0 else 0.0
-
-
-def _failed_comparison(status: str, *, reason: str, **details: Any) -> dict[str, Any]:
-    failure = {"reason": reason, **details}
-    return {"ok": False, "status": status, "failures": [failure]}
-
-
-def _positive_int(payload: dict[str, Any], field: str) -> int:
-    value = payload.get(field)
-    if not isinstance(value, int) or isinstance(value, bool):
-        return 0
-    return value if value > 0 else 0
-
-
-def _validated_tolerance(value: object) -> float | None:
-    try:
-        tolerance = float(value)
-    except (TypeError, ValueError):
-        return None
-    return tolerance if math.isfinite(tolerance) and tolerance >= 0 else None
-
-
-def _validate_hotpath_report(
-    report: dict[str, Any],
-    *,
-    label: str,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    schema_version = report.get("schema_version")
-    if (
-        not isinstance(schema_version, int)
-        or isinstance(schema_version, bool)
-        or schema_version != HOTPATH_REPORT_SCHEMA_VERSION
-    ):
-        return None, _failed_comparison(
-            f"invalid_{label}",
-            reason="schema_version_mismatch",
-            report=label,
-            observed=schema_version,
-            expected=HOTPATH_REPORT_SCHEMA_VERSION,
-        )
-    rows = _positive_int(report, "rows")
-    repeat = _positive_int(report, "repeat")
-    if rows <= 0 or repeat <= 0:
-        return None, _failed_comparison(
-            f"invalid_{label}",
-            reason="invalid_benchmark_parameters",
-            report=label,
-            rows=report.get("rows"),
-            repeat=report.get("repeat"),
-        )
-    cases = report.get("cases")
-    if not isinstance(cases, dict) or not cases:
-        return None, _failed_comparison(f"invalid_{label}", reason="missing_cases")
-    if not all(isinstance(case, str) and case.strip() for case in cases):
-        return None, _failed_comparison(f"invalid_{label}", reason="invalid_case_name")
-    return {
-        "rows": rows,
-        "repeat": repeat,
-        "cases": cases,
-        "case_names": set(cases),
-    }, None
-
-
-def _compare_case_timings(
-    payload: dict[str, Any],
-    baseline: dict[str, Any],
-    *,
-    case_names: set[str],
-    tolerance_pct: float,
-) -> list[dict[str, Any]]:
-    failures: list[dict[str, Any]] = []
-    for case in sorted(case_names, key=str.casefold):
-        current_ms = _case_elapsed(payload, case)
-        baseline_ms = _case_elapsed(baseline, case)
-        if current_ms <= 0 or baseline_ms <= 0:
-            failures.append(
-                {
-                    "reason": "invalid_elapsed_ms",
-                    "case": case,
-                    "current_ms": current_ms,
-                    "baseline_ms": baseline_ms,
-                }
-            )
-            continue
-        allowed_ms = baseline_ms * (1.0 + tolerance_pct / 100.0)
-        if current_ms > allowed_ms:
-            failures.append(
-                {
-                    "reason": "regression",
-                    "case": case,
-                    "current_ms": current_ms,
-                    "baseline_ms": baseline_ms,
-                    "allowed_ms": allowed_ms,
-                }
-            )
-    return failures
 
 
 def compare_hotpath_baseline(
@@ -207,14 +154,32 @@ def compare_hotpath_baseline(
         return baseline_failure
     assert current_report is not None and baseline_report is not None
 
-    current_parameters = {"rows": current_report["rows"], "repeat": current_report["repeat"]}
-    baseline_parameters = {"rows": baseline_report["rows"], "repeat": baseline_report["repeat"]}
+    current_parameters = {
+        "rows": current_report["rows"],
+        "repeat": current_report["repeat"],
+        "benchmark_rounds": current_report["benchmark_rounds"],
+    }
+    baseline_parameters = {
+        "rows": baseline_report["rows"],
+        "repeat": baseline_report["repeat"],
+        "benchmark_rounds": baseline_report["benchmark_rounds"],
+    }
     if current_parameters != baseline_parameters:
         return _failed_comparison(
             "parameter_mismatch",
             reason="benchmark_parameters_mismatch",
             current=current_parameters,
             baseline=baseline_parameters,
+        )
+
+    current_protocol = current_report["measurement_protocol"]
+    baseline_protocol = baseline_report["measurement_protocol"]
+    if current_protocol != baseline_protocol:
+        return _failed_comparison(
+            "protocol_mismatch",
+            reason="measurement_protocol_mismatch",
+            current=current_protocol,
+            baseline=baseline_protocol,
         )
 
     current_case_names = current_report["case_names"]
@@ -246,7 +211,14 @@ def compare_hotpath_baseline(
     }
 
 
-def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict[str, object]:
+def run_hotpath_cases(
+    *,
+    cases: tuple[str, ...],
+    rows: int,
+    repeat: int,
+    warmup: int = DEFAULT_WARMUP,
+    min_sample_ms: float = DEFAULT_MIN_SAMPLE_MS,
+) -> dict[str, object]:
     base = _build_price_frame(rows=rows)
     normalized = normalize_price_frame(base, stock_code="AAA.SZ", source="hotpath_smoke_seed")
     results: dict[str, object] = {}
@@ -261,6 +233,8 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
                         source="hotpath_smoke",
                     ),
                     repeat=repeat,
+                    warmup=warmup,
+                    min_sample_ms=min_sample_ms,
                 )
             elif case == "price_slice":
                 results[case] = _time_call(
@@ -271,6 +245,8 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
                         end_date="20240215",
                     ),
                     repeat=repeat,
+                    warmup=warmup,
+                    min_sample_ms=min_sample_ms,
                 )
             elif case == "shared_slice":
                 if shared_cache is None:
@@ -278,14 +254,21 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
                 results[case] = _time_call(
                     lambda: shared_cache.slice_df("AAA.SZ", "20240115", "20240215"),
                     repeat=repeat,
+                    warmup=warmup,
+                    min_sample_ms=min_sample_ms,
                 )
             elif case == "parquet_l2_roundtrip":
-                cache = PriceParquetL2Cache(ROOT / "_pytest_tmp" / "hotpath_l2_cache")
-                cache.write("AAA.SZ", normalized)
-                results[case] = _time_call(
-                    lambda: cache.read_if_fresh("AAA.SZ").frame,
-                    repeat=repeat,
-                )
+                temp_root = ROOT / "_pytest_tmp"
+                temp_root.mkdir(parents=True, exist_ok=True)
+                with TemporaryDirectory(prefix="hotpath_l2_", dir=temp_root) as cache_dir:
+                    cache = PriceParquetL2Cache(cache_dir)
+                    cache.write("AAA.SZ", normalized)
+                    results[case] = _time_call(
+                        lambda: cache.read_if_fresh("AAA.SZ").frame,
+                        repeat=repeat,
+                        warmup=warmup,
+                        min_sample_ms=min_sample_ms,
+                    )
             else:
                 raise ValueError(f"unsupported hotpath case: {case!r}")
     finally:
@@ -295,9 +278,38 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
         "schema_version": HOTPATH_REPORT_SCHEMA_VERSION,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "rows": int(rows),
-        "repeat": max(int(repeat), 1),
+        "repeat": int(repeat),
+        "benchmark_rounds": 1,
+        "measurement_protocol": _measurement_protocol(
+            warmup=warmup,
+            min_sample_ms=min_sample_ms,
+        ),
         "cases": results,
     }
+
+
+def run_hotpath_benchmark(
+    *,
+    cases: tuple[str, ...],
+    rows: int,
+    repeat: int,
+    warmup: int,
+    min_sample_ms: float,
+    benchmark_rounds: int,
+) -> dict[str, object]:
+    reports = [
+        run_hotpath_cases(
+            cases=cases,
+            rows=rows,
+            repeat=repeat,
+            warmup=warmup,
+            min_sample_ms=min_sample_ms,
+        )
+        for _ in range(benchmark_rounds)
+    ]
+    if len(reports) == 1:
+        return reports[0]
+    return _aggregate_benchmark_reports(reports)
 
 
 def _parse_cases(raw: str) -> tuple[str, ...]:
@@ -312,8 +324,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="运行本地核心 hot-path smoke timing。")
     parser.add_argument("--case", default="all", help="逗号分隔 case；默认 all。")
     parser.add_argument("--rows", type=int, default=DEFAULT_ROWS, help="生成的本地价格行数。")
-    parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT, help="每个 case 重复次数，记录中位数。")
-    parser.add_argument("--max-ms", type=float, default=0.0, help="可选：任一 case 超过该中位数则失败。")
+    parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT, help="每个 case 的正式批量样本数。")
+    parser.add_argument("--rounds", type=int, default=DEFAULT_BENCHMARK_ROUNDS, help="完整 case 集的采样轮数。")
+    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP, help="每个 case 正式采样前的预热调用数。")
+    parser.add_argument(
+        "--min-sample-ms",
+        type=float,
+        default=DEFAULT_MIN_SAMPLE_MS,
+        help="每个正式批量样本的最低计时时长（毫秒）。",
+    )
+    parser.add_argument("--max-ms", type=float, default=0.0, help="可选：任一 case 的汇总耗时超过该值则失败。")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH), help="hotpath baseline JSON 路径。")
     parser.add_argument("--update-baseline", action="store_true", help="用本次结果更新 baseline。")
     parser.add_argument("--tolerance-pct", type=float, default=50.0, help="相对 baseline 允许的回退百分比。")
@@ -328,25 +348,56 @@ def main(argv: list[str] | None = None) -> int:
         print("[FAIL] hotpath tolerance_pct must be finite and non-negative")
         return 2
     selected_cases = _parse_cases(args.case)
-    rows = max(int(args.rows), 1)
-    repeat = max(int(args.repeat), 1)
-    payload = run_hotpath_cases(
+    rows = int(args.rows)
+    repeat = int(args.repeat)
+    benchmark_rounds = int(args.rounds)
+    warmup = int(args.warmup)
+    min_sample_ms = float(args.min_sample_ms)
+    if (
+        rows <= 0
+        or repeat <= 0
+        or benchmark_rounds <= 0
+        or benchmark_rounds % 2 == 0
+        or warmup < 0
+        or not math.isfinite(min_sample_ms)
+        or min_sample_ms <= 0
+    ):
+        print("[FAIL] hotpath rows/repeat/min_sample_ms must be positive; rounds must be odd; warmup non-negative")
+        return 2
+    baseline_path = Path(args.baseline)
+    out_path = Path(args.json_out) if args.json_out else None
+    if (
+        out_path is not None
+        and out_path.resolve() == baseline_path.resolve()
+        and not args.update_baseline
+    ):
+        print("[FAIL] hotpath json-out cannot overwrite baseline without --update-baseline")
+        return 2
+    canonical_update = args.update_baseline and baseline_path.resolve() == DEFAULT_BASELINE_PATH.resolve()
+    if canonical_update and (
+        selected_cases != DEFAULT_CASES
+        or rows != DEFAULT_ROWS
+        or repeat != DEFAULT_REPEAT
+        or benchmark_rounds != DEFAULT_BENCHMARK_ROUNDS
+        or warmup != DEFAULT_WARMUP
+        or min_sample_ms != DEFAULT_MIN_SAMPLE_MS
+    ):
+        print("[FAIL] canonical hotpath baseline requires the default cases and measurement protocol")
+        return 2
+
+    payload = run_hotpath_benchmark(
         cases=selected_cases,
         rows=rows,
         repeat=repeat,
+        warmup=warmup,
+        min_sample_ms=min_sample_ms,
+        benchmark_rounds=benchmark_rounds,
     )
-    if args.json_out:
-        out_path = Path(args.json_out)
+    if out_path is not None:
         _write_json(out_path, payload)
     print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
 
-    baseline_path = Path(args.baseline)
     if args.update_baseline:
-        if baseline_path.resolve() == DEFAULT_BASELINE_PATH.resolve() and (
-            selected_cases != DEFAULT_CASES or rows != DEFAULT_ROWS or repeat != DEFAULT_REPEAT
-        ):
-            print("[FAIL] canonical hotpath baseline requires the default cases, rows, and repeat")
-            return 2
         _write_json(baseline_path, payload)
         print(f"[OK] hotpath baseline updated: {baseline_path}")
         return 0

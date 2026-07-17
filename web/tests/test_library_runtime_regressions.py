@@ -18,7 +18,9 @@ if str(ROOT) not in sys.path:
 
 import web.library as library
 import web.run_config as run_config
+import web.server as server_module
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
+from tests_support.web_cache import publish_web_cache_fixture
 from web.exporter import build_trades_payload
 from web.server import app
 
@@ -150,6 +152,11 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
             json.dumps([{"trade_date": "2024-01-05", "reason": "risk"}], ensure_ascii=False),
             encoding="utf-8",
         )
+        publish_web_cache_fixture(
+            strategy_dir,
+            flat_cache_dir=cache_dir,
+            generation_id=f"fixture-{name}",
+        )
 
     write_strategy("demo_a", [1.0, 1.03, 1.01, 1.06, 1.04])
     write_strategy("demo_b", [1.0, 0.99, 1.0, 1.01, 1.02])
@@ -167,6 +174,15 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
     assert review is not None
     assert review["overview"]["unique_stock_count"] == 2
     assert review["overview"]["risk_event_count"] == 1
+    alpha_review = next(item for item in review["stocks"] if item["code"] == "AAA.SZ")
+    assert alpha_review["latest_holding_value"] is None
+    assert alpha_review["latest_unrealized_pnl"] is None
+    assert alpha_review["realized_pnl"] is None
+    assert alpha_review["realized_return_sum"] == 0.04
+    assert alpha_review["total_pnl"] is None
+    assert review["position_changes"] == [
+        {"trade_date": "2024-01-05", "reason": "risk"}
+    ]
     compare = library.compute_enhanced_compare(["demo_a", "demo_b"])
     assert compare is not None
     assert compare["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
@@ -183,6 +199,52 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
         compare_payload = compare_response.get_json()
         assert compare_payload["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
         assert len(compare_payload["rankings"]) == 2
+
+
+def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    for name, values in (("zero", [1.0, 1.0]), ("loss", [1.0, 0.9])):
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True)
+        (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {"start_time": "20240101", "end_time": "20240103"},
+                    "extra": {"status": "completed"},
+                    "result": {
+                        "cum_return": values[-1] - 1.0,
+                        "max_drawdown": min(0.0, values[-1] - 1.0),
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "net_value.json").write_text(
+            json.dumps(
+                {
+                    "dates": ["2024-01-02", "2024-01-03"],
+                    "net_value": values,
+                }
+            ),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    result = library.compute_enhanced_compare(["zero", "loss"])
+
+    assert result is not None
+    assert result["best"]["return"]["name"] == "zero"
+    assert result["best"]["drawdown"]["name"] == "zero"
 
 
 def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):
@@ -389,7 +451,20 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
             "summary_by_date": {},
         },
     )
-    monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [{"name": "slot"}])
+    monkeypatch.setattr(
+        library,
+        "build_positions_cache_payload",
+        lambda artifacts_arg: {"artifact_type": "positions", "schema_version": 2, "records": [{"name": "slot"}]},
+    )
+    monkeypatch.setattr(
+        library,
+        "build_position_changes_payload",
+        lambda artifacts_arg: {
+            "artifact_type": "position_changes",
+            "schema_version": 2,
+            "records": [{"trade_date": "2024-01-02"}],
+        },
+    )
     library._export_cache(run_result, {"name": "demo"}, cache_dir)
 
     assert writes == [
@@ -398,6 +473,7 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
         "trades.json",
         "daily_holdings.json",
         "positions.json",
+        "position_changes.json",
     ]
 
 
@@ -449,6 +525,28 @@ def test_backtest_run_rejects_non_string_strategy_names():
 
     assert response.status_code == 400
     assert response.get_json()["error"] == "invalid name: 123"
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ("not-json", "text/plain"),
+        ("null", "application/json"),
+        ("[]", "application/json"),
+        ('{"other": true}', "application/json"),
+        ('{"names": []}', "application/json"),
+    ],
+)
+def test_backtest_run_rejects_non_object_or_empty_payload(body: str, content_type: str, monkeypatch):
+    calls: list[object] = []
+    monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "start_library_backtest", lambda names, **kwargs: calls.append(names) or True)
+
+    with app.test_client() as client:
+        response = client.post("/api/backtest/run", data=body, content_type=content_type)
+
+    assert response.status_code == 400
+    assert calls == []
 
 
 def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):

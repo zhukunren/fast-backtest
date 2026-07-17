@@ -3,8 +3,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from backtest.engine_batch_panel import build_panel_signal_batch_result
+from core.exceptions import ConfigurationError
 from core.schema import PRICE_NORMALIZED_ATTR
 
 
@@ -135,6 +137,56 @@ def test_panel_raw_signals_keep_consecutive_buy_candidates_before_topn() -> None
     ]
     assert result.price_frames["AAA.SZ"]["direction"].tolist() == ["buy", "buy", "", "sell"]
     assert result.price_frames["AAA.SZ"].attrs[PRICE_NORMALIZED_ATTR] is True
+
+
+def test_panel_raw_signals_do_not_require_strategy_authored_direction() -> None:
+    signal_panel = _price_panel()
+    signal_panel["buy_signal_raw"] = [True, False, False, False]
+    signal_panel["sell_signal_raw"] = [False, False, True, False]
+    spec = SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)])
+
+    result = build_panel_signal_batch_result(
+        signal_panel,
+        price_frames_by_stock={"AAA.SZ": _price_panel()},
+        stock_code_list=["AAA.SZ"],
+        stock_industry_map=None,
+        compute_metrics=False,
+        execution_policy=_policy(),
+        resolved_window=None,
+        spec=spec,
+        cfg=_cfg(),
+    )
+
+    assert result.signal_frames is not None
+    assert result.signal_frames["AAA.SZ"]["direction"].tolist() == ["buy"]
+    assert result.price_frames is not None
+    assert result.price_frames["AAA.SZ"]["direction"].tolist() == ["buy", "", "sell", ""]
+
+
+@pytest.mark.parametrize(
+    "signal_columns, message",
+    [
+        ({}, "must return direction"),
+        ({"buy_signal_raw": False}, "raw signal contract incomplete"),
+    ],
+)
+def test_panel_signal_engine_rejects_missing_or_incomplete_signal_contract(
+    signal_columns: dict[str, bool],
+    message: str,
+) -> None:
+    signal_panel = _price_panel().assign(**signal_columns)
+
+    with pytest.raises(ConfigurationError, match=message):
+        build_panel_signal_batch_result(
+            signal_panel,
+            price_frames_by_stock={"AAA.SZ": _price_panel()},
+            stock_code_list=["AAA.SZ"],
+            stock_industry_map=None,
+            execution_policy=_policy(),
+            resolved_window=None,
+            spec=SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)]),
+            cfg=_cfg(),
+        )
 
 
 def test_panel_raw_signals_keep_buy_candidate_and_sell_event_on_same_row() -> None:

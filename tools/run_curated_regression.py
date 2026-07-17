@@ -49,6 +49,7 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_web_exporter.py",
         "web/tests/test_library_regressions.py",
         "tests/test_import_boundaries.py",
+        "tests/test_runtime_import_footprint.py",
         "tests/test_runtime_cache_boundaries.py",
         "tests/test_application_diagnostics.py",
         "tests/test_signal_processor_topn.py",

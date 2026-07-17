@@ -14,7 +14,7 @@
 
 > 本文保留完整立项约束和 D4/D5 验收定义。Decision、五个 preset、schema-v2 `RunResult`
 > 及全消费者破坏式迁移已经落地；当前运行事实以 `docs/architecture/CURRENT_ARCHITECTURE.md`
-> 为准。后端 READY/current generation writer/reader 与离线子进程树 RSS 门禁已经启用；真实数据 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback drill 尚未完成，不得据此宣称 D4/D5 完成。
+> 为准。后端及 Web cache READY/current generation writer/reader 已启用，14 个真实策略 cache 已全量重建；真实数据 A/B/配对 RSS和完整旧 release rollback drill 尚未完成，不得据此宣称 D4/D5 完成。
 
 ## 1. 立项结论
 
@@ -320,9 +320,11 @@ cache layout version 与单个 payload schema version 必须分开。不能假�
 `run_result_only`，application session 在所有协议文件完成后发布 `session_complete`；协议失败时旧
 current 不变。`run_log`/`run_events` 是 `external_append_only`，不进入 immutable hash 集。
 
-Web strategy cache 的固定路径/layout 尚未迁移，Web cache/integration 全量重建与资源测量仍是 D4
-项目。`manage_artifact_generations.py activate` 只验证并原子切换后端 generation 指针，不是旧
-engine 开关，也不构成真实 release rollback drill。
+Web strategy cache 已迁移到各策略独立的 `web_cache/artifact_generations/v1-schema-v2/`，并复用
+manifest/READY/current、hash 校验和原子激活原语；reader 不读取 manifest 外文件，也不回退旧
+平面 cache。2026-07-16 的真实数据演练完成 14/14 全量重建，耗时 `1085.47s`、generation 总大小
+`25,261,630 bytes`、进程树峰值 RSS `8,317,964,288 bytes`。管理工具的 generation activate 仍
+不是旧 engine/release 开关，也不构成完整旧 release rollback drill。
 
 ### AD-09：V2/V3 继续隔离
 
@@ -536,13 +538,13 @@ Decision/MarketDataView 可被多个 engine 串行复用且输入指纹不变。
 - 新 `RunResult`；
 - app/Web/integration/reporting/tools 全量迁移；
 - artifact catalog 声明的新版本 backend writer/reader；
-- backend generation writer/reader；Web cache 重建流程显式保留为 D4 integration 工作；
+- backend generation writer/reader；Web cache 重建流程在 D3 显式保留，并已于 2026-07-16 完成 D4 Web 子项；
 - app/Web/integration/reporting 对领域 attrs 的读取全部迁移到显式 artifacts；
 - 新消费者不再引用旧结果类型或从 cfg 推断能力。
 
 退出条件：除集中隔离的 feature-branch 差分 harness 外，活动消费者对旧结果类型、旧 reader 和领域
-attrs 的引用为零；新 backend generation 端到端可读。Web fixed-path cache 的全量迁移和重建不计入
-本阶段完成证据，继续受 D4 退出条件约束。
+attrs 的引用为零；新 backend generation 端到端可读。Web cache 全量迁移和重建不计入 D3
+完成证据，其 D4 子项已于 2026-07-16 单独验收。
 
 ### D4：最终候选清理、真实数据验收与性能收口
 
@@ -675,10 +677,10 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
 - 说明主要成本在逐股策略、特征和信号阶段，而非 engine 装配函数调用。
 - 2026-07-15 离线 `perf_smoke` 7 次聚焦复测中位数为 `0.053s`，对比 `0.054s` baseline 通过
   20% 时间预算；完整子进程树中位峰值 RSS 为 `91.0 MiB`，对比约 `90.1 MiB` baseline 通过 5% 预算。
-- `hotpath_smoke` 的 schema-v1 canonical baseline 已覆盖四项；schema、rows、repeat 或 case 集不一致、缺失/损坏 baseline、非正/非有限耗时和非法 tolerance 均 fail closed，只有显式完整 `--update-baseline` 才能刷新。
+- `hotpath_smoke` 的 schema-v2 canonical baseline 已覆盖四项，并固定 3 轮 x 5 个至少 100ms 的墙钟批量样本、3 次预热、循环 GC 隔离、最小单位调用耗时和进程 CPU 诊断协议；schema、rows、rounds、repeat、协议或 case 集不一致、缺失/损坏 baseline、非法样本和非法 tolerance 均 fail closed，只有显式完整 `--update-baseline` 才能刷新。
 - engine/result/architecture/generation 聚焦测试：`115 passed`。
-- maintainability audit：硬超限 `0`，advisory `73` 个文件 / `57,191` 行。
-- complexity audit：硬热点 `0`，advisory `52` / excess `273` / max `29`。
+- maintainability audit：硬超限 `0`，advisory `68` 个文件 / `53,253` 行。
+- complexity audit：硬热点 `0`，advisory `42` / excess `221` / max `29`。
 
 装配式架构对单 engine 运行不承诺加速。潜在性能收益来自复用同一 SignalDecision 运行多个
 engine；该能力只能在输入不可变和内存预算验证后启用。以上数字只用于说明架构方向可行，
@@ -751,9 +753,9 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 | D1 合同与测试先行 | completed；Decision/Engine/RunResult 和 fail-closed 边界门禁已落地 |
 | D2 决策与 engine 实现 | completed；五个 preset 与静态 composition root 已落地 |
 | D3 标准结果与消费者迁移 | completed；旧 runner/result/accessor 已删除，attrs 账本事实和 backend generation writer/reader 已迁移 |
-| D4 最终候选清理、真实数据和性能验收 | in progress；本地 V1、覆盖率、perf/hotpath/子进程树 RSS 与 backend generation 已通过，真实 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback 待完成 |
+| D4 最终候选清理、真实数据和性能验收 | in progress；Web cache generation 与 14/14 全量重建已完成，真实 A/B/配对 RSS和完整旧 release rollback 待完成 |
 | D5 发布切换 | not started |
 
 实现阶段已完成 D0-D3 的破坏式切换，但这不缩减原 D4 发布标准。下一步是补齐 S0 的真实数据
-语义证据，并在最终候选上完成真实 A/B、RSS、Web cache/integration generation 重建和真实 release rollback drill；任何运行时
+语义证据，并在最终候选上完成真实 A/B、配对 RSS 和完整旧 release rollback drill；任何运行时
 改动都必须重新执行完整 D4 本地门禁。

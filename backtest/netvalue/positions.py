@@ -21,7 +21,6 @@ from core.returns_calculator import compute_positions_and_returns, defer_entry_d
 from core.normalizers import normalize_direction_series
 
 from ..costs import get_tc, is_cost_enabled
-from .cash_execution import _simulate_cash_execution
 from .cost_helpers import (
     _require_portfolio_fraction,
     _resolve_slot_like_single_position_ratio,
@@ -549,6 +548,8 @@ def build_position_and_returns_cash_result(
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
     """
+    from .cash_execution import _simulate_cash_execution
+
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
     tc = get_tc(cfg)

@@ -1378,7 +1378,7 @@ body:has(.strategy-demo-page)::before {
   margin-top: 21px !important;
   overflow: hidden !important;
   color: var(--demo-green) !important;
-  font-size: 27px !important;
+  font-size: 24px !important;
   font-weight: 850 !important;
   line-height: 1 !important;
   text-overflow: ellipsis !important;
@@ -1386,7 +1386,7 @@ body:has(.strategy-demo-page)::before {
 }
 
 .strategy-demo-page .decision-grade strong {
-  font-size: 34px !important;
+  font-size: 32px !important;
 }
 
 .strategy-demo-page .decision-text-block {
@@ -1802,6 +1802,24 @@ body:has(.strategy-demo-page)::before {
 
   .strategy-demo-page .research-range-group .toolbar-btn {
     flex: 1 1 0 !important;
+  }
+
+  .strategy-demo-page .holdings-toolbar {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    flex: 0 0 auto !important;
+    gap: 8px !important;
+  }
+
+  .strategy-demo-page .holdings-toolbar .range-chip-group,
+  .strategy-demo-page .holdings-toolbar .detail-focus-date,
+  .strategy-demo-page .holdings-toolbar .detail-date-select {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+  }
+
+  .strategy-demo-page .holdings-toolbar > .secondary-btn {
+    width: 100% !important;
   }
 
   .strategy-demo-page .tabs {

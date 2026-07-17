@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-15
+Last verified: 2026-07-16
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
@@ -16,8 +16,8 @@ Last verified: 2026-07-15
 
 - `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3 和后端 READY/current generation 协议已落地，真实数据 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback drill 仍待完成。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、活动结构项目和重新引入规则。
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3、后端/Web cache generation 和 14/14 Web cache 重建已落地，真实数据 A/B/配对 RSS及完整旧 release rollback 仍待完成。
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、默认运行时导入预算、活动结构项目和重新引入规则。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算、运行前后工作树身份门禁和剩余风险。
 - `constraints-ci.txt` - CI 与发布证据环境的直接及传递依赖精确版本。
 - `tools/audit_ci_constraints.py` - 当前安装依赖闭包与精确约束一致性审计。
@@ -27,7 +27,7 @@ Last verified: 2026-07-15
 - `tools/manage_artifact_generations.py` - 列出、校验并原子回切 READY generation；不切换 engine runtime。
 - `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
 - `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
-- `docs/strategy_field_dictionary.md` - 策略字段、单位、多横截面 rank/市场宽度聚合契约、策略语义声明和 AI 生成策略注意事项。
+- `docs/strategy_field_dictionary.md` - 策略字段、单位、`required_fields/price_columns` 分工、行情不变量、多横截面 rank/市场宽度聚合契约和 AI 生成策略注意事项。
 - `docs/validation/README.md` - 校验文档索引。
 - `docs/validation/long_window.md` - 固定真实数据窗口的夜间验证前置条件与产物。
 - `docs/validation/performance_budget.example.json` - 性能预算示例。
@@ -36,13 +36,13 @@ Last verified: 2026-07-15
 ## Specialized Indexes
 
 - `docs/agent/README.md` - Codex-only 策略生成、验证和晋级边界索引。
-- `docs/agent/CODEX_ONLY_WORKFLOW.md` - 当前唯一主动 agent 工作流；`tools/codex_strategy.py` 与 `tools/codex_campaign.py` 为主入口。
-- `docs/agent/AI_STRATEGY_FACTORY.md` - AI 策略生成闭环、真实回测性能入口、advisory JSON 索引和可审计证据协议说明。
+- `docs/agent/CODEX_ONLY_WORKFLOW.md` - 当前唯一主动 agent 工作流；`tools/codex_strategy.py` 提供可信本地全核回测/验证入口，`tools/codex_campaign.py` 管理可选 campaign。
 - `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约、结构化产物和建议字段语义说明。
 - `docs/full/README.md` - 完整工作区交付入口：V1 CLI、Web、数据、策略库和 full gate。
 - `strategies/templates/README.md` - rule-first AI 策略模板、运行时边界、功能选择和自检清单。
 - `tools/README.md` - 工具脚本速查。
-- `web/README.md` - Web 策略库说明。
+- `web/README.md` - Web 策略库、策略首页与回测详情页说明。
+- `web/docs/WEB_CACHE_GENERATION_PLAN_2026-07-16.md` - Web cache generation、重建和恢复的实施与验收记录。
 
 ## Historical Records
 
@@ -71,7 +71,8 @@ python tools/perf_smoke.py
 python tools/hotpath_smoke.py
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
+python -m pytest tests/test_runtime_import_footprint.py -q
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-`tools/perf_smoke.py` 默认包含 warmup，并在唯一 fixture 子目录中正式采样 3 次；同时门禁 profile 回测内核耗时中位数和完整子进程树峰值 RSS 中位数。时间基线容忍 20%，RSS 基线容忍 5%，缺失或非法基线会直接失败；端到端耗时与最大 RSS 仍写入报告。`hotpath_smoke.py` 同样 fail closed：schema、rows、repeat 和四个 case 必须与 canonical baseline 完全一致，缺失、损坏、漏 case 或非正耗时都会失败；只有显式 `--update-baseline` 才能刷新基线。触及热路径时不要跳过该门禁。
+`tools/perf_smoke.py` 默认包含 warmup，并在唯一 fixture 子目录中正式采样 3 次；同时门禁 profile 回测内核耗时中位数和完整子进程树峰值 RSS 中位数。时间基线容忍 20%，RSS 基线容忍 5%，缺失或非法基线会直接失败；端到端耗时与最大 RSS 仍写入报告。`hotpath_smoke.py` 同样 fail closed：canonical schema 2 固定 3 轮、每轮 5 个样本、3 次预热、每批至少 100ms，以关闭循环 GC 后的墙钟作为比较指标并保留进程 CPU 诊断，rows、测量协议和四个 case 必须完全一致；缺失、损坏、漏 case 或非法耗时都会失败。只有显式 `--update-baseline` 才能刷新基线，普通 `--json-out` 不能覆盖 baseline。触及热路径时不要跳过该门禁。

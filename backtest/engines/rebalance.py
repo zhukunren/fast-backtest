@@ -29,7 +29,7 @@ class FixedRebalancePreset:
         runtime = request.engine_spec.runtime_config
         tc = runtime.transaction_cost
         result = run_static_allocation_backtest(
-            dict(request.market_data.price_frames),
+            request.market_data.price_frames,
             StaticAllocationConfig(
                 target_weights=decision.target_weights,
                 target_weight_schedule=decision.artifacts.weight_schedule,

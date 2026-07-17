@@ -5,6 +5,7 @@
 ## 当前文档
 
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
+- `web/docs/WEB_CACHE_GENERATION_PLAN_2026-07-16.md` - schema-v2 Web cache generation、14 策略全量重建和前端可靠性实施/验收记录。
 
 ## 归档文档
 

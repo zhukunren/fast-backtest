@@ -21,6 +21,8 @@ class ArtifactCatalogEntry:
 _REPORTING_WRITER = "backtest.reporting"
 _GENERATION_READER = "backtest.artifacts.resolve_current_generation"
 _PROTOCOL_WRITER = "app.run_protocol_artifacts"
+_WEB_CACHE_WRITER = "web.library_runtime"
+_WEB_CACHE_READER = "web.cache_generation"
 
 ARTIFACT_CATALOG: Mapping[str, ArtifactCatalogEntry] = MappingProxyType(
     {
@@ -151,6 +153,48 @@ ARTIFACT_CATALOG: Mapping[str, ArtifactCatalogEntry] = MappingProxyType(
             schema_version=ARTIFACT_SCHEMA_VERSION,
             writer=_REPORTING_WRITER,
             reader=_GENERATION_READER,
+        ),
+        "web_cache_daily_holdings": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_market_state": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_meta": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_net_value": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_position_changes": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_positions": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
+        ),
+        "web_cache_trades": ArtifactCatalogEntry(
+            owner="web.strategy_library",
+            schema_version=ARTIFACT_SCHEMA_VERSION,
+            writer=_WEB_CACHE_WRITER,
+            reader=_WEB_CACHE_READER,
         ),
     }
 )

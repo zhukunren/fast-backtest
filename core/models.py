@@ -17,7 +17,6 @@
       direction="buy"
   )
 
-详见：docs/archive/IMPROVEMENTS_SUMMARY.md #10
 """
 
 from __future__ import annotations

@@ -16,6 +16,8 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from core.exceptions import DataValidationError
+from core.timing_flags import coerce_timing_flag_series
+from trading.signal_guardrails import coerce_signal_bool_array
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,12 +25,6 @@ class RawSignalEvents:
     buy: np.ndarray
     sell: np.ndarray
     inside_window: np.ndarray | None
-
-
-def _bool_signal_array(series: pd.Series, *, copy: bool) -> np.ndarray:
-    if pd.api.types.is_bool_dtype(series.dtype) and not bool(series.hasnans):
-        return series.to_numpy(dtype=bool, copy=copy)
-    return series.fillna(False).to_numpy(dtype=bool, copy=copy)
 
 
 def _terminal_buy_mask(
@@ -74,11 +70,27 @@ def filter_raw_signal_events(
 ) -> RawSignalEvents:
     """Filter raw signals without pairing buys and sells into a pre-TopN position."""
     allow_terminal_buy = _allow_terminal_buy(execution_policy, error_cls=error_cls)
-    buy = _bool_signal_array(frame[SIGNAL_COL_BUY_RAW], copy=True)
-    sell = _bool_signal_array(frame[SIGNAL_COL_SELL_RAW], copy=True)
+    buy = coerce_signal_bool_array(
+        frame[SIGNAL_COL_BUY_RAW],
+        column_name=SIGNAL_COL_BUY_RAW,
+        expected_index=frame.index,
+        copy=True,
+        error_cls=error_cls,
+    )
+    sell = coerce_signal_bool_array(
+        frame[SIGNAL_COL_SELL_RAW],
+        column_name=SIGNAL_COL_SELL_RAW,
+        expected_index=frame.index,
+        copy=True,
+        error_cls=error_cls,
+    )
 
     if getattr(spec, "use_index_timing", False) and "time_ok" in frame.columns:
-        time_ok = _bool_signal_array(frame["time_ok"], copy=False)
+        time_ok = coerce_timing_flag_series(
+            frame["time_ok"],
+            column_name="time_ok",
+            error_cls=error_cls,
+        ).to_numpy(dtype=bool, copy=False)
         if len(time_ok) != len(buy):
             raise error_cls(f"time_ok 长度与信号不一致（{len(time_ok)} vs {len(buy)}）。")
         buy &= time_ok

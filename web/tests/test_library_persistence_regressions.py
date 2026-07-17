@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 import web.library as library
 from backtest.result import CurveMetrics
 from tests_support.run_result_factory import curve_result, ledger_execution
+from web.cache_generation import resolve_current_web_cache
 
 
 def _snapshot_progress() -> dict:
@@ -63,11 +64,11 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     )
     monkeypatch.setattr(
         library,
-        "_export_cache",
-        lambda run_result, meta, cache_dir: captured.update({
+        "_publish_cache",
+        lambda run_result, meta, strategy_dir: captured.update({
             "run_result": run_result,
             "meta": meta,
-            "cache_dir": cache_dir,
+            "strategy_dir": strategy_dir,
         }),
     )
 
@@ -119,7 +120,9 @@ def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, mo
 
     assert result["status"] == "failed"
     assert result["error"] == "database unavailable"
-    failure_meta = json.loads((cache_dir / "meta.json").read_text(encoding="utf-8"))
+    failure_meta = json.loads(
+        resolve_current_web_cache(strategy_dir).artifact_path("meta.json").read_text(encoding="utf-8")
+    )
     assert failure_meta["strategy_module"] == "strategy.py"
     assert failure_meta["extra"]["status"] == "failed"
     assert failure_meta["extra"]["error"] == "database unavailable"
@@ -128,6 +131,59 @@ def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, mo
     assert entry["status_label"] == "回测失败"
     assert entry["error"] == "database unavailable"
     assert library.get_library_net_value("demo") is None
+
+
+def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n",
+        encoding="utf-8",
+    )
+    equity_curve = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    fake_result = curve_result(
+        run_id="web-generation-run",
+        equity_curve=equity_curve,
+        execution=ledger_execution(equity_curve=equity_curve),
+    )
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
+    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={"run_id": "web-generation-run", "extra": {"status": "running"}},
+            run_result=fake_result,
+            outcome=None,
+        ),
+    )
+    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    result = library._run_single("demo")
+    snapshot = resolve_current_web_cache(strategy_dir)
+    catalog_entry = library.get_library_catalog()["items"][0]
+    net_value = library.get_library_net_value("demo")
+
+    assert result["status"] == "completed"
+    assert snapshot.generation_id == "web-generation-run"
+    assert snapshot.manifest["summary"]["artifact_count"] >= 2
+    assert catalog_entry["cache_status"] == "valid"
+    assert catalog_entry["cache_generation_id"] == "web-generation-run"
+    assert net_value is not None
+    assert net_value["schema_version"] == 2
+    assert net_value["net_value"] == [1.0, 1.1]
 
 
 def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(tmp_path, monkeypatch):
@@ -151,7 +207,8 @@ def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(t
         "build_daily_holdings_payload",
         lambda run_result_arg, *, initial_asset_hint=None: None,
     )
-    monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [])
+    monkeypatch.setattr(library, "build_positions_cache_payload", lambda artifacts_arg: None)
+    monkeypatch.setattr(library, "build_position_changes_payload", lambda artifacts_arg: None)
     library._export_cache(run_result, {"strategy_module": "strategy_library.builtin.demo"}, cache_dir)
 
     assert (cache_dir / "meta.json").is_file()
@@ -193,7 +250,7 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
             outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
         ),
     )
-    monkeypatch.setattr(library, "_export_cache", lambda artifacts, meta, cache_dir: None)
+    monkeypatch.setattr(library, "_publish_cache", lambda artifacts, meta, strategy_dir: None)
     monkeypatch.setattr(
         library,
         "_persist_library_outputs",

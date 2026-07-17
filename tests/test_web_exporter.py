@@ -12,10 +12,37 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
-from web.exporter import build_daily_holdings_payload, build_market_state_payload, export_run
+from web.exporter import (
+    build_daily_holdings_payload,
+    build_market_state_payload,
+    build_position_changes_payload,
+    export_run,
+)
 
 
 pytestmark = pytest.mark.integration
+
+
+def test_build_position_changes_payload_projects_sorted_explicit_risk_events() -> None:
+    risk_events = pd.DataFrame(
+        [
+            {"trigger_date": "2024-01-05", "portfolio": "df_2_1", "reason": "drawdown"},
+            {"trigger_date": "2024-01-03", "portfolio": "df_1_1", "reason": "exposure"},
+        ]
+    )
+    result = curve_result(
+        execution=vectorized_execution(risk_control_events_df=risk_events),
+    )
+
+    payload = build_position_changes_payload(result)
+
+    assert payload is not None
+    assert payload["artifact_type"] == "position_changes"
+    assert payload["schema_version"] == 2
+    assert [item["trigger_date"] for item in payload["records"]] == [
+        "2024-01-03",
+        "2024-01-05",
+    ]
 
 
 def test_export_run_uses_explicit_run_result(tmp_path: Path, monkeypatch) -> None:

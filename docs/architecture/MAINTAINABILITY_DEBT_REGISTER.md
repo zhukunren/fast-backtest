@@ -1,6 +1,6 @@
 # Maintainability Debt Register
 
-Last verified: 2026-07-15
+Last verified: 2026-07-16
 
 This register separates hard-limit violations from controlled debt. The current
 baseline has no hard-limit exceptions, but it does retain explicitly measured
@@ -14,13 +14,18 @@ active Python files and enforce two levels:
 
 - Hard limits remain zero-exception: no file above 1200 lines and no function
   above cyclomatic complexity 30.
-- The 500-line debt ratchet is exactly 73 files / 57,191 lines.
-- The complexity-15 debt ratchet is exactly 52 functions / 273 excess points /
+- The 500-line debt ratchet is exactly 68 files / 53,253 lines.
+- The complexity-15 debt ratchet is exactly 42 functions / 221 excess points /
   maximum complexity 29.
+- The real offline `legacy + curve` runtime has a 117-module ceiling and a
+  zero-exception denylist for optional broker, cash, slot-ledger, rebalance,
+  single, and assess modules.
 
 Growth fails the gate. Improvement also makes the old aggregate ceiling stale
 and fails until the constants are lowered, so the baseline can only ratchet
-down. The next reduction should prioritize `data/market_data.py`, data-update
+down. The runtime import ceiling follows the same direction: new product code
+must remain outside the default path unless that path actually owns the behavior.
+The next reduction should prioritize `data/market_data.py`, data-update
 orchestration, allocation, broker, and Web export modules; tests should be
 split by behavior rather than by arbitrary line ranges.
 
@@ -92,11 +97,28 @@ Closed in the 2026-07-14/15 debt-clearance rounds:
   to 946 lines while preserving its supported reader entry points.
 - The hotpath gate now rejects missing, malformed, partial, parameter-mismatched,
   and invalid-measurement baselines; canonical baseline writes require an
-  explicit full `--update-baseline` operation.
+  explicit full `--update-baseline` operation, and report output cannot alias
+  the baseline without that authorization. Report validation and case-level
+  comparison now live with the shared protocol helpers so the CLI remains
+  below the 500-line debt threshold.
 - `web/exporter.py` now delegates execution and holding projections to `export_execution.py` and `export_holdings.py` with shared value helpers in `export_common.py`.
 - `web/library.py` is now a compatibility facade over metadata, catalog, curve, runtime, and insight modules while retaining existing monkeypatch boundaries.
-- `tools/updata_data.py` and `tools/updata_localdata.py` delegate low-frequency orchestration to state-aware runner modules; TuShare, MySQL, and `DRY_RUN` state remains synchronized.
+- `tools/updata_data.py` delegates low-frequency orchestration to its state-aware runner; TuShare, MySQL, and `DRY_RUN` state remains synchronized.
 - Agent, broker, batch-session, and Web-library regression suites were split by behavior. Shared batch worker builders live in `tests_support/batch_session_cache_support.py`.
+- Duplicate Web metadata declarations, unused frontend design previews, the
+  second long-form template copy, and ten one-off post-burst search scripts
+  were removed. The Web holding/trade review was split into bounded helpers.
+- Orphaned bulk-strategy generator/compactor scripts and deprecated OpenClaw
+  walkthrough examples were removed. Web derived metrics and health status
+  evaluation were split into bounded helpers, and a dead source-snapshot copier
+  was deleted.
+- Optional broker exports are lazy, and shared legacy net-value/orchestration
+  modules import cash execution, slot-ledger projection, and fixed rebalance only
+  inside the owning branch. A real offline-run import gate prevents those paths
+  from leaking back into the default runtime.
+- The superseded local-data updater pair, an orphaned benchmark sample, and a
+  one-time index migration helper were removed; the configured updater remains
+  the single raw-data ingestion entry point.
 
 ## Verification Evidence
 
@@ -107,8 +129,10 @@ score and are not used as compensating evidence for V1.
 
 - V1/Web regression: `1419 passed`.
 - statement/branch coverage: above the `75%` floor; the exact value is in the structured gate report.
-- maintainability: hard oversize `0`; advisory `73` files / `57,191` lines.
-- complexity: hard hotspots `0`; advisory `52` / excess `273` / max `29`.
+- maintainability: hard oversize `0`; advisory `68` files / `53,253` lines.
+- complexity: hard hotspots `0`; advisory `42` / excess `221` / max `29`.
+- runtime imports: `legacy + curve` loads at most `117` local V1 modules and no
+  denied optional-mode modules.
 - performance: the focused seven-run comparison median was `0.053s` against the
   `0.054s` baseline; median process-tree peak RSS was `91.0 MiB` against the
   approximately `90.1 MiB` baseline with a 5% budget; all hotpath cases passed. Real-data

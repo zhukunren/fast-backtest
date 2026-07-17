@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from config import apply_config_overrides, config_cache_scope, get_config
-from web.library_catalog import _cache_compatible_with_config, _cache_dir, _read_cached_meta
+from web.cache_generation import WebCacheSnapshot
+from web.library_catalog import (
+    _cache_compatible_with_config,
+    _read_cached_meta,
+    _resolve_library_cache_snapshot,
+    _snapshot_artifact_path,
+)
 from web.library_metadata import (
     LIBRARY_ROOT,
     _BENCHMARK_DISPLAY_CODE,
@@ -339,7 +345,12 @@ def _build_timing_regions(states: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return regions
 
 
-def _build_library_timing_payload(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+def _build_library_timing_payload(
+    name: str,
+    payload: dict[str, Any],
+    *,
+    snapshot: WebCacheSnapshot,
+) -> dict[str, Any]:
     try:
         date_index = _timing_payload_date_index(payload.get("dates"))
         if date_index is None:
@@ -357,7 +368,11 @@ def _build_library_timing_payload(name: str, payload: dict[str, Any]) -> dict[st
         if source_path is None or not source_path.is_file():
             return {}
 
-        cached_meta = _read_cached_meta(name, expected_module=module_ref)
+        cached_meta = _read_cached_meta(
+            name,
+            expected_module=module_ref,
+            snapshot=snapshot,
+        )
         strategy_meta = _pick_strategy_meta(cached_meta, _extract_strategy_meta(source_path))
         if not bool(strategy_meta.get("use_index_timing")):
             return {}
@@ -391,11 +406,17 @@ def _build_library_timing_payload(name: str, payload: dict[str, Any]) -> dict[st
         return {}
 
 
-def get_library_net_value(name: str, *, include_timing: bool = False) -> dict[str, Any] | None:
-    if not _cache_compatible_with_config(name):
+def get_library_net_value(
+    name: str,
+    *,
+    include_timing: bool = False,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
         return None
-    p = _cache_dir(name) / "net_value.json"
-    if not p.is_file():
+    p = _snapshot_artifact_path(snapshot, "net_value.json")
+    if p is None or not p.is_file():
         return None
     try:
         payload = json.loads(p.read_text(encoding="utf-8"))
@@ -404,7 +425,11 @@ def get_library_net_value(name: str, *, include_timing: bool = False) -> dict[st
     if not isinstance(payload, dict):
         return None
     enriched = _build_benchmark_curves(payload)
-    timing = _build_library_timing_payload(name, payload) if include_timing else {}
+    timing = (
+        _build_library_timing_payload(name, payload, snapshot=snapshot)
+        if include_timing
+        else {}
+    )
     if enriched or timing:
         payload = dict(payload)
         payload.update(enriched)
@@ -413,23 +438,34 @@ def get_library_net_value(name: str, *, include_timing: bool = False) -> dict[st
     return payload
 
 
-def get_library_trades(name: str) -> dict[str, Any] | None:
-    if not _cache_compatible_with_config(name):
+def get_library_trades(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
         return None
-    p = _cache_dir(name) / "trades.json"
-    if not p.is_file():
+    p = _snapshot_artifact_path(snapshot, "trades.json")
+    if p is None or not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        payload = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
+    return payload if isinstance(payload, dict) else None
 
 
-def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
-    if not _cache_compatible_with_config(name):
+def get_library_daily_holdings(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
         return None
-    p = _cache_dir(name) / "daily_holdings.json"
-    if not p.is_file():
+    p = _snapshot_artifact_path(snapshot, "daily_holdings.json")
+    if p is None or not p.is_file():
         return None
     try:
         payload = json.loads(p.read_text(encoding="utf-8"))
@@ -446,24 +482,40 @@ def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
     return payload
 
 
-def get_library_position_changes(name: str) -> list[dict[str, Any]] | None:
+def get_library_position_changes(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> list[dict[str, Any]] | None:
     """获取策略的仓位变化事件记录。"""
-    if not _cache_compatible_with_config(name):
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
         return None
-    p = _cache_dir(name) / "position_changes.json"
-    if not p.is_file():
+    p = _snapshot_artifact_path(snapshot, "position_changes.json")
+    if p is None or not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        payload = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
-
-
-def get_library_market_state(name: str) -> dict[str, Any] | None:
-    if not _cache_compatible_with_config(name):
+    if not isinstance(payload, dict):
         return None
-    p = _cache_dir(name) / "market_state.json"
-    if not p.is_file():
+    records = payload.get("records")
+    if not isinstance(records, list):
+        return None
+    return [item for item in records if isinstance(item, dict)]
+
+
+def get_library_market_state(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
+        return None
+    p = _snapshot_artifact_path(snapshot, "market_state.json")
+    if p is None or not p.is_file():
         return None
     try:
         payload = json.loads(p.read_text(encoding="utf-8"))

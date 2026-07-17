@@ -12,6 +12,24 @@ SCOPE:
 - Codex may read the whole repository and all run artifacts. This template is a
   high-signal starting point, not a closed interface.
 
+CAPABILITY_FREEDOM:
+- Every formula and indicator below is replaceable example scaffolding, not a
+  required strategy pattern.
+- During research, Codex may inspect all repository source, tests, data, and
+  artifacts and use any available backtest, validation, diagnostic, profiling,
+  or experiment tool. TOOL_MAP is not exhaustive.
+- Strategy hooks may define helper functions or classes and use available
+  project APIs or installed libraries for any causal and reproducible
+  computation, including custom indicators, statistics, models, state or
+  sequence rules, and event logic.
+- The standard per-stock hooks are not the capability ceiling. Use expert
+  factory or full-panel hooks when they fit the strategy.
+- Research tools belong in the authoring and analysis workflow.
+- Do not launch CLIs or subprocesses or perform external writes from per-symbol
+  or panel hot-path hooks.
+- Only causality, input invariants, output contracts, and engine ownership of
+  execution, holdings, costs, allocation, risk controls, and NAV are fixed.
+
 CAPABILITY_MAP:
 - Single-stock time-series rules:
   edit feature_engine() and entry_exit_rules(); use rolling/shift/pct_change
@@ -31,12 +49,29 @@ CAPABILITY_MAP:
 - Candidate priority:
   buy_cond=True means "eligible candidate"; score only ranks same-day
   candidates for TopN selection and is not a position weight.
+- Full-panel expert hooks:
+  TemplateRuntime.create_strategy_class() can expose build_panel_features() and
+  build_panel_signals() for causal whole-market vectorization. Codex may inspect
+  core/strategy_protocol.py, strategies/factory.py, and engine panel tests before
+  using them. Panel signal hooks should call
+  trading.signal_guardrails.finalize_signals() with aligned boolean conditions;
+  the standard hooks remain the simpler default.
+
+TOOL_MAP (common entry points, not a whitelist):
+- codex_strategy.py backtest/validate: canonical trusted-local execution entry.
+- codex_campaign.py: optional candidate/campaign state and shortlist tooling.
+- strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
+- benchmark_panel_fastpath.py / inspect_run_artifacts.py: performance and evidence.
 
 FLOW:
 - feature_engine -> entry_exit_rules -> priority_score -> fixed runtime guardrails
 
 HARD_RULES:
-- Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal.
+- Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok.
+- Return boolean buy_cond/sell_cond Series with exactly the working DataFrame index.
+- Signal/trade hooks preserve every input trade_date/stock_code row, its order,
+  and original OHLCV. Framework market-feature projections may return keys plus
+  declared features; full-panel feature hooks preserve the complete price panel.
 - Do not implement a portfolio state machine, cash curve, matching engine, or
   fee model inside a strategy file.
 - Do not use future data: no shift(-1), negative pct_change, centered rolling,
@@ -95,7 +130,6 @@ STRATEGY_META = {
     },
     "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["-score"],
-    "top_n": 10,
     "portfolio_num_j": 5,
     "portfolio_num_i": 2,
     # Enable this only when market_rank_specs or market_aggregate_specs is non-empty.
@@ -146,6 +180,8 @@ STRATEGY_DESCRIPTION = {
 }
 
 
+# Advisory authoring budgets used for static-check warnings, not runtime limits.
+# Codex may adjust or exceed them when the strategy rationale justifies it.
 STRATEGY_LIMITS = {
     "max_indicators": 40,
     "max_conditions": 12,
@@ -220,6 +256,8 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     # Output: time-series features and intermediate columns.
     # Allowed: rolling/shift/pct_change with non-negative windows, optional
     # fields such as amount/net_mf_amount after checking column existence.
+    # Replace the example completely if useful. Custom helpers, project APIs,
+    # installed libraries, indicators, statistics, and model features are allowed.
     # Forbidden: buy_cond/sell_cond, final signal columns, cross-sectional
     # groupby rank, cash/holding state, or future data.
     # <editable id="feature_engine">
@@ -302,6 +340,8 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
     # Output: bool Series buy_cond and sell_cond aligned to df.index.
     # Semantics: buy_cond is candidate eligibility, sell_cond is exit intent.
     # These are rule outputs, not factor thresholds forced through score.
+    # Rules may use any causal indicator, event/state logic, statistical method,
+    # or model output; they do not need to be derived from score.
     # End with fillna(False). Do not write standard signal columns directly.
     # <editable id="entry_exit_rules">
     enough_history = df["ma60"].notna()
@@ -340,6 +380,8 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     # Output: numeric sortable columns referenced by STRATEGY_META["sort_spec"].
     # Semantics: score ranks candidates after buy_cond is true; it is not a signal state or weight.
     # It is also not an entry rule or target allocation.
+    # Priority may be linear, nonlinear, rule-based, rank-based, or model-based;
+    # it does not need to be normalized or share the entry-rule calculation.
     # Keep NaN handling explicit so non-candidates sort to the end.
     # <editable id="priority_score">
     trend_score = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)

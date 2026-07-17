@@ -475,7 +475,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
     engine = _RecordingEngine(engine_id="fixed_rebalance", execution=execution)
 
     with patch(
-        "backtest.orchestration.runner.build_target_weight_decision",
+        "backtest.fixed_rebalance_runner.build_target_weight_decision",
         return_value=decision,
     ), patch(
         "backtest.orchestration.runner.compose_engine",

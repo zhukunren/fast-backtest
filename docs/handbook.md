@@ -27,7 +27,7 @@ backtest/result/         # schema-v2 RunResult 与显式 execution artifacts
 backtest/artifacts/      # artifact catalog、immutable generation writer/reader
 backtest/metrics/        # 交易、权益曲线和指标计算
 backtest/reporting/      # 诊断、benchmark、market state、artifact 写盘
-web/                     # 策略库浏览、回测、对比
+web/                     # 策略首页、回测详情、缓存与 API
 tools/                   # smoke、性能、数据、策略校验和运维脚本
 tools/strategy_authoring/ # 本地策略 authoring 安全校验 helper
 tests/                   # 回归与 smoke
@@ -130,7 +130,7 @@ python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 
 `perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用唯一 fixture 子目录，避免历史临时文件污染；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
 
-`hotpath_smoke.py` 的 canonical baseline 使用 schema version 1，固定 `rows=5000`、`repeat=5` 和 `price_normalize/price_slice/shared_slice/parquet_l2_roundtrip` 四个 case。缺失、非法、参数或 case 集不一致、非正/非有限耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖。
+`hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/shared_slice/parquet_l2_roundtrip` 四个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
 
 ## 8. Artifact generation
 
@@ -159,7 +159,7 @@ python tools\manage_artifact_generations.py --output-root output inspect current
 python tools\manage_artifact_generations.py --output-root output activate <generation-id>
 ```
 
-`activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。Web strategy cache 仍使用既有固定路径；Web cache/integration 全量 generation 重建、耗时/磁盘/失败恢复测量属于 D4，当前未完成。
+`activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。Web strategy cache 使用同一底层协议，但在每个策略自己的 `web_cache/artifact_generations/v1-schema-v2/` 下维护独立 current。
 
 ## 9. Web 策略库
 
@@ -171,18 +171,38 @@ python -m web
 
 Web 只负责策略库：
 
-- 策略列表、详情、回测、对比。
+- 前端主信息架构为策略首页和回测详情页。
+- 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
+- 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
+- 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
+- 对比、日志和治理接口仅保留后端兼容，不作为主前端路由。
 - 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
 - 通过主项目 V1 session facade 执行回测。
+- schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 
 Web 不再包含生成终端、替代引擎接口或研究脚本入口。
+
+Web cache 检查、回切、重建和严格健康检查：
+
+```powershell
+python web/tools/manage_cache_generations.py list
+python web/tools/manage_cache_generations.py inspect <strategy-name>
+python web/tools/manage_cache_generations.py activate <strategy-name> <generation-id>
+python web/tools/rebuild_cache_generations.py --archive-flat --report output/tools/web_cache_rebuild/final.json
+python web/tools/check_strategy_library_health.py --strict --json
+```
+
+2026-07-16 的本地真实数据演练已归档 14 个旧 schema-v1 平面缓存并完成 14/14
+generation 重建；耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、进程树峰值
+RSS `8,317,964,288 bytes`。这只完成 D4 的 Web cache 子项，不替代固定真实数据 A/B、
+配对 RSS 或完整旧 release rollback drill。
 
 ## 10. Codex 策略工厂
 
 Codex 是仓库内唯一主动策略研究 agent：
 
-- `python tools/codex_strategy.py backtest ...`：隔离执行单候选 discovery 回测。
-- `python tools/codex_strategy.py validate ...`：隔离执行 diagnostic 或 sealed validation。
+- `python tools/codex_strategy.py backtest ... --n-jobs auto`：在可信本地独立进程中使用全部可用 CPU 核心执行单候选 discovery 回测。
+- `python tools/codex_strategy.py validate ...`：在可信本地独立进程中执行 diagnostic 或 sealed validation。
 - `python tools/codex_campaign.py protocol-hash/init/status/freeze ...`：预注册 sealed protocol，登记候选预算、查询状态和冻结 shortlist。
 
 `integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 deprecated compatibility，不能作为新工作流或决策权来源。完整操作顺序、一次 sealed holdout 与 Bonferroni 规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。

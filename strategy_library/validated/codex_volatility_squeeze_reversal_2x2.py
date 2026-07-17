@@ -267,10 +267,6 @@ def _group_rolling_max(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).max().reset_index(level=0, drop=True)
 
 
-def _group_rolling_std(grouped, column: str, window: int) -> pd.Series:
-    return grouped[column].rolling(window, min_periods=window).std().reset_index(level=0, drop=True)
-
-
 def _group_shifted_rolling_sum(panel: pd.DataFrame, grouped, column: str, window: int) -> pd.Series:
     shifted = grouped[column].shift(1)
     return shifted.groupby(panel["stock_code"], sort=False).rolling(window, min_periods=1).sum().reset_index(level=0, drop=True)

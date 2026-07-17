@@ -8,7 +8,7 @@
 - `strategy_validation.md`：统一策略验真入口、协议结构与报告输出说明
 - `strategy_validation_protocol_template.json`：默认策略验真协议模板
 - `docs/agent/CODEX_ONLY_WORKFLOW.md`：Codex campaign、冻结 shortlist、一次 sealed holdout 与 Bonferroni 主合同
-- `tools/codex_strategy.py`：Codex 隔离 backtest / validate 主入口
+- `tools/codex_strategy.py`：Codex 可信本地独立进程 backtest / validate 主入口；backtest 支持 `--n-jobs auto` 全核并行
 - `tools/codex_campaign.py`：Codex campaign protocol-hash / init / status / freeze 主入口
 - `tools/data_quality_audit.py --target panel-manifest`：审计 Parquet panel manifest、hash、覆盖范围和字段
 - `tools/data_quality_audit.py --target point-in-time`：审计 `available_at <= trade_date` 的点时间约束

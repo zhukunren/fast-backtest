@@ -127,54 +127,12 @@ def create_trade_state_runtime() -> TradeStateRuntime:
     return TradeStateRuntime()
 
 
-def _get_stats_obj():
-    return _TRADE_STATE_RUNTIME.get_stats_obj()
-
-
 def reset_t1_stats() -> None:
     _TRADE_STATE_RUNTIME.reset_t1_stats()
 
 
 def get_t1_stats(*, clear: bool = True) -> dict:
     return _TRADE_STATE_RUNTIME.get_t1_stats(clear=clear)
-
-
-def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, int]:
-    n = len(buy_raw)
-    in_trade = False
-    buy_pos = -1
-    blocked_buy_pos = -1
-    shift_cnt = 0
-    shift_fail_cnt = 0
-
-    for i in range(n):
-        if i == blocked_buy_pos:
-            blocked_buy_pos = -1
-            if buy_raw[i]:
-                continue
-
-        if not in_trade:
-            if buy_raw[i] and i < n - 1:
-                in_trade = True
-                buy_pos = i
-            continue
-
-        if buy_pos < 0:
-            in_trade = False
-            continue
-
-        if sell_raw[i] and (i > buy_pos):
-            if i == buy_pos + 1:
-                shift_pos = i + 1
-                if shift_pos < n:
-                    shift_cnt += 1
-                    blocked_buy_pos = shift_pos
-                else:
-                    shift_fail_cnt += 1
-            in_trade = False
-            buy_pos = -1
-
-    return shift_cnt, shift_fail_cnt
 
 
 def _apply_trade_state_machine_py(
@@ -248,10 +206,6 @@ def _apply_trade_state_machine_py(
     if return_stats:
         return buy_trade, sell_trade, shift_cnt, shift_fail
     return buy_trade, sell_trade
-
-
-def _get_state_machine_jit():
-    return _TRADE_STATE_RUNTIME.get_state_machine_jit()
 
 
 def _should_use_state_machine_jit(cfg=None) -> bool:

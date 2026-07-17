@@ -8,6 +8,19 @@ from strategies.templates.runtime import create_template_runtime
 # 因子策略模板：通过因子值排序持续持有TopN，无需显式买卖条件
 
 STRATEGY_META = {
+    "name": "template_causal_momentum_factor_topn",
+    "hypothesis": "Causally normalized medium-term momentum can rank same-day TopN candidates.",
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+    "universe_assumption": {
+        "source": "runtime",
+        "locked": False,
+        "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
+    },
+    "validation": {
+        "train_period": ["2020-01-01", "2023-12-31"],
+        "test_period": ["2024-01-01", "2025-12-31"],
+    },
+    "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["+factor_rank", "-factor_value"],
     "use_market_features": True,  # 因子策略启用市场特征预计算/注入层
     "market_rank_specs": [
@@ -65,11 +78,14 @@ def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
     # 示例：20日动量因子
     df["mom_20"] = df["close"].pct_change(20)
 
-    # 去极值 + 标准化
-    mean, std = df["mom_20"].mean(), df["mom_20"].std()
-    df["factor_value"] = df["mom_20"].clip(mean - 3*std, mean + 3*std)
-    df["factor_value"] = (df["factor_value"] - mean) / (std + 1e-8)
-    df["factor_value"] = df["factor_value"].fillna(0)
+    # 仅使用截至当日的滚动分布，避免全样本统计把未来数据带入历史因子。
+    rolling_mean = df["mom_20"].rolling(250, min_periods=60).mean()
+    rolling_std = df["mom_20"].rolling(250, min_periods=60).std()
+    clipped = df["mom_20"].clip(
+        lower=rolling_mean - 3.0 * rolling_std,
+        upper=rolling_mean + 3.0 * rolling_std,
+    )
+    df["factor_value"] = (clipped - rolling_mean) / rolling_std.where(rolling_std > 0.0)
     # </editable>
     return df
 
@@ -81,7 +97,7 @@ def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
 
 def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = _add_factor_features(df)
-    buy_cond = df["factor_value"].notna()
+    buy_cond = df["factor_value"].notna().fillna(False)
     sell_cond = pd.Series(False, index=df.index)
     return buy_cond, sell_cond, df
 

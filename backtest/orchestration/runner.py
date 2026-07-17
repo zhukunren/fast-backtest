@@ -26,7 +26,6 @@ from backtest.engines import (
     SegmentAssessmentSource,
     compose_engine,
 )
-from backtest.fixed_rebalance_runner import build_target_weight_decision
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import (
     RUN_RESULT_SCHEMA_VERSION,
@@ -202,6 +201,8 @@ class BacktestOrchestrator:
         return self._base_result(payload=SinglePayload(frame=frame), signal_stock_count=count)
 
     def _run_fixed_rebalance(self) -> RunResult:
+        from backtest.fixed_rebalance_runner import build_target_weight_decision
+
         with self.timer.measure("decision_build"):
             with self.timer.measure("build_target_weight_decision"):
                 decision = build_target_weight_decision(

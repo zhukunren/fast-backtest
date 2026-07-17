@@ -43,8 +43,6 @@ python tools/run_curated_regression.py --group gate
 
 ## 边界
 
-- `docs/agent/AI_STRATEGY_FACTORY.md` 中的可审计证据协议是研究记录和候选晋级约束，不属于
-  Pydantic 行级校验模型，也不应接入默认回测热路径。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于研究治理，不属于 Pydantic 行级校验。Codex 是
   唯一主动 agent；`tools/codex_strategy.py` / `tools/codex_campaign.py` 是治理入口。
@@ -62,6 +60,11 @@ python tools/run_curated_regression.py --group gate
   策略可选研究契约字段包括 `name`、`hypothesis`、`required_fields`、`universe_assumption`、
   `validation` 和 `expected_market_regime(s)`；缺失这些字段默认只生成 warning，使用
   `python tools/validate_strategy_spec.py --module <module> --strict` 可将缺失项作为失败处理。
+  `required_fields` 只记录研究审计依赖；基础 OHLCV 之外的运行时加载列由 `price_columns`
+  声明。TemplateRuntime、V1 单票入口和 panel 入口会校验完整行情结果保持
+  `trade_date/stock_code` 行、顺序和原始 OHLCV；键保持的特征/信号投影可省略价格列，
+  但不能删改键行或改写返回的价格列。字符串信号与错位条件索引也会被拒绝；这些 fail-fast 契约不受
+  `PYDANTIC_VALIDATE` 开关影响。
   `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
   和 `evidence_policy` 是 agent 导航索引语义，不属于 Pydantic 校验模型；Codex 仍可读取源码、
   日志、CSV、run metadata 和完整协议产物，并在记录原因后覆盖 runner 建议。

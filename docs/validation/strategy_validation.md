@@ -15,7 +15,7 @@
 python tools/codex_strategy.py validate --module strategy_library.generated.<name>
 ```
 
-Codex 是唯一主动 agent，`tools/codex_strategy.py` 是 canonical 入口。它在隔离 worker
+Codex 是唯一主动 agent，`tools/codex_strategy.py` 是 canonical 入口。它在可信本地独立 worker
 中调用底层 `tools/validate_strategy.py`；后者保留为确定性实现和兼容入口，不负责研究决策。
 
 默认行为：

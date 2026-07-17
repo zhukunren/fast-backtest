@@ -269,6 +269,40 @@ def _apply_panel_raw_signals(
     )
 
 
+def _normalize_panel_signal_contract(signal_panel: pd.DataFrame) -> pd.DataFrame:
+    required = {COL_TRADE_DATE, COL_STOCK_CODE}
+    missing = sorted(required - set(signal_panel.columns), key=str.casefold)
+    if missing:
+        raise ConfigurationError(f"build_panel_signals(panel) 返回值缺少列: {missing}")
+
+    raw_columns = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}
+    present_raw = raw_columns & set(signal_panel.columns)
+    if present_raw and present_raw != raw_columns:
+        missing_raw = sorted(raw_columns - present_raw, key=str.casefold)
+        raise ConfigurationError(
+            f"build_panel_signals(panel) raw signal contract incomplete; missing: {missing_raw}"
+        )
+    has_raw_signals = present_raw == raw_columns
+    has_direction = SIGNAL_COL_DIRECTION in signal_panel.columns
+    if not has_raw_signals and not has_direction:
+        raise ConfigurationError(
+            "build_panel_signals(panel) must return direction or "
+            "buy_signal_raw/sell_signal_raw"
+        )
+
+    work = signal_panel.copy()
+    work[COL_STOCK_CODE] = work[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    work = ensure_trade_date_normalized(work, col=COL_TRADE_DATE)
+    if has_direction:
+        work[SIGNAL_COL_DIRECTION] = work[SIGNAL_COL_DIRECTION].astype(str).str.strip().str.lower()
+        invalid = set(work[SIGNAL_COL_DIRECTION].unique()) - {"", DIRECTION_BUY, DIRECTION_SELL}
+        if invalid:
+            raise ConfigurationError(
+                f"build_panel_signals(panel) direction 存在非法值: {sorted(invalid)}"
+            )
+    return work
+
+
 def build_panel_signal_batch_result(
     signal_panel: pd.DataFrame,
     *,
@@ -294,18 +328,7 @@ def build_panel_signal_batch_result(
             price_frames=None,
             stage_timings_sec=timings or None,
         )
-    required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
-    missing = sorted(required - set(signal_panel.columns), key=str.casefold)
-    if missing:
-        raise ConfigurationError(f"build_panel_signals(panel) 返回值缺少列: {missing}")
-
-    work = signal_panel.copy()
-    work[COL_STOCK_CODE] = work[COL_STOCK_CODE].astype(str).str.strip().str.upper()
-    work = ensure_trade_date_normalized(work, col=COL_TRADE_DATE)
-    work[SIGNAL_COL_DIRECTION] = work[SIGNAL_COL_DIRECTION].astype(str).str.strip().str.lower()
-    invalid = set(work[SIGNAL_COL_DIRECTION].unique()) - {"", DIRECTION_BUY, DIRECTION_SELL}
-    if invalid:
-        raise ConfigurationError(f"build_panel_signals(panel) direction 存在非法值: {sorted(invalid)}")
+    work = _normalize_panel_signal_contract(signal_panel)
     if work.duplicated(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep=False).any():
         sample = work.loc[
             work.duplicated(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep=False),

@@ -657,6 +657,7 @@ def test_engine_metrics_uses_execution_semantics_helper_layer():
 def test_research_and_factor_subsystems_stay_removed() -> None:
     assert not (ROOT / "research").exists()
     assert not (ROOT / "projects" / "factor_research").exists()
+    assert list((ROOT / "tools").glob("research_*.py")) == []
 
 
 def test_source_tree_has_no_legacy_qualified_strategy_package_references():

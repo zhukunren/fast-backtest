@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from web.cache_generation import WebCacheSnapshot
 from web.library_analysis import (
     _analysis_diagnostic,
     _analysis_warning,
@@ -28,9 +29,11 @@ from web.library_analysis import (
 )
 from web.library_catalog import (
     _build_strategy_version_summary,
-    _cache_dir,
+    _diagnose_library_cache,
     _read_cached_meta_raw,
-    diagnose_library_cache,
+    _resolve_library_cache_context,
+    _resolve_library_cache_snapshot,
+    _snapshot_artifact_path,
     get_library_catalog,
 )
 from web.library_curves import (
@@ -43,31 +46,13 @@ from web.library_curves import (
 from web.library_metadata import (
     LIBRARY_ROOT,
     _library_strategy_source_issue,
+    _normalize_yyyymmdd_text,
     _parse_strategy_config,
     _resolve_library_strategy_file,
     _strategy_config_parse_error,
 )
 
-def compute_derived_metrics(name: str) -> dict[str, Any] | None:
-    """
-    从缓存的 net_value.json 和 trades.json 计算衍生指标:
-    - 年化收益, 夏普比率, Calmar比率
-    - 月度收益矩阵
-    - 交易盈亏分布
-    """
-    nv_data = get_library_net_value(name)
-    trades_data = get_library_trades(name)
-    if not nv_data or "net_value" not in nv_data:
-        return None
-
-    points = _extract_net_value_points(nv_data)
-    if len(points) < 2:
-        return None
-    dates = [str(point["date_key"]) for point in points]
-    nv_arr = [float(point["net_value"]) for point in points]
-    dd_arr = _drawdown_series_from_values(nv_arr)
-
-    result: dict[str, Any] = {}
+def _add_trade_metrics(result: dict[str, Any], trades_data: Any) -> list[float]:
     trade_profile = _build_trade_profile(trades_data)
     if trade_profile:
         result["total_trades"] = trade_profile.get("record_count")
@@ -88,126 +73,167 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
     if holding_days:
         result["avg_holding_days"] = round(sum(holding_days) / len(holding_days), 4)
         result["median_holding_days"] = round(_median([float(day) for day in holding_days]) or 0.0, 4)
+    return pnl_values
 
-    # --- 年化收益 & 夏普 ---
-    n_days = len(nv_arr)
-    interval_count = n_days - 1
-    if interval_count > 0 and nv_arr[0] > 0:
-        total_return_ratio = nv_arr[-1] / nv_arr[0]
-        result["cum_return"] = round(total_return_ratio - 1.0, 6)
-        ann_factor = 250.0 / interval_count
-        ann_return = (total_return_ratio ** ann_factor) - 1.0
-        result["ann_return"] = round(ann_return, 6)
 
-        # 日收益率序列
-        daily_rets = _daily_returns_from_points(points)
-        if daily_rets:
-            mean_r = sum(daily_rets) / len(daily_rets)
-            var_r = sum((r - mean_r) ** 2 for r in daily_rets) / len(daily_rets)
-            std_r = math.sqrt(var_r) if var_r > 0 else 0.0
-            if std_r > 1e-12:
-                sharpe = (mean_r / std_r) * math.sqrt(250)
-                result["sharpe"] = round(sharpe, 4)
-            else:
-                result["sharpe"] = 0.0 if abs(mean_r) <= 1e-12 else None
+def _drawdown_period_metrics(
+    dates: list[str],
+    nv_arr: list[float],
+    dd_arr: list[float],
+) -> dict[str, Any]:
+    if not dd_arr:
+        return {}
 
-        # Calmar = 年化收益 / 最大回撤
-        max_dd = min(dd_arr) if dd_arr else 0.0
-        result["max_drawdown"] = round(max_dd, 6)
-        if max_dd < 0:
-            result["calmar"] = round(ann_return / abs(max_dd), 4)
+    max_dd_index = min(range(len(dd_arr)), key=lambda index: dd_arr[index])
+    peak_index = 0
+    peak_value = nv_arr[0]
+    for index in range(max_dd_index + 1):
+        if nv_arr[index] >= peak_value:
+            peak_index = index
+            peak_value = nv_arr[index]
+
+    recovery_days: int | None = None
+    recovery_date = ""
+    for index in range(max_dd_index + 1, len(nv_arr)):
+        if nv_arr[index] >= peak_value:
+            recovery_days = index - max_dd_index
+            recovery_date = _display_yyyymmdd(dates[index])
+            break
+
+    max_dd_days = 0
+    current_dd_days = 0
+    for drawdown in dd_arr:
+        if drawdown < 0:
+            current_dd_days += 1
+            max_dd_days = max(max_dd_days, current_dd_days)
         else:
-            result["calmar"] = None
+            current_dd_days = 0
 
-        if dd_arr:
-            max_dd_index = min(range(len(dd_arr)), key=lambda index: dd_arr[index])
-            peak_index = 0
-            peak_value = nv_arr[0]
-            for index in range(0, max_dd_index + 1):
-                if nv_arr[index] >= peak_value:
-                    peak_index = index
-                    peak_value = nv_arr[index]
+    return {
+        "max_drawdown_start_date": _display_yyyymmdd(dates[peak_index]),
+        "max_drawdown_end_date": _display_yyyymmdd(dates[max_dd_index]),
+        "max_dd_recovery_days": recovery_days,
+        "max_dd_recovery_date": recovery_date,
+        "max_dd_days": max_dd_days,
+    }
 
-            result["max_drawdown_start_date"] = _display_yyyymmdd(dates[peak_index])
-            result["max_drawdown_end_date"] = _display_yyyymmdd(dates[max_dd_index])
-            recovery_days: int | None = None
-            recovery_date = ""
-            for index in range(max_dd_index + 1, len(nv_arr)):
-                if nv_arr[index] >= peak_value:
-                    recovery_days = index - max_dd_index
-                    recovery_date = _display_yyyymmdd(dates[index])
-                    break
-            result["max_dd_recovery_days"] = recovery_days
-            result["max_dd_recovery_date"] = recovery_date
 
-        # 最大回撤持续天数
-        if dd_arr:
-            max_dd_days = 0
-            cur_dd_days = 0
-            for d in dd_arr:
-                if d < 0:
-                    cur_dd_days += 1
-                    max_dd_days = max(max_dd_days, cur_dd_days)
-                else:
-                    cur_dd_days = 0
-            result["max_dd_days"] = max_dd_days
+def _add_return_metrics(
+    result: dict[str, Any],
+    points: list[dict[str, Any]],
+    dates: list[str],
+    nv_arr: list[float],
+    dd_arr: list[float],
+) -> None:
+    interval_count = len(nv_arr) - 1
+    if interval_count <= 0 or nv_arr[0] <= 0:
+        return
 
-    # --- 月度收益矩阵 ---
-    if n_days > 20:
-        monthly: dict[str, dict[str, float]] = {}
-        prev_nv = nv_arr[0]
-        prev_month = dates[0][:6]
-        for i in range(1, len(dates)):
-            cur_month = dates[i][:6]
-            if cur_month != prev_month:
-                year = prev_month[:4]
-                month = prev_month[4:6]
-                ret = (nv_arr[i - 1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
-                monthly.setdefault(year, {})[month] = round(ret, 6)
-                prev_nv = nv_arr[i - 1]
-                prev_month = cur_month
-        # 最后一段
-        year = prev_month[:4]
-        month = prev_month[4:6]
-        ret = (nv_arr[-1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
-        monthly.setdefault(year, {})[month] = round(ret, 6)
-        result["monthly_returns"] = monthly
-        monthly_trend = [
-            {"period": f"{year}-{month}", "return": value}
-            for year, month_map in sorted(monthly.items(), key=lambda item: item[0])
-            for month, value in sorted(month_map.items(), key=lambda item: item[0])
-        ]
-        result["monthly_trend"] = monthly_trend[-12:]
+    total_return_ratio = nv_arr[-1] / nv_arr[0]
+    result["cum_return"] = round(total_return_ratio - 1.0, 6)
+    ann_return = (total_return_ratio ** (250.0 / interval_count)) - 1.0
+    result["ann_return"] = round(ann_return, 6)
 
-    # --- 交易盈亏分布 ---
-    if pnl_values:
-        # 分桶: [-inf,-10%,-5%,-2%,0,2%,5%,10%,inf]
-        edges = [-1e9, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 1e9]
-        labels = ["<-10%", "-10~-5%", "-5~-2%", "-2~0%", "0~2%", "2~5%", "5~10%", ">10%"]
-        counts = [0] * len(labels)
-        for v in pnl_values:
-            for j in range(len(edges) - 1):
-                if edges[j] <= v < edges[j + 1]:
-                    counts[j] += 1
-                    break
-        result["pnl_distribution"] = {"labels": labels, "counts": counts}
+    daily_rets = _daily_returns_from_points(points)
+    if daily_rets:
+        mean_r = sum(daily_rets) / len(daily_rets)
+        variance = sum((value - mean_r) ** 2 for value in daily_rets) / len(daily_rets)
+        std_r = math.sqrt(variance) if variance > 0 else 0.0
+        if std_r > 1e-12:
+            result["sharpe"] = round((mean_r / std_r) * math.sqrt(250), 4)
+        else:
+            result["sharpe"] = 0.0 if abs(mean_r) <= 1e-12 else None
 
-        # 连续盈亏统计
-        max_win_streak = max_loss_streak = 0
-        cur_win = cur_loss = 0
-        for v in pnl_values:
-            if v > 0:
-                cur_win += 1
-                cur_loss = 0
-            elif v < 0:
-                cur_loss += 1
-                cur_win = 0
-            else:
-                cur_win = cur_loss = 0
-            max_win_streak = max(max_win_streak, cur_win)
-            max_loss_streak = max(max_loss_streak, cur_loss)
-        result["max_win_streak"] = max_win_streak
-        result["max_loss_streak"] = max_loss_streak
+    max_dd = min(dd_arr) if dd_arr else 0.0
+    result["max_drawdown"] = round(max_dd, 6)
+    result["calmar"] = round(ann_return / abs(max_dd), 4) if max_dd < 0 else None
+    result.update(_drawdown_period_metrics(dates, nv_arr, dd_arr))
+
+
+def _monthly_return_metrics(dates: list[str], nv_arr: list[float]) -> dict[str, Any]:
+    if len(nv_arr) <= 20:
+        return {}
+
+    monthly: dict[str, dict[str, float]] = {}
+    previous_nv = nv_arr[0]
+    previous_month = dates[0][:6]
+    for index in range(1, len(dates)):
+        current_month = dates[index][:6]
+        if current_month == previous_month:
+            continue
+        value = (nv_arr[index - 1] / previous_nv - 1.0) if previous_nv > 0 else 0.0
+        monthly.setdefault(previous_month[:4], {})[previous_month[4:6]] = round(value, 6)
+        previous_nv = nv_arr[index - 1]
+        previous_month = current_month
+
+    value = (nv_arr[-1] / previous_nv - 1.0) if previous_nv > 0 else 0.0
+    monthly.setdefault(previous_month[:4], {})[previous_month[4:6]] = round(value, 6)
+    monthly_trend = [
+        {"period": f"{year}-{month}", "return": monthly_return}
+        for year, month_map in sorted(monthly.items(), key=lambda item: item[0])
+        for month, monthly_return in sorted(month_map.items(), key=lambda item: item[0])
+    ]
+    return {"monthly_returns": monthly, "monthly_trend": monthly_trend[-12:]}
+
+
+def _pnl_metrics(pnl_values: list[float]) -> dict[str, Any]:
+    if not pnl_values:
+        return {}
+
+    edges = [-1e9, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 1e9]
+    labels = ["<-10%", "-10~-5%", "-5~-2%", "-2~0%", "0~2%", "2~5%", "5~10%", ">10%"]
+    counts = [0] * len(labels)
+    for value in pnl_values:
+        for index in range(len(edges) - 1):
+            if edges[index] <= value < edges[index + 1]:
+                counts[index] += 1
+                break
+
+    max_win_streak = max_loss_streak = 0
+    current_win = current_loss = 0
+    for value in pnl_values:
+        if value > 0:
+            current_win += 1
+            current_loss = 0
+        elif value < 0:
+            current_loss += 1
+            current_win = 0
+        else:
+            current_win = current_loss = 0
+        max_win_streak = max(max_win_streak, current_win)
+        max_loss_streak = max(max_loss_streak, current_loss)
+    return {
+        "pnl_distribution": {"labels": labels, "counts": counts},
+        "max_win_streak": max_win_streak,
+        "max_loss_streak": max_loss_streak,
+    }
+
+
+def compute_derived_metrics(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    """Compute return, drawdown, monthly, and trade metrics from one cache snapshot."""
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    nv_data = get_library_net_value(name, snapshot=snapshot)
+    trades_data = get_library_trades(name, snapshot=snapshot)
+    if not nv_data or "net_value" not in nv_data:
+        return None
+
+    points = _extract_net_value_points(nv_data)
+    if len(points) < 2:
+        return None
+    dates = [str(point["date_key"]) for point in points]
+    nv_arr = [float(point["net_value"]) for point in points]
+    dd_arr = _drawdown_series_from_values(nv_arr)
+    result: dict[str, Any] = {}
+    pnl_values = _add_trade_metrics(result, trades_data)
+    _add_return_metrics(result, points, dates, nv_arr, dd_arr)
+    result.update(_monthly_return_metrics(dates, nv_arr))
+    result.update(_pnl_metrics(pnl_values))
 
     return result
 
@@ -268,9 +294,16 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
 
 
 
-def compute_library_strategy_analysis(name: str) -> dict[str, Any] | None:
+def compute_library_strategy_analysis(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
     """基于本地缓存生成可复现的策略研究诊断，不依赖数据库。"""
-    nv_data = get_library_net_value(name)
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    nv_data = get_library_net_value(name, snapshot=snapshot)
     if not isinstance(nv_data, dict):
         return None
     points = _extract_net_value_points(nv_data)
@@ -281,9 +314,9 @@ def compute_library_strategy_analysis(name: str) -> dict[str, Any] | None:
     daily_returns = _daily_returns_from_points(points)
     cum_return = values[-1] / values[0] - 1.0 if values[0] > 0 else 0.0
     max_drawdown = _curve_max_drawdown(values)
-    metrics = compute_derived_metrics(name) or {}
-    trades_data = get_library_trades(name)
-    holdings_data = get_library_daily_holdings(name)
+    metrics = compute_derived_metrics(name, snapshot=snapshot) or {}
+    trades_data = get_library_trades(name, snapshot=snapshot)
+    holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
     trade_profile = _build_trade_profile(trades_data)
 
     holding_dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
@@ -311,7 +344,10 @@ def compute_library_strategy_analysis(name: str) -> dict[str, Any] | None:
         sum(1 for value in daily_returns if value > 0) / len(daily_returns)
         if daily_returns else None
     )
-    market_state = get_library_market_state(name) or _compute_market_state_from_nv_data(nv_data, name=name)
+    market_state = get_library_market_state(
+        name,
+        snapshot=snapshot,
+    ) or _compute_market_state_from_nv_data(nv_data, name=name)
 
     ann_return = _coerce_finite_float(metrics.get("ann_return"))
     sharpe = _coerce_finite_float(metrics.get("sharpe"))
@@ -431,10 +467,13 @@ def compute_library_strategy_analysis(name: str) -> dict[str, Any] | None:
 
 
 def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
-    cached = get_library_market_state(name)
+    snapshot = _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    cached = get_library_market_state(name, snapshot=snapshot)
     if isinstance(cached, dict):
         return cached
-    nv_data = get_library_net_value(name)
+    nv_data = get_library_net_value(name, snapshot=snapshot)
     if not isinstance(nv_data, dict):
         return None
     return _compute_market_state_from_nv_data(nv_data, name=name)
@@ -446,76 +485,105 @@ def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
 
 
 
-def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
-    holdings_data = get_library_daily_holdings(name)
-    trades_data = get_library_trades(name)
-    if not isinstance(holdings_data, dict) and not isinstance(trades_data, dict):
-        return None
+def _new_holding_review_stock(code: str) -> dict[str, Any]:
+    return {
+        "code": code,
+        "name": "",
+        "holding_days": 0,
+        "first_date": "",
+        "last_date": "",
+        "max_holding_value": 0.0,
+        "latest_holding_value": None,
+        "latest_unrealized_pnl": None,
+        "avg_position_ratio_sum": 0.0,
+        "avg_position_ratio_count": 0,
+        "realized_pnl": None,
+        "realized_return_sum": 0.0,
+        "trade_count": 0,
+    }
 
-    holdings_by_date = holdings_data.get("holdings_by_date") if isinstance(holdings_data, dict) else {}
-    summary_by_date = holdings_data.get("summary_by_date") if isinstance(holdings_data, dict) else {}
-    dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
-    safe_dates = [str(item) for item in dates] if isinstance(dates, list) else []
+
+def _accumulate_holding_review_row(
+    item: dict[str, Any],
+    row: dict[str, Any],
+    *,
+    date_key: str,
+    is_latest: bool,
+) -> None:
+    if not item["name"]:
+        item["name"] = str(row.get("name") or row.get("stock_name") or "").strip()
+    display_date = _display_yyyymmdd(date_key)
+    item["holding_days"] += 1
+    item["first_date"] = item["first_date"] or display_date
+    item["last_date"] = display_date
+
+    holding_value = _coerce_finite_float(row.get("holding_value"))
+    if holding_value is not None:
+        item["max_holding_value"] = max(float(item["max_holding_value"]), holding_value)
+        if is_latest:
+            item["latest_holding_value"] = holding_value
+
+    unrealized = _coerce_finite_float(row.get("unrealized_pnl"))
+    if unrealized is not None and is_latest:
+        item["latest_unrealized_pnl"] = unrealized
+
+    ratio_value = (
+        row.get("effective_position_ratio")
+        if row.get("effective_position_ratio") is not None
+        else row.get("utilization_rate")
+    )
+    ratio = _coerce_finite_float(ratio_value)
+    if ratio is not None:
+        item["avg_position_ratio_sum"] += ratio
+        item["avg_position_ratio_count"] += 1
+
+
+def _collect_holding_review_holdings(
+    holdings_by_date: Any,
+    summary_by_date: Any,
+    *,
+    latest_portfolio_date: str,
+) -> tuple[dict[str, dict[str, Any]], list[int], list[float]]:
     stock_map: dict[str, dict[str, Any]] = {}
     daily_holding_counts: list[int] = []
     daily_position_ratios: list[float] = []
+    if not isinstance(holdings_by_date, dict):
+        return stock_map, daily_holding_counts, daily_position_ratios
 
-    if isinstance(holdings_by_date, dict):
-        for date_key in sorted(holdings_by_date, key=str.casefold):
-            rows = holdings_by_date.get(date_key)
-            if not isinstance(rows, list):
+    for date_key in sorted(holdings_by_date, key=str.casefold):
+        rows = holdings_by_date.get(date_key)
+        if not isinstance(rows, list):
+            continue
+        daily_holding_counts.append(len(rows))
+        summary = summary_by_date.get(date_key) if isinstance(summary_by_date, dict) else None
+        if isinstance(summary, dict):
+            asset = _coerce_finite_float(summary.get("asset"))
+            position_value = _coerce_finite_float(summary.get("position_value"))
+            if asset is not None and asset > 0 and position_value is not None:
+                daily_position_ratios.append(position_value / asset)
+
+        is_latest = _normalize_yyyymmdd_text(date_key) == latest_portfolio_date
+        for row in rows:
+            if not isinstance(row, dict):
                 continue
-            daily_holding_counts.append(len(rows))
-            summary = summary_by_date.get(date_key) if isinstance(summary_by_date, dict) else None
-            if isinstance(summary, dict):
-                asset = _coerce_finite_float(summary.get("asset"))
-                position_value = _coerce_finite_float(summary.get("position_value"))
-                if asset is not None and asset > 0 and position_value is not None:
-                    daily_position_ratios.append(position_value / asset)
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                code = str(row.get("code") or row.get("stock_code") or "").strip()
-                if not code:
-                    continue
-                item = stock_map.setdefault(
-                    code,
-                    {
-                        "code": code,
-                        "name": "",
-                        "holding_days": 0,
-                        "first_date": "",
-                        "last_date": "",
-                        "max_holding_value": 0.0,
-                        "latest_holding_value": None,
-                        "latest_unrealized_pnl": None,
-                        "avg_position_ratio_sum": 0.0,
-                        "avg_position_ratio_count": 0,
-                        "realized_pnl": 0.0,
-                        "trade_count": 0,
-                    },
-                )
-                if not item["name"]:
-                    item["name"] = str(row.get("name") or row.get("stock_name") or "").strip()
-                item["holding_days"] += 1
-                item["first_date"] = item["first_date"] or _display_yyyymmdd(date_key)
-                item["last_date"] = _display_yyyymmdd(date_key)
-                holding_value = _coerce_finite_float(row.get("holding_value"))
-                if holding_value is not None:
-                    item["max_holding_value"] = max(float(item["max_holding_value"]), holding_value)
-                    item["latest_holding_value"] = holding_value
-                unrealized = _coerce_finite_float(row.get("unrealized_pnl"))
-                if unrealized is not None:
-                    item["latest_unrealized_pnl"] = unrealized
-                ratio = _coerce_finite_float(row.get("effective_position_ratio") if row.get("effective_position_ratio") is not None else row.get("utilization_rate"))
-                if ratio is not None:
-                    item["avg_position_ratio_sum"] += ratio
-                    item["avg_position_ratio_count"] += 1
+            code = str(row.get("code") or row.get("stock_code") or "").strip()
+            if not code:
+                continue
+            item = stock_map.setdefault(code, _new_holding_review_stock(code))
+            _accumulate_holding_review_row(
+                item,
+                row,
+                date_key=date_key,
+                is_latest=is_latest,
+            )
+    return stock_map, daily_holding_counts, daily_position_ratios
 
-    trade_records = trades_data.get("records") if isinstance(trades_data, dict) else []
-    execution_records = trades_data.get("execution_records") if isinstance(trades_data, dict) else []
-    trade_records = trade_records if isinstance(trade_records, list) else []
-    execution_records = execution_records if isinstance(execution_records, list) else []
+
+def _collect_holding_review_trades(
+    trade_records: list[Any],
+    execution_records: list[Any],
+    stock_map: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], int, list[dict[str, Any]]]:
     daily_trade_map: dict[str, dict[str, Any]] = {}
     risk_event_count = 0
     top_trade_candidates: list[dict[str, Any]] = []
@@ -525,100 +593,197 @@ def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
             continue
         code = _record_text(record, ("code", "stock_code", "股票代码", "证券代码", "代码"))
         side = _record_text(record, ("side", "方向", "买卖", "操作", "action")).lower()
+        if not side and _record_text(record, ("卖出日", "卖出日期")):
+            side = "sell"
         source = _record_text(record, ("source", "来源", "reason", "原因", "note", "备注"))
-        if "risk" in source.lower() or "风控" in source:
-            risk_event_count += 1
+        is_risk_event = "risk" in source.lower() or "风控" in source
+        risk_event_count += int(is_risk_event)
+
         date_key = _record_date_key(record)
         if date_key:
             daily = daily_trade_map.setdefault(
                 date_key,
-                {"date": _display_yyyymmdd(date_key), "trade_count": 0, "buy_count": 0, "sell_count": 0, "risk_count": 0},
-            )
-            daily["trade_count"] += 1
-            if "buy" in side or "买" in side:
-                daily["buy_count"] += 1
-            if "sell" in side or "卖" in side:
-                daily["sell_count"] += 1
-            if "risk" in source.lower() or "风控" in source:
-                daily["risk_count"] += 1
-        pnl = _record_number(record, ("pnl", "盈亏", "profit_loss", "收益", "return_pct", "收益率"))
-        if code:
-            item = stock_map.setdefault(
-                code,
                 {
-                    "code": code,
-                    "name": "",
-                    "holding_days": 0,
-                    "first_date": "",
-                    "last_date": "",
-                    "max_holding_value": 0.0,
-                    "latest_holding_value": None,
-                    "latest_unrealized_pnl": None,
-                    "avg_position_ratio_sum": 0.0,
-                    "avg_position_ratio_count": 0,
-                    "realized_pnl": 0.0,
+                    "date": _display_yyyymmdd(date_key),
                     "trade_count": 0,
+                    "buy_count": 0,
+                    "sell_count": 0,
+                    "risk_count": 0,
                 },
             )
-            name_text = _record_text(record, ("name", "stock_name", "股票名称", "证券名称", "名称"))
+            daily["trade_count"] += 1
+            daily["buy_count"] += int("buy" in side or "买" in side)
+            daily["sell_count"] += int("sell" in side or "卖" in side)
+            daily["risk_count"] += int(is_risk_event)
+
+        realized_pnl = _record_number(
+            record,
+            ("realized_pnl", "realized_profit", "已实现盈亏", "现金盈亏"),
+        )
+        return_rate = _record_number(
+            record,
+            ("return_pct", "收益率", "收益", "盈亏", "pnl", "profit_loss"),
+        )
+        if code:
+            item = stock_map.setdefault(code, _new_holding_review_stock(code))
+            name_text = _record_text(
+                record,
+                ("name", "stock_name", "股票名称", "证券名称", "名称"),
+            )
             if name_text and not item["name"]:
                 item["name"] = name_text
             item["trade_count"] += 1
-            if pnl is not None:
-                item["realized_pnl"] += pnl
-        if pnl is not None:
-            top_trade_candidates.append({
-                "date": _display_yyyymmdd(date_key) if date_key else "",
-                "code": code,
-                "name": _record_text(record, ("name", "stock_name", "股票名称", "证券名称", "名称")),
-                "side": side,
-                "pnl": round(pnl, 6),
-            })
+            if realized_pnl is not None:
+                item["realized_pnl"] = float(item["realized_pnl"] or 0.0) + realized_pnl
+            if return_rate is not None:
+                item["realized_return_sum"] += return_rate
 
+        if realized_pnl is not None or return_rate is not None:
+            top_trade_candidates.append(
+                {
+                    "date": _display_yyyymmdd(date_key) if date_key else "",
+                    "code": code,
+                    "name": _record_text(
+                        record,
+                        ("name", "stock_name", "股票名称", "证券名称", "名称"),
+                    ),
+                    "side": side,
+                    "realized_pnl": _round_optional(realized_pnl, 6),
+                    "return_rate": _round_optional(return_rate, 6),
+                }
+            )
+
+    return daily_trade_map, risk_event_count, top_trade_candidates
+
+
+def _build_holding_review_stocks(
+    stock_map: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
     stocks: list[dict[str, Any]] = []
     for item in stock_map.values():
         avg_ratio = (
             item["avg_position_ratio_sum"] / item["avg_position_ratio_count"]
-            if item["avg_position_ratio_count"] else None
+            if item["avg_position_ratio_count"]
+            else None
         )
-        total_pnl = float(item["realized_pnl"]) + float(item["latest_unrealized_pnl"] or 0.0)
-        stocks.append({
-            "code": item["code"],
-            "name": item["name"],
-            "holding_days": item["holding_days"],
-            "first_date": item["first_date"],
-            "last_date": item["last_date"],
-            "max_holding_value": round(float(item["max_holding_value"]), 2),
-            "latest_holding_value": _round_optional(item["latest_holding_value"], 2),
-            "latest_unrealized_pnl": _round_optional(item["latest_unrealized_pnl"], 2),
-            "realized_pnl": round(float(item["realized_pnl"]), 6),
-            "total_pnl": round(total_pnl, 6),
-            "trade_count": item["trade_count"],
-            "avg_position_ratio": round(avg_ratio, 6) if avg_ratio is not None else None,
-        })
-    stocks.sort(key=lambda item: (-abs(float(item.get("total_pnl") or 0.0)), str(item.get("code") or "").casefold()))
+        realized_pnl = _coerce_finite_float(item["realized_pnl"])
+        unrealized_pnl = _coerce_finite_float(item["latest_unrealized_pnl"])
+        total_pnl = (
+            float(realized_pnl or 0.0) + float(unrealized_pnl or 0.0)
+            if realized_pnl is not None or unrealized_pnl is not None
+            else None
+        )
+        stocks.append(
+            {
+                "code": item["code"],
+                "name": item["name"],
+                "holding_days": item["holding_days"],
+                "first_date": item["first_date"],
+                "last_date": item["last_date"],
+                "max_holding_value": round(float(item["max_holding_value"]), 2),
+                "latest_holding_value": _round_optional(item["latest_holding_value"], 2),
+                "latest_unrealized_pnl": _round_optional(item["latest_unrealized_pnl"], 2),
+                "realized_pnl": _round_optional(realized_pnl, 6),
+                "realized_return_sum": round(float(item["realized_return_sum"]), 6),
+                "total_pnl": _round_optional(total_pnl, 6),
+                "trade_count": item["trade_count"],
+                "avg_position_ratio": round(avg_ratio, 6) if avg_ratio is not None else None,
+            }
+        )
+    stocks.sort(
+        key=lambda item: (
+            -abs(float(item.get("total_pnl") or 0.0)),
+            str(item.get("code") or "").casefold(),
+        )
+    )
+    return stocks
 
+
+def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
+    snapshot = _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
+    trades_data = get_library_trades(name, snapshot=snapshot)
+    if not isinstance(holdings_data, dict) and not isinstance(trades_data, dict):
+        return None
+
+    holdings_by_date = holdings_data.get("holdings_by_date") if isinstance(holdings_data, dict) else {}
+    summary_by_date = holdings_data.get("summary_by_date") if isinstance(holdings_data, dict) else {}
+    dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
+    safe_dates = [str(item) for item in dates] if isinstance(dates, list) else []
+    latest_portfolio_date = max(
+        (_normalize_yyyymmdd_text(item) for item in safe_dates),
+        default="",
+    )
+    if not latest_portfolio_date and isinstance(holdings_by_date, dict):
+        latest_portfolio_date = max(
+            (_normalize_yyyymmdd_text(item) for item in holdings_by_date),
+            default="",
+        )
+
+    stock_map, daily_holding_counts, daily_position_ratios = _collect_holding_review_holdings(
+        holdings_by_date,
+        summary_by_date,
+        latest_portfolio_date=latest_portfolio_date,
+    )
+
+    raw_trade_records = trades_data.get("records") if isinstance(trades_data, dict) else []
+    raw_execution_records = (
+        trades_data.get("execution_records") if isinstance(trades_data, dict) else []
+    )
+    trade_records = raw_trade_records if isinstance(raw_trade_records, list) else []
+    execution_records = raw_execution_records if isinstance(raw_execution_records, list) else []
+    daily_trade_map, risk_event_count, top_trade_candidates = _collect_holding_review_trades(
+        trade_records,
+        execution_records,
+        stock_map,
+    )
+
+    stocks = _build_holding_review_stocks(stock_map)
     daily_trade_rows = [daily_trade_map[key] for key in sorted(daily_trade_map, key=str.casefold)]
-    top_trade_candidates.sort(key=lambda item: abs(float(item.get("pnl") or 0.0)), reverse=True)
-    position_changes = get_library_position_changes(name) or []
+    top_trade_candidates.sort(
+        key=lambda item: max(
+            abs(float(item.get("realized_pnl") or 0.0)),
+            abs(float(item.get("return_rate") or 0.0)),
+        ),
+        reverse=True,
+    )
+    position_changes = get_library_position_changes(name, snapshot=snapshot) or []
     return {
         "name": name,
         "overview": {
             "holding_date_count": len(safe_dates) or len(daily_holding_counts),
             "unique_stock_count": len(stock_map),
-            "avg_holding_count": round(sum(daily_holding_counts) / len(daily_holding_counts), 4) if daily_holding_counts else None,
+            "avg_holding_count": (
+                round(sum(daily_holding_counts) / len(daily_holding_counts), 4)
+                if daily_holding_counts
+                else None
+            ),
             "max_holding_count": max(daily_holding_counts) if daily_holding_counts else None,
-            "avg_position_ratio": round(sum(daily_position_ratios) / len(daily_position_ratios), 6) if daily_position_ratios else None,
-            "max_position_ratio": round(max(daily_position_ratios), 6) if daily_position_ratios else None,
+            "avg_position_ratio": (
+                round(sum(daily_position_ratios) / len(daily_position_ratios), 6)
+                if daily_position_ratios
+                else None
+            ),
+            "max_position_ratio": (
+                round(max(daily_position_ratios), 6)
+                if daily_position_ratios
+                else None
+            ),
             "trade_record_count": len(trade_records),
             "execution_record_count": len(execution_records),
             "risk_event_count": risk_event_count,
-            "position_change_count": len(position_changes) if isinstance(position_changes, list) else 0,
+            "position_change_count": (
+                len(position_changes) if isinstance(position_changes, list) else 0
+            ),
         },
         "stocks": stocks[:200],
         "top_trades": top_trade_candidates[:50],
         "daily_trades": daily_trade_rows[-120:],
-        "position_changes": position_changes[:200] if isinstance(position_changes, list) else [],
+        "position_changes": (
+            position_changes[:200] if isinstance(position_changes, list) else []
+        ),
     }
 
 
@@ -637,7 +802,10 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
     return_maps: dict[str, dict[str, float]] = {}
     strategies: list[dict[str, Any]] = []
     for name in normalized:
-        nv_data = get_library_net_value(name)
+        snapshot = _resolve_library_cache_snapshot(name)
+        if snapshot is None:
+            continue
+        nv_data = get_library_net_value(name, snapshot=snapshot)
         if not isinstance(nv_data, dict):
             continue
         points = _extract_net_value_points(nv_data)
@@ -649,7 +817,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             cur = float(points[index]["net_value"])
             if prev > 0:
                 returns_by_date[str(points[index]["date_key"])] = cur / prev - 1.0
-        analysis = compute_library_strategy_analysis(name) or {}
+        analysis = compute_library_strategy_analysis(name, snapshot=snapshot) or {}
         score = analysis.get("score") if isinstance(analysis, dict) else {}
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
         trade_profile = analysis.get("trade_profile") if isinstance(analysis, dict) else {}
@@ -719,10 +887,41 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         },
         "best": {
             "score": rankings[0] if rankings else None,
-            "return": max(strategies, key=lambda item: float(item.get("cum_return") or -999.0)),
-            "drawdown": min(strategies, key=lambda item: abs(float(item.get("max_drawdown") or 999.0))),
+            "return": max(
+                strategies,
+                key=lambda item: float(
+                    item.get("cum_return") if item.get("cum_return") is not None else -999.0
+                ),
+            ),
+            "drawdown": min(
+                strategies,
+                key=lambda item: abs(
+                    float(
+                        item.get("max_drawdown")
+                        if item.get("max_drawdown") is not None
+                        else 999.0
+                    )
+                ),
+            ),
         },
     }
+
+
+_LIBRARY_HEALTH_ERROR_ISSUES = frozenset(
+    {
+        "missing_config",
+        "missing_strategy_module",
+        "invalid_config",
+        "external_module_reference",
+        "strategy_file_not_found",
+    }
+)
+
+
+def _library_health_status(issues: list[str]) -> str:
+    if any(issue in _LIBRARY_HEALTH_ERROR_ISSUES for issue in issues):
+        return "error"
+    return "warning" if issues else "ok"
 
 
 def get_library_health() -> dict[str, Any]:
@@ -761,10 +960,17 @@ def get_library_health() -> dict[str, Any]:
             if source_issue:
                 issues.append(source_issue)
 
-        diag = diagnose_library_cache(directory.name)
+        snapshot, generation_diag = _resolve_library_cache_context(directory.name)
+        diag = _diagnose_library_cache(
+            directory.name,
+            snapshot=snapshot,
+            generation_diag=generation_diag,
+        )
         cache_status = str(diag.get("cache_status") or "missing")
         cache_reason = str(diag.get("cache_reason") or "")
-        if cache_status == "invalid":
+        if cache_status == "missing":
+            issues.append("missing_cache")
+        elif cache_status == "invalid":
             issues.append("invalid_cache")
         elif cache_status == "failed":
             issues.append("failed_cache")
@@ -774,21 +980,15 @@ def get_library_health() -> dict[str, Any]:
                 ("trades.json", "missing_trades"),
                 ("daily_holdings.json", "missing_daily_holdings"),
             ):
-                if not (_cache_dir(directory.name) / filename).is_file():
+                artifact_path = (
+                    _snapshot_artifact_path(snapshot, filename)
+                    if snapshot is not None
+                    else None
+                )
+                if artifact_path is None or not artifact_path.is_file():
                     issues.append(issue)
 
-        error_issues = {
-            "missing_config",
-            "missing_strategy_module",
-            "invalid_config",
-            "external_module_reference",
-            "strategy_file_not_found",
-        }
-        status = "ok"
-        if any(issue in error_issues for issue in issues):
-            status = "error"
-        elif issues:
-            status = "warning"
+        status = _library_health_status(issues)
 
         entries.append({
             "name": directory.name,
@@ -798,11 +998,18 @@ def get_library_health() -> dict[str, Any]:
                 directory,
                 cfg,
                 source_path=_resolve_library_strategy_file(directory, module),
-                cached_meta=_read_cached_meta_raw(directory.name),
+                cached_meta=(
+                    _read_cached_meta_raw(directory.name, snapshot=snapshot)
+                    if snapshot is not None
+                    else None
+                ),
                 cache_status=cache_status,
             ),
             "cache_status": cache_status,
             "cache_reason": cache_reason,
+            "cache_generation_id": diag.get("cache_generation_id") or "",
+            "cache_artifact_count": int(diag.get("cache_artifact_count") or 0),
+            "cache_size_bytes": int(diag.get("cache_size_bytes") or 0),
             "issues": issues,
             "cache_actual_start_time": diag.get("cache_actual_start_time") or "",
             "cache_actual_end_time": diag.get("cache_actual_end_time") or "",

@@ -28,6 +28,8 @@ from web.execution import execute_web_backtest
 from web.exporter import (
     build_daily_holdings_payload,
     build_net_value_payload,
+    build_position_changes_payload,
+    build_positions_cache_payload,
     build_positions_payload,
     build_trades_payload,
 )
@@ -59,6 +61,8 @@ _PATCHABLE_DEPENDENCIES = (
     execute_web_backtest,
     build_daily_holdings_payload,
     build_net_value_payload,
+    build_position_changes_payload,
+    build_positions_cache_payload,
     build_positions_payload,
     build_trades_payload,
     build_library_run_overrides,

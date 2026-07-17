@@ -32,6 +32,7 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.codex_demo_alpha `
   --start-time 20240102 `
   --end-time 20251231 `
+  --n-jobs auto `
   --override portfolio.engine=legacy `
   --worker-timeout 3600
 ```
@@ -45,13 +46,14 @@ python tools/codex_strategy.py validate `
   --worker-timeout 3600
 ```
 
-`codex_strategy.py` 会在独立 worker 中执行底层 runner，清理敏感环境变量，限制写入根，
-禁止 Python 网络/子进程能力，并强制单 worker/单数值库线程运行。超时会终止子进程并返回
-`124`；其他 worker 返回码和结构化产物由 Codex 读取和解释。
+`codex_strategy.py` 面向可信本地 Codex：它在独立 `python -I` 进程中执行底层 runner，
+保留超时、输出目录和 Git 身份绑定，但不删除本地凭据、不禁止网络/子进程，也不覆盖
+Joblib 或数值库线程。`--n-jobs auto` 由底层 runner 解析为全部可用 CPU 核心，现有
+loky/threading/panel 路径负责并行与回退。超时返回 `124`；其他返回码和结构化产物由
+Codex 读取和解释。
 
-该 worker 是针对仓库内 Codex 生成候选的防御性边界，不是多租户 OS/容器沙箱。
-不得用它执行不可信第三方 Python；若未来对外服务化，仍需在进程外叠加只读挂载、
-禁网容器和内存/CPU 配额。
+该入口不是不可信代码沙箱，只适用于当前本地可信环境。未来对外服务化时必须另行设计
+覆盖完整并行进程树的 OS/容器隔离，不得通过强制串行牺牲策略生产效率。
 
 ## 3. 引擎与可比性合同
 
@@ -97,6 +99,7 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.codex_momentum_001 `
   --start-time 20240102 `
   --end-time 20251231 `
+  --n-jobs auto `
   --campaign-id momentum_20260714 `
   --candidate-id c001 `
   --override portfolio.engine=legacy `

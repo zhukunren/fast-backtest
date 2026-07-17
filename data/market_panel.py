@@ -14,9 +14,14 @@ from typing import Optional
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError, StrategyError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
+from .strategy_panel_hooks import (
+    PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR,
+    apply_panel_features_if_available,
+    apply_panel_signals_if_available,
+)
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
@@ -48,7 +53,6 @@ _PANEL_SOURCE_ALIASES = {
 }
 
 _BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
-_PANEL_SORTED_ATTR = "_sorted_stock_code_trade_date"
 
 
 @dataclass(frozen=True)
@@ -660,46 +664,12 @@ def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False
     return out
 
 
-def _build_panel_features_if_available(
-    panel: pd.DataFrame,
-    *,
-    strategy,
-) -> pd.DataFrame:
-    if strategy is None:
-        return panel
-    hook = getattr(strategy, "build_panel_features", None)
-    if not callable(hook):
-        return panel
-    enriched = hook(panel)
-    if not isinstance(enriched, pd.DataFrame):
-        raise StrategyError("build_panel_features(panel) 必须返回 pandas.DataFrame")
-    if "trade_date" not in enriched.columns or "stock_code" not in enriched.columns:
-        raise StrategyError("build_panel_features(panel) 返回值缺少 trade_date/stock_code 列")
-    if enriched.attrs.get(_PANEL_SORTED_ATTR) is True:
-        return enriched
-    return _normalize_panel_frame(enriched)
+def _build_panel_features_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame:
+    return apply_panel_features_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
 
 
-def _build_panel_signals_if_available(
-    panel: pd.DataFrame,
-    *,
-    strategy,
-) -> pd.DataFrame | None:
-    if strategy is None:
-        return None
-    hook = getattr(strategy, "build_panel_signals", None)
-    if not callable(hook):
-        return None
-    signals = hook(panel)
-    if not isinstance(signals, pd.DataFrame):
-        raise StrategyError("build_panel_signals(panel) 必须返回 pandas.DataFrame")
-    if "trade_date" not in signals.columns or "stock_code" not in signals.columns:
-        raise StrategyError("build_panel_signals(panel) 返回值缺少 trade_date/stock_code 列")
-    if "direction" not in signals.columns:
-        raise StrategyError("build_panel_signals(panel) 返回值缺少 direction 列")
-    if signals.attrs.get(_PANEL_SORTED_ATTR) is True:
-        return signals
-    return _normalize_panel_frame(signals)
+def _build_panel_signals_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame | None:
+    return apply_panel_signals_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
 
 
 def preload_panel_ohlcv_result(

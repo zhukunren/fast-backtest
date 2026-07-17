@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,7 @@ from backtest.result import (
     compute_curve_metrics,
 )
 from web.exporter import build_daily_holdings_payload
+from web.cache_generation import publish_web_cache_generation, resolve_current_web_cache
 
 
 @dataclass(slots=True)
@@ -135,7 +139,10 @@ def _load_run_result(strategy_dir: Path) -> RunResult:
 
 
 def _load_initial_asset_hint(strategy_dir: Path) -> float | None:
-    meta_path = strategy_dir / "cache" / "meta.json"
+    try:
+        meta_path = resolve_current_web_cache(strategy_dir).artifact_path("meta.json")
+    except Exception:
+        return None
     if not meta_path.is_file():
         return None
     try:
@@ -171,8 +178,18 @@ def rebuild_strategy_daily_holdings(name: str) -> RebuildResult:
     if not isinstance(payload, dict) or not payload:
         raise ValueError(f"无法重建每日持仓缓存: {name}")
 
-    output_path = strategy_dir / "cache" / "daily_holdings.json"
-    _write_json_atomic(output_path, payload)
+    current = resolve_current_web_cache(strategy_dir)
+    generation_id = (
+        f"{current.generation_id}.holdings."
+        f"{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    )
+    with tempfile.TemporaryDirectory(prefix=".web-cache-holdings-", dir=str(strategy_dir)) as temp_dir:
+        materialized = Path(temp_dir)
+        for source_path in sorted(current.cache_dir.glob("*.json"), key=lambda path: path.name.casefold()):
+            shutil.copy2(source_path, materialized / source_path.name)
+        _write_json_atomic(materialized / "daily_holdings.json", payload)
+        rebuilt = publish_web_cache_generation(strategy_dir, generation_id, materialized)
+    output_path = rebuilt.artifact_path("daily_holdings.json")
 
     dates = payload.get("dates") if isinstance(payload.get("dates"), list) else []
     holdings_by_date = payload.get("holdings_by_date") if isinstance(payload.get("holdings_by_date"), dict) else {}

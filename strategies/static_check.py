@@ -56,11 +56,9 @@ REMOVED_META_KEYS = {
     "market_rank_pct_col": "market_rank_specs",
     "market_rank_count_col": "market_rank_specs",
 }
-ALLOWED_SIGNAL_WRITER_FUNCTIONS = {
-    "finalize_signals",
+LEGACY_SIGNAL_WRITER_FUNCTIONS = {
     "_finalize_signals",
     "_finalize_panel_signals",
-    "apply_guardrails",
     "_apply_guardrails",
 }
 EDITABLE_OPEN_RE = re.compile(r"<editable\s+id=[\"']([^\"']+)[\"']")
@@ -162,8 +160,8 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        if scopes.get(node, "") in ALLOWED_SIGNAL_WRITER_FUNCTIONS:
-            continue
+        legacy_writer = scopes.get(node, "") in LEGACY_SIGNAL_WRITER_FUNCTIONS
+        severity = "warning" if legacy_writer else "error"
         name = _call_name(node)
         if name == "shift" and node.args:
             period_node = node.args[0]
@@ -175,7 +173,7 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
             if value is not None and value < 0:
                 issues.append(
                     {
-                        "severity": "error",
+                        "severity": severity,
                         "code": "future_data_shift",
                         "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
                     }
@@ -188,7 +186,7 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
                 if value is not None and value < 0:
                     issues.append(
                         {
-                            "severity": "error",
+                            "severity": severity,
                             "code": "future_data_shift",
                             "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
                         }
@@ -205,7 +203,7 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
             if value is not None and value < 0:
                 issues.append(
                     {
-                        "severity": "error",
+                        "severity": severity,
                         "code": "future_data_pct_change",
                         "message": f"{path}:{getattr(node, 'lineno', '?')} uses pct_change({value})",
                     }
@@ -215,7 +213,7 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
                 if keyword.arg == "center" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True:
                     issues.append(
                         {
-                            "severity": "error",
+                            "severity": severity,
                             "code": "future_data_centered_rolling",
                             "message": f"{path}:{getattr(node, 'lineno', '?')} uses rolling(center=True)",
                         }
@@ -237,16 +235,15 @@ def _find_standard_signal_writes(tree: ast.AST, *, path: str) -> list[dict[str, 
         if not targets:
             continue
         func_name = scopes.get(node, "")
-        if func_name in ALLOWED_SIGNAL_WRITER_FUNCTIONS:
-            continue
+        legacy_writer = func_name in LEGACY_SIGNAL_WRITER_FUNCTIONS
         columns: set[str] = set()
         for target in targets:
             columns.update(_target_signal_columns(target))
         if columns:
             issues.append(
                 {
-                    "severity": "error",
-                    "code": "direct_standard_signal_write",
+                    "severity": "warning" if legacy_writer else "error",
+                    "code": "legacy_standard_signal_write" if legacy_writer else "direct_standard_signal_write",
                     "message": (
                         f"{path}:{getattr(node, 'lineno', '?')} writes standard signal columns outside guardrails: "
                         f"{sorted(columns, key=str.casefold)}"

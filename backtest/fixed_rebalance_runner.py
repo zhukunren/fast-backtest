@@ -9,6 +9,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
@@ -163,14 +164,15 @@ def build_target_weight_decision(
         start_date=start_time,
         end_date=end_time,
     )
-    trade_date_values = pd.to_datetime(
-        pd.concat(
-            [frame["trade_date"] for frame in price_frames.values()],
-            ignore_index=True,
-        ),
-        errors="raise",
-    )
-    trade_days = pd.DatetimeIndex(trade_date_values).normalize().unique().sort_values()
+    trade_date_values = np.unique(
+        np.concatenate(
+            [
+                frame["trade_date"].to_numpy(dtype="datetime64[D]", copy=False)
+                for frame in price_frames.values()
+            ]
+        )
+    ).astype("datetime64[ns]")
+    trade_days = pd.DatetimeIndex(trade_date_values)
     if logger is not None:
         logger.info(
             "fixed_rebalance decision built symbols=%d trade_days=%d",
