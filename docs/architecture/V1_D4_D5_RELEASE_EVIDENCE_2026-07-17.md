@@ -1,6 +1,6 @@
 # V1 D4-D5 Release Evidence
 
-Status: D4 completed for the V1 backend scope; D5 ready for the final clean gate and local cutover
+Status: D4 completed for the V1 backend scope; D5 completed for the local V1 backend cutover
 
 Last verified: 2026-07-17
 
@@ -99,13 +99,22 @@ The clean no-performance preflight at runtime candidate `0aa2cc8` is
 maintainability and complexity all pass with `identity_stable=true` and
 `dirty=false`.
 
-The D5 documentation successor must run:
+The clean gate on documentation successor `51feaf1` is
+`output/tools/v1_d4/final/full_quality_gate_clean.json`, 10,611 bytes,
+SHA-256 `f0cad4491e5bffd33832c3811cc7d9627a9557dbfe5a1b2a34d21907b058efc3`.
+It completed all 20 steps in 438.399 seconds with `1424 passed`, coverage
+`76.47%`, compare time `0.047s`, process-tree RSS `91.1 MiB`, both Mypy
+suites, Ruff, frontend build, and the 500 KB bundle audit. Its start/end Git
+identity is clean `51feaf1` and `identity_stable=true`.
+
+The final tag-bound documentation successor runs the same gate without
+overwriting either earlier report:
 
 ```powershell
-python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate_clean.json
+python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate_release.json
 ```
 
-The final report must satisfy `ok=true`, `status=completed`,
+The tag-bound report must satisfy `ok=true`, `status=completed`,
 `identity_stable=true`, and clean start/end Git identity. Performance smoke
 attempts made while the Web service and other agents were concurrently active
 failed their unchanged budget and are not selected as release evidence; the
@@ -117,8 +126,8 @@ The first full-gate report is retained at
 backend step passed, but the isolated worktree had not yet run `npm ci`, so
 `vue-tsc` was unavailable. After installing exactly from `package-lock.json`,
 the standalone frontend build passed without tracked changes. The final gate
-uses the distinct `full_quality_gate_clean.json` path and does not overwrite
-that failure record. The documentation successor adds one public-release
+uses distinct clean/release report paths and does not overwrite that failure
+record. The documentation successor adds one public-release
 contract test, so its full V1/Web count is `1424 passed`; the runtime candidate
 preflight count above remains frozen at `1423 passed`.
 
@@ -127,7 +136,10 @@ preflight count above remains frozen at `1423 passed`.
 - Web cache/integration is not read, modified, or certified by this release.
   See `V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json`.
 - V2/V3 remain independent and are not compensating evidence.
-- The intended annotated internal tag is
-  `v1-composable-cutover-20260715`. Public release workflow filters must not
-  treat this internal tag as a package release.
+- The annotated internal tag is `v1-composable-cutover-20260715`. Public
+  release workflow filters do not treat this internal tag as a package release.
+- `local-main` is fast-forwarded to the tagged documentation successor. The
+  checked-out `cutover/v1-composable-d4-d5-20260715` coordination branch is not
+  force-moved because its root worktree contains parallel Web changes; those
+  changes must be protected before that branch is reconciled.
 - No remote push is part of this cutover operation.

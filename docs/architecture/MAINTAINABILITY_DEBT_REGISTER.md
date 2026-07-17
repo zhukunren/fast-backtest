@@ -24,22 +24,23 @@ down. The next reduction should prioritize `data/market_data.py`, data-update
 orchestration, allocation, broker, and Web export modules; tests should be
 split by behavior rather than by arbitrary line ranges.
 
-## Active Structural Project
+## Completed Structural Project
 
 The V1 composable backtest-engine refactor is tracked in
 `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md`.
-The D0-D4 V1 backend cutover is implemented and evidenced: no compatibility
-result objects, dual runtime or permanent rollback flags remain.
-`CURRENT_ARCHITECTURE.md` is the runtime source of truth; D5 is ready for the
-final clean gate/tag switch. Web cache/integration remains an explicit scope
+The D0-D5 local V1 backend cutover is implemented and evidenced: no
+compatibility result objects, dual runtime or permanent rollback flags remain.
+`CURRENT_ARCHITECTURE.md` is the runtime source of truth. The local V1 backend
+D5 cutover is completed by the final clean gate, annotated tag, and
+`local-main` fast-forward. Web cache/integration remains an explicit scope
 exception, not a completed backend claim.
 
 The code cutover addressed cross-module ownership, engine leakage, hidden data
 contracts, and the dynamic process-reset registry. Remaining worker-global
 performance caches are reset only at explicit worker/test lifecycle boundaries;
 the normal session path neither registers callbacks nor invokes process reset.
-D4 must keep hard-limit budgets at zero and must not increase either advisory
-ratchet.
+Future changes must keep hard-limit budgets at zero and must not increase
+either advisory ratchet.
 
 The session path now uses ContextVar configuration and run-scoped context/cache
 without a repository-wide session lock. Strategies that mutate module globals

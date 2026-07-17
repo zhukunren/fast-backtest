@@ -15,11 +15,11 @@ Last verified: 2026-07-17
 - `docs/architecture/V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md` - D4/D5 release evidence、报告 SHA 和原始红项 provenance。
 - `docs/architecture/V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json` - Web cache/integration 正式范围例外。
 
-## 活动项目
+## 已完成发布记录
 
-- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式回测核心破坏式重构立项与验收合同；V1 backend S0-D4 已完成，D5 等待最终 clean gate/tag/分支切换，Web 不在本次认证范围。
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式回测核心破坏式重构立项与验收合同；V1 backend S0-D5 本地切换已完成，Web 不在本次认证范围。
 
-活动项目不能覆盖 `CURRENT_ARCHITECTURE.md` 的事实源地位；当前运行形态与剩余发布风险均以该事实文档为准。
+发布记录不能覆盖 `CURRENT_ARCHITECTURE.md` 的事实源地位；当前运行形态与剩余发布风险均以该事实文档为准。
 
 ## 公开包边界
 

@@ -39,12 +39,12 @@ python tools/audit_maintainability.py
 python tools/audit_complexity.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
-python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate_clean.json
+python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/v1_d4/final/full_quality_gate_release.json
 ```
 
 `full_quality_gate.py` 的 CI/full profile 已包含完整 V1/Web pytest、75% 联合覆盖率、两套 Mypy、性能、热路径、前端构建和 bundle 审计。单独命令用于定位，不替代最终结构化报告。
 
-## 2026-07-15 实测证据与评分
+## 2026-07-17 实测证据与评分
 
 当前工作树按工程质量口径评为 **9.1/10**：
 
@@ -54,9 +54,9 @@ python tools/full_quality_gate.py --profile full --include-web-build --json-out 
 | 正确性与回归 | 1.8/2.0 | 当前 D5 candidate 完整 V1/Web `1424 passed`；联合覆盖率 `76.5%`；五引擎 canonical 和 500-stock 长窗口通过 |
 | 可复现性 | 1.9/2.0 | 63 个精确 pins、活动闭包审计、源码/协议/配置/数据身份、Git/dirty-worktree 绑定报告 |
 | 可维护性 | 1.7/2.0 | Ruff 和两套 Mypy 通过；硬热点为零；73 个 500 行文件和 52 个复杂度 15 热点由精确棘轮约束 |
-| 交付与性能 | 1.8/2.0 | 五引擎正式矩阵、rollback、perf/hotpath、前端类型/构建和 500 KB bundle 门禁通过；最终 D5 clean gate 待生成 |
+| 交付与性能 | 1.8/2.0 | 五引擎正式矩阵、rollback、perf/hotpath、前端类型/构建和 500 KB bundle 门禁通过；D5 clean gate、annotated tag 和 `local-main` 切换完成 |
 
-最终结构化门禁报告路径：`output/tools/v1_d4/final/full_quality_gate_clean.json`。它必须同时满足 `ok=true`、`status=completed`、`identity_stable=true` 和 clean start/end Git identity；D5 文档提交后重新生成，不能用旧 dirty-worktree 报告替代。`full_quality_gate.json` 保留首次完整门禁的失败事实：candidate identity 稳定，后端步骤全部通过，但尚未执行 `npm ci`，因找不到 `vue-tsc` 在前端构建阶段失败。
+提交 `51feaf1` 的 clean gate 保存在 `output/tools/v1_d4/final/full_quality_gate_clean.json`，SHA-256 `f0cad4491e5bffd33832c3811cc7d9627a9557dbfe5a1b2a34d21907b058efc3`：`ok=true`、`status=completed`、`identity_stable=true`，start/end 均为 clean `51feaf1`。最终 tag-bound 文档提交使用 `full_quality_gate_release.json` 重跑同一门禁。`full_quality_gate.json` 保留首次完整门禁的失败事实：candidate identity 稳定，后端步骤全部通过，但尚未执行 `npm ci`，因找不到 `vue-tsc` 在前端构建阶段失败。
 
 关键结果：
 

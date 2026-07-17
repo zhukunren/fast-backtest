@@ -1,12 +1,12 @@
 # V1 装配式回测核心重构立项书
 
-**状态**: V1 backend D4 evidence passed; D5 cutover ready
+**状态**: V1 backend S0-D5 local cutover completed; Web scope exception remains open
 
 **立项日期**: 2026-07-14
 
 **最近修订日期**: 2026-07-17
 
-**当前阶段**: S0-D4 completed for V1 backend scope；D5 ready；Web cache/integration tracked by `D4-SCOPE-001`
+**当前阶段**: S0-D5 completed for the V1 backend local cutover；Web cache/integration tracked by `D4-SCOPE-001`
 
 **切换性质**: breaking cutover
 
@@ -17,7 +17,7 @@
 > 为准。runtime candidate `0aa2cc8` 的真实数据 A/B、配对 elapsed/RSS、长窗口、后端
 > READY/current generation 和完整旧 release rollback 已通过。Web strategy cache/integration
 > 由 `V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json` 明确排除，不能据此宣称 Web 已认证。
-> D5 仍以最终 clean full gate、annotated tag 和本地分支切换为完成条件。
+> D5 由最终 clean full gate、annotated tag 和 `local-main` 一次性快进共同完成；未执行远端 push。
 
 ## 1. 立项结论
 
@@ -787,7 +787,7 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 | D2 决策与 engine 实现 | completed；五个 preset 与静态 composition root 已落地 |
 | D3 标准结果与消费者迁移 | completed；旧 runner/result/accessor 已删除，attrs 账本事实和 backend generation writer/reader 已迁移 |
 | D4 最终候选清理、真实数据和性能验收 | completed for V1 backend scope；真实 A/B、配对 elapsed/RSS、长窗口、generation 和完整旧 release rollback 已通过；Web 见 `D4-SCOPE-001` |
-| D5 发布切换 | ready；等待最终 clean full gate、annotated tag 和本地分支原子切换 |
+| D5 发布切换 | completed for local V1 backend cutover；最终 clean full gate、annotated tag 和 `local-main` 原子快进完成；未强制移动含并行 Web 改动的已检出协调分支 |
 
 runtime candidate `0aa2cc8` 已完成 S0-D4 的 V1 backend 证据。D5 后继只允许文档、CI 合同和
 切换记录变更；任何运行时代码变化都必须重新执行完整 D4。Web cache/integration 不能使用本轮
