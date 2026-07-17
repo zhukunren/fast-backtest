@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-15
+**更新日期**: 2026-07-17
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -138,6 +138,9 @@ V1 后端写盘产物使用 `v1-schema-v2` release 隔离目录：先写
 `.staging/<run_id>`，校验 catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
 为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证
 manifest/READY/current 身份、协议版本和文件 hash；旧 READY generation 可用显式管理命令回切。
+Windows 原子替换 `current.json` 遇到短暂 `PermissionError` 时依次等待
+`25/50/100/200/400/800ms` 后再做最后一次尝试。临时锁解除后继续发布；持续失败会抛错、清理
+staging 并保持旧 current 不变。
 
 direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
 run metadata、compiled plan、research audit、robustness 和 artifact manifest 全部完成，再发布
@@ -145,8 +148,9 @@ run metadata、compiled plan、research audit、robustness 和 artifact manifest
 `run_log`/`run_events` 是 `external_append_only`，不进入 immutable generation。
 
 Web strategy cache 的固定路径/layout 尚未迁移到 generation，integration/Web cache 全量重建的
-耗时、磁盘占用和失败恢复也未测量。generation 指针回切测试只验证后端 reader/writer 原语，
-不能替代 D4 的真实 release rollback drill。
+耗时、磁盘占用和失败恢复也未纳入本次认证；这是 `D4-SCOPE-001` 的正式 scope exception，
+不表示 Web 已完成。V1 backend 已另行通过 direct/session generation 和完整旧 release rollback
+drill，不以单独的 generation 指针回切测试替代。
 
 ## 8. 验证边界
 
@@ -154,7 +158,7 @@ Web strategy cache 的固定路径/layout 尚未迁移到 generation，integrati
 - 正确性：完整 `tests + web/tests`、离线 baseline 和 75% 语句/分支联合覆盖率。
 - 类型：严格 V1 contract Mypy（当前 13 个合同文件）与独立公共包 Mypy。
 - 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
-- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema/rows/repeat 和四项完整 case 集，缺失、损坏、参数或 case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
+- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema/rows/repeat 和四项完整 case 集，缺失、损坏、参数或 case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。正式 D4 另有五引擎真实数据配对 elapsed/RSS matrix 和固定 TopN slice，证据索引见 `V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md`。
 - 交付：依赖闭包、前端 build/bundle、release audit 和带工作树身份检查的 full gate。
 
 主命令：

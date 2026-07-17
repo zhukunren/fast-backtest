@@ -4,6 +4,8 @@
 
 - `pydantic.md`：Pydantic 模型与运行时校验说明
 - `long_window.md`：真实数据长窗口 profile、预算和夜间验证说明
+- `docs/architecture/V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md`：冻结 D4 数据身份、canonical/长窗口、TopN、五引擎性能和 rollback 报告 SHA
+- `docs/architecture/V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json`：未认证 Web cache/integration 范围和退出里程碑
 - `performance_budget.example.json`：`tools/performance_budget.py` 的示例预算
 - `strategy_validation.md`：统一策略验真入口、协议结构与报告输出说明
 - `strategy_validation_protocol_template.json`：默认策略验真协议模板
@@ -33,3 +35,4 @@ python tools/run_long_window_validation.py --case mysql_real --start-date 202401
 
 夜间固定窗口任务由 `.github/workflows/nightly-long-window.yml` 在具备本地
 数据快照和私有配置的 self-hosted runner 上执行；运行要求见 `long_window.md`。
+本次 V1 D4 external harness 与 generic nightly wrapper 的边界和冻结 SHA 同样记录在该文档中。

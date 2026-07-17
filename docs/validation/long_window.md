@@ -33,6 +33,31 @@ snapshot, unavailable MySQL instance, invalid credentials, or failed profile
 must fail the job. It uploads the wrapper report and profile JSON from
 `output/tools/long_window_validation/` on every run for diagnosis.
 
+## Frozen V1 D4 Evidence
+
+The 2026-07-17 V1 backend cutover used an external fail-closed harness rather
+than the generic nightly wrapper. Its tracked index is
+`docs/architecture/V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md`.
+
+- Runtime candidate: `0aa2cc8694f91a718fb8d72751ef0a3d00937304`.
+- Baseline: `c2c98c0667d89b2b0da27b4fc2830a23728709ae`.
+- Panel SHA-256:
+  `4de9a39439d41c4f3b69a63e676cffbc4dc481d1f3df1a0e61a9704e0ec68930`.
+- Calendar SHA-256:
+  `0ef7be00fd51bae29e9242ae3935c6ce0ca4ee28045b01b4209c3db887594095`.
+- 20/100/500 stock-code SHA-256:
+  `a14c6461779ded9eb836295a52fad1b7aab43d8cb548b8f9b1b81ecd7b550231`,
+  `bf33c124ffb4b6d8cf06cc143dcc78b6fc4f4654e12edc5889c4ef771d053890`,
+  `849c260f2ab580c9186969ac3f5c48d76daba03068a2244ba6e3d7f17f20e01f`.
+- Five-engine canonical window: `2025-01-02..2025-03-31`, 20 stocks.
+- Legacy long window: `2024-01-02..2025-12-31`, 500 stocks.
+- TopN `2025-05-16`: expected missing slice; `2025-05-20`:
+  `300061.SZ`, score `2.333572211451217`.
+
+The final release performance matrix preserves all formal source reports and
+their local failures. It does not treat the nightly wrapper as equivalent
+evidence and does not permit missing local data to become a skip.
+
 ## Performance Budget
 
 Pass a budget file when the run should enforce elapsed or stage limits:

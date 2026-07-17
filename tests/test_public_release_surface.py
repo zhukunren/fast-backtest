@@ -172,6 +172,13 @@ def test_release_version_checker_rejects_mismatched_tag() -> None:
     assert any("does not match expected" in failure for failure in failures)
 
 
+def test_public_release_workflow_excludes_internal_cutover_tags() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "release-artifacts.yml").read_text(encoding="utf-8")
+
+    assert '- "v*"' not in workflow
+    assert '- "v[0-9]+.[0-9]+.[0-9]+*"' in workflow
+
+
 def test_public_package_version_matches_pyproject() -> None:
     sys.path.insert(0, str(ROOT / "src"))
     import jshs

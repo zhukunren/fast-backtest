@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "release_scope": "V1 backend D4-D5 cutover",
+  "entries": [
+    {
+      "id": "D4-SCOPE-001",
+      "classification": "approved_scope_exception",
+      "status": "open",
+      "owner": "Web/integration workstream",
+      "approved_at": "2026-07-16",
+      "reason": "The V1 backend cutover was explicitly instructed to exclude the concurrently changing Web cache/integration workstream.",
+      "excluded": [
+        "Web strategy-cache fixed-path layout migration",
+        "full Web cache rebuild",
+        "Web cache rebuild elapsed-time and disk measurements",
+        "Web cache failure recovery",
+        "Web-specific integration certification"
+      ],
+      "not_excluded": [
+        "five V1 backend engines",
+        "canonical and long-window result evidence",
+        "paired elapsed and process-tree RSS gates",
+        "direct and session backend artifact generations",
+        "complete old-release backend rollback drill",
+        "non-Web release and quality gates"
+      ],
+      "exit_milestone": "Close before claiming Web cache/integration D4 completion or switching Web consumers to a generation-backed cache protocol.",
+      "constraints": [
+        "This exception does not certify the Web cache or Web integration path.",
+        "Results from the concurrent dirty Web worktree are not evidence for runtime candidate 0aa2cc8.",
+        "The exception cannot be expanded to hide a V1 backend, artifact, rollback, performance, or correctness failure."
+      ],
+      "evidence": {
+        "path": "output/tools/v1_d4/verified_0aa2cc8/topn_500_generation_drill/generation_rollback_drill.json",
+        "sha256": "3c7e7dd0a982cda116a9b6fee12101faa437406e834601a27a3e7e1335eede89",
+        "field": "scope_exception"
+      }
+    }
+  ]
+}

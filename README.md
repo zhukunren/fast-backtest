@@ -108,7 +108,10 @@ also complete, then publishes a `session_complete` generation.
 
 Writers stage and verify catalog ownership, schema, size, and SHA-256 before
 creating `manifest.json` and `READY.json`, renaming into `generations/<run_id>`,
-and atomically replacing `current.json`. Readers reject invalid versions,
+and atomically replacing `current.json`. On Windows, a transient
+`PermissionError` retries after `25/50/100/200/400/800ms` and then makes one
+final attempt; persistent failure still raises, cleans staging, and leaves the
+old current pointer unchanged. Readers reject invalid versions,
 identities, paths, catalog keys, sizes, and hashes. `run_log` and `run_events`
 remain `external_append_only` because they can grow after completion. The
 in-memory `FAST_PIPELINE=1` path does not publish a result generation.
@@ -121,9 +124,11 @@ python tools\manage_artifact_generations.py --output-root output activate <gener
 ```
 
 `activate` only atomically moves the generation pointer; it is not an engine
-runtime switch or a substitute for a real release rollback drill. Web strategy
-cache files still use their existing fixed layout and remain part of the D4
-cache/integration rebuild work.
+runtime switch or a substitute for a real release rollback drill. The V1
+backend direct/session generation and complete old-release rollback drill have
+passed. Web strategy cache files still use their existing fixed layout and are
+an explicit, uncertified scope exception for this backend cutover; see
+`docs/architecture/V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json`.
 
 ## Fixed Rebalance Mode
 

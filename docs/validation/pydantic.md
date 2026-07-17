@@ -52,6 +52,9 @@ python tools/run_curated_regression.py --group gate
   `PYDANTIC_VALIDATE` 开关影响。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
+- D4 canonical hash、Git/release identity、配对 95% CI、generation manifest/READY/current 完整性、
+  完整旧 release rollback 和 scope-exception ledger 都属于发布协议门禁，不受
+  `PYDANTIC_VALIDATE` 开关影响，也不能因行级校验关闭而跳过。
 - 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
   `use_market_features`、`market_rank_specs`、`market_aggregate_specs`、`market_feature_passthrough_cols`，
   并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`

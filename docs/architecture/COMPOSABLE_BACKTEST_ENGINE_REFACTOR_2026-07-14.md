@@ -1,12 +1,12 @@
 # V1 装配式回测核心重构立项书
 
-**状态**: breaking runtime cutover implemented; D4 release evidence pending
+**状态**: V1 backend D4 evidence passed; D5 cutover ready
 
 **立项日期**: 2026-07-14
 
-**最近修订日期**: 2026-07-15
+**最近修订日期**: 2026-07-17
 
-**当前阶段**: D0-D3 and backend generation implemented，D4 in progress；S0 real-data evidence partial
+**当前阶段**: S0-D4 completed for V1 backend scope；D5 ready；Web cache/integration tracked by `D4-SCOPE-001`
 
 **切换性质**: breaking cutover
 
@@ -14,7 +14,10 @@
 
 > 本文保留完整立项约束和 D4/D5 验收定义。Decision、五个 preset、schema-v2 `RunResult`
 > 及全消费者破坏式迁移已经落地；当前运行事实以 `docs/architecture/CURRENT_ARCHITECTURE.md`
-> 为准。后端 READY/current generation writer/reader 与离线子进程树 RSS 门禁已经启用；真实数据 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback drill 尚未完成，不得据此宣称 D4/D5 完成。
+> 为准。runtime candidate `0aa2cc8` 的真实数据 A/B、配对 elapsed/RSS、长窗口、后端
+> READY/current generation 和完整旧 release rollback 已通过。Web strategy cache/integration
+> 由 `V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json` 明确排除，不能据此宣称 Web 已认证。
+> D5 仍以最终 clean full gate、annotated tag 和本地分支切换为完成条件。
 
 ## 1. 立项结论
 
@@ -312,17 +315,20 @@ cache layout version 与单个 payload schema version 必须分开。不能假�
 再通过目录 rename 或 current-generation 指针原子切换。不得先覆盖 `meta.json` 再逐个更新其余文件，
 避免消费者读取混合代际内容。
 
-截至 2026-07-15，V1 后端协议已由 `backtest/artifacts/` 实现：release id 为
+截至 2026-07-17，V1 后端协议已由 `backtest/artifacts/` 实现：release id 为
 `v1-schema-v2`，staging、immutable generation 和 current pointer 分别位于
 `output/artifact_generations/v1-schema-v2/.staging/<run_id>`、`generations/<run_id>` 与
 `current.json`。writer 在切换前校验 catalog/schema/size/hash 以及 manifest/READY 身份；reader
 拒绝路径穿越、未登记 catalog key、非法版本和内容篡改。direct run 发布
 `run_result_only`，application session 在所有协议文件完成后发布 `session_complete`；协议失败时旧
-current 不变。`run_log`/`run_events` 是 `external_append_only`，不进入 immutable hash 集。
+current 不变。Windows 上切换 `current.json` 遇到短暂 `PermissionError` 时使用有界退避重试；
+持续失败仍抛错并保留旧 current。`run_log`/`run_events` 是 `external_append_only`，不进入
+immutable hash 集。
 
-Web strategy cache 的固定路径/layout 尚未迁移，Web cache/integration 全量重建与资源测量仍是 D4
-项目。`manage_artifact_generations.py activate` 只验证并原子切换后端 generation 指针，不是旧
-engine 开关，也不构成真实 release rollback drill。
+Web strategy cache 的固定路径/layout 尚未迁移。其全量重建、资源测量、失败恢复和 Web-specific
+integration 由 `D4-SCOPE-001` 排除在本次 V1 backend cutover 之外，仍是独立 Web 工作项。
+`manage_artifact_generations.py activate` 只验证并原子切换后端 generation 指针，不是旧 engine
+开关。正式 D4 另行执行了完整旧 release rollback drill，不能用该管理命令替代。
 
 ### AD-09：V2/V3 继续隔离
 
@@ -440,6 +446,9 @@ D1 必须先生成仓库内外消费者清单。仓库外 consumer 若无法与�
 
 ### 8.3 数据和缓存
 
+下列 Web cache 要求保留为原合同；`D4-SCOPE-001` 仅允许本次 V1 backend cutover 不以它们作为
+阻断项，不表示已完成，也不能扩展到后端 generation 或非 Web integration：
+
 - 切换版本启动前清理或归档旧 Web strategy cache。
 - 新版本重新回测并生成 catalog 声明的新版 artifact generation。
 - 不自动迁移旧 pickle、CSV、JSON 或 DataFrame attrs。
@@ -455,6 +464,10 @@ D1 必须先生成仓库内外消费者清单。仓库外 consumer 若无法与�
 - 记录前后端/integration 同步部署顺序、旧 artifact 保留期限、缓存备份位置和恢复命令。
 - D4 至少执行一次真实 rollback drill：部署候选、生成新 generation、回退旧 release，并确认旧 release
   不会读取或覆盖新 generation。
+
+V1 backend 正式 drill 已在 500-stock candidate generation 上通过：direct/session generation
+均可验证，旧 release 使用隔离输出且没有新 generation reader，候选 generation tree 在回滚前后
+SHA 不变，最后恢复 candidate current pointer。Web cache/integration 不在该 drill 的认证范围内。
 
 ## 9. 实施阶段
 
@@ -536,13 +549,13 @@ Decision/MarketDataView 可被多个 engine 串行复用且输入指纹不变。
 - 新 `RunResult`；
 - app/Web/integration/reporting/tools 全量迁移；
 - artifact catalog 声明的新版本 backend writer/reader；
-- backend generation writer/reader；Web cache 重建流程显式保留为 D4 integration 工作；
+- backend generation writer/reader；Web cache 重建流程显式保留为独立 Web 工作；
 - app/Web/integration/reporting 对领域 attrs 的读取全部迁移到显式 artifacts；
 - 新消费者不再引用旧结果类型或从 cfg 推断能力。
 
 退出条件：除集中隔离的 feature-branch 差分 harness 外，活动消费者对旧结果类型、旧 reader 和领域
 attrs 的引用为零；新 backend generation 端到端可读。Web fixed-path cache 的全量迁移和重建不计入
-本阶段完成证据，继续受 D4 退出条件约束。
+本阶段完成证据，并由 `D4-SCOPE-001` 跟踪。
 
 ### D4：最终候选清理、真实数据验收与性能收口
 
@@ -555,11 +568,13 @@ attrs 的引用为零；新 backend generation 端到端可读。Web fixed-path 
 - 其他 engine 的代表窗口 benchmark；
 - 峰值 RSS 对比；
 - 长窗口和固定 TopN slice；
-- 输出 generation、Web cache 和 integration 端到端验证；
-- 缓存全量重建演练和真实 rollback drill。
+- 输出 generation 和非 Web integration 端到端验证；
+- 后端完整旧 release rollback drill；
+- Web cache 全量重建和 Web-specific integration 原合同项由 `D4-SCOPE-001` 明确排除并继续跟踪。
 
 退出条件：最终候选不存在旧结构或临时桥；正确性、结构、性能、RSS、长窗口、artifact 和回滚
-门禁全部通过。D4 之后不得再修改运行时代码；任何运行时代码变化都必须重跑 D4。
+门禁全部通过；Web 例外不得被描述为完成。runtime candidate `0aa2cc8` 已满足 V1 backend scope
+退出条件。D4 之后不得再修改运行时代码；任何运行时代码变化都必须重跑 D4。
 
 ### D5：原子切换
 
@@ -665,6 +680,26 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
 若配对比率的 95% 置信区间跨越门槛，结论为 inconclusive，必须增加样本或降低环境噪声，不能按
 通过处理。阈值失败即阻止切换。不能通过放宽默认 budget、删除慢样本或提高 smoke tolerance 解决。
 
+### 11.3 D4 正式结果
+
+最终五引擎 release matrix 位于
+`output/tools/v1_d4/verified_0aa2cc8/release_performance_matrix_final_v2.json`，SHA-256 为
+`02b27bf94f428f6f8a0718c894c51e4156206737459da84d084f1feae169844e`。全部 elapsed、RSS、
+engine/projection 和身份门禁保持 engine 本地；只有相同输入、相同测量协议的共享
+`decision_build` 可复用。
+
+| engine | elapsed gmean / 95% CI | decision gmean / 95% CI | RSS gmean / 95% CI | 结论 |
+| --- | --- | --- | --- | --- |
+| `legacy` | `0.98705` / `[0.97529, 0.99896]` | `0.99937` / `[0.98217, 1.01686]` | `1.00101` / `[0.99902, 1.00301]` | 本地通过 |
+| `slot` | `1.00426` / `[0.99219, 1.01649]` | `1.01139` / `[0.99784, 1.02512]` | `1.00216` / `[0.99256, 1.01184]` | 本地 decision 红项保留；使用同输入 `slot_broker` decision |
+| `slot_broker` | `0.98432` / `[0.95848, 1.01086]` | `0.99127` / `[0.96497, 1.01829]` | `1.00725` / `[0.99123, 1.02353]` | 本地通过 |
+| `broker` | `0.99535` / `[0.97552, 1.01559]` | `1.01041` / `[0.98056, 1.04117]` | `1.00258` / `[1.00088, 1.00428]` | 本地 decision 红项保留；使用同输入 `legacy` decision |
+| `fixed_rebalance` | `1.00021` / `[0.98883, 1.01172]` | 不比较 | `1.00535` / `[1.00439, 1.00631]` | 240 superblocks 本地通过 |
+
+`slot`、`broker` 的原始失败报告没有删除或改绿。fixed-rebalance 30+210 预声明样本全部保留；
+combiner 兼容修复只修正工具对失败项类型的硬编码，并验证统计函数与冻结版本源码一致，未改阈值、
+公式或 outlier。完整证据索引见 `V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md`。
+
 ## 12. 当前参考基线
 
 以下数据用于立项可行性判断，不替代 D1 在实施基准提交上重新冻结的正式 baseline：
@@ -677,7 +712,7 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
   20% 时间预算；完整子进程树中位峰值 RSS 为 `91.0 MiB`，对比约 `90.1 MiB` baseline 通过 5% 预算。
 - `hotpath_smoke` 的 schema-v1 canonical baseline 已覆盖四项；schema、rows、repeat 或 case 集不一致、缺失/损坏 baseline、非正/非有限耗时和非法 tolerance 均 fail closed，只有显式完整 `--update-baseline` 才能刷新。
 - engine/result/architecture/generation 聚焦测试：`115 passed`。
-- maintainability audit：硬超限 `0`，advisory `73` 个文件 / `57,191` 行。
+- maintainability audit：硬超限 `0`，advisory `73` 个文件 / `57,118` 行。
 - complexity audit：硬热点 `0`，advisory `52` / excess `273` / max `29`。
 
 装配式架构对单 engine 运行不承诺加速。潜在性能收益来自复用同一 SignalDecision 运行多个
@@ -694,7 +729,7 @@ engine；该能力只能在输入不可变和内存预算验证后启用。以�
 | slot_broker 依赖隐式 attrs | 高 | 先建立显式 projected ledger，再与消费者同阶段删除 attrs |
 | Decision/Request 双行情事实源 | 高 | 行情只由 EngineRequest 持有；identity 与 Decision 绑定 |
 | EngineSpec 配置闭包不完整 | 高 | policy 所有权表、深层配置依赖审计和闭包测试 |
-| Web cache 与 artifact schema 断裂 | 高 | artifact catalog、generation 原子发布、归档和全量重建 |
+| Web cache 与 artifact schema 断裂 | 高 | 后端 generation 已关闭；Web 由 `D4-SCOPE-001` 跟踪，不得冒充已认证 |
 | assess 口径按 engine 分支 | 高 | EngineResult 输出 AssessmentSource，assess 只消费显式源 |
 | fixed_rebalance 伪策略路径 | 中 | TargetWeightDecision + 独立 session 路由 |
 | 新边界造成 DataFrame 复制 | 高 | 引用传递、输入不可变测试、RSS gate |
@@ -735,7 +770,7 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 - 旧结果类、旧 runner、兼容 accessor、双写和旧 reader 已删除；
 - 领域 DataFrame attrs 已删除；
 - 临时差分 adapter 和 characterization reader 已删除；
-- 新 artifact generation 已原子发布，旧 cache 已归档并完成重建；
+- 新 backend artifact generation 已原子发布；Web cache 项按 `D4-SCOPE-001` 单独跟踪；
 - 同 engine 结果门禁、性能门禁、RSS 门禁和长窗口验证通过；
 - D4 已在最终清理后的候选上完成，且真实 rollback drill 通过；
 - `CURRENT_ARCHITECTURE.md` 已更新为新事实；
@@ -746,14 +781,14 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 
 | 阶段 | 状态 |
 | --- | --- |
-| S0 语义稳定与可信基线 | partial；离线 baseline 已通过，固定真实数据长窗口与 deviation ledger 待完成 |
+| S0 语义稳定与可信基线 | completed；五引擎 canonical、500-stock 长窗口和冻结 deviation ledger 全部通过 |
 | D0 方向确认与合同冻结 | completed；schema-v2 合同由类型与结构测试冻结 |
 | D1 合同与测试先行 | completed；Decision/Engine/RunResult 和 fail-closed 边界门禁已落地 |
 | D2 决策与 engine 实现 | completed；五个 preset 与静态 composition root 已落地 |
 | D3 标准结果与消费者迁移 | completed；旧 runner/result/accessor 已删除，attrs 账本事实和 backend generation writer/reader 已迁移 |
-| D4 最终候选清理、真实数据和性能验收 | in progress；本地 V1、覆盖率、perf/hotpath/子进程树 RSS 与 backend generation 已通过，真实 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback 待完成 |
-| D5 发布切换 | not started |
+| D4 最终候选清理、真实数据和性能验收 | completed for V1 backend scope；真实 A/B、配对 elapsed/RSS、长窗口、generation 和完整旧 release rollback 已通过；Web 见 `D4-SCOPE-001` |
+| D5 发布切换 | ready；等待最终 clean full gate、annotated tag 和本地分支原子切换 |
 
-实现阶段已完成 D0-D3 的破坏式切换，但这不缩减原 D4 发布标准。下一步是补齐 S0 的真实数据
-语义证据，并在最终候选上完成真实 A/B、RSS、Web cache/integration generation 重建和真实 release rollback drill；任何运行时
-改动都必须重新执行完整 D4 本地门禁。
+runtime candidate `0aa2cc8` 已完成 S0-D4 的 V1 backend 证据。D5 后继只允许文档、CI 合同和
+切换记录变更；任何运行时代码变化都必须重新执行完整 D4。Web cache/integration 不能使用本轮
+结论关闭，必须按 scope ledger 的退出里程碑独立验收。

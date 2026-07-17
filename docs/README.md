@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-15
+Last verified: 2026-07-17
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
@@ -16,7 +16,9 @@ Last verified: 2026-07-15
 
 - `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3 和后端 READY/current generation 协议已落地，真实数据 A/B/配对 RSS、Web cache/integration 全量重建和真实 release rollback drill 仍待完成。
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与验收合同；V1 backend S0-D4 已完成，D5 ready，Web 见 scope exception。
+- `docs/architecture/V1_D4_D5_RELEASE_EVIDENCE_2026-07-17.md` - runtime candidate、真实数据、性能、generation、rollback 和 release matrix 的受跟踪证据索引。
+- `docs/architecture/V1_D4_SCOPE_EXCEPTION_LEDGER_2026-07-17.json` - 未认证 Web cache/integration 范围、owner 和退出里程碑。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、活动结构项目和重新引入规则。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算、运行前后工作树身份门禁和剩余风险。
 - `constraints-ci.txt` - CI 与发布证据环境的直接及传递依赖精确版本。

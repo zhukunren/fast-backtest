@@ -145,7 +145,7 @@ output/artifact_generations/v1-schema-v2/
 
 - direct `run_backtest()` 在 reporting 文件全部完成后立即发布 `run_result_only` generation。
 - application session 先暂存结果，等 run metadata、compiled plan、research audit、robustness 和 artifact manifest 完成后再发布 `session_complete` generation。
-- writer 先校验 catalog/schema/size/hash，再写 `manifest.json` 和 `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；失败时旧 current 保持不变。
+- writer 先校验 catalog/schema/size/hash，再写 `manifest.json` 和 `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；Windows 短暂 `PermissionError` 依次等待 `25/50/100/200/400/800ms` 后做最后一次尝试，持续失败仍抛错、清理 staging 且旧 current 保持不变。
 - reader 拒绝路径穿越、非法 generation id、未登记 catalog key、版本/身份不一致及 size/hash 篡改。
 - `run_log` 与 `run_events` 完成后仍可能追加，catalog 将其标为 `external_append_only`，不纳入 immutable hash generation。
 
@@ -159,7 +159,7 @@ python tools\manage_artifact_generations.py --output-root output inspect current
 python tools\manage_artifact_generations.py --output-root output activate <generation-id>
 ```
 
-`activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。Web strategy cache 仍使用既有固定路径；Web cache/integration 全量 generation 重建、耗时/磁盘/失败恢复测量属于 D4，当前未完成。
+`activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。V1 backend 已通过 direct/session generation 和完整旧 release rollback drill。Web strategy cache 仍使用既有固定路径；其全量重建、耗时/磁盘/失败恢复和 Web-specific integration 是 `D4-SCOPE-001` 的未认证范围例外，不阻断本次 backend cutover，也不能据此宣称 Web 已完成。
 
 ## 9. Web 策略库
 

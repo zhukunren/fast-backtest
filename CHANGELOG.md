@@ -47,6 +47,9 @@ once it leaves alpha.
 
 ### Changed
 
+- Added release-isolated immutable V1 backend generations, direct/session
+  publication scopes, and a complete old-release rollback drill for the V1
+  backend cutover. Web cache/integration remains an explicit scope exception.
 - Replaced the full-workspace V1 portfolio runner with a static five-preset
   composition root and explicit Decision, EngineRequest, EngineResult, and
   schema-v2 RunResult contracts. The legacy runner/result facades and
@@ -65,6 +68,9 @@ once it leaves alpha.
 
 ### Fixed
 
+- Retried transient Windows `PermissionError` failures during atomic generation
+  pointer publication with bounded backoff while preserving fail-closed cleanup
+  and the previous current pointer.
 - Broker assessment and actual-trade projections now include explicit risk
   fills, and assess stock scopes no longer treat null values as a stock code.
 - Performance smoke runs now isolate generated fixtures per invocation, and the

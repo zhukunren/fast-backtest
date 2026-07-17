@@ -1,6 +1,6 @@
 # Maintainability Debt Register
 
-Last verified: 2026-07-15
+Last verified: 2026-07-17
 
 This register separates hard-limit violations from controlled debt. The current
 baseline has no hard-limit exceptions, but it does retain explicitly measured
@@ -14,7 +14,7 @@ active Python files and enforce two levels:
 
 - Hard limits remain zero-exception: no file above 1200 lines and no function
   above cyclomatic complexity 30.
-- The 500-line debt ratchet is exactly 73 files / 57,191 lines.
+- The 500-line debt ratchet is exactly 73 files / 57,118 lines.
 - The complexity-15 debt ratchet is exactly 52 functions / 273 excess points /
   maximum complexity 29.
 
@@ -28,9 +28,11 @@ split by behavior rather than by arbitrary line ranges.
 
 The V1 composable backtest-engine refactor is tracked in
 `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md`.
-The D0-D3 breaking cutover is implemented: no compatibility result objects,
-dual runtime or permanent rollback flags remain. `CURRENT_ARCHITECTURE.md` is
-the runtime source of truth; D4 real-data and release evidence remains open.
+The D0-D4 V1 backend cutover is implemented and evidenced: no compatibility
+result objects, dual runtime or permanent rollback flags remain.
+`CURRENT_ARCHITECTURE.md` is the runtime source of truth; D5 is ready for the
+final clean gate/tag switch. Web cache/integration remains an explicit scope
+exception, not a completed backend claim.
 
 The code cutover addressed cross-module ownership, engine leakage, hidden data
 contracts, and the dynamic process-reset registry. Remaining worker-global
@@ -82,8 +84,9 @@ Closed in the 2026-07-14/15 debt-clearance rounds:
 - Backend artifacts now have a catalog plus release-isolated immutable
   generation staging, READY/current publication, integrity readers, and an
   explicit pointer activation tool. Direct and session generations expose
-  distinct scopes; append-only logs/events stay outside the hash set. Web
-  fixed-path cache rebuilding and a real release rollback drill remain D4 work.
+  distinct scopes; append-only logs/events stay outside the hash set. The full
+  old-release backend rollback drill passed; Web fixed-path cache rebuilding is
+  tracked separately by `D4-SCOPE-001`.
 
 - Eight functions above complexity 30 were split across broker lifecycle/risk-fill, one-stock projection, batch planning, net-value merge/cash execution, signal diagnostics, and declarative research-variant helpers.
 - `backtest/netvalue/positions.py` moved cash execution to `cash_execution.py`; `data/market_data.py` moved frame/query helpers to `market_data_frames.py`.
@@ -105,14 +108,14 @@ in the current structured full-gate report referenced by
 `docs/architecture/PROJECT_9_SCORE_READINESS.md`. V2/V3 are outside this debt
 score and are not used as compensating evidence for V1.
 
-- V1/Web regression: `1419 passed`.
-- statement/branch coverage: above the `75%` floor; the exact value is in the structured gate report.
-- maintainability: hard oversize `0`; advisory `73` files / `57,191` lines.
+- V1/Web regression: `1423 passed`.
+- statement/branch coverage: `76.5%`, above the `75%` floor.
+- maintainability: hard oversize `0`; advisory `73` files / `57,118` lines.
 - complexity: hard hotspots `0`; advisory `52` / excess `273` / max `29`.
-- performance: the focused seven-run comparison median was `0.053s` against the
-  `0.054s` baseline; median process-tree peak RSS was `91.0 MiB` against the
-  approximately `90.1 MiB` baseline with a 5% budget; all hotpath cases passed. Real-data
-  old/new paired RSS evidence remains a D4 release item.
+- performance: all hotpath cases pass. The formal five-engine matrix keeps the
+  2% elapsed/decision and 5% process-tree RSS budgets unchanged; all engines
+  pass effectively, with the original inconclusive `slot`/`broker` decision
+  reports retained and supplied only by strict identical-input donors.
 - frontend: largest manifest-referenced JavaScript chunk `307,105` bytes.
 
 ## Reopening Rules
