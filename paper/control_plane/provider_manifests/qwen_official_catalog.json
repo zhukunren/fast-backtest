@@ -1,0 +1,36 @@
+{
+  "artifact_type": "q3_official_provider_catalog_manifest",
+  "schema_version": 1,
+  "manifest_sha256": "61d4873dfc827c09f74a5b13cdcf9b8624b231193e133f97baeb4c3507bea067",
+  "provider_id": "qwen_official",
+  "provider_organization": "Alibaba Cloud DashScope",
+  "official_endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
+  "observed_at_utc": "2026-07-19T11:09:26.4071538Z",
+  "http_status": 200,
+  "decoded_response_body_sha256": "7ccfdb906267beed77f39fa2797ceb429a7601558035478822c490e8da3aa784",
+  "credential_environment_variable": "QWEN_API_KEY",
+  "credential_value_retained": false,
+  "request_or_response_headers_retained": false,
+  "generation_performed_by_catalog_request": false,
+  "code_model_ids_observed": [
+    "qwen-coder-plus",
+    "qwen-coder-plus-1106",
+    "qwen-coder-turbo",
+    "qwen3-coder-480b-a35b-instruct",
+    "qwen3-coder-flash",
+    "qwen3-coder-next",
+    "qwen3-coder-plus",
+    "qwen3-coder-plus-2025-07-22",
+    "qwen3-coder-plus-2025-09-23"
+  ],
+  "selected_request_model": "qwen3-coder-plus-2025-09-23",
+  "selection_made_before_generation_pilot": true,
+  "selection_rule": "Select the newest dated Qwen3 Coder Plus identifier visible in the authenticated official catalog. Prefer a dated provider snapshot over a mutable latest alias, and do not use pilot conformance to select the model.",
+  "rejected_aliases": [
+    "qwen3-coder-plus",
+    "qwen3-coder-next",
+    "qwen3-coder-flash"
+  ],
+  "rejection_reason": "The official catalog did not expose an immutable dated revision for these aliases at selection time.",
+  "formal_identity_limit": "This manifest binds a provider-exposed request identifier and catalog observation. It does not claim access to hidden weight hashes or bitwise output reproducibility."
+}

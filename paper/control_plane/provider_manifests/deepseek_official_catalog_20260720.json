@@ -1,0 +1,55 @@
+{
+  "artifact_type": "q3_official_provider_catalog_manifest",
+  "authorization_amendment": {
+    "amendment_id": "Q3-A002k-post-a002j-credential-rotation-confirmation",
+    "file_sha256": "ddc4e116620a6c6d8b9b92c859ea2510e7d175b5daca25989f95eed2a1adfa56",
+    "path": "paper/control_plane/q3_official_api_amendment_002k.json",
+    "recorded_at_utc": "2026-07-20T15:45:24.2587603Z",
+    "self_sha256": "7dc4ab4116d4dfd2b8ffa8b372c7a7737de8198d47732cb829d54a35ad9e6b06"
+  },
+  "authorization_header_retained": false,
+  "catalog_refresh_after_excluded_pilots": true,
+  "collector_file_sha256": "6dbe7607f103c1e4037b138f34745705aac0fe525e497dd5310f88602b4adfe2",
+  "content_type": "application/json",
+  "credential_environment_variable": "DEEPSEEK_API_KEY",
+  "credential_value_retained": false,
+  "decoded_response_body_sha256": "4639cce8329d73d60082b99787c8ba9d8f1c0caf0b6d7d8266bd308ed05b68dc",
+  "elapsed_ms": 1810,
+  "formal_identity_limit": "This authenticated catalog observation binds only a provider-exposed request identifier. It does not expose hidden weight hashes or prove bitwise-stable provider behavior.",
+  "generation_performed_by_catalog_request": false,
+  "http_status": 200,
+  "manifest_sha256": "5814d8824df7a8ff46ee38c827516a5270b0b81020b165722daeb464a2ff4a72",
+  "models_observed": [
+    {
+      "id": "deepseek-v4-flash",
+      "object": "model",
+      "owned_by": "deepseek"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "object": "model",
+      "owned_by": "deepseek"
+    }
+  ],
+  "observation_purpose": "fresh_pre_schedule_revalidation",
+  "observed_at_utc": "2026-07-20T15:53:35.183+00:00",
+  "official_endpoint": "https://api.deepseek.com/models",
+  "pagination_complete": true,
+  "provider_id": "deepseek_official",
+  "provider_organization": "DeepSeek",
+  "raw_request_or_response_headers_retained": false,
+  "request_finished_at_utc": "2026-07-20T15:53:35.183+00:00",
+  "request_method": "GET",
+  "request_started_at_utc": "2026-07-20T15:53:33.373+00:00",
+  "response_body_bytes": 156,
+  "response_body_retained": false,
+  "response_body_size_limit_bytes": 2000000,
+  "response_date_header": "Mon, 20 Jul 2026 15:53:35 GMT",
+  "retry_count": 0,
+  "schema_version": 1,
+  "selected_request_model": "deepseek-v4-pro",
+  "selected_request_model_observed": true,
+  "selection_changed_by_refresh": false,
+  "selection_made_before_any_deepseek_generation": true,
+  "selection_rule": "Retain the model identifier frozen before the excluded pilots. This refresh only checks continued catalog availability and does not use pilot or outcome data to select or replace a model."
+}

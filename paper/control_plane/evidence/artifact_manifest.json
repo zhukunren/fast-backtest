@@ -1,0 +1,299 @@
+{
+  "artifact_type": "control_plane_paper_artifact_manifest",
+  "control_plane_calibration_identity": {
+    "deterministic_results_sha256": "49e9d9556c6ccc018699578588974f16d5421c9177fb9f64303098685e046c36",
+    "enhancement_protocol_sha256": "6139f3e60db9bb9239db74283ad7359b3193404aeeb761df49b290c386059807",
+    "schema_version": "paper-control-plane-benchmark.v2",
+    "source_preflight_median_paired_overhead_ms": 0.39965,
+    "static_replay_all_equal": true,
+    "static_replay_repeats": 10,
+    "v1_reference_composite_identity_sha256": "b9244f34406aed3b9c06d5f5ae8e2652e7a22d50a867d9a6288f7a70355b7cf2",
+    "v1_replay_all_equal": true,
+    "v1_replay_repeats": 10
+  },
+  "experiment_identity": {
+    "analyzed_cells": 120,
+    "codex_cli_version": "codex-cli 0.144.4",
+    "input_manifest_sha256": "9395c9164f72190af0a599115ffa6c091ace0906686d4e9b82d5facaf00d026b",
+    "planned_cells": 120,
+    "protocol_sha256": "a91d4095bb0b03c4af8a6e78fbe7f8f5f01b423f1018654fb0b68456e823d03a",
+    "provider_type": "codex_cli_compatible_custom_provider",
+    "replicates_per_task_condition": 3,
+    "requested_model_label": "gpt-5.6-sol",
+    "task_count": 20,
+    "tasks_sha256": "fbd3f130f1b4309e2e26ebcf8c5764bea09a6e2e5b6f9dd29bc2a61b73aa7304"
+  },
+  "file_count_excluding_this_manifest": 44,
+  "files": [
+    {
+      "bytes": 18878,
+      "path": "core/research_campaign.py",
+      "sha256": "bda0b031739edf9aecd5257e462d935cb7857b5085eb71ef91b8444c43e9747e"
+    },
+    {
+      "bytes": 5055,
+      "path": "core/research_identity.py",
+      "sha256": "81f32510aea7b552c1fe290e398e4d532ff75f056df7da5bdcc2d0663c0af5b8"
+    },
+    {
+      "bytes": 34979,
+      "path": "core/strategy_spec.py",
+      "sha256": "0241d99242913cbe671b81b48379af76d01198a1015dd1a97dc49ddcd92346be"
+    },
+    {
+      "bytes": 385853,
+      "path": "output/pdf/control_plane_manuscript.pdf",
+      "sha256": "b5fec7daf67d66bc84cd4faba22be0195dd0d09b58a3cf9a68d362aad9ed6f3a"
+    },
+    {
+      "bytes": 306,
+      "path": "paper/control_plane/codex_output_schema.json",
+      "sha256": "d5c7619dc5cd1e7bb3dc0940268ccac838f8887d12ff8a6d41df02ef8d378c85"
+    },
+    {
+      "bytes": 3959,
+      "path": "paper/control_plane/enhancement_protocol.json",
+      "sha256": "6139f3e60db9bb9239db74283ad7359b3193404aeeb761df49b290c386059807"
+    },
+    {
+      "bytes": 70153,
+      "path": "paper/control_plane/evidence/control_plane_benchmark.json",
+      "sha256": "6c6f592bd583c7f1abbba303be8494f34169aeb27564b3c6500d07d11f26dfef"
+    },
+    {
+      "bytes": 3961,
+      "path": "paper/control_plane/evidence/execution_deviations.json",
+      "sha256": "1b7802c374946cfb766759a41ca6cd471eaf29f71af58905783f112eb7665687"
+    },
+    {
+      "bytes": 83620,
+      "path": "paper/control_plane/evidence/llm_conformance_analysis.json",
+      "sha256": "6e5ecca98d5897989f8f746b4789badcaf74ba6eee54441754154bdcd2ada55b"
+    },
+    {
+      "bytes": 369395,
+      "path": "paper/control_plane/evidence/natural_corpus_runtime_audit.json",
+      "sha256": "ff2f3f138e4499fbde5b74852cfa5ca23d6a797f76de82ca9737fe21206904da"
+    },
+    {
+      "bytes": 76846,
+      "path": "paper/control_plane/evidence/research_governance_simulation.json",
+      "sha256": "7c3db7582fa1bb79c74e082077d2b2c336b4e0bc0613b6a3eb3771805c1b6a87"
+    },
+    {
+      "bytes": 2102,
+      "path": "paper/control_plane/experiment_protocol.json",
+      "sha256": "a91d4095bb0b03c4af8a6e78fbe7f8f5f01b423f1018654fb0b68456e823d03a"
+    },
+    {
+      "bytes": 49606,
+      "path": "paper/control_plane/manuscript.tex",
+      "sha256": "28d9eb78c677c12e048976974f19e6a1056394a8ef3469f47d8701703e8eaf4a"
+    },
+    {
+      "bytes": 2238,
+      "path": "paper/control_plane/natural_corpus_audit_protocol.json",
+      "sha256": "17d05c7009dc1f1bc1d9060907e7cc66d38dd5cf8128cf08db79682083fa3d77"
+    },
+    {
+      "bytes": 7334,
+      "path": "paper/control_plane/README.md",
+      "sha256": "e045915d194e6d3376ce7e60ba5623c9028aec68cf8bda456dac45a16013fff3"
+    },
+    {
+      "bytes": 9714,
+      "path": "paper/control_plane/references.bib",
+      "sha256": "2846d741397f899bec706884d7f21bdc780ed1f7986fd63aad7228772a6eec62"
+    },
+    {
+      "bytes": 3226,
+      "path": "paper/control_plane/tasks.json",
+      "sha256": "fbd3f130f1b4309e2e26ebcf8c5764bea09a6e2e5b6f9dd29bc2a61b73aa7304"
+    },
+    {
+      "bytes": 3414,
+      "path": "strategies/code_security.py",
+      "sha256": "e0fee591e4afdcb159b052cfa4a1ba0a3b57138562899b4da5c980cbbccba29e"
+    },
+    {
+      "bytes": 32786,
+      "path": "strategies/static_check.py",
+      "sha256": "ee999ac2e018377c6d7946ba5a3c71ff9e3f47040ea01e1f909a6b39a9130803"
+    },
+    {
+      "bytes": 10316,
+      "path": "strategies/strategy_loader.py",
+      "sha256": "e5bfe5bb3a6b35a0b41de76a46113773f88bcef63946e287a6b9df88c0c58ca4"
+    },
+    {
+      "bytes": 941,
+      "path": "strategy_library/builtin/offline_smoke.py",
+      "sha256": "110a5e9ef49ad250f4de589c76de0deab3962d06650ae0d581ef5204b00e10d6"
+    },
+    {
+      "bytes": 9673,
+      "path": "tests/test_export_paper_review_bundle.py",
+      "sha256": "fa3bcffb9f0383e8b9f399abb972141200d51cbfffa9647f26366cc4e001946b"
+    },
+    {
+      "bytes": 7797,
+      "path": "tests/test_paper_codex_analysis.py",
+      "sha256": "9d85f4b16dab1b3ee3e5361b93f8a1289df6b33c28f0cff28ac7adee92a1ce29"
+    },
+    {
+      "bytes": 3799,
+      "path": "tests/test_paper_codex_conformance.py",
+      "sha256": "775d4218dbb8d9c7c42c4c67d42d72e01a95105cc8e0454b6373aff1be1957c9"
+    },
+    {
+      "bytes": 8383,
+      "path": "tests/test_paper_control_plane_benchmark.py",
+      "sha256": "62dd59c57a5fb63a75c683b83a41fb59ecbd79430837af98d78b636b5cb8726a"
+    },
+    {
+      "bytes": 4083,
+      "path": "tests/test_paper_natural_corpus_audit.py",
+      "sha256": "81782f9b270d59bf5eef736174110f66862e6d7f69e0377254adfcef3e2fa1db"
+    },
+    {
+      "bytes": 9675,
+      "path": "tests/test_paper_research_governance_simulation.py",
+      "sha256": "effd27559d62d6979fa3704ff3a8bb085b66e877a6a05ff7fb25e185574c492a"
+    },
+    {
+      "bytes": 4353,
+      "path": "tests/test_paper_runtime_oracle.py",
+      "sha256": "76e34caf642d37baf7b6ff9dec1192644008481ea54d1403b240759a0a29fd32"
+    },
+    {
+      "bytes": 5581,
+      "path": "tests/test_strategy_backtest_smoke_tool.py",
+      "sha256": "3969df4aa657c40f5831bc17ff3f5f0e059be01d7bc0d8a7229465c35db829ef"
+    },
+    {
+      "bytes": 3799,
+      "path": "tests_support/fixtures/offline_smoke/prices/300001.SZ.csv",
+      "sha256": "1a6e3c1e1e55c9d50d0d1d29f665743a2bd5f851d365e93e706a771a9414697f"
+    },
+    {
+      "bytes": 48,
+      "path": "tests_support/fixtures/offline_smoke/stock_basic.csv",
+      "sha256": "20ac1f48f37431fe3c09ab8581d007479b98783471e692bb4f20d164b73a7183"
+    },
+    {
+      "bytes": 640,
+      "path": "tests_support/fixtures/offline_smoke/trade_calendar.csv",
+      "sha256": "0d91504c414613e1c7138f77dbe350cedd1662be9cd457c34dd3fd8ec6d65d1e"
+    },
+    {
+      "bytes": 12344,
+      "path": "tests_support/paper_runtime_oracles.py",
+      "sha256": "681e3cea8a27765a3da0e599793fcece2bf31d622689983301260e72ef686e0a"
+    },
+    {
+      "bytes": 3240,
+      "path": "tools/agent_strategy_evidence.py",
+      "sha256": "b6dbabc01c408ae9a2c6f439611b312787b5698ea42f5192c514db8b36abf9ba"
+    },
+    {
+      "bytes": 5854,
+      "path": "tools/agent_strategy_result_adapter.py",
+      "sha256": "16406a29312cbb27b7956945505857611abc8f3468d2419803c7a56c53fbea73"
+    },
+    {
+      "bytes": 21655,
+      "path": "tools/export_paper_review_bundle.py",
+      "sha256": "86215531010ee964230c314771bb97a213190397b3eb2b67a4a34526a38a1c34"
+    },
+    {
+      "bytes": 21743,
+      "path": "tools/paper_codex_analysis.py",
+      "sha256": "3592932916c057ad1cfbd4801e00b718efa404ebacd64b267fb8e729a26d38e8"
+    },
+    {
+      "bytes": 14924,
+      "path": "tools/paper_codex_conformance.py",
+      "sha256": "b52a3121803113bc077c4c836a293935b4e5e50ba6cde5f90b0ec6705c1edc55"
+    },
+    {
+      "bytes": 9749,
+      "path": "tools/paper_codex_statistics.py",
+      "sha256": "f33058072a6fb0772515e07e853d3a98aba84217d983d8fbaf50964bd9151c7c"
+    },
+    {
+      "bytes": 61097,
+      "path": "tools/paper_control_plane_benchmark.py",
+      "sha256": "6afd614716fbc8f69e01dc4f7296734fb79b813e92ae5ee827b0f8e1a64e721e"
+    },
+    {
+      "bytes": 23431,
+      "path": "tools/paper_natural_corpus_audit.py",
+      "sha256": "f324e9b806a7cce111672ff7f85db5c158eb53f858a6c4bded3dc3472dcbb8a4"
+    },
+    {
+      "bytes": 49519,
+      "path": "tools/paper_research_governance_simulation.py",
+      "sha256": "05ed380c01a1961ae434464fdcb86eceea3d19b9c21a92eec65f81e08f7ccc95"
+    },
+    {
+      "bytes": 1441,
+      "path": "tools/paper_runtime_oracle.py",
+      "sha256": "e9cafd102c7db86f4ff2da0e9dff56e1195d87c26262f77cfcff715beb24d30f"
+    },
+    {
+      "bytes": 25436,
+      "path": "tools/strategy_backtest_smoke.py",
+      "sha256": "fea7c4846eca5a414ae943ed45ef242b4950e0626c923b865fe0b588449615d4"
+    }
+  ],
+  "generated_date": "2026-07-19",
+  "governance_simulation_identity": {
+    "campaigns_per_scenario": 20000,
+    "design_sha256": "f66d4d3f7226450c45d7fb38e3927950aa9a5bb83f7e045bd3acccd45ca7f4f1",
+    "deterministic_results_sha256": "c2d4cc4b7b24d725dca27d7aa344dd65674b5ea0255e9d0ed1b0ac80fd70777e",
+    "schema_version": "paper-research-governance-simulation.v2",
+    "script_sha256": "05ed380c01a1961ae434464fdcb86eceea3d19b9c21a92eec65f81e08f7ccc95",
+    "seed": 20260719
+  },
+  "manifest_scope": "anonymous review payload files excluding this artifact manifest and the generated root manifest",
+  "natural_corpus_audit_identity": {
+    "analysis_sha256": "6e5ecca98d5897989f8f746b4789badcaf74ba6eee54441754154bdcd2ada55b",
+    "audit_protocol_sha256": "17d05c7009dc1f1bc1d9060907e7cc66d38dd5cf8128cf08db79682083fa3d77",
+    "deterministic_results_sha256": "b9d89856035443f16d5723739d4d7a9b096e2abb856a4d0ca7442d8a1ba58d84",
+    "raw_cell_count": 120,
+    "runtime_environment": {
+      "numpy": "2.4.6",
+      "os": "Windows-11-10.0.26200-SP0",
+      "pandas": "2.3.1",
+      "python_implementation": "CPython",
+      "python_version": "3.12.5"
+    },
+    "schema_version": 2,
+    "status": "complete"
+  },
+  "repository_identity": {
+    "commit": "8b292c66155442260b8fbf6398592440386baa31",
+    "dirty": true,
+    "head_tree": "2912b423b4c311c9a5e367ea4ad15289186cc2d7",
+    "note": "This is the repository snapshot frozen by the natural-corpus audit. Later manuscript and packaging edits are identity-bound by the file rows here and by the generated root review-bundle manifest.",
+    "scope": "natural_corpus_audit_snapshot",
+    "status_entry_count": 127,
+    "status_sha256": "8c0f361b1e32e85b0229c1d51adc0986650b739916e62b6f97888e31bcb19518",
+    "tracked_diff_sha256": "ca5f3230266ba9739f36d93153d50842b33aa74453b3363e80ea1ab58defe19d"
+  },
+  "schema_version": 3,
+  "verification": {
+    "confirmatory_artifact_status": "unexecuted future-work artifacts excluded from this evidence manifest and review bundle",
+    "focused_pytest": "57 passed",
+    "latex_log_blocking_problem_count": 0,
+    "latex_underfull_hbox_count": 15,
+    "offline_smoke": "passed",
+    "pdf_pages": 17,
+    "pdf_pending_token_count": 0,
+    "pdf_text_extraction_chars": 49565,
+    "pdf_visual_pages_inspected": 17,
+    "perf_smoke": "passed at compare=0.037s and rss=90.5MiB",
+    "review_bundle": "exported after this manifest; payload identities are recorded in output/paper_review_bundle/manifest.json",
+    "unresolved_submission_metadata_fields": 5
+  }
+}

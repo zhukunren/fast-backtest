@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-16
+Last verified: 2026-07-20
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
@@ -11,12 +11,13 @@ Last verified: 2026-07-16
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
 - `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex-only 策略生成、sealed protocol 预注册、campaign 与 holdout 主合同。
+- `paper/control_plane/README.md` - SCI 论文证据入口：已完成的 120-source 探索性审计，以及尚未执行的 2-provider x 60-task x 2-replicate x 3-arm 官方 API 确认设计；包含正式 runner、会在分析阶段直接重放外部登记证据的严格分析器、盲审链、确定性外部预注册工具和版本化治理记录。不包含盈利声明，V2 不参与论文证据。
 
 ## Current Indexes
 
 - `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3、后端/Web cache generation 和 14/14 Web cache 重建已落地，真实数据 A/B/配对 RSS及完整旧 release rollback 仍待完成。
+- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3、Web 14/14 与 rollback 已通过，Attempt 3 因三引擎 wall/decision CI inconclusive 返回 failed；本地 calendar、CPU affinity/有效性 guard 已冻结并有单 engine smoke，D4 in progress；D5 not started。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、默认运行时导入预算、活动结构项目和重新引入规则。
 - `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算、运行前后工作树身份门禁和剩余风险。
 - `constraints-ci.txt` - CI 与发布证据环境的直接及传递依赖精确版本。
@@ -25,6 +26,7 @@ Last verified: 2026-07-16
 - `tools/audit_frontend_bundle.py` - 基于 Vite manifest 的 500 KB JavaScript chunk 门禁。
 - `tools/inspect_run_artifacts.py` - 校验旧 run metadata/protocol 文件或当前/指定 immutable generation。
 - `tools/manage_artifact_generations.py` - 列出、校验并原子回切 READY generation；不切换 engine runtime。
+- `tools/v1_d4_release_evidence.py` - 运行已冻结的 D4 五引擎正式证据协议；默认 32 对、合同最低 15 对，并以本地 calendar identity、同逻辑 CPU 和运行期 CPU 有效性 guard 拒绝噪声样本。Attempt 3 仍为 failed；新单 engine 报告仅为 smoke。
 - `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
 - `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
 - `docs/strategy_field_dictionary.md` - 策略字段、单位、`required_fields/price_columns` 分工、行情不变量、多横截面 rank/市场宽度聚合契约和 AI 生成策略注意事项。

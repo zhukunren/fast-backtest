@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--max-candidates", required=True, type=int)
     init.add_argument("--familywise-alpha", type=float, default=0.05)
     init.add_argument("--sealed-protocol-sha256", required=True)
+    init.add_argument("--research-contract", default="", help="Optional pre-registered research contract JSON.")
     status = sub.add_parser("status")
     status.add_argument("--campaign-id", required=True)
     freeze = sub.add_parser("freeze")
@@ -47,12 +48,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     path = _db_path(args.db)
     if args.command == "init":
+        research_contract = None
+        if str(args.research_contract or "").strip():
+            research_contract = json.loads(Path(args.research_contract).read_text(encoding="utf-8"))
+            if not isinstance(research_contract, dict):
+                raise ValueError("research contract must contain a JSON object")
         payload = initialize_campaign(
             path,
             campaign_id=args.campaign_id,
             max_candidates=args.max_candidates,
             sealed_protocol_sha256=args.sealed_protocol_sha256,
             familywise_alpha=args.familywise_alpha,
+            research_contract=research_contract,
         )
     elif args.command == "freeze":
         payload = freeze_shortlist(path, campaign_id=args.campaign_id, candidate_ids=list(args.candidate_id))

@@ -24,6 +24,7 @@ try:
         FORMAL_MEASUREMENT_ITERATIONS,
         FORMAL_RSS_TOLERANCE_PCT,
         FORMAL_TIME_TOLERANCE_PCT,
+        collect_artifact_samples,
         collect_engine_samples,
         measurement_iterations_for_engine,
         validate_baseline_identity,
@@ -31,6 +32,7 @@ try:
     )
     from tools.v1_d4_statistics import (
         rss_comparison as _rss_comparison,
+        sample_summary as _sample_summary,
         time_comparison as _time_comparison,
     )
     from tools.v1_d4_stage_evidence import compare_stage_profiles
@@ -48,6 +50,7 @@ except ModuleNotFoundError:
         FORMAL_MEASUREMENT_ITERATIONS,
         FORMAL_RSS_TOLERANCE_PCT,
         FORMAL_TIME_TOLERANCE_PCT,
+        collect_artifact_samples,
         collect_engine_samples,
         measurement_iterations_for_engine,
         validate_baseline_identity,
@@ -55,6 +58,7 @@ except ModuleNotFoundError:
     )
     from v1_d4_statistics import (  # type: ignore[no-redef]
         rss_comparison as _rss_comparison,
+        sample_summary as _sample_summary,
         time_comparison as _time_comparison,
     )
     from v1_d4_stage_evidence import compare_stage_profiles  # type: ignore[no-redef]
@@ -93,6 +97,49 @@ def _sha256_json(payload: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _prepare_output_root(path: Path) -> None:
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
+        raise ValueError(f"D4 output root must be absent or empty: {path}")
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def _require_new_json_output(path: Path) -> None:
+    if path.exists():
+        raise ValueError(f"D4 JSON output already exists: {path}")
+
+
+def _validate_frozen_baseline_commit(args: argparse.Namespace, *, formal: bool) -> None:
+    if formal and args.expected_baseline_commit != DEFAULT_BASELINE_COMMIT:
+        raise ValueError("formal D4 evidence must use the frozen baseline commit")
+
+
+def _stage_component_report(
+    baseline_samples: list[dict[str, object]],
+    candidate_samples: list[dict[str, object]],
+    name: str,
+) -> dict[str, object]:
+    def values(samples: list[dict[str, object]]) -> list[float]:
+        result: list[float] = []
+        for sample in samples:
+            profile = sample.get("profile")
+            stages = profile.get("logical_stages_sec") if isinstance(profile, dict) else None
+            value = stages.get(name) if isinstance(stages, dict) else None
+            if value is None:
+                raise ValueError(f"D4 {name} timing is missing from a release sample")
+            result.append(float(value))
+        return result
+
+    baseline = values(baseline_samples)
+    candidate = values(candidate_samples)
+    if len(baseline) != len(candidate) or not baseline:
+        raise ValueError(f"D4 {name} samples must form non-empty release pairs")
+    return {
+        "gated": False,
+        "baseline": _sample_summary(baseline),
+        "candidate": _sample_summary(candidate),
+    }
+
+
 def _run_release_probe(
     args: argparse.Namespace,
     *,
@@ -101,6 +148,8 @@ def _run_release_probe(
     engine_id: str,
     run_index: int,
     output_root: Path,
+    write_artifacts: bool = False,
+    measurement_iterations: int | None = None,
 ) -> dict[str, object]:
     return run_release_probe(
         args,
@@ -110,6 +159,8 @@ def _run_release_probe(
         engine_id=engine_id,
         run_index=run_index,
         output_root=output_root,
+        write_artifacts=write_artifacts,
+        measurement_iterations=measurement_iterations,
     )
 
 
@@ -127,6 +178,8 @@ def _compare_pair(
     engine_id: str,
     baseline_samples: list[dict[str, object]],
     candidate_samples: list[dict[str, object]],
+    baseline_artifact_samples: list[dict[str, object]],
+    candidate_artifact_samples: list[dict[str, object]],
     deviations: tuple[dict[str, object], ...],
 ) -> dict[str, object]:
     semantic = compare_release_snapshots(
@@ -134,10 +187,13 @@ def _compare_pair(
         candidate_samples[0]["result"],
         deviations=deviations,
     )
-    input_match = all(
-        baseline.get("input_identity") == candidate.get("input_identity")
-        for baseline, candidate in zip(baseline_samples, candidate_samples, strict=True)
+    all_samples = (
+        baseline_samples
+        + candidate_samples
+        + baseline_artifact_samples
+        + candidate_artifact_samples
     )
+    input_match = len({_sha256_json(sample.get("input_identity")) for sample in all_samples}) == 1
     baseline_time = [
         float((item.get("profile") or {}).get("runtime_duration_sec", 0.0))
         for item in baseline_samples
@@ -163,8 +219,18 @@ def _compare_pair(
         engine_id=engine_id,
         baseline_samples=baseline_samples,
         candidate_samples=candidate_samples,
+        baseline_artifact_samples=baseline_artifact_samples,
+        candidate_artifact_samples=candidate_artifact_samples,
     )
-    stable = _stable_release_result(baseline_samples) and _stable_release_result(candidate_samples)
+    stages.update(
+        {
+            name: _stage_component_report(baseline_samples, candidate_samples, name)
+            for name in ("engine_run", "result_projection")
+        }
+    )
+    stable = _stable_release_result(
+        baseline_samples + baseline_artifact_samples
+    ) and _stable_release_result(candidate_samples + candidate_artifact_samples)
     return {
         "engine_id": engine_id,
         "ok": bool(
@@ -193,6 +259,14 @@ def _compare_pair(
                 "candidate_probe_call_sec": candidate_samples[index]["profile"]["backtest_call_elapsed_sec"],
                 "baseline_cpu_affinity": baseline_samples[index]["cpu_affinity"],
                 "candidate_cpu_affinity": candidate_samples[index]["cpu_affinity"],
+                "baseline_process_priority": baseline_samples[index]["process_priority"],
+                "candidate_process_priority": candidate_samples[index]["process_priority"],
+                "baseline_idle_wait_sec": baseline_samples[index]["idle_wait_sec"],
+                "candidate_idle_wait_sec": candidate_samples[index]["idle_wait_sec"],
+                "baseline_launch_cpu_pct": baseline_samples[index]["launch_cpu_pct"],
+                "candidate_launch_cpu_pct": candidate_samples[index]["launch_cpu_pct"],
+                "baseline_system_cpu": baseline_samples[index]["system_cpu_during_probe"],
+                "candidate_system_cpu": candidate_samples[index]["system_cpu_during_probe"],
                 "baseline_peak_rss_bytes": int(baseline_rss[index]),
                 "candidate_peak_rss_bytes": int(candidate_rss[index]),
             }
@@ -205,7 +279,7 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
     baseline_repo = Path(args.baseline_repo).resolve()
     candidate_repo = Path(args.candidate_repo).resolve()
     output_root = Path(args.output_root).resolve()
-    output_root.mkdir(parents=True, exist_ok=True)
+    _prepare_output_root(output_root)
     args.panel_sha256 = _sha256_file(Path(args.panel_path).resolve())
     deviations = load_deviation_ledger(Path(args.deviation_ledger).resolve())
     supporting = load_supporting_evidence(
@@ -215,11 +289,15 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
     )
     engines = split_csv(args.engines)
     formal = validate_protocol_args(args, engines, supported_engines=ENGINE_IDS)
+    _validate_frozen_baseline_commit(args, formal=formal)
 
     baseline_start_identity = release_identity(baseline_repo)
     validate_baseline_identity(args, baseline_start_identity)
 
-    pairs: list[dict[str, object]] = []
+    performance_samples: dict[
+        str,
+        tuple[list[dict[str, object]], list[dict[str, object]]],
+    ] = {}
     candidate_samples_by_engine: dict[str, list[dict[str, object]]] = {}
     for engine_id in engines:
         baseline_samples, candidate_samples = collect_engine_samples(
@@ -230,13 +308,35 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
             output_root=output_root,
             run_probe=_run_release_probe,
         )
+        performance_samples[engine_id] = (baseline_samples, candidate_samples)
         candidate_samples_by_engine[engine_id] = candidate_samples
+
+    artifact_samples: dict[
+        str,
+        tuple[list[dict[str, object]], list[dict[str, object]]],
+    ] = {}
+    for engine_id in engines:
+        artifact_samples[engine_id] = collect_artifact_samples(
+            args,
+            engine_id=engine_id,
+            baseline_repo=baseline_repo,
+            candidate_repo=candidate_repo,
+            output_root=output_root / "artifact_samples",
+            run_probe=_run_release_probe,
+        )
+
+    pairs: list[dict[str, object]] = []
+    for engine_id in engines:
+        baseline_samples, candidate_samples = performance_samples[engine_id]
+        baseline_artifacts, candidate_artifacts = artifact_samples[engine_id]
         pairs.append(
             _compare_pair(
                 args,
                 engine_id=engine_id,
                 baseline_samples=baseline_samples,
                 candidate_samples=candidate_samples,
+                baseline_artifact_samples=baseline_artifacts,
+                candidate_artifact_samples=candidate_artifacts,
                 deviations=deviations,
             )
         )
@@ -277,8 +377,13 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
         },
         "internal_warmup_iterations_per_sample": args.internal_warmup_iterations,
         "warmup_runs_per_release": args.warmup_runs,
+        "artifact_samples_per_release": args.artifact_repeat,
         "pair_order": "alternating baseline-candidate / candidate-baseline",
         "cpu_affinity_index": args.cpu_affinity_index,
+        "process_priority": "above_normal",
+        "max_system_cpu_pct_at_launch": args.max_system_cpu_pct,
+        "system_cpu_sampling": "100ms; valid mean<=35%, p95<=50%; invalid pair retained and retried",
+        "idle_wait_timeout_sec": args.idle_wait_timeout_sec,
         "thread_environment": "OMP/MKL/OpenBLAS/NumExpr=1; PYTHONHASHSEED=0",
         "wall_clock_scope": "RunResult.duration_sec; artifact projection is measured separately",
         "time_tolerance_pct": args.time_tolerance_pct,
@@ -290,6 +395,7 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
         "strategy_sha256": _sha256_file(strategy_path(candidate_repo, args.strategy)),
         "panel_path": str(Path(args.panel_path).resolve()),
         "panel_sha256": args.panel_sha256,
+        "trade_calendar_source": "sorted unique trade_date values from the hashed input panel",
         "deviation_ledger": str(Path(args.deviation_ledger).resolve()),
         "deviation_ledger_sha256": _sha256_file(Path(args.deviation_ledger).resolve()),
         "paired_ci_method": "exact binomial order-statistic interval for paired median",
@@ -322,7 +428,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--expected-baseline-commit", default=DEFAULT_BASELINE_COMMIT)
     parser.add_argument("--candidate-repo", default=".")
     parser.add_argument("--engines", default=",".join(ENGINE_IDS))
-    parser.add_argument("--repeat", type=int, default=16)
+    parser.add_argument("--repeat", type=int, default=32)
     parser.add_argument("--measurement-iterations", type=int, default=FORMAL_MEASUREMENT_ITERATIONS)
     parser.add_argument(
         "--internal-warmup-iterations",
@@ -330,7 +436,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=FORMAL_INTERNAL_WARMUP_ITERATIONS,
     )
     parser.add_argument("--warmup-runs", type=int, default=1)
-    parser.add_argument("--cpu-affinity-index", type=int, default=-1)
+    parser.add_argument("--artifact-repeat", type=int, default=3)
+    parser.add_argument("--cpu-affinity-index", type=int, default=2)
+    parser.add_argument("--max-system-cpu-pct", type=float, default=20.0)
+    parser.add_argument("--idle-wait-timeout-sec", type=float, default=600.0)
     parser.add_argument("--exploratory", action="store_true")
     parser.add_argument("--strategy", default=DEFAULT_STRATEGY)
     parser.add_argument("--stock-codes", default=",".join(DEFAULT_STOCK_CODES))
@@ -358,6 +467,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-root", default="output/tools/v1_d4/release_evidence")
     parser.add_argument("--json-out", default="output/tools/v1_d4/release_evidence.json")
     parser.add_argument("--probe", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--write-artifacts", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--repo-root", default="", help=argparse.SUPPRESS)
     parser.add_argument("--release-name", default="", help=argparse.SUPPRESS)
     parser.add_argument("--engine", default="", help=argparse.SUPPRESS)
@@ -371,9 +481,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     if args.probe:
         return run_probe(args)
+    output = Path(args.json_out).resolve()
+    _require_new_json_output(output)
     args.start_candidate_identity = release_identity(Path(args.candidate_repo).resolve())
     payload = run_evidence(args)
-    output = Path(args.json_out).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
     print(

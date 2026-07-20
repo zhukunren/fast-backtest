@@ -1,12 +1,12 @@
 # V1 装配式回测核心重构立项书
 
-**状态**: breaking runtime cutover implemented; D4 release evidence pending
+**状态**: D4 Attempt 3 failed closed; D5 release cutover not started
 
 **立项日期**: 2026-07-14
 
-**最近修订日期**: 2026-07-15
+**最近修订日期**: 2026-07-17
 
-**当前阶段**: D0-D3 and backend generation implemented，D4 in progress；S0 real-data evidence partial
+**当前阶段**: S0-D3 completed，D4 in progress；D5 not started
 
 **切换性质**: breaking cutover
 
@@ -14,7 +14,10 @@
 
 > 本文保留完整立项约束和 D4/D5 验收定义。Decision、五个 preset、schema-v2 `RunResult`
 > 及全消费者破坏式迁移已经落地；当前运行事实以 `docs/architecture/CURRENT_ARCHITECTURE.md`
-> 为准。后端及 Web cache READY/current generation writer/reader 已启用，14 个真实策略 cache 已全量重建；真实数据 A/B/配对 RSS和完整旧 release rollback drill 尚未完成，不得据此宣称 D4/D5 完成。
+> 为准。后端及 Web cache READY/current generation writer/reader 已启用，14 个真实策略 cache
+> 已全量重建，release 隔离的完整旧 release rollback drill 也已有验证。D4 正式五引擎 32 对
+> Attempt 3 已运行，但 wall/decision CI 仍有 `inconclusive`，报告为 `status=failed`；D4 仍在
+> 进行中，D5 尚未开始。
 
 ## 1. 立项结论
 
@@ -563,6 +566,15 @@ attrs 的引用为零；新 backend generation 端到端可读。Web cache 全�
 退出条件：最终候选不存在旧结构或临时桥；正确性、结构、性能、RSS、长窗口、artifact 和回滚
 门禁全部通过。D4 之后不得再修改运行时代码；任何运行时代码变化都必须重跑 D4。
 
+截至 2026-07-17，Web cache 14/14 全量重建与真实旧 release rollback drill 已通过；回滚验证
+旧 release 不读取、不写入 schema-v2，并且候选 generation 在回滚前后的树 hash 不变。五引擎
+32 对 Attempt 3 已运行，但正式报告为 `status=failed`、`evidence_ok=false`，因此 D4 尚未完成。
+报告位于 `output/tools/v1_d4/strict_formal_final_20260717.json`。
+
+Attempt 3 后已冻结更严格的输入与环境 guard：panel-backed 本地交易日历、同逻辑 CPU affinity、
+运行期全机 CPU 有效性门槛和整对重试。单 engine 探索结果显示 guard 能显著收窄噪声，但探索
+报告不能追溯性地改变 Attempt 3，也不能作为 D4 完成证据。
+
 ### D5：原子切换
 
 交付：
@@ -642,21 +654,37 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
 ### 11.1 固定原则
 
 - 基准必须同策略、同代码列表、同 Parquet hash、同日期、同配置、同 Python/pandas。
-- 两版串行运行，不并发争用资源。
-- 每版独立预热。
-- 使用配对或交错顺序，降低系统时间漂移。
+- 每个 probe 必须从已哈希 Parquet panel 的 `trade_date` 生成排序、去重的本地
+  `trade_calendar.csv`，把 calendar frame 快照和文件 hash 纳入 input identity；禁止每轮远端
+  查询交易日。
+- 两版串行运行并按 AB/BA 交错顺序配对，不并发争用资源。
+- 旧、新 release 各用独立进程预热；每个 probe 先执行 1 次同进程丢弃 warmup。
+- 每个配对样本的内部计时迭代下限为 `legacy=3`、`slot=6`、`slot_broker=6`、
+  `broker=3`、`fixed_rebalance=12`。
+- 正式默认 `cpu_affinity_index=2`，旧、新 release 固定到同一逻辑 CPU；子进程固定单线程数学库
+  环境并在 Windows 使用 `ABOVE_NORMAL` 优先级。
+- 性能进程启动前等待全机 CPU 不高于 20%，最长等待 600 秒，超时 fail closed；延长等待不放宽
+  启动门槛。
+- 运行期间每 100ms 采样全机 CPU；有效样本必须同时满足 `mean<=35%`、`p95<=50%`。任一
+  release 无效时保留本次目录并重试整对；每对最多尝试 10 次，耗尽后 fail closed。
 - 同时报告中位数、普通均值、去极值均值、标准差、变异系数和峰值 RSS。
-- 分别报告 `decision_build`、`engine_run`、`result_projection` 和 artifact projection。
-- RSS 必须覆盖完整子进程树，而不只是主 Python 进程。
+- 正式 wall 使用两版同义的 `RunResult.duration_sec`；分别报告 `decision_build`、
+  `engine_run`、`result_projection` 和 artifact projection。
+- RSS 以 10ms 间隔覆盖完整子进程树并保留已发现的短命子进程，而不只采样主 Python 进程。
+- 先完成全部无落盘 wall/stage/RSS 配对，再按每个 engine、每个 release 各 3 次运行真实
+  artifact writer；artifact 样本必须与性能样本保持输入身份和 canonical 结果一致。
 - 不以最快单次样本作结论。
 - 基线缺失、损坏、case 集不一致或统计结论不确定时必须 fail closed。
 
 ### 11.2 合并阈值
 
-- 所有承担切换验收的 engine：至少 15 组正式配对样本；7 组只可作为探索 smoke，不能据此通过 2% 门禁。
+- 正式命令默认 32 组配对样本；合同最低为 15 组。低于 15 组只能作为探索 smoke，不能据此
+  通过 2% 门禁。
 - wall-clock 中位数退化不得超过 2%。
 - 去掉各自最快/最慢后的均值退化不得超过 2%。
-- `decision_build` 受同一 2% 端到端关键路径预算约束。
+- 四个 signal engine 的 `decision_build` 受同一 2% 预算约束。旧 release 没有可比的
+  `TargetWeightDecision` 边界，因此 `fixed_rebalance` decision 仍报告但不单独 gated；其总 wall、
+  engine 增量、RSS、语义和确定性仍是硬门禁。
 - `engine_run + result_projection` 的中位增量不得超过 `max(基线的 10%, 0.020s)`；D1 可以基于
   更稳定证据收紧，但不得放宽到足以掩盖 engine 阶段倍增。
 - 峰值 RSS 增长不得超过 5%。
@@ -664,8 +692,9 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
 - `perf_smoke.py` 和 `hotpath_smoke.py` 必须通过，且 baseline case 集必须与实际 case 集完全一致。
 - 触及行情切片、缓存、状态机、净值或 panel 时必须补固定 TopN slice。
 
-若配对比率的 95% 置信区间跨越门槛，结论为 inconclusive，必须增加样本或降低环境噪声，不能按
-通过处理。阈值失败即阻止切换。不能通过放宽默认 budget、删除慢样本或提高 smoke tolerance 解决。
+正式报告使用精确二项分布 order-statistic 配对中位数 95% CI。CI 触及或跨越门槛时结论均为
+`inconclusive`，必须增加样本或降低环境噪声，不能按通过处理。阈值失败即阻止切换。不能通过
+放宽默认 budget、删除慢样本或提高 smoke tolerance 解决。
 
 ## 12. 当前参考基线
 
@@ -681,10 +710,22 @@ D5 只执行发布和文档切换，不再承担删除旧架构或修改 runtime
 - engine/result/architecture/generation 聚焦测试：`115 passed`。
 - maintainability audit：硬超限 `0`，advisory `68` 个文件 / `53,253` 行。
 - complexity audit：硬热点 `0`，advisory `42` / excess `221` / max `29`。
+- D4 正式五引擎 32 对 Attempt 3：`status=failed`、`evidence_ok=false`。候选/基线身份稳定；
+  五引擎语义、输入身份、确定性、RSS、`engine_run + result_projection` 和 artifact writer 执行
+  均通过，固定 TopN、Web 14/14 supporting evidence 与真实 rollback drill 也通过。
+- Attempt 3 engine 状态：`broker`、`fixed_rebalance` 整体通过；`legacy`、`slot`、
+  `slot_broker` 的 wall 与 gated decision 均为 `inconclusive`。三者 wall CI 分别为
+  `[0.9413, 1.0268]`、`[0.9443, 1.0206]`、`[0.9664, 1.0281]`，decision CI 分别为
+  `[0.9476, 1.0321]`、`[0.9735, 1.0470]`、`[0.9836, 1.0422]`；均触及或跨越 1.02 门槛。
+- 新 guard 的 `slot_broker` 15 对探索报告位于
+  `output/tools/v1_d4/explore_guarded_slot_broker_15_20260717.json`：paired wall 中位比
+  `0.9740`、CI 上界 `0.9882`、CV `0.0178`；paired decision 中位比 `0.9922`、CI 上界
+  `1.0055`、CV `0.0175`。15 对中 5 对发生环境重试，最高到第 3 次。报告是
+  `status=smoke_only`，只覆盖单 engine，不能完成 D4。
 
 装配式架构对单 engine 运行不承诺加速。潜在性能收益来自复用同一 SignalDecision 运行多个
 engine；该能力只能在输入不可变和内存预算验证后启用。以上数字只用于说明架构方向可行，
-不构成 D4 正式证据。
+不单独构成 D4 正式证据；上述 32 对报告按冻结协议 fail closed，不能据此完成 D4。
 
 ## 13. 风险登记
 
@@ -739,7 +780,7 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 - 临时差分 adapter 和 characterization reader 已删除；
 - 新 artifact generation 已原子发布，旧 cache 已归档并完成重建；
 - 同 engine 结果门禁、性能门禁、RSS 门禁和长窗口验证通过；
-- D4 已在最终清理后的候选上完成，且真实 rollback drill 通过；
+- 最终清理候选上的 D4 全部门禁与真实 rollback drill 均通过；
 - `CURRENT_ARCHITECTURE.md` 已更新为新事实；
 - 回滚 tag、依赖约束和发布说明齐全；
 - 默认分支不存在临时 feature flag、TODO 兼容层或未设期限的迁移代码。
@@ -748,14 +789,14 @@ artifact 一次切换。一名熟悉交易域的工程师约需 10-15 周；两�
 
 | 阶段 | 状态 |
 | --- | --- |
-| S0 语义稳定与可信基线 | partial；离线 baseline 已通过，固定真实数据长窗口与 deviation ledger 待完成 |
+| S0 语义稳定与可信基线 | completed；固定真实数据、策略身份和 closed deviation ledger 已绑定 |
 | D0 方向确认与合同冻结 | completed；schema-v2 合同由类型与结构测试冻结 |
 | D1 合同与测试先行 | completed；Decision/Engine/RunResult 和 fail-closed 边界门禁已落地 |
 | D2 决策与 engine 实现 | completed；五个 preset 与静态 composition root 已落地 |
 | D3 标准结果与消费者迁移 | completed；旧 runner/result/accessor 已删除，attrs 账本事实和 backend generation writer/reader 已迁移 |
-| D4 最终候选清理、真实数据和性能验收 | in progress；Web cache generation 与 14/14 全量重建已完成，真实 A/B/配对 RSS和完整旧 release rollback 待完成 |
+| D4 最终候选清理、真实数据和性能验收 | in progress；Attempt 3 的身份、语义、确定性、RSS、engine/result 增量、supporting 与 rollback 通过，但 legacy/slot/slot_broker wall/decision CI inconclusive，报告 status=failed |
 | D5 发布切换 | not started |
 
-实现阶段已完成 D0-D3 的破坏式切换，但这不缩减原 D4 发布标准。下一步是补齐 S0 的真实数据
-语义证据，并在最终候选上完成真实 A/B、配对 RSS 和完整旧 release rollback drill；任何运行时
-改动都必须重新执行完整 D4 本地门禁。
+S0-D3 已完成，D4 仍在进行中。下一步是在不覆盖 Attempt 3 产物的前提下，用新的唯一输出目录
+补充正式证据，直到冻结门禁给出通过结论；D5 在此之前不得开始。任何运行时代码改动都会使
+现有 D4 证据失效并要求重跑。

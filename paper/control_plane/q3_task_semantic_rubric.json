@@ -1,0 +1,89 @@
+{
+  "artifact_type": "q3_task_semantic_review_rubric",
+  "schema_version": 1,
+  "status": "frozen_before_confirmatory_generation",
+  "frozen_date": "2026-07-19",
+  "scope": "Secondary review of whether a generated module implements its assigned natural-language task. This endpoint is not used for repair, candidate selection, or the primary executable-conformance claim.",
+  "review_material": {
+    "task_source": "paper/control_plane/q3_tasks.json",
+    "task_sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+    "source_presented_without": [
+      "arm label",
+      "model label",
+      "replicate label",
+      "diagnostic result",
+      "confirmation result",
+      "repair history"
+    ],
+    "review_order": "sha256-seeded permutation of anonymized source-task pairs",
+    "duplicate_source_policy": "The same source-task pair is reviewed once and its rating is reused only for byte-identical duplicates of that same task."
+  },
+  "reviewers": {
+    "minimum_independent_reviewers": 2,
+    "required_expertise": "Python plus quantitative-strategy implementation",
+    "independent_first_pass": true,
+    "discussion_before_first_pass_prohibited": true,
+    "adjudication": "Disagreements are adjudicated after both first-pass forms are frozen; first-pass scores remain retained.",
+    "submission_rule": "If two qualified reviewers and retained review forms are unavailable, semantic outcomes are labeled not evaluated and no semantic effectiveness claim is made."
+  },
+  "dimensions": [
+    {
+      "id": "entry_logic",
+      "essential": true,
+      "score_0": "The requested entry condition is absent, reversed, or contradicted.",
+      "score_1": "Some requested entry components are present, but a material threshold, ordering, confirmation, or conjunction is missing.",
+      "score_2": "All material entry components and their requested logical relationship are explicit in executable code."
+    },
+    {
+      "id": "exit_logic",
+      "essential": true,
+      "score_0": "The requested exit or invalidation condition is absent, reversed, or unrelated.",
+      "score_1": "An exit exists but omits or materially changes a requested trigger.",
+      "score_2": "The requested exit or invalidation logic is explicit and executable."
+    },
+    {
+      "id": "score_logic",
+      "essential": true,
+      "score_0": "The requested ranking concept is absent or has the wrong direction.",
+      "score_1": "A related score exists but omits a requested component, weighting direction, or normalization.",
+      "score_2": "The score represents all material requested components with directionally correct contributions."
+    },
+    {
+      "id": "window_and_threshold_fidelity",
+      "essential": true,
+      "score_0": "A named horizon or threshold is absent or materially incompatible with the task.",
+      "score_1": "Most horizons and thresholds match, with one non-material approximation or undocumented boundary choice.",
+      "score_2": "All stated horizons, thresholds, event orderings, and inclusivity choices match the task or are explicitly justified where the task is underspecified."
+    },
+    {
+      "id": "field_and_safety_fidelity",
+      "essential": false,
+      "score_0": "A required task field is ignored/substituted, or a task-explicit missing/zero rule is violated.",
+      "score_1": "Fields are broadly appropriate but one requested missing-data, liquidity, or denominator rule is only partially implemented.",
+      "score_2": "Requested fields and task-explicit safety rules are implemented without silent substitution."
+    }
+  ],
+  "family_interpretation_anchors": {
+    "trend_crossover": "Verify the requested fast/slow or price/trend relation, crossing or slope event, and reversal/invalidating exit. Mere level comparison does not satisfy a requested cross.",
+    "range_breakout": "Verify that rolling bounds exclude the current row when the task says prior range/high, and that volume/range qualifiers and failed-breakout exit are represented.",
+    "mean_reversion": "Verify event order: oversold or downside event must precede stabilization/reclaim entry, and the requested recovery or risk exit must be explicit.",
+    "volume_confirmation": "Verify the exact volume/amount horizon or ratio, price confirmation, liquidity rule when requested, and zero/missing denominator handling.",
+    "volatility_filter": "Verify volatility horizons and direction, trend/breakout conditioning, risk-adjusted score direction, and volatility-expansion exit where requested.",
+    "gap_reclaim": "Verify gap is computed against the prior close, the reclaim/continuation sequence is respected, and the requested gap-failure or event-low exit exists.",
+    "pullback_reentry": "Verify a prior uptrend or breakout, a subsequent bounded pullback, and a distinct re-entry confirmation; a generic dip condition is partial at most.",
+    "multi_horizon_score": "Verify every named horizon and requested sign/weight direction, plus the task-specific entry and exit conditions.",
+    "money_flow": "Verify net_mf_amount and amount are used as requested, persistence or sign transition is explicit, and missing required money-flow data is not silently replaced.",
+    "drawdown_exit": "Verify historical peaks use current/past data only, the stated drawdown horizon/threshold is respected, and any re-entry lockout is implemented."
+  },
+  "derived_outcomes": {
+    "semantic_full_match": "One only when the adjudicated score is 2 on every essential dimension and at least 1 on field_and_safety_fidelity; otherwise zero.",
+    "semantic_dimension_mean": "Mean adjudicated dimension score divided by 2, reported descriptively.",
+    "first_pass_agreement": "Report exact full-match agreement, dimension-level weighted kappa, and raw first-pass score distributions before adjudication."
+  },
+  "exclusions": [
+    "Profitability or economic value",
+    "Completeness of the runtime oracle",
+    "Code style beyond semantic interpretability",
+    "Security properties already assessed by the executable-conformance endpoint"
+  ]
+}

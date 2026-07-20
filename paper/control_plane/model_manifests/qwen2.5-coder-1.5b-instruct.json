@@ -1,0 +1,178 @@
+{
+  "artifact_type": "q3_local_model_checkpoint_manifest",
+  "checkpoint": {
+    "completeness": {
+      "recognized_tokenizer_files": [
+        "merges.txt",
+        "tokenizer.json",
+        "vocab.json"
+      ],
+      "recognized_weight_files": [
+        "model.safetensors"
+      ],
+      "required_config_present": true,
+      "weight_index_bindings": []
+    },
+    "content_sha256": "12783c2b71f858f9d0673711e50c6126770496d096704f0ac43c1e1133ad2db0",
+    "excluded_cache_file_count": 1,
+    "exclusion_policy": [
+      ".cache/** (download-manager metadata only)"
+    ],
+    "file_count": 10,
+    "path_identity": {
+      "kind": "workspace_relative",
+      "path": "output/paper_models/qwen2.5-coder-1.5b-instruct"
+    },
+    "total_bytes": 3098973788
+  },
+  "created_at_utc": "2026-07-19T06:21:55+00:00",
+  "decoding_settings": {
+    "do_sample": true,
+    "max_new_tokens": 1400,
+    "num_return_sequences": 1,
+    "pad_token_policy": "tokenizer.pad_token_id or tokenizer.eos_token_id",
+    "seed_policy": "sha256(model_manifest_sha256|task_id|replicate|arm[|repair_number])",
+    "skip_special_tokens_on_decode": true,
+    "temperature": 0.2,
+    "top_p": 0.95
+  },
+  "files": [
+    {
+      "relative_path": ".gitattributes",
+      "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+      "size_bytes": 1519
+    },
+    {
+      "relative_path": "config.json",
+      "sha256": "88f9a17863c05fb313515d2ff74b1098e0c35579f99068e32beda00618508ae0",
+      "size_bytes": 660
+    },
+    {
+      "relative_path": "generation_config.json",
+      "sha256": "1a628a5775bc69cde01c6749a531150ca4d3189652c618a174f7077923acf3b1",
+      "size_bytes": 242
+    },
+    {
+      "relative_path": "LICENSE",
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+      "size_bytes": 11343
+    },
+    {
+      "relative_path": "merges.txt",
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "size_bytes": 1671839
+    },
+    {
+      "relative_path": "model.safetensors",
+      "sha256": "c1b9b30e907950516ba3c646bdf570d8084c25a6410a0cdca80cf04b11bc13a8",
+      "size_bytes": 3087467144
+    },
+    {
+      "relative_path": "README.md",
+      "sha256": "a8504fd3e1247c90e4fe640d84df963237134bf29db02b0de7d502eed6c93c33",
+      "size_bytes": 5258
+    },
+    {
+      "relative_path": "tokenizer.json",
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "size_bytes": 7031645
+    },
+    {
+      "relative_path": "tokenizer_config.json",
+      "sha256": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4",
+      "size_bytes": 7305
+    },
+    {
+      "relative_path": "vocab.json",
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size_bytes": 2776833
+    }
+  ],
+  "key_artifact_sha256": {
+    "config.json": "88f9a17863c05fb313515d2ff74b1098e0c35579f99068e32beda00618508ae0",
+    "generation_config.json": "1a628a5775bc69cde01c6749a531150ca4d3189652c618a174f7077923acf3b1",
+    "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+    "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+    "tokenizer_config.json": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4",
+    "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "license": {
+    "declared_licenses": [
+      {
+        "source": "README.md:model_card_front_matter",
+        "value": "apache-2.0"
+      }
+    ],
+    "license_files": [
+      {
+        "relative_path": "LICENSE",
+        "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      }
+    ],
+    "local_license_evidence_present": true,
+    "scope_note": "Records only license evidence present in the local checkpoint; it is not legal review."
+  },
+  "manifest_generator": {
+    "path": {
+      "kind": "workspace_relative",
+      "path": "tools/paper_model_checkpoint_manifest.py"
+    },
+    "sha256": "2c8082fb5aef388a93895100ac82058866509e6ae65664fa4ae5ebf89297bca8"
+  },
+  "manifest_sha256": "f3d1096f6e95d3807a5bc388fcf4231122bd2781cba1c7d44b6d342a91178a2d",
+  "model_id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+  "model_identity": {
+    "architectures": [
+      "Qwen2ForCausalLM"
+    ],
+    "chat_template_sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+    "model_max_length": 32768,
+    "model_type": "qwen2",
+    "tokenizer_class": "Qwen2Tokenizer",
+    "torch_dtype": "bfloat16",
+    "transformers_version_declared": "4.44.0",
+    "vocab_size": 151936
+  },
+  "model_load_settings": {
+    "device_map": "auto",
+    "dtype_policy": "float16_when_cuda_available_else_float32",
+    "local_files_only": true,
+    "low_cpu_mem_usage": true,
+    "model_class": "transformers.AutoModelForCausalLM",
+    "tokenizer_class": "transformers.AutoTokenizer",
+    "trust_remote_code": false
+  },
+  "schema_version": 1,
+  "software_environment": {
+    "cuda": {
+      "available": true,
+      "compiled_version": "12.1",
+      "cudnn_version": 90100,
+      "device_count": 1,
+      "device_names": [
+        "NVIDIA GeForce RTX 4060 Laptop GPU"
+      ]
+    },
+    "libraries": {
+      "accelerate": "1.13.0",
+      "safetensors": "0.8.0rc1",
+      "torch": "2.5.1+cu121",
+      "transformers": "4.57.6"
+    },
+    "platform": {
+      "machine": "",
+      "release": "11",
+      "system": "Windows"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.5"
+    }
+  },
+  "source": {
+    "repository_id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+    "requested_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+    "resolved_revisions_from_local_metadata": []
+  },
+  "status": "complete"
+}

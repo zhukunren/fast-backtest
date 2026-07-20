@@ -1,0 +1,183 @@
+{
+  "addendum_id": "Q3-ANALYSIS-A002-official-provider-configurations",
+  "addendum_sha256": "942d505b42909a64c673b743ea0423ddd52b5f30d28a77109a26048fc8549b53",
+  "artifact_type": "q3_official_api_analysis_addendum",
+  "schema_version": 1,
+  "status": "frozen_after_excluded_qwen_pilot_and_before_formal_generation",
+  "frozen_date": "2026-07-19",
+  "non_retroactivity": {
+    "original_analysis_plan_unchanged": true,
+    "applies_only_to_the_prospective_official_api_study": true,
+    "excluded_pilots_are_not_analysis_units": true
+  },
+  "bindings": {
+    "original_analysis_plan": {
+      "path": "paper/control_plane/q3_analysis_plan.json",
+      "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+    },
+    "parent_protocol": {
+      "path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+    },
+    "official_api_amendment": {
+      "path": "paper/control_plane/q3_official_api_amendment_002.json",
+      "file_sha256": "070ed6a8de7dea63bbcb69d3f3cfc3541f0a65d6218ef6e1b687e73264448725",
+      "self_sha256": "74867441ac14d8ecfbdf6d4a7aa904e931628fbb76e34fc0e7e8de49fd5e091b"
+    }
+  },
+  "scope_replacement": {
+    "superseded_text": "locally run, identifiable open-weight code models",
+    "replacement_text": "two fixed official provider-request configurations observed during a bounded 2026 campaign",
+    "inference_target": "The fixed 60-task corpus, the frozen Qwen DashScope configuration, and the frozen DeepSeek official configuration during their recorded campaign windows.",
+    "population_wide_model_claim": false,
+    "cross_provider_generality_claim": false,
+    "profitability_claim": false
+  },
+  "provider_configuration_rules": {
+    "qwen": {
+      "provider_id": "qwen_official",
+      "requested_model": "qwen3-coder-plus-2025-09-23",
+      "identity_policy": "Use the dated model identifier observed in the authenticated official catalog; reject a successful response whose model field differs from the requested identifier.",
+      "mutable_alias_allowed": false
+    },
+    "deepseek": {
+      "provider_id": "deepseek_official",
+      "requested_model_selection_rule": "Use deepseek-chat only if it is returned by the authenticated official model catalog before the excluded pilot; otherwise stop and issue a new non-retroactive amendment before any DeepSeek generation.",
+      "identity_policy": "Record requested model, response model, response ID, safe request-ID headers, and UTC interval for every physical request.",
+      "mutable_alias_allowed": true,
+      "alias_drift_policy": "Re-query the authenticated catalog immediately before formal scheduling and after the campaign. If the requested alias disappears, the response model changes, or the provider documents a backing-model change during execution, retain all outcomes but label the campaign identity-interrupted; do not substitute a model, and do not claim confirmatory completion."
+    }
+  },
+  "response_contract_replacement": {
+    "superseded_population_text": "exact three-string-field JSON object",
+    "accepted_response": "Any nonempty unfenced response is retained verbatim as the candidate source and judged by the diagnostic oracle; alternatively accept exactly one complete python fenced block containing nonempty source.",
+    "rejected_response_examples": [
+      "JSON wrappers",
+      "prose before or after a fenced source block",
+      "multiple code fences",
+      "unterminated or nested fences",
+      "empty source"
+    ],
+    "salvage_allowed": false,
+    "successful_transport_with_malformed_response_is_itt_failure": true,
+    "successful_transport_with_malformed_response_is_retryable": false
+  },
+  "planned_sample": {
+    "providers": 2,
+    "task_clusters": 60,
+    "replicates_per_task_provider": 2,
+    "arms": [
+      "interface_one_shot",
+      "contract_one_shot",
+      "contract_bounded_repair"
+    ],
+    "planned_policy_cells_total": 720,
+    "maximum_logical_generation_requests": 960,
+    "maximum_physical_generation_requests": 1920,
+    "task_remains_cluster_unit": true
+  },
+  "execution_order": {
+    "task_replicate_blocks": 120,
+    "schedule_seed": 20260719,
+    "one_shot_arm_order": "Counterbalanced within each task across the two replicates, as in the original plan.",
+    "provider_order": "Counterbalanced across replicates and interleaved by task block; do not execute one complete provider campaign before starting the other.",
+    "within_provider_block": "Complete both one-shot arms, then execute at most two diagnostic repairs from the shared contract-one-shot source.",
+    "confirmation_in_block": false
+  },
+  "primary_estimand_replacement": {
+    "comparison": "contract_bounded_repair minus contract_one_shot",
+    "unit_contribution": "For each task, average paired binary differences over the two fixed official provider configurations and two replicates, then average the 60 task contributions with equal task weight.",
+    "interpretation": "Average percentage-point change on this fixed task corpus and these two provider-request configurations during the observed campaign windows.",
+    "primary_support_rule": "The point estimate must be positive and the two-sided 95 percent paired task-cluster bootstrap interval lower bound must exceed zero.",
+    "provider_stratified_direction_check": "Report each provider separately. A pooled supported effect accompanied by a negative provider-stratified point estimate must be described as heterogeneous and not as a generally reliable repair benefit."
+  },
+  "global_confirmation_barrier": {
+    "scope": "both official providers together",
+    "release_condition": "All 720 scheduled provider-task-replicate-arm policy cells have immutable terminal records and all physical generation attempts are retained.",
+    "confirmation_before_release_condition": "prohibited",
+    "terminal_index": "Before fixture release, freeze a self-hashed terminal_candidate_index.json that binds the schedule, both provider manifests, all 720 terminal records, source hashes or explicit nulls, and diagnostic hashes.",
+    "custodian_release": "The independent custodian releases the committed confirmation material only after validating the frozen terminal index.",
+    "claim_deduplication": "Evaluate one confirmation claim per unique combination of terminal source SHA-256, formal task ID, oracle family, and confirmation-protocol hash. Byte-identical source used for different task semantics is not one claim. Preserve all 720 policy-cell denominators.",
+    "empty_source_policy": "An empty terminal source is a confirmation failure and does not invoke a fixture.",
+    "post_release_generation": "After confirmation material is released, every new generation or repair request is prohibited.",
+    "feedback_prohibition": "No confirmation result, failure code, fixture value, or derived hint may reach any generation or repair request."
+  },
+  "missing_failure_and_retry_rules": {
+    "analysis_population": "intention_to_treat",
+    "failure_outcomes": [
+      "missing source",
+      "malformed response",
+      "API authentication failure",
+      "quota or credit exhaustion",
+      "provider refusal or content filter",
+      "network failure after one transport-only retry",
+      "timeout after one transport-only retry",
+      "evaluator failure",
+      "incomplete or invalid evidence binding",
+      "missing confirmation"
+    ],
+    "unusable_initial_source_policy": "When the shared contract-one-shot response has no usable source, the repair-policy cell is a failure and no format-repair request is issued.",
+    "last_usable_repair_source_policy": "When a repair request fails to yield usable source, retain the last usable source and its diagnostic state; do not issue an extra repair beyond the frozen two-repair budget.",
+    "selective_rerun_prohibited": true
+  },
+  "provider_interruption_policy": {
+    "resume_allowed": "Resume the same frozen provider configuration after a temporary interruption only when no successful formal cell is regenerated and catalog/response identity checks remain satisfied.",
+    "campaign_window_limit_hours": 72,
+    "automatic_sdk_retries": "disabled",
+    "retryable_http_statuses": [
+      408,
+      429,
+      500,
+      502,
+      503,
+      504
+    ],
+    "transport_failure_pause_rule": "After five consecutive terminal transport failures, pause dispatch for 15 minutes without sending a model health probe.",
+    "identity_change_during_pause": "Do not replace the configuration. Retain completed cells and mark remaining scheduled cells as ITT failures or declare the study incomplete, with both counts reported.",
+    "entire_provider_failure": "Retain every scheduled cell in the denominator. Do not replace the provider after any formal outcome is observed.",
+    "outage_reporting": "Report UTC intervals, affected physical requests, HTTP or exception classes after credential redaction, and the exact retry decisions."
+  },
+  "analysis_and_reporting_continuity": {
+    "unchanged_from_original_plan": [
+      "paired task-cluster percentile bootstrap with 20000 draws and seed 20260719",
+      "task-equal weighting",
+      "technical failures as binary failures",
+      "primary gatekeeping before secondary comparisons",
+      "separate blinded semantic review",
+      "counts, denominators, and confidence intervals"
+    ],
+    "additional_required_reports": [
+      "provider-stratified arm effects",
+      "physical and logical request counts",
+      "token usage completeness and totals",
+      "response-model identity consistency",
+      "catalog observations before and after each campaign",
+      "requested and returned model IDs, system fingerprints when supplied, and UTC campaign windows",
+      "all deviations and interruption intervals"
+    ]
+  },
+  "formal_freeze_requirements": {
+    "requires_q3_a003": true,
+    "requires_external_timestamp": true,
+    "requires_hidden_fixture_commitment": true,
+    "requires_two_independent_reviewer_commitments": true,
+    "requires_both_excluded_provider_pilots": true,
+    "requires_analysis_code_and_blinded_exporter_hashes": true,
+    "formal_schedule_creation_allowed_now": false
+  },
+  "observability_at_addendum_freeze": {
+    "deepseek_excluded_official_pilot_observed": false,
+    "formal_official_api_attempt_count": 0,
+    "formal_official_api_outcomes_observed": false,
+    "qwen_excluded_official_pilot_observed": true,
+    "qwen_excluded_official_pilot_role": "engineering evidence excluded from every formal denominator",
+    "qwen_excluded_official_pilot_summary_sha256": "2365a17e661ac35b84f3e57c1a5b22cca1c93f65898a89579dba4da79b120e50"
+  },
+  "prohibited_interpretations": [
+    "The generated strategies are profitable, safe to trade, or investment-ready.",
+    "The two provider configurations are a random sample of code models.",
+    "An official model alias identifies immutable hidden weights unless the provider supplies that guarantee.",
+    "Passing the author-designed oracle establishes complete semantic correctness.",
+    "A pooled effect establishes a universal benefit across providers or future model versions."
+  ]
+}

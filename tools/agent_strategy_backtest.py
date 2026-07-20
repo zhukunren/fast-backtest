@@ -11,14 +11,31 @@ import argparse
 import json
 import os
 import sys
-from dataclasses import asdict, is_dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# Keep private helper names stable for existing tool integrations while their
+# implementations live in focused adapter modules.
+from tools.agent_strategy_config import (
+    build_research_contract as _build_research_contract,
+    coerce_mysql_daily_fields as _coerce_mysql_daily_fields,
+    coerce_n_jobs as _coerce_n_jobs,
+    validate_mysql_identifier as _validate_mysql_identifier,
+)
+from tools.agent_strategy_evidence import (
+    archive_agent_run_manifest as _archive_agent_run_manifest,
+    archive_candidate_source as _archive_candidate_source,
+    load_agent_run_manifest as _load_agent_run_manifest,
+)
+from tools.agent_strategy_result_adapter import (
+    assess_summary_from_result as _assess_summary_from_result,
+    json_safe as _json_safe,
+    metrics_from_result as _metrics_from_result,
+)
 
 GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "agent_strategy_runs"
@@ -41,25 +58,6 @@ PROTECTED_OVERRIDE_KEYS = frozenset(
     }
 )
 PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if is_dataclass(value):
-        return _json_safe(asdict(value))
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if hasattr(value, "item") and callable(getattr(value, "item")):
-        try:
-            return value.item()
-        except Exception:
-            return str(value)
-    return value
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> Path:
@@ -207,16 +205,6 @@ def run_static_check(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _coerce_n_jobs(raw: str) -> int:
-    text = str(raw or "auto").strip().casefold()
-    if text == "auto":
-        return max(1, os.cpu_count() or 1)
-    value = int(text)
-    if value < 1:
-        raise ValueError("--n-jobs must be >= 1 or auto")
-    return value
-
-
 def build_backtest_overrides(
     *,
     module: str,
@@ -227,6 +215,8 @@ def build_backtest_overrides(
     panel_path: str,
     n_jobs: str,
     profile_timing: bool,
+    mysql_stock_db: str | None = None,
+    mysql_daily_fields: str | Sequence[str] | None = None,
     extra_overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime_root = output_dir / "runtime"
@@ -253,6 +243,14 @@ def build_backtest_overrides(
     }
     if str(panel_path or "").strip():
         overrides["panel.path"] = str(panel_path).strip()
+    if mysql_stock_db is not None:
+        overrides["mysql.stock_db"] = _validate_mysql_identifier(
+            mysql_stock_db,
+            option="--mysql-stock-db",
+        )
+    daily_fields = _coerce_mysql_daily_fields(mysql_daily_fields)
+    if daily_fields is not None:
+        overrides["mysql.daily_fields"] = daily_fields
     if extra_overrides:
         for key, value in extra_overrides.items():
             if _is_sensitive_key(str(key)):
@@ -268,28 +266,6 @@ def _load_runtime_deps():
     from config import get_config
 
     return get_config, run_backtest_session_with_overrides
-
-
-def _metrics_from_result(result: Any) -> dict[str, Any]:
-    if result is None:
-        return {}
-    final_net_value = getattr(result, "final_net_value", None)
-    cum_return = None if final_net_value is None else float(final_net_value) - 1.0
-    stage_timings = {}
-    if callable(getattr(result, "stage_timings_or_empty", None)):
-        stage_timings = result.stage_timings_or_empty()
-    return {
-        "mode": getattr(result, "mode", ""),
-        "final_net_value": final_net_value,
-        "cum_return": cum_return,
-        "max_drawdown": getattr(result, "max_drawdown", None),
-        "signal_stock_count": getattr(result, "signal_stock_count", 0),
-        "duration_sec": getattr(result, "duration_sec", None),
-        "actual_segment_trade_count": getattr(result, "actual_segment_trade_count", 0),
-        "actual_segment_avg_trade_return": getattr(result, "actual_segment_avg_trade_return", 0.0),
-        "actual_segment_win_rate": getattr(result, "actual_segment_win_rate", 0.0),
-        "stage_timings_sec": stage_timings,
-    }
 
 
 def _strategy_spec_from_strategy(strategy: Any) -> dict[str, Any]:
@@ -727,6 +703,8 @@ def _run_agent_strategy_backtest_once(
     panel_path: str = "",
     n_jobs: str = "auto",
     profile_timing: bool = False,
+    mysql_stock_db: str | None = None,
+    mysql_daily_fields: str | Sequence[str] | None = None,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
@@ -735,6 +713,7 @@ def _run_agent_strategy_backtest_once(
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
     strict_contract: bool = False,
+    agent_run_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
@@ -750,6 +729,8 @@ def _run_agent_strategy_backtest_once(
         "panel_path": str(panel_path or ""),
         "n_jobs": str(n_jobs),
         "profile_timing": bool(profile_timing),
+        "mysql_stock_db": mysql_stock_db,
+        "mysql_daily_fields": mysql_daily_fields,
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
         "strict_contract": bool(strict_contract),
@@ -769,6 +750,25 @@ def _run_agent_strategy_backtest_once(
         payload = _failure_payload(
             status="precheck_failed",
             reason=reason,
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            request=request_payload,
+        )
+        _write_json(out_dir / "summary.json", payload)
+        return payload
+
+    try:
+        precheck["candidate_source"] = _archive_candidate_source(path, output_dir=out_dir)
+        if agent_run_manifest is not None:
+            request_payload["agent_run"] = _archive_agent_run_manifest(agent_run_manifest, output_dir=out_dir)
+        _write_json(out_dir / "precheck.json", precheck)
+        _write_json(out_dir / "request.json", request_payload)
+    except Exception as exc:
+        payload = _failure_payload(
+            status="evidence_failed",
+            reason=str(exc),
             module=module,
             path=path,
             output_dir=out_dir,
@@ -806,6 +806,8 @@ def _run_agent_strategy_backtest_once(
             panel_path=panel_path,
             n_jobs=n_jobs,
             profile_timing=profile_timing,
+            mysql_stock_db=mysql_stock_db,
+            mysql_daily_fields=mysql_daily_fields,
             extra_overrides=extra_overrides,
         )
     except Exception as exc:
@@ -854,6 +856,12 @@ def _run_agent_strategy_backtest_once(
     strategy_spec = _strategy_spec_from_strategy(strategy)
     contract_check = _contract_check_from_strategy(strategy, strict=bool(strict_contract))
     runtime_protocol = _runtime_protocol_from_meta(_runtime_meta_from_ctx(ctx))
+    assess_summary = _assess_summary_from_result(result)
+    assess_summary_path = ""
+    if assess_summary is not None:
+        assess_summary_file = _write_json(out_dir / "assess_summary.json", assess_summary)
+        assess_summary_path = str(assess_summary_file)
+        runtime_protocol.setdefault("artifacts", {})["assess_summary_path"] = assess_summary_path
     objective = evaluate_objective(
         metrics=metrics,
         strategy_spec=strategy_spec,
@@ -888,7 +896,12 @@ def _run_agent_strategy_backtest_once(
         "run_id": "" if ctx is None else str(getattr(ctx, "run_id", "")),
         "log_path": "" if ctx is None else str(getattr(ctx, "tag_log_path", "")),
         "run_meta_dir": "" if ctx is None else str(getattr(ctx, "run_meta_dir", "")),
+        "assess_summary_path": assess_summary_path,
         "precheck": precheck,
+        "candidate_evidence": {
+            "source": precheck.get("candidate_source", {}),
+            "agent_run": request_payload.get("agent_run", {}),
+        },
         "static_check": static_check,
         "metrics": metrics,
         "strategy_spec": strategy_spec,
@@ -917,6 +930,8 @@ def run_agent_strategy_backtest(
     panel_path: str = "",
     n_jobs: str = "auto",
     profile_timing: bool = False,
+    mysql_stock_db: str | None = None,
+    mysql_daily_fields: str | Sequence[str] | None = None,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
@@ -928,6 +943,7 @@ def run_agent_strategy_backtest(
     campaign_id: str = "",
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
+    agent_run_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     campaign_id = str(campaign_id or "").strip()
     candidate_id = str(candidate_id or "").strip()
@@ -935,6 +951,19 @@ def run_agent_strategy_backtest(
     if not db_path.is_absolute():
         db_path = ROOT / db_path
     module, path = resolve_strategy_target(module_or_path)
+    research_contract = _build_research_contract(
+        start_time=start_time,
+        end_time=end_time,
+        panel_source=panel_source,
+        panel_path=panel_path,
+        mysql_stock_db=mysql_stock_db,
+        mysql_daily_fields=mysql_daily_fields,
+        min_return=min_return,
+        max_drawdown=max_drawdown,
+        min_win_rate=min_win_rate,
+        min_slots=min_slots,
+        extra_overrides=extra_overrides,
+    )
     source_hash = ""
     if path.is_file():
         from core.research_identity import sha256_file
@@ -958,7 +987,13 @@ def run_agent_strategy_backtest(
                 "path": str(path),
             }
         try:
-            from core.research_campaign import register_candidate
+            from core.research_campaign import register_candidate, verify_research_contract
+
+            verify_research_contract(
+                db_path,
+                campaign_id=campaign_id,
+                research_contract=research_contract,
+            )
 
             register_candidate(
                 db_path,
@@ -966,6 +1001,7 @@ def run_agent_strategy_backtest(
                 candidate_id=candidate_id,
                 source_sha256=source_hash,
                 module=module,
+                research_contract=research_contract,
             )
         except Exception as exc:
             return {
@@ -985,6 +1021,8 @@ def run_agent_strategy_backtest(
         panel_path=panel_path,
         n_jobs=n_jobs,
         profile_timing=profile_timing,
+        mysql_stock_db=mysql_stock_db,
+        mysql_daily_fields=mysql_daily_fields,
         allow_outside_generated=allow_outside_generated,
         skip_static_check=skip_static_check,
         extra_overrides=extra_overrides,
@@ -993,6 +1031,7 @@ def run_agent_strategy_backtest(
         min_win_rate=min_win_rate,
         min_slots=min_slots,
         strict_contract=strict_contract,
+        agent_run_manifest=agent_run_manifest,
     )
     payload["identity"] = {
         "strategy_source_sha256": source_hash,
@@ -1003,6 +1042,7 @@ def run_agent_strategy_backtest(
         "campaign_id": campaign_id,
         "candidate_id": candidate_id,
         "campaign_db": str(db_path) if campaign_id else "",
+        "research_contract": research_contract if campaign_id else {},
     }
     if campaign_id:
         from core.research_campaign import record_attempt
@@ -1019,6 +1059,7 @@ def run_agent_strategy_backtest(
                 "ok": bool(payload.get("ok")),
                 "objective": payload.get("objective", {}),
                 "reason": payload.get("reason", ""),
+                "research_contract": research_contract,
             },
         )
     out_dir = str(payload.get("output_dir") or "").strip()
@@ -1038,6 +1079,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", default="", help="Artifact directory; defaults under output/agent_strategy_runs/.")
     parser.add_argument("--panel-source", default="parquet", choices=["off", "summary_table", "parquet", "auto"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
+    parser.add_argument("--mysql-stock-db", default=None, help="Optional validated mysql.stock_db override.")
+    parser.add_argument(
+        "--mysql-daily-fields",
+        default=None,
+        help="Optional comma-separated validated mysql.daily_fields override.",
+    )
     parser.add_argument("--n-jobs", default="auto", help="Worker count or auto.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
     parser.add_argument("--allow-outside-generated", action="store_true", help="Allow non-generated strategy paths.")
@@ -1045,12 +1092,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--override", action="append", default=[], help="Extra config override key=value. Sensitive keys are rejected.")
     parser.add_argument("--min-return", type=float, default=None, help="Optional minimum cumulative return, e.g. 4.0 for +400%%.")
     parser.add_argument("--max-drawdown", type=float, default=None, help="Optional maximum drawdown, e.g. 0.35.")
-    parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
+    parser.add_argument(
+        "--min-win-rate",
+        type=float,
+        default=None,
+        help="Optional minimum trade win rate: curve actual segments or assess aggregate trades, e.g. 0.55.",
+    )
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
     parser.add_argument("--strict-contract", action="store_true", help="Treat incomplete research-contract fields as non-promotable.")
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex search campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
     parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
+    parser.add_argument(
+        "--agent-run-manifest",
+        default="",
+        help="Optional JSON manifest containing non-sensitive Agent/model/prompt/transcript identities.",
+    )
     parser.add_argument("--json-out", default="", help="Optional copy of summary JSON.")
     return parser
 
@@ -1063,6 +1120,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         extra_overrides = parse_override_items(list(args.override or []))
         min_slots = parse_min_slots(args.min_slots)
         output_dir = Path(args.output_dir) if str(args.output_dir or "").strip() else None
+        agent_run_manifest = (
+            _load_agent_run_manifest(Path(args.agent_run_manifest))
+            if str(args.agent_run_manifest or "").strip()
+            else None
+        )
         payload = run_agent_strategy_backtest(
             module_or_path=args.module,
             start_time=args.start_time,
@@ -1072,6 +1134,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             panel_path=args.panel_path,
             n_jobs=args.n_jobs,
             profile_timing=bool(args.profile_timing),
+            mysql_stock_db=args.mysql_stock_db,
+            mysql_daily_fields=args.mysql_daily_fields,
             allow_outside_generated=bool(args.allow_outside_generated),
             skip_static_check=bool(args.skip_static_check),
             extra_overrides=extra_overrides,
@@ -1083,6 +1147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             campaign_id=str(args.campaign_id or "").strip(),
             candidate_id=str(args.candidate_id or "").strip(),
             campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
+            agent_run_manifest=agent_run_manifest,
         )
     except Exception as exc:
         payload = {

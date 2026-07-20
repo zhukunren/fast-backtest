@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from core.constants import LIMIT_UP_PCT_ST, LIMIT_UP_PERCENT_ST
 from trading.market_rules import (
     infer_limit_pct,
     infer_limit_percent_series,
+    is_st_stock,
     limit_price,
     register_st_codes,
     round_price_to_tick,
@@ -68,6 +70,23 @@ def test_limit_price_rounds_to_a_share_tick() -> None:
 def test_round_price_to_tick_supports_adverse_slippage_rounding() -> None:
     assert np.isclose(round_price_to_tick(10.001, mode="up"), 10.01)
     assert np.isclose(round_price_to_tick(10.009, mode="down"), 10.00)
+
+
+def test_st_registry_is_isolated_between_concurrent_contexts() -> None:
+    register_st_codes(set())
+
+    def _register_and_check(code: str, other: str) -> tuple[bool, bool]:
+        register_st_codes({code})
+        return is_st_stock(code), is_st_stock(other)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(_register_and_check, "000001.SZ", "000002.SZ")
+        second = executor.submit(_register_and_check, "000002.SZ", "000001.SZ")
+
+    assert first.result() == (True, False)
+    assert second.result() == (True, False)
+    assert is_st_stock("000001.SZ") is False
+    assert is_st_stock("000002.SZ") is False
 
 
 def main() -> int:

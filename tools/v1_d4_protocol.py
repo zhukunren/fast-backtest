@@ -41,12 +41,7 @@ _FRAME_NAMES = (
 
 
 def _sha256_json(payload: object) -> str:
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -62,10 +57,8 @@ def _canonical_float(value: float) -> object:
 
 
 def _canonical_mapping(value: Mapping[object, object]) -> dict[str, object]:
-    return {
-        str(key): _canonical_value(item)
-        for key, item in sorted(value.items(), key=lambda pair: str(pair[0]).casefold())
-    }
+    items = sorted(value.items(), key=lambda pair: str(pair[0]).casefold())
+    return {str(key): _canonical_value(item) for key, item in items}
 
 
 def _canonical_value(value: object) -> object:
@@ -102,15 +95,8 @@ def frame_snapshot(value: object) -> dict[str, object]:
         return {"present": False}
     columns = [str(column) for column in value.columns]
     dtypes = [str(dtype) for dtype in value.dtypes]
-    rows = [
-        [_canonical_value(item) for item in row]
-        for row in value.itertuples(index=False, name=None)
-    ]
-    canonical = {
-        "columns": columns,
-        "dtypes": dtypes,
-        "rows": rows,
-    }
+    rows = [[_canonical_value(item) for item in row] for row in value.itertuples(index=False, name=None)]
+    canonical = {"columns": columns, "dtypes": dtypes, "rows": rows}
     return {
         "present": True,
         "row_count": len(value),
@@ -261,10 +247,7 @@ def _current_frames(result: object) -> dict[str, object]:
 
 
 def _metric_payload(owner: object, names: tuple[str, ...]) -> dict[str, object]:
-    return {
-        name: _canonical_value(getattr(owner, name, None))
-        for name in names
-    }
+    return {name: _canonical_value(getattr(owner, name, None)) for name in names}
 
 
 def release_result_snapshot(result: object, *, engine_id: str) -> dict[str, object]:
@@ -424,7 +407,23 @@ def compare_release_snapshots(
     deviations: tuple[dict[str, object], ...],
 ) -> dict[str, object]:
     engine_id = str(candidate.get("engine_id") or "")
-    failures: list[dict[str, object]] = []
+    wrapper_requirements = (
+        ("baseline", "protocol_schema_version", baseline, PROTOCOL_SCHEMA_VERSION),
+        ("candidate", "protocol_schema_version", candidate, PROTOCOL_SCHEMA_VERSION),
+        ("baseline", "result_schema_version", baseline, 1),
+        ("candidate", "result_schema_version", candidate, 2),
+    )
+    failures: list[dict[str, object]] = [
+        {
+            "kind": "wrapper_schema_mismatch",
+            "release": release,
+            "name": name,
+            "expected": expected,
+            "actual": payload.get(name),
+        }
+        for release, name, payload, expected in wrapper_requirements
+        if payload.get(name) != expected
+    ]
     approved: list[str] = []
     _compare_scalar(
         failures,
@@ -487,11 +486,6 @@ def compare_release_snapshots(
 
 
 __all__ = [
-    "FLOAT_DECIMAL_PLACES",
-    "PROTOCOL_SCHEMA_VERSION",
-    "compare_release_snapshots",
-    "frame_mapping_snapshot",
-    "frame_snapshot",
-    "load_deviation_ledger",
-    "release_result_snapshot",
+    "FLOAT_DECIMAL_PLACES", "PROTOCOL_SCHEMA_VERSION", "compare_release_snapshots",
+    "frame_mapping_snapshot", "frame_snapshot", "load_deviation_ledger", "release_result_snapshot",
 ]

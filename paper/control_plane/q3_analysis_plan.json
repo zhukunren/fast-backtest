@@ -1,0 +1,150 @@
+{
+  "artifact_type": "q3_confirmatory_analysis_plan",
+  "schema_version": 1,
+  "status": "frozen_before_confirmatory_generation",
+  "frozen_date": "2026-07-19",
+  "study_scope": "Executable repository conformance of locally run, identifiable open-weight code models. The study does not test profitability or estimate a population effect over all code models.",
+  "design_bindings": {
+    "parent_protocol_path": "paper/control_plane/q3_confirmatory_protocol.json",
+    "parent_protocol_sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8",
+    "task_path": "paper/control_plane/q3_tasks.json",
+    "task_sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+    "oracle_design_path": "paper/control_plane/q3_oracle_manifest.json",
+    "oracle_design_sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5",
+    "semantic_rubric_path": "paper/control_plane/q3_task_semantic_rubric.json",
+    "semantic_rubric_sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f"
+  },
+  "planned_sample": {
+    "task_clusters": 60,
+    "replicates_per_task_model": 2,
+    "minimum_complete_model_families": 2,
+    "arms": [
+      "interface_one_shot",
+      "contract_one_shot",
+      "contract_bounded_repair"
+    ],
+    "planned_cells_per_model": 360,
+    "planned_cells_total_for_two_models": 720,
+    "counting_note": "A repair-policy cell shares the exact contract one-shot initial source and may contain zero, one, or two additional generated attempts. It remains one policy outcome in the denominator."
+  },
+  "analysis_populations": {
+    "intention_to_treat": "Every scheduled task-model-replicate-arm cell. Missing, unusable, interrupted, OOM, timeout, evaluator failure, and incomplete evidence records are failures.",
+    "usable_response": "Cells whose terminal model response is an exact three-string-field JSON object with nonempty source. Reported separately and never substituted for intention-to-treat.",
+    "diagnostic_evaluable": "Cells with a source-bound diagnostic report. This is a process denominator only.",
+    "semantic_review": "All terminal sources after confirmation, provided the frozen two-reviewer rubric can be completed. Missing reviews remain missing and are not imputed as semantic failures; coverage is reported."
+  },
+  "outcomes": {
+    "primary_binary": {
+      "id": "all_required_endpoints_passed",
+      "definition": "One only when the terminal source passes both its diagnostic endpoint and its single post-selection confirmation endpoint with matching source hashes; otherwise zero.",
+      "source_record": "candidate confirmation.json",
+      "confirmation_query_policy": "One confirmation claim per unique terminal source hash after every planned terminal candidate for that model campaign exists. Byte-identical sources share a claim, while every scheduled cell remains in the denominator."
+    },
+    "secondary_binary": [
+      "usable_terminal_record",
+      "diagnostic_passed",
+      "confirmation_passed",
+      "semantic_full_match"
+    ],
+    "secondary_continuous_or_count": [
+      "repairs_used",
+      "generation_elapsed_sec",
+      "input_tokens",
+      "output_tokens",
+      "semantic_dimension_mean"
+    ]
+  },
+  "estimands": {
+    "primary": {
+      "comparison": "contract_bounded_repair minus contract_one_shot",
+      "unit_contribution": "For each task, average the paired binary differences over the two frozen models and two replicates; then average the 60 task contributions with equal task weight.",
+      "interpretation": "Average percentage-point change on this fixed task corpus and these fixed checkpoints under a bounded diagnostic-repair policy."
+    },
+    "secondary_arm_comparisons": [
+      "contract_one_shot minus interface_one_shot",
+      "contract_bounded_repair minus interface_one_shot"
+    ],
+    "model_stratified": "Repeat every arm comparison within each fixed checkpoint. Do not interpret two checkpoints as a random sample of model families.",
+    "repair_recovery": "Among contract one-shot cells that fail the diagnostic endpoint, report the fraction whose repair-policy terminal source passes both endpoints. This conditional estimate is descriptive because conditioning is post-generation.",
+    "order_stratified": "For one-shot comparisons, report estimates by scheduled first arm and the difference between order strata. The interaction is descriptive."
+  },
+  "uncertainty": {
+    "primary_interval": "Paired task-cluster percentile bootstrap",
+    "bootstrap_draws": 20000,
+    "bootstrap_seed": 20260719,
+    "resampling_rule": "Sample 60 task IDs with replacement. Retain both models, both replicates, all arms, technical failures, and shared-source outcomes for every sampled task.",
+    "confidence_level": 0.95,
+    "primary_support_rule": "The primary claim is supported only when the point estimate is positive and the two-sided 95 percent bootstrap interval lower bound is greater than zero.",
+    "paired_sign_flip": {
+      "role": "descriptive sensitivity analysis, not the primary decision rule",
+      "draws": 100000,
+      "seed": 20260720,
+      "cluster": "task",
+      "two_sided": true
+    },
+    "zero_variance_rule": "If all task contributions are identical, report the degenerate interval and do not replace it with a parametric interval."
+  },
+  "multiplicity": {
+    "gatekeeping": "Evaluate the primary comparison first. Only if its primary support rule is met, apply Holm correction at familywise alpha 0.05 to the two secondary arm-comparison sign-flip p-values for the primary binary outcome.",
+    "not_in_confirmatory_family": [
+      "model-stratified estimates",
+      "order interactions",
+      "repair-recovery conditioning",
+      "usable-response and diagnostic endpoints",
+      "semantic outcomes",
+      "latency and token outcomes",
+      "category subgroup estimates"
+    ]
+  },
+  "missing_and_failure_rules": {
+    "technical_failure": "Failure in intention-to-treat for every binary executable endpoint.",
+    "unusable_response": "Failure in intention-to-treat; source-dependent checks are recorded as not attempted.",
+    "missing_confirmation": "Failure unless the campaign is demonstrably incomplete, in which case the study cannot be labeled confirmatory-complete.",
+    "entire_model_campaign_failure": "Retain all scheduled failures. A primary submission still requires two terminal model campaigns; do not replace a failed frozen model after observing any formal outcome.",
+    "duplicate_source": "Reuse the one source-bound confirmation claim without reducing cell denominators.",
+    "repair_generation_failure": "Retain the last usable source and its diagnostic state; the repair-policy cell is not rerun outside the bounded policy."
+  },
+  "semantic_analysis": {
+    "rubric_status": "frozen_secondary_endpoint",
+    "blinding": "Reviewers receive task text and source with model, arm, replicate, diagnostic, confirmation, and repair history removed.",
+    "reporting": "Report first-pass agreement, adjudicated full-match rate, dimension distributions, review coverage, and arm differences with task-cluster intervals. No confirmatory p-value is assigned.",
+    "failure_to_staff_review": "Report the endpoint as not evaluated; do not substitute author-only ratings."
+  },
+  "subgroups": {
+    "task_category": "Descriptive estimates for the ten frozen oracle families and source task categories; no multiplicity-adjusted claim.",
+    "model": "Descriptive fixed-checkpoint estimates.",
+    "scheduled_order": "Descriptive internal-validity check for one-shot arms."
+  },
+  "execution_integrity": {
+    "required_before_analysis": [
+      "schedule hash validates against the frozen amendment",
+      "every planned cell has a terminal record",
+      "every attempt and raw response is retained",
+      "model manifests and checkpoint files revalidate",
+      "diagnostic reports contain no confirmation endpoint material",
+      "confirmation claims occur only after all terminal candidates exist",
+      "each confirmation report binds the claimed terminal source hash"
+    ],
+    "deviation_policy": "List every deviation and its affected cells before calculating arm outcomes. Do not silently replace, delete, or selectively rerun a formal cell.",
+    "old_corpus_role": "The prior 120-cell remote-provider corpus is exploratory development evidence and is excluded from every Q3 confirmatory estimate."
+  },
+  "reporting_precision": {
+    "rates": "Counts and denominators plus percentages to one decimal place",
+    "rate_differences": "Percentage points to two decimal places",
+    "intervals": "Percentage points to two decimal places",
+    "timings": "Median, interquartile range, and 95th percentile; no means-only latency claim"
+  },
+  "prohibited_interpretations": [
+    "Generated strategies are profitable or investment-ready",
+    "The task corpus is a random sample of quantitative strategies",
+    "Two checkpoints identify a population-wide model-family effect",
+    "Passing the author-designed runtime oracle proves complete semantic correctness",
+    "Local subprocess controls constitute a hostile-code security sandbox"
+  ],
+  "observability_at_freeze": {
+    "formal_q3_attempts_observed": 0,
+    "formal_q3_outcomes_observed": false,
+    "execution_schedule_created": false,
+    "engineering_pilots_in_confirmatory_denominator": false
+  }
+}

@@ -54,6 +54,39 @@ def test_build_run_metadata_respects_explicit_run_meta_git_disable():
     assert meta["git"] is None
 
 
+def test_build_run_metadata_uses_trusted_wrapper_git_when_local_collection_is_disabled():
+    cfg = get_config(reload=True)
+    injected = {
+        "commit": "c" * 40,
+        "branch": "paper/control-plane",
+        "dirty": True,
+    }
+
+    with patch.dict(
+        os.environ,
+        {
+            "RUN_META_GIT": "0",
+            "CODEX_GIT_IDENTITY_JSON": __import__("json").dumps(injected),
+        },
+        clear=False,
+    ):
+        with patch("core.run_metadata._git_snapshot", side_effect=AssertionError("should not collect git")):
+            meta = build_run_metadata(
+                cfg,
+                run_id="test_run",
+                start_time="20240101",
+                end_time="20241231",
+                fast_pipeline=True,
+                strategy_module="strategy_library.builtin.breakout_20",
+                strategy_meta=None,
+            )
+
+    assert meta["git"]["commit"] == injected["commit"]
+    assert meta["git"]["branch"] == injected["branch"]
+    assert meta["git"]["dirty"] is True
+    assert meta["git"]["source"] == "trusted_wrapper"
+
+
 def test_build_run_metadata_uses_provided_git_snapshot_without_collecting_again():
     cfg = get_config(reload=True)
     fake_git = {

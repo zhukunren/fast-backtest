@@ -40,27 +40,43 @@ def compare_stage_profiles(
     engine_id: str,
     baseline_samples: list[dict[str, object]],
     candidate_samples: list[dict[str, object]],
+    baseline_artifact_samples: list[dict[str, object]],
+    candidate_artifact_samples: list[dict[str, object]],
 ) -> dict[str, object]:
     baseline_decision = _logical_stage_values(baseline_samples, "decision_build")
     candidate_decision = _logical_stage_values(candidate_samples, "decision_build")
     baseline_engine = _logical_stage_values(baseline_samples, "engine_and_result_projection")
     candidate_engine = _logical_stage_values(candidate_samples, "engine_and_result_projection")
-    baseline_artifact = _logical_stage_values(baseline_samples, "artifact_projection")
-    candidate_artifact = _logical_stage_values(candidate_samples, "artifact_projection")
+    baseline_artifact = _logical_stage_values(
+        baseline_artifact_samples,
+        "artifact_projection",
+    )
+    candidate_artifact = _logical_stage_values(
+        candidate_artifact_samples,
+        "artifact_projection",
+    )
     expected = len(baseline_samples)
+    expected_artifacts = len(baseline_artifact_samples)
     comparable = all(
         bool((sample.get("profile") or {}).get("stage_comparable"))
         for sample in baseline_samples + candidate_samples
     )
-    all_values = (
+    performance_values = (
         baseline_decision,
         candidate_decision,
         baseline_engine,
         candidate_engine,
-        baseline_artifact,
-        candidate_artifact,
     )
-    if not all(len(values) == expected for values in all_values) or not comparable:
+    artifact_complete = (
+        len(candidate_artifact_samples) == expected_artifacts
+        and len(baseline_artifact) == expected_artifacts
+        and len(candidate_artifact) == expected_artifacts
+        and all(
+            bool((sample.get("profile") or {}).get("artifact_projection_exercised"))
+            for sample in baseline_artifact_samples + candidate_artifact_samples
+        )
+    )
+    if not all(len(values) == expected for values in performance_values) or not comparable or not artifact_complete:
         return {
             "ok": False,
             "comparable": False,

@@ -1,0 +1,105 @@
+{
+  "artifact_type": "q3_official_api_dual_pilot_readiness",
+  "schema_version": 1,
+  "readiness_sha256": "776908967e3b4cf7b1227698953242a0b835825a252210ee6995f15b39a5d4b9",
+  "status": "dual_provider_pilots_ready_formal_still_locked",
+  "observed_date": "2026-07-19",
+  "formal_outcomes_observed": false,
+  "included_in_confirmatory_denominator": false,
+  "pilot_amendment": {
+    "path": "paper/control_plane/q3_official_api_amendment_002e.json",
+    "file_sha256": "484b09f601f98e4e50d7e470e2400033441e9115520720947dcac65e6f8efb5d",
+    "self_sha256": "2e5e7b55fbd89710d75798f299ba5202eef217a7a6c5cc8491efc24cb3e43716"
+  },
+  "shared_request_configuration": {
+    "temperature": 0.2,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "timeout_sec": 180,
+    "seed_sent_to_provider": false,
+    "prompt_task_id": "official_api_pilot_ema_8_23_retry_exact",
+    "formal_task_id_used": false
+  },
+  "providers": [
+    {
+      "provider_id": "qwen_official",
+      "requested_model": "qwen3-coder-plus-2025-09-23",
+      "provider_configuration_sha256": "1b45fc2d5c11499f4abd318afe3895510b571f2ac6f90ae872b032dbf5d2f808",
+      "summary_path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/qwen_official/qwen3-coder-plus-2025-09-23__1b45fc2d5c11499f/pilot_summary.json",
+      "summary_file_sha256": "451eb0197eb26438b2e1b69d8c9551fd7f5b9cc926f013efc4a9c8d97c99202f",
+      "summary_self_sha256": "e99b6695ef4eba1806b642cd4c5af01652e853accbae6e26b81b102965b9c065",
+      "pilot_readiness_passed": true,
+      "pilot_readiness_errors": [],
+      "physical_http_attempt_count": 2,
+      "transport_retry_count": 0,
+      "http_statuses": [
+        200,
+        200
+      ],
+      "response_model_identity_exact": true,
+      "usage_complete": true,
+      "prompt_tokens": 720,
+      "completion_tokens": 1163,
+      "total_tokens": 1883,
+      "repairs_used": 0,
+      "interface_diagnostic_passed": false,
+      "contract_diagnostic_passed": true,
+      "evidence_file_count_excluding_summary": 22
+    },
+    {
+      "provider_id": "deepseek_official",
+      "requested_model": "deepseek-v4-pro",
+      "provider_configuration_sha256": "6c58854039fa6d39633b15984ebc096567e4448ccead006da8136c00a058b211",
+      "summary_path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/deepseek_official/deepseek-v4-pro__6c58854039fa6d39/pilot_summary.json",
+      "summary_file_sha256": "faf9a0844fc67ff5f9383b0c40264c00ebcf0b5e087ded5691840caea91f06d3",
+      "summary_self_sha256": "e927a3bceb941e35263ecdf49d2702477e4748375266ecab0b17c71b1b173d8d",
+      "pilot_readiness_passed": true,
+      "pilot_readiness_errors": [],
+      "physical_http_attempt_count": 2,
+      "transport_retry_count": 0,
+      "http_statuses": [
+        200,
+        200
+      ],
+      "response_model_identity_exact": true,
+      "usage_complete": true,
+      "prompt_tokens": 751,
+      "completion_tokens": 5302,
+      "total_tokens": 6053,
+      "repairs_used": 0,
+      "interface_diagnostic_passed": false,
+      "contract_diagnostic_passed": true,
+      "evidence_file_count_excluding_summary": 22
+    }
+  ],
+  "excluded_predecessor_pilots": {
+    "qwen_predecessor_configurations_retained": 3,
+    "deepseek_1400_token_configuration_retained": true,
+    "deepseek_1400_token_failure_class": "reasoning_consumed_the_completion_cap_before_content_generation",
+    "all_predecessors_excluded_from_formal_denominators": true,
+    "selective_deletion_or_overwrite_allowed": false
+  },
+  "implementation_verification": {
+    "official_api_adapter_sha256": "bee3c85a0c0755fb6fedb1545b28d4ad2e8bef1df301eca1d321bc41e8e6daf0",
+    "official_api_adapter_tests_sha256": "9163392193e93b4669d4afe164ecc60de689a8209a50a9e7729e09ad1d3d22cc",
+    "official_api_adapter_test_result": "23 passed",
+    "formal_runner_sha256_at_readiness_audit": "0ae1eb1eab810cb3f2c550c452d89c83f1f0216413ee46df5560b8db19d9ed1f",
+    "formal_runner_tests_sha256_at_readiness_audit": "fd5c7f504e9897c3d994cbc560d707b1e4e7ede67bb67ce34196f2e6afc7ff14",
+    "formal_runner_test_result": "15 passed",
+    "analysis_runner_sha256_at_readiness_audit": "c46c8245a39825265f0fd0d1ccfce67967a6a7562be3168dea3d4ccc04ee4123",
+    "analysis_runner_tests_sha256_at_readiness_audit": "4f4a194352f676843b2e4bdc7384b2bd36ed5f38491e274db551e7b79da14175",
+    "analysis_runner_test_result": "6 passed",
+    "blinded_review_runner_sha256_at_readiness_audit": "2db0e47296db203a7c2d37e63cea16938cd95b1fe08337e65c5e120e470e3bb1",
+    "blinded_review_tests_sha256_at_readiness_audit": "4eaed78ca618620d9ce6bc7bec71b40466030e751249b6467102a814d1f3896f",
+    "blinded_review_test_result": "9 passed"
+  },
+  "formal_freeze_blockers": [
+    "external_preregistration_receipt",
+    "hidden_fixture_independent_custodian_commitment",
+    "independent_semantic_reviewer_commitment_1",
+    "independent_semantic_reviewer_commitment_2",
+    "deterministic_preregistration_bundle",
+    "final_A003_and_post_A003_schedule"
+  ],
+  "formal_generation_allowed": false
+}

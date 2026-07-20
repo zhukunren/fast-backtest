@@ -5,14 +5,58 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
+
+from core.research_identity import stable_hash
 
 
 DEFAULT_CAMPAIGN_DB = Path("output/codex_campaigns/campaigns.sqlite3")
+_SENSITIVE_CONTRACT_KEYS = ("password", "passwd", "pwd", "secret", "token", "api_key", "apikey")
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _normalize_research_contract(value: Mapping[str, Any] | None) -> dict[str, Any]:
+    if value is None:
+        return {}
+    payload = json.loads(json.dumps(dict(value), ensure_ascii=True, sort_keys=True, default=str))
+    if not isinstance(payload, dict):
+        raise ValueError("research contract must be a JSON object")
+
+    def _find_sensitive(item: Any, prefix: str = "") -> str:
+        if isinstance(item, dict):
+            for raw_key, nested in item.items():
+                key = str(raw_key)
+                path = f"{prefix}.{key}" if prefix else key
+                if any(part in key.casefold() for part in _SENSITIVE_CONTRACT_KEYS):
+                    return path
+                found = _find_sensitive(nested, path)
+                if found:
+                    return found
+        elif isinstance(item, list):
+            for index, nested in enumerate(item):
+                found = _find_sensitive(nested, f"{prefix}[{index}]")
+                if found:
+                    return found
+        return ""
+
+    sensitive_key = _find_sensitive(payload)
+    if sensitive_key:
+        raise ValueError(f"research contract contains a sensitive key: {sensitive_key}")
+    return payload
+
+
+def _require_research_contract(campaign: sqlite3.Row, research_contract: Mapping[str, Any] | None) -> None:
+    expected = str(campaign["research_contract_sha256"] or "").strip()
+    if not expected:
+        return
+    actual_payload = _normalize_research_contract(research_contract)
+    if not actual_payload:
+        raise ValueError("campaign requires a research contract")
+    if stable_hash(actual_payload) != expected:
+        raise ValueError("research contract does not match the pre-registered campaign contract")
 
 
 @contextmanager
@@ -40,6 +84,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             max_candidates INTEGER NOT NULL,
             familywise_alpha REAL NOT NULL,
             sealed_protocol_sha256 TEXT NOT NULL,
+            research_contract_json TEXT NOT NULL DEFAULT '{}',
+            research_contract_sha256 TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             frozen_at TEXT
         );
@@ -89,6 +135,10 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(campaigns)").fetchall()}
     if "sealed_protocol_sha256" not in columns:
         conn.execute("ALTER TABLE campaigns ADD COLUMN sealed_protocol_sha256 TEXT NOT NULL DEFAULT ''")
+    if "research_contract_json" not in columns:
+        conn.execute("ALTER TABLE campaigns ADD COLUMN research_contract_json TEXT NOT NULL DEFAULT '{}'")
+    if "research_contract_sha256" not in columns:
+        conn.execute("ALTER TABLE campaigns ADD COLUMN research_contract_sha256 TEXT NOT NULL DEFAULT ''")
 
 
 def initialize_campaign(
@@ -98,6 +148,7 @@ def initialize_campaign(
     max_candidates: int,
     sealed_protocol_sha256: str,
     familywise_alpha: float = 0.05,
+    research_contract: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     campaign_id = str(campaign_id or "").strip()
     if not campaign_id:
@@ -109,18 +160,23 @@ def initialize_campaign(
     sealed_protocol_sha256 = str(sealed_protocol_sha256 or "").strip().casefold()
     if len(sealed_protocol_sha256) != 64 or any(char not in "0123456789abcdef" for char in sealed_protocol_sha256):
         raise ValueError("sealed_protocol_sha256 must be a 64-character hexadecimal SHA-256")
+    contract_payload = _normalize_research_contract(research_contract)
+    contract_sha256 = stable_hash(contract_payload) if contract_payload else ""
+    contract_json = json.dumps(contract_payload, ensure_ascii=True, sort_keys=True)
     with _connection(path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         try:
             conn.execute(
-                "INSERT INTO campaigns(campaign_id,status,max_candidates,familywise_alpha,sealed_protocol_sha256,created_at) "
-                "VALUES(?,?,?,?,?,?)",
+                "INSERT INTO campaigns(campaign_id,status,max_candidates,familywise_alpha,sealed_protocol_sha256,"
+                "research_contract_json,research_contract_sha256,created_at) VALUES(?,?,?,?,?,?,?,?)",
                 (
                     campaign_id,
                     "open",
                     int(max_candidates),
                     float(familywise_alpha),
                     sealed_protocol_sha256,
+                    contract_json,
+                    contract_sha256,
                     _now(),
                 ),
             )
@@ -162,8 +218,14 @@ def get_campaign(path: str | Path, *, campaign_id: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             payload["payload"] = {}
         attempt_payloads.append(payload)
+    campaign_payload = dict(row)
+    raw_contract = str(campaign_payload.pop("research_contract_json", "{}") or "{}")
+    try:
+        campaign_payload["research_contract"] = json.loads(raw_contract)
+    except json.JSONDecodeError:
+        campaign_payload["research_contract"] = {}
     return {
-        **dict(row),
+        **campaign_payload,
         "candidate_count": len(candidates),
         "attempt_count": len(attempt_payloads),
         "candidates": [dict(item) for item in candidates],
@@ -180,6 +242,7 @@ def register_candidate(
     candidate_id: str,
     source_sha256: str,
     module: str,
+    research_contract: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     candidate_id = str(candidate_id or "").strip()
     source_sha256 = str(source_sha256 or "").strip()
@@ -191,6 +254,7 @@ def register_candidate(
             campaign = conn.execute("SELECT * FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
             if campaign is None:
                 raise KeyError(f"campaign not found: {campaign_id}")
+            _require_research_contract(campaign, research_contract)
             existing = conn.execute(
                 "SELECT source_sha256 FROM candidates WHERE campaign_id=? AND candidate_id=?",
                 (campaign_id, candidate_id),
@@ -221,6 +285,20 @@ def register_candidate(
         except Exception:
             conn.rollback()
             raise
+    return get_campaign(path, campaign_id=campaign_id)
+
+
+def verify_research_contract(
+    path: str | Path,
+    *,
+    campaign_id: str,
+    research_contract: Mapping[str, Any],
+) -> dict[str, Any]:
+    with _connection(path) as conn:
+        campaign = conn.execute("SELECT * FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
+        if campaign is None:
+            raise KeyError(f"campaign not found: {campaign_id}")
+        _require_research_contract(campaign, research_contract)
     return get_campaign(path, campaign_id=campaign_id)
 
 
@@ -366,4 +444,5 @@ __all__ = [
     "initialize_campaign",
     "record_attempt",
     "register_candidate",
+    "verify_research_contract",
 ]

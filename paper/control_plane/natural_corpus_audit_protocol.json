@@ -1,0 +1,66 @@
+{
+  "artifact_type": "retrospective_natural_corpus_audit_protocol",
+  "corpus": {
+    "analysis_sha256": "6e5ecca98d5897989f8f746b4789badcaf74ba6eee54441754154bdcd2ada55b",
+    "conditions": [
+      "minimal_interface",
+      "control_plane_contract"
+    ],
+    "expected_source_count": 120,
+    "role": "previously observed development corpus; not confirmatory data"
+  },
+  "layers": [
+    "python_compile",
+    "ruff_E9_F63_F7_F82",
+    "original_static_security_hard_gate",
+    "structural_candidate_screen",
+    "security_preflight",
+    "native_v1_load",
+    "bounded_generic_runtime_checks"
+  ],
+  "repository_controls": {
+    "role": "same-repository attainability calibration; not external clean labels",
+    "selection": "all non-private .py files below strategy_library/{builtin,custom,generated,validated}, excluding __init__.py and common.py"
+  },
+  "runtime_oracle": {
+    "checks": [
+      "syntax_ok",
+      "static_contract_ok",
+      "security_ok",
+      "native_v1_load",
+      "input_frame_unchanged",
+      "output_schema_valid",
+      "deterministic_output",
+      "row_order_invariant",
+      "prefix_causal",
+      "short_history_safe"
+    ],
+    "execution_boundary": "trusted local subprocess after syntax and security preflight; not a sandbox",
+    "fixture_scope": "one deterministic synthetic single-stock frame; no task oracle or canonical backtest"
+  },
+  "schema_version": 1,
+  "specified_date": "2026-07-19",
+  "status": "post_hoc_specification",
+  "structural_candidate_screen": {
+    "non_guarantees": [
+      "Strategy inheritance or factory semantics",
+      "zero-argument construction",
+      "complete metadata parsing",
+      "native loading",
+      "strategy correctness"
+    ],
+    "requirements": [
+      "top-level Strategy class or assignment name",
+      "literal string or nonempty list/tuple in STRATEGY_META.sort_spec",
+      "resolvable top-level import modules"
+    ]
+  },
+  "supported_claim_scope": "descriptive construct-validity audit of the fixed 120-source corpus and same-repository controls",
+  "unsupported_claims": [
+    "prospective model effect",
+    "population accuracy or specificity",
+    "complete semantic correctness",
+    "profitability",
+    "sandbox security"
+  ]
+}

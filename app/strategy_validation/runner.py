@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 
 from backtest.result import CurvePayload, RunResult
 from config import AppConfig, apply_config_overrides
+from core.research_identity import panel_data_identity
 
 from ..backtest_session_service import BacktestSessionOutcome
 from ..diagnostics.snapshot import build_diagnostic_snapshot
@@ -148,6 +149,7 @@ def run_validation_case(
             "end_time": cfg.backtest.end_time,
         },
         "overrides": _serialize_mapping(merged_overrides),
+        "data_identity": panel_data_identity(cfg, verify_content=True),
         "stock_code_list": list(case.stock_code_list or ()),
         "result": _result_payload(outcome.result),
         "diagnostics": diagnostics_report,

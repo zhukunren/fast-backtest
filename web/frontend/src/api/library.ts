@@ -14,8 +14,8 @@ import type {
   TradesPayload,
 } from '../types/library'
 
-export function fetchLibraryCatalog(): Promise<LibraryCatalogResponse> {
-  return getJson<LibraryCatalogResponse>('/api/library')
+export function fetchLibraryCatalog(signal?: AbortSignal): Promise<LibraryCatalogResponse> {
+  return getJson<LibraryCatalogResponse>('/api/library', signal)
 }
 
 export function fetchLibraryHealth(): Promise<LibraryHealthResponse> {
@@ -26,8 +26,8 @@ export function fetchLibraryDetail(name: string): Promise<LibraryDetailResponse>
   return getJson<LibraryDetailResponse>(`/api/library/${encodeURIComponent(name)}/detail`)
 }
 
-export function fetchLibraryNetValue(name: string): Promise<NetValuePayload> {
-  return getJson<NetValuePayload>(`/api/library/${encodeURIComponent(name)}/net_value`)
+export function fetchLibraryNetValue(name: string, signal?: AbortSignal): Promise<NetValuePayload> {
+  return getJson<NetValuePayload>(`/api/library/${encodeURIComponent(name)}/net_value`, signal)
 }
 
 export function fetchLibraryTrades(name: string): Promise<TradesPayload> {
@@ -54,8 +54,8 @@ export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse>
   return getJson<LibraryReviewResponse>(`/api/library/${encodeURIComponent(name)}/review`)
 }
 
-export function fetchEnhancedCompare(names: string[]): Promise<EnhancedCompareResponse> {
-  return getJson<EnhancedCompareResponse>(`/api/compare/enhanced?names=${encodeURIComponent(names.join(','))}`)
+export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
+  return getJson<EnhancedCompareResponse>(`/api/compare/enhanced?names=${encodeURIComponent(names.join(','))}`, signal)
 }
 
 export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {

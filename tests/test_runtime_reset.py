@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from runtime_lifecycle.reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
+from trading.market_rules import is_st_stock, register_st_codes
 
 
 def setup_function() -> None:
@@ -27,6 +28,16 @@ def test_runtime_reset_clears_explicit_process_globals() -> None:
     assert "data.mysql_support.clear_mysql_engine_cache" in executed
     assert "data.trade_calendar.clear_trade_calendar_cache" in executed
     assert "core.validation.clear_validation_cache" in executed
+    assert "trading.market_rules.clear_st_codes" in executed
+
+
+def test_runtime_reset_clears_registered_st_codes() -> None:
+    register_st_codes({"000001.SZ"})
+    assert is_st_stock("000001.SZ") is True
+
+    reset_runtime_state()
+
+    assert is_st_stock("000001.SZ") is False
 
 
 def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runtime_state() -> None:

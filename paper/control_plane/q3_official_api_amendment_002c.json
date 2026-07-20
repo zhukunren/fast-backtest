@@ -1,0 +1,231 @@
+{
+  "amendment_id": "Q3-A002c-exact-retry-official-api-excluded-pilot-authorization",
+  "amendment_sha256": "86686aa5ee7c52cf6b4ce6e11d8acb863e487318193c742d9649ec42cc0f49fb",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "pending_excluded_pilots",
+  "created_date": "2026-07-19",
+  "amends": {
+    "official_api_amendment_002b": {
+      "path": "paper/control_plane/q3_official_api_amendment_002b.json",
+      "file_sha256": "f7d79c7c422904b02d510970b0d06990e4a38a39803b19c8c1c7905e53f75634",
+      "self_sha256": "f1dcee6b58123c84aae76f8bfeb8f62d3bc6e4b8e1d2419942015e93be5268b6",
+      "preserved_byte_for_byte": true
+    }
+  },
+  "non_retroactivity": {
+    "prior_amendments_modified": false,
+    "prior_pilots_overwritten_or_reused": false,
+    "formal_official_api_outcomes_observed_before_this_amendment": false,
+    "formal_schedule_existed_at_freeze": false,
+    "reason": "A post-pilot audit found that the adapter treated every HTTP status at or above 500 as transient, while the frozen policy permits only 500, 502, 503, and 504. The adapter and pilot task ID were changed before any formal generation."
+  },
+  "authorization_scope": {
+    "authorization_date": "2026-07-19",
+    "api_fees_accepted": true,
+    "official_api_calls_authorized": true,
+    "providers_authorized": [
+      "qwen_official"
+    ],
+    "providers_authorized_in_principle": [
+      "qwen_official",
+      "deepseek_official"
+    ],
+    "metadata_only_catalog_requests_authorized": [
+      "deepseek_official"
+    ],
+    "deepseek_generation_endpoint_authorized_by_this_amendment": false,
+    "excluded_engineering_pilot_only": true,
+    "formal_generation_authorized": false
+  },
+  "prior_excluded_pilots": [
+    {
+      "task_id": "official_api_pilot_ema_8_23",
+      "provider_id": "qwen_official",
+      "summary_self_sha256": "2365a17e661ac35b84f3e57c1a5b22cca1c93f65898a89579dba4da79b120e50",
+      "runner_file_sha256": "7ae29f53313af5bc0888e7dda6d3618c4bb81fc71706f9819043de9992984618",
+      "included_in_confirmatory_denominator": false,
+      "usable_as_current_freeze_readiness_evidence": false,
+      "reason": "Predates the hardened evidence and endpoint controls."
+    },
+    {
+      "task_id": "official_api_pilot_ema_8_23_hardened",
+      "provider_id": "qwen_official",
+      "path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_hardened/official_api/qwen_official/qwen3-coder-plus-2025-09-23__4f80e412d6a19737/pilot_summary.json",
+      "file_sha256": "08bf4ba338cc64b60a1ee7ed4c8c6d65343087ff243ec308c6f3ee51aeade253",
+      "summary_self_sha256": "6f7d76c3c757260ad239409488894c0560ab453e63e1d9a2c3f20b442d171a45",
+      "runner_file_sha256": "e44e6ae9a9df7cfeafb39a4a32e810f332ee7b7576bc5ef891324a83d6fc2d1a",
+      "amendment_file_sha256_at_pilot": "f7d79c7c422904b02d510970b0d06990e4a38a39803b19c8c1c7905e53f75634",
+      "physical_http_attempt_count": 2,
+      "included_in_confirmatory_denominator": false,
+      "usable_as_current_freeze_readiness_evidence": false,
+      "reason": "Complete evidence, but its adapter retry set was broader than the frozen interruption policy."
+    }
+  ],
+  "design_bindings": {
+    "parent_protocol": {
+      "path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+    },
+    "tasks": {
+      "path": "paper/control_plane/q3_tasks.json",
+      "sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+      "formal_task_ids_allowed_in_pilot": false
+    },
+    "oracle_manifest": {
+      "path": "paper/control_plane/q3_oracle_manifest.json",
+      "sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5"
+    },
+    "analysis_plan": {
+      "path": "paper/control_plane/q3_analysis_plan.json",
+      "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+    },
+    "analysis_addendum": {
+      "path": "paper/control_plane/q3_official_api_analysis_addendum_002.json",
+      "file_sha256": "cf63376a4b7ac91f1833a4c44456f6be637c8250d326bd77844776d1d77a2098",
+      "self_sha256": "942d505b42909a64c673b743ea0423ddd52b5f30d28a77109a26048fc8549b53"
+    },
+    "semantic_rubric": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f"
+    },
+    "qwen_catalog": {
+      "path": "paper/control_plane/provider_manifests/qwen_official_catalog.json",
+      "file_sha256": "b061775fbf27b4f3bd2fa90f9282a5aa489009a93a5b0358fedca536deb8d1fa",
+      "selected_model": "qwen3-coder-plus-2025-09-23"
+    }
+  },
+  "implementation_bindings": {
+    "official_api_adapter": {
+      "path": "tools/paper_official_api_experiment.py",
+      "sha256": "bee3c85a0c0755fb6fedb1545b28d4ad2e8bef1df301eca1d321bc41e8e6daf0"
+    },
+    "official_api_adapter_tests": {
+      "path": "tests/test_paper_official_api_experiment.py",
+      "sha256": "9163392193e93b4669d4afe164ecc60de689a8209a50a9e7729e09ad1d3d22cc",
+      "verification": "23 passed before this amendment was frozen"
+    },
+    "runtime_oracle": {
+      "path": "tools/paper_runtime_conformance.py",
+      "sha256": "4d2accf1050ff1d548d2ace53e390ea5facd6ad91e148502b856c0abaf63f1fc",
+      "schema_version": 3
+    }
+  },
+  "engineering_pilot": {
+    "allowed": true,
+    "confirmation_is_local_only": true,
+    "formal_q3_task_ids_allowed": false,
+    "included_in_confirmatory_denominator": false,
+    "maximum_logical_generation_calls_per_provider": 4,
+    "maximum_physical_http_attempts_per_provider": 8,
+    "pilot_task": {
+      "id": "official_api_pilot_ema_8_23_retry_exact",
+      "category": "excluded_engineering_pilot",
+      "oracle_family": "trend_crossover"
+    },
+    "required_providers": [
+      "qwen_official"
+    ],
+    "readiness_is_outcome_independent": true,
+    "confirmation_scope": "sacrificial_pilot_generic"
+  },
+  "providers": [
+    {
+      "provider_id": "qwen_official",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": [
+        "QWEN_API_KEY"
+      ],
+      "model": "qwen3-coder-plus-2025-09-23",
+      "accepted_response_models": [
+        "qwen3-coder-plus-2025-09-23"
+      ],
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "exact-retry-excluded-pilot-authorized"
+    },
+    {
+      "provider_id": "deepseek_official",
+      "base_url": "https://api.deepseek.com",
+      "api_key_env": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "model": "deepseek-chat",
+      "accepted_response_models": [
+        "deepseek-chat"
+      ],
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "not-executable-until-rotated-credential-and-authenticated-catalog"
+    }
+  ],
+  "security_response_and_retry_contract": {
+    "environment_proxy_trust": false,
+    "redirects_allowed": false,
+    "api_key_values_must_never_be_serialized": true,
+    "strict_json_duplicate_keys_rejected": true,
+    "strict_json_nonfinite_numbers_rejected": true,
+    "response_model_must_equal_requested_model": true,
+    "assistant_role_must_be_assistant": true,
+    "finish_reason_must_be_stop": true,
+    "refusals_and_tool_calls_allowed": false,
+    "salvage_allowed": false,
+    "malformed_success_retry_allowed": false,
+    "maximum_transport_retries_per_logical_call": 1,
+    "retryable_http_statuses": [
+      408,
+      429,
+      500,
+      502,
+      503,
+      504
+    ],
+    "all_other_http_statuses_retryable": false,
+    "maximum_retry_after_sec": 30.0,
+    "default_retry_delay_sec": 1.0
+  },
+  "execution_freeze_gate": {
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_creation_allowed": false,
+    "blocking_fields": [
+      "engineering_pilot.qwen_official",
+      "deepseek_official.exposed_credential_revocation_attestation",
+      "deepseek_official.rotated_credential_local_presence",
+      "deepseek_official.authenticated_catalog_manifest",
+      "deepseek_official.successor_pilot_amendment",
+      "engineering_pilot.deepseek_official",
+      "formal_runner_binding",
+      "formal_analysis_runner_binding",
+      "blinded_review_exporter_binding",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "external_preregistration_timestamp",
+      "q3_official_api_amendment_003"
+    ]
+  },
+  "formal_budget_ceiling_after_q3_a003": {
+    "logical_generation_calls_per_provider": 480,
+    "logical_generation_calls_total": 960,
+    "physical_http_attempts_per_provider": 960,
+    "physical_http_attempts_total": 1920,
+    "current_permission_to_consume_formal_budget": false
+  },
+  "observability_at_freeze": {
+    "prior_qwen_generation_attempt_count": 4,
+    "exact_retry_qwen_generation_attempt_count": 0,
+    "deepseek_official_generation_attempt_count": 0,
+    "formal_official_api_generation_attempt_count": 0,
+    "formal_schedule_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file; use a successor amendment for any later credential, catalog, pilot, implementation, commitment, or formal authorization.",
+    "prior_artifact_overwrite_allowed": false,
+    "prior_artifact_deletion_allowed": false
+  }
+}

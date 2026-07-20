@@ -38,6 +38,30 @@ python tools/run_curated_regression.py --group e2e
 python tools/run_curated_regression.py --group gate --dry-run
 ```
 
+## 论文证据
+
+- `tools/paper_codex_conformance.py`：执行冻结的双条件 Codex authoring 实验；远程调用需要显式配置的自定义 provider，并消耗配额。
+- `tools/paper_codex_analysis.py`：fail-closed 审计 120 个 cell 的 prompt、结果、事件流、唯一 thread、模型/CLI 身份，并生成任务聚类统计。
+- `tools/paper_control_plane_benchmark.py`：运行固定 fault corpus 的四配置组件消融、9 项 campaign 违规注入、10 次静态证据 replay、10 个独立进程的真实 V1 离线 fixture replay，以及本地 preflight 开销测量。
+- `tools/paper_natural_corpus_audit.py`：按旧分析清单逐项校验 120 个原始结果哈希，执行 Ruff、浅层结构筛查与独立进程 native-load 后验审计，并绑定后验协议、evaluator 文件、运行环境和 Git 身份；该语料不是新的确认集。
+- `tools/paper_runtime_oracle.py`：对单个候选运行 native V1 加载、输入不变性、确定性、乱序一致性、短历史和 prefix-causality 有界黑盒检查；单股票合成 fixture 不代表完整语义或 canonical backtest。
+- `tools/paper_research_governance_simulation.py`：运行固定设计的 known-null、known-signal 和 integrity-stress 治理机制模拟；结果不是市场或盈利证据。
+- `tools/export_paper_review_bundle.py`：按显式 allowlist 导出匿名审稿材料，校验路径边界并扫描凭据、私钥、非公开 provider URL 和本机绝对路径；导出前还会核对论文 artifact manifest 的文件集合、字节数和 SHA-256，再生成确定性 ZIP。
+- `tools/paper_official_api_formal.py`：V1-only 官方 API 确认实验 runner；A003 后确定性派生顺序，执行 720-cell ITT campaign、bounded repair、transport pause、全局 terminal barrier、独立 custodian release、hidden confirmation 与递归证据绑定。任何准入材料缺失时必须在网络请求前失败。
+- `tools/paper_q3_official_analysis.py`：从完整 campaign 根目录重建确认分析，并直接重放外部登记 metadata、独立 archive 下载、冻结源覆盖和 registration/A003/campaign 时间顺序；裸 `--input` 只能生成 descriptive/non-confirmatory 报告，确认状态要求重新校验全部正式证据链。
+- `tools/paper_q3_blinded_review.py`：生成不暴露 provider/arm/replicate 的 reviewer packet，冻结两份独立首轮评分并保留 adjudication 证据链。
+- `tools/paper_q3_preregistration_bundle.py`：用显式 allowlist 构造确定性预注册 ZIP，并验证 OSF Registration 或 Zenodo published record、远端 metadata 与独立重新下载的 archive hash。
+
+```powershell
+python tools/paper_codex_analysis.py --json-out paper/control_plane/evidence/llm_conformance_analysis.json
+python tools/paper_control_plane_benchmark.py --output paper/control_plane/evidence/control_plane_benchmark.json
+python tools/paper_natural_corpus_audit.py
+python -m pytest tests/test_paper_official_api_formal.py tests/test_paper_q3_official_analysis.py tests/test_paper_q3_blinded_review.py tests/test_paper_q3_preregistration_bundle.py -q
+python tools/export_paper_review_bundle.py --repo-root . --output-dir output/paper_review_bundle --zip-path output/paper_review_bundle.zip
+```
+
+正式 Q3 campaign 当前仍锁定；不得用伪造的外部登记、custodian 或 reviewer 材料绕过准入，也不得把 excluded pilot 计入 720-cell 确认分母。凭据只从本机环境变量读取，任何值都不得进入命令参数、日志或研究 artifact。
+
 ## Artifact generation 运维
 
 - `tools/inspect_run_artifacts.py`：既可检查旧 run metadata/protocol 文件，也可通过 generation reader 校验当前或指定 generation。
@@ -54,7 +78,9 @@ python tools/manage_artifact_generations.py --output-root output activate <gener
 direct run 的 inspector scope 为 `run_result_only`，完整 application session 为 `session_complete`。
 `FAST_PIPELINE=1` 不发布 result generation；`run_log`/`run_events` 是 `external_append_only`，不受
 immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作为真实 release rollback drill
-的替代证据。Web 固定路径 cache 仍待 D4 integration/full rebuild。
+的替代证据。Web cache 已完成 14/14 真实策略 generation 全量重建；D4 harness 也已有隔离候选
+generation 的完整旧 release rollback drill。Attempt 3 已绑定并通过这两项证据，但性能 CI
+仍有 `inconclusive`，因此尚不能完成 D4。
 
 ## 公开包发布校验
 
@@ -94,6 +120,8 @@ python tools/smoke_remote_install.py --version 0.1.0a0
 - `tools/compare_post_burst_reclaim_paths.py`：`codex_post_burst_quiet_reclaim` 专用路径一致性对比；用同一份 Parquet 行情对比 `source_off_like` 逐股路径和 `panel_signals` 快路径，避免无 MySQL 密码时无法验证迁移。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
+- `tools/v1_d4_release_evidence.py`：V1 装配式切换的正式候选证据入口；绑定五引擎真实数据
+  语义/确定性、配对性能与 RSS、artifact writer、固定 TopN、Web cache 全量重建和真实 rollback drill。
 
 ```powershell
 python tools/perf_smoke.py --repeat-runs 3
@@ -107,6 +135,44 @@ python tools/compare_post_burst_reclaim_paths.py --stock-limit 0 --n-jobs 24
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```
+
+### V1 D4 正式证据
+
+正式协议已经冻结，Attempt 3 已完成 32 对采样，但报告按 fail-closed 规则返回失败。默认运行
+32 个 AB/BA 交错配对，正式合同最低
+15 对；旧、新 release 各自独立预热，每个 probe 另丢弃 1 次同进程 warmup。五引擎的样本内
+计时迭代下限依次为 `legacy=3`、`slot=6`、`slot_broker=6`、`broker=3`、
+`fixed_rebalance=12`。wall 与适用的 decision gate 为 2%，RSS 为 5%；
+`engine_run + result_projection` 的允许增量为 `max(旧版中位数的 10%, 20ms)`。
+
+每个 probe 从已哈希 Parquet panel 的 `trade_date` 生成排序、去重的本地
+`local_data/trade_calendar.csv`；calendar frame 快照和文件 SHA-256 一并进入 input identity，
+禁止每轮通过远端服务查询交易日。正式默认 `cpu_affinity_index=2`，旧、新 release 固定到同一
+逻辑 CPU；Windows 仍使用 `ABOVE_NORMAL` 优先级。
+
+报告同时保留中位数、均值、去掉一快一慢后的均值、标准差、CV 和 min/max，并使用精确二项
+order-statistic 配对中位数 CI；CI 触及或跨越门槛即为 `inconclusive`。RSS 每 10ms 采样完整
+进程树并保留已发现的短命子进程。无落盘 wall/stage/RSS 配对全部完成后，才按每个 engine、
+每个 release 各 3 次执行真实 artifact writer，避免落盘和扫描干扰性能样本。
+
+正式运行使用单线程数学库环境。每个性能进程启动前最多等待 600 秒，要求全机 CPU 不高于
+20%；运行期间每 100ms 采样全机 CPU，只有 `mean<=35%` 且 `p95<=50%` 的样本有效。任一
+release 无效时保留该次目录并重跑整对，正式协议每对最多尝试 10 次，耗尽后 fail closed。
+10ms 完整进程树 RSS 采样保持不变。Attempt 3 报告位于
+`output/tools/v1_d4/strict_formal_final_20260717.json`，不得被后续尝试覆盖。
+
+Attempt 3 为 `status=failed`、`evidence_ok=false`。候选/基线身份稳定，五引擎的语义、输入身份、
+确定性、RSS 与 `engine_run + result_projection` 均通过，artifact writer 均已执行；固定 TopN、
+Web 14/14 supporting evidence 和真实 rollback drill 也通过。`broker`、`fixed_rebalance` 整体通过；
+`legacy`、`slot`、`slot_broker` 的 wall 与 gated decision 都是 `inconclusive`，其精确配对中位数
+CI 触及或跨越 1.02 门槛。D4 因此仍为 `in progress`，D5 为 `not started`；后续正式尝试必须
+使用新的唯一输出目录。
+
+探索报告 `output/tools/v1_d4/explore_guarded_slot_broker_15_20260717.json` 使用新 guard 对
+`slot_broker` 运行 15 对：paired wall 中位比 `0.9740`、CI 上界 `0.9882`、CV `0.0178`；
+paired decision 中位比 `0.9922`、CI 上界 `1.0055`、CV `0.0175`。其中 5 对发生环境重试，
+最高到第 3 次。该报告为 `status=smoke_only` 且只覆盖单 engine，仅是 exploratory/smoke，
+不能替代五引擎正式报告，也不能完成 D4。
 
 CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普通用户安装仍使用 `requirements.txt`/`pyproject.toml` 的兼容下界；复现 CI 时追加 `-c constraints-ci.txt`。
 

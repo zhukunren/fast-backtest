@@ -17,6 +17,7 @@ def _runtime_reset_callbacks(
     from core.validation import clear_validation_cache
     from data.mysql_support import clear_mysql_engine_cache
     from data.trade_calendar import clear_trade_calendar_cache
+    from trading.market_rules import clear_st_codes
 
     callbacks: list[tuple[str, ResetCallback]] = [
         (
@@ -35,6 +36,7 @@ def _runtime_reset_callbacks(
         ("core.validation.clear_validation_cache", clear_validation_cache),
         ("data.mysql_support.clear_mysql_engine_cache", clear_mysql_engine_cache),
         ("data.trade_calendar.clear_trade_calendar_cache", clear_trade_calendar_cache),
+        ("trading.market_rules.clear_st_codes", clear_st_codes),
     ]
     if clear_strategy_cache:
         from core.strategy_runtime import clear_loaded_strategy_cache

@@ -1,0 +1,103 @@
+{
+  "amendment_id": "Q3-A002f-credential-provenance-audit-correction",
+  "amendment_sha256": "c05ec2238abbe385a69624dda3755ccf553bf5c5f5f10140d6db301626ff76d6",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "blocked_pending_verified_credential_rotation",
+  "created_date": "2026-07-19",
+  "amends": {
+    "official_api_amendment_002e": {
+      "path": "paper/control_plane/q3_official_api_amendment_002e.json",
+      "file_sha256": "484b09f601f98e4e50d7e470e2400033441e9115520720947dcac65e6f8efb5d",
+      "self_sha256": "2e5e7b55fbd89710d75798f299ba5202eef217a7a6c5cc8491efc24cb3e43716",
+      "preserved_byte_for_byte": true
+    }
+  },
+  "non_retroactivity": {
+    "prior_amendments_modified": false,
+    "prior_pilot_evidence_modified_or_deleted": false,
+    "formal_official_api_outcomes_observed_before_this_correction": false,
+    "formal_schedule_existed_at_this_correction": false,
+    "q3_a003_existed_at_this_correction": false
+  },
+  "audit_finding": {
+    "finding_type": "unsupported_credential_rotation_attestation",
+    "affected_artifact": {
+      "path": "paper/control_plane/q3_official_api_amendment_002d.json",
+      "file_sha256": "ccad5d604962f1e8365a65273cd804cd49683906625da658f149f186da05943e",
+      "self_sha256": "c4cb78194fb6abebca3db42443f63c178f23b37b5ed9e96f36f866998da9b353"
+    },
+    "unsupported_claim": "The user confirmed that the exposed DeepSeek credential was revoked and replaced.",
+    "audit_basis": "The retained user-visible conversation contains a plaintext DeepSeek credential but no subsequent user statement confirming revocation or replacement. Environment-variable presence, an authenticated catalog response, and successful generation responses do not prove that the visible credential was revoked or that the machine-scope value is different.",
+    "research_integrity_effect": "The affected attestation is not admissible as formal governance evidence. It does not invalidate retained transport or model-response evidence, but it cannot satisfy a security prerequisite or unlock formal generation.",
+    "credential_value_compared_or_hashed_during_audit": false
+  },
+  "retained_excluded_pilot_evidence": [
+    {
+      "provider_id": "qwen_official",
+      "task_id": "official_api_pilot_ema_8_23_retry_exact",
+      "path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/qwen_official/qwen3-coder-plus-2025-09-23__1b45fc2d5c11499f/pilot_summary.json",
+      "file_sha256": "451eb0197eb26438b2e1b69d8c9551fd7f5b9cc926f013efc4a9c8d97c99202f",
+      "summary_self_sha256": "e99b6695ef4eba1806b642cd4c5af01652e853accbae6e26b81b102965b9c065",
+      "max_tokens": 4096,
+      "technical_readiness_passed": true,
+      "credential_provenance_blocked": false,
+      "included_in_confirmatory_denominator": false
+    },
+    {
+      "provider_id": "deepseek_official",
+      "task_id": "official_api_pilot_ema_8_23_retry_exact",
+      "path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/deepseek_official/deepseek-v4-pro__6c58854039fa6d39/pilot_summary.json",
+      "file_sha256": "faf9a0844fc67ff5f9383b0c40264c00ebcf0b5e087ded5691840caea91f06d3",
+      "summary_self_sha256": "e927a3bceb941e35263ecdf49d2702477e4748375266ecab0b17c71b1b173d8d",
+      "max_tokens": 4096,
+      "technical_readiness_passed": true,
+      "credential_provenance_blocked": true,
+      "included_in_confirmatory_denominator": false
+    }
+  ],
+  "credential_remediation": {
+    "plaintext_credential_in_conversation_must_be_treated_as_exposed": true,
+    "exposed_credential_revocation_confirmed": false,
+    "replacement_credential_local_presence_observed": true,
+    "replacement_credential_identity_or_difference_proven": false,
+    "credential_value_must_not_be_sent_in_chat_or_persisted": true,
+    "required_user_action": "Revoke the exposed credential in the DeepSeek console, create a replacement, set only the local DEEPSEEK_API_KEY environment variable, and explicitly confirm completion without disclosing the value.",
+    "successor_rule": "After explicit user confirmation, a successor amendment may clear the credential-provenance blocker and retain the existing excluded technical pilot. No pilot outcome may be reclassified into the formal denominator. A fresh authenticated catalog observation is recommended immediately before formal scheduling."
+  },
+  "authorization_scope": {
+    "new_api_calls_authorized_by_this_correction": false,
+    "new_excluded_pilot_generation_authorized": false,
+    "formal_generation_authorized": false,
+    "schedule_creation_authorized": false,
+    "credential_values_retained": false
+  },
+  "execution_freeze_gate": {
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_creation_allowed": false,
+    "blocking_fields": [
+      "deepseek_official.exposed_credential_revocation_user_confirmation",
+      "deepseek_official.replacement_credential_local_only_confirmation",
+      "fresh_pre_schedule_provider_catalogs",
+      "deterministic_preregistration_bundle",
+      "external_preregistration_timestamp",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "q3_official_api_amendment_003"
+    ]
+  },
+  "observability_at_correction": {
+    "qwen_excluded_4096_pilot_observed": true,
+    "deepseek_excluded_4096_pilot_observed": true,
+    "formal_official_api_generation_attempt_count": 0,
+    "formal_schedule_exists": false,
+    "q3_a003_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file. Resolve the credential blocker only through a successor amendment after explicit user confirmation.",
+    "prior_artifact_overwrite_allowed": false,
+    "prior_artifact_deletion_allowed": false
+  }
+}

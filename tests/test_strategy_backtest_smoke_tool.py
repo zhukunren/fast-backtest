@@ -49,6 +49,55 @@ def test_prepare_smoke_fixture_adds_moneyflow_index_and_board_data(tmp_path: Pat
     assert fixture.board_member_dict["883300.TI"] == [smoke.DEFAULT_STOCK_CODE]
 
 
+def test_extract_result_metrics_supports_current_run_result_contract() -> None:
+    from backtest.decisions import SignalDecisionArtifacts
+    from backtest.result import (
+        CurveMetrics,
+        CurvePayload,
+        RunDiagnostics,
+        RunIdentity,
+        RunProvenance,
+        RunRequestSummary,
+        RunResult,
+    )
+
+    result = RunResult(
+        schema_version=2,
+        identity=RunIdentity(run_id="smoke-result"),
+        request=RunRequestSummary(
+            mode="curve",
+            engine_id="legacy",
+            start_time="20250102",
+            end_time="20250331",
+            signal_stock_count=1,
+        ),
+        payload=CurvePayload(
+            engine_id="legacy",
+            decision_artifacts=SignalDecisionArtifacts(),
+            equity_curve=None,
+            metrics=CurveMetrics(
+                final_net_value=1.25,
+                max_drawdown=0.08,
+                actual_segment_trade_count=3,
+                actual_segment_avg_trade_return=0.02,
+                actual_segment_win_rate=0.6,
+            ),
+            execution=None,
+        ),
+        diagnostics=RunDiagnostics(values={}),
+        timings_sec={},
+        provenance=RunProvenance(),
+        duration_sec=0.5,
+    )
+
+    assert smoke._extract_result_metrics(result) == {
+        "final_net_value": 1.25,
+        "max_drawdown": 0.08,
+        "signal_stock_count": 1,
+        "trade_count": 3,
+    }
+
+
 def test_write_reports_creates_json_and_csv(tmp_path: Path) -> None:
     payload = {
         "ok": True,

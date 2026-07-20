@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-15
+**更新日期**: 2026-07-17
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -158,7 +158,8 @@ Web strategy cache 已在每个 `web/strategy_library/<name>/web_cache/` 下切�
 generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。2026-07-16 已完成 14/14
 真实策略全量重建与严格健康检查，耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、
 进程树峰值 RSS `8,317,964,288 bytes`。READY generation 的显式回切只验证 cache reader/writer
-原语，仍不能替代 D4 的完整旧 release rollback drill。
+原语，不能替代完整旧 release rollback。D4 release harness 已另行包含真实旧 release drill：
+旧 release 不读取、不写入 schema-v2，候选 generation 在回滚前后的树 hash 保持不变。
 
 ## 8. 验证边界
 
@@ -166,9 +167,37 @@ generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和 75% 语句/分支联合覆盖率。
 - 类型：严格 V1 contract Mypy（当前 13 个合同文件）与独立公共包 Mypy。
-- 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
+- 维护性：1200 行/复杂度 30 硬红线保持零例外；500 行债务棘轮为 `68 / 53,253`，复杂度
+  15 棘轮为 `42 / excess 221 / max 29`。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
 - 交付：依赖闭包、前端 build/bundle、release audit 和带工作树身份检查的 full gate。
+
+### 8.1 D4 正式证据状态
+
+正式协议已冻结：默认 32 对、合同最低 15 对，旧/新 release 按 AB/BA 交错且分别预热；每个
+probe 丢弃 1 次同进程 warmup，五引擎的内部迭代下限依次为 `3/6/6/3/12`。wall 与适用的
+decision 门槛为 2%，RSS 门槛为 5%，`engine_run + result_projection` 增量门槛为
+`max(旧版中位数的 10%, 20ms)`；10ms 完整进程树 RSS 和精确二项 order-statistic 配对中位数
+CI 都 fail closed，CI 触及门槛即 `inconclusive`。无落盘性能配对完成后，才按每 release、
+每 engine 各 3 次运行 artifact writer。
+
+每个 probe 从已哈希 panel 的排序去重 `trade_date` 生成本地 `trade_calendar.csv`，并把 calendar
+快照与文件 hash 纳入 input identity，运行期间不查询远端交易日。正式默认
+`cpu_affinity_index=2`，两版固定同一逻辑 CPU，Windows 使用 `ABOVE_NORMAL`。运行期每 100ms
+采样全机 CPU，只有 `mean<=35%` 且 `p95<=50%` 才有效；任一 release 无效会保留目录并重试
+整对，每对最多 10 次后 fail closed。10ms RSS 协议保持不变。
+
+Attempt 3 报告绑定候选/基线身份并位于
+`output/tools/v1_d4/strict_formal_final_20260717.json`。其身份、五引擎语义/输入身份/确定性/RSS、
+engine/result 增量、artifact writer 执行、TopN/Web supporting evidence 与真实 rollback 均通过；
+`broker`、`fixed_rebalance` 整体通过。但 `legacy`、`slot`、`slot_broker` 的 wall 与 gated
+decision CI 均触及或跨越 1.02 门槛，状态为 `inconclusive`，所以报告为 `status=failed`、
+`evidence_ok=false`。当前 D4 是 `in progress`，D5 仍是 `not started`。
+
+新 guard 的 `slot_broker` 15 对探索报告
+`output/tools/v1_d4/explore_guarded_slot_broker_15_20260717.json` 中，paired wall 为
+`0.9740`、CI 上界 `0.9882`、CV `0.0178`，paired decision 为 `0.9922`、CI 上界 `1.0055`、
+CV `0.0175`；5 对发生重试，最高到第 3 次。该报告仅为 `smoke_only`，不能完成 D4。
 
 主命令：
 

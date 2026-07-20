@@ -25,7 +25,7 @@ from core.research_campaign import (  # noqa: E402
     initialize_campaign,
     register_candidate,
 )
-from core.research_identity import stable_hash, strategy_source_identity  # noqa: E402
+from core.research_identity import sha256_file, stable_hash, strategy_source_identity  # noqa: E402
 from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE  # noqa: E402
 from tests_support.offline_smoke_support import prepare_sample_data, with_test_env  # noqa: E402
 
@@ -403,6 +403,103 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
     assert captured["end_time"] == "20240131"
     assert captured["diagnostics_enabled"] is False
     assert captured["print_summary"] is False
+
+
+def test_validation_report_binds_each_case_effective_data_identity(monkeypatch, tmp_path: Path) -> None:
+    base_panel = tmp_path / "base.parquet"
+    alpha_panel = tmp_path / "alpha.parquet"
+    beta_panel = tmp_path / "beta.parquet"
+    base_panel.write_bytes(b"base-panel")
+    alpha_panel.write_bytes(b"alpha-panel")
+    beta_panel.write_bytes(b"beta-panel")
+    base_cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20241231"),
+        panel=SimpleNamespace(source="parquet", path=str(base_panel)),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    protocol = StrategyValidationProtocol(
+        version="identity-v1",
+        description="case-specific data identity",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(
+            StrategyValidationCase(
+                name="beta_case",
+                description="beta panel",
+                start_time="20240101",
+                end_time="20240630",
+                gate_required=True,
+                overrides={"panel.path": str(beta_panel)},
+            ),
+            StrategyValidationCase(
+                name="alpha_case",
+                description="alpha panel",
+                start_time="20240701",
+                end_time="20241231",
+                gate_required=True,
+                overrides={"panel.path": str(alpha_panel)},
+            ),
+        ),
+        gates=(),
+    )
+
+    def _effective_config(cfg, overrides):
+        return SimpleNamespace(
+            backtest=SimpleNamespace(
+                start_time=overrides.get("backtest.start_time", cfg.backtest.start_time),
+                end_time=overrides.get("backtest.end_time", cfg.backtest.end_time),
+            ),
+            panel=SimpleNamespace(
+                source=overrides.get("panel.source", cfg.panel.source),
+                path=overrides.get("panel.path", cfg.panel.path),
+            ),
+            paths=cfg.paths,
+        )
+
+    def _session(cfg, **kwargs):
+        run_id = f"identity-{Path(cfg.panel.path).stem}"
+        return SimpleNamespace(
+            result=None,
+            ctx=SimpleNamespace(
+                run_id=run_id,
+                run_meta_dir=tmp_path / "run_meta",
+                diagnostic_path=None,
+                diagnostic_report={},
+                meta={"extra": {"reason": "identity-only test"}},
+                tag_log_path=tmp_path / f"{run_id}.log",
+            ),
+        )
+
+    monkeypatch.setattr("app.strategy_validation.runner.apply_config_overrides", _effective_config)
+    monkeypatch.setattr(
+        "app.strategy_validation_service.build_validation_preflight",
+        lambda *args, **kwargs: {"ok": True, "status": "pass", "issues": [], "source_path": "fixture.py"},
+    )
+    monkeypatch.setattr(
+        "app.strategy_validation_service.strategy_source_identity",
+        lambda *args, **kwargs: {
+            "module": "strategy_library.generated.fixture",
+            "path": "fixture.py",
+            "exists": True,
+            "sha256": "f" * 64,
+            "size_bytes": 1,
+        },
+    )
+
+    report = StrategyValidationService(session=_session).run(
+        base_cfg=base_cfg,
+        module="strategy_library.generated.fixture",
+        protocol=protocol,
+        output_root=tmp_path / "validation",
+    )
+
+    case_identities = report["identity"]["case_data_identities"]
+    assert list(case_identities) == ["alpha_case", "beta_case"]
+    assert case_identities["alpha_case"]["path"] == str(alpha_panel.resolve())
+    assert case_identities["beta_case"]["path"] == str(beta_panel.resolve())
+    assert case_identities["alpha_case"]["content_sha256"] == sha256_file(alpha_panel)
+    assert case_identities["beta_case"]["content_sha256"] == sha256_file(beta_panel)
+    assert report["identity"]["data"] == case_identities["alpha_case"]
 
 
 def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:

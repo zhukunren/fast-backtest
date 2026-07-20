@@ -202,7 +202,7 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         if tc.enable and engine == "legacy" and tc.min_commission > 0:
             warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
     except Exception as e:
-        warnings.append(f"transaction_cost config invalid: {e}")
+        errors.append(f"transaction_cost config invalid: {e}")
 
     _validate_portfolio_config(cfg, errors, warnings)
 
@@ -212,9 +212,9 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         if tc.limit_up_pct < 0 or tc.limit_down_pct < 0:
             errors.append("trade_constraints limit pct must be non-negative.")
         if tc.max_participation_rate < 0 or tc.max_participation_rate > 1:
-            warnings.append("trade_constraints max_participation_rate should be in [0,1].")
+            errors.append("trade_constraints max_participation_rate must be in [0,1].")
     except Exception as e:
-        warnings.append(f"trade_constraints config invalid: {e}")
+        errors.append(f"trade_constraints config invalid: {e}")
 
     # Execution policy validation
     try:

@@ -1,0 +1,222 @@
+{
+  "amendment_id": "Q3-A002d-deepseek-v4-pro-excluded-pilot-authorization",
+  "amendment_sha256": "c4cb78194fb6abebca3db42443f63c178f23b37b5ed9e96f36f866998da9b353",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "pending_excluded_pilots",
+  "created_date": "2026-07-19",
+  "amends": {
+    "official_api_amendment_002c": {
+      "path": "paper/control_plane/q3_official_api_amendment_002c.json",
+      "file_sha256": "89d07abac8faff37ee31d137ddee8c91b3daacb87fa7b032896f101fb5af4764",
+      "self_sha256": "86686aa5ee7c52cf6b4ce6e11d8acb863e487318193c742d9649ec42cc0f49fb",
+      "preserved_byte_for_byte": true
+    }
+  },
+  "non_retroactivity": {
+    "prior_amendments_modified": false,
+    "prior_pilots_overwritten_or_reclassified": false,
+    "deepseek_generation_observed_before_this_amendment": false,
+    "formal_official_api_generation_observed_before_this_amendment": false,
+    "formal_schedule_existed_at_freeze": false,
+    "catalog_observation_allowed_model_change_before_generation": true,
+    "reason": "The authenticated DeepSeek catalog did not return the previously planned deepseek-chat identifier. Model selection was therefore amended before the first DeepSeek generation request, as required by the frozen analysis addendum."
+  },
+  "authorization_scope": {
+    "authorization_date": "2026-07-19",
+    "authorization_record": "The user confirmed that the exposed credential was replaced and that a new DEEPSEEK_API_KEY environment variable was applied. Only the environment-variable name and presence are retained.",
+    "api_fees_accepted": true,
+    "official_api_calls_authorized": true,
+    "providers_authorized": [
+      "deepseek_official"
+    ],
+    "providers_authorized_in_principle": [
+      "qwen_official",
+      "deepseek_official"
+    ],
+    "excluded_engineering_pilot_only": true,
+    "formal_generation_authorized": false,
+    "credential_value_retained": false
+  },
+  "credential_and_catalog_preconditions": {
+    "exposed_deepseek_credential_revocation_attested_by_user": true,
+    "replacement_environment_variable_name": "DEEPSEEK_API_KEY",
+    "replacement_environment_variable_machine_scope_present": true,
+    "authenticated_catalog_http_status": 200,
+    "authenticated_catalog_elapsed_ms": 882,
+    "authenticated_catalog_retry_count": 0,
+    "selected_model_observed": true
+  },
+  "catalog_binding": {
+    "path": "paper/control_plane/provider_manifests/deepseek_official_catalog.json",
+    "file_sha256": "fbaaaa7af7cd4f8f0a0ba1095f0c7538a7583506513a671f8c4928aad90b83b3",
+    "self_sha256": "f9afa3f769e5e1fa1965ba3ab0da7377356d492f7450e642b80c3fabd42a3bf2",
+    "selected_request_model": "deepseek-v4-pro",
+    "selection_before_any_deepseek_generation": true
+  },
+  "current_qwen_excluded_pilot_binding": {
+    "task_id": "official_api_pilot_ema_8_23_retry_exact",
+    "provider_id": "qwen_official",
+    "path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/qwen_official/qwen3-coder-plus-2025-09-23__4f80e412d6a19737/pilot_summary.json",
+    "file_sha256": "f1e0ec7fc6b8953006e57cb3a2aca88b537d9ac451b15c49b9607fb85f40f24e",
+    "summary_self_sha256": "962a9429c4b4769868f9541c92db70ad3e12d122251cc01a7e1f9a6e16f6a3e5",
+    "runner_file_sha256": "bee3c85a0c0755fb6fedb1545b28d4ad2e8bef1df301eca1d321bc41e8e6daf0",
+    "pilot_readiness_passed": true,
+    "included_in_confirmatory_denominator": false
+  },
+  "design_bindings": {
+    "parent_protocol": {
+      "path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+    },
+    "tasks": {
+      "path": "paper/control_plane/q3_tasks.json",
+      "sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+      "formal_task_ids_allowed_in_pilot": false
+    },
+    "oracle_manifest": {
+      "path": "paper/control_plane/q3_oracle_manifest.json",
+      "sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5"
+    },
+    "analysis_plan": {
+      "path": "paper/control_plane/q3_analysis_plan.json",
+      "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+    },
+    "analysis_addendum": {
+      "path": "paper/control_plane/q3_official_api_analysis_addendum_002.json",
+      "file_sha256": "cf63376a4b7ac91f1833a4c44456f6be637c8250d326bd77844776d1d77a2098",
+      "self_sha256": "942d505b42909a64c673b743ea0423ddd52b5f30d28a77109a26048fc8549b53"
+    },
+    "semantic_rubric": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f"
+    }
+  },
+  "implementation_bindings": {
+    "official_api_adapter": {
+      "path": "tools/paper_official_api_experiment.py",
+      "sha256": "bee3c85a0c0755fb6fedb1545b28d4ad2e8bef1df301eca1d321bc41e8e6daf0"
+    },
+    "official_api_adapter_tests": {
+      "path": "tests/test_paper_official_api_experiment.py",
+      "sha256": "9163392193e93b4669d4afe164ecc60de689a8209a50a9e7729e09ad1d3d22cc",
+      "verification": "23 passed before this amendment was frozen"
+    },
+    "runtime_oracle": {
+      "path": "tools/paper_runtime_conformance.py",
+      "sha256": "4d2accf1050ff1d548d2ace53e390ea5facd6ad91e148502b856c0abaf63f1fc",
+      "schema_version": 3
+    }
+  },
+  "engineering_pilot": {
+    "allowed": true,
+    "confirmation_is_local_only": true,
+    "formal_q3_task_ids_allowed": false,
+    "included_in_confirmatory_denominator": false,
+    "maximum_logical_generation_calls_per_provider": 4,
+    "maximum_physical_http_attempts_per_provider": 8,
+    "pilot_task": {
+      "id": "official_api_pilot_ema_8_23_retry_exact",
+      "category": "excluded_engineering_pilot",
+      "oracle_family": "trend_crossover"
+    },
+    "required_providers": [
+      "deepseek_official"
+    ],
+    "readiness_is_outcome_independent": true,
+    "confirmation_scope": "sacrificial_pilot_generic"
+  },
+  "providers": [
+    {
+      "provider_id": "qwen_official",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": [
+        "QWEN_API_KEY"
+      ],
+      "model": "qwen3-coder-plus-2025-09-23",
+      "accepted_response_models": [
+        "qwen3-coder-plus-2025-09-23"
+      ],
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "excluded-pilot-readiness-observed"
+    },
+    {
+      "provider_id": "deepseek_official",
+      "base_url": "https://api.deepseek.com",
+      "api_key_env": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "model": "deepseek-v4-pro",
+      "accepted_response_models": [
+        "deepseek-v4-pro"
+      ],
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "excluded-pilot-authorized"
+    }
+  ],
+  "security_response_and_retry_contract": {
+    "environment_proxy_trust": false,
+    "redirects_allowed": false,
+    "api_key_values_must_never_be_serialized": true,
+    "strict_json_duplicate_keys_rejected": true,
+    "strict_json_nonfinite_numbers_rejected": true,
+    "response_model_must_equal_requested_model": true,
+    "assistant_role_must_be_assistant": true,
+    "finish_reason_must_be_stop": true,
+    "refusals_and_tool_calls_allowed": false,
+    "salvage_allowed": false,
+    "malformed_success_retry_allowed": false,
+    "maximum_transport_retries_per_logical_call": 1,
+    "retryable_http_statuses": [
+      408,
+      429,
+      500,
+      502,
+      503,
+      504
+    ],
+    "all_other_http_statuses_retryable": false,
+    "maximum_retry_after_sec": 30.0,
+    "default_retry_delay_sec": 1.0
+  },
+  "execution_freeze_gate": {
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_creation_allowed": false,
+    "blocking_fields": [
+      "engineering_pilot.deepseek_official",
+      "formal_runner_binding",
+      "formal_analysis_runner_binding",
+      "blinded_review_exporter_binding",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "external_preregistration_timestamp",
+      "q3_official_api_amendment_003"
+    ]
+  },
+  "formal_budget_ceiling_after_q3_a003": {
+    "logical_generation_calls_per_provider": 480,
+    "logical_generation_calls_total": 960,
+    "physical_http_attempts_per_provider": 960,
+    "physical_http_attempts_total": 1920,
+    "current_permission_to_consume_formal_budget": false
+  },
+  "observability_at_freeze": {
+    "qwen_exact_retry_pilot_observed": true,
+    "deepseek_official_generation_attempt_count": 0,
+    "formal_official_api_generation_attempt_count": 0,
+    "formal_schedule_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file; any later implementation, pilot, commitment, or formal authorization requires a successor amendment.",
+    "prior_artifact_overwrite_allowed": false,
+    "prior_artifact_deletion_allowed": false
+  }
+}

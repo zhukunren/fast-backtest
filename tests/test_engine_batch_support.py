@@ -39,6 +39,7 @@ from backtest.engine_batch_support import (
     adapt_batch_price_cache,
     build_backtest_universe_df,
 )
+from trading.market_rules import is_st_stock, register_st_codes
 
 
 pytestmark = pytest.mark.unit
@@ -188,9 +189,19 @@ def test_build_backtest_universe_df_warns_and_skips_st_filter_without_stock_name
     ) as register_mock, patch("backtest.engine_batch_support.log_warn") as warn_mock:
         result = build_backtest_universe_df(cfg=_make_cfg(exclude_st=True))
 
-    register_mock.assert_not_called()
+    register_mock.assert_called_once_with(set())
     warn_mock.assert_called_once()
     assert result["stock_code"].tolist() == ["000001.SZ", "300001.SZ", "688001.SH"]
+
+
+def test_build_backtest_universe_df_without_names_clears_previous_st_snapshot() -> None:
+    register_st_codes({"000001.SZ"})
+    all_stocks = pd.DataFrame({"stock_code": ["000001.SZ", "300001.SZ"]})
+
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks):
+        build_backtest_universe_df(cfg=_make_cfg(exclude_st=False))
+
+    assert is_st_stock("000001.SZ") is False
 
 
 def test_build_backtest_universe_df_reuses_stock_code_string_series_across_filters() -> None:

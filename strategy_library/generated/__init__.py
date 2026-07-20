@@ -10,4 +10,5 @@ __all__: list[str] = [
     "codex_fresh_accel_chase_breakout",
     "codex_net_mf_amount_pulse",
     "codex_post_burst_quiet_reclaim",
+    "codex_weekly_2024_win65",
 ]

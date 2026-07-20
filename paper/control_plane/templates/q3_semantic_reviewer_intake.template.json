@@ -1,0 +1,45 @@
+{
+  "artifact_type": "q3_semantic_reviewer_intake_template",
+  "schema_version": 1,
+  "template_only": true,
+  "not_admissible_as_formal_evidence": true,
+  "target_artifact_contract": {
+    "artifact_type": "q3_semantic_reviewer_commitment",
+    "schema_version": 2,
+    "status": "frozen_before_review_packet_access",
+    "final_artifact_must_not_contain_template_only_fields": true
+  },
+  "must_be_completed_by_a_real_independent_reviewer": true,
+  "must_be_frozen_before_review_packet_access": true,
+  "reviewer_supplied": {
+    "reviewer_id": null,
+    "identity_commitment_sha256": null,
+    "public_key_fingerprint_sha256": null,
+    "python_qualification": null,
+    "quantitative_strategy_qualification": null,
+    "not_manuscript_author": null,
+    "no_study_development_contribution": null,
+    "no_conflict_of_interest": null,
+    "review_packet_not_accessed_before_commitment": null,
+    "independent_first_pass": null,
+    "discussion_before_first_pass_prohibited": null,
+    "signed_at_utc": null
+  },
+  "project_bindings_supplied_after_preregistration": {
+    "design_fingerprint_sha256": null,
+    "task_corpus_file_sha256": null,
+    "semantic_rubric_file_sha256": null,
+    "blinded_review_runner_file_sha256": null
+  },
+  "handling": {
+    "real_name_and_contact_details_stay_outside_the_repository": true,
+    "identity_commitment_requires_a_reviewer_secret_salt": true,
+    "identity_commitment_must_be_computed_by_the_reviewer_or_independent_custodian": true,
+    "public_key_fingerprint_must_reference_a_reviewer_controlled_key": true,
+    "private_signing_key_must_not_enter_the_repository": true,
+    "commitment_v2_does_not_embed_or_verify_a_reviewer_signature": true,
+    "signed_at_utc_is_an_attested_timestamp_not_a_signature": true,
+    "external_identity_and_key_control_verification_is_still_required": true,
+    "final_commitment_must_be_created_with_the_blinded_review_cli": true
+  }
+}

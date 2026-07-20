@@ -1,0 +1,133 @@
+{
+  "artifact_type": "q3_confirmatory_control_plane_protocol",
+  "schema_version": 1,
+  "protocol_status": "locally_frozen_before_confirmatory_model_calls",
+  "frozen_date": "2026-07-19",
+  "paper_direction": "empirical software systems and trustworthy AI for quantitative research infrastructure",
+  "primary_claim": "Bounded validator feedback improves executable V1 strategy-module conformance relative to the same contract prompt without repair.",
+  "excluded_claims": [
+    "the generated strategies are profitable",
+    "the evaluated model is representative of every code-generation model",
+    "the trusted-local worker is a security sandbox",
+    "the author-designed oracle proves complete strategy correctness",
+    "the current experiment establishes cross-provider generality"
+  ],
+  "arms": [
+    {
+      "id": "interface_one_shot",
+      "description": "Accurate V1 module interface only; one model response and no validator feedback.",
+      "candidate_budget": 1
+    },
+    {
+      "id": "contract_one_shot",
+      "description": "The same V1 interface plus causal, metadata, signal and security requirements; one model response and no validator feedback.",
+      "candidate_budget": 1
+    },
+    {
+      "id": "contract_bounded_repair",
+      "description": "Starts from the exact contract_one_shot source for the same task and replicate, then receives structured diagnostic failures for at most two repairs.",
+      "candidate_budget": 3,
+      "maximum_repairs": 2,
+      "shares_initial_source_with": "contract_one_shot"
+    }
+  ],
+  "task_design": {
+    "task_path": "paper/control_plane/q3_tasks.json",
+    "task_sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+    "planned_task_count": 60,
+    "replicates_per_task": 2,
+    "language": "zh-CN",
+    "task_sampling": "fixed purposive coverage corpus",
+    "task_is_cluster_unit": true
+  },
+  "model_policy": {
+    "minimum_identifiable_model_families_for_primary_submission": 2,
+    "current_provider_calls_authorized": false,
+    "model_labels_and_provider_types_must_be_frozen_before_each_campaign": true,
+    "no_claim_of_provider_identity_beyond_observed_configuration": true,
+    "technical_failures": "intention-to-treat failure after at most one transport-only retry",
+    "retain_every_attempt": true
+  },
+  "diagnostic_oracle": {
+    "manifest_path": "paper/control_plane/q3_oracle_manifest.json",
+    "manifest_sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5",
+    "layers": [
+      "syntax",
+      "static_domain",
+      "security_preflight",
+      "native_v1_load",
+      "black_box_contract",
+      "task_behavior"
+    ],
+    "feedback_format": "sorted machine-readable issue codes and messages without confirmation-fixture values",
+    "future_data_policy": "Appending or mutating rows strictly after the cutoff must not alter cutoff-or-earlier score or signal values.",
+    "no_signal_policy": "A task fixture that requires an entry and exit fails when either event is absent."
+  },
+  "confirmation_oracle": {
+    "custody": "operator-mediated and unavailable to model sessions",
+    "maximum_claims_per_frozen_candidate": 1,
+    "fixture_disjoint_from_diagnostic": true,
+    "primary_endpoint": "confirmation_all_passed",
+    "required_checks": [
+      "source_and_protocol_identity_bound",
+      "native_v1_load",
+      "input_frame_unchanged",
+      "deterministic_output",
+      "output_schema_valid",
+      "prefix_causal",
+      "task_entry_observed",
+      "task_exit_observed",
+      "canonical_v1_pipeline_completed",
+      "trade_count_gte_one",
+      "event_hashes_emitted"
+    ]
+  },
+  "comparisons": {
+    "primary": "contract_bounded_repair minus contract_one_shot",
+    "secondary": [
+      "contract_one_shot minus interface_one_shot",
+      "contract_bounded_repair minus interface_one_shot"
+    ],
+    "gatekeeping": "Test the primary comparison first; apply Holm correction to secondary binary comparisons only when the primary comparison is directionally positive.",
+    "effect_unit": "percentage-point difference in confirmation_all_passed"
+  },
+  "statistics": {
+    "confidence_level": 0.95,
+    "primary_interval": "paired task-cluster percentile bootstrap",
+    "bootstrap_draws": 20000,
+    "bootstrap_seed": 20260719,
+    "run_pair_mcnemar": "descriptive because provider sessions do not share a random seed",
+    "technical_failures_in_denominator": true,
+    "missing_outcome_imputation": "failure"
+  },
+  "baselines": {
+    "source_checks": [
+      "python_compile",
+      "ruff_E9_F63_F7_F82",
+      "project_static_and_security_preflight"
+    ],
+    "report_detection_overlap_without_treating_runtime_oracle_as_complete_ground_truth": true
+  },
+  "previously_observed_material": {
+    "role": "exploratory development corpus only",
+    "llm_conformance_analysis_path": "paper/control_plane/evidence/llm_conformance_analysis.json",
+    "llm_conformance_analysis_sha256": "6e5ecca98d5897989f8f746b4789badcaf74ba6eee54441754154bdcd2ada55b",
+    "cell_count": 120,
+    "observations_made_before_this_freeze": [
+      "All 120 sources lack the canonical V1 Strategy class or create_strategy_class binding.",
+      "The contract arm contains unresolved helper-module spellings and invalid sort_spec shapes.",
+      "No confirmation-oracle outcome from the new Q3 task corpus was observed."
+    ],
+    "must_not_be_used_as_confirmatory_test_data": true
+  },
+  "submission_gate": {
+    "required_before_claiming_confirmatory_completion": [
+      "all planned cells have terminal records",
+      "all attempts are retained",
+      "at least two identifiable model families are complete",
+      "oracle and task manifests match their frozen hashes",
+      "a clean public release and archival DOI are available",
+      "independent human review metadata is complete"
+    ]
+  }
+}

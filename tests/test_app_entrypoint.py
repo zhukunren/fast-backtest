@@ -89,7 +89,7 @@ def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason:
     assert app.run_application() == expected_rc
 
 
-def test_run_application_returns_execution_failure_code_when_session_raises(monkeypatch) -> None:
+def test_run_application_reports_execution_failure_when_session_raises(monkeypatch, capsys) -> None:
     def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
         _ = cfg, raw_print, print_summary
         raise RuntimeError("execution failed")
@@ -106,3 +106,4 @@ def test_run_application_returns_execution_failure_code_when_session_raises(monk
     )
 
     assert app.run_application() == 4
+    assert "[ERROR] application failed: RuntimeError: execution failed" in capsys.readouterr().out

@@ -22,9 +22,11 @@ strategy_library/generated/<candidate>.py
 默认边界：
 
 - 只接受 `strategy_library/generated/` 下的策略，除非显式传 `--allow-outside-generated`。
-- 不读取或写入 `config.ini.ini`。
+- 不修改仓库根目录的 `config.ini`。
 - 不修改 `config/config.ini` 或 `config/config.local.ini`。
 - 不接受包含 `password/token/secret/api_key` 等敏感字段的 `--override`。
+- 通用 `--override mysql.*=...` 仍被拒绝；行情库和补充行情列只能通过受控的
+  `--mysql-stock-db`、`--mysql-daily-fields` 参数传入。
 - 默认 `panel.source=parquet`，使 agent 高频研究不依赖 MySQL 密码。
 
 重要定位：
@@ -70,6 +72,29 @@ python tools/agent_strategy_backtest.py `
 
 不要通过 override 传密码、token 或 secret。MySQL/TuShare 凭据应由外层人工环境或数据构建任务提供，不进入 agent runner 产物。
 
+需要直接读取 MySQL 单股表时，使用一等参数，而不是修改本地 ini：
+
+```powershell
+python tools/agent_strategy_backtest.py `
+  --module strategy_library.generated.weekly_assess_alpha `
+  --start-time 20240101 `
+  --end-time 20260717 `
+  --panel-source off `
+  --mysql-stock-db stock_week_data `
+  --mysql-daily-fields amount,pct_chg,pre_close `
+  --n-jobs auto `
+  --override run.run_mode=assess `
+  --min-win-rate 0.65
+```
+
+`--mysql-stock-db` 和 `--mysql-daily-fields` 只接受由英文字母、数字、下划线组成的
+MySQL identifier；它们不会接收 host、user、password 等连接凭据。省略
+`--mysql-daily-fields` 时保留基础配置中的补充行情列，显式传空字符串时清空该列表。
+
+在 `run.run_mode=assess` 下，`--min-win-rate` 使用 assess 总交易口径的胜率：
+`收益率为正的交易笔数 / 交易笔数`。为保持 objective 协议兼容，该值也映射到
+`metrics.actual_segment_win_rate`；原始 assess 字段同时写入 `assess_*` 和 `topn_*` 指标。
+
 ## 产物
 
 默认输出目录：
@@ -85,6 +110,7 @@ output/agent_strategy_runs/<module_slug>_<YYYYMMDD_HHMMSS>/
 - `static_check.json`：策略静态检查完整结果。
 - `overrides.json`：传给主链的非敏感运行覆盖。
 - `metrics.json`：最终净值、累计收益、最大回撤、胜率、交易数和阶段耗时。
+- `assess_summary.json`：仅 assess 运行生成，保存 `summary_df` 的列名与记录；其路径同时出现在 `summary.assess_summary_path` 和 `summary.artifacts.assess_summary_path`。
 - `strategy_spec.json`：`portfolio_num_j/i`、`sort_spec`、市场特征和风控声明。
 - `contract_check.json`：策略 `STRATEGY_META` 研究契约检查结果。
 - `protocol.json`：从主链 run metadata 和协议产物提取的股票池、审计、稳健性、实验登记和 artifact 路径摘要。

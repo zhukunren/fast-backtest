@@ -1,0 +1,59 @@
+{
+  "artifact_type": "codex_conformance_execution_deviations",
+  "schema_version": 1,
+  "recorded_date": "2026-07-18",
+  "analysis_population": {
+    "planned_cells": 120,
+    "final_terminal_cells": 120,
+    "integrity_audit_status": "complete",
+    "input_manifest_sha256": "9395c9164f72190af0a599115ffa6c091ace0906686d4e9b82d5facaf00d026b"
+  },
+  "excluded_auxiliary_calls": {
+    "default_provider_configuration_checks": 1,
+    "default_provider_outcome": "http_401_before_experimental_provider_selection",
+    "custom_provider_engineering_pilots": 2,
+    "pilot_role": "transport_and_harness_verification_only"
+  },
+  "formal_execution_deviations": {
+    "initial_worker_count": 4,
+    "final_worker_count": 1,
+    "outer_scheduler_limit_exceeded": true,
+    "in_flight_cli_process_groups_terminated_without_terminal_cell_records": 9,
+    "terminal_cli_timeouts_retried": 2,
+    "timeout_condition_counts": {
+      "control_plane_contract": 1,
+      "minimal_interface": 1
+    },
+    "timeout_responses_passed_hard_gate": 2,
+    "http_503_attempts_retried": 2,
+    "http_503_cells": [
+      "t20|control_plane_contract|r02",
+      "t20|control_plane_contract|r03"
+    ],
+    "failed_attempt_artifacts_preserved": false,
+    "reason_failed_attempt_artifacts_not_preserved": "The resume runner replaced stale per-cell files before retry. Counts were reconstructed from contemporaneous command output and process inspection.",
+    "candidate_selection_after_observing_conformance": false,
+    "analysis_rule": "Analyze exactly one integrity-audited successful terminal response for every preregistered cell; do not treat auxiliary, aborted, timeout, or HTTP 503 attempts as additional replicates."
+  },
+  "supplementary_execution_deviations": {
+    "enhancement_protocol_revision_1_sha256": "35c5d61a56aa49903f74cec97039eb84e7092b878180e08b343e3d445dcbbf35",
+    "enhancement_protocol_revision_2_sha256": "6139f3e60db9bb9239db74283ad7359b3193404aeeb761df49b290c386059807",
+    "pre_experiment_integration_probes": 2,
+    "first_probe_outcome": "The V1 backtest completed, but the smoke reporter failed while reading removed legacy flat fields from the current schema-v2 RunResult.",
+    "corrective_action": "Before any formal supplementary result was observed, the reporter was changed to use the existing shared result adapter and the locally frozen enhancement protocol was amended to revision 2 with the new runner hash.",
+    "second_probe_outcome": "The compatibility probe completed and exposed the expected V1 aggregate metrics; it was not included among the ten formal repeats.",
+    "outer_command_timeout_interruptions": 1,
+    "interruption_detail": "The first formal benchmark command was terminated by an incorrectly configured 10-second outer command timeout before an aggregate report was written. The number of child repeats completed before termination was not retained.",
+    "interrupted_attempt_artifacts_included": false,
+    "clean_rerun_policy": "The benchmark removed its dedicated V1 replay directory and executed all ten formal repeats again in fresh child processes and unique repeat directories.",
+    "final_formal_repeats": 10,
+    "final_formal_repeats_included": 10
+  },
+  "interpretation": [
+    "First-pass conformance means no code-repair iteration after a usable terminal response, not that every network or CLI attempt succeeded once.",
+    "The absence of raw failed-attempt files is an audit limitation and a deviation from the preferred attempt-preservation policy.",
+    "The two timeout responses already passed the hard gate, so their retry did not selectively replace a known nonconforming candidate.",
+    "The supplementary protocol is a prospectively specified, locally frozen supplement with a documented pre-experiment amendment; it is not an externally registered protocol.",
+    "Supplementary integration probes and the interrupted outer-command attempt are excluded from the ten formal V1 repeats."
+  ]
+}

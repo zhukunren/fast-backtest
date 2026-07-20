@@ -1,0 +1,45 @@
+{
+  "artifact_type": "q3_runtime_oracle_manifest",
+  "schema_version": 1,
+  "status": "frozen_design_without_hidden_fixture_payloads",
+  "frozen_date": "2026-07-19",
+  "diagnostic_fixture_families": [
+    "trend_crossover",
+    "range_breakout",
+    "mean_reversion",
+    "volume_confirmation",
+    "volatility_filter",
+    "gap_reclaim",
+    "pullback_reentry",
+    "multi_horizon_score",
+    "money_flow",
+    "drawdown_exit"
+  ],
+  "confirmation_fixture_policy": {
+    "payload_public_before_execution": false,
+    "family_labels_public": true,
+    "generator_sha256_required": true,
+    "fixture_content_sha256_required_after_execution": true,
+    "diagnostic_and_confirmation_values_must_differ": true
+  },
+  "black_box_invariants": [
+    "input_frame_unchanged",
+    "deterministic_output",
+    "unique_stock_code_trade_date_keys",
+    "trade_date_monotonic_within_stock",
+    "required_signal_columns_present",
+    "signal_columns_boolean_compatible",
+    "score_numeric_and_finite_for_rankable_rows",
+    "prefix_causal_at_frozen_cutoff"
+  ],
+  "v1_execution_invariants": [
+    "legacy_pipeline_completed",
+    "trade_count_gte_one_for_signal_required_tasks",
+    "signal_dates_precede_next_open_execution_dates",
+    "equity_curve_dates_monotonic",
+    "equity_curve_values_finite",
+    "signal_trade_and_equity_event_hashes_emitted"
+  ],
+  "security_boundary": "trusted local subprocess after static/security preflight; not an untrusted-code sandbox",
+  "timeout_seconds_per_candidate": 30
+}

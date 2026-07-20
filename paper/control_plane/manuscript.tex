@@ -1,0 +1,942 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\hypersetup{
+  pdftitle={Static Compliance Does Not Establish Runtime Acceptance: An Auditable Control Plane for LLM-Assisted Quantitative Strategy Development},
+  pdfauthor={Anonymous Author},
+  pdfsubject={Runtime conformance, provenance, and governance for LLM-assisted quantitative research},
+  pdfkeywords={large language models, software systems, quantitative finance, research governance, runtime validation, reproducibility}
+}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\artifact}[1]{\path{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  showstringspaces=false
+}
+
+\title{Static Compliance Does Not Establish Runtime Acceptance:\\
+An Auditable Control Plane for LLM-Assisted Quantitative Strategy Development}
+\author{Anonymous Author\\
+\small Affiliation withheld for review\\
+\small Corresponding author: \texttt{withheld@for.review}}
+\date{Manuscript snapshot: July 19, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large language models (LLMs) can generate quantitative-strategy code faster
+than conventional review can establish whether that code binds to a real
+runtime interface and an auditable research decision. We present a trusted-local
+control plane that separates code generation from source checks, native loading,
+bounded black-box runtime checks, campaign authorization, and content-addressed
+evidence. We analyze 120 retained sources from 20 Chinese-language A-share tasks,
+two prompt conditions, and three replicates. A detailed contract increased
+passage through its prompt-derived syntax/domain/security gate from 52/60 to
+60/60, a paired difference of 13.33 percentage points with a post-analysis
+task-cluster 95\% interval of 5.00--21.67. A retrospective audit of the
+hash-verified exact sources then exposed endpoint misspecification: Ruff's
+selected correctness rules passed
+120/120 sources, but neither condition contained a required top-level
+\code{Strategy} binding or a native-loadable V1 module (0/60 versus 0/60).
+All 60 contract sources also imported one of two nonexistent helper modules.
+As same-repository calibration, 17/17 natural strategy modules passed a
+structural screen; three were stopped by security preflight, all 14 that reached
+the loader loaded, and 11/14 passed every generic runtime check on one synthetic
+single-stock frame. These controls are not external labels or complete semantic
+oracles. On fixed implementation calibrations, the combined source preflight
+detected 17/17 hand-curated mutants while accepting 3/3 clean fixtures, nine
+invalid campaign transitions were rejected with state preserved, and ten
+fresh-process V1 replays reproduced bound identities and aggregates. Median
+paired source-preflight overhead was 0.3997 ms. The evidence supports a narrow
+measurement conclusion: agreement with a prompt-derived static gate did not
+establish native runtime acceptance in this corpus. It does not establish a
+universal model effect, strategy correctness, profitability, cross-platform
+reproducibility, or sandbox security.
+\end{abstract}
+
+\noindent\textbf{Keywords:} large language models; software systems;
+quantitative finance; runtime conformance; provenance; research governance;
+reproducibility
+
+\section{Introduction}
+
+Quantitative strategy development combines a large implementation surface with
+substantial researcher degrees of freedom. An analyst can alter the universe,
+date interval, feature definitions, thresholds, execution assumptions, and
+portfolio rules until an attractive backtest appears. Repeated inspection of a
+nominal holdout does not preserve its confirmatory status. Data snooping,
+multiple testing, and backtest overfitting therefore remain material even when
+each individual backtest is calculated correctly
+\citep{white2000reality,sullivan1999data,harvey2016crosssection,
+bailey2017probability}.
+
+LLM-assisted programming changes the rate at which this search can occur.
+Code-generation models produce plausible programs quickly
+\citep{chen2021evaluating}, and repository-scale agents can inspect code,
+invoke tools, and react to execution feedback
+\citep{yao2023react,jimenez2024swebench,yang2024sweagent}. In a research
+workflow, however, syntactic plausibility is not the target property. A useful
+candidate must bind to the repository's real plugin interface, execute under
+declared data and configuration, remain causal when future rows change, and
+enter a research campaign without silently expanding the search budget or
+reusing confirmation data.
+
+This paper treats those requirements as a software-systems problem. We build a
+deterministic control plane around an external code generator and the canonical
+V1 path of an existing A-share backtest repository. The model proposes source;
+repository tools validate one candidate, execute one authorized transition, or
+produce one evidence record. The control plane is not another autonomous
+planning agent and is not an operating-system sandbox.
+
+An earlier experiment in this project appeared to show that a detailed prompt
+contract improved first-pass code conformance. A later runtime audit changed
+the useful interpretation of that endpoint: neither arm contained a module that
+the repository could load natively. Rather than conceal the negative result, we
+treat the mismatch itself as the empirical object and ask what each validation
+layer and governance mechanism actually establishes.
+
+The paper asks four research questions:
+
+\begin{description}[leftmargin=0.8cm,labelindent=0cm,style=nextline]
+  \item[RQ1.] What first-pass static conformance difference is observed between
+  the minimal and contract prompts in the completed 120-source corpus?
+  \item[RQ2.] Do compilation, lint, the prompt-derived hard gate, a post-hoc
+  structural screen, and native V1 loading give consistent acceptance decisions?
+  \item[RQ3.] Do the implemented static, provenance, and governance mechanisms
+  detect their specified fault classes and produce reconstructable decisions
+  under known-null, known-signal, and integrity-stress calibrations?
+  \item[RQ4.] Can a bound candidate be replayed repeatably in the same
+  environment, and what local latency does source preflight add?
+\end{description}
+
+The contributions are:
+
+\begin{enumerate}[leftmargin=*]
+  \item an implementable control-plane architecture separating generation,
+  deterministic validation, campaign authorization, and evidence custody;
+  \item a fully disclosed 120-source negative case study showing how an
+  apparently favorable static result can coexist with zero native-loadable
+  candidates;
+  \item a hash-bound retrospective audit separating compilation, lint,
+  prompt-derived checks, a structural screen, security preflight, native
+  loading, and bounded generic runtime checks;
+  \item fixed mutation, state-transition, replay, latency, and simulated
+  mechanism calibrations with explicit claim boundaries; and
+  \item a threat model and evidence design that state what trusted-local hashes,
+  state machines, and finite runtime probes do not guarantee.
+\end{enumerate}
+
+No experiment in this paper treats return, Sharpe ratio, or drawdown as a model
+quality endpoint. Simulated statistical power is not profitability, and the
+synthetic replay payload is not an investment result.
+
+\section{Related Work}
+
+\subsection{Multiplicity and backtest selection}
+
+White's Reality Check and related work formalized inference after searching
+many predictive rules \citep{white2000reality,sullivan1999data}. The finance
+literature documents a high multiple-testing burden in reported return
+predictors \citep{harvey2016crosssection}. The probability of backtest
+overfitting and the deflated Sharpe ratio give complementary descriptions of
+selection-induced optimism \citep{bailey2017probability,
+bailey2014deflated}. Sharpe-ratio inference itself depends on return dynamics
+\citep{lo2002sharpe}. Our control plane does not solve these statistical
+problems. It makes candidate budgets, shortlist freeze, and holdout claims
+explicit so that an analysis can establish which multiplicity correction and
+which data access history apply.
+
+\subsection{LLM code generation and executable evaluation}
+
+Code-generation benchmarks demonstrate substantial synthesis capability while
+also exposing incorrect and unsafe programs \citep{chen2021evaluating}.
+Repository-level evaluations such as SWE-bench measure issue resolution in a
+real software context \citep{jimenez2024swebench}, while ReAct and SWE-agent
+study interfaces between reasoning and action
+\citep{yao2023react,yang2024sweagent}. Financially specialized models provide
+additional domain context \citep{wu2023bloomberggpt,yang2023fingpt}, but model
+specialization does not replace executable acceptance.
+
+Static analysis can detect important bug patterns, yet its utility depends on
+the selected rules and build context \citep{bessey2010billion,
+sadowski2018lessons}. A general linter does not know a repository's strategy
+factory, metadata grammar, or temporal signal contract. Conversely, a
+project-specific checker can share the same omissions as the prompt that
+generated the code. We therefore keep compilation, lint, domain/security
+preflight, native loading, black-box invariants, task behavior, and canonical
+pipeline completion as separate observable layers.
+
+\subsection{Provenance and reproducible research}
+
+Computational claims depend on identifiable data, software, parameters, and
+execution evidence, not source availability alone
+\citep{stodden2016enhancing,pineau2021improving}. Datasheets and model cards
+illustrate structured disclosure of assumptions and limitations
+\citep{gebru2021datasheets,mitchell2019modelcards}; provenance models record
+derivation relations among entities, activities, and agents
+\citep{moreau2013prov}. Leakage studies motivate explicit separation of
+development and evaluation data \citep{kapoor2023leakage}, and the NIST AI
+Risk Management Framework emphasizes traceability and governance across the
+lifecycle \citep{nist2023airmf}. Our contribution is narrower: a concrete
+control plane for one strategy-development workflow, not a general provenance
+standard or regulatory compliance system.
+
+\section{Scope and Threat Model}
+
+\subsection{System boundary}
+
+The evaluated implementation is the repository's canonical V1 strategy and
+legacy backtest path. Deprecated V2 code and other experimental engines are
+excluded from the design, tests, and claims. An external model process is the
+only component that authors candidate source. Repository components execute
+deterministic checks and state transitions; they do not make autonomous
+research choices.
+
+The operational boundary assumes an authorized operator, a locally trusted
+Python installation, and a non-adversarial operating system. Candidate code is
+untrusted in the everyday engineering sense but is not executed inside a
+security boundary designed for hostile code. A fresh Python process, disabled
+network calls, and a timeout reduce accidental effects; they do not provide
+filesystem, credential, process-tree, or kernel isolation. Stronger deployment
+claims would require a separately evaluated sandbox
+\citep{saltzer1975protection}.
+
+\subsection{Holdout custody and local tampering}
+
+The campaign ledger stores a hash of the holdout protocol before discovery.
+An operator or independent custodian must keep the protocol text and
+confirmation fixture outside model-readable sessions until a candidate is
+frozen. A hash commits to content but does not hide predictable content. The
+current implementation therefore provides operator-mediated custody, not
+technical secrecy.
+
+Content hashes and transactional transitions make inconsistent identities and
+normal-API violations detectable. They do not prevent a privileged local user
+from editing the database or deleting artifacts. The system is tamper-evident
+under its trusted-local assumptions, not tamper-proof against an administrator.
+
+\section{Control-Plane Design}
+
+\subsection{End-to-end acceptance path}
+
+Figure~\ref{fig:architecture} shows the actor and evidence boundaries. A model
+response cannot become a research candidate merely because its Python parses.
+It advances through explicit gates, each of which emits a structured record.
+
+\begin{figure*}[t]
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{c@{\(\rightarrow\)}c@{\(\rightarrow\)}c@{\(\rightarrow\)}c@{\(\rightarrow\)}c}
+\fbox{\parbox{0.15\textwidth}{\centering External model\\raw response}}
+& \fbox{\parbox{0.15\textwidth}{\centering Exact JSON\\source checks}}
+& \fbox{\parbox{0.16\textwidth}{\centering Native V1 load\\runtime oracle}}
+& \fbox{\parbox{0.15\textwidth}{\centering Freeze\\confirmation claim}}
+& \fbox{\parbox{0.16\textwidth}{\centering V1 execution\\evidence bundle}}
+\end{tabular}
+\vspace{5pt}
+
+\begin{tabular}{c@{\hspace{12pt}}c@{\hspace{12pt}}c}
+\fbox{\parbox{0.24\textwidth}{\centering Immutable attempt directories}}
+& \fbox{\parbox{0.24\textwidth}{\centering Campaign state machine}}
+& \fbox{\parbox{0.24\textwidth}{\centering Operator holds confirmation fixture}}
+\end{tabular}
+\caption{Control-plane acceptance path. Diagnostic feedback may return a
+candidate to the model for a bounded repair, but every source remains in the
+candidate budget and every attempt is retained. The local worker is trusted
+orchestration, not an untrusted-code sandbox.}
+\label{fig:architecture}
+\end{figure*}
+
+Table~\ref{tab:gates} distinguishes the acceptance layers. A failure at one
+layer is not silently imputed as a result at a later layer; later checks are
+recorded as not run.
+
+\begin{table*}[t]
+\centering
+\caption{Validation and authorization layers.}
+\label{tab:gates}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.16\textwidth}p{0.25\textwidth}XX@{}}
+\toprule
+Layer & Examples & Evidence emitted & Claim not licensed by passage \\
+\midrule
+Response contract & Exact three-field JSON; nonempty source & Raw response, parse status, hashes & Syntactic or semantic correctness \\
+Source preflight & Compile, domain AST checks, security deny list & Issue codes and accepted flag & Importability or runtime safety \\
+Native interface & Canonical imports, factory binding, zero-argument instantiation & Loader and binding diagnostics & Correct trading behavior \\
+Black-box runtime & Determinism, schema, finite score, input preservation, null stress, prefix causality & Per-fixture check records & Complete strategy correctness \\
+Task behavior & Required entry and exit events on designed fixtures & Event observations and hashes & Financial validity or profitability \\
+Campaign governance & Budget, source identity, freeze, one confirmation claim & Transactional ledger transitions & Protection from a privileged administrator \\
+Canonical execution & V1 pipeline completion and trade/equity event hashes & Bound run and aggregate records & Out-of-sample investment performance \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Source, interface, and runtime checks}
+
+The source preflight parses the candidate abstract syntax tree. Domain checks
+cover a missing \code{trade_function}, future-looking negative shifts,
+centered rolling windows, rolling operations without a visible
+\code{trade_date} sort, direct writes to reserved signal columns, global
+configuration access, and selected metadata errors. A separate deny list
+rejects enumerated filesystem, network, subprocess, database, dynamic-code,
+environment, and reflection constructs. These checks are deliberately
+fail-closed but incomplete; semantically equivalent or obfuscated operations
+may evade an AST pattern.
+
+The canonical V1 contract removes ambiguity that affected the development
+experiment. A candidate must import the repository's guardrails and factory:
+
+\begin{lstlisting}[language=Python]
+from trading.signal_guardrails import finalize_signals, preprocess_ohlcv
+from strategies.factory import create_strategy_class
+
+Strategy = create_strategy_class(...)
+\end{lstlisting}
+
+The unmodified source must import in a fresh isolated Python process, expose a
+zero-argument native strategy, and provide a callable trade function. No
+evaluation wrapper adds a missing export, invents a helper module, or rewrites
+metadata.
+
+Runtime evaluation uses deterministic multi-regime OHLCV fixtures long enough
+for the largest declared lookback. It checks input-frame immutability,
+preservation of keys and OHLCV values, unique stock/date keys, per-stock date
+ordering, required signal columns, Boolean-compatible signals, a finite numeric
+score, determinism, and null handling. Prefix causality compares outputs up to
+a fixed cutoff under alternative future suffixes. If \(f\) is a candidate,
+\(D_{\leq t}\) the shared prefix, and \(U,V\) two suffixes strictly after \(t\),
+the tested invariant is
+
+\begin{equation}
+ f(D_{\leq t}\mathbin\Vert U)_{\leq t}
+ = f(D_{\leq t}\mathbin\Vert V)_{\leq t}.
+ \label{eq:prefix}
+\end{equation}
+
+Passing this finite probe does not prove absence of all look-ahead. It does
+make one important causal property executable and separately observable.
+Diagnostic and confirmation fixture values must differ. Confirmation values
+are withheld from model sessions, and one frozen candidate receives at most one
+confirmation claim.
+
+\subsection{Attempt provenance and bounded repair}
+
+Every transport or generation attempt receives a new immutable directory with
+the prompt, raw model response, extracted source, UTC start and finish times,
+per-cell seed, model-manifest hash, diagnostic report, and content hashes. A
+usable source returned with a transport timeout is not regenerated. Only a
+transport failure without usable source may receive one bounded transport
+retry. Technical failures remain failures in the intention-to-treat
+denominator.
+
+The repair arm starts from the exact source generated for the matched
+contract-one-shot arm. The model then receives sorted issue codes and messages,
+without confirmation-fixture values. At most two new sources may be proposed.
+The one-shot source and both possible repairs consume a candidate budget of
+three; a successful repair never overwrites the failure that motivated it.
+
+\subsection{Identity binding and campaign governance}
+
+For a JSON-like value \(x\), paths, maps, sets, and sequences are normalized,
+maps are serialized with sorted keys, and identity is computed as
+
+\begin{equation}
+ H(x)=\operatorname{SHA256}(\operatorname{CanonicalJSON}(x)).
+ \label{eq:stablehash}
+\end{equation}
+
+Raw files are hashed by bytes. Evidence binds candidate source, research
+contract, validation protocol, effective case configuration, effective data
+identity, model checkpoint manifest, decoding settings, runtime environment,
+and Git state. A declared provider or model label is provenance metadata, not
+remote attestation. For local models, the execution manifest must enumerate and
+hash checkpoint files and record software versions and decoding parameters
+before the confirmatory schedule is released.
+
+A transactional SQLite ledger enforces a candidate budget \(B\), immutable
+candidate IDs, no duplicate-source aliases, research-contract identity,
+shortlist freeze, source identity at confirmation, shortlist membership, and
+at most one confirmation claim per candidate. When financial inference is
+later authorized, the implementation records the conservative threshold
+
+\begin{equation}
+ \alpha_{\mathrm{candidate}}=\frac{\alpha}{B},
+ \label{eq:bonferroni}
+\end{equation}
+
+where \(B\) is the preregistered budget rather than the number retained after
+selection. This mechanical gate does not replace dependence-aware inference,
+economic significance, capacity analysis, or point-in-time universe design.
+
+\section{Evaluation Methods}
+
+\subsection{Evidence tiers and permitted claims}
+
+The study separates four completed evidence tiers because their denominators
+and inferential roles differ. Table~\ref{tab:status} prevents deterministic
+implementation checks from being presented as samples from a deployment
+population and prevents the retrospective model audit from being presented as
+a prospective treatment test.
+
+\begin{table*}[t]
+\centering
+\caption{Completed evaluation tiers and permitted interpretations.}
+\label{tab:status}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.22\textwidth}p{0.31\textwidth}X@{}}
+\toprule
+Evidence tier & Design & Permitted use \\
+\midrule
+Development corpus & 20 tasks, 2 prompt conditions, 3 retained terminal responses & Exploratory comparison of the implemented static endpoint under disclosed order and retry limitations. \\
+Retrospective source audit & Exact 120 sources plus 17 same-repository controls & Diagnosis of structural, import, native-load, and bounded runtime-acceptance gaps in this fixed corpus. \\
+Implementation calibration & 17 mutants, 3 clean fixtures, 9 invalid transitions, 10 static and 10 V1 replays, local timing & Fixed-corpus mechanism and same-environment repeatability claims only. \\
+Governance simulation & 20,000 paired campaigns per scenario under five policies & Stylized mechanism calibration, not market evidence, deployment causality, or investment power. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Development corpus and retrospective audit}
+
+The earlier corpus contains 20 purposive tasks, two prompt conditions, and
+three retained terminal responses per task--condition, for 120 analyzed
+sources. Its endpoint was the conjunction of syntax, project-specific static
+domain checks, and security preflight. The contract prompt largely restated
+the checks used by that endpoint.
+
+This corpus is unsuitable for confirmatory inference for four reasons. First,
+57 of 60 matched pairs started the contract condition after the minimal
+condition; the median condition-start lag was 45.62 s, confounding condition
+with provider time and execution order. Second, two timeouts and two HTTP 503
+responses were retried, nine in-flight calls were terminated during a scheduler
+failure, and the retry runner replaced rather than retained failed attempt
+artifacts. The analyzed estimand is therefore the first retained usable
+terminal response, not a single transport attempt. Third, the statistical plan
+and retry rule were not completely frozen. Fourth, the primary endpoint did not
+require the canonical V1 binding, resolvable imports, or native loading.
+
+We report its static comparison only as a development observation. A separately
+implemented post-hoc audit first verifies every source against the hash already
+recorded for its task--condition--replicate cell. It applies compilation, Ruff's
+\code{E9,F63,F7,F82} correctness subset, and a structural candidate screen. The
+screen checks for a top-level \code{Strategy} class or assignment, a literal
+string or nonempty sequence in the \code{sort_spec} field, and resolvable
+top-level imports. It is a shallow AST screen, not proof of inheritance,
+factory semantics, construction, or full metadata parsing.
+
+After syntax and security preflight, a fresh trusted-local process attempts the
+unmodified source through the native V1 loader. Only loaded modules reach the
+bounded generic checks for input preservation, schema, determinism, row-order
+invariance, prefix causality, and short-history behavior. These checks use one
+synthetic single-stock frame and do not require task-specific signals, trades,
+or a canonical backtest. The same procedure also selects all non-private
+strategy modules in four repository library directories, excluding package
+initializers and a shared helper, as an attainability calibration. Those
+controls are neither external nor independently labeled. All retrospective
+counts are descriptive and do not create a confirmatory test.
+
+\subsection{Fault, governance, replay, and latency calibrations}
+
+The fixed source-check corpus contains three valid fixtures and 17 labeled
+mutants: one syntax fault, 12 static-domain faults, and four security faults.
+Four configurations are compared above syntax: syntax only, syntax plus domain,
+syntax plus security, and syntax plus both. One nominally single-fault mutant
+emits two issue codes; classification remains at the mutant level, and issue
+counts must not be interpreted as independent faults.
+
+Nine fresh-database injections test candidate-budget overflow, candidate-ID
+rebinding, duplicate-source aliasing, post-freeze registration, research-
+contract mismatch, holdout-protocol mismatch, frozen-source mismatch,
+non-shortlist confirmation, and a second confirmation claim. A case passes only
+when the invalid transition is rejected and persistent state is unchanged.
+
+Replay calibration runs an archived known-good fixture ten times for static
+evidence and ten times through a fresh-process canonical V1 legacy pipeline.
+Exact identities and discrete outputs must match; numeric aggregates use the
+locally frozen \(10^{-12}\) absolute tolerance. The fixture is synthetic and
+its numeric values are replay payloads, not financial endpoints.
+
+Latency calibration repeats the 20 source cases 100 times in rotating
+configuration order, yielding 2,000 paired timing measurements per
+configuration. It measures only local source-preflight latency. It does not
+measure backtest, model inference, evidence serialization, archive size, or
+storage overhead.
+
+\subsection{Fixed-design governance simulation}
+
+The deterministic simulation is a mechanism calibration added after the
+original LLM protocol. It was locally fixed before its reported Monte Carlo run
+but was not externally preregistered. Each of 20,000 paired campaigns per
+scenario presents five policies with the same candidate fixtures and latent
+Gaussian holdout statistics. Campaigns have \(B=20\) candidates, family-wise
+\(\alpha=0.05\), and three latent holdout-query opportunities. The scenarios
+are all-null, one honest signal with \(z\)-mean 3, and an integrity stress that
+forces one invalid source, one consequential extra-query opportunity, and one
+post-validation source swap per campaign.
+
+The policies independently combine static rejection, provenance/source binding,
+single-claim governance, and complete audit retention. Reported all-null
+family-wise promotion, honest-signal promotion, and null co-promotion rates are
+properties of this stylized simulator. Independent Gaussian queries, automatic
+promotion, a fixed effect, and absence of market dependence prevent direct
+translation to deployed research or investment returns.
+
+\section{Results}
+
+\subsection{RQ1 and RQ2: static conformance versus runtime acceptance}
+
+The development endpoint favored contract prompting: 52/60 minimal outputs and
+60/60 contract outputs passed syntax, domain-static, and security gates. The
+paired difference was 13.33 percentage points, with a post-analysis
+task-cluster bootstrap interval of 5.00--21.67 percentage points. This numerical
+comparison is retained for transparency, not as the paper's confirmatory
+treatment estimate.
+
+Table~\ref{tab:development-audit} gives the counter-result. All 120 sources
+passed the selected Ruff correctness rules. None exported the canonical V1
+\code{Strategy} binding, none passed the structural screen, and none loaded
+through the native V1 loader.
+
+\begin{table*}[t]
+\centering
+\caption{Exploratory audit of the exact 120 development sources. The structural
+screen requires a top-level \code{Strategy} name, a literal candidate
+\code{sort_spec} shape, and resolvable imports. Native loading uses the actual
+V1 loader on the unmodified source.}
+\label{tab:development-audit}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Condition & Static gate & Ruff & Structural screen & Native V1 load \\
+\midrule
+Minimal interface & 52/60 & 60/60 & 0/60 & 0/60 \\
+Prompt contract & 60/60 & 60/60 & 0/60 & 0/60 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Failure mechanisms differed. Minimal sources had resolvable top-level imports,
+but 0/60 had a literal string-or-sequence \code{sort_spec}. In the contract
+condition, 23/60 had that candidate shape, but every source imported an absent
+module: 51 used \code{strategy_helpers} and nine used \code{strategy_utils}.
+The generated modules did not reach the post-load generic checks, so those
+unexecuted checks are not recoded as financial-logic failures.
+
+The same audit processed 17 same-repository natural strategy controls. All
+17 passed Ruff and the structural screen. Three then failed security preflight
+and did not reach the loader. All 14/14 controls that reached the loader loaded
+natively; 11/14 passed every generic runtime check. The latter denominator is
+conditional on reaching the loader, and the checks use one synthetic frame;
+neither count estimates oracle accuracy or canonical-backtest success.
+
+This is not evidence that contract information generally harms code. The
+contract specified nonexistent helpers and an incomplete interface, while the
+evaluator repeated those omissions. The result instead demonstrates criterion
+contamination in this case: agreement between a prompt and a checker derived
+from the same partial specification can improve the measured endpoint without
+establishing deployment acceptance. It motivates a separately implemented
+post-hoc structural screen, author-designed bounded runtime checks, balanced
+execution order, immutable attempt history, and bounded repair in future work.
+
+\subsection{RQ3: source and state mechanism calibration}
+
+On the fixed 20-case source corpus, syntax compilation detected only the one
+syntax mutant. Adding domain checks detected all 12 static-domain mutants;
+adding security checks detected all four security mutants. The combined
+preflight detected all 17 mutants and accepted all three valid fixtures. These
+perfect fixed-corpus counts reflect deliberate alignment between fault families
+and requirements; they are not prevalence-weighted accuracy or adversarial
+robustness estimates.
+
+All nine invalid campaign transitions were rejected and left persistent state
+unchanged. This shows that the normal API implements those state-machine
+invariants. It does not show that the SQLite database resists direct privileged
+modification.
+
+\begin{table}[t]
+\centering
+\caption{Fixed source-check calibration.}
+\label{tab:fault-results}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Configuration & Syntax & Domain & Security & Clean accepted \\
+\midrule
+Syntax only & 1/1 & 0/12 & 0/4 & 3/3 \\
+Syntax + domain & 1/1 & 12/12 & 0/4 & 3/3 \\
+Syntax + security & 1/1 & 0/12 & 4/4 & 3/3 \\
+Domain + security preflight & 1/1 & 12/12 & 4/4 & 3/3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ3: simulated governance mechanism}
+
+Table~\ref{tab:simulation-rates} reports the fixed-design Monte Carlo
+calibration. Policies without a single-claim governance gate allowed 60
+holdout queries per campaign and had an all-null family-wise promotion rate of
+0.1360. Governance-only and full-control-plane policies allowed 20 queries and
+had rate 0.0469. The same restriction reduced promotion of the synthetic honest
+signal from 0.92725 to 0.57930 and reduced null co-promotion from 0.1285 to
+0.0446. This is the expected power--multiplicity tradeoff under the simulator,
+not an estimated effect in real research campaigns.
+
+\begin{table*}[t]
+\centering
+\caption{Known-null/known-signal simulation, 20,000 paired campaigns per
+scenario. ``Power'' is promotion of a synthetic candidate with \(z\)-mean 3;
+it is not profitability.}
+\label{tab:simulation-rates}
+\scriptsize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Policy & All-null FW rate & Signal rate & Null co-rate & Queries \\
+\midrule
+Ungoverned & 0.1360 & 0.92725 & 0.1285 & 60 \\
+Static only & 0.1360 & 0.92725 & 0.1285 & 60 \\
+Provenance only & 0.1360 & 0.92725 & 0.1285 & 60 \\
+Governance only & 0.0469 & 0.57930 & 0.0446 & 20 \\
+Full control plane & 0.0469 & 0.57930 & 0.0446 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The integrity-stress scenario separates mechanisms. Static-only policy blocked
+the forced invalid source but not holdout reuse or a post-validation source
+swap. Provenance-only policy blocked the wrong-source promotion but not reuse or
+the invalid source. Governance-only policy blocked reuse but not invalid- or
+wrong-source promotion. The full policy blocked all three injected promotion
+paths and retained all components required for complete replay. The ungoverned
+policy blocked none and retained no complete replay. Because these events were
+constructed to exercise exactly one mechanism, their binary separation is a
+design check, not a population frequency estimate.
+
+\subsection{RQ4: replay and local latency}
+
+All ten static-evidence repeats reproduced candidate, archive, contract,
+objective, identity, and static metric records exactly. All ten fresh-process
+V1 repeats reproduced the bound candidate and fixture identities, completion
+status, signal and trade counts, and three numeric aggregates with maximum
+absolute deviation zero against the frozen \(10^{-12}\) tolerance. Median
+end-to-end child-process time was 0.9198 s; median time reported inside the
+worker was 0.2178 s. These observations establish same-environment
+repeatability for one known-good synthetic fixture only.
+
+The full static/security preflight added a median paired 0.3997 ms over syntax
+compilation; its 95th-percentile paired increment was 0.8682 ms. The ratio to
+syntax-only median latency was large because compilation of the tiny fixtures
+was extremely fast, so the absolute increment is more informative. No archive
+size, database growth, serialized evidence volume, or storage cost was
+measured. The paper therefore makes no storage-overhead claim.
+
+\section{Discussion}
+
+\subsection{What is established now}
+
+The completed evidence establishes several narrow implementation properties.
+The normal campaign API rejected nine specified invalid transitions. The
+source components detected their own hand-curated fault families. A known-good
+candidate and synthetic fixture replayed with equal identities and aggregates
+in one environment. The governance simulation reproduced the intended
+mechanical consequences of limiting holdout queries and combining source,
+provenance, and state controls.
+
+The model evidence establishes a different, retrospective proposition. In this
+fixed corpus, the favorable static endpoint was insufficient for the native
+runtime interface, and the prompt and evaluator shared the same missing
+requirements. The evidence does not estimate whether a correct interface
+prompt or validator-guided repair would improve future generation.
+
+\subsection{The development failure as a design result}
+
+The 52/60 versus 60/60 static comparison looked persuasive only while the
+evaluation stopped at a checker derived from the same partial contract. The
+native-interface audit changed the relevant denominator: zero candidates in
+either arm could enter the canonical system. The contract arm's unresolved
+imports further show that adding detailed instructions can make outputs more
+uniformly wrong when the instructions encode an invalid repository assumption.
+
+Three design rules follow. First, prompts must be generated from or checked
+against the actual runtime interface, including import paths and factory
+bindings. Second, an acceptance endpoint needs an implementation boundary not
+shared entirely with the treatment prompt. Third, repair feedback must be
+bounded and retained, because unbounded interactive debugging changes the
+candidate budget and obscures the cost of reaching acceptance.
+
+\subsection{Prospective validation}
+
+A machine-readable follow-up protocol specifies 60 new tasks, two replicates,
+an accurate-interface one-shot arm, a contract one-shot arm, and a bounded
+repair arm that reuses the exact contract source. It requires disjoint
+confirmation fixtures, complete attempt retention, task-cluster analysis, and
+at least two identifiable model families. No call under that protocol is used
+as evidence in this paper. External timestamping, independent fixture custody,
+and blinded human review remain prerequisites before it can support a
+prospective repair-effect claim.
+
+\subsection{Governance is a tradeoff, not a performance guarantee}
+
+In the simulation, repeated holdout queries increased both synthetic-signal
+promotion and family-wise false promotion. The single-claim gate reduced both.
+This is not a surprising discovery; it is a calibration that the implemented
+policy has the expected direction under known truth. Choosing \(B\),
+\(\alpha\), and the confirmation policy remains a scientific and economic
+decision. The control plane records and enforces that decision but cannot make
+it optimal.
+
+Likewise, complete audit reconstruction is not proof that the underlying
+strategy is correct. It means that an auditor can identify which source,
+protocol, authorization, validation result, and promotion decision produced a
+claim. Reconstructable negative results are as important as positive ones
+because they make failed search paths visible.
+
+\subsection{Financial interpretation}
+
+The manuscript evaluates software conformance and research-process controls,
+not alpha discovery. The authoring prompts express strategy hypotheses, but
+those hypotheses are not validated by a synthetic fixture. A canonical V1 run
+on a designed fixture tests integration, timing, and evidence emission, not
+out-of-sample return.
+
+Strong financial claims would additionally require a licensed frozen data
+snapshot, a point-in-time security master, historical listing/delisting, name,
+special-treatment, and board-membership states, explicit transaction costs,
+price-limit and suspension behavior, liquidity and capacity analysis, and a
+statistical plan tied to the complete candidate search. Those prerequisites
+are outside this software-systems evaluation.
+
+\section{Limitations and Threats to Validity}
+
+\paragraph{Construct validity.}
+The original endpoint was a conjunction of author-designed syntax, domain, and
+security checks that repeated important prompt clauses but omitted the native
+interface. The post-hoc structural screen is deliberately shallow: it does not
+prove inheritance, factory semantics, construction, or full metadata parsing.
+Native loading and the bounded generic checks are more concrete software
+properties, but a finite single-stock fixture cannot prove strategy semantics,
+task fidelity, trade production, or freedom from every future-data dependency.
+
+\paragraph{Internal validity.}
+The development experiment used mostly fixed condition order, had
+unreconstructable retry chains, and did not completely freeze the later
+analysis rule. Provider-side changes and time therefore remain alternative
+explanations for part of the static difference. The structural and runtime
+audit was designed after the 120 sources existed. It can expose a construct
+failure in those exact sources, but it is not an independent held-out detector
+benchmark or a prospective treatment test. The simulation was locally fixed
+before its reported run but was not externally preregistered.
+
+\paragraph{External validity.}
+The 20 tasks are a purposive Chinese-language corpus for one A-share repository
+and one custom-provider model label. They do not represent all code models,
+languages, asset classes, interfaces, or interactive agents. The 17 controls
+come from the same evolving repository and are not independent clean labels.
+The synthetic fixtures, Windows/Python environment, and one replay candidate
+further limit generalization.
+
+\paragraph{Simulation validity.}
+The governance simulation assumes independent Gaussian queries, fixed candidate
+budget, automatic threshold promotion, and one synthetic signal strength. It
+omits correlated market outcomes, adaptive hypothesis generation, selective
+reporting outside the API, human overrides, and economic utility. Its Monte
+Carlo intervals quantify random draws inside the model, not uncertainty about
+whether the model represents real research.
+
+\paragraph{Security validity.}
+AST deny lists can miss obfuscation and indirect effects. Disabling network
+calls inside a child process is not a comprehensive sandbox. Local hashes do
+not protect against a privileged adversary, and declared model manifests are
+not hardware-backed attestations.
+
+\paragraph{Statistical validity.}
+Task is the sampling cluster; the three replicates are not independent task
+samples. Twenty tasks limit precision and do not form a probability sample.
+The task-cluster interval was added after the original protocol and is
+descriptive. The 0/120 native-load count is exact for the reused corpus, not a
+binomial estimate for future model outputs. Mutant, transition, replay, and
+simulation results test fixed requirements or draws inside a stipulated model;
+they are not independent deployment observations.
+
+\section{Reproducibility and Artifact Availability}
+
+The repository contains the following machine-readable design and evaluation
+components:
+
+\begin{itemize}[leftmargin=*]
+  \raggedright
+  \item \artifact{paper/control_plane/experiment_protocol.json}, and\newline
+  \artifact{enhancement_protocol.json}: the original LLM design and the fixed
+  implementation-calibration supplement, including recorded deviations;
+  \item \artifact{paper/control_plane/evidence/llm_conformance_analysis.json}\newline
+  and \artifact{execution_deviations.json}: the audited 120-cell manifest,
+  source identities, aggregate analysis, and disclosed execution history;
+  \item \artifact{paper/control_plane/evidence/natural_corpus_runtime_audit.json}\newline
+  plus \artifact{tools/paper_natural_corpus_audit.py}: exact-source structural,
+  Ruff, native-load, generic-runtime, and same-repository control records;
+  \item \artifact{tools/paper_runtime_oracle.py}\newline
+  \artifact{tests_support/paper_runtime_oracles.py}: the trusted-local bounded
+  generic runtime checks;
+  \item \artifact{paper/control_plane/evidence/control_plane_benchmark.json}\newline
+  plus \artifact{tools/paper_control_plane_benchmark.py}: fixed fault,
+  transition, replay, and latency calibration;
+  \item \artifact{paper/control_plane/evidence/research_governance_simulation.json}\newline
+  plus \artifact{tools/paper_research_governance_simulation.py}: deterministic
+  known-null, known-signal, and integrity-stress simulation; and
+  \item \artifact{tools/export_paper_review_bundle.py}: explicit allowlisting,
+  path containment, sensitive-content scanning, manifests, and deterministic
+  ZIP export.
+\end{itemize}
+
+The natural audit binds the frozen LLM analysis hash
+\texttt{6e5ecca98d58...2ada55b} and records deterministic result hash
+\texttt{b9d898560354...2d8a1ba58d84}. Its explicitly post-hoc protocol hash is
+\texttt{17d05c7009dc...682083fa3d77}; the evidence also records eight evaluator
+file hashes, CPython and dependency versions, Git commit/tree, tracked-diff
+hash, and a normalized worktree-status hash. Raw per-cell records remain under the
+ignored \artifact{output/paper_control_plane/llm_conformance/} tree and are
+represented by the versioned cell hashes. Credentials, provider URLs, and
+secret-bearing diagnostics are excluded without changing reported
+denominators. The anonymous review bundle is a source-and-evidence snapshot,
+not a standalone dependency closure for the complete repository.
+
+The prospective Q3 protocol, tasks, oracle manifest, and confirmatory manuscript
+template are retained as explicitly unexecuted future-work artifacts and are
+not part of the evidence for this paper. A public repository URL and archival
+DOI are not yet available and are not claimed by this anonymous copy. Local
+hashes establish consistency among supplied artifacts, not an independent
+timestamp or public availability.
+
+\section{Conclusion}
+
+We developed an auditable research control plane for LLM-assisted quantitative
+strategy authoring. It can bind model and source identities, check the real
+repository interface, execute bounded causal and deterministic runtime probes,
+preserve repair attempts, and place candidate budgets, shortlist freeze, and
+confirmation claims in a transactional ledger.
+
+The strongest model observation is negative but useful: a development prompt
+contract increased passage through its own static endpoint from 52/60 to 60/60,
+yet neither condition contained a native-loadable V1 module. The prompt and
+checker shared the omitted interface requirements, so the static difference
+cannot be promoted to an executable-generation effect. Same-repository controls
+showed that the acceptance path was attainable, but they did not provide an
+external accuracy benchmark.
+
+Fixed-corpus fault tests, governance injections, a known-null/known-signal
+simulation, same-environment replay, and local latency measurements support the
+mechanical plausibility and auditability of individual controls within their
+declared scope. They do not establish sandbox security, universal model effects,
+strategy correctness, or profitability. The paper's central contribution is
+therefore both a system and an evaluation discipline: executable acceptance and
+an immutable research path must precede any claim derived from generated
+quantitative code.
+
+\section*{Declarations}
+
+\paragraph{Funding.}
+This research received no external funding.
+
+\paragraph{Competing interests.}
+Competing-interest information is withheld from this double-anonymous
+manuscript, supplied separately to the editor, and will be restored in the
+non-anonymous version.
+
+\paragraph{Author contributions.}
+The sole author performed Conceptualization, Methodology, Software, Validation,
+Formal analysis, Investigation, Data curation, Writing--original draft,
+Writing--review and editing, Visualization, and Project administration.
+
+\paragraph{Ethics approval.}
+Not applicable. The study evaluates software artifacts, synthetic fixtures,
+and historical market-data workflows and involves no human participants,
+animals, interventions, or personal data.
+
+\paragraph{Data and code availability.}
+The anonymous artifact structure is described above. A public repository and
+archival DOI will be inserted in the non-anonymous version; neither is claimed
+by this manuscript snapshot.
+
+\paragraph{Use of AI-assisted tools.}
+Codex was used for code assistance, experimental tooling, and manuscript
+drafting and revision. The author remains responsible for protocol decisions,
+source and evidence verification, statistical analysis, interpretation,
+citations, and the final manuscript. The custom provider type, requested model
+label, and CLI version used for the development corpus are disclosed in the
+versioned evidence.
+
+\paragraph{Investment disclaimer.}
+This research does not provide investment advice, execute trades, or establish
+that any generated strategy is suitable for deployment.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+
+\section{Development Task Coverage}
+
+\begin{table*}[ht]
+\centering
+\caption{Task IDs and categories in the completed development corpus. Full
+Chinese requests are preserved in the machine-readable task file.}
+\label{tab:task-categories}
+\small
+\begin{tabularx}{\textwidth}{@{}XXXX@{}}
+\toprule
+t01 trend & t02 breakout & t03 mean reversion & t04 volume \\
+t05 low volatility & t06 gap reclaim & t07 pullback & t08 multi-horizon \\
+t09 squeeze & t10 money flow & t11 reversal & t12 acceleration \\
+t13 drawdown control & t14 liquidity & t15 crossover & t16 range break \\
+t17 relative strength & t18 turnover shock & t19 trend re-entry & t20 composite \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\clearpage
+\section{Artifact-to-Claim Matrix}
+
+\begin{table*}[ht]
+\centering
+\caption{Minimum evidence and explicit exclusions for each claim class.}
+\label{tab:claim-matrix}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.24\textwidth}XX@{}}
+\toprule
+Claim & Required evidence & Explicitly not supported \\
+\midrule
+Prompt condition changes the original static endpoint & All 120 retained terminal records, disclosed order and retry history, paired counts, and task-cluster interval & Confirmatory causal effect, universal model superiority, or executable success \\
+Static compliance does not establish native acceptance & Hash-bound 120-source audit, Ruff results, structural diagnostics, native-load records, and same-repository controls & Prospective treatment effect, future model success, or complete semantics \\
+Source checks cover specified faults & Frozen labeled mutants, component configurations, issue records, and clean fixtures & Population fault prevalence or hostile-code safety \\
+Governance enforces tested transitions & Fresh-database traces, rejection reasons, and unchanged-state assertions & Tamper resistance against a privileged user \\
+Simulation calibrates governance mechanisms & Common paired draws, fixed policies and scenarios, deterministic seed, and replay verification & Deployed causal effect, market dependence, or investment power \\
+Replayability & Archived source, fixture and contract hashes, environment identity, repeated process records, and frozen tolerance & Cross-platform reproducibility or financial validity \\
+Local source-preflight latency & Rotated paired measurements on the recorded environment & Model, backtest, evidence-storage, or archive-size overhead \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\end{document}

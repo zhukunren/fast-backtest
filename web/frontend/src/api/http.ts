@@ -32,11 +32,12 @@ function responseErrorMessage(status: number, payload: unknown): string {
   return `request_failed:${status}`
 }
 
-export async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     headers: {
       Accept: 'application/json',
     },
+    signal,
   })
 
   if (!response.ok) {

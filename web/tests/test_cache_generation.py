@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,6 +28,20 @@ from web.tools import rebuild_cache_generations as rebuild_tool
 
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def isolated_insight_memory_caches(monkeypatch) -> None:
+    monkeypatch.setattr(
+        library_insights,
+        "_strategy_analysis_cache",
+        type(library_insights._strategy_analysis_cache)(),
+    )
+    monkeypatch.setattr(
+        library_insights,
+        "_enhanced_compare_cache",
+        type(library_insights._enhanced_compare_cache)(),
+    )
 
 
 def _write_payloads(
@@ -249,6 +264,142 @@ def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:
 
     assert library_insights.compute_derived_metrics("demo") is not None
     assert observed == [marker, marker]
+
+
+def test_strategy_analysis_memory_cache_is_scoped_to_generation(
+    monkeypatch,
+    isolated_insight_memory_caches,
+) -> None:
+    generation_a = SimpleNamespace(generation_id="run-a")
+    generation_b = SimpleNamespace(generation_id="run-b")
+    net_value_calls: list[tuple[str, str]] = []
+
+    def _net_value(name, *, snapshot=None):
+        net_value_calls.append((name, snapshot.generation_id))
+        ending_value = 1.1 if snapshot.generation_id == "run-a" else 1.2
+        return {
+            "dates": ["2024-01-02", "2024-01-03"],
+            "net_value": [1.0, ending_value],
+        }
+
+    monkeypatch.setattr(library_insights, "get_library_net_value", _net_value)
+    monkeypatch.setattr(
+        library_insights,
+        "compute_derived_metrics",
+        lambda name, *, snapshot=None: {
+            "ann_return": 0.1,
+            "sharpe": 1.0,
+            "calmar": 1.0,
+        },
+    )
+    monkeypatch.setattr(
+        library_insights,
+        "get_library_trades",
+        lambda name, *, snapshot=None: {"records": []},
+    )
+    monkeypatch.setattr(
+        library_insights,
+        "get_library_daily_holdings",
+        lambda name, *, snapshot=None: {
+            "dates": ["2024-01-02", "2024-01-03"],
+        },
+    )
+    monkeypatch.setattr(
+        library_insights,
+        "get_library_market_state",
+        lambda name, *, snapshot=None: {"states": {"trend": []}},
+    )
+
+    first = library_insights.compute_library_strategy_analysis(
+        "demo",
+        snapshot=generation_a,
+    )
+    repeated = library_insights.compute_library_strategy_analysis(
+        "demo",
+        snapshot=generation_a,
+    )
+    refreshed = library_insights.compute_library_strategy_analysis(
+        "demo",
+        snapshot=generation_b,
+    )
+
+    assert first is not None
+    assert repeated is first
+    assert refreshed is not None
+    assert refreshed is not first
+    assert first["return_profile"]["cum_return"] == pytest.approx(0.1)
+    assert refreshed["return_profile"]["cum_return"] == pytest.approx(0.2)
+    assert net_value_calls == [("demo", "run-a"), ("demo", "run-b")]
+
+
+def test_enhanced_compare_memory_cache_is_scoped_to_generations(
+    monkeypatch,
+    isolated_insight_memory_caches,
+) -> None:
+    generations = {"alpha": "run-a", "beta": "run-b"}
+    snapshot_calls: list[str] = []
+    net_value_calls: list[tuple[str, str]] = []
+    analysis_calls: list[tuple[str, str]] = []
+
+    def _snapshot(name):
+        snapshot_calls.append(name)
+        return SimpleNamespace(generation_id=generations[name])
+
+    def _net_value(name, *, snapshot=None):
+        net_value_calls.append((name, snapshot.generation_id))
+        values = [1.0, 1.1, 1.2] if name == "alpha" else [1.0, 0.95, 1.05]
+        return {
+            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "net_value": values,
+        }
+
+    def _analysis(name, *, snapshot=None):
+        analysis_calls.append((name, snapshot.generation_id))
+        return {
+            "score": {"value": 80.0, "grade": "A"},
+            "return_profile": {
+                "cum_return": 0.2,
+                "ann_return": 0.1,
+                "max_drawdown": -0.05,
+                "sharpe": 1.0,
+                "calmar": 2.0,
+                "positive_month_ratio": 0.6,
+            },
+            "trade_profile": {"win_rate": 0.5, "record_count": 10},
+            "market_state": {"states": {"trend": []}},
+        }
+
+    monkeypatch.setattr(library_insights, "_resolve_library_cache_snapshot", _snapshot)
+    monkeypatch.setattr(library_insights, "get_library_net_value", _net_value)
+    monkeypatch.setattr(library_insights, "compute_library_strategy_analysis", _analysis)
+    monkeypatch.setattr(
+        library_insights,
+        "get_library_catalog",
+        lambda: {
+            "items": [
+                {"name": "alpha", "title": "Alpha"},
+                {"name": "beta", "title": "Beta"},
+            ]
+        },
+    )
+
+    first = library_insights.compute_enhanced_compare(["alpha", "beta"])
+    repeated = library_insights.compute_enhanced_compare(["alpha", "beta"])
+    generations["beta"] = "run-b2"
+    refreshed = library_insights.compute_enhanced_compare(["alpha", "beta"])
+
+    assert first is not None
+    assert repeated is first
+    assert refreshed is not None
+    assert refreshed is not first
+    assert snapshot_calls == ["alpha", "beta"] * 3
+    assert net_value_calls == [
+        ("alpha", "run-a"),
+        ("beta", "run-b"),
+        ("alpha", "run-a"),
+        ("beta", "run-b2"),
+    ]
+    assert analysis_calls == net_value_calls
 
 
 def test_web_cache_management_lists_activates_and_archives_flat_cache(tmp_path: Path) -> None:

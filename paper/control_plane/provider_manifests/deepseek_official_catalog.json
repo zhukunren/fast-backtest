@@ -1,0 +1,42 @@
+{
+  "artifact_type": "q3_official_provider_catalog_manifest",
+  "schema_version": 1,
+  "manifest_sha256": "f9afa3f769e5e1fa1965ba3ab0da7377356d492f7450e642b80c3fabd42a3bf2",
+  "provider_id": "deepseek_official",
+  "provider_organization": "DeepSeek",
+  "official_endpoint": "https://api.deepseek.com/models",
+  "request_started_at_utc": "2026-07-19T14:04:50.1407255+00:00",
+  "request_finished_at_utc": "2026-07-19T14:04:51.0281499+00:00",
+  "elapsed_ms": 882,
+  "http_status": 200,
+  "content_type": "application/json",
+  "response_date_header": "Sun, 19 Jul 2026 14:04:51 GMT",
+  "decoded_response_body_sha256": "4639cce8329d73d60082b99787c8ba9d8f1c0caf0b6d7d8266bd308ed05b68dc",
+  "credential_environment_variable": "DEEPSEEK_API_KEY",
+  "credential_value_retained": false,
+  "authorization_header_retained": false,
+  "generation_performed_by_catalog_request": false,
+  "retry_count": 0,
+  "models_observed": [
+    {
+      "id": "deepseek-v4-flash",
+      "object": "model",
+      "owned_by": "deepseek"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "object": "model",
+      "owned_by": "deepseek"
+    }
+  ],
+  "previously_planned_model": "deepseek-chat",
+  "previously_planned_model_observed": false,
+  "selected_request_model": "deepseek-v4-pro",
+  "selection_made_before_any_deepseek_generation": true,
+  "selection_rule": "Because the previously planned deepseek-chat identifier was absent, select the sole non-Flash model identifier returned by the authenticated official catalog. Do not use pilot outcomes to choose between models.",
+  "rejected_model_ids": [
+    "deepseek-v4-flash"
+  ],
+  "rejection_reason": "Flash is explicitly positioned as the lower-latency variant; the fixed study uses the non-Flash Pro configuration for the capability-focused comparison.",
+  "formal_identity_limit": "This manifest binds a provider-exposed request identifier and a bounded authenticated catalog observation. It does not identify hidden weight hashes or guarantee that the backing implementation is immutable."
+}

@@ -82,6 +82,19 @@ For generated-strategy research, Codex is the only active agent. Use
 `--n-jobs auto` to use all available CPU cores, and use
 `tools/codex_campaign.py` for sealed-protocol pre-registration, candidate budgets, and shortlist freeze. The
 canonical workflow is `docs/agent/CODEX_ONLY_WORKFLOW.md`.
+The companion research-control-plane paper, frozen task corpus, and versioned
+aggregate evidence are indexed at `paper/control_plane/README.md`. That artifact
+evaluates code conformance, component fault coverage, research governance, and
+same-environment replay through the canonical V1 pipeline on a deterministic
+offline fixture. It also reports a retrospective audit of the exact,
+hash-verified 120-source corpus: neither prompt condition contained a
+native-loadable V1 module despite stronger static-gate results under the
+contract prompt. A separate, still-pending official-API confirmatory design is
+2 providers x 60 tasks x 2 replicates x 3 policy arms; its formal runner,
+strict campaign analysis, blinded semantic review, and deterministic external
+preregistration tooling are indexed in the same directory. It does not claim
+generated-strategy profitability or real-market validity and does not use
+deprecated Engine V2 evidence.
 Generated trade hooks and full-panel feature hooks must preserve input keys,
 row order, and original OHLCV. Key-preserving feature/signal projections may
 omit price columns but cannot filter rows or rewrite returned prices. Strategies

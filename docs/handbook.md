@@ -194,8 +194,9 @@ python web/tools/check_strategy_library_health.py --strict --json
 
 2026-07-16 的本地真实数据演练已归档 14 个旧 schema-v1 平面缓存并完成 14/14
 generation 重建；耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、进程树峰值
-RSS `8,317,964,288 bytes`。这只完成 D4 的 Web cache 子项，不替代固定真实数据 A/B、
-配对 RSS 或完整旧 release rollback drill。
+RSS `8,317,964,288 bytes`。这完成了 D4 的 Web cache 子项；release 隔离的真实旧 release
+rollback drill 也已通过。五引擎 32 对 Attempt 3 已绑定这些 supporting evidence，但性能 CI
+仍有 `inconclusive`，不能据此完成 D4。
 
 ## 10. Codex 策略工厂
 
@@ -240,5 +241,41 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 ```
 
 CI/full 模式收集 `tests` 与 `web/tests` 全部用例，并对主 V1 执行 75% 的语句/分支联合覆盖率门槛。结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由 `worktree_stability` 步骤硬失败。
+
+### D4 正式验收
+
+D4 协议已经冻结：默认 32 对、正式合同最低 15 对，旧/新 release 采用 AB/BA 交错顺序并各自
+独立预热，每个 probe 再丢弃 1 次同进程 warmup。`legacy/slot/slot_broker/broker/fixed_rebalance`
+的样本内计时迭代下限依次为 `3/6/6/3/12`。wall 与适用的 decision 门槛为 2%，RSS 为 5%；
+`engine_run + result_projection` 增量不能超过 `max(旧版中位数的 10%, 20ms)`。
+
+probe 从已哈希 Parquet panel 的排序去重 `trade_date` 生成本地 `trade_calendar.csv`，并将
+calendar 快照与文件 SHA-256 纳入 input identity；禁止每轮查询远端交易日。正式默认
+`cpu_affinity_index=2`，旧、新 release 使用同一逻辑 CPU，Windows 保持 `ABOVE_NORMAL`。
+运行期按 100ms 采样全机 CPU，样本必须满足 `mean<=35%`、`p95<=50%`。任一 release 无效会
+保留该次目录并重试整对，最多 10 次后 fail closed；10ms 完整进程树 RSS 采样不变。
+
+正式统计报告中位数、均值、去掉一快一慢后的均值、标准差、CV 和 min/max，并使用精确二项
+order-statistic 配对中位数 CI；CI 触及或跨过门槛即 `inconclusive`。RSS 每 10ms 采样完整
+进程树。所有无落盘 wall/stage/RSS 配对完成后，再按每个 release、每个 engine 各 3 次运行真实
+artifact writer，并绑定固定 TopN、Web 14/14 重建与真实 rollback drill 证据。
+
+Attempt 3 证据路径为 `output/tools/v1_d4/strict_formal_final_20260717.json`，结果是
+`status=failed`、`evidence_ok=false`：
+
+- 候选/基线身份稳定；五引擎语义、输入身份、确定性、RSS、engine/result 增量均通过，artifact
+  writer 均已执行；固定 TopN、Web 14/14 supporting evidence 与真实 rollback drill 通过。
+- `broker` 与 `fixed_rebalance` 整体通过。
+- `legacy`、`slot`、`slot_broker` 的 wall 与 gated decision 均为 `inconclusive`，原因是精确
+  配对中位数 CI 触及或跨越 1.02 门槛。
+
+按冻结协议，这个结论必须 fail closed；D4 仍为 `in progress`，D5 仍为 `not started`。后续
+正式尝试必须使用新的唯一输出目录，不得覆盖 Attempt 3 证据。
+
+新 guard 已有单 engine 探索证据：
+`output/tools/v1_d4/explore_guarded_slot_broker_15_20260717.json` 对 `slot_broker` 运行 15 对，
+paired wall 中位比 `0.9740`、CI 上界 `0.9882`、CV `0.0178`；paired decision 中位比
+`0.9922`、CI 上界 `1.0055`、CV `0.0175`。其中 5 对重试，最高到第 3 次。该结果是
+`status=smoke_only` 的 exploratory/smoke，不覆盖 Attempt 3，也不能完成 D4。
 
 默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。

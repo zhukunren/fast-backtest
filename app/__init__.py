@@ -42,7 +42,8 @@ def run_application() -> int:
             raw_print=print,
             print_summary=True,
         )
-    except Exception:
+    except Exception as exc:
+        print(f"[ERROR] application failed: {type(exc).__name__}: {exc}")
         return 4
     if outcome is None:
         return 4

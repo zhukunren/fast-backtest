@@ -1,0 +1,27 @@
+{
+  "artifact_type": "llm_strategy_authoring_tasks",
+  "schema_version": 1,
+  "language": "zh-CN",
+  "tasks": [
+    {"id": "t01", "category": "trend", "request": "使用20日与60日均线构造趋势跟随策略，短均线上穿后买入，下穿后退出。"},
+    {"id": "t02", "category": "breakout", "request": "寻找过去20日价格突破且成交量明显放大的股票，突破后买入，跌回突破区间时退出。"},
+    {"id": "t03", "category": "mean_reversion", "request": "构造短期超跌反转策略：连续下跌后出现止跌信号时买入，价格恢复到短期均线附近时卖出。"},
+    {"id": "t04", "category": "volume", "request": "构造价升量增的动量策略，同时过滤成交额过低的股票。"},
+    {"id": "t05", "category": "low_volatility", "request": "在中期上涨趋势中优先选择近期波动率较低的股票，并在趋势转弱时退出。"},
+    {"id": "t06", "category": "gap_reclaim", "request": "识别向下跳空后快速收复前收盘价的股票，确认收复后买入，再次跌破时退出。"},
+    {"id": "t07", "category": "pullback", "request": "选择接近阶段新高但刚完成温和回调的股票，重新走强时买入。"},
+    {"id": "t08", "category": "multi_horizon", "request": "组合5日、20日和60日收益率形成多周期动量评分，短期反转时降低评分。"},
+    {"id": "t09", "category": "squeeze", "request": "识别波动率收缩后的向上突破，要求突破日成交量高于近期均值。"},
+    {"id": "t10", "category": "money_flow", "request": "使用主力净流入金额和成交额构造资金流强度，连续改善时买入，转负时退出。"},
+    {"id": "t11", "category": "reversal", "request": "识别放量长阴后的缩量企稳和价格收复，构造事件驱动反转策略。"},
+    {"id": "t12", "category": "acceleration", "request": "选择收益率、成交量和成交额同步加速但单日涨幅不过度极端的股票。"},
+    {"id": "t13", "category": "drawdown_control", "request": "构造带个股回撤过滤的趋势策略，价格从近期高点回撤过大时退出。"},
+    {"id": "t14", "category": "liquidity", "request": "在流动性稳定的股票中选择中期强势、短期不过热的候选。"},
+    {"id": "t15", "category": "crossover", "request": "使用指数平滑均线和价格位置构造交叉确认策略，避免单日噪声触发。"},
+    {"id": "t16", "category": "range_break", "request": "识别窄幅横盘区间向上突破，要求收盘价确认并设置失败突破退出条件。"},
+    {"id": "t17", "category": "relative_strength", "request": "根据多周期收益和回撤形成相对强弱评分，优先选择收益高且回撤小的股票。"},
+    {"id": "t18", "category": "turnover_shock", "request": "识别成交量突然放大但价格尚未大幅上涨的早期启动信号。"},
+    {"id": "t19", "category": "trend_reentry", "request": "中期趋势保持向上时，等待短期回踩均线后重新转强再入场。"},
+    {"id": "t20", "category": "composite", "request": "综合趋势、动量、流动性和波动率构造可解释评分，并为每个条件设置明确退出逻辑。"}
+  ]
+}

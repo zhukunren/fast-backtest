@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { ArrowLeft, ArrowUpRight, ExternalLink, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
 import { buildLegacyCompareUrl, hasSeparateLegacyOrigin } from '../../utils/legacy'
 import DataTable from '../../components/DataTable.vue'
@@ -48,10 +49,15 @@ const ENHANCED_COMPARE_COLUMNS = [
 
 const props = defineProps<{
   names: string[]
+  returnTo?: string | null
 }>()
+
+const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
 
 const loading = ref(true)
 const error = ref('')
+const enhancedLoading = ref(false)
+const enhancedError = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
 const curves = ref<CompareCurves | null>(null)
 const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | null>(null)
@@ -60,6 +66,16 @@ const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
 const comparedNames = ref<string[]>([])
 
 let loadToken = 0
+let enhancedRequestToken = 0
+let pageController: AbortController | null = null
+let enhancedController: AbortController | null = null
+
+onBeforeUnmount(() => {
+  loadToken += 1
+  enhancedRequestToken += 1
+  pageController?.abort()
+  enhancedController?.abort()
+})
 
 watch(
   () => props.names.join(','),
@@ -92,6 +108,7 @@ const enhancedCompareRows = computed<TableRow[]>(() => {
 })
 const showLegacyCompareLink = computed(() => hasSeparateLegacyOrigin())
 const legacyCompareUrl = computed(() => buildLegacyCompareUrl(comparedNames.value))
+const catalogReturnHref = computed(() => resolveCatalogReturnHref())
 
 function normalizeNames(names: string[]): string[] {
   const out: string[] = []
@@ -106,8 +123,10 @@ function normalizeNames(names: string[]): string[] {
 }
 
 async function loadPage() {
-  loadToken += 1
-  const currentToken = loadToken
+  pageController?.abort()
+  enhancedController?.abort()
+  enhancedRequestToken += 1
+  const currentToken = ++loadToken
   const normalized = normalizeNames(props.names)
   loading.value = true
   error.value = ''
@@ -115,6 +134,8 @@ async function loadPage() {
   correlationData.value = null
   heatmapStrategies.value = []
   enhancedCompare.value = null
+  enhancedLoading.value = false
+  enhancedError.value = ''
   comparedNames.value = []
 
   if (normalized.length < 2) {
@@ -128,8 +149,10 @@ async function loadPage() {
     return
   }
 
+  const controller = new AbortController()
+  pageController = controller
   try {
-    const catalogPayload = await fetchLibraryCatalog()
+    const catalogPayload = await fetchLibraryCatalog(controller.signal)
     if (currentToken !== loadToken) return
     catalog.value = catalogPayload
     const knownNames = new Set(catalogPayload.items.map(item => item.name))
@@ -141,7 +164,9 @@ async function loadPage() {
       return
     }
 
-    const payloadResults = await Promise.allSettled(validNames.map(name => fetchLibraryNetValue(name)))
+    const payloadResults = await Promise.allSettled(
+      validNames.map(name => fetchLibraryNetValue(name, controller.signal)),
+    )
     if (currentToken !== loadToken) return
     const successful: Array<{ name: string; payload: NetValuePayload }> = []
     const failedNames: string[] = [...unknownNames]
@@ -164,20 +189,105 @@ async function loadPage() {
     curves.value = buildCompareCurves(activeNames, catalogPayload.items, payloads)
     correlationData.value = buildCorrelationData(activeNames, payloads)
     heatmapStrategies.value = buildCompareHeatmapStrategies(activeNames, catalogPayload.items, payloads)
-    const enhancedResult = await fetchEnhancedCompare(activeNames).catch(() => null)
-    if (currentToken !== loadToken) return
-    enhancedCompare.value = enhancedResult
     if (!curves.value.dates.length) {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
+      return
     }
+    loading.value = false
+    void loadEnhancedCompare(activeNames, currentToken)
   } catch (err) {
     if (currentToken !== loadToken) return
+    if (isAbortError(err)) return
     error.value = err instanceof Error ? err.message : 'compare_load_failed'
   } finally {
+    if (pageController === controller) pageController = null
     if (currentToken === loadToken) {
       loading.value = false
     }
   }
+}
+
+async function loadEnhancedCompare(names: string[], currentToken = loadToken) {
+  enhancedController?.abort()
+  const controller = new AbortController()
+  enhancedController = controller
+  const currentRequestToken = ++enhancedRequestToken
+  enhancedLoading.value = true
+  enhancedError.value = ''
+  enhancedCompare.value = null
+  try {
+    const result = await fetchEnhancedCompare([...names], controller.signal)
+    if (currentToken !== loadToken || currentRequestToken !== enhancedRequestToken) return
+    enhancedCompare.value = result
+  } catch (reason) {
+    if (currentToken !== loadToken || currentRequestToken !== enhancedRequestToken || isAbortError(reason)) return
+    enhancedError.value = reason instanceof Error ? reason.message : '增强评分加载失败'
+  } finally {
+    if (enhancedController === controller) enhancedController = null
+    if (currentToken === loadToken && currentRequestToken === enhancedRequestToken) {
+      enhancedLoading.value = false
+    }
+  }
+}
+
+function retryEnhancedCompare() {
+  if (enhancedLoading.value || comparedNames.value.length < 2) return
+  void loadEnhancedCompare(comparedNames.value)
+}
+
+function isAbortError(reason: unknown): boolean {
+  return reason instanceof DOMException && reason.name === 'AbortError'
+}
+
+function resolveCatalogReturnHref(): string {
+  const rawTarget = props.returnTo
+  if (!rawTarget) return '/'
+  try {
+    const target = new URL(rawTarget, window.location.origin)
+    if (target.origin !== window.location.origin || target.pathname !== '/') return '/'
+    return `${target.pathname}${target.search}${target.hash}`
+  } catch {
+    return '/'
+  }
+}
+
+function buildComparePath(names: string[]): string {
+  const params = new URLSearchParams({ names: names.join(',') })
+  if (catalogReturnHref.value !== '/') params.set('returnTo', catalogReturnHref.value)
+  return `/compare?${params.toString()}`
+}
+
+function buildStrategyDetailHref(name: string): string {
+  const params = new URLSearchParams({ returnTo: buildComparePath(comparedNames.value) })
+  return `/strategy/${encodeURIComponent(name)}?${params.toString()}`
+}
+
+function persistCompareSelection(names: string[]) {
+  try {
+    window.sessionStorage.setItem(COMPARE_SELECTION_KEY, JSON.stringify(names))
+  } catch {
+    // Navigation remains available when session storage is restricted.
+  }
+}
+
+function navigateWithinApp(target: string) {
+  window.history.pushState(window.history.state, '', target)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+function adjustCompareSelection() {
+  persistCompareSelection(comparedNames.value)
+  navigateWithinApp(catalogReturnHref.value)
+}
+
+function removeComparedStrategy(name: string) {
+  const nextNames = comparedNames.value.filter(item => item !== name)
+  persistCompareSelection(nextNames)
+  if (nextNames.length < 2) {
+    navigateWithinApp(catalogReturnHref.value)
+    return
+  }
+  navigateWithinApp(buildComparePath(nextNames))
 }
 
 function hasUsableNetValue(payload: NetValuePayload): boolean {
@@ -316,7 +426,7 @@ function formatNumber(value?: number | null, digits = 2): string {
 <template>
   <section class="detail-layout">
     <div class="detail-page-nav">
-      <a class="secondary-btn" href="/">返回策略列表</a>
+      <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
     </div>
 
     <section v-if="loading" class="panel">
@@ -342,9 +452,20 @@ function formatNumber(value?: number | null, digits = 2): string {
               :key="item.name"
               class="compare-chip"
             >
-              {{ item.title || item.name }}
+              <span>{{ item.title || item.name }}</span>
+              <button
+                type="button"
+                :title="`移除 ${item.title || item.name}`"
+                :aria-label="`移除 ${item.title || item.name}`"
+                @click="removeComparedStrategy(item.name)"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
             </span>
           </div>
+          <button class="secondary-btn" type="button" @click="adjustCompareSelection">
+            <SlidersHorizontal :size="16" aria-hidden="true" />调整对比策略
+          </button>
           <a
             v-if="showLegacyCompareLink"
             class="secondary-btn"
@@ -352,7 +473,7 @@ function formatNumber(value?: number | null, digits = 2): string {
             target="_blank"
             rel="noreferrer"
           >
-            打开旧版对比页
+            <ExternalLink :size="16" aria-hidden="true" />打开旧版对比页
           </a>
         </div>
       </section>
@@ -363,7 +484,11 @@ function formatNumber(value?: number | null, digits = 2): string {
           :key="item.name"
           class="compare-summary-card"
         >
-          <h3 class="compare-summary-title">{{ item.title || item.name }}</h3>
+          <h3 class="compare-summary-title">
+            <a :href="buildStrategyDetailHref(item.name)">
+              {{ item.title || item.name }}<ArrowUpRight :size="15" aria-hidden="true" />
+            </a>
+          </h3>
           <p class="compare-summary-note">{{ item.name }}</p>
           <div class="compare-summary-metrics">
             <div>
@@ -388,17 +513,37 @@ function formatNumber(value?: number | null, digits = 2): string {
         </article>
       </div>
 
-      <section class="panel">
+      <section class="panel" :aria-busy="enhancedLoading">
         <header class="panel-head">
           <div>
             <h2 class="panel-title">增强对比评分</h2>
             <p class="panel-note">统一按收益、回撤、稳定性、交易质量、样本质量与市场状态稳健性排序。</p>
           </div>
+          <button
+            v-if="enhancedError"
+            class="secondary-btn"
+            type="button"
+            :disabled="enhancedLoading"
+            @click="retryEnhancedCompare"
+          >
+            <RefreshCw :size="15" aria-hidden="true" />重试评分
+          </button>
         </header>
+        <div v-if="enhancedLoading" class="loading-state detail-page-feedback" aria-live="polite">
+          正在计算增强评分，基础对比可继续查看...
+        </div>
+        <div v-else-if="enhancedError" class="error-state detail-page-feedback" role="alert">
+          {{ enhancedError }}
+        </div>
         <DataTable
+          v-else
           :columns="ENHANCED_COMPARE_COLUMNS"
           :rows="enhancedCompareRows"
           empty-text="暂无增强对比数据。"
+          aria-label="增强策略对比评分"
+          sortable
+          column-chooser
+          sticky-first-column
           compact
         />
       </section>

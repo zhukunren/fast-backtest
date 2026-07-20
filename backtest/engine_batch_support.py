@@ -125,11 +125,13 @@ def _load_stock_industry_map(
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     all_stocks = get_all_stocks(cfg=cfg)
     st_mask: pd.Series | None = None
+    st_codes: set[str] = set()
     stock_code_series = all_stocks["stock_code"].astype(str)
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
-        register_st_codes(_registered_st_stock_codes(all_stocks, st_mask))
+        st_codes = _registered_st_stock_codes(all_stocks, st_mask)
+    register_st_codes(st_codes)
 
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:

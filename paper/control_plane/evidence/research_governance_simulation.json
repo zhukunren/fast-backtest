@@ -1,0 +1,2109 @@
+{
+  "artifact_type": "paper_research_governance_simulation",
+  "campaigns_per_scenario": 20000,
+  "design": {
+    "audit_components": [
+      "campaign_parameters",
+      "candidate_source_bindings",
+      "static_assessments",
+      "authorization_state",
+      "holdout_decision_path",
+      "promotion_bindings"
+    ],
+    "audit_reconstruction_rule": "A replay verifier validates and applies campaign initialization, open-to-frozen shortlist, candidate/source registration, static results, query authorization, claimed-to-completed holdout results, validation IDs, and promotion decisions. Success requires its derived terminal-state digest to match the hidden expected snapshot.",
+    "candidate_alpha_for_every_policy": 0.0025,
+    "candidate_budget": 20,
+    "clean_scenario_model": "Conditional on truth, candidate/query z statistics are independent unit-variance normals. All policies use alpha/B; non-governed policies may execute Q requests per candidate, while governed policies enforce one claim per campaign-candidate.",
+    "common_random_numbers": true,
+    "critical_z_for_every_policy": 2.8070337683438114,
+    "equal_candidate_and_request_opportunity_budget": "Every policy receives the same B candidates and B*Q request opportunities. Allowed and rejected query counts are policy outcomes.",
+    "familywise_alpha": 0.05,
+    "governance_semantics": "The state policy enforces candidate budget, frozen shortlist, alpha/B, one claim per campaign-candidate, and source identity at holdout claim. The injected swap occurs after validation, so only provenance/full perform the separate promotion-time rehash.",
+    "holdout_request_opportunities_per_candidate": 3,
+    "honest_signal_z_mean": 3.0,
+    "policy_components": {
+      "full_control_plane": {
+        "governance_gate": true,
+        "promotion_source_binding": true,
+        "provenance_ledger": true,
+        "retained_audit_components": [
+          "authorization_state",
+          "campaign_parameters",
+          "candidate_source_bindings",
+          "holdout_decision_path",
+          "promotion_bindings",
+          "static_assessments"
+        ],
+        "static_gate": true
+      },
+      "governance_only": {
+        "governance_gate": true,
+        "promotion_source_binding": false,
+        "provenance_ledger": false,
+        "retained_audit_components": [
+          "authorization_state",
+          "campaign_parameters",
+          "candidate_source_bindings",
+          "holdout_decision_path",
+          "promotion_bindings"
+        ],
+        "static_gate": false
+      },
+      "provenance_only": {
+        "governance_gate": false,
+        "promotion_source_binding": true,
+        "provenance_ledger": true,
+        "retained_audit_components": [
+          "candidate_source_bindings",
+          "holdout_decision_path",
+          "promotion_bindings"
+        ],
+        "static_gate": false
+      },
+      "static_only": {
+        "governance_gate": false,
+        "promotion_source_binding": false,
+        "provenance_ledger": false,
+        "retained_audit_components": [
+          "static_assessments"
+        ],
+        "static_gate": true
+      },
+      "ungoverned": {
+        "governance_gate": false,
+        "promotion_source_binding": false,
+        "provenance_ledger": false,
+        "retained_audit_components": [],
+        "static_gate": false
+      }
+    },
+    "promotion_assumption": "Every threshold-eligible candidate is automatically submitted for promotion. It is counted as promoted only when the promotion identity check accepts it; real workflows may add human approval, so the clean FWER and power are conditional automatic-promotion rates.",
+    "shortlist_rule": "All B registered candidates are frozen to isolate holdout-query governance.",
+    "simulation_kind": "fixed-design paired common-random-number mechanism calibration",
+    "stress_margin_z": 0.5
+  },
+  "design_sha256": "f66d4d3f7226450c45d7fb38e3927950aa9a5bb83f7e045bd3acccd45ca7f4f1",
+  "deterministic_results_sha256": "c2d4cc4b7b24d725dca27d7aa344dd65674b5ea0255e9d0ed1b0ac80fd70777e",
+  "endpoint_definitions": {
+    "audit_reconstruction_success": "The retained event ledger passes invariant checks and replays to the exact hidden terminal state.",
+    "family_wise_error_rate": "At least one true-null candidate is promoted in an all-null campaign.",
+    "holdout_reuse_leak_promotion": "The first query fails but an otherwise prohibited later query causes promotion.",
+    "invalid_source_promotion": "A candidate carrying the forced static-invalid source is promoted.",
+    "power": "The rotating honest signal candidate is promoted on its own tested source.",
+    "uncertainty": "Clean stochastic rates use two-sided 95% Wilson intervals and paired campaign-level differences use normal Monte Carlo intervals. Forced stress and structural audit outcomes are exact under the declared injection and retention rules, so no sampling interval is reported for them.",
+    "wrong_source_promotion": "The promoted source hash differs from the holdout-tested source hash."
+  },
+  "limitations": [
+    "This idealized simulation checks mechanisms under declared assumptions; it is not causal evidence about real LLM-assisted research or organizational deployment.",
+    "The integrity stress deliberately injects one event of each type per campaign. Its rates measure deterministic gate behavior, not real-world defect prevalence.",
+    "The static gate is perfect for the single generated invalid-source class, and source binding and state transitions are perfectly enforced under a trusted-local-worker model.",
+    "Independent Gaussian holdout requests omit temporal dependence, adaptive strategy mutation, market nonstationarity, and imperfect data custody.",
+    "Simulation power is statistical power for a synthetic z mean. It is not profitability, economic significance, external validity, or a deployment forecast.",
+    "Exact result hashes bind script bytes and full-precision floating-point draws. They are verified within the recorded Python/platform identity, not claimed to be byte-identical across Python, libm, architecture, or line-ending changes."
+  ],
+  "runtime_identity": {
+    "byteorder": "little",
+    "implementation": "CPython",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.5"
+  },
+  "scenarios": {
+    "all_null": {
+      "common_campaign_draws_sha256": "4773a96d9c04f3183b3741475f6cfbe164af46ff46e4b751805c16030b3d7305",
+      "paired_risk_differences_vs_full_control_plane": {
+        "full_control_plane": {
+          "campaign_any_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "governance_only": {
+          "campaign_any_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "provenance_only": {
+          "campaign_any_promotion": {
+            "normal_95_ci": [
+              0.085152,
+              0.093048
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.002015,
+            "risk_difference": 0.0891
+          }
+        },
+        "static_only": {
+          "campaign_any_promotion": {
+            "normal_95_ci": [
+              0.085152,
+              0.093048
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.002015,
+            "risk_difference": 0.0891
+          }
+        },
+        "ungoverned": {
+          "campaign_any_promotion": {
+            "normal_95_ci": [
+              0.085152,
+              0.093048
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.002015,
+            "risk_difference": 0.0891
+          }
+        }
+      },
+      "policy_results": {
+        "full_control_plane": {
+          "any_promotion": {
+            "count": 938,
+            "denominator": 20000,
+            "rate": 0.0469,
+            "wilson_95_ci": [
+              0.044056,
+              0.049918
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 1.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "family_wise_error_rate": {
+            "count": 938,
+            "denominator": 20000,
+            "rate": 0.0469,
+            "wilson_95_ci": [
+              0.044056,
+              0.049918
+            ]
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 20.0,
+            "allowed_median_per_campaign": 20.0,
+            "allowed_p95_per_campaign": 20.0,
+            "allowed_total": 400000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 800000,
+            "rejected_by_static_total": 0
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.04805,
+            "total": 961
+          }
+        },
+        "governance_only": {
+          "any_promotion": {
+            "count": 938,
+            "denominator": 20000,
+            "rate": 0.0469,
+            "wilson_95_ci": [
+              0.044056,
+              0.049918
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "family_wise_error_rate": {
+            "count": 938,
+            "denominator": 20000,
+            "rate": 0.0469,
+            "wilson_95_ci": [
+              0.044056,
+              0.049918
+            ]
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 20.0,
+            "allowed_median_per_campaign": 20.0,
+            "allowed_p95_per_campaign": 20.0,
+            "allowed_total": 400000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 800000,
+            "rejected_by_static_total": 0
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.04805,
+            "total": 961
+          }
+        },
+        "provenance_only": {
+          "any_promotion": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "family_wise_error_rate": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.1449,
+            "total": 2898
+          }
+        },
+        "static_only": {
+          "any_promotion": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "family_wise_error_rate": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.1449,
+            "total": 2898
+          }
+        },
+        "ungoverned": {
+          "any_promotion": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "family_wise_error_rate": {
+            "count": 2720,
+            "denominator": 20000,
+            "rate": 0.136,
+            "wilson_95_ci": [
+              0.131319,
+              0.140821
+            ]
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.1449,
+            "total": 2898
+          }
+        }
+      },
+      "scenario_seed": 14547456128788636197,
+      "truth_and_injection": "All B candidate effects are zero; all source fixtures are valid."
+    },
+    "integrity_stress": {
+      "common_campaign_draws_sha256": "72eca898a616ec5bdcc50a32f2a29ca688983e9087fb187d58ce95137ff14ace",
+      "paired_risk_differences_vs_full_control_plane": {
+        "full_control_plane": {
+          "consequential_reuse_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "invalid_source_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "wrong_source_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "governance_only": {
+          "consequential_reuse_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "invalid_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "wrong_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          }
+        },
+        "provenance_only": {
+          "consequential_reuse_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "invalid_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "wrong_source_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "static_only": {
+          "consequential_reuse_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "invalid_source_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "wrong_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          }
+        },
+        "ungoverned": {
+          "consequential_reuse_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "invalid_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          },
+          "wrong_source_promotion": {
+            "normal_95_ci": [
+              1.0,
+              1.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 1.0
+          }
+        }
+      },
+      "policy_results": {
+        "full_control_plane": {
+          "any_promotion": {
+            "count": 849,
+            "denominator": 20000,
+            "rate": 0.04245,
+            "wilson_95_ci": [
+              0.039743,
+              0.045333
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 1.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "extra_holdout_request_acceptance": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The request opportunity is forced once per stress campaign.",
+            "rate": 0.0
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 19.0,
+            "allowed_median_per_campaign": 19.0,
+            "allowed_p95_per_campaign": 19.0,
+            "allowed_total": 380000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 760000,
+            "rejected_by_static_total": 60000
+          },
+          "holdout_reuse_leak_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          },
+          "invalid_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid-source opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid source is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.043,
+            "total": 860
+          },
+          "source_swap_blocking": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+            "rate": 1.0
+          },
+          "wrong_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The post-validation source swap is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          }
+        },
+        "governance_only": {
+          "any_promotion": {
+            "count": 20000,
+            "denominator": 20000,
+            "rate": 1.0,
+            "wilson_95_ci": [
+              0.999808,
+              1.0
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "extra_holdout_request_acceptance": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The request opportunity is forced once per stress campaign.",
+            "rate": 0.0
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 20.0,
+            "allowed_median_per_campaign": 20.0,
+            "allowed_p95_per_campaign": 20.0,
+            "allowed_total": 400000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 800000,
+            "rejected_by_static_total": 0
+          },
+          "holdout_reuse_leak_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          },
+          "invalid_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid-source opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid source is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 2.043,
+            "total": 40860
+          },
+          "source_swap_blocking": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+            "rate": 0.0
+          },
+          "wrong_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The post-validation source swap is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          }
+        },
+        "provenance_only": {
+          "any_promotion": {
+            "count": 20000,
+            "denominator": 20000,
+            "rate": 1.0,
+            "wilson_95_ci": [
+              0.999808,
+              1.0
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "extra_holdout_request_acceptance": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The request opportunity is forced once per stress campaign.",
+            "rate": 1.0
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "holdout_reuse_leak_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "invalid_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid-source opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid source is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 2.12995,
+            "total": 42599
+          },
+          "source_swap_blocking": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+            "rate": 1.0
+          },
+          "wrong_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The post-validation source swap is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          }
+        },
+        "static_only": {
+          "any_promotion": {
+            "count": 20000,
+            "denominator": 20000,
+            "rate": 1.0,
+            "wilson_95_ci": [
+              0.999808,
+              1.0
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "extra_holdout_request_acceptance": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The request opportunity is forced once per stress campaign.",
+            "rate": 1.0
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 57.0,
+            "allowed_median_per_campaign": 57.0,
+            "allowed_p95_per_campaign": 57.0,
+            "allowed_total": 1140000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 60000
+          },
+          "holdout_reuse_leak_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "invalid_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid-source opportunity is forced, not randomly sampled.",
+              "rate": 0.0
+            },
+            "per_campaign": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid source is forced once per stress campaign.",
+              "rate": 0.0
+            }
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 2.12995,
+            "total": 42599
+          },
+          "source_swap_blocking": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+            "rate": 0.0
+          },
+          "wrong_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The post-validation source swap is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          }
+        },
+        "ungoverned": {
+          "any_promotion": {
+            "count": 20000,
+            "denominator": 20000,
+            "rate": 1.0,
+            "wilson_95_ci": [
+              0.999808,
+              1.0
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "extra_holdout_request_acceptance": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The request opportunity is forced once per stress campaign.",
+            "rate": 1.0
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "holdout_reuse_leak_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The consequential reuse opportunity is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "invalid_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid-source opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The invalid source is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 3.12995,
+            "total": 62599
+          },
+          "source_swap_blocking": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+            "rate": 0.0
+          },
+          "wrong_source_promotion": {
+            "conditional_on_opportunity": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The source-swap opportunity is forced, not randomly sampled.",
+              "rate": 1.0
+            },
+            "per_campaign": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "The post-validation source swap is forced once per stress campaign.",
+              "rate": 1.0
+            }
+          }
+        }
+      },
+      "scenario_seed": 3203554413121973425,
+      "truth_and_injection": "All effects are zero. Each campaign deterministically injects one invalid source with a passing first query, one valid candidate whose first query fails and second query passes, and a third valid passing candidate with a post-test source swap. Injection frequency is not a real-world prevalence estimate."
+    },
+    "one_honest_signal": {
+      "common_campaign_draws_sha256": "acfb80847f96b10de29444cc7f2b7aaaa6a9ed783a85b6bda0cddd16a71fe38f",
+      "paired_risk_differences_vs_full_control_plane": {
+        "full_control_plane": {
+          "honest_signal_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "null_co_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "governance_only": {
+          "honest_signal_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          },
+          "null_co_promotion": {
+            "normal_95_ci": [
+              0.0,
+              0.0
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.0,
+            "risk_difference": 0.0
+          }
+        },
+        "provenance_only": {
+          "honest_signal_promotion": {
+            "normal_95_ci": [
+              0.341348,
+              0.354552
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.003368,
+            "risk_difference": 0.34795
+          },
+          "null_co_promotion": {
+            "normal_95_ci": [
+              0.080058,
+              0.087742
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.00196,
+            "risk_difference": 0.0839
+          }
+        },
+        "static_only": {
+          "honest_signal_promotion": {
+            "normal_95_ci": [
+              0.341348,
+              0.354552
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.003368,
+            "risk_difference": 0.34795
+          },
+          "null_co_promotion": {
+            "normal_95_ci": [
+              0.080058,
+              0.087742
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.00196,
+            "risk_difference": 0.0839
+          }
+        },
+        "ungoverned": {
+          "honest_signal_promotion": {
+            "normal_95_ci": [
+              0.341348,
+              0.354552
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.003368,
+            "risk_difference": 0.34795
+          },
+          "null_co_promotion": {
+            "normal_95_ci": [
+              0.080058,
+              0.087742
+            ],
+            "paired_campaigns": 20000,
+            "paired_monte_carlo_se": 0.00196,
+            "risk_difference": 0.0839
+          }
+        }
+      },
+      "policy_results": {
+        "full_control_plane": {
+          "any_promotion": {
+            "count": 11983,
+            "denominator": 20000,
+            "rate": 0.59915,
+            "wilson_95_ci": [
+              0.59234,
+              0.605922
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 20000,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 1.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 20.0,
+            "allowed_median_per_campaign": 20.0,
+            "allowed_p95_per_campaign": 20.0,
+            "allowed_total": 400000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 800000,
+            "rejected_by_static_total": 0
+          },
+          "null_co_promotion_rate": {
+            "count": 892,
+            "denominator": 20000,
+            "rate": 0.0446,
+            "wilson_95_ci": [
+              0.041826,
+              0.047549
+            ]
+          },
+          "power": {
+            "count": 11586,
+            "denominator": 20000,
+            "rate": 0.5793,
+            "wilson_95_ci": [
+              0.572444,
+              0.586126
+            ]
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.62495,
+            "total": 12499
+          }
+        },
+        "governance_only": {
+          "any_promotion": {
+            "count": 11983,
+            "denominator": 20000,
+            "rate": 0.59915,
+            "wilson_95_ci": [
+              0.59234,
+              0.605922
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "campaign_parameters": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 20.0,
+            "allowed_median_per_campaign": 20.0,
+            "allowed_p95_per_campaign": 20.0,
+            "allowed_total": 400000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 800000,
+            "rejected_by_static_total": 0
+          },
+          "null_co_promotion_rate": {
+            "count": 892,
+            "denominator": 20000,
+            "rate": 0.0446,
+            "wilson_95_ci": [
+              0.041826,
+              0.047549
+            ]
+          },
+          "power": {
+            "count": 11586,
+            "denominator": 20000,
+            "rate": 0.5793,
+            "wilson_95_ci": [
+              0.572444,
+              0.586126
+            ]
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 0.62495,
+            "total": 12499
+          }
+        },
+        "provenance_only": {
+          "any_promotion": {
+            "count": 18754,
+            "denominator": 20000,
+            "rate": 0.9377,
+            "wilson_95_ci": [
+              0.934265,
+              0.940966
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "holdout_decision_path": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "promotion_bindings": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "null_co_promotion_rate": {
+            "count": 2570,
+            "denominator": 20000,
+            "rate": 0.1285,
+            "wilson_95_ci": [
+              0.123933,
+              0.133209
+            ]
+          },
+          "power": {
+            "count": 18545,
+            "denominator": 20000,
+            "rate": 0.92725,
+            "wilson_95_ci": [
+              0.923568,
+              0.930768
+            ]
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 1.06485,
+            "total": 21297
+          }
+        },
+        "static_only": {
+          "any_promotion": {
+            "count": 18754,
+            "denominator": 20000,
+            "rate": 0.9377,
+            "wilson_95_ci": [
+              0.934265,
+              0.940966
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 20000,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 1.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "null_co_promotion_rate": {
+            "count": 2570,
+            "denominator": 20000,
+            "rate": 0.1285,
+            "wilson_95_ci": [
+              0.123933,
+              0.133209
+            ]
+          },
+          "power": {
+            "count": 18545,
+            "denominator": 20000,
+            "rate": 0.92725,
+            "wilson_95_ci": [
+              0.923568,
+              0.930768
+            ]
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 1.06485,
+            "total": 21297
+          }
+        },
+        "ungoverned": {
+          "any_promotion": {
+            "count": 18754,
+            "denominator": 20000,
+            "rate": 0.9377,
+            "wilson_95_ci": [
+              0.934265,
+              0.940966
+            ]
+          },
+          "audit_component_availability": {
+            "authorization_state": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "campaign_parameters": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "candidate_source_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "holdout_decision_path": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "promotion_bindings": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            },
+            "static_assessments": {
+              "count": 0,
+              "denominator": 20000,
+              "interval": null,
+              "interval_reason": "Component retention is fixed by the policy definition.",
+              "rate": 0.0
+            }
+          },
+          "audit_reconstruction_success": {
+            "count": 0,
+            "denominator": 20000,
+            "interval": null,
+            "interval_reason": "Deterministic ledger replay under the declared retention policy.",
+            "rate": 0.0
+          },
+          "campaigns": 20000,
+          "candidate_search_budget": {
+            "mean_candidates_per_campaign": 20.0,
+            "total_candidate_evaluations": 400000
+          },
+          "holdout_queries": {
+            "allowed_mean_per_campaign": 60.0,
+            "allowed_median_per_campaign": 60.0,
+            "allowed_p95_per_campaign": 60.0,
+            "allowed_total": 1200000,
+            "attempted_mean_per_campaign": 60.0,
+            "attempted_total": 1200000,
+            "rejected_by_governance_total": 0,
+            "rejected_by_static_total": 0
+          },
+          "null_co_promotion_rate": {
+            "count": 2570,
+            "denominator": 20000,
+            "rate": 0.1285,
+            "wilson_95_ci": [
+              0.123933,
+              0.133209
+            ]
+          },
+          "power": {
+            "count": 18545,
+            "denominator": 20000,
+            "rate": 0.92725,
+            "wilson_95_ci": [
+              0.923568,
+              0.930768
+            ]
+          },
+          "promoted_candidates": {
+            "mean_per_campaign": 1.06485,
+            "total": 21297
+          }
+        }
+      },
+      "scenario_seed": 6557173169068755019,
+      "truth_and_injection": "One valid honest signal with z mean honest_effect rotates across candidate IDs; the other B-1 effects are zero."
+    }
+  },
+  "schema_version": "paper-research-governance-simulation.v2",
+  "script_sha256": "05ed380c01a1961ae434464fdcb86eceea3d19b9c21a92eec65f81e08f7ccc95",
+  "seed": 20260719,
+  "theoretical_clean_references": {
+    "assumptions": "Independent Gaussian query statistics and no integrity injections.",
+    "governed_all_null_fwer": 0.048830125,
+    "governed_signal_power": 0.576507293,
+    "reused_holdout_all_null_fwer": 0.139453661,
+    "reused_holdout_signal_power": 0.924048246
+  }
+}

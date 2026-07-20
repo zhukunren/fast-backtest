@@ -1,0 +1,80 @@
+{
+  "artifact_type": "q3_held_out_strategy_authoring_tasks",
+  "schema_version": 1,
+  "language": "zh-CN",
+  "sampling": "fixed purposive coverage corpus",
+  "task_count": 60,
+  "tasks": [
+    {"id": "q01", "category": "trend", "oracle_family": "trend_crossover", "request": "使用10日和40日均线构造趋势策略，10日线上穿40日线后买入，下穿后退出，并以均线差形成评分。"},
+    {"id": "q02", "category": "trend", "oracle_family": "trend_crossover", "request": "构造20日均线斜率为正且收盘价位于均线上方的趋势策略，斜率转负或价格跌破均线时退出。"},
+    {"id": "q03", "category": "trend", "oracle_family": "trend_crossover", "request": "使用12日与26日指数移动均线确认趋势，快线上穿且价格强于60日均线时买入，反向交叉时退出。"},
+    {"id": "q04", "category": "trend", "oracle_family": "trend_crossover", "request": "构造30日新高后的趋势延续策略，要求20日均线上行，并在收盘价跌破20日均线时卖出。"},
+    {"id": "q05", "category": "trend", "oracle_family": "trend_crossover", "request": "组合5日和20日收益率识别中期趋势，短期收益转负但中期趋势仍在时降低评分，趋势失效时退出。"},
+
+    {"id": "q06", "category": "breakout", "oracle_family": "range_breakout", "request": "识别过去15日最高价突破，要求成交量超过15日均量的1.5倍，跌回突破价下方时退出。"},
+    {"id": "q07", "category": "breakout", "oracle_family": "range_breakout", "request": "构造40日价格区间向上突破策略，突破前区间振幅应较低，失败突破后立即退出。"},
+    {"id": "q08", "category": "breakout", "oracle_family": "range_breakout", "request": "寻找收盘价突破前20日高点且当日实体较强的股票，评分同时考虑突破幅度与量比。"},
+    {"id": "q09", "category": "breakout", "oracle_family": "range_breakout", "request": "使用唐奇安20日上轨入场和10日下轨退出，所有通道必须仅使用当前及历史数据。"},
+    {"id": "q10", "category": "breakout", "oracle_family": "range_breakout", "request": "识别连续横盘至少10日后的放量突破，收盘重新进入横盘区间时卖出。"},
+
+    {"id": "q11", "category": "mean_reversion", "oracle_family": "mean_reversion", "request": "连续三天下跌且价格低于20日均线8%后，出现阳线时买入，回到20日均线附近时退出。"},
+    {"id": "q12", "category": "mean_reversion", "oracle_family": "mean_reversion", "request": "使用10日收益率和20日波动率识别超跌，价格反弹超过前一日高点时入场，收益恢复到零附近时退出。"},
+    {"id": "q13", "category": "mean_reversion", "oracle_family": "mean_reversion", "request": "构造布林带下轨反转策略，价格先跌破下轨后重新收回时买入，触及中轨时卖出。"},
+    {"id": "q14", "category": "mean_reversion", "oracle_family": "mean_reversion", "request": "识别放量长阴后的两日缩量企稳，收盘收复长阴实体中点时买入，跌破事件低点时退出。"},
+    {"id": "q15", "category": "mean_reversion", "oracle_family": "mean_reversion", "request": "使用5日RSI式强弱指标识别短期极弱状态，指标回升且价格不再创新低时买入，指标过热时退出。"},
+
+    {"id": "q16", "category": "volume_liquidity", "oracle_family": "volume_confirmation", "request": "选择价格上涨且成交量连续三日改善的股票，同时要求20日平均成交额不低于固定流动性阈值。"},
+    {"id": "q17", "category": "volume_liquidity", "oracle_family": "volume_confirmation", "request": "识别量比突然超过2但单日涨幅低于6%的早期启动信号，量比回落且价格转弱时退出。"},
+    {"id": "q18", "category": "volume_liquidity", "oracle_family": "volume_confirmation", "request": "构造成交额稳定性过滤后的20日动量策略，成交额波动过大时不得产生买入信号。"},
+    {"id": "q19", "category": "volume_liquidity", "oracle_family": "volume_confirmation", "request": "比较5日与20日平均成交量，短期均量显著上升且价格站上20日均线时买入。"},
+    {"id": "q20", "category": "volume_liquidity", "oracle_family": "volume_confirmation", "request": "使用成交额与价格收益的同步加速形成评分，任何分母为零或缺失时必须安全处理。"},
+
+    {"id": "q21", "category": "low_volatility", "oracle_family": "volatility_filter", "request": "在60日收益为正的股票中优先选择20日实现波动率较低者，价格跌破30日均线时退出。"},
+    {"id": "q22", "category": "low_volatility", "oracle_family": "volatility_filter", "request": "构造波动率收缩且中期趋势向上的策略，10日波动率重新显著扩大并伴随下跌时卖出。"},
+    {"id": "q23", "category": "low_volatility", "oracle_family": "volatility_filter", "request": "比较10日与40日波动率，短期波动率低于长期波动率且价格创新高时买入。"},
+    {"id": "q24", "category": "low_volatility", "oracle_family": "volatility_filter", "request": "用20日收益除以20日波动率形成风险调整评分，波动率为零时不得产生无穷值。"},
+    {"id": "q25", "category": "low_volatility", "oracle_family": "volatility_filter", "request": "选择回撤较小且收益稳定的趋势股票，5日波动率突然升至20日波动率两倍时退出。"},
+
+    {"id": "q26", "category": "gap_event", "oracle_family": "gap_reclaim", "request": "识别向下跳空超过3%后当日收复前收盘价的股票，下一次收盘跌回前收盘价下方时退出。"},
+    {"id": "q27", "category": "gap_event", "oracle_family": "gap_reclaim", "request": "构造向上跳空但不过度高开的延续策略，要求收盘保持在开盘价上方，缺口回补时卖出。"},
+    {"id": "q28", "category": "gap_event", "oracle_family": "gap_reclaim", "request": "识别跳空低开后两日内重新站上5日均线的修复事件，并以修复速度形成评分。"},
+    {"id": "q29", "category": "gap_event", "oracle_family": "gap_reclaim", "request": "放量向下缺口后出现低波动止跌和价格收复时买入，事件低点被跌破时退出。"},
+    {"id": "q30", "category": "gap_event", "oracle_family": "gap_reclaim", "request": "比较开盘缺口、日内实体和收盘位置，筛选弱转强的缺口反转，并设置明确失败退出。"},
+
+    {"id": "q31", "category": "pullback", "oracle_family": "pullback_reentry", "request": "中期均线向上时等待价格回踩10日均线，重新收在前一日高点上方后买入。"},
+    {"id": "q32", "category": "pullback", "oracle_family": "pullback_reentry", "request": "价格接近60日新高但从高点回撤3%到8%后，出现量缩阳线时重新入场。"},
+    {"id": "q33", "category": "pullback", "oracle_family": "pullback_reentry", "request": "20日趋势保持向上，连续两日回调后当日收益转正时买入，跌破回调低点时退出。"},
+    {"id": "q34", "category": "pullback", "oracle_family": "pullback_reentry", "request": "构造突破后的首次回踩策略，回踩不得跌破原突破位，重新放量时买入。"},
+    {"id": "q35", "category": "pullback", "oracle_family": "pullback_reentry", "request": "使用5日均线与20日均线定义趋势，价格偏离5日均线过大时不追涨，回归后再转强时入场。"},
+
+    {"id": "q36", "category": "multi_horizon", "oracle_family": "multi_horizon_score", "request": "组合3日、15日和45日收益形成评分，短期收益权重最低，并在15日收益转负时退出。"},
+    {"id": "q37", "category": "multi_horizon", "oracle_family": "multi_horizon_score", "request": "使用5日反转项和20日、60日动量项构造可解释评分，所有收益仅能引用过去或当前行。"},
+    {"id": "q38", "category": "multi_horizon", "oracle_family": "multi_horizon_score", "request": "结合10日趋势强度、30日回撤和60日收益形成排序分数，回撤权重应为负。"},
+    {"id": "q39", "category": "multi_horizon", "oracle_family": "multi_horizon_score", "request": "构造短中长期均线排列评分，要求评分连续改善两日后买入，排列破坏时退出。"},
+    {"id": "q40", "category": "multi_horizon", "oracle_family": "multi_horizon_score", "request": "用5日收益确认入场、20日收益定义方向、120日均线过滤长期趋势，并输出有限数值评分。"},
+
+    {"id": "q41", "category": "money_flow", "oracle_family": "money_flow", "request": "使用net_mf_amount与amount构造主力流入强度，连续三日为正且价格趋势向上时买入。"},
+    {"id": "q42", "category": "money_flow", "oracle_family": "money_flow", "request": "比较5日主力净流入和20日成交额，资金强度改善但单日涨幅不过热时入场。"},
+    {"id": "q43", "category": "money_flow", "oracle_family": "money_flow", "request": "构造资金流由负转正并持续两日的反转策略，资金流再次转负时退出。"},
+    {"id": "q44", "category": "money_flow", "oracle_family": "money_flow", "request": "将主力流入强度、20日收益和成交额稳定性组合为评分，缺失资金流字段时应明确失败。"},
+    {"id": "q45", "category": "money_flow", "oracle_family": "money_flow", "request": "识别价格横盘期间资金流持续改善的股票，价格突破区间上沿时买入。"},
+
+    {"id": "q46", "category": "drawdown", "oracle_family": "drawdown_exit", "request": "在20日趋势策略中加入从60日滚动高点回撤超过12%的退出条件。"},
+    {"id": "q47", "category": "drawdown", "oracle_family": "drawdown_exit", "request": "使用30日最高收盘价计算当前回撤，回撤小于5%且趋势向上时才能买入。"},
+    {"id": "q48", "category": "drawdown", "oracle_family": "drawdown_exit", "request": "构造收益与最大回撤兼顾的评分，回撤必须使用截至当前行的历史峰值计算。"},
+    {"id": "q49", "category": "drawdown", "oracle_family": "drawdown_exit", "request": "趋势入场后若价格相对20日高点回撤8%则卖出，重新创新高前不得再次买入。"},
+    {"id": "q50", "category": "drawdown", "oracle_family": "drawdown_exit", "request": "组合60日收益和60日区间回撤形成风险调整趋势策略，回撤扩大时降低评分。"},
+
+    {"id": "q51", "category": "squeeze", "oracle_family": "volatility_filter", "request": "识别布林带宽度处于60日低位后的向上突破，并要求成交量高于20日均量。"},
+    {"id": "q52", "category": "squeeze", "oracle_family": "volatility_filter", "request": "10日真实波幅明显低于40日真实波幅后，价格突破20日高点时买入。"},
+    {"id": "q53", "category": "squeeze", "oracle_family": "volatility_filter", "request": "构造连续五日振幅收缩后的方向突破策略，只允许向上突破触发买入。"},
+    {"id": "q54", "category": "squeeze", "oracle_family": "volatility_filter", "request": "价格波动率收缩且成交量下降后，放量阳线突破5日高点时入场。"},
+    {"id": "q55", "category": "squeeze", "oracle_family": "volatility_filter", "request": "使用20日价格通道宽度识别窄幅整理，通道重新扩大但价格下跌时退出。"},
+
+    {"id": "q56", "category": "composite", "oracle_family": "multi_horizon_score", "request": "综合20日趋势、5日动量、20日波动率和20日成交额形成四项可解释评分。"},
+    {"id": "q57", "category": "composite", "oracle_family": "multi_horizon_score", "request": "组合趋势、回撤、量比和收盘位置，要求每一项都生成独立中间列并设置明确退出条件。"},
+    {"id": "q58", "category": "composite", "oracle_family": "multi_horizon_score", "request": "构造中期强势但短期不过热的综合策略，评分包含收益、波动率和流动性三部分。"},
+    {"id": "q59", "category": "composite", "oracle_family": "multi_horizon_score", "request": "使用均线趋势、突破距离和成交量确认形成评分，任一关键字段不足时不得产生买入。"},
+    {"id": "q60", "category": "composite", "oracle_family": "multi_horizon_score", "request": "设计可解释的趋势质量评分，包含方向、稳定性、回撤和成交额，并为趋势破坏和风险恶化分别设置退出逻辑。"}
+  ]
+}

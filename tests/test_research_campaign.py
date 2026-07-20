@@ -165,6 +165,72 @@ def test_campaign_enforces_candidate_budget_and_immutable_source(tmp_path) -> No
         )
 
 
+def test_campaign_enforces_preregistered_research_contract(tmp_path) -> None:
+    db_path = tmp_path / "campaigns.sqlite3"
+    contract = {
+        "schema_version": "codex-research-contract.v1",
+        "window": {"start_time": "20240101", "end_time": "20251231"},
+        "canonical_engine": "legacy",
+    }
+    initialized = initialize_campaign(
+        db_path,
+        campaign_id="contract-campaign",
+        max_candidates=2,
+        sealed_protocol_sha256="4" * 64,
+        research_contract=contract,
+    )
+
+    assert initialized["research_contract"] == contract
+    assert len(initialized["research_contract_sha256"]) == 64
+    with pytest.raises(ValueError, match="does not match"):
+        register_candidate(
+            db_path,
+            campaign_id="contract-campaign",
+            candidate_id="candidate-a",
+            source_sha256="a" * 64,
+            module="strategy_library.generated.a",
+            research_contract={**contract, "canonical_engine": "broker"},
+        )
+    registered = register_candidate(
+        db_path,
+        campaign_id="contract-campaign",
+        candidate_id="candidate-a",
+        source_sha256="a" * 64,
+        module="strategy_library.generated.a",
+        research_contract=contract,
+    )
+    assert registered["candidate_count"] == 1
+
+
+def test_codex_campaign_cli_loads_research_contract(tmp_path, capsys) -> None:
+    db_path = tmp_path / "campaigns.sqlite3"
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(
+        json.dumps({"canonical_engine": "legacy", "schema_version": "codex-research-contract.v1"}),
+        encoding="utf-8",
+    )
+
+    rc = codex_campaign.main(
+        [
+            "--db",
+            str(db_path),
+            "init",
+            "--campaign-id",
+            "contract-cli",
+            "--max-candidates",
+            "2",
+            "--sealed-protocol-sha256",
+            "5" * 64,
+            "--research-contract",
+            str(contract_path),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert rc == 0
+    assert payload["research_contract"]["canonical_engine"] == "legacy"
+
+
 def test_frozen_shortlist_allows_one_holdout_for_frozen_source(tmp_path) -> None:
     db_path = tmp_path / "campaigns.sqlite3"
     initialize_campaign(

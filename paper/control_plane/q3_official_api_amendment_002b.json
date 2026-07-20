@@ -1,0 +1,280 @@
+{
+  "amendment_id": "Q3-A002b-hardened-official-api-excluded-pilot-authorization",
+  "amendment_sha256": "f1dcee6b58123c84aae76f8bfeb8f62d3bc6e4b8e1d2419942015e93be5268b6",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "pending_excluded_pilots",
+  "created_date": "2026-07-19",
+  "amends": {
+    "official_api_amendment_002": {
+      "path": "paper/control_plane/q3_official_api_amendment_002.json",
+      "file_sha256": "070ed6a8de7dea63bbcb69d3f3cfc3541f0a65d6218ef6e1b687e73264448725",
+      "self_sha256": "74867441ac14d8ecfbdf6d4a7aa904e931628fbb76e34fc0e7e8de49fd5e091b",
+      "preserved_byte_for_byte": true,
+      "role_after_this_amendment": "Historical pilot-only authorization retained for provenance; it does not authorize any new execution."
+    },
+    "parent_protocol": {
+      "path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "file_sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+    },
+    "local_model_amendment_001": {
+      "path": "paper/control_plane/q3_protocol_amendment_001.json",
+      "file_sha256": "3875ab5023c957f531a87adc3bfa735641c579496a3776ef0140a218154521ba",
+      "scope_unchanged": true
+    }
+  },
+  "non_retroactivity": {
+    "a002_modified_by_this_amendment": false,
+    "prior_qwen_pilot_reclassified_as_formal_or_confirmatory": false,
+    "prior_qwen_pilot_included_in_any_formal_denominator": false,
+    "formal_official_api_outcomes_observed_before_this_amendment": false,
+    "formal_execution_schedule_existed_at_freeze": false,
+    "new_pilot_task_id_required": true
+  },
+  "authorization_scope": {
+    "authorization_date": "2026-07-19",
+    "authorization_record": "The user authorized official Qwen and DeepSeek API research calls and accepted their fees. This amendment narrows executable authority to the named excluded Qwen engineering pilot while protocol prerequisites for DeepSeek and all formal generation remain unresolved.",
+    "api_fees_accepted": true,
+    "official_api_calls_authorized": true,
+    "providers_authorized": [
+      "qwen_official"
+    ],
+    "providers_authorized_in_principle": [
+      "qwen_official",
+      "deepseek_official"
+    ],
+    "metadata_only_catalog_requests_authorized": [
+      "deepseek_official"
+    ],
+    "deepseek_generation_endpoint_authorized_by_this_amendment": false,
+    "excluded_engineering_pilot_only": true,
+    "deepseek_pilot_activation_requires_successor_amendment": true,
+    "formal_api_experiment_authorized_by_user_but_protocol_locked": true,
+    "formal_generation_authorized": false,
+    "retroactive_official_generation_authorized": false
+  },
+  "prior_excluded_qwen_pilot": {
+    "task_id": "official_api_pilot_ema_8_23",
+    "path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23/official_api/qwen_official/qwen3-coder-plus-2025-09-23__4f80e412d6a19737/pilot_summary.json",
+    "file_sha256": "c8e99b7f036bc2ccff30b2a0485448fe5362328f2dc6f79e26c291fabb82ed58",
+    "summary_self_sha256": "2365a17e661ac35b84f3e57c1a5b22cca1c93f65898a89579dba4da79b120e50",
+    "runner_file_sha256": "7ae29f53313af5bc0888e7dda6d3618c4bb81fc71706f9819043de9992984618",
+    "amendment_file_sha256_at_pilot": "070ed6a8de7dea63bbcb69d3f3cfc3541f0a65d6218ef6e1b687e73264448725",
+    "physical_http_attempt_count": 2,
+    "logical_generation_call_count": 2,
+    "included_in_confirmatory_denominator": false,
+    "usable_as_hardened_pilot_readiness_evidence": false,
+    "reason_excluded_from_hardened_readiness": "The earlier adapter ran generic confirmation before the later global-barrier design was frozen and lacked the hardened endpoint, response, retry, and evidence controls bound below.",
+    "retention_policy": "Retain unchanged as adverse and provenance evidence; never overwrite, delete, or reuse its task ID for a later pilot."
+  },
+  "analysis_and_catalog_bindings": {
+    "official_analysis_addendum": {
+      "path": "paper/control_plane/q3_official_api_analysis_addendum_002.json",
+      "file_sha256": "cf63376a4b7ac91f1833a4c44456f6be637c8250d326bd77844776d1d77a2098",
+      "self_sha256": "942d505b42909a64c673b743ea0423ddd52b5f30d28a77109a26048fc8549b53"
+    },
+    "analysis_plan": {
+      "path": "paper/control_plane/q3_analysis_plan.json",
+      "file_sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+    },
+    "qwen_official_catalog": {
+      "path": "paper/control_plane/provider_manifests/qwen_official_catalog.json",
+      "file_sha256": "b061775fbf27b4f3bd2fa90f9282a5aa489009a93a5b0358fedca536deb8d1fa",
+      "self_sha256": "61d4873dfc827c09f74a5b13cdcf9b8624b231193e133f97baeb4c3507bea067",
+      "selected_model": "qwen3-coder-plus-2025-09-23"
+    },
+    "deepseek_official_catalog": {
+      "path": null,
+      "file_sha256": null,
+      "self_sha256": null,
+      "status": "blocked_until_authenticated_catalog_is_frozen_in_a_successor_amendment"
+    },
+    "task_corpus": {
+      "path": "paper/control_plane/q3_tasks.json",
+      "file_sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+      "formal_task_ids_allowed_in_pilot": false
+    },
+    "oracle_manifest": {
+      "path": "paper/control_plane/q3_oracle_manifest.json",
+      "file_sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5"
+    },
+    "semantic_rubric": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "file_sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f"
+    }
+  },
+  "implementation_bindings": {
+    "hardened_official_api_adapter": {
+      "path": "tools/paper_official_api_experiment.py",
+      "file_sha256": "e44e6ae9a9df7cfeafb39a4a32e810f332ee7b7576bc5ef891324a83d6fc2d1a",
+      "status": "bound_for_excluded_pilot_only"
+    },
+    "hardened_official_api_adapter_tests": {
+      "path": "tests/test_paper_official_api_experiment.py",
+      "file_sha256": "75bd66821d5160e18e4abec8951648b16ae059493c38eefc0ce20254277913a2"
+    },
+    "runtime_oracle": {
+      "path": "tools/paper_runtime_conformance.py",
+      "file_sha256": "4d2accf1050ff1d548d2ace53e390ea5facd6ad91e148502b856c0abaf63f1fc",
+      "schema_version": 3
+    },
+    "runtime_oracle_tests": {
+      "path": "tests/test_paper_runtime_conformance.py",
+      "file_sha256": "f5ebd785a3fd9bd97fd252a8e770b99bc4277cefe3fd597671320ec3a7ae17fe"
+    },
+    "power_sensitivity_runner": {
+      "path": "tools/paper_q3_power_sensitivity.py",
+      "file_sha256": "dcac6022bfad457c9ac6fc335cae517e461e26bd07a14278179924205cc5f45b",
+      "role": "synthetic_design_sensitivity_only"
+    },
+    "power_sensitivity_tests": {
+      "path": "tests/test_paper_q3_power_sensitivity.py",
+      "file_sha256": "934c4cc4f457edd662b411792e09376f48e5bddf50662e806785677a81cf0ded"
+    }
+  },
+  "engineering_pilot": {
+    "allowed": true,
+    "confirmation_is_local_only": true,
+    "formal_q3_task_ids_allowed": false,
+    "included_in_confirmatory_denominator": false,
+    "maximum_logical_generation_calls_per_provider": 4,
+    "maximum_physical_http_attempts_per_provider": 8,
+    "pilot_task": {
+      "id": "official_api_pilot_ema_8_23_hardened",
+      "category": "excluded_engineering_pilot",
+      "oracle_family": "trend_crossover"
+    },
+    "purpose": "Validate official endpoint identity, strict response framing, bounded transient-failure handling, complete attempt retention, usage and response identity, diagnostic execution, and sacrificial pilot-only generic evaluator evidence without observing a formal Q3 task.",
+    "required_providers": [
+      "qwen_official"
+    ],
+    "independent_output_root": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_hardened",
+    "readiness_is_outcome_independent": true,
+    "readiness_interpretation": "Pilot readiness requires complete and internally valid transport, identity, usage, source, diagnostic, and pilot-only evaluator evidence. A candidate is not required to pass the strategy oracle."
+  },
+  "providers": [
+    {
+      "provider_id": "qwen_official",
+      "provider_organization": "Alibaba Cloud DashScope",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": [
+        "QWEN_API_KEY"
+      ],
+      "model": "qwen3-coder-plus-2025-09-23",
+      "accepted_response_models": [
+        "qwen3-coder-plus-2025-09-23"
+      ],
+      "model_family_label": "Qwen3-Coder",
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "hardened_excluded_pilot_authorized"
+    },
+    {
+      "provider_id": "deepseek_official",
+      "provider_organization": "DeepSeek",
+      "base_url": "https://api.deepseek.com",
+      "api_key_env": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "model": "deepseek-chat",
+      "accepted_response_models": [
+        "deepseek-chat"
+      ],
+      "model_family_label": "DeepSeek",
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 1400,
+      "timeout_sec": 180,
+      "status": "not_executable_until_new_credential_catalog_manifest_and_successor_amendment",
+      "model_selection_rule": "Use deepseek-chat only if an authenticated official catalog returns that exact identifier before the excluded pilot; otherwise stop without generation."
+    }
+  ],
+  "security_and_response_contract": {
+    "endpoint_policy": "Require the exact provider-specific HTTPS origin and canonical API path; reject userinfo, query, fragment, nondefault ports, host-suffix lookalikes, and redirects.",
+    "environment_proxy_trust": false,
+    "authorization_header_retained": false,
+    "api_key_values_must_never_be_serialized": true,
+    "persisted_values_checked_for_exact_key_before_write": true,
+    "strict_json_policy": "Reject duplicate object keys, NaN, Infinity, and nonstandard JSON constants.",
+    "successful_response_policy": "Require exactly one choice, assistant role, finish_reason stop, a nonempty string content, no refusal, no tool calls, exact response-model identity, a nonempty response ID, and complete nonnegative integer usage metadata.",
+    "accepted_source_framing": [
+      "A nonempty unfenced response retained verbatim as candidate source.",
+      "Exactly one complete case-insensitive python fenced block with no leading or trailing text."
+    ],
+    "salvage_or_substring_extraction_allowed": false,
+    "malformed_success_retry_allowed": false,
+    "response_payload_retention": "Retain the received response bytes after exact credential redaction if needed; credential echo makes the attempt unusable and every evidence artifact is rechecked before completion."
+  },
+  "retry_policy": {
+    "maximum_transient_retries_per_logical_call": 1,
+    "automatic_sdk_retries": false,
+    "retryable": [
+      "httpx transport errors",
+      "HTTP 408",
+      "HTTP 429",
+      "HTTP 500",
+      "HTTP 502",
+      "HTTP 503",
+      "HTTP 504"
+    ],
+    "nonretryable": [
+      "local adapter exception",
+      "other HTTP 4xx",
+      "successful response with malformed framing or schema",
+      "model identity mismatch",
+      "diagnostic failure"
+    ],
+    "default_retry_delay_sec": 1.0,
+    "maximum_retry_after_sec": 30.0
+  },
+  "execution_freeze_gate": {
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+      "blocking_fields": [
+      "engineering_pilot.qwen_official",
+      "deepseek_official.exposed_credential_revocation_attestation",
+      "deepseek_official.rotated_credential_local_presence",
+      "deepseek_official.authenticated_catalog_manifest",
+      "deepseek_official.successor_pilot_amendment_002c",
+      "engineering_pilot.deepseek_official",
+      "global_terminal_index_barrier_runner",
+      "task_aware_hidden_confirmation_runner",
+      "formal_runner_binding",
+      "formal_analysis_runner_binding",
+      "blinded_review_exporter_binding",
+      "formal_cost_ledger_policy",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "external_preregistration_timestamp",
+      "deterministic_preregistration_bundle",
+      "q3_official_api_amendment_003"
+    ],
+    "schedule_creation_allowed": false,
+    "schedule_must_not_exist_before_ready": true,
+    "formal_generation_attempt_allowed": false,
+    "unlock_rule": "Only a later immutable Q3-A003 may clear every blocker, bind the complete formal implementation and independent commitments, and authorize schedule creation and formal requests."
+  },
+  "formal_budget_ceiling_after_q3_a003": {
+    "planned_policy_cells_total": 720,
+    "maximum_logical_generation_requests": 960,
+    "maximum_physical_generation_requests": 1920,
+    "current_permission_to_consume_formal_budget": false
+  },
+  "observability_at_freeze": {
+    "prior_excluded_qwen_generation_attempt_count": 2,
+    "hardened_qwen_generation_attempt_count": 0,
+    "deepseek_official_generation_attempt_count": 0,
+    "formal_official_api_generation_attempt_count": 0,
+    "formal_official_api_outcomes_observed": false,
+    "q3_execution_schedule_exists": false,
+    "q3_a003_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file. Any changed binding, newly frozen DeepSeek catalog, pilot outcome, implementation, reviewer commitment, custodian commitment, or formal authorization requires a successor amendment.",
+    "prior_artifact_deletion_allowed": false,
+    "prior_artifact_overwrite_allowed": false
+  }
+}

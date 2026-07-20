@@ -81,6 +81,22 @@ class SmokeFixture:
     board_member_dict: dict[str, list[str]]
 
 
+def _extract_result_metrics(result: object) -> dict[str, object]:
+    """Project both current and legacy backtest results onto smoke metrics."""
+
+    from tools.agent_strategy_result_adapter import metrics_from_result
+
+    metrics = metrics_from_result(result)
+    final_net_value = metrics.get("final_net_value")
+    max_drawdown = metrics.get("max_drawdown")
+    return {
+        "final_net_value": None if final_net_value is None else float(final_net_value),
+        "max_drawdown": None if max_drawdown is None else float(max_drawdown),
+        "signal_stock_count": int(metrics.get("signal_stock_count", 0) or 0),
+        "trade_count": int(metrics.get("actual_segment_trade_count", 0) or 0),
+    }
+
+
 @contextmanager
 def temporary_env(overrides: Mapping[str, object | None]) -> Iterator[None]:
     keys = tuple(sorted((str(key) for key in overrides), key=str.casefold))
@@ -474,7 +490,8 @@ def _run_target_backtest(
                 finally:
                     reset_runtime_state(clear_strategy_cache=True)
 
-        status = "completed" if result.final_net_value is not None else "no_signal"
+        projected = _extract_result_metrics(result)
+        status = "completed" if projected["final_net_value"] is not None else "no_signal"
         return StrategySmokeResult(
             name=target.name,
             kind=target.kind,
@@ -482,10 +499,10 @@ def _run_target_backtest(
             path=target.path,
             status=status,
             duration_sec=time.perf_counter() - t0,
-            final_net_value=None if result.final_net_value is None else float(result.final_net_value),
-            max_drawdown=None if result.max_drawdown is None else float(result.max_drawdown),
-            signal_stock_count=int(getattr(result, "signal_stock_count", 0) or 0),
-            trade_count=int(getattr(result, "actual_segment_trade_count", 0) or 0),
+            final_net_value=projected["final_net_value"],
+            max_drawdown=projected["max_drawdown"],
+            signal_stock_count=int(projected["signal_stock_count"]),
+            trade_count=int(projected["trade_count"]),
         )
     except Exception as exc:
         return StrategySmokeResult(

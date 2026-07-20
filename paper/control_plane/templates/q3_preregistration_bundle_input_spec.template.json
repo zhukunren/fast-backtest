@@ -1,0 +1,174 @@
+{
+  "artifact_type": "q3_preregistration_bundle_input_spec",
+  "entries": [
+    {
+      "archive_path": "frozen/design/analysis_addendum.json",
+      "entry_id": "analysis_addendum",
+      "source_path": "paper/control_plane/q3_official_api_analysis_addendum_002.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/analysis_plan.json",
+      "entry_id": "analysis_plan",
+      "source_path": "paper/control_plane/q3_analysis_plan.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/oracle_manifest.json",
+      "entry_id": "oracle_manifest",
+      "source_path": "paper/control_plane/q3_oracle_manifest.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/pilot_freeze_amendment.json",
+      "entry_id": "pilot_freeze_amendment",
+      "source_path": "paper/control_plane/q3_official_api_amendment_002k.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/protocol.json",
+      "entry_id": "protocol",
+      "source_path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/semantic_rubric.json",
+      "entry_id": "semantic_rubric",
+      "source_path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/design/tasks.json",
+      "entry_id": "tasks",
+      "source_path": "paper/control_plane/q3_tasks.json",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/analysis_runner.py",
+      "entry_id": "analysis_runner",
+      "source_path": "tools/paper_q3_official_analysis.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/blinded_review_runner.py",
+      "entry_id": "blinded_review_runner",
+      "source_path": "tools/paper_q3_blinded_review.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/catalog_collector.py",
+      "entry_id": "catalog_collector",
+      "source_path": "tools/paper_provider_catalog_snapshot.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/formal_runner.py",
+      "entry_id": "formal_runner",
+      "source_path": "tools/paper_official_api_formal.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/local_model_adapter.py",
+      "entry_id": "local_model_adapter",
+      "source_path": "tools/paper_local_model_experiment.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/official_api_adapter.py",
+      "entry_id": "official_api_adapter",
+      "source_path": "tools/paper_official_api_experiment.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/preregistration_runner.py",
+      "entry_id": "preregistration_runner",
+      "source_path": "tools/paper_q3_preregistration_bundle.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/runtime_oracle.py",
+      "entry_id": "runtime_oracle",
+      "source_path": "tools/paper_runtime_conformance.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/implementation/schedule_generator.py",
+      "entry_id": "schedule_generator",
+      "source_path": "tools/paper_q3_experiment.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/analysis_runner_tests.py",
+      "entry_id": "analysis_runner_tests",
+      "source_path": "tests/test_paper_q3_official_analysis.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/blinded_review_runner_tests.py",
+      "entry_id": "blinded_review_runner_tests",
+      "source_path": "tests/test_paper_q3_blinded_review.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/catalog_collector_tests.py",
+      "entry_id": "catalog_collector_tests",
+      "source_path": "tests/test_paper_provider_catalog_snapshot.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/formal_runner_tests.py",
+      "entry_id": "formal_runner_tests",
+      "source_path": "tests/test_paper_official_api_formal.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/local_model_adapter_tests.py",
+      "entry_id": "local_model_adapter_tests",
+      "source_path": "tests/test_paper_local_model_experiment.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/official_api_adapter_tests.py",
+      "entry_id": "official_api_adapter_tests",
+      "source_path": "tests/test_paper_official_api_experiment.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/preregistration_runner_tests.py",
+      "entry_id": "preregistration_runner_tests",
+      "source_path": "tests/test_paper_q3_preregistration_bundle.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "frozen/tests/runtime_oracle_tests.py",
+      "entry_id": "runtime_oracle_tests",
+      "source_path": "tests/test_paper_runtime_conformance.py",
+      "transform": "raw"
+    },
+    {
+      "archive_path": "public/excluded_pilots/deepseek_official.json",
+      "entry_id": "excluded_pilot_deepseek_official",
+      "source_path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/deepseek_official/deepseek-v4-pro__6c58854039fa6d39/pilot_summary.json",
+      "transform": "pilot_summary_public"
+    },
+    {
+      "archive_path": "public/excluded_pilots/qwen_official.json",
+      "entry_id": "excluded_pilot_qwen_official",
+      "source_path": "output/paper_control_plane/q3_official_api_pilots/official_api_pilot_ema_8_23_retry_exact/official_api/qwen_official/qwen3-coder-plus-2025-09-23__1b45fc2d5c11499f/pilot_summary.json",
+      "transform": "pilot_summary_public"
+    },
+    {
+      "archive_path": "public/provider_catalogs/deepseek_official.json",
+      "entry_id": "deepseek_catalog",
+      "source_path": "paper/control_plane/provider_manifests/deepseek_official_catalog.json",
+      "transform": "provider_catalog_public"
+    },
+    {
+      "archive_path": "public/provider_catalogs/qwen_official.json",
+      "entry_id": "qwen_catalog",
+      "source_path": "paper/control_plane/provider_manifests/qwen_official_catalog.json",
+      "transform": "provider_catalog_public"
+    }
+  ],
+  "schema_version": 1
+}

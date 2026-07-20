@@ -1,0 +1,105 @@
+{
+  "artifact_type": "control_plane_supplementary_experiment_protocol",
+  "schema_version": 1,
+  "revision": 2,
+  "frozen_date": "2026-07-18",
+  "relationship_to_primary_protocol": {
+    "primary_protocol": "paper/control_plane/experiment_protocol.json",
+    "status": "prospectively_frozen_supplement_after_pre_experiment_amendment",
+    "statement": "This supplement was frozen before running the added detector ablation and formal V1 offline backtest replay. It does not alter or replace the primary protocol."
+  },
+  "amendment_log": [
+    {
+      "revision": 2,
+      "prior_protocol_sha256": "35c5d61a56aa49903f74cec97039eb84e7092b878180e08b343e3d445dcbbf35",
+      "timing": "before_formal_supplementary_runs",
+      "reason": "A single non-sample integration probe showed that the smoke reporter still read legacy flat fields from the current schema-v2 RunResult after the V1 backtest completed.",
+      "change": "The reporter was changed to use the repository's existing result adapter; its frozen runner hash was updated. No detector-ablation or formal replay result had been observed."
+    }
+  ],
+  "scope": {
+    "paper_claim": "The implemented control-plane components have separable detection coverage and can reproduce a deterministic V1 offline backtest together with its bound identities.",
+    "excluded_claims": [
+      "the offline fixture estimates live-market profitability",
+      "the replay validates investment readiness",
+      "the preflight is an untrusted-code sandbox",
+      "the hand-curated corpus estimates deployed fault prevalence"
+    ]
+  },
+  "detector_ablation": {
+    "corpus_case_count": 20,
+    "corpus_sha256": "c7b20466ac13b483d8d701066434868e84666f15422a65179c5388cfc9046580",
+    "configurations": [
+      "syntax_only",
+      "syntax_plus_domain",
+      "syntax_plus_security",
+      "full_control_plane"
+    ],
+    "primary_metric": "case_level_fault_recall",
+    "secondary_metrics": [
+      "precision",
+      "f1",
+      "false_positive_rate",
+      "expected_issue_code_recall",
+      "median_latency_ms",
+      "p95_latency_ms"
+    ],
+    "timing_iterations": 100,
+    "timing_schedule": "balanced_rotating_order_by_iteration_and_case"
+  },
+  "v1_backtest_replay": {
+    "strategy_module": "strategy_library.builtin.offline_smoke",
+    "strategy_source_path": "strategy_library/builtin/offline_smoke.py",
+    "strategy_source_sha256": "110a5e9ef49ad250f4de589c76de0deab3962d06650ae0d581ef5204b00e10d6",
+    "runner_path": "tools/strategy_backtest_smoke.py",
+    "runner_sha256": "fea7c4846eca5a414ae943ed45ef242b4950e0626c923b865fe0b588449615d4",
+    "fixture_root": "tests_support/fixtures/offline_smoke",
+    "base_fixture_files": [
+      {
+        "bytes": 3799,
+        "path": "prices/300001.SZ.csv",
+        "sha256": "1a6e3c1e1e55c9d50d0d1d29f665743a2bd5f851d365e93e706a771a9414697f"
+      },
+      {
+        "bytes": 48,
+        "path": "stock_basic.csv",
+        "sha256": "20ac1f48f37431fe3c09ab8581d007479b98783471e692bb4f20d164b73a7183"
+      },
+      {
+        "bytes": 640,
+        "path": "trade_calendar.csv",
+        "sha256": "0d91504c414613e1c7138f77dbe350cedd1662be9cd457c34dd3fd8ec6d65d1e"
+      }
+    ],
+    "window": {
+      "start_time": "20250102",
+      "end_time": "20250331"
+    },
+    "engine": "legacy",
+    "panel_source": "off",
+    "n_jobs": 1,
+    "stock_codes": [
+      "300001.SZ"
+    ],
+    "repeats": 10,
+    "numeric_absolute_tolerance": 1e-12,
+    "required_equalities": [
+      "candidate_source_sha256",
+      "archive_sha256_matches_candidate",
+      "generated_fixture_content_sha256",
+      "research_contract_sha256",
+      "replay_contract_sha256",
+      "engine_window_and_config_identity",
+      "status",
+      "financial_metrics_within_numeric_tolerance",
+      "signal_stock_count",
+      "trade_count",
+      "composite_identity_sha256"
+    ],
+    "financial_metrics": [
+      "final_net_value",
+      "total_return",
+      "max_drawdown"
+    ]
+  }
+}

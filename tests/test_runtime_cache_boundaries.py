@@ -82,6 +82,12 @@ FORBIDDEN_LEGACY_RESULT_PATTERNS = {
         "write_portfolio_stage_outputs",
     )
 }
+# These two adapters execute inside the frozen old-release worktree; production
+# and all other tooling remain subject to the zero-legacy-token boundary.
+CROSS_RELEASE_EVIDENCE_ADAPTERS = {
+    ROOT / "tools" / "v1_d4_probe.py",
+    ROOT / "tools" / "v1_d4_protocol.py",
+}
 LOW_LEVEL_OUTPUT_MODULES = (
     ROOT / "backtest" / "engine_batch.py",
     ROOT / "backtest" / "signal" / "processor.py",
@@ -105,6 +111,16 @@ def _iter_python_files(directories: tuple[str, ...] = SOURCE_DIRS) -> list[Path]
             if not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
         )
     return sorted(files, key=lambda path: str(path.relative_to(ROOT)).casefold())
+
+
+def _iter_legacy_result_scan_files(
+    directories: tuple[str, ...] = SOURCE_DIRS,
+) -> list[Path]:
+    return [
+        path
+        for path in _iter_python_files(directories)
+        if path not in CROSS_RELEASE_EVIDENCE_ADAPTERS
+    ]
 
 
 def _parameter_names(obj) -> list[str]:
@@ -254,7 +270,7 @@ def test_source_tree_has_no_legacy_store_tokens() -> None:
 
 def test_source_tree_has_no_legacy_result_contract_tokens() -> None:
     violations: list[str] = []
-    for path in _iter_python_files():
+    for path in _iter_legacy_result_scan_files():
         text = path.read_text(encoding="utf-8")
         for label, pattern in FORBIDDEN_LEGACY_RESULT_PATTERNS.items():
             if pattern.search(text):
@@ -264,7 +280,7 @@ def test_source_tree_has_no_legacy_result_contract_tokens() -> None:
 
 def test_consumer_layers_do_not_probe_legacy_result_contracts() -> None:
     violations: list[str] = []
-    for path in _iter_python_files(CONSUMER_RESULT_ACCESS_DIRS):
+    for path in _iter_legacy_result_scan_files(CONSUMER_RESULT_ACCESS_DIRS):
         text = path.read_text(encoding="utf-8")
         for label, pattern in FORBIDDEN_LEGACY_RESULT_PATTERNS.items():
             if pattern.search(text):

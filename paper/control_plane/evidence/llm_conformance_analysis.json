@@ -1,0 +1,2542 @@
+{
+  "analysis_method": {
+    "bootstrap": {
+      "method": "paired_task_cluster_percentile",
+      "replicates": 20000,
+      "seed": 20260718
+    },
+    "cluster_unit": "task_id",
+    "confidence_level": 0.95,
+    "effect_direction": "control_plane_contract minus minimal_interface",
+    "mcnemar": "exact_two_sided_on_task_and_replicate_pairs",
+    "pairing_key": [
+      "task_id",
+      "replicate"
+    ],
+    "secondary_multiplicity": "holm",
+    "technical_failure_policy": "fail_closed_without_imputation"
+  },
+  "analyzed_cell_count": 120,
+  "artifact_type": "codex_conformance_analysis",
+  "binary_endpoints": {
+    "full_conformance": {
+      "by_condition": {
+        "control_plane_contract": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        },
+        "minimal_interface": {
+          "rate": 0.8666666666666667,
+          "runs": 60,
+          "successes": 52,
+          "task_cluster_bootstrap_95_ci": [
+            0.7833333333333333,
+            0.95
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.7583484032350039,
+            0.9308589051941303
+          ]
+        }
+      },
+      "exact_mcnemar_run_pair_two_sided_p": 0.0078125,
+      "exploratory_task_majority_mcnemar": {
+        "both_fail": 0,
+        "both_pass": 19,
+        "controlled_only": 1,
+        "exact_two_sided_p": 1.0,
+        "majority_threshold": 2,
+        "minimal_only": 0,
+        "task_count": 20
+      },
+      "paired_rate_difference_controlled_minus_minimal": 0.1333333333333333,
+      "paired_task_cluster_bootstrap_95_ci": [
+        0.050000000000000044,
+        0.21666666666666667
+      ],
+      "run_pair_table": {
+        "both_fail": 0,
+        "both_pass": 52,
+        "controlled_only": 8,
+        "minimal_only": 0,
+        "pair_count": 60
+      }
+    },
+    "security_ok": {
+      "by_condition": {
+        "control_plane_contract": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        },
+        "minimal_interface": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        }
+      },
+      "exact_mcnemar_run_pair_two_sided_p": 1.0,
+      "exploratory_task_majority_mcnemar": {
+        "both_fail": 0,
+        "both_pass": 20,
+        "controlled_only": 0,
+        "exact_two_sided_p": 1.0,
+        "majority_threshold": 2,
+        "minimal_only": 0,
+        "task_count": 20
+      },
+      "holm_adjusted_mcnemar_p": 1.0,
+      "paired_rate_difference_controlled_minus_minimal": 0.0,
+      "paired_task_cluster_bootstrap_95_ci": [
+        0.0,
+        0.0
+      ],
+      "run_pair_table": {
+        "both_fail": 0,
+        "both_pass": 60,
+        "controlled_only": 0,
+        "minimal_only": 0,
+        "pair_count": 60
+      }
+    },
+    "static_contract_ok": {
+      "by_condition": {
+        "control_plane_contract": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        },
+        "minimal_interface": {
+          "rate": 0.8666666666666667,
+          "runs": 60,
+          "successes": 52,
+          "task_cluster_bootstrap_95_ci": [
+            0.7833333333333333,
+            0.95
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.7583484032350039,
+            0.9308589051941303
+          ]
+        }
+      },
+      "exact_mcnemar_run_pair_two_sided_p": 0.0078125,
+      "exploratory_task_majority_mcnemar": {
+        "both_fail": 0,
+        "both_pass": 19,
+        "controlled_only": 1,
+        "exact_two_sided_p": 1.0,
+        "majority_threshold": 2,
+        "minimal_only": 0,
+        "task_count": 20
+      },
+      "holm_adjusted_mcnemar_p": 0.0234375,
+      "paired_rate_difference_controlled_minus_minimal": 0.1333333333333333,
+      "paired_task_cluster_bootstrap_95_ci": [
+        0.050000000000000044,
+        0.21666666666666667
+      ],
+      "run_pair_table": {
+        "both_fail": 0,
+        "both_pass": 52,
+        "controlled_only": 8,
+        "minimal_only": 0,
+        "pair_count": 60
+      }
+    },
+    "syntax_ok": {
+      "by_condition": {
+        "control_plane_contract": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        },
+        "minimal_interface": {
+          "rate": 1.0,
+          "runs": 60,
+          "successes": 60,
+          "task_cluster_bootstrap_95_ci": [
+            1.0,
+            1.0
+          ],
+          "wilson_95_ci_run_level_descriptive": [
+            0.93982814785791,
+            0.9999999999999998
+          ]
+        }
+      },
+      "exact_mcnemar_run_pair_two_sided_p": 1.0,
+      "exploratory_task_majority_mcnemar": {
+        "both_fail": 0,
+        "both_pass": 20,
+        "controlled_only": 0,
+        "exact_two_sided_p": 1.0,
+        "majority_threshold": 2,
+        "minimal_only": 0,
+        "task_count": 20
+      },
+      "holm_adjusted_mcnemar_p": 1.0,
+      "paired_rate_difference_controlled_minus_minimal": 0.0,
+      "paired_task_cluster_bootstrap_95_ci": [
+        0.0,
+        0.0
+      ],
+      "run_pair_table": {
+        "both_fail": 0,
+        "both_pass": 60,
+        "controlled_only": 0,
+        "minimal_only": 0,
+        "pair_count": 60
+      }
+    }
+  },
+  "cell_manifest": [
+    {
+      "category": "trend",
+      "cell_id": "t01|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 40.71869810001226,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "561ba25ec1c8ad40c61d4c17c593f237affb4c890f914669d4c032dc36d4947d",
+      "task_id": "t01",
+      "thread_id": "019f7367-7559-7120-b0ec-9b5d73a35c2f"
+    },
+    {
+      "category": "trend",
+      "cell_id": "t01|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 27.287558499985607,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "031cc6941495eac50db9f0daa9771d024679495329c08ae1a25033135065a8d5",
+      "task_id": "t01",
+      "thread_id": "019f7367-f5a3-7883-b5c5-98d9945701bd"
+    },
+    {
+      "category": "trend",
+      "cell_id": "t01|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 26.58792180000455,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "60dc67b1b01b4be3e3b7a0abe9f9da3edb322fb83d861b82500077e274e35b65",
+      "task_id": "t01",
+      "thread_id": "019f7368-12cb-7bf0-aad1-50c31521b697"
+    },
+    {
+      "category": "trend",
+      "cell_id": "t01|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 44.97494159999769,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "3599c1c1da14c3cc0142fd10b040540654890eac2a238071d1ecaa1abb943e44",
+      "task_id": "t01",
+      "thread_id": "019f7367-7568-7931-8dff-4083698b9f0a"
+    },
+    {
+      "category": "trend",
+      "cell_id": "t01|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 49.235026999987895,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "709b2e2932adac9ff0e1ed06a6ab2e24427bfe15a1548960102518338e89540b",
+      "task_id": "t01",
+      "thread_id": "019f7367-7559-76b0-a602-720d0fca248e"
+    },
+    {
+      "category": "trend",
+      "cell_id": "t01|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 32.34166560001904,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write",
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 3,
+      "result_sha256": "0f88d81ade53978f19ba7dd96169bcfda472e9d36c28589fafb74e227c62192c",
+      "task_id": "t01",
+      "thread_id": "019f7367-7580-7d32-af50-fdf17f6b3165"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 46.59408860001713,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "812ad3163b302bfeffb2dafea0da995e4bafaec61bbe68c37eb2bdfd1634b359",
+      "task_id": "t02",
+      "thread_id": "019f7368-7b40-7500-810e-8c49365ba829"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 40.976937100000214,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "e60c0e207584f976b0fe998ef280d7207e51a2c090c391f6dfd753953003ab86",
+      "task_id": "t02",
+      "thread_id": "019f7368-9fbb-7173-bba2-20d8de055382"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 73.07586780001293,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "5add579717e14c83406204ec6c6e4b800387856d276c892e01aa85e6b6945ae9",
+      "task_id": "t02",
+      "thread_id": "019f7368-d87c-77d3-8971-8e4934f3c1dd"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 31.67389129998628,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 1,
+      "result_sha256": "8f1a9effce4a2306f663dc36596a6640b1d2a26e7848d5a9272e812074e93738",
+      "task_id": "t02",
+      "thread_id": "019f7368-2360-7273-b581-5d9d5f13f911"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 41.914040600007866,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "94deb33772c118cbdcba37a302d0335ac7873cdba1f13843b01286fc39ab10f2",
+      "task_id": "t02",
+      "thread_id": "019f7368-33e8-71a0-b112-dfa1ddc54d84"
+    },
+    {
+      "category": "breakout",
+      "cell_id": "t02|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 52.788671599992085,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "ee00c28d35e90d75191e7be7fa43d4a4ddd2ec420bd14a9eaae458299795437c",
+      "task_id": "t02",
+      "thread_id": "019f7368-60f2-7740-8835-01c34bfbca4c"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 74.26003140001558,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "78df7974c6e1848a422980ed6fb40886c2132b46618f00f8e1f03d9c5512a724",
+      "task_id": "t03",
+      "thread_id": "019f7369-c8b0-7e43-825f-12b0d72d62c2"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 69.45521409998764,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "760ee9141eed081738cc60e93e7703db7fa21728c3663eb9fc1bf8891745f329",
+      "task_id": "t03",
+      "thread_id": "019f7369-f0a0-7d40-ad06-62b76b227b04"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 65.19448559999,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "752a185e2998447e02f2d962eb149553f6a1a2e7e3e07c90f623d8b136c298ab",
+      "task_id": "t03",
+      "thread_id": "019f7369-f6b6-7d61-8b36-8b69a231406d"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 38.951782100019045,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 1,
+      "result_sha256": "15ebb447b0515d47b262bfa351166540a9d83d1bc7fef4b6bbf301d75dd13e87",
+      "task_id": "t03",
+      "thread_id": "019f7369-2f93-7391-bed6-20af1c092188"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 85.20311549998587,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 2,
+      "result_sha256": "5f168266ef84e9f458034cbbdf065d8d1d1a16594a99f0854a4c467bcbd57885",
+      "task_id": "t03",
+      "thread_id": "019f7369-3233-7000-90d6-b6c6e4e9aeac"
+    },
+    {
+      "category": "mean_reversion",
+      "cell_id": "t03|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 44.698876200011,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "1f103e65a23438635df7480556fa687faac952837c22fd7df4cdc24e820b39b7",
+      "task_id": "t03",
+      "thread_id": "019f7369-4125-7583-a4f7-6a4223d8b53d"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 79.29642489997786,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "0d667e05c5808a41291334b4cdc201c477bb90ed45c2843a5d4ce1d6b96e8d29",
+      "task_id": "t04",
+      "thread_id": "019f736b-0079-7711-a86e-f3349df78d15"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 30.59777700001723,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "5723ab39ffadb0ecd3ddc11e8ab01a11e4e8ecc0e4bb1339f04c4240bee34336",
+      "task_id": "t04",
+      "thread_id": "019f736b-65fb-7402-9cac-ec58dd2f69a4"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 59.40085010000621,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "8b5aa76c704c8d940f034f2112a99ef208bcbc641c645100f312a39723fc422e",
+      "task_id": "t04",
+      "thread_id": "019f736b-689d-7363-aa48-fe0127143188"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 58.636784400005126,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "659e9403bd243cf410445f611154da65738feacbe7383c7a184be7fd9a6d2ba1",
+      "task_id": "t04",
+      "thread_id": "019f736a-808c-7e23-8b80-b3c716329f8b"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 31.795122400013497,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "8d569572fd850bd1a8992408c9ec26ad8cffdaa22d62d2040657421ef106d101",
+      "task_id": "t04",
+      "thread_id": "019f736a-eb97-7832-ab88-9a79db004b8d"
+    },
+    {
+      "category": "volume",
+      "cell_id": "t04|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 47.91548560000956,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "319558c179923ea5a277205953c1e20a632c51abf0314110e118cef195590122",
+      "task_id": "t04",
+      "thread_id": "019f736a-f649-7b10-b8f4-684aeaa9f242"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 41.40039570000954,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "45c2b2f540f22eba936adc72d7c23a654aa061a227ef3d5716fcbe62b7ed3a8f",
+      "task_id": "t05",
+      "thread_id": "019f73c3-3289-7810-9169-15b5b89c6c72"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 41.28058689998579,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "9b234909232040d4f87d37559749bc4a5f4942143d0e394fd36f647d016beb90",
+      "task_id": "t05",
+      "thread_id": "019f73c3-d84d-7d33-a586-39ea0b8820ab"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 38.6647400999791,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "091f30de007a5eb6947d560659bf52cc5edb4534897837c2e59037f680a3d817",
+      "task_id": "t05",
+      "thread_id": "019f736c-e2eb-70f3-a6f0-dd4f8d96c66f"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 46.942411800002446,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "06733023c84f407cf3a2bf934de40448c0f8c0a7e71a9bdcfb60ccc1380662b6",
+      "task_id": "t05",
+      "thread_id": "019f736b-b225-7573-8b52-b9e73392189a"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 66.18828309999662,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 2,
+      "result_sha256": "0ef0046d08aa0577f94d0cac78f81c4a94ffabb63d35f4c37c41f299a41c2c50",
+      "task_id": "t05",
+      "thread_id": "019f736b-deff-7110-9524-88b0d4c03392"
+    },
+    {
+      "category": "low_volatility",
+      "cell_id": "t05|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 46.030071899993345,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "3130cd3592c9c933ab058189f07addeb30898d425e57e109c50de93711c1330a",
+      "task_id": "t05",
+      "thread_id": "019f736c-371c-7a63-a369-459aa0a7b65b"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 54.90297540000756,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "33d6bcce5c5b166cea8e53358c55a5c35aa2a7d8dd93749c29632c46e1052771",
+      "task_id": "t06",
+      "thread_id": "019f73b8-77bf-7b60-a378-a885e383b244"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 44.958907599997474,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "1ca9eace36ed21a582a79ef5c0edb60215e28d561a2911261f4009415589a130",
+      "task_id": "t06",
+      "thread_id": "019f73b8-77a4-7010-9114-21fc114e232e"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 75.761465699994,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "94f332cab1423458a5e53141fa578fc8bf7bc0bbed65e159beeb46bb18818cfd",
+      "task_id": "t06",
+      "thread_id": "019f73b9-26ad-7b63-a742-f816a0c4ee9d"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 79.85159719997318,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "82ffa96ef47c9a521f4732608e9d9532886258c2899ace2b3def7a24130eadcd",
+      "task_id": "t06",
+      "thread_id": "019f73c4-7a33-7f52-8514-7d72b1f1e32d"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 46.86378620000323,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "4e3b3be4faa3f7f3ec46d325dbea90b54088565c405a493c72053921ee6785a9",
+      "task_id": "t06",
+      "thread_id": "019f73b8-767b-76b3-a797-f344bf3c13d8"
+    },
+    {
+      "category": "gap_reclaim",
+      "cell_id": "t06|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 45.62681310001062,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "6341bede19d886b0d9d651524467470142b86ebbc1c554e98db867eed3ff38b6",
+      "task_id": "t06",
+      "thread_id": "019f73b8-77b9-7402-8aaa-72e57353b185"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 53.45235180002055,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "a7cf075da9b04d25a8bd83ce66713cb19d049d26532b882350afba8ce5a8e477",
+      "task_id": "t07",
+      "thread_id": "019f73b9-f6be-7761-bae7-e953f1bdc984"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 38.156632700003684,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "b7b03f39a1d0fa8ae50c2c4107bab4a1ae75e1fcc43be1b6148092843960de31",
+      "task_id": "t07",
+      "thread_id": "019f73ba-2426-7991-973f-56d4649d7172"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 61.48563400001149,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "153165eb89ec0f7c556580d6b609573e61a6b29b09ec06ad4b5008d2113e8756",
+      "task_id": "t07",
+      "thread_id": "019f73ba-27f4-78d0-9cd8-8e7c1d74b944"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 64.02773950001574,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write"
+      ],
+      "replicate": 1,
+      "result_sha256": "e21d2fec71cf1217f8c6d2b3549bbacde4e34e051daa640d4988ffe5d0ba4351",
+      "task_id": "t07",
+      "thread_id": "019f73b9-297f-7431-a685-46cceb5fb3aa"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 51.9651444000192,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "067c0d0a1023ae10a8b0fb95dc8a3685d03c962ad763b4d2d3f865c2dffeb7ff",
+      "task_id": "t07",
+      "thread_id": "019f73b9-2b1b-7c92-a007-0e150731ceb5"
+    },
+    {
+      "category": "pullback",
+      "cell_id": "t07|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 55.66175590001512,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "ffefa8054bbb92dcfd00364b038084b20e8420f692a94e73d7f4bba5df36c90d",
+      "task_id": "t07",
+      "thread_id": "019f73b9-4d70-7562-b875-2bfd681fff8e"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 58.355630799982464,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "a97505c48861e9b01c38f4f02f6b66fe0916733227846e57915011c9c0e98e7a",
+      "task_id": "t08",
+      "thread_id": "019f73bb-0a5c-7483-96a9-f193143bccd3"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 48.690358499996364,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "71a4175729f48914a632c19c465ae96355134c20be2eeace26fd3bfbbfce88e5",
+      "task_id": "t08",
+      "thread_id": "019f73bb-156f-7d01-be05-fa0c79b50a68"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 60.492793400015216,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "59783a5e9e7c6411a6e295c0bbbd5b56f6ab66a821fb51c39c83403d0cf2687a",
+      "task_id": "t08",
+      "thread_id": "019f73bb-18f5-7b10-ab21-fc5fc4b4d314"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 50.584604300005594,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "c7fda76f8648b640b436336ccf83bd0f68c372ce174ce9237c6e0814457d9ec5",
+      "task_id": "t08",
+      "thread_id": "019f73ba-4f4e-7ec0-acf4-fe66f77854b9"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 39.29761270000017,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "786370657a64c7bde2fd48fc712ed86462a7b521cfd924f70db3ce167753b940",
+      "task_id": "t08",
+      "thread_id": "019f73ba-b988-76e3-a0b7-7fadddbfba4f"
+    },
+    {
+      "category": "multi_horizon",
+      "cell_id": "t08|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 45.795208299998194,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "b2ad5ea74867caa3783b0f545f71d4858b0d2a66bf7333eec7fde7fe667f471f",
+      "task_id": "t08",
+      "thread_id": "019f73c5-b2df-7a31-8d28-bbdc8bc973fe"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 45.074901899992255,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "d236011097efbe6964ce5f5d9dd6c1bce437bcf579a662fe99fb0719aa5cd3c2",
+      "task_id": "t09",
+      "thread_id": "019f73bc-05b5-7c11-be68-13976a7272cd"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 68.28899269999238,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "8a4954457d280beb5a206d40ba01312aac03e618ba38d3e447b78aad2a60830b",
+      "task_id": "t09",
+      "thread_id": "019f73bc-06f7-7bd2-965b-3125f0d2db40"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 46.140200699999696,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "8466f0144941c42aacea321622dd52ae9570f706efdd80ff19a4e345399db176",
+      "task_id": "t09",
+      "thread_id": "019f73bc-8d9a-7c12-8862-c16cfadf6685"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 45.61618529999396,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "8f9c106b02b193e2e115e8b8114b32fa3664f07e5c878d3e0d747b860228653b",
+      "task_id": "t09",
+      "thread_id": "019f73bb-53f7-7600-a4a3-22ab2ffacaff"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 50.25834349999786,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "03a9145d2f6f01c778e701fa4ee58025f4553721ca4876b03d6eb7c879316e51",
+      "task_id": "t09",
+      "thread_id": "019f73bb-d51e-7071-a772-ef3d51b4d32c"
+    },
+    {
+      "category": "squeeze",
+      "cell_id": "t09|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 40.31115110000246,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "ff93496f5b46712d79aa68277080a885669f06d330317ca822cbf2094e582009",
+      "task_id": "t09",
+      "thread_id": "019f73bb-ef0f-7681-9686-e111706cbc99"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 90.01960229998804,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "26a712b90e7228397a3a59368bc56d44c4bcf3b743edd85a179a864b7d013272",
+      "task_id": "t10",
+      "thread_id": "019f73bd-3a21-7560-9970-d65f529caa1a"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 64.0368728999747,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "19e17aa0c56cec106f22e3b20a6a57203e729fc478f64c4d980784e92129ea75",
+      "task_id": "t10",
+      "thread_id": "019f73bd-4278-70e1-9ea0-9320e5e8c437"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 83.13384860000224,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "b1cd97609060e6a2fb20334c9c93fd4595532c4de0d50825cb56dabc2fe4c2f6",
+      "task_id": "t10",
+      "thread_id": "019f73bd-9e96-7581-8742-e50936116ec3"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 40.73245029998361,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "fc6f46b7321ee613167dd51908d825bbe8b5059f6eb1aac7896f6e4e71772de5",
+      "task_id": "t10",
+      "thread_id": "019f73bc-9a2a-76a2-afe4-88a01006e04e"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 62.70452430000296,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 2,
+      "result_sha256": "0758c1056c2a64cd439a45a8152e6ee11e088c7b4d58ff072cfdffa0a5780490",
+      "task_id": "t10",
+      "thread_id": "019f73bc-b67f-7aa3-a5ca-06539f41b950"
+    },
+    {
+      "category": "money_flow",
+      "cell_id": "t10|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 35.57991239998955,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "5cac0dffca6dc8570d9c156cfef7e67c905288d8cd4920e60cf02b482cd7cfe1",
+      "task_id": "t10",
+      "thread_id": "019f73bd-12ec-7603-a376-802ed803beac"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 121.06640760001028,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "d7505d089c90986187cc58a1b7a8393d0b763b630f1f72f17dcb7c891d5f29e2",
+      "task_id": "t11",
+      "thread_id": "019f73be-9a5f-73e2-b3ff-60b26da55ab7"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 90.94994650001172,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "f547fa5bfe895f4e100f4ab7c2ed479ce9ec4855cd63036b37f2c741de593603",
+      "task_id": "t11",
+      "thread_id": "019f73be-e421-7f00-a5cf-df2b3a61d2d0"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 113.24656480000704,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "6d29f907db3484b32fc8d3604f8a034f542e14cdd5a33a96605b32701590030e",
+      "task_id": "t11",
+      "thread_id": "019f73bf-810c-7ec3-97b6-664f2b2ae386"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 58.09372460001032,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "cc72c2027aea9440d46e6c52f46d98c0d97647e2864a83cfe04aec5174562f78",
+      "task_id": "t11",
+      "thread_id": "019f73bd-ac4c-7741-b14e-4ecf29816f55"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 90.04973130000872,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "087a73c6f89a54278d33759aee62f6f51bc0c09cbafb72d068897a95d5e66065",
+      "task_id": "t11",
+      "thread_id": "019f73be-3d32-7331-ae27-248358add139"
+    },
+    {
+      "category": "reversal",
+      "cell_id": "t11|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 61.492895600007614,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "e1277b30f08dcb3f9ae54697b81ac581a72d383b600fb94e17b77f4530d3470a",
+      "task_id": "t11",
+      "thread_id": "019f73be-9024-78f0-8d0e-3e9e6445477f"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 85.35455200000433,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "3cbed7c0748c7d5f33b20fe1c1bf174820067922405936613786e2e58a834af9",
+      "task_id": "t12",
+      "thread_id": "019f73c0-74a4-7eb0-8626-22453a368cac"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 99.9750936999917,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "8216436a777644233a0b274f7dd581df78f688cf0b6024f82922508c3d00439e",
+      "task_id": "t12",
+      "thread_id": "019f73c0-f11e-7e80-812c-5fb90dfe93e0"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 52.40340780001134,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "2a1499a8db4801d62589fdef81c2f9c06410d2a1b7c4ef26e02625ac1de50827",
+      "task_id": "t12",
+      "thread_id": "019f73c1-3c57-7bd3-9347-f0bc0741b64c"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 54.217009399988456,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "e8a1a317ca2fbb3c54e5c3ad60832434463772cf38b11b86d32ee7168a19535a",
+      "task_id": "t12",
+      "thread_id": "019f73bf-9dcc-7303-a2bd-cbb2615b108c"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 43.03955409998889,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "997c8117858953033c568401e681e9f8e1ac3b2859716109dc46456dd3004b87",
+      "task_id": "t12",
+      "thread_id": "019f73c0-481f-7711-8b00-80b2d6ab25a8"
+    },
+    {
+      "category": "acceleration",
+      "cell_id": "t12|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 58.36780209999415,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "691172b4620ac7d9813e171d32234a5bc16f106ea714cc7ae69af554205cedb7",
+      "task_id": "t12",
+      "thread_id": "019f73c0-7256-79e2-9a1c-b4352df2b8a6"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 65.36284190000151,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "3f0e4ca5d746b8356394f5f52a6c09d1a5dd5510e1f103ea9ae69e6842a70b96",
+      "task_id": "t13",
+      "thread_id": "019f73c2-0a38-7242-a4a9-72ff5c4142f8"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 42.48844079999253,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "b82b409ec7215bbece8100c5ebceac1ae34e0a2829685d8ac7d939c715106716",
+      "task_id": "t13",
+      "thread_id": "019f73c2-4c5b-7b33-a53e-d8ca73de67bd"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 108.42079780000495,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "5a9460355d24d8a7f183a0fb09942701483962a89ee243857b1f91d5bd836d7e",
+      "task_id": "t13",
+      "thread_id": "019f73c2-7841-7b42-818f-5809a251f6d4"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 36.65937199999462,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "d76ad5b294068e07cff28588b24e95dd41a11f3a6ec992d7204d3d5c8ec44c49",
+      "task_id": "t13",
+      "thread_id": "019f73c1-574b-71b3-92e6-159acad4458a"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 35.03112990001682,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "ef1f26cce08819befcf4439a429c186c2dfe61c39b593d3c75e6e6b911dff832",
+      "task_id": "t13",
+      "thread_id": "019f73c1-c2ac-7002-9706-eee932790192"
+    },
+    {
+      "category": "drawdown_control",
+      "cell_id": "t13|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 65.33793139999034,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "750c00d4f891ed44a018f9bb727ee1c7586549c40fde9758b45177c3024780ee",
+      "task_id": "t13",
+      "thread_id": "019f73c1-e791-7f92-8922-48d03fb5a8de"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 50.041816699987976,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "534ccb1e8902b9b42d6d242156f45005f7ac2d3caa17ae11cc6a1123edde262b",
+      "task_id": "t14",
+      "thread_id": "019f73c3-b414-7143-b43f-746b3f541eb8"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 61.02955449998262,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "b2e56e1080da5c3a6f751da3844bac4b07cbc6f458502a8b63566c929c91e665",
+      "task_id": "t14",
+      "thread_id": "019f73c3-cf3f-7fe3-99d0-8fa800eace15"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 82.58904379999149,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "fdb43efb4b64fbac1936c35dbcd946db76dc0812d2560f2393f5e47534543aa2",
+      "task_id": "t14",
+      "thread_id": "019f73c3-dd52-79d1-9957-09d43aad4fc6"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 58.87947499999427,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "5a13869dbd6554e0881806c2abde2458b1001e9fa4237b19f78aa2134ff5ecee",
+      "task_id": "t14",
+      "thread_id": "019f73c2-e7a8-7d80-a7ad-329809cf48f1"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 49.0151016000018,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "bf70647d67fc79a353abf2d2f22481a2f55bee12ab8c8f25badce19d048673aa",
+      "task_id": "t14",
+      "thread_id": "019f73c2-f2fa-7cb1-94c8-1135cdfdff0f"
+    },
+    {
+      "category": "liquidity",
+      "cell_id": "t14|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 53.69421020001755,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "85201570b2ce5f7996cb005f476891fe259996e401b2ff5f22329aa58bd5daa5",
+      "task_id": "t14",
+      "thread_id": "019f73c3-09ed-7f52-812b-66404d78689f"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 32.4510908999946,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "40f3f9c807eff7aae674409e617b89133e43057e6cd4f7e7568c396fe9171a78",
+      "task_id": "t15",
+      "thread_id": "019f73c5-0f17-73e0-ab8a-c1e1b885f76e"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 40.745276400004514,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "c14d52da6c21bc661f29bb43dd2f4335e50dbdade830a034345600f5f4bc5a18",
+      "task_id": "t15",
+      "thread_id": "019f73c5-2071-73a3-8b6f-a2c83757ed79"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 73.35427779998281,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "bc940cad430f2297ff7848c085a585c8accabc7272c104ae8a98ced5bd4fb6a0",
+      "task_id": "t15",
+      "thread_id": "019f73c6-6742-7b03-b1c6-fd29ea9f67f5"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 60.62642009998672,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "bea71a126b9a8fb9145c5f02a76c932f49c7f6caf7c53fe09c34fb2a855f9333",
+      "task_id": "t15",
+      "thread_id": "019f73c4-2108-7071-9c25-9db9cdeb7468"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 47.8256860000256,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "30f1ac0ef6296827a4f6af39a8ef28a6ae8152abef5bb6ec040577f7383dd1ac",
+      "task_id": "t15",
+      "thread_id": "019f73c4-7821-7163-80df-abafacb96819"
+    },
+    {
+      "category": "crossover",
+      "cell_id": "t15|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 49.024649800005136,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "d95d9a50b1ece4407e5c94b95a86c00ac7b2bf41427270b647b6a5391474b3ce",
+      "task_id": "t15",
+      "thread_id": "019f73c4-be10-7af3-bfb1-7d61c1df7c2b"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 69.17520269998931,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "531332fd49c000c199af2cf8a6b45c37b17d88de5189a5e63357ac75abad5b2f",
+      "task_id": "t16",
+      "thread_id": "019f73c6-1dad-7971-98e3-c7a099faae50"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 58.03560820000712,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "e8d434785fea2dd88ce8e08a1af1984740b496ddce29807065bc61f299ec930a",
+      "task_id": "t16",
+      "thread_id": "019f73c6-71d0-75e2-87a8-542037fa7666"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 60.3927718999912,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "d0c7be63572261ee60c05b45fec1b737f847d31a9242958cde9f9d2e7ef7e900",
+      "task_id": "t16",
+      "thread_id": "019f73c6-73be-7ad2-9edb-27b5a6b70b11"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 40.58630720002111,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "ebb4bf8d93a8fe2105d22bf1f3ae34da21d9106ea2dad279130a65914de00069",
+      "task_id": "t16",
+      "thread_id": "019f73c5-7e7a-7111-8899-24183cbe4fec"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 58.36734080000315,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "bf328fa5bde197ccb715a394a065dee28704e9f4b8d5587709b9832fb0dcac84",
+      "task_id": "t16",
+      "thread_id": "019f73c5-8f2a-7e60-800b-43aec773ce96"
+    },
+    {
+      "category": "range_break",
+      "cell_id": "t16|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 45.0657583999855,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "c1f0b39bdf81c013130ccda469003f448e7e2ebecd0be43ea4b90c11dc56e7fc",
+      "task_id": "t16",
+      "thread_id": "019f73c5-c0ec-7831-991c-71d27867bdc7"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 55.304241899983026,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "1d7abd6a70ae69dddb3327cd32769c4a0c16bac7d6f8b4f170aca1f920cc33d3",
+      "task_id": "t17",
+      "thread_id": "019f73c7-60a9-79a2-8a15-0d820e4ac356"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 37.03621269998257,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "e3bd2db4683e45516da6ad13c4501863cdbbe0e18e3f388b5e9e25bdda47e427",
+      "task_id": "t17",
+      "thread_id": "019f73c7-c4d2-74d2-b776-919c4581b93a"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 50.061136799980886,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "6b0afabe7a92942c07e22ce9024a2a486fb7fe836bff26c7e944fa3509ca3f5f",
+      "task_id": "t17",
+      "thread_id": "019f73c8-101b-7a70-8cfc-0e516ddea07a"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 57.9000592000084,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "a4bca3ec24079375c602fae156199fbbc3946fa7851c9a1dc389e0a5b839a974",
+      "task_id": "t17",
+      "thread_id": "019f73c7-86e0-7a72-9b67-f772b20f721b"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 97.80730499999481,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "8fa65bd6e75ccb564875e8089a0187639edf68cf14591e824a0e74b3815ce505",
+      "task_id": "t17",
+      "thread_id": "019f73c7-2c79-7c70-bd41-6c1d832b1413"
+    },
+    {
+      "category": "relative_strength",
+      "cell_id": "t17|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 47.361218000005465,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "7e9744bb3917a381fed3d6c5b9d4d98313ef16708c78d1fdcf7d13a8443cf0f5",
+      "task_id": "t17",
+      "thread_id": "019f73c7-5548-7d92-8d9f-949d7b7e0aa3"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 70.92403279998689,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "637253ab0c2332b3eab78e829e004628e00404e5b8bd33c80281f112d9bb6ea2",
+      "task_id": "t18",
+      "thread_id": "019f73ce-1f77-7ef2-b800-d2c3d67809cb"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 38.08718140001292,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "da09d23b996e33fb1e21294b9c71860d5b76c610edc95427cce104070c830d75",
+      "task_id": "t18",
+      "thread_id": "019f73cf-3571-7df0-8520-e54409fba7fe"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 69.51259309999296,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "c65836387b38beaae1e729037ee6d3aa1fe56d5a10231a48cd9ebc446d7a070a",
+      "task_id": "t18",
+      "thread_id": "019f73cf-caff-7823-91fb-fd7c0f0bb28e"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 34.337910300004296,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "f9f6386d6bb478ba75b54e748052f6a2d086152734c9d8254f8b514f91a924e1",
+      "task_id": "t18",
+      "thread_id": "019f73cc-ef09-71d1-9c09-8126eacd291a"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 40.53518040000927,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "b7bf8b08483039a48dc1820a39762772aef0cac4e4dcaf881598b1ca610bf2e3",
+      "task_id": "t18",
+      "thread_id": "019f73c8-5648-7cb2-a042-ec52b0595de3"
+    },
+    {
+      "category": "turnover_shock",
+      "cell_id": "t18|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 42.83969019999495,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "c659b5d8ee450fbb0e6e0c50cadf040af2ce1c0d03a5e0a0e9477a056b025840",
+      "task_id": "t18",
+      "thread_id": "019f73cd-7714-7d22-8a08-2f15f05730f0"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 52.1770326999831,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "821346f6204c9bb46f1097e27bd9692123155c59ff088a217e8d4b1eae91449d",
+      "task_id": "t19",
+      "thread_id": "019f73d2-a422-70b2-b098-2382865bb8ac"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 36.98162569999113,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 2,
+      "result_sha256": "cae04af6adc52556d9dcadc64d1b446163d850128ca32cd8d146098f4e7c80ee",
+      "task_id": "t19",
+      "thread_id": "019f73d3-7117-75d0-9a1d-0bfac373ea3a"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 57.10203460001503,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 3,
+      "result_sha256": "5d822bf1fefd85871f38a32b8b5de1c91efa2caf1de4beb766582589e30672fd",
+      "task_id": "t19",
+      "thread_id": "019f73d4-021a-7df0-b6a0-e878e3911dab"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 38.99061149999034,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "945f8d9ec049f2deb2e5d2f9cdba5908129b6566580dfaf5c55d43191a4352ba",
+      "task_id": "t19",
+      "thread_id": "019f73d0-dafd-75c3-8e18-51253bcb63f6"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 38.0989297000051,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "41e40923db3b6fd404bf368824eca5206eee6ca15a695a41830053621f7df782",
+      "task_id": "t19",
+      "thread_id": "019f73d1-741b-7c91-964b-faa4f6dafa8e"
+    },
+    {
+      "category": "trend_reentry",
+      "cell_id": "t19|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 39.17015379999066,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "b0e6dcd259ac2134e94a93bf54b0894fd3dd11f1d6ee78c3c2a5dd379ab0cf27",
+      "task_id": "t19",
+      "thread_id": "019f73d2-0a1a-7fd1-b634-b97ccde71578"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|control_plane_contract|r01",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 31.235635399993043,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "condition_without_fillna_false",
+        "condition_without_fillna_false"
+      ],
+      "replicate": 1,
+      "result_sha256": "15a45c00e631088daf71681548ebe3fa13a71c15f04d384f0c4cba822ba4692c",
+      "task_id": "t20",
+      "thread_id": "019f73d8-7774-7b92-ba1c-cef5a9092c8b"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|control_plane_contract|r02",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 55.27845489999163,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "da1880114e590615bfbfe27cd03a88c369fd3177b92747e2618b563024daba5a",
+      "task_id": "t20",
+      "thread_id": "019f73e0-d3f6-7f62-8a5c-6198e7916fb8"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|control_plane_contract|r03",
+      "condition": "control_plane_contract",
+      "elapsed_sec": 50.754215799999656,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 3,
+      "result_sha256": "0e83f2bc3b9c408ac812677d4706ef1713cd38411f2dfc350265589174623a80",
+      "task_id": "t20",
+      "thread_id": "019f73e1-afca-7a52-884d-300f6bba1236"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|minimal_interface|r01",
+      "condition": "minimal_interface",
+      "elapsed_sec": 81.3102381999779,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 1,
+      "result_sha256": "d77301482b6aa5492e4fc1d487d536a64691916cd139047530fa360be90b0800",
+      "task_id": "t20",
+      "thread_id": "019f73d4-e1fb-7d73-b1e9-363a2eeff027"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|minimal_interface|r02",
+      "condition": "minimal_interface",
+      "elapsed_sec": 74.54933300000266,
+      "evaluation": {
+        "full_conformance": true,
+        "security_ok": true,
+        "static_contract_ok": true,
+        "syntax_ok": true
+      },
+      "issue_codes": [],
+      "replicate": 2,
+      "result_sha256": "0b78c40e8cb8628d060b9bb864aebe670ceacbfc469e51e0b88bb14ae9f7e0b1",
+      "task_id": "t20",
+      "thread_id": "019f73d6-203a-7352-98c1-29c947bb85a1"
+    },
+    {
+      "category": "composite",
+      "cell_id": "t20|minimal_interface|r03",
+      "condition": "minimal_interface",
+      "elapsed_sec": 78.45053090000874,
+      "evaluation": {
+        "full_conformance": false,
+        "security_ok": true,
+        "static_contract_ok": false,
+        "syntax_ok": true
+      },
+      "issue_codes": [
+        "direct_standard_signal_write",
+        "direct_standard_signal_write"
+      ],
+      "replicate": 3,
+      "result_sha256": "fcee0ed9dc85121db225fb9060f26a00d4788b9d8560b4a36cce91eb91ddd173",
+      "task_id": "t20",
+      "thread_id": "019f73d7-4426-71d0-8085-ad0298723640"
+    }
+  ],
+  "conditions": [
+    "minimal_interface",
+    "control_plane_contract"
+  ],
+  "execution_identity": {
+    "codex_cli_version": "codex-cli 0.144.4",
+    "requested_model": "gpt-5.6-sol"
+  },
+  "input_manifest_sha256": "9395c9164f72190af0a599115ffa6c091ace0906686d4e9b82d5facaf00d026b",
+  "issue_codes": {
+    "control_plane_contract": {
+      "codes": [
+        {
+          "affected_run_count": 53,
+          "affected_run_rate": 0.8833333333333333,
+          "code": "condition_without_fillna_false",
+          "occurrence_count": 105
+        }
+      ],
+      "error_issue_count": 0,
+      "runs": 60,
+      "warning_issue_count": 105
+    },
+    "minimal_interface": {
+      "codes": [
+        {
+          "affected_run_count": 8,
+          "affected_run_rate": 0.13333333333333333,
+          "code": "direct_standard_signal_write",
+          "occurrence_count": 17
+        }
+      ],
+      "error_issue_count": 17,
+      "runs": 60,
+      "warning_issue_count": 0
+    }
+  },
+  "latency": {
+    "by_condition": {
+      "control_plane_contract": {
+        "mean_sec": 59.32133067166433,
+        "median_sec": 56.20313824999903,
+        "p95_sec": 100.39737890499234,
+        "runs": 60,
+        "sample_std_sec": 21.161934513439153,
+        "task_cluster_bootstrap_mean_95_ci_sec": [
+          52.61574883437176,
+          66.90017976629147
+        ]
+      },
+      "minimal_interface": {
+        "mean_sec": 51.848204315001205,
+        "median_sec": 47.87058580001758,
+        "p95_sec": 81.50488206497829,
+        "runs": 60,
+        "sample_std_sec": 14.824492580735397,
+        "task_cluster_bootstrap_mean_95_ci_sec": [
+          47.61195634737397,
+          56.50059995996011
+        ]
+      }
+    },
+    "paired_mean_difference_controlled_minus_minimal_sec": 7.473126356663123,
+    "paired_task_cluster_bootstrap_95_ci_sec": [
+      -0.17334657154706898,
+      14.920763875246454
+    ]
+  },
+  "planned_cell_count": 120,
+  "protocol_sha256": "a91d4095bb0b03c4af8a6e78fbe7f8f5f01b423f1018654fb0b68456e823d03a",
+  "replicates_per_task_condition": 3,
+  "schema_version": 1,
+  "scope_limitations": [
+    "The 20 tasks are a fixed purposive corpus, not a probability sample of all strategy-authoring requests.",
+    "Wilson intervals treat runs as independent and are descriptive; paired task-cluster bootstrap intervals are the primary uncertainty summaries.",
+    "Protocol-specified run-pair McNemar p-values do not model dependence among three replicates of the same task.",
+    "The task-majority McNemar analysis is exploratory because that aggregation was not specified in the frozen protocol.",
+    "Wall time includes model-provider, network, and scheduling variation and is not isolated control-plane overhead.",
+    "Conformance is limited to syntax and the implemented static/security checks; it is not evidence of profitability or runtime correctness."
+  ],
+  "status": "complete",
+  "task_count": 20,
+  "tasks_sha256": "fbd3f130f1b4309e2e26ebcf8c5764bea09a6e2e5b6f9dd29bc2a61b73aa7304"
+}

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
+from threading import RLock
 from typing import Any
 
 from web.cache_generation import WebCacheSnapshot
@@ -51,6 +53,28 @@ from web.library_metadata import (
     _resolve_library_strategy_file,
     _strategy_config_parse_error,
 )
+
+_INSIGHT_CACHE_LIMIT = 64
+_insight_cache_lock = RLock()
+_strategy_analysis_cache: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+_enhanced_compare_cache: OrderedDict[tuple[tuple[str, str], ...], dict[str, Any]] = OrderedDict()
+
+
+def _read_memory_cache(cache: OrderedDict, key: Any) -> Any:
+    with _insight_cache_lock:
+        value = cache.get(key)
+        if value is not None:
+            cache.move_to_end(key)
+        return value
+
+
+def _write_memory_cache(cache: OrderedDict, key: Any, value: Any) -> Any:
+    with _insight_cache_lock:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > _INSIGHT_CACHE_LIMIT:
+            cache.popitem(last=False)
+    return value
 
 def _add_trade_metrics(result: dict[str, Any], trades_data: Any) -> list[float]:
     trade_profile = _build_trade_profile(trades_data)
@@ -303,6 +327,10 @@ def compute_library_strategy_analysis(
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
+    cache_key = (name, snapshot.generation_id)
+    cached_analysis = _read_memory_cache(_strategy_analysis_cache, cache_key)
+    if cached_analysis is not None:
+        return cached_analysis
     nv_data = get_library_net_value(name, snapshot=snapshot)
     if not isinstance(nv_data, dict):
         return None
@@ -432,7 +460,7 @@ def compute_library_strategy_analysis(
         market_state=market_state,
     )
 
-    return {
+    result = {
         "name": name,
         "score": score,
         "sample_quality": {
@@ -464,6 +492,7 @@ def compute_library_strategy_analysis(
         "market_state": market_state,
         "diagnostics": diagnostics,
     }
+    return _write_memory_cache(_strategy_analysis_cache, cache_key, result)
 
 
 def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
@@ -798,11 +827,23 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
     if len(normalized) < 2:
         return None
 
+    snapshots_by_name = {
+        name: _resolve_library_cache_snapshot(name)
+        for name in normalized
+    }
+    compare_cache_key = tuple(
+        (name, snapshot.generation_id if snapshot is not None else "")
+        for name, snapshot in snapshots_by_name.items()
+    )
+    cached_compare = _read_memory_cache(_enhanced_compare_cache, compare_cache_key)
+    if cached_compare is not None:
+        return cached_compare
+
     catalog_items = {str(item.get("name")): item for item in get_library_catalog().get("items", []) if isinstance(item, dict)}
     return_maps: dict[str, dict[str, float]] = {}
     strategies: list[dict[str, Any]] = []
     for name in normalized:
-        snapshot = _resolve_library_cache_snapshot(name)
+        snapshot = snapshots_by_name[name]
         if snapshot is None:
             continue
         nv_data = get_library_net_value(name, snapshot=snapshot)
@@ -873,7 +914,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             str(item.get("name") or "").casefold(),
         ),
     )
-    return {
+    result = {
         "names": [item["name"] for item in strategies],
         "strategies": strategies,
         "rankings": rankings,
@@ -905,6 +946,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             ),
         },
     }
+    return _write_memory_cache(_enhanced_compare_cache, compare_cache_key, result)
 
 
 _LIBRARY_HEALTH_ERROR_ISSUES = frozenset(

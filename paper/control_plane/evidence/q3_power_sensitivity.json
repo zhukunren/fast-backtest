@@ -1,0 +1,4233 @@
+{
+  "artifact_type": "q3_paired_binary_power_sensitivity",
+  "design": {
+    "arms": [
+      "contract_one_shot",
+      "contract_bounded_repair"
+    ],
+    "comparison": "contract_bounded_repair minus contract_one_shot",
+    "confidence_level": 0.95,
+    "providers": 2,
+    "replicates_per_task_provider": 2,
+    "task_clusters": 60,
+    "task_contribution": "Mean of four paired binary differences across two fixed providers and two replicates.",
+    "task_weighting": "Equal weight for each of 60 fixed task clusters."
+  },
+  "design_binding": {
+    "checks": {
+      "cluster_bootstrap": true,
+      "comparison": true,
+      "providers": true,
+      "replicates": true,
+      "support_rule": true,
+      "task_clusters": true,
+      "task_equal_weighting": true,
+      "task_file_count": true
+    },
+    "files": [
+      {
+        "path": "paper/control_plane/q3_confirmatory_protocol.json",
+        "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+      },
+      {
+        "path": "paper/control_plane/q3_analysis_plan.json",
+        "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+      },
+      {
+        "path": "paper/control_plane/q3_official_api_analysis_addendum_002.json",
+        "sha256": "cf63376a4b7ac91f1833a4c44456f6be637c8250d326bd77844776d1d77a2098"
+      },
+      {
+        "path": "paper/control_plane/q3_tasks.json",
+        "sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1"
+      }
+    ],
+    "formal_bootstrap_draws": 20000,
+    "formal_bootstrap_seed": 20260719,
+    "official_addendum_self_hash_status": "942d505b42909a64c673b743ea0423ddd52b5f30d28a77109a26048fc8549b53",
+    "official_addendum_status": "frozen_after_excluded_qwen_pilot_and_before_formal_generation",
+    "protocol_status": "locally_frozen_before_confirmatory_model_calls"
+  },
+  "deterministic_results_sha256": "855cb1b7080e73e1b5d3321490da40178e4961323cf84fec1a4897a1eda1b759",
+  "generative_model": {
+    "cell_distribution": "Each provider-task-replicate draw has three mutually exclusive outcomes: both arms pass with probability p0, one-shot fails and repair passes with probability delta, or both fail.",
+    "conditional_independence": "Replicate outcomes are independent conditional on the simulated task and provider probabilities; task-level latent scores induce within-task dependence.",
+    "heterogeneity_profiles": [
+      {
+        "baseline_amplitude_fraction": 0.0,
+        "baseline_task_share": 1.0,
+        "description": "Identical baseline and marginal repair-improvement probabilities in every task-provider cell.",
+        "effect_dispersion": 0.0,
+        "effect_mode": "continuous",
+        "effect_task_share": 1.0,
+        "profile_id": "homogeneous",
+        "provider_effect_spread": 0.0,
+        "responsive_task_fraction": null
+      },
+      {
+        "baseline_amplitude_fraction": 0.5,
+        "baseline_task_share": 0.8,
+        "description": "Bounded task and provider variation with exact preservation of the pooled baseline and marginal mean improvement.",
+        "effect_dispersion": 0.6,
+        "effect_mode": "continuous",
+        "effect_task_share": 0.75,
+        "profile_id": "moderate_task_provider",
+        "provider_effect_spread": 0.25,
+        "responsive_task_fraction": null
+      },
+      {
+        "baseline_amplitude_fraction": 0.75,
+        "baseline_task_share": 0.8,
+        "description": "All marginal repair benefit is concentrated in one randomly ranked third of task clusters; the two fixed providers receive 0.7 and 1.3 times the responsive-task mean.",
+        "effect_dispersion": 1.0,
+        "effect_mode": "responsive_subset",
+        "effect_task_share": 1.0,
+        "profile_id": "concentrated_one_third",
+        "provider_effect_spread": 0.3,
+        "responsive_task_fraction": 0.3333333333333333
+      }
+    ],
+    "mean_preservation": "Every simulated design draw preserves the pooled target baseline probability and pooled marginal percentage-point improvement in its probability array.",
+    "monotonicity": "Repair never changes a passing shared initial source into a failure. Therefore paired differences and task contributions are nonnegative."
+  },
+  "interpretation": "The reported power is the probability that the frozen support rule is met under the stated synthetic paired-binary model. It is not an observed treatment effect.",
+  "limitations": [
+    "The fixed 60 tasks and two provider configurations are not sampled from model or strategy populations.",
+    "The monotone model excludes repair-induced harm and evidence-pipeline failures that could create negative paired differences.",
+    "The three probability-heterogeneity profiles are stipulated sensitivities, not estimates from formal Q3 outcomes.",
+    "The exact empirical-bootstrap target removes finite 20000-draw bootstrap noise; the eventual formal analysis must still use its frozen draws and seed.",
+    "Power to pass an executable-conformance oracle is not profitability, economic value, semantic completeness, or hostile-code safety."
+  ],
+  "minimal_effect_sensitivity": [
+    {
+      "baseline_pass_rate": 0.1,
+      "heterogeneity_profile": "homogeneous",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9981,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.997034205,
+        0.9987832558
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "heterogeneity_profile": "homogeneous",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.997,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9957205933,
+        0.9978977123
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "heterogeneity_profile": "homogeneous",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9973,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9960744058,
+        0.9981436694
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "heterogeneity_profile": "moderate_task_provider",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9979,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9967916061,
+        0.9986260083
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "heterogeneity_profile": "moderate_task_provider",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9978,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9966710408,
+        0.9985466504
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "heterogeneity_profile": "moderate_task_provider",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9981,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.997034205,
+        0.9987832558
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "heterogeneity_profile": "concentrated_one_third",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9975,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9963119192,
+        0.9983060024
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "heterogeneity_profile": "concentrated_one_third",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9983,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9972790146,
+        0.9989382926
+      ],
+      "target_support_probability": 0.8
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "heterogeneity_profile": "concentrated_one_third",
+      "minimum_grid_improvement_reaching_target_support": 0.025,
+      "sesoi_mean_improvement": 0.05,
+      "sesoi_support_probability": 0.9975,
+      "sesoi_support_probability_wilson_95_ci": [
+        0.9963119192,
+        0.9983060024
+      ],
+      "target_support_probability": 0.8
+    }
+  ],
+  "primary_support_implementation": {
+    "alpha_lower_tail": 0.025,
+    "decision": "Positive point estimate and two-sided 95 percent ordinary task-cluster percentile bootstrap lower bound greater than zero.",
+    "exact_bootstrap_target": "Because task contributions are nonnegative, the lower bound is positive exactly when the bootstrap probability of drawing only zero-contribution tasks is below alpha/2. This exact empirical-bootstrap target avoids nested finite-bootstrap Monte Carlo noise.",
+    "formal_analysis_draws_and_seed_retained_for_eventual_outcomes": {
+      "draws": 20000,
+      "seed": 20260719
+    },
+    "minimum_positive_task_clusters": 4,
+    "zero_mass_at_threshold": 0.0159296633,
+    "zero_mass_one_cluster_below_threshold": 0.046069799
+  },
+  "prohibited_interpretations": [
+    "The generated strategies are profitable or investment-ready.",
+    "The two providers represent a population of code-generation models.",
+    "A supported pooled effect establishes cross-provider or future-model generality.",
+    "The synthetic support probabilities are formal Q3 experiment results."
+  ],
+  "results_at_n_60": [
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.1002304167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0111111111,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0099116667,
+      "mean_observed_repair_rate": 0.1101420833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3452,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.01,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0099591667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.01
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0098641667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.01
+        }
+      ],
+      "support_count": 2043,
+      "support_probability": 0.2043,
+      "support_probability_monte_carlo_se": 0.0040318917,
+      "support_probability_wilson_95_ci": [
+        0.1965118872,
+        0.2123152094
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0222222222,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0198341667,
+      "mean_observed_repair_rate": 0.1200645833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.6191,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.02,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0199025,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.02
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0197658333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.02
+        }
+      ],
+      "support_count": 6922,
+      "support_probability": 0.6922,
+      "support_probability_monte_carlo_se": 0.0046158332,
+      "support_probability_wilson_95_ci": [
+        0.6830807648,
+        0.7011716263
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0277777778,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0248779167,
+      "mean_observed_repair_rate": 0.1251083333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.7531,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.025,
+        "improvement_min": 0.025
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0249641667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.025
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0247916667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.025
+        }
+      ],
+      "support_count": 8421,
+      "support_probability": 0.8421,
+      "support_probability_monte_carlo_se": 0.0036464721,
+      "support_probability_wilson_95_ci": [
+        0.834821845,
+        0.8491154233
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0333333333,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0298445833,
+      "mean_observed_repair_rate": 0.130075,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.8493,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.03,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0299433333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.03
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0297458333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.03
+        }
+      ],
+      "support_count": 9263,
+      "support_probability": 0.9263,
+      "support_probability_monte_carlo_se": 0.0026128205,
+      "support_probability_wilson_95_ci": [
+        0.9210136345,
+        0.9312589685
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0444444444,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.03988375,
+      "mean_observed_repair_rate": 0.1401141667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 9.0121,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.04,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0399875,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.04
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.03978,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.04
+        }
+      ],
+      "support_count": 9853,
+      "support_probability": 0.9853,
+      "support_probability_monte_carlo_se": 0.0012034912,
+      "support_probability_wilson_95_ci": [
+        0.9827479478,
+        0.9874793433
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0555555556,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.0499833333,
+      "mean_observed_repair_rate": 0.15021375,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.1254,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.05,
+        "improvement_min": 0.05
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0500508333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.05
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0499158333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.05
+        }
+      ],
+      "support_count": 9981,
+      "support_probability": 0.9981,
+      "support_probability_monte_carlo_se": 0.0004354756,
+      "support_probability_wilson_95_ci": [
+        0.997034205,
+        0.9987832558
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0833333333,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.075035,
+      "mean_observed_repair_rate": 0.1752654167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0458333333,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 16.0773,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        11.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.075,
+        "improvement_min": 0.075
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.0750991667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.075
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.0749708333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.075
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1111111111,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.1002304167,
+      "mean_observed_rate_difference": 0.1002104167,
+      "mean_observed_repair_rate": 0.2004408333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.6605,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        15.0,
+        21.0,
+        27.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.1,
+        "baseline_min": 0.1,
+        "improvement_max": 0.1,
+        "improvement_min": 0.1
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.1003825,
+          "mean_observed_improvement": 0.1002566667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.1
+        },
+        {
+          "mean_observed_baseline_rate": 0.1000783333,
+          "mean_observed_improvement": 0.1001641667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.1,
+          "target_mean_improvement": 0.1
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.3002629167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0142857143,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0100583333,
+      "mean_observed_repair_rate": 0.31032125,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3813,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.01,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0100225,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.01
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.0100941667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.01
+        }
+      ],
+      "support_count": 2176,
+      "support_probability": 0.2176,
+      "support_probability_monte_carlo_se": 0.0041261391,
+      "support_probability_wilson_95_ci": [
+        0.2096221828,
+        0.2257946995
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0285714286,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0201083333,
+      "mean_observed_repair_rate": 0.32037125,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.687,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        5.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.02,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.02008,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.02
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.0201366667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.02
+        }
+      ],
+      "support_count": 6969,
+      "support_probability": 0.6969,
+      "support_probability_monte_carlo_se": 0.0045959807,
+      "support_probability_wilson_95_ci": [
+        0.6878178463,
+        0.7058309351
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0357142857,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0251070833,
+      "mean_observed_repair_rate": 0.32537,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.8073,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.025,
+        "improvement_min": 0.025
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0251,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.025
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.0251141667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.025
+        }
+      ],
+      "support_count": 8443,
+      "support_probability": 0.8443,
+      "support_probability_monte_carlo_se": 0.003625707,
+      "support_probability_wilson_95_ci": [
+        0.8370616688,
+        0.8512739099
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0428571429,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0300941667,
+      "mean_observed_repair_rate": 0.3303570833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.9071,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.03,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0301108333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.03
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.0300775,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.03
+        }
+      ],
+      "support_count": 9224,
+      "support_probability": 0.9224,
+      "support_probability_monte_carlo_se": 0.002675411,
+      "support_probability_wilson_95_ci": [
+        0.9169925883,
+        0.9274830099
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0571428571,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0401541667,
+      "mean_observed_repair_rate": 0.3404170833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 9.0777,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.04,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0402183333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.04
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.04009,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.04
+        }
+      ],
+      "support_count": 9847,
+      "support_probability": 0.9847,
+      "support_probability_monte_carlo_se": 0.0012274327,
+      "support_probability_wilson_95_ci": [
+        0.9821014235,
+        0.9869263285
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0714285714,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0501420833,
+      "mean_observed_repair_rate": 0.350405,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.161,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.05,
+        "improvement_min": 0.05
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0502291667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.05
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.050055,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.05
+        }
+      ],
+      "support_count": 9970,
+      "support_probability": 0.997,
+      "support_probability_monte_carlo_se": 0.0005469004,
+      "support_probability_wilson_95_ci": [
+        0.9957205933,
+        0.9978977123
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1071428571,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.0750866667,
+      "mean_observed_repair_rate": 0.3753495833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.05,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 16.0942,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        11.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.075,
+        "improvement_min": 0.075
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0751083333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.075
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.075065,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.075
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1428571429,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.3002629167,
+      "mean_observed_rate_difference": 0.1000254167,
+      "mean_observed_repair_rate": 0.4002883333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.6495,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        15.0,
+        21.0,
+        27.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.3,
+        "baseline_min": 0.3,
+        "improvement_max": 0.1,
+        "improvement_min": 0.1
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.3004175,
+          "mean_observed_improvement": 0.0999983333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.1
+        },
+        {
+          "mean_observed_baseline_rate": 0.3001083333,
+          "mean_observed_improvement": 0.1000525,
+          "provider_index": 1,
+          "target_baseline_rate": 0.3,
+          "target_mean_improvement": 0.1
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.5002020833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.02,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.00997,
+      "mean_observed_repair_rate": 0.5101720833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3568,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.01,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0100683333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.01
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0098716667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.01
+        }
+      ],
+      "support_count": 2069,
+      "support_probability": 0.2069,
+      "support_probability_monte_carlo_se": 0.0040508319,
+      "support_probability_wilson_95_ci": [
+        0.199073792,
+        0.2149513079
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.04,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0197908333,
+      "mean_observed_repair_rate": 0.5199929167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.6147,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        1.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.02,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0197491667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.02
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0198325,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.02
+        }
+      ],
+      "support_count": 6900,
+      "support_probability": 0.69,
+      "support_probability_monte_carlo_se": 0.0046249324,
+      "support_probability_wilson_95_ci": [
+        0.6808637862,
+        0.6989902944
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.05,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0247929167,
+      "mean_observed_repair_rate": 0.524995,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.7393,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.025,
+        "improvement_min": 0.025
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.024785,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.025
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0248008333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.025
+        }
+      ],
+      "support_count": 8386,
+      "support_probability": 0.8386,
+      "support_probability_monte_carlo_se": 0.003678995,
+      "support_probability_wilson_95_ci": [
+        0.8312594927,
+        0.8456804636
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.06,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0298158333,
+      "mean_observed_repair_rate": 0.5300179167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.8521,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.03,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0297866667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.03
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.029845,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.03
+        }
+      ],
+      "support_count": 9233,
+      "support_probability": 0.9233,
+      "support_probability_monte_carlo_se": 0.0026611484,
+      "support_probability_wilson_95_ci": [
+        0.9179201672,
+        0.9283547398
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.08,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.03987125,
+      "mean_observed_repair_rate": 0.5400733333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 9.0281,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.04,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0398891667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.04
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0398533333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.04
+        }
+      ],
+      "support_count": 9842,
+      "support_probability": 0.9842,
+      "support_probability_monte_carlo_se": 0.0012470108,
+      "support_probability_wilson_95_ci": [
+        0.9815633776,
+        0.9864647584
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0498791667,
+      "mean_observed_repair_rate": 0.55008125,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.1204,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.05,
+        "improvement_min": 0.05
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0499433333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.05
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.049815,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.05
+        }
+      ],
+      "support_count": 9973,
+      "support_probability": 0.9973,
+      "support_probability_monte_carlo_se": 0.0005189133,
+      "support_probability_wilson_95_ci": [
+        0.9960744058,
+        0.9981436694
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.15,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.0748379167,
+      "mean_observed_repair_rate": 0.57504,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0458333333,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 16.0523,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        11.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.075,
+        "improvement_min": 0.075
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0748166667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.075
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0748591667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.075
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.2,
+      "heterogeneity_profile": "homogeneous",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.5002020833,
+      "mean_observed_rate_difference": 0.09982625,
+      "mean_observed_repair_rate": 0.6000283333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.6296,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        15.0,
+        21.0,
+        27.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5,
+        "baseline_min": 0.5,
+        "improvement_max": 0.1,
+        "improvement_min": 0.1
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4999916667,
+          "mean_observed_improvement": 0.0997816667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.1
+        },
+        {
+          "mean_observed_baseline_rate": 0.5004125,
+          "mean_observed_improvement": 0.0998708333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5,
+          "target_mean_improvement": 0.1
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.1000583333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0111111111,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.01002,
+      "mean_observed_repair_rate": 0.1100783333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3687,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.016,
+        "improvement_min": 0.004
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0084991667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.0085
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.0115408333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.0115
+        }
+      ],
+      "support_count": 2102,
+      "support_probability": 0.2102,
+      "support_probability_monte_carlo_se": 0.0040745056,
+      "support_probability_wilson_95_ci": [
+        0.2023261564,
+        0.218296409
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0222222222,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0200116667,
+      "mean_observed_repair_rate": 0.12007,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.6547,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        5.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.032,
+        "improvement_min": 0.008
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0169883333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.017
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.023035,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.023
+        }
+      ],
+      "support_count": 6944,
+      "support_probability": 0.6944,
+      "support_probability_monte_carlo_se": 0.0046066109,
+      "support_probability_wilson_95_ci": [
+        0.6852979843,
+        0.7033527171
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0277777778,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0250479167,
+      "mean_observed_repair_rate": 0.12510625,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.7749,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.04,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.021305,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.02125
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.0287908333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.02875
+        }
+      ],
+      "support_count": 8442,
+      "support_probability": 0.8442,
+      "support_probability_monte_carlo_se": 0.0036266563,
+      "support_probability_wilson_95_ci": [
+        0.8369598479,
+        0.8511758076
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0333333333,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0301170833,
+      "mean_observed_repair_rate": 0.1301754167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.8856,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.048,
+        "improvement_min": 0.012
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.02565,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.0255
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.0345841667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.0345
+        }
+      ],
+      "support_count": 9282,
+      "support_probability": 0.9282,
+      "support_probability_monte_carlo_se": 0.0025815646,
+      "support_probability_wilson_95_ci": [
+        0.9229740982,
+        0.9330970456
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0444444444,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.04013,
+      "mean_observed_repair_rate": 0.1401883333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 9.032,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.064,
+        "improvement_min": 0.016
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0341308333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.034
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.0461291667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.046
+        }
+      ],
+      "support_count": 9860,
+      "support_probability": 0.986,
+      "support_probability_monte_carlo_se": 0.0011749043,
+      "support_probability_wilson_95_ci": [
+        0.9835034976,
+        0.988123256
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0555555556,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0501233333,
+      "mean_observed_repair_rate": 0.1501816667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.105,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.08,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0426566667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.0425
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.05759,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.0575
+        }
+      ],
+      "support_count": 9979,
+      "support_probability": 0.9979,
+      "support_probability_monte_carlo_se": 0.0004577761,
+      "support_probability_wilson_95_ci": [
+        0.9967916061,
+        0.9986260083
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0833333333,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.0751591667,
+      "mean_observed_repair_rate": 0.1752175,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0458333333,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 15.9817,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        11.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.12,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0638733333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.06375
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.086445,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.08625
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1111111111,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.1000583333,
+      "mean_observed_rate_difference": 0.1002991667,
+      "mean_observed_repair_rate": 0.2003575,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.4845,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        15.0,
+        20.0,
+        27.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.15,
+        "baseline_min": 0.05,
+        "improvement_max": 0.16,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0903291667,
+          "mean_observed_improvement": 0.0853383333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.09,
+          "target_mean_improvement": 0.085
+        },
+        {
+          "mean_observed_baseline_rate": 0.1097875,
+          "mean_observed_improvement": 0.11526,
+          "provider_index": 1,
+          "target_baseline_rate": 0.11,
+          "target_mean_improvement": 0.115
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.3003325,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0142857143,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.00997125,
+      "mean_observed_repair_rate": 0.31030375,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3547,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.016,
+        "improvement_min": 0.004
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0084758333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.0085
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0114666667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.0115
+        }
+      ],
+      "support_count": 2056,
+      "support_probability": 0.2056,
+      "support_probability_monte_carlo_se": 0.0040413938,
+      "support_probability_wilson_95_ci": [
+        0.1977927769,
+        0.2136333213
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0285714286,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0200108333,
+      "mean_observed_repair_rate": 0.3203433333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.6491,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.032,
+        "improvement_min": 0.008
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.016925,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.017
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0230966667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.023
+        }
+      ],
+      "support_count": 6949,
+      "support_probability": 0.6949,
+      "support_probability_monte_carlo_se": 0.0046044977,
+      "support_probability_wilson_95_ci": [
+        0.6858019316,
+        0.7038483859
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0357142857,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.02503125,
+      "mean_observed_repair_rate": 0.32536375,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.7692,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.04,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0212283333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.02125
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0288341667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.02875
+        }
+      ],
+      "support_count": 8400,
+      "support_probability": 0.84,
+      "support_probability_monte_carlo_se": 0.0036660606,
+      "support_probability_wilson_95_ci": [
+        0.8326842873,
+        0.8470545938
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0428571429,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0299675,
+      "mean_observed_repair_rate": 0.3303,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.8545,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.048,
+        "improvement_min": 0.012
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.02545,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.0255
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.034485,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.0345
+        }
+      ],
+      "support_count": 9239,
+      "support_probability": 0.9239,
+      "support_probability_monte_carlo_se": 0.0026515805,
+      "support_probability_wilson_95_ci": [
+        0.9185386697,
+        0.9289357765
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0571428571,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.03997625,
+      "mean_observed_repair_rate": 0.34030875,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 8.9993,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.064,
+        "improvement_min": 0.016
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0340041667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.034
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0459483333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.046
+        }
+      ],
+      "support_count": 9852,
+      "support_probability": 0.9852,
+      "support_probability_monte_carlo_se": 0.0012075165,
+      "support_probability_wilson_95_ci": [
+        0.9826401258,
+        0.9873872422
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0714285714,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0499233333,
+      "mean_observed_repair_rate": 0.3502558333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.0607,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.08,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0424158333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.0425
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0574308333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.0575
+        }
+      ],
+      "support_count": 9978,
+      "support_probability": 0.9978,
+      "support_probability_monte_carlo_se": 0.0004685253,
+      "support_probability_wilson_95_ci": [
+        0.9966710408,
+        0.9985466504
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1071428571,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0748208333,
+      "mean_observed_repair_rate": 0.3751533333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0458333333,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 15.9226,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        10.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.12,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0636908333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.06375
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.0859508333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.08625
+        }
+      ],
+      "support_count": 9999,
+      "support_probability": 0.9999,
+      "support_probability_monte_carlo_se": 9.9995e-05,
+      "support_probability_wilson_95_ci": [
+        0.9994337311,
+        0.9999823473
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1428571429,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.3003325,
+      "mean_observed_rate_difference": 0.0996995833,
+      "mean_observed_repair_rate": 0.4000320833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0666666667,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.3999,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        14.0,
+        20.0,
+        26.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.45,
+        "baseline_min": 0.15,
+        "improvement_max": 0.16,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2704041667,
+          "mean_observed_improvement": 0.0848575,
+          "provider_index": 0,
+          "target_baseline_rate": 0.27,
+          "target_mean_improvement": 0.085
+        },
+        {
+          "mean_observed_baseline_rate": 0.3302608333,
+          "mean_observed_improvement": 0.1145416667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.33,
+          "target_mean_improvement": 0.115
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.5001541667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.02,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.0100625,
+      "mean_observed_repair_rate": 0.5102166667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.378,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.016,
+        "improvement_min": 0.004
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.008545,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.0085
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.01158,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.0115
+        }
+      ],
+      "support_count": 2099,
+      "support_probability": 0.2099,
+      "support_probability_monte_carlo_se": 0.0040723702,
+      "support_probability_wilson_95_ci": [
+        0.2020304542,
+        0.2179923417
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.04,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.0200066667,
+      "mean_observed_repair_rate": 0.5201608333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.654,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.032,
+        "improvement_min": 0.008
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.017085,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.017
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0229283333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.023
+        }
+      ],
+      "support_count": 6946,
+      "support_probability": 0.6946,
+      "support_probability_monte_carlo_se": 0.0046057664,
+      "support_probability_wilson_95_ci": [
+        0.6854995617,
+        0.7035509861
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.05,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.0249470833,
+      "mean_observed_repair_rate": 0.52510125,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.7556,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.04,
+        "improvement_min": 0.01
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.0212775,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.02125
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0286166667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.02875
+        }
+      ],
+      "support_count": 8417,
+      "support_probability": 0.8417,
+      "support_probability_monte_carlo_se": 0.0036502207,
+      "support_probability_wilson_95_ci": [
+        0.8344146571,
+        0.8487229184
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.06,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.02986875,
+      "mean_observed_repair_rate": 0.5300229167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.8395,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        7.0,
+        11.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.048,
+        "improvement_min": 0.012
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.0255625,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.0255
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.034175,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.0345
+        }
+      ],
+      "support_count": 9256,
+      "support_probability": 0.9256,
+      "support_probability_monte_carlo_se": 0.0026242073,
+      "support_probability_wilson_95_ci": [
+        0.9202916098,
+        0.9305815308
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.08,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.03983125,
+      "mean_observed_repair_rate": 0.5399854167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 8.9706,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        9.0,
+        14.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.064,
+        "improvement_min": 0.016
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.0341583333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.034
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0455041667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.046
+        }
+      ],
+      "support_count": 9847,
+      "support_probability": 0.9847,
+      "support_probability_monte_carlo_se": 0.0012274327,
+      "support_probability_wilson_95_ci": [
+        0.9821014235,
+        0.9869263285
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.0499166667,
+      "mean_observed_repair_rate": 0.5500708333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.075
+      ],
+      "positive_task_cluster_count_mean": 11.055,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        11.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.08,
+        "improvement_min": 0.02
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.042775,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.0425
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0570583333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.0575
+        }
+      ],
+      "support_count": 9981,
+      "support_probability": 0.9981,
+      "support_probability_monte_carlo_se": 0.0004354756,
+      "support_probability_wilson_95_ci": [
+        0.997034205,
+        0.9987832558
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.15,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.07497375,
+      "mean_observed_repair_rate": 0.5751279167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.05,
+        0.075,
+        0.1041666667
+      ],
+      "positive_task_cluster_count_mean": 15.9356,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        11.0,
+        16.0,
+        22.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.12,
+        "improvement_min": 0.03
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.064,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.06375
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.0859475,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.08625
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.2,
+      "heterogeneity_profile": "moderate_task_provider",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.5001541667,
+      "mean_observed_rate_difference": 0.1000391667,
+      "mean_observed_repair_rate": 0.6001933333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1333333333
+      ],
+      "positive_task_cluster_count_mean": 20.4315,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        15.0,
+        20.0,
+        26.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.67,
+        "baseline_min": 0.33,
+        "improvement_max": 0.16,
+        "improvement_min": 0.04
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4656441667,
+          "mean_observed_improvement": 0.0853458333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.466,
+          "target_mean_improvement": 0.085
+        },
+        {
+          "mean_observed_baseline_rate": 0.5346641667,
+          "mean_observed_improvement": 0.1147325,
+          "provider_index": 1,
+          "target_baseline_rate": 0.534,
+          "target_mean_improvement": 0.115
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.1000320833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0111111111,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0099533333,
+      "mean_observed_repair_rate": 0.1099854167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.2866,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.039,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0070725,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.007
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0128341667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.013
+        }
+      ],
+      "support_count": 1885,
+      "support_probability": 0.1885,
+      "support_probability_monte_carlo_se": 0.0039111092,
+      "support_probability_wilson_95_ci": [
+        0.1809545209,
+        0.1962847101
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0222222222,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0200045833,
+      "mean_observed_repair_rate": 0.1200366667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.394,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.078,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0140416667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.014
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0259675,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.026
+        }
+      ],
+      "support_count": 6678,
+      "support_probability": 0.6678,
+      "support_probability_monte_carlo_se": 0.0047100229,
+      "support_probability_wilson_95_ci": [
+        0.6585056375,
+        0.6769654927
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0277777778,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0250504167,
+      "mean_observed_repair_rate": 0.1250825,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.3801,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        5.0,
+        9.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.0975,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.017555,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.0175
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0325458333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.0325
+        }
+      ],
+      "support_count": 8282,
+      "support_probability": 0.8282,
+      "support_probability_monte_carlo_se": 0.0037720652,
+      "support_probability_wilson_95_ci": [
+        0.8206812051,
+        0.8354667384
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0333333333,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0300391667,
+      "mean_observed_repair_rate": 0.13007125,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.3158,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.117,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0210908333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.021
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0389875,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.039
+        }
+      ],
+      "support_count": 9155,
+      "support_probability": 0.9155,
+      "support_probability_monte_carlo_se": 0.0027813621,
+      "support_probability_wilson_95_ci": [
+        0.9098877911,
+        0.9207931062
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0444444444,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0400895833,
+      "mean_observed_repair_rate": 0.1401216667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 8.0546,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        8.0,
+        12.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.156,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0281925,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.028
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0519866667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.052
+        }
+      ],
+      "support_count": 9864,
+      "support_probability": 0.9864,
+      "support_probability_monte_carlo_se": 0.0011582331,
+      "support_probability_wilson_95_ci": [
+        0.9839358916,
+        0.9884905548
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0555555556,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.05008625,
+      "mean_observed_repair_rate": 0.1501183333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.0708333333
+      ],
+      "positive_task_cluster_count_mean": 9.6282,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        10.0,
+        13.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.195,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0351433333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.035
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.0650291667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.065
+        }
+      ],
+      "support_count": 9975,
+      "support_probability": 0.9975,
+      "support_probability_monte_carlo_se": 0.0004993746,
+      "support_probability_wilson_95_ci": [
+        0.9963119192,
+        0.9983060024
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0833333333,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0750345833,
+      "mean_observed_repair_rate": 0.1750666667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.05,
+        0.075,
+        0.1
+      ],
+      "positive_task_cluster_count_mean": 12.9102,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        9.0,
+        13.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.2925,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.0524341667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.0525
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.097635,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.0975
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.1,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1111111111,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.1000320833,
+      "mean_observed_rate_difference": 0.0999358333,
+      "mean_observed_repair_rate": 0.1999679167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.075,
+        0.1,
+        0.1291666667
+      ],
+      "positive_task_cluster_count_mean": 15.35,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        12.0,
+        15.0,
+        18.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.175,
+        "baseline_min": 0.025,
+        "improvement_max": 0.39,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.0853183333,
+          "mean_observed_improvement": 0.069905,
+          "provider_index": 0,
+          "target_baseline_rate": 0.085,
+          "target_mean_improvement": 0.07
+        },
+        {
+          "mean_observed_baseline_rate": 0.1147458333,
+          "mean_observed_improvement": 0.1299666667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.115,
+          "target_mean_improvement": 0.13
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.3003675,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0142857143,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.00983875,
+      "mean_observed_repair_rate": 0.31020625,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.2576,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.039,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0069008333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.007
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0127766667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.013
+        }
+      ],
+      "support_count": 1789,
+      "support_probability": 0.1789,
+      "support_probability_monte_carlo_se": 0.0038326856,
+      "support_probability_wilson_95_ci": [
+        0.1715118065,
+        0.1865347973
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0285714286,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0198391667,
+      "mean_observed_repair_rate": 0.3202066667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0333333333
+      ],
+      "positive_task_cluster_count_mean": 4.3589,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        7.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.078,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0139158333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.014
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0257625,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.026
+        }
+      ],
+      "support_count": 6666,
+      "support_probability": 0.6666,
+      "support_probability_monte_carlo_se": 0.0047142809,
+      "support_probability_wilson_95_ci": [
+        0.6572977579,
+        0.6757742939
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0357142857,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0247970833,
+      "mean_observed_repair_rate": 0.3251645833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.3306,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        5.0,
+        9.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.0975,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0174758333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.0175
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0321183333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.0325
+        }
+      ],
+      "support_count": 8216,
+      "support_probability": 0.8216,
+      "support_probability_monte_carlo_se": 0.0038284911,
+      "support_probability_wilson_95_ci": [
+        0.813973226,
+        0.8289797863
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0428571429,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.02982,
+      "mean_observed_repair_rate": 0.3301875,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.0458333333
+      ],
+      "positive_task_cluster_count_mean": 6.281,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.117,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.02095,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.021
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.03869,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.039
+        }
+      ],
+      "support_count": 9141,
+      "support_probability": 0.9141,
+      "support_probability_monte_carlo_se": 0.0028021633,
+      "support_probability_wilson_95_ci": [
+        0.9084475999,
+        0.9194343727
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0571428571,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0398575,
+      "mean_observed_repair_rate": 0.340225,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0583333333
+      ],
+      "positive_task_cluster_count_mean": 8.0339,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        8.0,
+        12.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.156,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0278783333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.028
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0518366667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.052
+        }
+      ],
+      "support_count": 9854,
+      "support_probability": 0.9854,
+      "support_probability_monte_carlo_se": 0.0011994515,
+      "support_probability_wilson_95_ci": [
+        0.9828557977,
+        0.9875714166
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0714285714,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0499345833,
+      "mean_observed_repair_rate": 0.3503020833,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.0708333333
+      ],
+      "positive_task_cluster_count_mean": 9.6212,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        10.0,
+        13.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.195,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0349933333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.035
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0648758333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.065
+        }
+      ],
+      "support_count": 9983,
+      "support_probability": 0.9983,
+      "support_probability_monte_carlo_se": 0.0004119599,
+      "support_probability_wilson_95_ci": [
+        0.9972790146,
+        0.9989382926
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1071428571,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0747929167,
+      "mean_observed_repair_rate": 0.3751604167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.05,
+        0.075,
+        0.1
+      ],
+      "positive_task_cluster_count_mean": 12.8848,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        9.0,
+        13.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.2925,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0523891667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.0525
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.0971966667,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.0975
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.3,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1428571429,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.3003675,
+      "mean_observed_rate_difference": 0.0997775,
+      "mean_observed_repair_rate": 0.400145,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0708333333,
+        0.1,
+        0.1291666667
+      ],
+      "positive_task_cluster_count_mean": 15.3494,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        12.0,
+        15.0,
+        18.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.525,
+        "baseline_min": 0.075,
+        "improvement_max": 0.39,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.2553458333,
+          "mean_observed_improvement": 0.0697216667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.255,
+          "target_mean_improvement": 0.07
+        },
+        {
+          "mean_observed_baseline_rate": 0.3453891667,
+          "mean_observed_improvement": 0.1298333333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.345,
+          "target_mean_improvement": 0.13
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.0,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.0,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.0,
+      "mean_observed_repair_rate": 0.50014,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "positive_task_cluster_count_mean": 0.0,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.0,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.0
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.0
+        }
+      ],
+      "support_count": 0,
+      "support_probability": 0.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.0,
+        0.0003839984
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.02,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.01,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.0100866667,
+      "mean_observed_repair_rate": 0.5102266667,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0,
+        0.0083333333,
+        0.0208333333
+      ],
+      "positive_task_cluster_count_mean": 2.3172,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        0.0,
+        2.0,
+        5.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.039,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0070908333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.007
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0130825,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.013
+        }
+      ],
+      "support_count": 1953,
+      "support_probability": 0.1953,
+      "support_probability_monte_carlo_se": 0.0039643147,
+      "support_probability_wilson_95_ci": [
+        0.1876477012,
+        0.2031863075
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.04,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.02,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.0200954167,
+      "mean_observed_repair_rate": 0.5202354167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.0208333333,
+        0.0375
+      ],
+      "positive_task_cluster_count_mean": 4.4181,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        4.0,
+        8.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.078,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.01406,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.014
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0261308333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.026
+        }
+      ],
+      "support_count": 6755,
+      "support_probability": 0.6755,
+      "support_probability_monte_carlo_se": 0.0046818773,
+      "support_probability_wilson_95_ci": [
+        0.6662578119,
+        0.6846074047
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.05,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.025,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.025035,
+      "mean_observed_repair_rate": 0.525175,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0083333333,
+        0.025,
+        0.0416666667
+      ],
+      "positive_task_cluster_count_mean": 5.3803,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        2.0,
+        5.0,
+        9.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.0975,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0175275,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.0175
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0325425,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.0325
+        }
+      ],
+      "support_count": 8300,
+      "support_probability": 0.83,
+      "support_probability_monte_carlo_se": 0.003756328,
+      "support_probability_wilson_95_ci": [
+        0.822511336,
+        0.8372352251
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.06,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.03,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.02999875,
+      "mean_observed_repair_rate": 0.53013875,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0125,
+        0.0291666667,
+        0.05
+      ],
+      "positive_task_cluster_count_mean": 6.311,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        3.0,
+        6.0,
+        10.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.117,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0209341667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.021
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0390633333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.039
+        }
+      ],
+      "support_count": 9211,
+      "support_probability": 0.9211,
+      "support_probability_monte_carlo_se": 0.0026958262,
+      "support_probability_wilson_95_ci": [
+        0.9156531163,
+        0.9262234803
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.08,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.04,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.04003375,
+      "mean_observed_repair_rate": 0.54017375,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0208333333,
+        0.0375,
+        0.0625
+      ],
+      "positive_task_cluster_count_mean": 8.0475,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        5.0,
+        8.0,
+        12.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.156,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0279216667,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.028
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0521458333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.052
+        }
+      ],
+      "support_count": 9845,
+      "support_probability": 0.9845,
+      "support_probability_monte_carlo_se": 0.0012353036,
+      "support_probability_wilson_95_ci": [
+        0.9818861281,
+        0.9867417775
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.1,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.05,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.0500329167,
+      "mean_observed_repair_rate": 0.5501729167,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.0291666667,
+        0.05,
+        0.0708333333
+      ],
+      "positive_task_cluster_count_mean": 9.6251,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        6.0,
+        10.0,
+        13.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.195,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0349958333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.035
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.06507,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.065
+        }
+      ],
+      "support_count": 9975,
+      "support_probability": 0.9975,
+      "support_probability_monte_carlo_se": 0.0004993746,
+      "support_probability_wilson_95_ci": [
+        0.9963119192,
+        0.9983060024
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.15,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.075,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.0751983333,
+      "mean_observed_repair_rate": 0.5753383333,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.05,
+        0.075,
+        0.1
+      ],
+      "positive_task_cluster_count_mean": 12.9267,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        9.0,
+        13.0,
+        16.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.2925,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.0526758333,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.0525
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.0977208333,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.0975
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    },
+    {
+      "baseline_pass_rate": 0.5,
+      "conditional_recovery_fraction_from_pooled_margins": 0.2,
+      "heterogeneity_profile": "concentrated_one_third",
+      "mean_improvement": 0.1,
+      "mean_observed_contract_one_shot_rate": 0.50014,
+      "mean_observed_rate_difference": 0.1001425,
+      "mean_observed_repair_rate": 0.6002825,
+      "observed_rate_difference_quantiles_05_50_95": [
+        0.075,
+        0.1,
+        0.1291666667
+      ],
+      "positive_task_cluster_count_mean": 15.3676,
+      "positive_task_cluster_count_quantiles_05_50_95": [
+        12.0,
+        15.0,
+        18.0
+      ],
+      "probability_bounds": {
+        "baseline_max": 0.5825,
+        "baseline_min": 0.4175,
+        "improvement_max": 0.39,
+        "improvement_min": 0.0
+      },
+      "provider_stratified": [
+        {
+          "mean_observed_baseline_rate": 0.4834966667,
+          "mean_observed_improvement": 0.07038,
+          "provider_index": 0,
+          "target_baseline_rate": 0.4835,
+          "target_mean_improvement": 0.07
+        },
+        {
+          "mean_observed_baseline_rate": 0.5167833333,
+          "mean_observed_improvement": 0.129905,
+          "provider_index": 1,
+          "target_baseline_rate": 0.5165,
+          "target_mean_improvement": 0.13
+        }
+      ],
+      "support_count": 10000,
+      "support_probability": 1.0,
+      "support_probability_monte_carlo_se": 0.0,
+      "support_probability_wilson_95_ci": [
+        0.9996160016,
+        1.0
+      ]
+    }
+  ],
+  "runtime_identity": {
+    "numpy": "2.4.6",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.5",
+    "python_implementation": "CPython"
+  },
+  "schema_version": "q3-power-sensitivity.v1",
+  "script_path": "tools/paper_q3_power_sensitivity.py",
+  "script_sha256": "dcac6022bfad457c9ac6fc335cae517e461e26bd07a14278179924205cc5f45b",
+  "simulation": {
+    "baseline_pass_rates": [
+      0.1,
+      0.3,
+      0.5
+    ],
+    "common_random_numbers_across_scenarios": true,
+    "mean_improvements": [
+      0.0,
+      0.01,
+      0.02,
+      0.025,
+      0.03,
+      0.04,
+      0.05,
+      0.075,
+      0.1
+    ],
+    "minimal_meaningful_effect": 0.05,
+    "seed": 20260721,
+    "simulation_draws_per_scenario": 10000,
+    "target_support_probability": 0.8
+  },
+  "status": "prospective_synthetic_design_sensitivity_not_confirmatory_outcomes"
+}

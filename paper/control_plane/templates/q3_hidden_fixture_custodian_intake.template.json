@@ -1,0 +1,57 @@
+{
+  "artifact_type": "q3_hidden_fixture_custodian_intake_template",
+  "schema_version": 1,
+  "template_only": true,
+  "not_admissible_as_formal_evidence": true,
+  "target_artifact_contract": {
+    "artifact_type": "q3_hidden_fixture_custodian_commitment",
+    "schema_version": 2,
+    "status": "frozen_before_formal_generation",
+    "final_artifact_must_not_contain_template_only_fields": true
+  },
+  "must_be_completed_by_a_real_independent_custodian": true,
+  "must_be_frozen_before_a003": true,
+  "custodian_supplied": {
+    "custodian_id_sha256": null,
+    "identity_commitment_sha256": null,
+    "public_key_fingerprint_sha256": null,
+    "independent_of_manuscript_authors_and_system_developers": null,
+    "independent_of_semantic_reviewers": null,
+    "no_conflict_of_interest": null,
+    "fixture_salted_commitment_sha256": null,
+    "prepared_at_utc": null
+  },
+  "project_and_sealed_material_bindings": {
+    "design_fingerprint_sha256": null,
+    "sealed_confirmation_package_sha256": null,
+    "confirmation_runner_file_sha256": null,
+    "confirmation_generator_file_sha256": null,
+    "confirmation_fixture_manifest_sha256": null
+  },
+  "required_release_policy": {
+    "campaign_deviations_frozen_before_release": true,
+    "confirmation_material_released_only_after_all_conditions": true,
+    "terminal_index_covers_all_720_policy_cells": true,
+    "terminal_index_validated_before_release": true,
+    "post_release_generation_prohibited": true,
+    "fixture_payload_released_before_terminal_index": false
+  },
+  "signature_material_created_by_custodian": {
+    "algorithm": "RSASSA-PKCS1-v1_5-SHA256",
+    "public_key_jwk": {
+      "e": null,
+      "kty": "RSA",
+      "n": null
+    },
+    "signature_base64url": null,
+    "signed_payload_sha256": null
+  },
+  "handling": {
+    "fixture_values_and_secret_salt_must_not_enter_this_template": true,
+    "private_signing_key_must_not_enter_the_repository": true,
+    "public_key_fingerprint_must_equal_the_formal_runner_stable_hash_of_public_key_jwk": true,
+    "signature_must_be_created_by_the_real_custodian_after_the_payload_is_finalized": true,
+    "sealed_package_remains_unreleased_until_terminal_index_validation": true,
+    "final_commitment_must_be_canonically_serialized_and_self_hashed": true
+  }
+}

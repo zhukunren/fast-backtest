@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from contextvars import ContextVar
 from typing import Tuple
 
 import numpy as np
@@ -19,8 +20,8 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError
 
-# ST stock code registry: populated at batch backtest startup from stock_name data.
-_st_codes: set[str] = set()
+# Session-local ST stock snapshot populated from the resolved universe.
+_st_codes: ContextVar[frozenset[str]] = ContextVar("st_codes", default=frozenset())
 _ST_NAME_RE = re.compile(r"^[*＊]?\s*ST", flags=re.IGNORECASE)
 
 
@@ -63,15 +64,20 @@ def limit_price(prev_close: float, pct: float, *, side: str, tick: float = PRICE
 
 def register_st_codes(codes: set[str]) -> None:
     """Register known ST stock codes (uppercase, e.g. '000725.SZ')."""
-    _st_codes.clear()
-    _st_codes.update(c.upper().strip() for c in codes if c)
+    _st_codes.set(frozenset(c.upper().strip() for c in codes if c))
+
+
+def clear_st_codes() -> None:
+    """Clear the ST snapshot at an explicit runtime lifecycle boundary."""
+    _st_codes.set(frozenset())
 
 
 def is_st_stock(stock_code: str) -> bool:
     """Check if a stock is ST using the registry."""
-    if not _st_codes:
+    st_codes = _st_codes.get()
+    if not st_codes:
         return False
-    return stock_code.strip().upper() in _st_codes
+    return stock_code.strip().upper() in st_codes
 
 
 def is_st_name(stock_name: str | None) -> bool:
@@ -174,8 +180,9 @@ def infer_limit_percent_series(
     kc_cy_mask = (is_kc | is_cy).to_numpy(dtype=bool, copy=False)
     bj_mask = is_bj.to_numpy(dtype=bool, copy=False)
     st_mask = np.zeros(len(code_series), dtype=bool)
-    if _st_codes:
-        st_mask |= code.isin(_st_codes).to_numpy(dtype=bool, copy=False)
+    st_codes = _st_codes.get()
+    if st_codes:
+        st_mask |= code.isin(st_codes).to_numpy(dtype=bool, copy=False)
     if name_series is not None:
         st_mask |= name_series.astype(str).str.strip().str.match(_ST_NAME_RE, na=False).to_numpy(
             dtype=bool,

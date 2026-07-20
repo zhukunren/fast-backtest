@@ -1,0 +1,164 @@
+{
+  "artifact_type": "q3_local_model_checkpoint_manifest",
+  "checkpoint": {
+    "completeness": {
+      "recognized_tokenizer_files": [
+        "tokenizer.json"
+      ],
+      "recognized_weight_files": [
+        "model.safetensors"
+      ],
+      "required_config_present": true,
+      "weight_index_bindings": []
+    },
+    "content_sha256": "a0b933d416005709f06c4c9a37d54c129aa7b62bd9446ebdb44eb3bf2683aea1",
+    "excluded_cache_file_count": 0,
+    "exclusion_policy": [
+      ".cache/** (download-manager metadata only)"
+    ],
+    "file_count": 8,
+    "path_identity": {
+      "kind": "workspace_relative",
+      "path": "output/paper_models/deepseek-coder-1.3b-instruct"
+    },
+    "total_bytes": 2694358559
+  },
+  "created_at_utc": "2026-07-19T07:02:59+00:00",
+  "decoding_settings": {
+    "do_sample": true,
+    "max_new_tokens": 1400,
+    "num_return_sequences": 1,
+    "pad_token_policy": "tokenizer.pad_token_id or tokenizer.eos_token_id",
+    "seed_policy": "sha256(model_manifest_sha256|task_id|replicate|arm[|repair_number])",
+    "skip_special_tokens_on_decode": true,
+    "temperature": 0.2,
+    "top_p": 0.95
+  },
+  "files": [
+    {
+      "relative_path": ".gitattributes",
+      "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+      "size_bytes": 1519
+    },
+    {
+      "relative_path": "config.json",
+      "sha256": "5e81a9fd94e640b412725ff4c6eef90b8862e526c93ca4f4c5179244bcf20550",
+      "size_bytes": 631
+    },
+    {
+      "relative_path": "generation_config.json",
+      "sha256": "186a63b420f66a03e95a035c488373361bb04833a9b83f4bdbaba70c5c816002",
+      "size_bytes": 119
+    },
+    {
+      "relative_path": "LICENSE",
+      "sha256": "a3a0e9449cb691a12f4de1d03725fd41326614fdeaf5d80b28c51187da0bed0e",
+      "size_bytes": 13760
+    },
+    {
+      "relative_path": "model.safetensors",
+      "sha256": "4ff570bf9a558d23c5cb4171bad00daf663be8282150cdb5769e0f6975b0007a",
+      "size_bytes": 2692969128
+    },
+    {
+      "relative_path": "README.md",
+      "sha256": "b1739d38e8fe147611ccacb8f8b27ebedcde1acbe25002fbd67ee79c5dac1a17",
+      "size_bytes": 3572
+    },
+    {
+      "relative_path": "tokenizer.json",
+      "sha256": "ef48ebdc8546c2d8092349d321f1d162de804a1c8900df2b615c7dc8b02ce141",
+      "size_bytes": 1367962
+    },
+    {
+      "relative_path": "tokenizer_config.json",
+      "sha256": "775f116ff1130a5b5bfc3cfdb594f9fcb5a5dc61d5a11ba92b2a7c078d66b7b7",
+      "size_bytes": 1868
+    }
+  ],
+  "key_artifact_sha256": {
+    "config.json": "5e81a9fd94e640b412725ff4c6eef90b8862e526c93ca4f4c5179244bcf20550",
+    "generation_config.json": "186a63b420f66a03e95a035c488373361bb04833a9b83f4bdbaba70c5c816002",
+    "tokenizer.json": "ef48ebdc8546c2d8092349d321f1d162de804a1c8900df2b615c7dc8b02ce141",
+    "tokenizer_config.json": "775f116ff1130a5b5bfc3cfdb594f9fcb5a5dc61d5a11ba92b2a7c078d66b7b7"
+  },
+  "license": {
+    "declared_licenses": [
+      {
+        "source": "README.md:model_card_front_matter",
+        "value": "other"
+      }
+    ],
+    "license_files": [
+      {
+        "relative_path": "LICENSE",
+        "sha256": "a3a0e9449cb691a12f4de1d03725fd41326614fdeaf5d80b28c51187da0bed0e"
+      }
+    ],
+    "local_license_evidence_present": true,
+    "scope_note": "Records only license evidence present in the local checkpoint; it is not legal review."
+  },
+  "manifest_generator": {
+    "path": {
+      "kind": "workspace_relative",
+      "path": "tools/paper_model_checkpoint_manifest.py"
+    },
+    "sha256": "2c8082fb5aef388a93895100ac82058866509e6ae65664fa4ae5ebf89297bca8"
+  },
+  "manifest_sha256": "3849f473cb54f3e6fec0e094819dda21bfb896abbdca7979a773c8a94ea83903",
+  "model_id": "deepseek-ai/deepseek-coder-1.3b-instruct",
+  "model_identity": {
+    "architectures": [
+      "LlamaForCausalLM"
+    ],
+    "chat_template_sha256": "993c0af704bad76aeba4263a5318f7873a06420a8eb7d40b72a49c39599c0a66",
+    "model_max_length": 16384,
+    "model_type": "llama",
+    "tokenizer_class": "LlamaTokenizerFast",
+    "torch_dtype": "bfloat16",
+    "transformers_version_declared": "4.33.1",
+    "vocab_size": 32256
+  },
+  "model_load_settings": {
+    "device_map": "auto",
+    "dtype_policy": "float16_when_cuda_available_else_float32",
+    "local_files_only": true,
+    "low_cpu_mem_usage": true,
+    "model_class": "transformers.AutoModelForCausalLM",
+    "tokenizer_class": "transformers.AutoTokenizer",
+    "trust_remote_code": false
+  },
+  "schema_version": 1,
+  "software_environment": {
+    "cuda": {
+      "available": true,
+      "compiled_version": "12.1",
+      "cudnn_version": 90100,
+      "device_count": 1,
+      "device_names": [
+        "NVIDIA GeForce RTX 4060 Laptop GPU"
+      ]
+    },
+    "libraries": {
+      "accelerate": "1.13.0",
+      "safetensors": "0.8.0rc1",
+      "torch": "2.5.1+cu121",
+      "transformers": "4.57.6"
+    },
+    "platform": {
+      "machine": "",
+      "release": "11",
+      "system": "Windows"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.5"
+    }
+  },
+  "source": {
+    "repository_id": "deepseek-ai/deepseek-coder-1.3b-instruct",
+    "requested_revision": "e063262dac8366fc1f28a4da0ff3c50ea66259ca",
+    "resolved_revisions_from_local_metadata": []
+  },
+  "status": "complete"
+}

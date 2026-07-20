@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption } from '../lib/echarts'
 import { normalizeRangeValue, resolveRangeIndices } from '../utils/chart'
@@ -24,6 +24,12 @@ const props = defineProps<{
 const rangeValue = ref<'all' | 10 | 60>('all')
 const netChartRef = ref<HTMLDivElement | null>(null)
 const excessChartRef = ref<HTMLDivElement | null>(null)
+const compareDateRangeLabel = computed(() => {
+  const dates = props.curves?.dates ?? []
+  return dates.length ? `${dates[0]}至${dates[dates.length - 1]}` : '暂无日期'
+})
+const netChartAriaLabel = computed(() => `净值对比。${compareDateRangeLabel.value}，对比${props.curves?.netSeries.length ?? 0}个策略。`)
+const excessChartAriaLabel = computed(() => `超额对比。${compareDateRangeLabel.value}，对比${props.curves?.excessSeries.length ?? 0}个策略。`)
 
 let netChart: ECharts | null = null
 let excessChart: ECharts | null = null
@@ -61,6 +67,7 @@ function disposeCharts() {
 function buildOption(dates: string[], series: CompareSeries[], zoomIds: { inside: string; slider: string }): EChartsOption {
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
     legend: {
       type: 'scroll',
       top: 0,
@@ -185,11 +192,11 @@ function applyRange(value: 'all' | 10 | 60) {
     <div v-else class="compare-chart-grid">
       <section class="compare-chart-card">
         <h3 class="compare-chart-title">净值对比</h3>
-        <div ref="netChartRef" class="compare-chart"></div>
+        <div ref="netChartRef" class="compare-chart" role="img" :aria-label="netChartAriaLabel"></div>
       </section>
       <section class="compare-chart-card">
         <h3 class="compare-chart-title">超额对比</h3>
-        <div ref="excessChartRef" class="compare-chart"></div>
+        <div ref="excessChartRef" class="compare-chart" role="img" :aria-label="excessChartAriaLabel"></div>
       </section>
     </div>
   </section>

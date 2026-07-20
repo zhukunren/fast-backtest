@@ -174,10 +174,17 @@ class StrategyValidationService:
                 injected_git = {}
             if isinstance(injected_git, dict):
                 git_identity = dict(injected_git)
+        case_data_identities = {
+            name: dict(payload.get("data_identity") or {})
+            for name, payload in sorted(case_results.items(), key=lambda item: item[0].casefold())
+            if isinstance(payload.get("data_identity"), dict) and payload.get("data_identity")
+        }
+        canonical_data_identity = next(iter(case_data_identities.values()), None)
         identity = {
             "strategy_source": source_identity,
             "protocol_sha256": protocol_sha256,
-            "data": panel_data_identity(base_cfg, verify_content=True),
+            "data": canonical_data_identity or panel_data_identity(base_cfg, verify_content=True),
+            "case_data_identities": case_data_identities,
             "case_config_hashes": {
                 name: stable_hash((payload.get("meta") or {}).get("config") or {})
                 for name, payload in sorted(case_results.items(), key=lambda item: item[0].casefold())

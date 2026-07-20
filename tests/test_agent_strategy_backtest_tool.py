@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.agent_strategy_backtest as agent_strategy_backtest
+from core.research_campaign import get_campaign, initialize_campaign
+from tools.agent_strategy_evidence import archive_candidate_source
 
 
 pytestmark = pytest.mark.unit
@@ -238,10 +241,20 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
         output_dir=tmp_path / "run",
         panel_source="parquet",
         n_jobs="2",
+        mysql_stock_db="stock_week_data",
+        mysql_daily_fields="amount, pct_chg,amount",
         min_return=4.0,
         max_drawdown=0.35,
         min_win_rate=0.55,
         min_slots=(2, 2),
+        agent_run_manifest={
+            "schema_version": 1,
+            "agent": "codex",
+            "model": "test-model",
+            "session_id": "session-001",
+            "prompt_sha256": "a" * 64,
+            "transcript_sha256": "b" * 64,
+        },
     )
 
     assert result["ok"] is True
@@ -268,13 +281,127 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert result["evidence_policy"]["codex_may_inspect_full_workspace"] is True
     assert seen["overrides"]["panel.source"] == "parquet"
     assert seen["overrides"]["joblib.n_jobs"] == 2
+    assert seen["overrides"]["mysql.stock_db"] == "stock_week_data"
+    assert seen["overrides"]["mysql.daily_fields"] == ("amount", "pct_chg")
     assert seen["overrides"]["paths.signal_data"] == "signal_data"
+    assert result["request"]["mysql_stock_db"] == "stock_week_data"
+    assert result["request"]["mysql_daily_fields"] == "amount, pct_chg,amount"
+    assert result["candidate_evidence"]["source"]["sha256"]
+    assert result["candidate_evidence"]["agent_run"]["model"] == "test-model"
+    assert (tmp_path / "run" / "candidate_source.py").read_text(encoding="utf-8") == GOOD_STRATEGY_SOURCE
+    assert (tmp_path / "run" / "agent_run_manifest.json").exists()
     assert json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["ok"] is True
     assert (tmp_path / "run" / "overrides.json").exists()
     assert (tmp_path / "run" / "metrics.json").exists()
     assert (tmp_path / "run" / "contract_check.json").exists()
     assert (tmp_path / "run" / "protocol.json").exists()
     assert (tmp_path / "run" / "objective.json").exists()
+
+
+def test_agent_strategy_backtest_archives_source_before_static_failure(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "bad_archive.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text("from config import get_config\n", encoding="utf-8")
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.bad_archive",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+
+    assert result["status"] == "static_check_failed"
+    assert (tmp_path / "run" / "candidate_source.py").read_text(encoding="utf-8") == "from config import get_config\n"
+
+
+def test_archive_candidate_source_hash_is_content_deterministic(tmp_path) -> None:
+    source_path = tmp_path / "generated" / "candidate.py"
+    source_path.parent.mkdir(parents=True)
+    source_bytes = b'def trade_function(df):\r\n    return df.copy()\r\n'
+    source_path.write_bytes(source_bytes)
+
+    first = archive_candidate_source(source_path, output_dir=tmp_path / "run-a")
+    second = archive_candidate_source(source_path, output_dir=tmp_path / "run-b")
+    expected_sha256 = hashlib.sha256(source_bytes).hexdigest()
+
+    assert first["sha256"] == expected_sha256
+    assert second["sha256"] == expected_sha256
+    assert first["size_bytes"] == len(source_bytes)
+    for payload in (first, second):
+        archive_path = Path(payload["archive_path"])
+        assert archive_path.read_bytes() == source_bytes
+        assert hashlib.sha256(archive_path.read_bytes()).hexdigest() == payload["sha256"]
+
+
+def test_campaign_contract_mismatch_stops_before_agent_run(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "campaign_candidate.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(GOOD_STRATEGY_SOURCE, encoding="utf-8")
+    campaign_db = tmp_path / "campaigns.sqlite3"
+    registered_contract = agent_strategy_backtest._build_research_contract(
+        start_time="20240101",
+        end_time="20241231",
+        panel_source="parquet",
+        panel_path="",
+        mysql_stock_db=None,
+        mysql_daily_fields=None,
+        min_return=1.0,
+        max_drawdown=0.30,
+        min_win_rate=None,
+        min_slots=None,
+        extra_overrides=None,
+    )
+    initialize_campaign(
+        campaign_db,
+        campaign_id="paper-campaign",
+        max_candidates=2,
+        sealed_protocol_sha256="a" * 64,
+        research_contract=registered_contract,
+    )
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_run_agent_strategy_backtest_once",
+        lambda **kwargs: pytest.fail("agent run must not start after campaign contract mismatch"),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.campaign_candidate",
+        start_time="20240101",
+        end_time="20251231",
+        output_dir=tmp_path / "run",
+        min_return=1.0,
+        max_drawdown=0.30,
+        campaign_id="paper-campaign",
+        candidate_id="candidate-a",
+        campaign_db=campaign_db,
+    )
+
+    assert result["ok"] is False
+    assert result["status"] == "campaign_precheck_failed"
+    assert "does not match" in result["reason"]
+    assert get_campaign(campaign_db, campaign_id="paper-campaign")["candidate_count"] == 0
+    assert not (tmp_path / "run").exists()
+
+
+def test_agent_run_manifest_rejects_sensitive_keys(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "manifest.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(GOOD_STRATEGY_SOURCE, encoding="utf-8")
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.manifest",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        agent_run_manifest={"model": "test-model", "api_token": "must-not-persist"},
+    )
+
+    assert result["status"] == "evidence_failed"
+    assert "sensitive key" in result["reason"]
+    assert not (tmp_path / "run" / "agent_run_manifest.json").exists()
 
 
 def test_agent_strategy_backtest_suggestion_iterates_when_objective_fails() -> None:
@@ -357,6 +484,8 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
         "panel.path=outside.parquet",
         "joblib.n_jobs=16",
         "paths.output=outside",
+        "mysql.stock_db=stock_week_data",
+        "mysql.daily_fields=amount,pct_chg",
     ],
 )
 def test_agent_strategy_backtest_rejects_identity_and_storage_overrides(item) -> None:

@@ -1,0 +1,90 @@
+{
+  "amendment_id": "Q3-A002h-credential-attestation-audit-correction",
+  "amendment_sha256": "77a44116e81c8c0b5fe2440ae2d155cb1c50a3bd126766892addc7d4572d61b1",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "blocked_pending_explicit_post_correction_credential_rotation_confirmation",
+  "created_date": "2026-07-20",
+  "amends": {
+    "official_api_amendment_002g": {
+      "path": "paper/control_plane/q3_official_api_amendment_002g.json",
+      "file_sha256": "2f8dcc96c6795c9140edc8d19e28c32016ba5a742559f2a83270e4d4736f163f",
+      "self_sha256": "f76d526d5d5f895ea780e5ccbe1a7f7118d763e9f700e61fe2dd99404ad6340a",
+      "preserved_byte_for_byte": true
+    }
+  },
+  "non_retroactivity": {
+    "prior_amendments_modified": false,
+    "prior_catalog_or_pilot_evidence_modified_or_deleted": false,
+    "formal_official_api_outcomes_observed_before_this_correction": false,
+    "formal_schedule_existed_at_this_correction": false,
+    "q3_a003_existed_at_this_correction": false
+  },
+  "audit_finding": {
+    "finding_type": "unsupported_successor_credential_attestation",
+    "affected_artifact": {
+      "path": "paper/control_plane/q3_official_api_amendment_002g.json",
+      "file_sha256": "2f8dcc96c6795c9140edc8d19e28c32016ba5a742559f2a83270e4d4736f163f",
+      "self_sha256": "f76d526d5d5f895ea780e5ccbe1a7f7118d763e9f700e61fe2dd99404ad6340a"
+    },
+    "unsupported_claims": [
+      "A replacement DeepSeek credential creation and application was explicitly confirmed after A002f.",
+      "No replacement credential value was received in the user-visible conversation.",
+      "The credential-provenance blocker was cleared for experimental execution."
+    ],
+    "audit_basis": "The retained user-visible conversation contains a plaintext DeepSeek credential after A002f, but it does not contain a statement confirming that the previously exposed credential was revoked, that a distinct replacement was created, or that the replacement was stored only in the local environment. A catalog response and environment-variable presence cannot establish those facts.",
+    "research_integrity_effect": "A002g is retained as an immutable audit artifact but is not admissible as the credential-governance predecessor for A003. Its catalog and excluded technical-pilot observations may remain descriptive evidence and may not be moved into the confirmatory denominator.",
+    "credential_value_read_compared_retained_or_hashed_during_this_audit": false
+  },
+  "admissibility": {
+    "a002g_credential_attestation_admissible": false,
+    "a002g_may_directly_unlock_a003": false,
+    "a002g_catalog_and_excluded_pilot_evidence_retained": true,
+    "existing_excluded_pilots_reclassified_as_confirmatory": false,
+    "required_next_credential_governance_artifact": "q3_official_api_amendment_002i.json"
+  },
+  "credential_remediation": {
+    "plaintext_credential_in_conversation_must_be_treated_as_exposed": true,
+    "exposed_credential_revocation_confirmed": false,
+    "distinct_replacement_credential_creation_confirmed": false,
+    "replacement_credential_local_only_storage_confirmed": false,
+    "credential_value_must_not_be_sent_in_chat_or_persisted": true,
+    "required_user_action": "Revoke every DeepSeek credential exposed in the user-visible conversation, create a distinct replacement, set it only in the local DEEPSEEK_API_KEY environment variable, and explicitly confirm those actions without disclosing the value.",
+    "successor_rule": "Only an explicit user confirmation made after this correction may support A002i. A002i must preserve A002g and A002h, must not retain or hash any credential value, and must not reclassify excluded pilot outcomes."
+  },
+  "authorization_scope": {
+    "new_api_calls_authorized_by_this_correction": false,
+    "new_excluded_pilot_generation_authorized": false,
+    "formal_generation_authorized": false,
+    "schedule_creation_authorized": false,
+    "credential_values_retained": false
+  },
+  "execution_freeze_gate": {
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_creation_allowed": false,
+    "blocking_fields": [
+      "deepseek_official.exposed_credential_revocation_user_confirmation_after_a002h",
+      "deepseek_official.distinct_replacement_credential_creation_confirmation_after_a002h",
+      "deepseek_official.replacement_credential_local_only_confirmation_after_a002h",
+      "q3_official_api_amendment_002i",
+      "fresh_pre_schedule_provider_catalogs",
+      "deterministic_preregistration_bundle",
+      "external_preregistration_timestamp",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "q3_official_api_amendment_003"
+    ]
+  },
+  "observability_at_correction": {
+    "formal_official_api_generation_attempt_count_observed_in_workspace": 0,
+    "formal_schedule_exists": false,
+    "q3_a003_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file. Resolve the credential blocker only through A002i after an explicit post-A002h user confirmation.",
+    "prior_artifact_overwrite_allowed": false,
+    "prior_artifact_deletion_allowed": false
+  }
+}

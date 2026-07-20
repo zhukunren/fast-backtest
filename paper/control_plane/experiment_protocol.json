@@ -1,0 +1,62 @@
+{
+  "artifact_type": "control_plane_experiment_protocol",
+  "schema_version": 1,
+  "frozen_date": "2026-07-18",
+  "paper_claim": "A deterministic control plane improves conformance, governance enforcement, auditability, and replayability around LLM-assisted strategy development.",
+  "excluded_claims": [
+    "generated strategies are profitable",
+    "Codex outperforms financial optimization methods",
+    "the trusted-local worker is an untrusted-code sandbox",
+    "operator-mediated holdout custody prevents every data leak"
+  ],
+  "llm_conformance": {
+    "conditions": ["minimal_interface", "control_plane_contract"],
+    "task_count": 20,
+    "replicates_per_task_condition": 3,
+    "planned_runs": 120,
+    "session_policy": "independent_ephemeral_read_only",
+    "primary_metric": "first_pass_full_conformance_rate",
+    "secondary_metrics": [
+      "syntax_valid_rate",
+      "static_contract_pass_rate",
+      "security_pass_rate",
+      "issue_count",
+      "wall_time_sec"
+    ]
+  },
+  "fault_injection": {
+    "baseline": "python_syntax_validation_only",
+    "proposed": "strategy_static_and_security_control_plane",
+    "primary_metric": "domain_fault_recall",
+    "secondary_metrics": ["precision", "f1", "false_positive_rate", "latency_ms"]
+  },
+  "governance": {
+    "invariants": [
+      "candidate_count_lte_budget",
+      "candidate_id_binds_immutable_source",
+      "duplicate_source_alias_rejected",
+      "frozen_campaign_rejects_new_candidates",
+      "research_contract_matches_preregistration",
+      "holdout_protocol_matches_preregistration",
+      "holdout_source_matches_frozen_source",
+      "holdout_candidate_belongs_to_shortlist",
+      "holdout_claim_count_lte_one"
+    ]
+  },
+  "replay": {
+    "repeats": 10,
+    "required_equalities": [
+      "candidate_source_sha256",
+      "research_contract_sha256",
+      "objective",
+      "metrics_within_numeric_tolerance"
+    ]
+  },
+  "statistics": {
+    "confidence_level": 0.95,
+    "paired_binary_test": "mcnemar_exact",
+    "confidence_interval": "paired_bootstrap",
+    "multiple_secondary_endpoints": "holm"
+  }
+}
+

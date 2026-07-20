@@ -22,6 +22,8 @@ _SENSITIVE_ENV_KEYS = {
     "TS_TOKEN",
 }
 
+_CODEX_GIT_IDENTITY_ENV = "CODEX_GIT_IDENTITY_JSON"
+
 
 def create_run_id() -> str:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -94,6 +96,26 @@ def _git_snapshot(repo_root: Path) -> dict[str, Any] | None:
             "unstaged": unstaged,
             "untracked": untracked,
         },
+    }
+
+
+def _injected_git_snapshot() -> dict[str, Any] | None:
+    raw = str(os.environ.get(_CODEX_GIT_IDENTITY_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or not str(payload.get("commit") or "").strip():
+        return None
+    return {
+        "commit": str(payload["commit"]),
+        "branch": str(payload.get("branch") or "") or None,
+        "describe": str(payload.get("describe") or "") or None,
+        "dirty": bool(payload.get("dirty")),
+        "status": payload.get("status") if isinstance(payload.get("status"), dict) else {},
+        "source": "trusted_wrapper",
     }
 
 
@@ -473,7 +495,8 @@ def build_run_metadata(
     }
     if git_snapshot is _GIT_SNAPSHOT_UNSET:
         include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(meta_level != "minimal"))
-        meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
+        injected_git = _injected_git_snapshot()
+        meta["git"] = injected_git or (_git_snapshot(Path(cfg.paths.repo_root)) if include_git else None)
     else:
         meta["git"] = git_snapshot
     if _should_collect_data_manifest(level=meta_level):

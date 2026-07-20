@@ -1,0 +1,51 @@
+{
+  "artifact_type": "q3_external_preregistration_receipt_template",
+  "schema_version": 1,
+  "template_only": true,
+  "not_admissible_as_formal_evidence": true,
+  "target_artifact_contract": {
+    "artifact_type": "q3_external_preregistration_receipt",
+    "schema_version": 1,
+    "final_artifact_must_not_contain_template_only_fields": true
+  },
+  "accepted_service_profiles": [
+    {
+      "service": "osf",
+      "record_kind": "osf_registration",
+      "record_status": "registered"
+    },
+    {
+      "service": "zenodo",
+      "record_kind": "zenodo_published_record",
+      "record_status": "published"
+    }
+  ],
+  "external_record": {
+    "service": null,
+    "record_kind": null,
+    "record_status": null,
+    "record_id": null,
+    "registered_at_utc": null,
+    "public_record_url": null,
+    "metadata_url": null,
+    "archive_download_url": null,
+    "registration_metadata_sha256": null
+  },
+  "bundle_binding": {
+    "archive_sha256": null,
+    "archive_size_bytes": null,
+    "manifest_sha256": null,
+    "manifest_entry_sha256": null,
+    "design_fingerprint_sha256": null,
+    "bundle_record_sha256": null
+  },
+  "required_verification": {
+    "record_is_not_a_mutable_osf_project": true,
+    "record_is_not_a_zenodo_draft": true,
+    "official_metadata_response_saved": true,
+    "archive_independently_redownloaded": true,
+    "redownload_bytes_equal_local_registered_bundle": true,
+    "receipt_must_not_be_created_before_the_real_external_record_exists": true,
+    "final_receipt_must_use_the_fixed_schema_and_self_hash": true
+  }
+}

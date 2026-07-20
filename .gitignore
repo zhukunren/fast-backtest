@@ -67,6 +67,12 @@ Thumbs.db
 # 本地配置
 config/config.local.ini
 config.local.ini
+.env
+.env.*
+!.env.example
+
+# 根目录临时工作区
+/tmp/
 
 # 本地工具
 .local_tools/

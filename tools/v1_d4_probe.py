@@ -11,16 +11,12 @@ import statistics
 import sys
 import time
 
-import pandas as pd
-
 try:
-    from tools.v1_d4_protocol import frame_mapping_snapshot, frame_snapshot, release_result_snapshot
+    from tools.v1_d4_probe_inputs import input_snapshot as _input_snapshot
+    from tools.v1_d4_protocol import release_result_snapshot
 except ModuleNotFoundError:
-    from v1_d4_protocol import (  # type: ignore[no-redef]
-        frame_mapping_snapshot,
-        frame_snapshot,
-        release_result_snapshot,
-    )
+    from v1_d4_probe_inputs import input_snapshot as _input_snapshot  # type: ignore[no-redef]
+    from v1_d4_protocol import release_result_snapshot  # type: ignore[no-redef]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,44 +170,6 @@ def _build_config(args):
     return apply_config_overrides(cfg, overrides)
 
 
-def _read_input_panel(args, *, cfg: object) -> pd.DataFrame:
-    from data.market_panel import read_price_panel
-
-    return read_price_panel(
-        split_csv(args.stock_codes),
-        source="parquet",
-        start_date=args.start_date,
-        end_date=args.end_date,
-        path=Path(args.panel_path),
-        cfg=cfg,
-    )
-
-
-def _prepare_fixed_local_prices(args, panel: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    prices_dir = Path(args.run_output_root).resolve() / "local_data" / "prices"
-    prices_dir.mkdir(parents=True, exist_ok=True)
-    required = ["trade_date", "stock_code", "open", "high", "low", "close", "volume"]
-    missing = [column for column in required if column not in panel.columns]
-    if missing:
-        raise ValueError(f"fixed-rebalance input panel is missing columns: {missing}")
-    frames: dict[str, pd.DataFrame] = {}
-    for code in sorted(split_csv(args.stock_codes), key=str.casefold):
-        frame = panel.loc[panel["stock_code"].astype(str).str.upper().eq(code), required].copy()
-        frame = frame.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        if frame.empty:
-            raise ValueError(f"fixed-rebalance input panel has no rows for {code}")
-        frame.to_csv(prices_dir / f"{code}.csv", index=False)
-        frames[code] = frame
-    return frames
-
-
-def _input_snapshot(args, *, cfg: object) -> dict[str, object]:
-    panel = _read_input_panel(args, cfg=cfg)
-    if args.engine != "fixed_rebalance":
-        return frame_snapshot(panel)
-    return frame_mapping_snapshot(_prepare_fixed_local_prices(args, panel))
-
-
 def _run_backtest(args, *, cfg: object):
     from core.execution_policy import get_execution_policy
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
@@ -314,13 +272,16 @@ def _timing_snapshot(result: object, *, engine_id: str) -> dict[str, object]:
     artifact_projection = timings.get("artifact_projection")
     if current:
         decision_build = timings.get("decision_build")
+        engine_run = timings.get("engine_run")
+        result_projection = timings.get("result_projection")
         engine_and_projection = sum(
-            timings.get(name, 0.0) for name in ("engine_run", "result_projection")
+            float(value) for value in (engine_run, result_projection) if value is not None
         )
         stage_comparable = bool(
-            decision_build is not None
-            and decision_build > 0.0
-            and engine_and_projection > 0.0
+            all(
+                value is not None and float(value) > 0.0
+                for value in (decision_build, engine_run, result_projection)
+            )
         )
     else:
         route_started = _LEGACY_TIMING_BRIDGE.get("route_started_at", 0.0)
@@ -328,16 +289,20 @@ def _timing_snapshot(result: object, *, engine_id: str) -> dict[str, object]:
         engine_finished = _LEGACY_TIMING_BRIDGE.get("engine_finished_at", 0.0)
         route_finished = _LEGACY_TIMING_BRIDGE.get("route_finished_at", 0.0)
         decision_build = engine_started - route_started
-        engine_and_projection = route_finished - engine_started
+        engine_run = engine_finished - engine_started
+        result_projection = route_finished - engine_finished
+        engine_and_projection = engine_run + result_projection
         artifact_projection = _LEGACY_TIMING_BRIDGE.get("artifact_projection")
         stage_comparable = bool(
-            route_started < engine_started < engine_finished <= route_finished
+            route_started < engine_started < engine_finished < route_finished
         )
     return {
         "runtime_duration_sec": duration,
         "stage_timings_sec": timings,
         "logical_stages_sec": {
             "decision_build": decision_build,
+            "engine_run": engine_run,
+            "result_projection": result_projection,
             "engine_and_result_projection": engine_and_projection,
             "artifact_projection": artifact_projection,
         },
@@ -348,11 +313,16 @@ def _timing_snapshot(result: object, *, engine_id: str) -> dict[str, object]:
 def _average_profiles(
     profiles: list[dict[str, object]],
     *,
-    artifact_elapsed: float,
+    artifact_elapsed: float | None,
 ) -> dict[str, object]:
     if not profiles:
         raise ValueError("D4 probe requires at least one measurement iteration")
-    stage_names = ("decision_build", "engine_and_result_projection")
+    stage_names = (
+        "decision_build",
+        "engine_run",
+        "result_projection",
+        "engine_and_result_projection",
+    )
     averaged_stages = {
         name: float(
             statistics.fmean(
@@ -361,12 +331,32 @@ def _average_profiles(
         )
         for name in stage_names
     }
-    averaged_stages["artifact_projection"] = artifact_elapsed
+    if artifact_elapsed is not None:
+        averaged_stages["artifact_projection"] = artifact_elapsed
+    detailed_stage_names = sorted(
+        {
+            str(name)
+            for profile in profiles
+            for name in dict(profile.get("stage_timings_sec") or {})
+        },
+        key=str.casefold,
+    )
+    detailed_stage_timings = {
+        name: float(
+            statistics.fmean(
+                float(dict(profile.get("stage_timings_sec") or {})[name])
+                for profile in profiles
+                if name in dict(profile.get("stage_timings_sec") or {})
+            )
+        )
+        for name in detailed_stage_names
+    }
     return {
         "runtime_duration_sec": float(
             statistics.fmean(float(profile["runtime_duration_sec"]) for profile in profiles)
         ),
         "logical_stages_sec": averaged_stages,
+        "stage_timings_sec": detailed_stage_timings,
         "stage_comparable": all(bool(profile["stage_comparable"]) for profile in profiles),
         "backtest_call_elapsed_sec": float(
             statistics.fmean(float(profile["backtest_call_elapsed_sec"]) for profile in profiles)
@@ -376,6 +366,7 @@ def _average_profiles(
             {
                 "runtime_duration_sec": profile["runtime_duration_sec"],
                 "logical_stages_sec": profile["logical_stages_sec"],
+                "stage_timings_sec": profile.get("stage_timings_sec", {}),
                 "backtest_call_elapsed_sec": profile["backtest_call_elapsed_sec"],
             }
             for profile in profiles
@@ -415,7 +406,7 @@ def run_probe(args) -> int:
     _activate_repo(repo_root)
     _configure_environment(args)
     cfg = _build_config(args)
-    input_snapshot = _input_snapshot(args, cfg=cfg)
+    input_snapshot, trade_calendar_snapshot = _input_snapshot(args, cfg=cfg)
     profiles: list[dict[str, object]] = []
     result_snapshots: list[dict[str, object]] = []
     result = None
@@ -431,13 +422,18 @@ def run_probe(args) -> int:
         result_snapshots.append(release_result_snapshot(result, engine_id=args.engine))
     if result is None:
         raise ValueError("D4 probe did not execute any measurement iteration")
-    artifact_elapsed = _write_probe_artifacts(args, cfg=cfg, result=result)
+    artifact_elapsed = (
+        _write_probe_artifacts(args, cfg=cfg, result=result)
+        if args.write_artifacts
+        else None
+    )
     profile = _average_profiles(profiles, artifact_elapsed=artifact_elapsed)
     result_hashes = {_sha256_json(snapshot) for snapshot in result_snapshots}
     if len(result_hashes) != 1:
         raise RuntimeError("D4 probe result changed across measurement iterations")
     profile["deterministic_within_probe"] = True
     profile["internal_warmup_iterations"] = args.internal_warmup_iterations
+    profile["artifact_projection_exercised"] = args.write_artifacts
     payload = {
         "release_name": args.release_name,
         "engine_id": args.engine,
@@ -445,6 +441,7 @@ def run_probe(args) -> int:
         "input_identity": {
             "behavior_config_sha256": _sha256_json(_selected_config_payload(cfg)),
             "input_frame": input_snapshot,
+            "trade_calendar": trade_calendar_snapshot,
             "panel_sha256": args.panel_sha256,
             "strategy_sha256": _sha256_file(strategy_path(repo_root, args.strategy)),
         },

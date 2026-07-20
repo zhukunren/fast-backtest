@@ -1,0 +1,239 @@
+{
+  "amendment_id": "Q3-A001-local-open-weight-authorization-and-execution-bindings",
+  "amendment_sha256": "454e709213578ba83b86eb1796b46374a83158086f74cfa795d92457417825db",
+  "amends_protocol": {
+    "path": "paper/control_plane/q3_confirmatory_protocol.json",
+    "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+  },
+  "artifact_type": "q3_confirmatory_protocol_amendment",
+  "analysis_plan_binding": {
+    "path": "paper/control_plane/q3_analysis_plan.json",
+    "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291",
+    "status": "bound"
+  },
+  "authorization_scope": {
+    "authorization_record": "The user explicitly authorized large-scale restructuring and new experiments in the active research workspace on 2026-07-19.",
+    "local_open_weight_model_runs_authorized": true,
+    "opaque_remote_provider_calls_authorized": false,
+    "parent_field_preserved": "model_policy.current_provider_calls_authorized",
+    "parent_field_value_preserved": false,
+    "scope_interpretation": "The new authorization covers locally executed, identifiable open-weight checkpoints. It does not retroactively or prospectively authorize opaque remote-provider model calls.",
+    "third_party_api_generation_calls_authorized": false
+  },
+  "change_log": [
+    {
+      "change": "Record the user's local open-weight experiment authorization without modifying the original provider-authorization field.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "Bind the current Q3 runner, local adapter, checkpoint-manifest generator, runtime oracle, task corpus, response schema, and oracle design artifact by SHA-256.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "Replace the brittle task-entry/task-exit primary endpoint with generic executable canonical-V1 conformance; task-specific semantic agreement remains a separately reported secondary endpoint and profitability remains out of scope.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "Split diagnostic and confirmation execution into separate isolated oracle calls. Freeze every terminal candidate before any confirmation call, bind each claim to its source hash, and reuse one claim when identical source bytes represent more than one arm outcome.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "Freeze the task-cluster analysis plan and the blinded two-reviewer task-semantic rubric before any formal Q3 generation.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "Permit an exact 40-hex requested checkpoint commit to serve as the resolved revision when a compatible mirror does not emit Hugging Face local-download metadata; checkpoint content and manifest hashes remain mandatory.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    },
+    {
+      "change": "After an excluded Qwen engineering pilot returned fenced triple-quoted pseudo-JSON in both one-shot arms, strengthen the shared response-format instruction without changing either arm's repository contract. Retain the failed pilot and use a new pilot task ID for re-validation.",
+      "date": "2026-07-19",
+      "observed_q3_confirmatory_outcomes_before_change": false
+    }
+  ],
+  "created_date": "2026-07-19",
+  "design_artifact_bindings": {
+    "oracle_design_manifest": {
+      "path": "paper/control_plane/q3_oracle_manifest.json",
+      "sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5",
+      "status": "bound"
+    },
+    "semantic_review_rubric": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f",
+      "status": "bound"
+    },
+    "response_schema": {
+      "path": "paper/control_plane/codex_output_schema.json",
+      "sha256": "d5c7619dc5cd1e7bb3dc0940268ccac838f8887d12ff8a6d41df02ef8d378c85",
+      "status": "bound"
+    },
+    "task_corpus": {
+      "path": "paper/control_plane/q3_tasks.json",
+      "sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1",
+      "status": "bound"
+    }
+  },
+  "endpoint_amendment": {
+    "confirmation_claim_policy": "After every planned candidate has a terminal diagnostic record, run one explicit confirmation endpoint per unique terminal source hash. Bind reused claims to every represented task/replicate/arm terminal hash.",
+    "confirmation_custody_clarification": "The confirmation fixture is withheld from model prompts, diagnostic reports, and repair execution. Its generator remains implementation-public and available to the operator, so the study must not claim operator blinding or a secret test set.",
+    "confirmation_feedback_prohibition": "No confirmation issue, value, or pass/fail result may be supplied to a generation or repair session.",
+    "diagnostic_feedback_field": "report.passed and report.runtime.checks, which project only the diagnostic endpoint",
+    "primary_binary_endpoint": "candidate_confirmation.all_required_endpoints_passed, defined as terminal diagnostic report.passed AND the same-source post-selection confirmation claim.confirmation_passed",
+    "profitability_endpoint": null,
+    "task_specific_semantic_endpoint": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "role": "secondary_and_separately_reported",
+      "sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f",
+      "status": "frozen_rubric",
+      "must_not_change_primary_executable_endpoint": true
+    }
+  },
+  "engineering_pilot": {
+    "allowed_before_final_freeze": true,
+    "formal_q3_task_ids_allowed": false,
+    "outputs_in_confirmatory_denominator": false,
+    "required_model_families": [
+      "Qwen2.5-Coder",
+      "DeepSeek-Coder"
+    ],
+    "summary_bindings": [
+      {
+        "included_in_confirmatory_denominator": false,
+        "model_id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "path": "output/paper_control_plane/q3_pilots/Qwen/Qwen2.5-Coder-1.5B-Instruct/pilot_summary.json",
+        "pilot_task_id": "pilot_ema_7_21",
+        "result": "both_one_shot_responses_unusable_due_to_malformed_json",
+        "sha256": "fe1b30c0c112f83ffc8fb6cc9059e20cd1d0f5402fabe3ce83cae3cfb5e61e75",
+        "summary_sha256": "84d7c21c9dac5709e0571ef7f21254cd1e0e93c98cd5753d14e6763a2b0814da"
+      }
+    ],
+    "status": "pending",
+    "tool_or_protocol_changes_after_pilot_require_new_hash_bindings": true
+  },
+  "execution_freeze_gate": {
+    "blocking_fields": [
+      "engineering_pilot.status",
+      "model_campaigns[0].engineering_pilot_summary",
+      "model_campaigns[1].engineering_pilot_summary"
+    ],
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_must_not_exist_before_ready": true
+  },
+  "implementation_bindings": {
+    "checkpoint_manifest_generator": {
+      "path": "tools/paper_model_checkpoint_manifest.py",
+      "sha256": "2c8082fb5aef388a93895100ac82058866509e6ae65664fa4ae5ebf89297bca8",
+      "status": "bound"
+    },
+    "experiment_runner": {
+      "path": "tools/paper_q3_experiment.py",
+      "sha256": "f03f3ba3100c71cbaab376fd2fd951b96fa5f0648d68d238effc1f2470dc1aaf",
+      "status": "bound",
+      "test_path": "tests/test_paper_q3_experiment.py",
+      "test_sha256": "0226929a0d6321edb23c6c068a89168128200f8a5f418bf6e4b77a8bc8d9091f"
+    },
+    "engineering_pilot_runner": {
+      "path": "tools/paper_q3_engineering_pilot.py",
+      "sha256": "a31b62ad64c900bdc8d7def94ba7f294042422a6e9146a03a2f22385c7155651",
+      "status": "bound"
+    },
+    "local_model_adapter": {
+      "freeze_eligible": true,
+      "path": "tools/paper_local_model_experiment.py",
+      "sha256": "2e9863a3db8e99cf67cc21ae63583968edbbe7064667bd2a1379cca9c04dc121",
+      "status": "bound",
+      "test_path": "tests/test_paper_local_model_experiment.py",
+      "test_sha256": "df39566b1ee8f41895b26f5069c28d07284db198e391169c5605bbb0ab9dca9e"
+    },
+    "runtime_oracle": {
+      "freeze_eligible": true,
+      "path": "tools/paper_runtime_conformance.py",
+      "schema_version": 3,
+      "sha256": "4d2accf1050ff1d548d2ace53e390ea5facd6ad91e148502b856c0abaf63f1fc",
+      "status": "bound",
+      "test_path": "tests/test_paper_runtime_conformance.py",
+      "test_sha256": "f5ebd785a3fd9bd97fd252a8e770b99bc4277cefe3fd597671320ec3a7ae17fe"
+    }
+  },
+  "model_campaigns": [
+    {
+      "checkpoint_content_sha256": "12783c2b71f858f9d0673711e50c6126770496d096704f0ac43c1e1133ad2db0",
+      "checkpoint_path": "output/paper_models/qwen2.5-coder-1.5b-instruct",
+      "checkpoint_path_available": true,
+      "decoding_settings": {
+        "do_sample": true,
+        "max_new_tokens": 1400,
+        "num_return_sequences": 1,
+        "pad_token_policy": "tokenizer.pad_token_id or tokenizer.eos_token_id",
+        "seed_policy": "sha256(model_manifest_sha256|task_id|replicate|arm[|repair_number])",
+        "skip_special_tokens_on_decode": true,
+        "temperature": 0.2,
+        "top_p": 0.95
+      },
+      "manifest_file_sha256": "5151a7ca07234a8e4fe3a13b0213218843fb6b1328c7adba192050a2b407aaff",
+      "manifest_path": "paper/control_plane/model_manifests/qwen2.5-coder-1.5b-instruct.json",
+      "manifest_sha256": "f3d1096f6e95d3807a5bc388fcf4231122bd2781cba1c7d44b6d342a91178a2d",
+      "model_family": "Qwen2.5-Coder",
+      "model_id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+      "requested_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+      "resolved_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+      "status": "checkpoint_frozen_pilot_pending"
+    },
+    {
+      "checkpoint_content_sha256": "a0b933d416005709f06c4c9a37d54c129aa7b62bd9446ebdb44eb3bf2683aea1",
+      "checkpoint_path": "output/paper_models/deepseek-coder-1.3b-instruct",
+      "checkpoint_path_available": true,
+      "decoding_settings": {
+        "do_sample": true,
+        "max_new_tokens": 1400,
+        "num_return_sequences": 1,
+        "pad_token_policy": "tokenizer.pad_token_id or tokenizer.eos_token_id",
+        "seed_policy": "sha256(model_manifest_sha256|task_id|replicate|arm[|repair_number])",
+        "skip_special_tokens_on_decode": true,
+        "temperature": 0.2,
+        "top_p": 0.95
+      },
+      "manifest_file_sha256": "c5d024647f2d6d7789ae843fb2be003b720f89f16f4bacb6864fd526dad8e9a8",
+      "manifest_path": "paper/control_plane/model_manifests/deepseek-coder-1.3b-instruct.json",
+      "manifest_sha256": "3849f473cb54f3e6fec0e094819dda21bfb896abbdca7979a773c8a94ea83903",
+      "model_family": "DeepSeek-Coder",
+      "model_id": "deepseek-ai/deepseek-coder-1.3b-instruct",
+      "requested_revision": "e063262dac8366fc1f28a4da0ff3c50ea66259ca",
+      "resolved_revision": "e063262dac8366fc1f28a4da0ff3c50ea66259ca",
+      "status": "checkpoint_frozen_pilot_pending"
+    }
+  ],
+  "model_load_settings": {
+    "device_map": "auto",
+    "dtype_policy": "float16_when_cuda_available_else_float32",
+    "local_files_only": true,
+    "low_cpu_mem_usage": true,
+    "model_class": "transformers.AutoModelForCausalLM",
+    "tokenizer_class": "transformers.AutoTokenizer",
+    "trust_remote_code": false
+  },
+  "observability_at_amendment": {
+    "formal_q3_model_attempt_count": 0,
+    "formal_q3_outcomes_observed": false,
+    "historical_120_cell_corpus_role": "exploratory_development_only",
+    "model_checkpoint_manifests_created": 2,
+    "q3_execution_schedule_created": false
+  },
+  "planned_schedule": {
+    "condition_counterbalance": "within each task across exactly two replicates",
+    "path": "paper/control_plane/q3_execution_schedule.json",
+    "schedule_sha256": null,
+    "seed": 20260719,
+    "status": "not_created"
+  },
+  "schema_version": 1,
+  "status": "pending_required_bindings"
+}

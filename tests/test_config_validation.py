@@ -88,7 +88,7 @@ def main():
     _assert_contains(warnings, "tushare.token is empty")
     _assert_contains(warnings, "mysql.driver contains whitespace")
     _assert_contains(warnings, "n_jobs=0 is non-positive")
-    _assert_contains(warnings, "trade_constraints max_participation_rate")
+    _assert_contains(errors, "trade_constraints max_participation_rate")
 
     print("[OK] config_validation basic")
 

@@ -1,0 +1,205 @@
+{
+  "amendment_id": "Q3-A002-official-api-authorization-and-excluded-pilot-freeze",
+  "amendment_sha256": "74867441ac14d8ecfbdf6d4a7aa904e931628fbb76e34fc0e7e8de49fd5e091b",
+  "amends": [
+    {
+      "path": "paper/control_plane/q3_confirmatory_protocol.json",
+      "sha256": "44f793c5c71b1a2d5757dc70f761435636c4055f19092a3213543c0a59cabcf8"
+    },
+    {
+      "path": "paper/control_plane/q3_protocol_amendment_001.json",
+      "sha256": "3875ab5023c957f531a87adc3bfa735641c579496a3776ef0140a218154521ba"
+    }
+  ],
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "authorization_scope": {
+    "api_fees_accepted": true,
+    "authorization_date": "2026-07-19",
+    "authorization_record": "The user stated that the environment variables were configured, explicitly authorized excluded pilots and formal experiments through the official DeepSeek and Qwen APIs, and accepted the associated API fees.",
+    "formal_api_experiment_authorized_subject_to_freeze_gate": true,
+    "official_api_calls_authorized": true,
+    "providers_authorized": [
+      "qwen_official",
+      "deepseek_official"
+    ],
+    "retroactive_official_generation_authorized": false
+  },
+  "created_date": "2026-07-19",
+  "design_bindings": {
+    "analysis_plan": {
+      "path": "paper/control_plane/q3_analysis_plan.json",
+      "sha256": "122037796fb7a1a9d3887cdee9ff001d282669ae00a6b34ce66ae3e26c567291"
+    },
+    "oracle_manifest": {
+      "path": "paper/control_plane/q3_oracle_manifest.json",
+      "sha256": "698a2f0788065f57b49de5f407695cb24563f70fc078cb8946c9d3bbe7db3ba5"
+    },
+    "semantic_rubric": {
+      "path": "paper/control_plane/q3_task_semantic_rubric.json",
+      "sha256": "eb8ffecc7701ff0157ff2f7b377ea4694cf36733b9ef77aae284a3b907ef937f"
+    },
+    "task_corpus": {
+      "formal_task_ids_allowed_in_pilot": false,
+      "path": "paper/control_plane/q3_tasks.json",
+      "sha256": "bbb75ae39eddce70c7346f3178ed8929b70bda586c811585d5f174dff47003e1"
+    }
+  },
+  "engineering_pilot": {
+    "allowed": true,
+    "confirmation_is_local_only": true,
+    "formal_q3_task_ids_allowed": false,
+    "included_in_confirmatory_denominator": false,
+    "maximum_logical_generation_calls_per_provider": 4,
+    "maximum_physical_http_attempts_per_provider": 8,
+    "pilot_task": {
+      "category": "excluded_engineering_pilot",
+      "id": "official_api_pilot_ema_8_23",
+      "oracle_family": "trend_crossover"
+    },
+    "purpose": "Verify endpoint identity, response framing, usage metadata, bounded-repair transport, evidence retention, and canonical V1 diagnostic/confirmation plumbing without observing a formal Q3 task.",
+    "required_providers": [
+      "qwen_official",
+      "deepseek_official"
+    ]
+  },
+  "evidence_and_secret_policy": {
+    "api_key_values_must_never_be_serialized": true,
+    "authorization_header_retained": false,
+    "credential_echo_policy": "Replace an exact API-key echo with [REDACTED_API_KEY], retain the SHA-256 of the originally received body in memory-derived metadata, mark the attempt unusable, and fail closed if the key remains in any evidence file.",
+    "request_payload_retained_without_authorization": true,
+    "response_headers_allowlisted": true,
+    "response_model_must_exactly_equal_requested_model": true,
+    "response_payload_bytes_retained": true,
+    "usage_policy": "Retain and validate nonnegative integer prompt_tokens, completion_tokens, and total_tokens; pilot usage defects block formal freeze but do not alter the candidate's diagnostic oracle result."
+  },
+  "execution_freeze_gate": {
+    "blocking_fields": [
+      "engineering_pilot.qwen_official",
+      "engineering_pilot.deepseek_official",
+      "providers.deepseek_official.model_catalog_observation",
+      "formal_runner_binding",
+      "formal_schedule_binding",
+      "formal_analysis_runner_binding",
+      "formal_cost_ledger_policy"
+    ],
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false
+  },
+  "formal_budget_ceiling_after_later_freeze": {
+    "logical_generation_calls_across_two_providers": 960,
+    "logical_generation_calls_per_provider": 480,
+    "maximum_physical_http_attempts_across_two_providers": 1920,
+    "maximum_physical_http_attempts_per_provider": 960,
+    "note": "These are worst-case ceilings with two repairs and one transport-only retry for every logical call; they are not permission to start formal generation under this amendment.",
+    "planned_blocks_per_provider": 120,
+    "planned_one_shot_calls_per_provider": 240,
+    "planned_repair_calls_per_provider_maximum": 240
+  },
+  "implementation_bindings": {
+    "official_api_adapter": {
+      "path": "tools/paper_official_api_experiment.py",
+      "sha256": "7ae29f53313af5bc0888e7dda6d3618c4bb81fc71706f9819043de9992984618"
+    },
+    "official_api_adapter_tests": {
+      "path": "tests/test_paper_official_api_experiment.py",
+      "sha256": "29deb2918384befb16a934403481af25d587b4bdfb784e663cb5c02118e94ade"
+    },
+    "runtime_oracle": {
+      "path": "tools/paper_runtime_conformance.py",
+      "schema_version": 3,
+      "sha256": "4d2accf1050ff1d548d2ace53e390ea5facd6ad91e148502b856c0abaf63f1fc"
+    }
+  },
+  "observability_before_amendment": {
+    "deepseek_official_generation_attempt_count": 0,
+    "formal_official_api_outcomes_observed": false,
+    "local_checkpoint_pilots_observed": true,
+    "local_checkpoint_pilots_role": "excluded engineering evidence only",
+    "qwen_model_catalog_queried": true,
+    "qwen_official_generation_attempt_count": 0
+  },
+  "providers": [
+    {
+      "accepted_response_models": [
+        "qwen3-coder-plus-2025-09-23"
+      ],
+      "api_key_env": [
+        "QWEN_API_KEY"
+      ],
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "max_tokens": 1400,
+      "model": "qwen3-coder-plus-2025-09-23",
+      "model_catalog_observation": {
+        "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
+        "model_observed": true,
+        "observation_date": "2026-07-19",
+        "snapshot_policy": "Use the dated model identifier and reject the drifting qwen3-coder-plus alias."
+      },
+      "model_family_label": "Qwen3-Coder",
+      "provider_id": "qwen_official",
+      "status": "excluded_pilot_ready",
+      "temperature": 0.2,
+      "timeout_sec": 180,
+      "top_p": 0.95
+    },
+    {
+      "accepted_response_models": [
+        "deepseek-chat"
+      ],
+      "api_key_env": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "base_url": "https://api.deepseek.com",
+      "max_tokens": 1400,
+      "model": "deepseek-chat",
+      "model_catalog_observation": {
+        "endpoint": "https://api.deepseek.com/models",
+        "model_observed": null,
+        "observation_date": null,
+        "status": "blocked_until_DEEPSEEK_API_KEY_is_visible"
+      },
+      "model_family_label": "DeepSeek",
+      "provider_id": "deepseek_official",
+      "status": "key_and_catalog_pending",
+      "temperature": 0.2,
+      "timeout_sec": 180,
+      "top_p": 0.95
+    }
+  ],
+  "response_framing_amendment": {
+    "accepted": [
+      "A nonempty unfenced response retained verbatim as the candidate source; syntax and prose contamination are judged by the diagnostic oracle.",
+      "Exactly one complete case-insensitive ```python fenced block with no leading or trailing text."
+    ],
+    "malformed_success_retry_allowed": false,
+    "rejected": [
+      "JSON wrappers",
+      "multiple code blocks",
+      "unlabeled or py-labeled fences",
+      "leading or trailing prose around a fence",
+      "nested or incomplete fences",
+      "NUL bytes"
+    ],
+    "salvage_or_substring_extraction_allowed": false
+  },
+  "retry_policy": {
+    "default_retry_delay_sec": 1.0,
+    "maximum_retry_after_sec": 30.0,
+    "maximum_transport_retries_per_logical_call": 1,
+    "nonretryable": [
+      "successful response with malformed framing",
+      "HTTP 4xx other than 408 and 429",
+      "model identity mismatch",
+      "diagnostic failure"
+    ],
+    "retryable": [
+      "network or timeout exception classified by httpx as a transport error",
+      "HTTP 408",
+      "HTTP 429",
+      "HTTP 5xx"
+    ],
+    "retry_after_policy": "Use a numeric Retry-After value only when it is between 0 and 30 seconds inclusive; otherwise wait one second."
+  },
+  "schema_version": 1,
+  "status": "pending_excluded_pilots"
+}
