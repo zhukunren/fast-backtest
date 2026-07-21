@@ -366,6 +366,13 @@ class FormalCampaignError(ValueError):
     """Raised when formal execution or retained evidence fails closed."""
 
 
+def _evidence_tree_files(root: Path) -> tuple[Path, ...]:
+    try:
+        return api._evidence_tree_files(root)
+    except api.OfficialApiContractError as exc:
+        raise FormalCampaignError(str(exc)) from exc
+
+
 class FormalCampaignPaused(FormalCampaignError):
     """Raised after a durable transport-pause receipt has stopped dispatch."""
 
@@ -2113,7 +2120,10 @@ def prepare_campaign(
     *,
     execution_mode: str = FORMAL_EXECUTION_MODE,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    requested_root = Path(output_root)
+    if os.path.lexists(requested_root):
+        _evidence_tree_files(requested_root)
+    root = requested_root.resolve()
     manifest_path = root / "campaign_manifest.json"
     fixed = _campaign_manifest_fixed(context, execution_mode=execution_mode)
     if manifest_path.is_file():
@@ -2242,7 +2252,9 @@ def _generation_inventory(
     root = Path(output_root)
     logical: dict[str, set[str]] = {provider_id: set() for provider_id in provider_ids}
     physical: dict[str, int] = {provider_id: 0 for provider_id in provider_ids}
-    for path in sorted(root.rglob("request.json"), key=lambda item: item.as_posix().casefold()):
+    for path in (
+        item for item in _evidence_tree_files(root) if item.name == "request.json"
+    ):
         request = _read_json(path)
         if request.get("artifact_type") != "q3_official_api_request":
             continue
@@ -3483,6 +3495,7 @@ def _freeze_terminal_index(
     candidates: list[dict[str, Any]],
 ) -> dict[str, Any]:
     root = Path(output_root)
+    evidence_files = _evidence_tree_files(root)
     index_path = root / "terminal_candidate_index.json"
     public_rows = [
         {key: value for key, value in row.items() if key not in {"source", "cell_dir"}}
@@ -3498,7 +3511,7 @@ def _freeze_terminal_index(
     }
     payload = _with_self_hash(payload, "terminal_index_sha256")
     if not index_path.exists():
-        premature = sorted(root.rglob("confirmation.json"), key=lambda item: item.as_posix().casefold())
+        premature = [path for path in evidence_files if path.name == "confirmation.json"]
         claim_root = root / "confirmation_claims"
         if premature or (claim_root.exists() and any(claim_root.iterdir())):
             raise FormalCampaignError("confirmation evidence predates the terminal candidate index")
@@ -3515,7 +3528,9 @@ def freeze_campaign_deviations(
 ) -> dict[str, Any]:
     if type(campaign_incomplete) is not bool:
         raise FormalCampaignError("campaign_incomplete declaration must be boolean")
-    root = Path(output_root).resolve()
+    requested_root = Path(output_root)
+    _evidence_tree_files(requested_root)
+    root = requested_root.resolve()
     if (root / "terminal_candidate_index.json").exists() or (root / "custodian_release.json").exists():
         raise FormalCampaignError("campaign deviations must be frozen before terminal-index release")
     generation_path = root / "generation_stage.json"
@@ -4206,7 +4221,9 @@ def run_confirmation_stage(
 
 
 def _post_campaign_binding(output_root: Path) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    requested_root = Path(output_root)
+    evidence_files = _evidence_tree_files(requested_root)
+    root = requested_root.resolve()
     manifest_path = root / "campaign_manifest.json"
     _campaign_manifest(root)
     stage_specs = (
@@ -4236,9 +4253,8 @@ def _post_campaign_binding(output_root: Path) -> dict[str, Any]:
     projection: list[dict[str, str]] = []
     request_dirs: set[Path] = set()
     attempt_dirs: set[Path] = set()
-    for request_path in sorted(
-        root.rglob("request.json"),
-        key=lambda item: item.as_posix().casefold(),
+    for request_path in (
+        path for path in evidence_files if path.name == "request.json"
     ):
         request, digest = _read_json_snapshot(request_path)
         if request.get("artifact_type") != "q3_official_api_request":
@@ -4251,9 +4267,8 @@ def _post_campaign_binding(output_root: Path) -> dict[str, Any]:
             }
         )
     finished_values: list[datetime] = []
-    for attempt_path in sorted(
-        root.rglob("attempt.json"),
-        key=lambda item: item.as_posix().casefold(),
+    for attempt_path in (
+        path for path in evidence_files if path.name == "attempt.json"
     ):
         attempt, digest = _read_json_snapshot(attempt_path)
         if (
@@ -4366,13 +4381,18 @@ def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[s
     logical: dict[str, set[str]] = {provider: set() for provider in provider_ids}
     rows: list[dict[str, Any]] = []
     request_dirs: set[Path] = set()
-    for request_path in sorted(root.rglob("request.json"), key=lambda item: item.as_posix().casefold()):
+    evidence_files = _evidence_tree_files(root)
+    for request_path in (
+        path for path in evidence_files if path.name == "request.json"
+    ):
         request = _read_json(request_path)
         if request.get("artifact_type") == "q3_official_api_request":
             request_dirs.add(request_path.parent.resolve())
     attempt_dirs: set[Path] = set()
     usage_complete = True
-    for path in sorted(root.rglob("attempt.json"), key=lambda item: item.as_posix().casefold()):
+    for path in (
+        item for item in evidence_files if item.name == "attempt.json"
+    ):
         attempt_dirs.add(path.parent.resolve())
         attempt = _read_json(path)
         provider = str(attempt.get("provider_id") or "")
@@ -4790,8 +4810,8 @@ def _freeze_provider_identity_gate(
 def _recursive_manifest(root: Path, excluded: set[Path]) -> list[dict[str, Any]]:
     excluded_resolved = {path.resolve() for path in excluded}
     rows: list[dict[str, Any]] = []
-    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().casefold()):
-        if not path.is_file() or path.resolve() in excluded_resolved:
+    for path in _evidence_tree_files(root):
+        if path.resolve() in excluded_resolved:
             continue
         rows.append(
             {

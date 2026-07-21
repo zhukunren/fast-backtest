@@ -1,1 +1,2 @@
 *.pdf -diff
+paper/control_plane/provider_manifests/*_official_catalog_*.json text eol=lf

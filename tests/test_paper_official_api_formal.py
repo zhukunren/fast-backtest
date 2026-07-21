@@ -3,7 +3,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -2373,6 +2375,45 @@ def test_deviations_phase_rejects_non_strict_declaration(tmp_path: Path) -> None
     }
     with pytest.raises(formal.FormalCampaignError, match="declaration is invalid"):
         formal._campaign_deviation_declaration_rows(declaration)
+
+
+@pytest.mark.parametrize("consumer", ("inventory", "ledger", "manifest"))
+def test_formal_recursive_consumers_reject_linked_evidence(
+    tmp_path: Path,
+    consumer: str,
+) -> None:
+    root = tmp_path / "campaign"
+    target = tmp_path / "external_evidence"
+    root.mkdir()
+    target.mkdir()
+    (target / "evidence.txt").write_text("external", encoding="utf-8")
+    link = root / "linked_evidence"
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.skip("Windows junction creation is unavailable")
+    else:
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            pytest.skip(f"symbolic links are unavailable: {type(exc).__name__}")
+    try:
+        with pytest.raises(formal.FormalCampaignError, match="link or reparse point"):
+            if consumer == "inventory":
+                formal._generation_inventory(root, ("provider",))
+            elif consumer == "ledger":
+                formal.build_token_ledger(root, ("provider",))
+            else:
+                formal._recursive_manifest(root, set())
+    finally:
+        if os.name == "nt":
+            link.rmdir()
+        else:
+            link.unlink()
 
 
 def test_five_transport_failures_create_owned_pause_receipt(tmp_path: Path) -> None:

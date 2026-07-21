@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -495,6 +497,126 @@ def test_cell_resume_rejects_unbound_attempt_evidence(tmp_path: Path) -> None:
 
     with pytest.raises(api.OfficialApiContractError, match="unbound evidence"):
         api.run_api_cell(**kwargs, transport=FakeTransport([]))
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "as_directory"),
+    (
+        ("extra.txt", False),
+        ("attempts/extra.txt", False),
+        ("attempts/a02", True),
+        ("confirmation.json", True),
+    ),
+)
+def test_cell_resume_rejects_unbound_cell_entries(
+    tmp_path: Path,
+    relative_path: str,
+    as_directory: bool,
+) -> None:
+    cell_dir = tmp_path / relative_path.replace("/", "_")
+    kwargs = {
+        "cell_dir": cell_dir,
+        "prompt": "prompt",
+        "request_seed": 7,
+        "config": _config(),
+        "api_key": "synthetic-secret",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
+        "evaluator": _report,
+    }
+    api.run_api_cell(
+        **kwargs,
+        transport=FakeTransport(
+            [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+        ),
+    )
+    unbound_path = cell_dir / Path(relative_path)
+    if as_directory:
+        unbound_path.mkdir()
+    else:
+        unbound_path.write_text("unbound", encoding="utf-8")
+
+    with pytest.raises(api.OfficialApiContractError, match="unbound"):
+        api.run_api_cell(**kwargs, transport=FakeTransport([]))
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "is_directory"),
+    (
+        ("attempts", True),
+        ("attempts/a01", True),
+        ("attempts/a01/attempt.json", False),
+        ("cell.json", False),
+    ),
+)
+def test_cell_resume_rejects_linked_evidence(
+    tmp_path: Path,
+    relative_path: str,
+    is_directory: bool,
+) -> None:
+    cell_dir = tmp_path / relative_path.replace("/", "_")
+    kwargs = {
+        "cell_dir": cell_dir,
+        "prompt": "prompt",
+        "request_seed": 7,
+        "config": _config(),
+        "api_key": "synthetic-secret",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
+        "evaluator": _report,
+    }
+    api.run_api_cell(
+        **kwargs,
+        transport=FakeTransport(
+            [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+        ),
+    )
+    link = cell_dir / Path(relative_path)
+    target = tmp_path / f"external_{relative_path.replace('/', '_')}"
+    link.rename(target)
+    try:
+        link.symlink_to(target, target_is_directory=is_directory)
+    except (NotImplementedError, OSError) as exc:
+        target.rename(link)
+        pytest.skip(f"symbolic links are unavailable: {type(exc).__name__}")
+
+    with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
+        api.run_api_cell(**kwargs, transport=FakeTransport([]))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction regression")
+def test_cell_resume_rejects_windows_junction(tmp_path: Path) -> None:
+    cell_dir = tmp_path / "junction_cell"
+    kwargs = {
+        "cell_dir": cell_dir,
+        "prompt": "prompt",
+        "request_seed": 7,
+        "config": _config(),
+        "api_key": "synthetic-secret",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
+        "evaluator": _report,
+    }
+    api.run_api_cell(
+        **kwargs,
+        transport=FakeTransport(
+            [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+        ),
+    )
+    junction = cell_dir / "attempts"
+    target = tmp_path / "external_attempts"
+    junction.rename(target)
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(target)],
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        target.rename(junction)
+        pytest.skip("Windows junction creation is unavailable")
+    try:
+        assert junction.is_junction()
+        with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
+            api.run_api_cell(**kwargs, transport=FakeTransport([]))
+    finally:
+        junction.rmdir()
 
 
 def test_cell_resume_scans_bound_cell_artifact_for_secret(tmp_path: Path) -> None:

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -192,6 +193,72 @@ def _read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise OfficialApiContractError(f"JSON artifact must be an object: {path}")
     return value
+
+
+def _metadata_is_link_or_reparse(metadata: os.stat_result) -> bool:
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+    return stat.S_ISLNK(metadata.st_mode) or bool(
+        getattr(metadata, "st_file_attributes", 0) & reparse_flag
+    )
+
+
+def _evidence_tree_files(root: Path) -> tuple[Path, ...]:
+    """Return regular evidence files without following links or reparse points."""
+    root = Path(root)
+    try:
+        root_metadata = root.lstat()
+    except OSError as exc:
+        raise OfficialApiContractError(f"evidence root is unavailable: {root}: {exc}") from exc
+    if _metadata_is_link_or_reparse(root_metadata):
+        raise OfficialApiContractError(
+            f"evidence path is a link or reparse point: {root}"
+        )
+    if not stat.S_ISDIR(root_metadata.st_mode):
+        raise OfficialApiContractError(f"evidence root is not a directory: {root}")
+    try:
+        resolved_root = root.resolve(strict=True)
+    except OSError as exc:
+        raise OfficialApiContractError(f"evidence root is unavailable: {root}: {exc}") from exc
+
+    files: list[Path] = []
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        try:
+            entries = sorted(current.iterdir(), key=lambda item: item.name.casefold())
+        except OSError as exc:
+            raise OfficialApiContractError(
+                f"cannot enumerate evidence directory: {current}: {exc}"
+            ) from exc
+        directories: list[Path] = []
+        for path in entries:
+            try:
+                metadata = path.lstat()
+            except OSError as exc:
+                raise OfficialApiContractError(
+                    f"evidence path is unavailable: {path}: {exc}"
+                ) from exc
+            if _metadata_is_link_or_reparse(metadata):
+                raise OfficialApiContractError(
+                    f"evidence path is a link or reparse point: {path}"
+                )
+            try:
+                resolved = path.resolve(strict=True)
+                resolved.relative_to(resolved_root)
+            except (OSError, ValueError) as exc:
+                raise OfficialApiContractError(
+                    f"evidence path escapes its root or is unavailable: {path}"
+                ) from exc
+            if stat.S_ISDIR(metadata.st_mode):
+                directories.append(path)
+            elif stat.S_ISREG(metadata.st_mode):
+                files.append(path)
+            else:
+                raise OfficialApiContractError(
+                    f"evidence path is not a regular file or directory: {path}"
+                )
+        pending.extend(reversed(directories))
+    return tuple(sorted(files, key=lambda item: item.as_posix().casefold()))
 
 
 def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -626,8 +693,7 @@ def _redact_secret_text(value: object, secret: str) -> tuple[str, bool]:
 
 
 def _assert_secret_absent(root: Path, secret: str) -> None:
-    files = [path for path in root.rglob("*") if path.is_file()]
-    _assert_secret_absent_files(files, secret)
+    _assert_secret_absent_files(_evidence_tree_files(root), secret)
 
 
 def _assert_secret_absent_files(paths: Sequence[Path], secret: str) -> None:
@@ -894,6 +960,7 @@ def _validate_api_attempt(
     api_key: str,
     api_key_env_used: str,
 ) -> dict[str, Any]:
+    _evidence_tree_files(attempt_dir)
     prompt_path = attempt_dir / "prompt.txt"
     request_path = attempt_dir / "request.json"
     body_path = attempt_dir / "response_body.bin"
@@ -1056,9 +1123,13 @@ def _validate_api_cell(
     transport_retries: int,
 ) -> dict[str, Any]:
     retry_budget = _validate_transport_retries(transport_retries)
+    _evidence_tree_files(cell_dir)
     terminal_path = cell_dir / "cell.json"
     terminal = _read_json(terminal_path)
-    cell_entries = {path.name: path for path in cell_dir.iterdir()}
+    cell_entries = {
+        path.name: path
+        for path in sorted(cell_dir.iterdir(), key=lambda item: item.name.casefold())
+    }
     allowed_cell_entries = {
         "attempts",
         "cell.json",
@@ -1173,6 +1244,8 @@ def run_api_cell(
 ) -> dict[str, Any]:
     retry_budget = _validate_transport_retries(transport_retries)
     terminal_path = cell_dir / "cell.json"
+    if os.path.lexists(cell_dir):
+        _evidence_tree_files(cell_dir)
     if terminal_path.is_file():
         return _validate_api_cell(
             cell_dir=cell_dir,
@@ -1332,7 +1405,20 @@ def run_repair_blocks(
             task_id=block.task_id,
             replicate=block.replicate,
         )
-        initial = _read_json(initial_dir / "cell.json")
+        initial = _validate_api_cell(
+            cell_dir=initial_dir,
+            prompt=build_prompt(task_by_id[block.task_id], arm="contract_one_shot"),
+            request_seed=local._stable_seed(
+                config.identity_sha256,
+                block.task_id,
+                block.replicate,
+                "contract_one_shot",
+            ),
+            config=config,
+            api_key=api_key,
+            api_key_env_used=api_key_env_used,
+            transport_retries=1,
+        )
         repair_dir = q3._cell_dir(
             output_root,
             model_id=identity,
@@ -1340,6 +1426,8 @@ def run_repair_blocks(
             task_id=block.task_id,
             replicate=block.replicate,
         )
+        if os.path.lexists(repair_dir):
+            _evidence_tree_files(repair_dir)
         terminal_path = repair_dir / "cell.json"
         existing = _read_json(terminal_path) if terminal_path.is_file() else None
         if existing is not None:
@@ -1461,6 +1549,7 @@ def _terminal_candidates(
                 replicate=block.replicate,
             )
             terminal_path = cell_dir / "cell.json"
+            _evidence_tree_files(cell_dir)
             terminal = _read_json(terminal_path)
             if arm == q3.REPAIR_ARM:
                 source = str(terminal.get("final_source") or "")
@@ -1509,10 +1598,16 @@ def _validate_pilot_generic_claim(
     config: ProviderConfig,
     experiment_bindings: Mapping[str, str],
 ) -> dict[str, Any]:
+    _evidence_tree_files(claim_dir)
     request_path = claim_dir / "request.json"
     report_path = claim_dir / "report.json"
     claim_path = claim_dir / "claim.json"
-    if any(not path.is_file() for path in (request_path, report_path, claim_path)):
+    expected_entries = sorted(
+        (path.name for path in (request_path, report_path, claim_path)),
+        key=str.casefold,
+    )
+    actual_entries = sorted((path.name for path in claim_dir.iterdir()), key=str.casefold)
+    if actual_entries != expected_entries:
         raise OfficialApiContractError(f"confirmation claim evidence is incomplete: {claim_dir}")
     expected_request = {
         "artifact_type": "q3_official_api_pilot_generic_confirmation_request",
@@ -1718,8 +1813,8 @@ def run_pilot_generic_confirmation(
 def _evidence_manifest(root: Path, *, excluded: set[Path] | None = None) -> list[dict[str, Any]]:
     excluded_resolved = {path.resolve() for path in (excluded or set())}
     rows: list[dict[str, Any]] = []
-    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().casefold()):
-        if not path.is_file() or path.resolve() in excluded_resolved:
+    for path in _evidence_tree_files(root):
+        if path.resolve() in excluded_resolved:
             continue
         rows.append(
             {
@@ -1735,7 +1830,9 @@ def _http_attempt_ledger(root: Path) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     usage_complete = True
-    for path in sorted(root.rglob("attempt.json"), key=lambda item: item.as_posix().casefold()):
+    for path in (
+        item for item in _evidence_tree_files(root) if item.name == "attempt.json"
+    ):
         attempt = _read_json(path)
         usage = attempt.get("usage")
         errors = attempt.get("usage_binding_errors")
