@@ -380,6 +380,12 @@ def _assert_path_components_no_links(path: Path) -> None:
         raise FormalCampaignError(str(exc)) from exc
 
 
+def _resolved_evidence_root(path: Path) -> Path:
+    requested = Path(path)
+    _assert_path_components_no_links(requested)
+    return requested.resolve()
+
+
 class FormalCampaignPaused(FormalCampaignError):
     """Raised after a durable transport-pause receipt has stopped dispatch."""
 
@@ -2800,7 +2806,7 @@ def run_one_shot_stage(
     cell_validator: Callable[..., dict[str, Any]] = api._validate_api_cell,
     sleeper: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     manifest_path = root / "campaign_manifest.json"
     _assert_execution_dependencies(
         root,
@@ -3180,7 +3186,7 @@ def run_generation_stage(
     cell_validator: Callable[..., dict[str, Any]] = api._validate_api_cell,
     repair_validator: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     manifest_path = root / "campaign_manifest.json"
     _assert_execution_dependencies(
         root,
@@ -3321,7 +3327,7 @@ def run_repair_stage(
     repair_runner: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
     sleeper: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     manifest_path = root / "campaign_manifest.json"
     _assert_execution_dependencies(
         root,
@@ -3675,7 +3681,7 @@ def freeze_terminal_index_stage(
     repair_validator: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
     post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     _assert_execution_dependencies(
         root,
         evaluator=evaluator,
@@ -4101,7 +4107,7 @@ def run_confirmation_stage(
     custodian_release_path: Path | None = None,
     post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     manifest_path = root / "campaign_manifest.json"
     terminal_index = freeze_terminal_index_stage(
         context,
@@ -4699,7 +4705,7 @@ def _archive_provider_catalog(
 ) -> dict[str, Any]:
     if phase not in {"pre_campaign", "post_campaign"}:
         raise FormalCampaignError(f"unsupported provider catalog evidence phase: {phase}")
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     destination = (
         root
         / "provider_catalogs"
@@ -4855,7 +4861,7 @@ def finalize_campaign(
     custodian_release_path: Path | None = None,
     post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    root = _resolved_evidence_root(output_root)
     _assert_campaign_window(root)
     confirmation = run_confirmation_stage(
         context,
