@@ -471,6 +471,58 @@ def test_cell_resume_rejects_tampered_retained_body(tmp_path: Path) -> None:
         api.run_api_cell(**kwargs, transport=FakeTransport([]))
 
 
+def test_cell_resume_rejects_unbound_attempt_evidence(tmp_path: Path) -> None:
+    cell_dir = tmp_path / "cell"
+    kwargs = {
+        "cell_dir": cell_dir,
+        "prompt": "prompt",
+        "request_seed": 7,
+        "config": _config(),
+        "api_key": "synthetic-secret",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
+        "evaluator": _report,
+    }
+    api.run_api_cell(
+        **kwargs,
+        transport=FakeTransport(
+            [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+        ),
+    )
+    (cell_dir / "attempts" / "a01" / "unbound.txt").write_text(
+        "synthetic-secret",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(api.OfficialApiContractError, match="unbound evidence"):
+        api.run_api_cell(**kwargs, transport=FakeTransport([]))
+
+
+def test_cell_resume_scans_bound_cell_artifact_for_secret(tmp_path: Path) -> None:
+    cell_dir = tmp_path / "cell"
+    kwargs = {
+        "cell_dir": cell_dir,
+        "prompt": "prompt",
+        "request_seed": 7,
+        "config": _config(),
+        "api_key": "synthetic-secret",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
+        "evaluator": _report,
+    }
+    api.run_api_cell(
+        **kwargs,
+        transport=FakeTransport(
+            [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+        ),
+    )
+    terminal_path = cell_dir / "cell.json"
+    terminal = json.loads(terminal_path.read_text(encoding="utf-8"))
+    terminal["unbound_note"] = "synthetic-secret"
+    terminal_path.write_text(json.dumps(terminal), encoding="utf-8")
+
+    with pytest.raises(api.OfficialApiContractError, match="API key leaked"):
+        api.run_api_cell(**kwargs, transport=FakeTransport([]))
+
+
 @pytest.mark.parametrize("tampered_artifact", ["body", "headers"])
 def test_cell_resume_rebuilds_provider_identity_after_hash_recomputation(
     tmp_path: Path,

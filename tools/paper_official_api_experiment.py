@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -626,11 +626,16 @@ def _redact_secret_text(value: object, secret: str) -> tuple[str, bool]:
 
 
 def _assert_secret_absent(root: Path, secret: str) -> None:
+    files = [path for path in root.rglob("*") if path.is_file()]
+    _assert_secret_absent_files(files, secret)
+
+
+def _assert_secret_absent_files(paths: Sequence[Path], secret: str) -> None:
     needle = secret.encode("utf-8")
     if not needle:
         raise OfficialApiContractError("API key is empty")
-    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().casefold()):
-        if path.is_file() and needle in path.read_bytes():
+    for path in sorted(paths, key=lambda item: item.as_posix().casefold()):
+        if needle in path.read_bytes():
             raise OfficialApiContractError(f"API key leaked into evidence artifact: {path}")
 
 
@@ -865,8 +870,18 @@ def run_api_attempt(
         "usage_binding_errors": usage_errors,
     }
     _require_secret_absent_from_value("attempt evidence", result, api_key)
-    _write_json(attempt_dir / "attempt.json", result)
-    _assert_secret_absent(attempt_dir, api_key)
+    attempt_path = attempt_dir / "attempt.json"
+    _write_json(attempt_path, result)
+    _assert_secret_absent_files(
+        (
+            attempt_dir / "prompt.txt",
+            attempt_dir / "request.json",
+            attempt_dir / "response_body.bin",
+            attempt_dir / "response_headers.json",
+            attempt_path,
+        ),
+        api_key,
+    )
     return result
 
 
@@ -887,6 +902,10 @@ def _validate_api_attempt(
     required = (prompt_path, request_path, body_path, headers_path, attempt_path)
     if any(not path.is_file() for path in required):
         raise OfficialApiContractError(f"attempt evidence is incomplete: {attempt_dir}")
+    expected_entries = sorted((path.name for path in required), key=str.casefold)
+    actual_entries = sorted((path.name for path in attempt_dir.iterdir()), key=str.casefold)
+    if actual_entries != expected_entries:
+        raise OfficialApiContractError(f"attempt contains unbound evidence: {attempt_dir}")
     prompt_bytes = prompt.encode("utf-8")
     if prompt_path.read_bytes() != prompt_bytes:
         raise OfficialApiContractError(f"attempt prompt differs from current prompt: {attempt_dir}")
@@ -996,7 +1015,7 @@ def _validate_api_attempt(
     received_hash = str(result.get("response_body_received_sha256") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", received_hash):
         raise OfficialApiContractError(f"attempt received-body hash is invalid: {attempt_dir}")
-    _assert_secret_absent(attempt_dir, api_key)
+    _assert_secret_absent_files(required, api_key)
     return result
 
 
@@ -1039,6 +1058,26 @@ def _validate_api_cell(
     retry_budget = _validate_transport_retries(transport_retries)
     terminal_path = cell_dir / "cell.json"
     terminal = _read_json(terminal_path)
+    cell_entries = {path.name: path for path in cell_dir.iterdir()}
+    allowed_cell_entries = {
+        "attempts",
+        "cell.json",
+        "confirmation.json",
+        "pilot_generic_confirmation.json",
+    }
+    if (
+        "attempts" not in cell_entries
+        or not cell_entries["attempts"].is_dir()
+        or "cell.json" not in cell_entries
+        or not cell_entries["cell.json"].is_file()
+        or set(cell_entries) - allowed_cell_entries
+        or any(
+            not path.is_file()
+            for name, path in cell_entries.items()
+            if name != "attempts"
+        )
+    ):
+        raise OfficialApiContractError(f"cell contains unbound evidence: {cell_dir}")
     if terminal.get("artifact_type") != "q3_official_api_cell" or terminal.get("schema_version") != 1:
         raise OfficialApiContractError(f"cell artifact type or schema differs: {cell_dir}")
     attempts = terminal.get("attempts")
@@ -1078,11 +1117,11 @@ def _validate_api_cell(
     if attempts != expected_attempt_rows:
         raise OfficialApiContractError(f"cell attempt hashes or states differ: {cell_dir}")
     expected_dirs = [f"a{number:02d}" for number in range(1, len(attempts) + 1)]
-    actual_dirs = sorted(
-        (path.name for path in (cell_dir / "attempts").iterdir() if path.is_dir()),
+    actual_attempt_entries = sorted(
+        (path.name for path in (cell_dir / "attempts").iterdir()),
         key=str.casefold,
     )
-    if actual_dirs != expected_dirs:
+    if actual_attempt_entries != expected_dirs:
         raise OfficialApiContractError(f"cell contains unbound attempt directories: {cell_dir}")
     for index, prior in enumerate(validated[:-1]):
         if (
@@ -1112,7 +1151,10 @@ def _validate_api_cell(
     for key, expected in fixed_bindings.items():
         if terminal.get(key) != expected:
             raise OfficialApiContractError(f"cell {key} binding differs: {cell_dir}")
-    _assert_secret_absent(cell_dir, api_key)
+    _assert_secret_absent_files(
+        tuple(path for path in cell_entries.values() if path.is_file()),
+        api_key,
+    )
     return terminal
 
 

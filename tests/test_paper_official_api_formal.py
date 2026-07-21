@@ -30,6 +30,22 @@ RUNTIME_ORACLE = ROOT / "tools" / "paper_runtime_conformance.py"
 FORMAL_RUNNER = Path(formal.__file__).resolve()
 A002 = ROOT / "paper" / "control_plane" / "q3_official_api_amendment_002.json"
 A002G = ROOT / "paper" / "control_plane" / "q3_official_api_amendment_002g.json"
+RETAINED_A002K_FILE_SHA256 = (
+    "ddc4e116620a6c6d8b9b92c859ea2510e7d175b5daca25989f95eed2a1adfa56"
+)
+RETAINED_A002K_SELF_SHA256 = (
+    "7dc4ab4116d4dfd2b8ffa8b372c7a7737de8198d47732cb829d54a35ad9e6b06"
+)
+RETAINED_CATALOG_HASHES = {
+    "deepseek_official": {
+        "file_sha256": "210171a38b9ffbee0535cb701ec8cb6db4fcf7b2f20914c4848ab7a418628ba3",
+        "manifest_sha256": "5814d8824df7a8ff46ee38c827516a5270b0b81020b165722daeb464a2ff4a72",
+    },
+    "qwen_official": {
+        "file_sha256": "be46c7f2f8fee87075da2ca9594bf9ea656057ea01ee382a9a7c6201b9c1198b",
+        "manifest_sha256": "7f74a258f45b02c2457246b23f54b0959f94eb94140f5e3fd574c8df41330d2a",
+    },
+}
 TEST_A003_FROZEN_AT_UTC = "2026-07-19T13:00:00Z"
 TEST_FIXTURE_COMMITMENT_SALT = hashlib.sha256(
     b"offline-formal-custodian-fixture-salt"
@@ -1265,6 +1281,12 @@ def test_retained_deepseek_fresh_catalog_validates_after_collector_evolves() -> 
     manifest = json.loads(catalog_path.read_text(encoding="utf-8"))
 
     assert catalog_path.name == "deepseek_official_catalog_20260720.json"
+    assert q3._sha256_file(catalog_path) == RETAINED_CATALOG_HASHES[
+        "deepseek_official"
+    ]["file_sha256"]
+    assert manifest["manifest_sha256"] == RETAINED_CATALOG_HASHES[
+        "deepseek_official"
+    ]["manifest_sha256"]
     assert manifest["collector_file_sha256"] != q3._sha256_file(
         formal.DEFAULT_CATALOG_COLLECTOR
     )
@@ -1288,6 +1310,104 @@ def test_retained_deepseek_fresh_catalog_validates_after_collector_evolves() -> 
 
     assert validated["deepseek_official"]["http_status"] == 200
     assert validated["deepseek_official"]["selected_request_model_observed"] is True
+
+
+def test_retained_qwen_fresh_catalog_validates_with_current_collector() -> None:
+    provider_row = next(
+        row for row in _provider_rows() if row["provider_id"] == "qwen_official"
+    )
+    config = api.provider_config({"providers": [provider_row]}, "qwen_official")
+    catalog_path = formal.DEFAULT_QWEN_CATALOG
+    authorization_path = formal.DEFAULT_PILOT_FREEZE_AMENDMENT
+    manifest = json.loads(catalog_path.read_text(encoding="utf-8"))
+
+    assert catalog_path.name == "qwen_official_catalog_20260721.json"
+    assert q3._sha256_file(catalog_path) == RETAINED_CATALOG_HASHES[
+        "qwen_official"
+    ]["file_sha256"]
+    assert manifest["manifest_sha256"] == RETAINED_CATALOG_HASHES[
+        "qwen_official"
+    ]["manifest_sha256"]
+    assert manifest["collector_file_sha256"] == q3._sha256_file(
+        formal.DEFAULT_CATALOG_COLLECTOR
+    )
+    validated = formal._validate_catalog_bindings(
+        (config,),
+        {
+            "qwen_catalog": {
+                "path": str(catalog_path.resolve()),
+                "sha256": q3._sha256_file(catalog_path),
+            },
+            "pilot_freeze_amendment": {
+                "path": str(authorization_path.resolve()),
+                "sha256": q3._sha256_file(authorization_path),
+            },
+            "catalog_collector": {
+                "path": str(formal.DEFAULT_CATALOG_COLLECTOR.resolve()),
+                "sha256": q3._sha256_file(formal.DEFAULT_CATALOG_COLLECTOR),
+            },
+        },
+    )
+
+    assert validated["qwen_official"]["http_status"] == 200
+    assert validated["qwen_official"]["selected_request_model_observed"] is True
+
+
+def test_retained_pre_schedule_catalog_pair_is_pinned_and_validates() -> None:
+    configs = tuple(
+        api.provider_config({"providers": [row]}, str(row["provider_id"]))
+        for row in _provider_rows()
+    )
+    authorization_path = formal.DEFAULT_PILOT_FREEZE_AMENDMENT
+    authorization = json.loads(authorization_path.read_text(encoding="utf-8"))
+    assert q3._sha256_file(authorization_path) == RETAINED_A002K_FILE_SHA256
+    assert authorization["amendment_sha256"] == RETAINED_A002K_SELF_SHA256
+    assert authorization["amendment_sha256"] == q3._stable_hash(
+        {
+            key: value
+            for key, value in authorization.items()
+            if key != "amendment_sha256"
+        }
+    )
+
+    catalog_paths = {
+        "deepseek_official": formal.DEFAULT_DEEPSEEK_CATALOG,
+        "qwen_official": formal.DEFAULT_QWEN_CATALOG,
+    }
+    frozen_sources: dict[str, dict[str, str]] = {
+        "pilot_freeze_amendment": {
+            "path": str(authorization_path.resolve()),
+            "sha256": RETAINED_A002K_FILE_SHA256,
+        },
+        "catalog_collector": {
+            "path": str(formal.DEFAULT_CATALOG_COLLECTOR.resolve()),
+            "sha256": q3._sha256_file(formal.DEFAULT_CATALOG_COLLECTOR),
+        },
+    }
+    for provider_id, catalog_path in catalog_paths.items():
+        expected = RETAINED_CATALOG_HASHES[provider_id]
+        manifest = json.loads(catalog_path.read_text(encoding="utf-8"))
+        assert q3._sha256_file(catalog_path) == expected["file_sha256"]
+        assert manifest["manifest_sha256"] == expected["manifest_sha256"]
+        assert manifest["manifest_sha256"] == q3._stable_hash(
+            {
+                key: value
+                for key, value in manifest.items()
+                if key != "manifest_sha256"
+            }
+        )
+        frozen_sources[f"{provider_id.removesuffix('_official')}_catalog"] = {
+            "path": str(catalog_path.resolve()),
+            "sha256": expected["file_sha256"],
+        }
+
+    validated = formal._validate_catalog_bindings(configs, frozen_sources)
+    assert set(validated) == set(formal.REQUIRED_PROVIDER_IDS)
+    assert all(
+        manifest["http_status"] == 200
+        and manifest["selected_request_model_observed"] is True
+        for manifest in validated.values()
+    )
 
 
 def test_post_campaign_catalogs_must_postdate_the_global_last_attempt(

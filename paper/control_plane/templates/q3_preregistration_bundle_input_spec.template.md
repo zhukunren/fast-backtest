@@ -20,12 +20,11 @@ authenticated catalog observations only; formal generation remains locked.
 Do not build or upload the evidentiary archive until the implementation and
 tests are frozen and both provider catalogs have been refreshed under A002k.
 The catalog collector and its offline tests are included as frozen sources.
-The adjacent JSON currently names
-`qwen_official_catalog_PENDING.json` as a deliberately absent fail-closed
-sentinel. After the author records the one fresh authenticated Qwen catalog,
-replace that source path and `DEFAULT_QWEN_CATALOG` in the formal runner with
-the exact immutable dated artifact path, then rerun the focused tests before
-computing a fingerprint. Do not create a dummy file at the sentinel path.
+The adjacent JSON binds the retained dated DeepSeek and Qwen observations at
+`deepseek_official_catalog_20260720.json` and
+`qwen_official_catalog_20260721.json`. Revalidate both immutable artifacts and
+their exact formal-runner bindings before computing a fingerprint; do not
+replace either observation in place.
 If a source path changes, update this template before the
 external registration. The design fingerprint is computed from the exact
 source bytes at build time; this template does not contain or predeclare that

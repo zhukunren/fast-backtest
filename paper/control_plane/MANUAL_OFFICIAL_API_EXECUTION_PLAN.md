@@ -14,7 +14,8 @@ passes the repository validators.
 | --- | --- | --- |
 | A002k | Self-hash locally verified; immutable | Author rechecks before freeze |
 | DeepSeek pre-schedule catalog | Retained and locally validated | Do not repeat this request |
-| Qwen pre-schedule catalog | Missing | Author performs one read-only request |
+| Qwen pre-schedule catalog | Retained and locally validated | Do not repeat this request |
+| Two-provider catalog pair | Complete for the pre-schedule gate | Revalidate before fingerprinting |
 | Deterministic preregistration bundle | Missing | Author builds after final source freeze |
 | OSF Registration or published Zenodo record | Missing | Author creates and independently re-downloads it |
 | Independent custodian commitment | Missing | Real independent custodian |
@@ -30,6 +31,9 @@ passes the repository validators.
    variable names may appear in commands or evidence.
 2. Qwen uses `DASHSCOPE_API_KEY`; `QWEN_API_KEY` is not an alias. DeepSeek uses
    `DEEPSEEK_API_KEY`.
+   The immutable excluded Qwen pilot records the legacy name `QWEN_API_KEY`
+   as historical metadata only. The validator may recognize that exact bound
+   record, but no current catalog or generation path resolves or accepts it.
 3. Excluded pilots never enter the formal denominator. No formal cell may be
    generated before A003 and its derived schedule exist.
 4. Do not edit A002k. A003 must be a new successor with real bindings and its
@@ -37,15 +41,15 @@ passes the repository validators.
 5. Do not type estimates into the manuscript. Populate result macros only from
    a validated, self-hashed analysis reconstructed from the campaign tree.
 
-## 0. Close the remaining offline command surface
+## 0. Verify the offline command surface
 
-Before building the preregistration fingerprint, add and test a deterministic
-CLI entry point for `freeze_campaign_deviations(...)`. The formal runner already
-requires the self-hashed deviation declaration before terminal-index release,
-but its current CLI cannot create that artifact. The entry point must accept
-explicit deviation and interruption data and must preserve the existing
-write-once validation rules. Do not substitute an improvised campaign-time
-one-liner.
+The repository now exposes and tests both campaign-time offline transitions
+that were previously missing from the CLI: `--phase deviations` freezes an
+explicit strict declaration without resolving provider credentials, and
+`--reviewed-input` combines semantic-enriched input with full campaign-root
+revalidation. Re-run the focused formal and analyzer tests before building the
+preregistration fingerprint. Do not substitute an improvised campaign-time
+one-liner for either command.
 
 ## 1. Refresh the author process environment
 
@@ -60,33 +64,21 @@ Test-Path Env:DEEPSEEK_API_KEY
 Both checks must return `True`. `False` is a local process-environment failure
 and stops the workflow before any network request.
 
-## 2. Complete the pre-schedule catalog pair
+## 2. Revalidate the completed pre-schedule catalog pair
 
-Do not repeat the retained DeepSeek pre-schedule request. Validate it offline:
+Do not repeat either retained pre-schedule request. Validate both immutable
+dated artifacts offline:
 
 ```powershell
 python -m pytest tests\test_paper_provider_catalog_snapshot.py `
   tests\test_paper_official_api_formal.py -q
 ```
 
-Then perform exactly one fresh authenticated Qwen catalog observation. This is
-a read-only `/models` request, not a generation experiment:
-
-```powershell
-python tools\paper_provider_catalog_snapshot.py `
-  --provider qwen_official `
-  --observation-purpose fresh_pre_schedule_revalidation
-```
-
-The collector chooses an immutable UTC-dated path. After it succeeds, replace
-`qwen_official_catalog_PENDING.json` with that exact relative path in:
-
-- `tools/paper_official_api_formal.py` (`DEFAULT_QWEN_CATALOG`)
-- `paper/control_plane/templates/q3_preregistration_bundle_input_spec.template.json`
-
-Never create a dummy file at the `PENDING` path. Rerun the catalog, formal, and
-preregistration tests after updating the path. Any non-200 response leaves the
-gate closed.
+The formal runner and preregistration input spec must bind exactly
+`deepseek_official_catalog_20260720.json` and
+`qwen_official_catalog_20260721.json`. Any hash, self-hash, authorization,
+selected-model, request-time, or collector-contract mismatch leaves the gate
+closed and must not be repaired by replacing an observation in place.
 
 ## 3. Freeze and externally register the exact design
 
@@ -181,12 +173,26 @@ python tools\paper_provider_catalog_snapshot.py `
   --campaign-root $campaignRoot `
   --output $deepseekPost
 
+$deviationDeclaration = '<reviewed deviation declaration JSON path>'
+
+python tools\paper_official_api_formal.py `
+  --phase deviations `
+  --output-root $campaignRoot `
+  --deviation-declaration $deviationDeclaration
+
 python tools\paper_official_api_formal.py `
   --phase terminal-index `
   --output-root $campaignRoot `
   --post-qwen-catalog $qwenPost `
   --post-deepseek-catalog $deepseekPost
 ```
+
+The deviation declaration must be a strict JSON object with artifact type
+`q3_official_api_campaign_deviation_declaration`, schema version 1, an explicit
+Boolean `campaign_incomplete`, and arrays named `deviations` and
+`interruption_intervals`. Record every actual event. Set
+`campaign_incomplete` to `false` only after independently confirming the full
+720-cell generation closure; the frozen output is write-once.
 
 Alias drift, response-model mismatch, missing response IDs, interrupted
 `system_fingerprint` coverage, or catalog drift closes confirmatory status.
@@ -202,6 +208,24 @@ blinded semantic-review material only through
 `paper_q3_blinded_review.py`; retain two independent first passes before
 adjudication. Missing semantic review is reported as not evaluated, not
 imputed.
+
+```powershell
+$custodianRelease = '<real independently prepared custodian release path>'
+
+python tools\paper_official_api_formal.py `
+  --phase confirmation `
+  --output-root $campaignRoot `
+  --custodian-release $custodianRelease `
+  --post-qwen-catalog $qwenPost `
+  --post-deepseek-catalog $deepseekPost
+
+python tools\paper_official_api_formal.py `
+  --phase finalize `
+  --output-root $campaignRoot `
+  --custodian-release $custodianRelease `
+  --post-qwen-catalog $qwenPost `
+  --post-deepseek-catalog $deepseekPost
+```
 
 After applying the frozen semantic-review evidence to the normalized technical
 input, reconstruct the final report in the integrated mode that revalidates the

@@ -532,7 +532,7 @@ external registration or independent timestamp.}
 \toprule
 Evidence tier & Design & Status and permitted use \\
 \midrule
-Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction and A002k records the subsequent credential-rotation attestation without retaining a credential value. A002k permits only authenticated catalog observations; generation remains closed. The post-A002k DeepSeek pre-schedule catalog is retained and locally validated. The matching fresh Qwen catalog, the resulting two-provider catalog-pair gate, external registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes remain \ConfirmatoryExecutionStatus. No treatment-effect claim. \\
+Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction and A002k records the subsequent credential-rotation attestation without retaining a credential value. A002k permits only authenticated catalog observations; generation remains closed. The post-A002k DeepSeek and Qwen pre-schedule catalogs are retained and locally validated, satisfying the two-provider catalog-pair prerequisite. External registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes remain \ConfirmatoryExecutionStatus. No treatment-effect claim. \\
 Development corpus & 20 tasks, 2 prompt conditions, 3 retained terminal responses & Completed; exploratory diagnosis of a deficient endpoint and execution design only. \\
 Implementation calibration & 17 faults plus 3 clean fixtures; 9 invalid transitions; 10 static and 10 V1 replays; local timing & Completed; fixed-corpus mechanism and same-environment repeatability claims only. \\
 Governance simulation & 20,000 paired campaigns per scenario under five policies & Completed fixed-design mechanism calibration; not preregistered deployment evidence, market evidence, or a causal estimate. \\
@@ -1180,10 +1180,11 @@ components:
   credential-governance, and audit history, including the inadmissible A002i
   attestation, the A002j correction, and the post-correction A002k rotation
   attestation; A003 and the derived schedule remain pending;
-  \item The retained and locally validated post-A002k DeepSeek catalog observation is
-  \artifact{provider_manifests/deepseek_official_catalog_20260720.json}
-  relative to the control-plane directory. The matching fresh Qwen observation
-  and therefore the required validated two-provider pair remain pending;
+  \item The retained and locally validated post-A002k DeepSeek catalog is
+  \artifact{provider_manifests/deepseek_official_catalog_20260720.json};
+  \item the retained and locally validated post-A002k Qwen catalog is
+  \artifact{provider_manifests/qwen_official_catalog_20260721.json}. Together,
+  these observations complete the pre-schedule two-provider pair;
   \item \artifact{tools/paper_q3_experiment.py}: deterministic
   counterbalanced schedule derivation;
   \item \artifact{tools/paper_official_api_formal.py}: fail-closed formal

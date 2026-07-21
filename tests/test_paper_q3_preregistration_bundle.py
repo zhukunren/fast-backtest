@@ -439,12 +439,7 @@ def test_repository_template_covers_current_formal_sources_and_final_pilots(
         for entry in entries
         if not (root / Path(entry.source_path)).resolve().is_file()
     ]
-    if missing_entry_ids:
-        assert missing_entry_ids == ["qwen_catalog"]
-        assert formal.DEFAULT_QWEN_CATALOG.name == (
-            "qwen_official_catalog_PENDING.json"
-        )
-        return
+    assert missing_entry_ids == []
 
     fingerprint = create_design_fingerprint(root, entries)
     assert len(entries) == 28

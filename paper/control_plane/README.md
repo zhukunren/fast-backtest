@@ -100,23 +100,25 @@ investment suitability, and general model superiority are not endpoints.
 The formal toolchain is:
 
 - `tools/paper_official_api_formal.py`: post-A003 schedule derivation, unified
-  generation, bounded repair, persistent transport pauses, 720-cell barrier,
-  custodian release, task-aware hidden confirmation, and recursive evidence.
+  generation, bounded repair, persistent transport pauses, explicit deviation
+  freeze, 720-cell barrier, custodian release, task-aware hidden confirmation,
+  and recursive evidence.
 - `tools/paper_q3_official_analysis.py`: reconstructs a complete campaign from
   retained evidence, directly replays the external-registration metadata,
   archive re-download, frozen-source coverage, and registration/A003/campaign
-  time order, and alone may issue a confirmatory report; a bare input file
-  produces descriptive, non-confirmatory output.
+  time order, and alone may issue a confirmatory report. Its integrated mode
+  revalidates a campaign root while accepting reviewed semantic fields; a bare
+  input file produces descriptive, non-confirmatory output.
 - `tools/paper_q3_blinded_review.py`: exports provider/arm-hidden review items,
   freezes two independent first passes, and retains adjudication provenance.
 - `tools/paper_q3_preregistration_bundle.py`: builds and verifies a
   deterministic allowlisted ZIP and accepts only an OSF Registration or a
   published Zenodo record with an independently downloaded matching archive.
 
-Formal generation remains locked. A002k has completed only the
-credential-governance predecessor condition and permits authenticated catalog
-observations. Before A003 can exist, the study still needs a current validated
-fresh Qwen catalog and the resulting validated two-provider catalog pair, an
+Formal generation remains locked. A002k completed the credential-governance
+predecessor condition and authorized authenticated catalog observations. The
+retained dated Qwen and DeepSeek pre-schedule catalogs now pass the local
+two-provider catalog-pair gate. Before A003 can exist, the study still needs an
 externally timestamped deterministic preregistration bundle with an
 independently re-downloaded matching archive, a genuinely independent
 hidden-fixture custodian, and two genuinely independent qualified reviewers.
@@ -126,9 +128,9 @@ No Qwen or DeepSeek generation call was made while preparing this manuscript
 snapshot. The provider result fields remain explicit `pending` placeholders;
 the author-run sequence is recorded in
 `MANUAL_OFFICIAL_API_EXECUTION_PLAN.md`. The retained DeepSeek pre-schedule
-catalog should be validated locally rather than requested again. The missing
-Qwen pre-schedule catalog and both required post-campaign observations are
-manual network steps governed by that plan.
+catalog and the retained Qwen pre-schedule catalog should be validated locally
+rather than requested again. Both required post-campaign observations remain
+future network steps governed by that plan and cannot occur before generation.
 
 Re-run the deterministic evidence and analysis:
 

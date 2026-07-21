@@ -77,7 +77,7 @@ DEFAULT_QWEN_CATALOG = (
     / "paper"
     / "control_plane"
     / "provider_manifests"
-    / "qwen_official_catalog_PENDING.json"
+    / "qwen_official_catalog_20260721.json"
 )
 DEFAULT_DEEPSEEK_CATALOG = (
     ROOT
@@ -183,9 +183,12 @@ CATALOG_PROVIDER_CONTRACTS: dict[str, dict[str, str]] = {
         "selection_flag": "selection_made_before_any_deepseek_generation",
     },
 }
-EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLES = {
-    "deepseek_official": frozenset({"DEEPSEEK_API_KEY"}),
-    "qwen_official": frozenset({"QWEN_API_KEY", "DASHSCOPE_API_KEY"}),
+# Audit-only metadata from the immutable excluded pilots. These literals are
+# never used for environment lookup or provider configuration; every current
+# Qwen catalog and generation path requires DASHSCOPE_API_KEY.
+HISTORICAL_EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLE = {
+    "deepseek_official": "DEEPSEEK_API_KEY",
+    "qwen_official": "QWEN_API_KEY",
 }
 POST_CAMPAIGN_IDENTITY_GATE_CONTRACT = {
     "post_campaign_catalogs_required": True,
@@ -1496,13 +1499,12 @@ def _validate_excluded_pilot_provider_configuration(
         )
     pilot_configuration = dict(raw)
     environment_names = pilot_configuration.get("api_key_env")
-    allowed_environment_names = EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLES[
-        provider_id
-    ]
+    historical_environment_name = (
+        HISTORICAL_EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLE[provider_id]
+    )
     if (
         not isinstance(environment_names, list)
-        or len(environment_names) != 1
-        or environment_names[0] not in allowed_environment_names
+        or environment_names != [historical_environment_name]
         or pilot_configuration.get("seed_sent_to_provider") is not False
     ):
         raise FormalCampaignError(
