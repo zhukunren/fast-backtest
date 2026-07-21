@@ -202,9 +202,35 @@ def _metadata_is_link_or_reparse(metadata: os.stat_result) -> bool:
     )
 
 
+def _assert_path_components_no_links(path: Path) -> None:
+    absolute = Path(os.path.abspath(path))
+    parts = absolute.parts
+    if not parts:
+        raise OfficialApiContractError(f"evidence path is invalid: {path}")
+    current = Path(parts[0])
+    candidates = [current]
+    for part in parts[1:]:
+        current = current / part
+        candidates.append(current)
+    for candidate in candidates:
+        try:
+            metadata = candidate.lstat()
+        except FileNotFoundError:
+            break
+        except OSError as exc:
+            raise OfficialApiContractError(
+                f"evidence path component is unavailable: {candidate}: {exc}"
+            ) from exc
+        if _metadata_is_link_or_reparse(metadata):
+            raise OfficialApiContractError(
+                f"evidence path is a link or reparse point: {candidate}"
+            )
+
+
 def _evidence_tree_files(root: Path) -> tuple[Path, ...]:
     """Return regular evidence files without following links or reparse points."""
     root = Path(root)
+    _assert_path_components_no_links(root)
     try:
         root_metadata = root.lstat()
     except OSError as exc:
@@ -803,6 +829,7 @@ def run_api_attempt(
     }
     _require_secret_absent_from_value("attempt path", str(attempt_dir), api_key)
     _require_secret_absent_from_value("request evidence", sanitized_request, api_key)
+    _assert_path_components_no_links(attempt_dir)
     if attempt_dir.exists():
         raise OfficialApiContractError(f"attempt directory already exists: {attempt_dir}")
     attempt_dir.mkdir(parents=True)
@@ -1244,6 +1271,7 @@ def run_api_cell(
 ) -> dict[str, Any]:
     retry_budget = _validate_transport_retries(transport_retries)
     terminal_path = cell_dir / "cell.json"
+    _assert_path_components_no_links(cell_dir)
     if os.path.lexists(cell_dir):
         _evidence_tree_files(cell_dir)
     if terminal_path.is_file():
@@ -1973,8 +2001,12 @@ def run_pilot(
     amendment = load_api_amendment(amendment_path, require_frozen=False)
     pilot = _validate_pilot_gate(amendment, provider_id)
     config = provider_config(amendment, provider_id)
+    requested_output_root = Path(output_root)
+    _assert_path_components_no_links(requested_output_root)
     api_key, key_name = load_api_key(config, environment=environment)
-    campaign_root = Path(output_root).resolve() / PILOT_TASK["id"]
+    campaign_root = requested_output_root.resolve() / PILOT_TASK["id"]
+    if os.path.lexists(campaign_root):
+        _evidence_tree_files(campaign_root)
     model_root = campaign_root / _model_identity(config)
     _require_secret_absent_from_value("pilot output path", str(model_root), api_key)
     _require_secret_absent_from_value("pilot provider configuration", config.identity_payload, api_key)

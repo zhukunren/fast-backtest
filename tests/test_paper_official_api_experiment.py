@@ -619,6 +619,45 @@ def test_cell_resume_rejects_windows_junction(tmp_path: Path) -> None:
         junction.rmdir()
 
 
+def test_new_cell_rejects_linked_parent(tmp_path: Path) -> None:
+    target = tmp_path / "external_parent"
+    target.mkdir()
+    linked_parent = tmp_path / "linked_parent"
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(linked_parent), str(target)],
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.skip("Windows junction creation is unavailable")
+    else:
+        try:
+            linked_parent.symlink_to(target, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            pytest.skip(f"symbolic links are unavailable: {type(exc).__name__}")
+    try:
+        with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
+            api.run_api_cell(
+                cell_dir=linked_parent / "new_cell",
+                prompt="prompt",
+                request_seed=7,
+                config=_config(),
+                api_key="synthetic-secret",
+                api_key_env_used="DASHSCOPE_API_KEY",
+                transport=FakeTransport(
+                    [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
+                ),
+                evaluator=_report,
+            )
+        assert not (target / "new_cell").exists()
+    finally:
+        if os.name == "nt":
+            linked_parent.rmdir()
+        else:
+            linked_parent.unlink()
+
+
 def test_cell_resume_scans_bound_cell_artifact_for_secret(tmp_path: Path) -> None:
     cell_dir = tmp_path / "cell"
     kwargs = {
