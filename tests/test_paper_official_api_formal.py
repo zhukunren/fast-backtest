@@ -1577,6 +1577,40 @@ def test_campaign_lock_is_exclusive_and_released(tmp_path: Path) -> None:
         pass
 
 
+def test_formal_phase_rejects_linked_parent_before_campaign_access(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "external_campaign_parent"
+    target.mkdir()
+    linked_parent = tmp_path / "linked_campaign_parent"
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(linked_parent), str(target)],
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.skip("Windows junction creation is unavailable")
+    else:
+        try:
+            linked_parent.symlink_to(target, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            pytest.skip(f"symbolic links are unavailable: {type(exc).__name__}")
+    try:
+        with pytest.raises(formal.FormalCampaignError, match="link or reparse point"):
+            formal.run_formal_phase(
+                phase="generation",
+                context=object(),  # type: ignore[arg-type]
+                output_root=linked_parent / "campaign",
+            )
+        assert list(target.iterdir()) == []
+    finally:
+        if os.name == "nt":
+            linked_parent.rmdir()
+        else:
+            linked_parent.unlink()
+
+
 def test_campaign_lock_does_not_remove_a_replacement_owner(tmp_path: Path) -> None:
     root = tmp_path / "campaign"
     lock_path = root.parent / f".{root.name}.campaign.lock"

@@ -373,6 +373,13 @@ def _evidence_tree_files(root: Path) -> tuple[Path, ...]:
         raise FormalCampaignError(str(exc)) from exc
 
 
+def _assert_path_components_no_links(path: Path) -> None:
+    try:
+        api._assert_path_components_no_links(Path(path))
+    except api.OfficialApiContractError as exc:
+        raise FormalCampaignError(str(exc)) from exc
+
+
 class FormalCampaignPaused(FormalCampaignError):
     """Raised after a durable transport-pause receipt has stopped dispatch."""
 
@@ -582,6 +589,7 @@ def _verify_custodian_signature(commitment: Mapping[str, Any]) -> None:
 
 
 def _read_json(path: Path) -> dict[str, Any]:
+    _assert_path_components_no_links(Path(path))
     try:
         value = api._strict_json_loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as exc:
@@ -593,6 +601,7 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 def _read_json_snapshot(path: Path) -> tuple[dict[str, Any], str]:
     source = Path(path)
+    _assert_path_components_no_links(source)
     try:
         payload = source.read_bytes()
         value = api._strict_json_loads(payload.decode("utf-8"))
@@ -605,18 +614,24 @@ def _read_json_snapshot(path: Path) -> tuple[dict[str, Any], str]:
 
 def _write_bytes_atomic(path: Path, value: bytes) -> None:
     destination = Path(path)
+    _assert_path_components_no_links(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    _assert_path_components_no_links(destination)
     temporary = destination.with_name(f".{destination.name}.tmp")
-    if temporary.exists():
+    _assert_path_components_no_links(temporary)
+    if os.path.lexists(temporary):
         raise FormalCampaignError(f"stale temporary evidence file requires audit: {temporary}")
     try:
         with temporary.open("xb") as handle:
             handle.write(value)
             handle.flush()
             os.fsync(handle.fileno())
+        _assert_path_components_no_links(destination)
+        _assert_path_components_no_links(temporary)
         os.replace(temporary, destination)
+        _assert_path_components_no_links(destination)
     except BaseException:
-        if temporary.exists():
+        if os.path.lexists(temporary):
             temporary.unlink()
         raise
 
@@ -651,9 +666,13 @@ def _write_immutable_json(path: Path, value: Mapping[str, Any]) -> dict[str, Any
 
 @contextmanager
 def _campaign_lock(output_root: Path) -> Iterator[None]:
-    root = Path(output_root).resolve()
-    root.parent.mkdir(parents=True, exist_ok=True)
+    requested_root = Path(output_root)
+    _assert_path_components_no_links(requested_root)
+    requested_root.parent.mkdir(parents=True, exist_ok=True)
+    _assert_path_components_no_links(requested_root)
+    root = requested_root.resolve()
     lock_path = root.parent / f".{root.name}.campaign.lock"
+    _assert_path_components_no_links(lock_path)
     owner_token = secrets.token_hex(32)
     try:
         descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -2121,6 +2140,7 @@ def prepare_campaign(
     execution_mode: str = FORMAL_EXECUTION_MODE,
 ) -> dict[str, Any]:
     requested_root = Path(output_root)
+    _assert_path_components_no_links(requested_root)
     if os.path.lexists(requested_root):
         _evidence_tree_files(requested_root)
     root = requested_root.resolve()
@@ -4911,7 +4931,9 @@ def _run_formal_phase_unlocked(
     post_campaign_catalog_paths: Mapping[str, Path] | None = None,
     deviation_declaration: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    root = Path(output_root).resolve()
+    requested_root = Path(output_root)
+    _assert_path_components_no_links(requested_root)
+    root = requested_root.resolve()
     prepare_campaign(context, root)
     if (root / "evidence_manifest.json").is_file() and phase != "finalize":
         raise FormalCampaignError("formal campaign is already finalized")
@@ -4984,6 +5006,7 @@ def run_formal_phase(
     post_campaign_catalog_paths: Mapping[str, Path] | None = None,
     deviation_declaration: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    _assert_path_components_no_links(Path(output_root))
     with _campaign_lock(output_root):
         return _run_formal_phase_unlocked(
             phase=phase,

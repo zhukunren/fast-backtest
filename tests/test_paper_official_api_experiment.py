@@ -119,6 +119,29 @@ def _config() -> api.ProviderConfig:
     )
 
 
+def _create_directory_link(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.skip("Windows junction creation is unavailable")
+        return
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (NotImplementedError, OSError) as exc:
+        pytest.skip(f"symbolic links are unavailable: {type(exc).__name__}")
+
+
+def _remove_directory_link(link: Path) -> None:
+    if os.name == "nt":
+        link.rmdir()
+    else:
+        link.unlink()
+
+
 @pytest.mark.parametrize(
     "environment_names",
     (
@@ -612,7 +635,7 @@ def test_cell_resume_rejects_windows_junction(tmp_path: Path) -> None:
         target.rename(junction)
         pytest.skip("Windows junction creation is unavailable")
     try:
-        assert junction.is_junction()
+        assert api._metadata_is_link_or_reparse(junction.lstat())
         with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
             api.run_api_cell(**kwargs, transport=FakeTransport([]))
     finally:
@@ -656,6 +679,94 @@ def test_new_cell_rejects_linked_parent(tmp_path: Path) -> None:
             linked_parent.rmdir()
         else:
             linked_parent.unlink()
+
+
+def test_atomic_evidence_write_rejects_linked_parent(tmp_path: Path) -> None:
+    target = tmp_path / "external_write_target"
+    target.mkdir()
+    linked_parent = tmp_path / "linked_write_parent"
+    _create_directory_link(linked_parent, target)
+    try:
+        with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
+            api._write_json(linked_parent / "nested" / "artifact.json", {"retained": True})
+        assert not (target / "nested").exists()
+    finally:
+        _remove_directory_link(linked_parent)
+
+
+@pytest.mark.parametrize("stage", ("repair", "generic_confirmation"))
+def test_pilot_stages_reject_linked_evidence_root(
+    tmp_path: Path,
+    stage: str,
+) -> None:
+    config = _config()
+    block = q3.Block(
+        sequence=1,
+        task_id=api.PILOT_TASK["id"],
+        replicate=1,
+        order=q3.ONE_SHOT_ARMS,
+    )
+    output_root = tmp_path / "output"
+    api.run_one_shot_blocks(
+        blocks=[block],
+        tasks=[api.PILOT_TASK],
+        output_root=output_root,
+        config=config,
+        api_key="synthetic-secret",
+        api_key_env_used="DASHSCOPE_API_KEY",
+        transport=FakeTransport(
+            [
+                api.HttpResult(status_code=200, headers={}, body=_body("PASS_INTERFACE")),
+                api.HttpResult(status_code=200, headers={}, body=_body("PASS_CONTRACT")),
+            ]
+        ),
+        evaluator=_report,
+    )
+    if stage == "generic_confirmation":
+        api.run_repair_blocks(
+            blocks=[block],
+            tasks=[api.PILOT_TASK],
+            output_root=output_root,
+            config=config,
+            api_key="synthetic-secret",
+            api_key_env_used="DASHSCOPE_API_KEY",
+            transport=FakeTransport([]),
+            evaluator=_report,
+        )
+    identity_root = output_root / api._model_identity(config)
+    linked_root = identity_root / (
+        q3.REPAIR_ARM
+        if stage == "repair"
+        else "pilot_generic_confirmation_claims"
+    )
+    target = tmp_path / f"external_{stage}"
+    target.mkdir()
+    _create_directory_link(linked_root, target)
+    try:
+        with pytest.raises(api.OfficialApiContractError, match="link or reparse point"):
+            if stage == "repair":
+                api.run_repair_blocks(
+                    blocks=[block],
+                    tasks=[api.PILOT_TASK],
+                    output_root=output_root,
+                    config=config,
+                    api_key="synthetic-secret",
+                    api_key_env_used="DASHSCOPE_API_KEY",
+                    transport=FakeTransport([]),
+                    evaluator=_report,
+                )
+            else:
+                api.run_pilot_generic_confirmation(
+                    blocks=[block],
+                    output_root=output_root,
+                    config=config,
+                    api_key="synthetic-secret",
+                    experiment_bindings={"test_binding": "retained"},
+                    evaluator=_report,
+                )
+        assert list(target.iterdir()) == []
+    finally:
+        _remove_directory_link(linked_root)
 
 
 def test_cell_resume_scans_bound_cell_artifact_for_secret(tmp_path: Path) -> None:

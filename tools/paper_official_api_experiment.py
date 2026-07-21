@@ -161,7 +161,6 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def _write_json(path: Path, value: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     _write_bytes_atomic(
         path,
         (json.dumps(dict(value), ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8"),
@@ -169,23 +168,31 @@ def _write_json(path: Path, value: Mapping[str, Any]) -> None:
 
 
 def _write_bytes_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    if temporary.exists():
+    destination = Path(path)
+    _assert_path_components_no_links(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _assert_path_components_no_links(destination)
+    temporary = destination.with_name(f".{destination.name}.tmp")
+    _assert_path_components_no_links(temporary)
+    if os.path.lexists(temporary):
         raise OfficialApiContractError(f"stale temporary evidence file requires audit: {temporary}")
     try:
         with temporary.open("xb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        _assert_path_components_no_links(destination)
+        _assert_path_components_no_links(temporary)
+        os.replace(temporary, destination)
+        _assert_path_components_no_links(destination)
     except BaseException:
-        if temporary.exists():
+        if os.path.lexists(temporary):
             temporary.unlink()
         raise
 
 
 def _read_json(path: Path) -> dict[str, Any]:
+    _assert_path_components_no_links(Path(path))
     try:
         value = _strict_json_loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as exc:
@@ -1454,6 +1461,7 @@ def run_repair_blocks(
             task_id=block.task_id,
             replicate=block.replicate,
         )
+        _assert_path_components_no_links(repair_dir)
         if os.path.lexists(repair_dir):
             _evidence_tree_files(repair_dir)
         terminal_path = repair_dir / "cell.json"
@@ -1719,6 +1727,7 @@ def run_pilot_generic_confirmation(
             key=lambda item: (str(item["task_id"]), int(item["replicate"]), str(item["arm"])),
         )
         claim_dir = claim_root / source_hash
+        _assert_path_components_no_links(claim_dir)
         claim_path = claim_dir / "claim.json"
         if claim_path.is_file():
             claim = _validate_pilot_generic_claim(
@@ -1733,6 +1742,7 @@ def run_pilot_generic_confirmation(
             if claim_dir.exists() and any(claim_dir.iterdir()):
                 raise OfficialApiContractError(f"incomplete pilot generic claim: {claim_dir}")
             claim_dir.mkdir(parents=True)
+            _assert_path_components_no_links(claim_dir)
             request = {
                 "artifact_type": "q3_official_api_pilot_generic_confirmation_request",
                 "schema_version": 1,
