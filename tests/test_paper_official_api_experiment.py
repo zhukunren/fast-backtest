@@ -109,12 +109,49 @@ def _config() -> api.ProviderConfig:
         provider_id="qwen_official",
         base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
         model="fixture-model",
-        api_key_env=("FIXTURE_API_KEY",),
+        api_key_env=("DASHSCOPE_API_KEY",),
         max_tokens=1400,
         temperature=0.2,
         top_p=0.95,
         timeout_sec=30,
     )
+
+
+@pytest.mark.parametrize(
+    "environment_names",
+    (
+        ("QWEN_API_KEY",),
+        ("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
+    ),
+)
+def test_qwen_credential_environment_rejects_legacy_name_and_aliases(
+    environment_names: tuple[str, ...],
+) -> None:
+    with pytest.raises(api.OfficialApiContractError, match="DASHSCOPE_API_KEY"):
+        api._validate_provider_config(replace(_config(), api_key_env=environment_names))
+
+
+def test_api_key_loading_uses_only_the_explicit_environment_mapping() -> None:
+    assert api.load_api_key(
+        _config(),
+        environment={"DASHSCOPE_API_KEY": " synthetic-credential "},
+    ) == ("synthetic-credential", "DASHSCOPE_API_KEY")
+    with pytest.raises(api.OfficialApiContractError, match="unavailable"):
+        api.load_api_key(_config(), environment={})
+
+
+def test_default_pilot_entry_is_locked_by_a002k_before_network() -> None:
+    assert api.DEFAULT_AMENDMENT.name == "q3_official_api_amendment_002k.json"
+    transport = FakeTransport([])
+    with pytest.raises(api.OfficialApiContractError, match="not authorized"):
+        api.run_pilot(
+            amendment_path=api.DEFAULT_AMENDMENT,
+            provider_id="qwen_official",
+            output_root=Path("unused-pilot-output"),
+            transport=transport,
+            environment={"DASHSCOPE_API_KEY": "synthetic-credential"},
+        )
+    assert transport.authorization_headers == []
 
 
 def _pilot_amendment() -> dict[str, object]:
@@ -143,7 +180,7 @@ def _pilot_amendment() -> dict[str, object]:
                 "provider_id": "qwen_official",
                 "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 "model": "fixture-model",
-                "api_key_env": ["FIXTURE_API_KEY"],
+                "api_key_env": ["DASHSCOPE_API_KEY"],
                 "max_tokens": 1400,
                 "temperature": 0.2,
                 "top_p": 0.95,
@@ -199,7 +236,7 @@ def test_attempt_retains_sanitized_request_and_never_writes_key(tmp_path: Path) 
         request_seed=7,
         config=_config(),
         api_key=secret,
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=transport,
         evaluator=_report,
     )
@@ -225,7 +262,7 @@ def test_attempt_records_missing_provider_identity_as_nulls(tmp_path: Path) -> N
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport(
             [api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]
         ),
@@ -257,7 +294,7 @@ def test_attempt_redacts_key_echoes_and_rejects_model_mismatch(tmp_path: Path) -
         request_seed=7,
         config=_config(),
         api_key=secret,
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=reflected,
         evaluator=_report,
     )
@@ -285,7 +322,7 @@ def test_attempt_redacts_key_echoes_and_rejects_model_mismatch(tmp_path: Path) -
         request_seed=7,
         config=_config(),
         api_key=secret,
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport(
             [api.HttpResult(status_code=200, headers={}, body=_body("PASS", model="other-model"))]
         ),
@@ -304,7 +341,7 @@ def test_transport_exception_is_redacted_but_keyboard_interrupt_propagates(tmp_p
         request_seed=7,
         config=_config(),
         api_key=secret,
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=RaisingTransport(api.RetryableTransportError(f"transport exposed {secret}")),
         evaluator=_report,
     )
@@ -318,7 +355,7 @@ def test_transport_exception_is_redacted_but_keyboard_interrupt_propagates(tmp_p
             request_seed=7,
             config=_config(),
             api_key=secret,
-            api_key_env_used="FIXTURE_API_KEY",
+            api_key_env_used="DASHSCOPE_API_KEY",
             transport=RaisingTransport(KeyboardInterrupt()),
             evaluator=_report,
         )
@@ -338,7 +375,7 @@ def test_cell_retries_transport_failure_but_not_malformed_success(tmp_path: Path
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=transport,
         evaluator=_report,
         sleeper=sleeps.append,
@@ -357,7 +394,7 @@ def test_cell_retries_transport_failure_but_not_malformed_success(tmp_path: Path
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=malformed,
         evaluator=_report,
     )
@@ -373,7 +410,7 @@ def test_cell_retries_transport_failure_but_not_malformed_success(tmp_path: Path
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=not_implemented,
         evaluator=_report,
     )
@@ -390,7 +427,7 @@ def test_cell_and_http_ledger_propagate_provider_identity(tmp_path: Path) -> Non
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport(
             [
                 api.HttpResult(
@@ -422,7 +459,7 @@ def test_cell_resume_rejects_tampered_retained_body(tmp_path: Path) -> None:
         "request_seed": 7,
         "config": _config(),
         "api_key": "SECRET-MUST-NOT-BE-WRITTEN",
-        "api_key_env_used": "FIXTURE_API_KEY",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
         "evaluator": _report,
     }
     api.run_api_cell(
@@ -446,7 +483,7 @@ def test_cell_resume_rebuilds_provider_identity_after_hash_recomputation(
         "request_seed": 7,
         "config": _config(),
         "api_key": "secret",
-        "api_key_env_used": "FIXTURE_API_KEY",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
         "evaluator": _report,
     }
     api.run_api_cell(
@@ -506,7 +543,7 @@ def test_provider_endpoint_must_match_the_exact_official_origin(
             request_seed=7,
             config=replace(_config(), base_url=base_url),
             api_key="secret",
-            api_key_env_used="FIXTURE_API_KEY",
+            api_key_env_used="DASHSCOPE_API_KEY",
             transport=FakeTransport([]),
             evaluator=_report,
         )
@@ -545,12 +582,25 @@ def test_successful_http_with_invalid_response_schema_is_not_usable(
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport([api.HttpResult(status_code=200, headers={}, body=body)]),
         evaluator=_report,
     )
     assert terminal["attempt_count"] == 1
     assert terminal["usable_terminal_record"] is False
+
+
+def test_usage_total_must_cover_prompt_and_completion_components() -> None:
+    normalized, errors = api._normalize_usage(
+        {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 10}
+    )
+
+    assert normalized == {
+        "prompt_tokens": 10,
+        "completion_tokens": 8,
+        "total_tokens": 10,
+    }
+    assert errors == ["usage.total_tokens is smaller than the component sum"]
 
 
 @pytest.mark.parametrize(
@@ -571,7 +621,7 @@ def test_malformed_system_fingerprint_makes_success_response_unusable(
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport(
             [
                 api.HttpResult(
@@ -603,7 +653,7 @@ def test_truthy_non_boolean_or_sparse_runtime_report_is_rejected(tmp_path: Path)
         request_seed=7,
         config=_config(),
         api_key="secret",
-        api_key_env_used="FIXTURE_API_KEY",
+        api_key_env_used="DASHSCOPE_API_KEY",
         transport=FakeTransport([api.HttpResult(status_code=200, headers={}, body=_body("PASS"))]),
         evaluator=malformed_report,
     )
@@ -618,7 +668,7 @@ def test_retry_budget_is_hard_capped_and_non_transport_errors_propagate(tmp_path
         "request_seed": 7,
         "config": _config(),
         "api_key": "secret",
-        "api_key_env_used": "FIXTURE_API_KEY",
+        "api_key_env_used": "DASHSCOPE_API_KEY",
         "evaluator": _report,
     }
     with pytest.raises(api.OfficialApiContractError, match="exactly 0 or 1"):
@@ -632,11 +682,10 @@ def test_retry_budget_is_hard_capped_and_non_transport_errors_propagate(tmp_path
 
 def test_pilot_runs_full_chain_and_deduplicates_confirmation(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     amendment_path = tmp_path / "amendment.json"
     _write_amendment(amendment_path, _pilot_amendment())
-    monkeypatch.setenv("FIXTURE_API_KEY", "secret")
+    environment = {"DASHSCOPE_API_KEY": "secret"}
     transport = FakeTransport(
         [
             api.HttpResult(status_code=200, headers={}, body=_body("PASS_SHARED")),
@@ -656,6 +705,7 @@ def test_pilot_runs_full_chain_and_deduplicates_confirmation(
         output_root=tmp_path / "output",
         transport=transport,
         evaluator=evaluator,
+        environment=environment,
     )
     assert summary["status"] == "completed_excluded"
     assert summary["pilot_readiness_passed"] is True
@@ -671,6 +721,7 @@ def test_pilot_runs_full_chain_and_deduplicates_confirmation(
         output_root=tmp_path / "output",
         transport=FakeTransport([]),
         evaluator=evaluator,
+        environment=environment,
     )
     assert resumed == summary
     assert confirmation_calls == ["PASS_SHARED"]
@@ -678,11 +729,10 @@ def test_pilot_runs_full_chain_and_deduplicates_confirmation(
 
 def test_pilot_executes_repair_and_rejects_confirmation_tamper(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     amendment_path = tmp_path / "amendment.json"
     _write_amendment(amendment_path, _pilot_amendment())
-    monkeypatch.setenv("FIXTURE_API_KEY", "SECRET-MUST-NOT-BE-WRITTEN")
+    environment = {"DASHSCOPE_API_KEY": "SECRET-MUST-NOT-BE-WRITTEN"}
     summary = api.run_pilot(
         amendment_path=amendment_path,
         provider_id="qwen_official",
@@ -695,6 +745,7 @@ def test_pilot_executes_repair_and_rejects_confirmation_tamper(
             ]
         ),
         evaluator=_report,
+        environment=environment,
     )
     assert summary["repair_rows"][0]["repairs_used"] == 1
     assert summary["http_attempt_ledger"]["physical_http_attempt_count"] == 3
@@ -712,16 +763,15 @@ def test_pilot_executes_repair_and_rejects_confirmation_tamper(
             output_root=tmp_path / "output",
             transport=FakeTransport([]),
             evaluator=_report,
+            environment=environment,
         )
 
 
 def test_pilot_readiness_is_evidence_based_not_oracle_outcome_based(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     amendment_path = tmp_path / "amendment.json"
     _write_amendment(amendment_path, _pilot_amendment())
-    monkeypatch.setenv("FIXTURE_API_KEY", "secret")
     summary = api.run_pilot(
         amendment_path=amendment_path,
         provider_id="qwen_official",
@@ -735,6 +785,7 @@ def test_pilot_readiness_is_evidence_based_not_oracle_outcome_based(
             ]
         ),
         evaluator=_report,
+        environment={"DASHSCOPE_API_KEY": "secret"},
     )
     assert summary["repair_rows"][0]["repairs_used"] == 2
     assert not any(

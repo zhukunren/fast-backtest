@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -188,20 +189,27 @@ def _report(
     return report
 
 
-def _body(model: str, source: str, response_id: str) -> bytes:
-    return json.dumps(
-        {
-            "id": response_id,
-            "model": model,
-            "choices": [
-                {
-                    "message": {"role": "assistant", "content": source},
-                    "finish_reason": "stop",
-                }
-            ],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
-        }
-    ).encode("utf-8")
+def _body(
+    model: str,
+    source: str,
+    response_id: str,
+    *,
+    system_fingerprint: str | None = None,
+) -> bytes:
+    payload: dict[str, object] = {
+        "id": response_id,
+        "model": model,
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": source},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+    }
+    if system_fingerprint is not None:
+        payload["system_fingerprint"] = system_fingerprint
+    return json.dumps(payload).encode("utf-8")
 
 
 class FakeTransport:
@@ -213,7 +221,12 @@ class FakeTransport:
         return api.HttpResult(
             status_code=200,
             headers={"x-request-id": str(self.calls)},
-            body=_body(str(payload["model"]), "PASS_SHARED", f"response-{self.calls}"),
+            body=_body(
+                str(payload["model"]),
+                "PASS_SHARED",
+                f"response-{self.calls}",
+                system_fingerprint=f"fp-{payload['model']}",
+            ),
         )
 
 
@@ -225,7 +238,7 @@ def _provider_rows() -> list[dict[str, object]]:
             "qwen_official",
             "https://dashscope.aliyuncs.com/compatible-mode/v1",
             "qwen3-coder-plus-2025-09-23",
-            "QWEN_API_KEY",
+            "DASHSCOPE_API_KEY",
         ),
     ):
         row: dict[str, object] = {
@@ -340,6 +353,12 @@ def _catalog_payload(
     *,
     authorization_path: Path,
     collector_path: Path = formal.DEFAULT_CATALOG_COLLECTOR,
+    observation_purpose: str = formal.CATALOG_OBSERVATION_PURPOSE,
+    request_started_at_utc: str = "2026-07-19T00:00:00.000+00:00",
+    request_finished_at_utc: str = "2026-07-19T00:00:01.000+00:00",
+    authorization_recorded_at_field: str = "recorded_at_utc",
+    post_campaign_binding: Mapping[str, object] | None = None,
+    response_date_header: str | None = None,
 ) -> dict[str, object]:
     provider_fields = {
         "qwen_official": (
@@ -357,6 +376,13 @@ def _catalog_payload(
         organization, endpoint, environment_name = provider_fields[provider_id]
     except KeyError as exc:
         raise AssertionError(f"unsupported fixture provider: {provider_id}") from exc
+    authorization = json.loads(authorization_path.read_text(encoding="utf-8"))
+    response_date = response_date_header
+    if response_date is None:
+        parsed_response_date = datetime.fromisoformat(
+            request_finished_at_utc.replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+        response_date = format_datetime(parsed_response_date, usegmt=True)
     payload: dict[str, object] = {
         "artifact_type": "q3_official_provider_catalog_manifest",
         "schema_version": 1,
@@ -364,13 +390,13 @@ def _catalog_payload(
         "provider_organization": organization,
         "official_endpoint": endpoint,
         "request_method": "GET",
-        "request_started_at_utc": "2026-07-19T00:00:00.000+00:00",
-        "request_finished_at_utc": "2026-07-19T00:00:01.000+00:00",
-        "observed_at_utc": "2026-07-19T00:00:01.000+00:00",
+        "request_started_at_utc": request_started_at_utc,
+        "request_finished_at_utc": request_finished_at_utc,
+        "observed_at_utc": request_finished_at_utc,
         "elapsed_ms": 1000,
         "http_status": 200,
         "content_type": "application/json; charset=utf-8",
-        "response_date_header": "Sun, 19 Jul 2026 00:00:01 GMT",
+        "response_date_header": response_date,
         "response_body_bytes": 128,
         "response_body_size_limit_bytes": 2_000_000,
         "decoded_response_body_sha256": "b" * 64,
@@ -387,18 +413,14 @@ def _catalog_payload(
         "selection_changed_by_refresh": False,
         "selection_rule": "Retain the model identifier frozen before the excluded pilots.",
         "formal_identity_limit": "The catalog binds a request identifier, not provider weights.",
-        "observation_purpose": formal.CATALOG_OBSERVATION_PURPOSE,
+        "observation_purpose": observation_purpose,
         "pagination_complete": True,
         "authorization_amendment": {
-            "amendment_id": formal.CATALOG_AUTHORIZATION_AMENDMENT_ID,
+            "amendment_id": authorization["amendment_id"],
             "path": str(authorization_path.resolve()),
             "file_sha256": q3._sha256_file(authorization_path),
-            "self_sha256": json.loads(
-                authorization_path.read_text(encoding="utf-8")
-            )["amendment_sha256"],
-            "recorded_at_utc": json.loads(
-                authorization_path.read_text(encoding="utf-8")
-            )["recorded_at_utc"],
+            "self_sha256": authorization["amendment_sha256"],
+            "recorded_at_utc": authorization[authorization_recorded_at_field],
         },
         "collector_file_sha256": q3._sha256_file(collector_path),
     }
@@ -420,6 +442,8 @@ def _catalog_payload(
         )
     else:
         raise AssertionError(f"unsupported fixture provider: {provider_id}")
+    if post_campaign_binding is not None:
+        payload["post_campaign_binding"] = dict(post_campaign_binding)
     payload["manifest_sha256"] = q3._stable_hash(payload)
     return payload
 
@@ -437,6 +461,99 @@ def _catalog(
         authorization_path=authorization_path,
     )
     _write_json(path, payload)
+
+
+def _post_campaign_catalogs(
+    context: formal.FormalContext,
+    output_root: Path,
+    *,
+    model_overrides: Mapping[str, str] | None = None,
+) -> dict[str, Path]:
+    overrides = dict(model_overrides or {})
+    post_campaign_binding = formal._post_campaign_binding(output_root)
+    global_last_attempt = datetime.fromisoformat(
+        str(post_campaign_binding["global_last_attempt_finished_at_utc"]).replace(
+            "Z", "+00:00"
+        )
+    )
+    paths: dict[str, Path] = {}
+    formal_execution = context.amendment["formal_execution"]
+    frozen_paths = {
+        str(row["provider_id"]): Path(str(row["path"])).resolve()
+        for row in formal_execution["post_campaign_catalog_bindings"]
+    }
+    for config in context.configs:
+        started_at = global_last_attempt + timedelta(seconds=1)
+        finished_at = started_at + timedelta(seconds=1)
+        path = frozen_paths[config.provider_id]
+        payload = _catalog_payload(
+            config.provider_id,
+            overrides.get(config.provider_id, config.model),
+            authorization_path=context.amendment_path,
+            observation_purpose=formal.POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE,
+            request_started_at_utc=started_at.isoformat(timespec="milliseconds"),
+            request_finished_at_utc=finished_at.isoformat(timespec="milliseconds"),
+            authorization_recorded_at_field="frozen_at_utc",
+            post_campaign_binding=post_campaign_binding,
+        )
+        _write_json(path, payload)
+        paths[config.provider_id] = path
+    return paths
+
+
+def _minimal_post_campaign_state(
+    context: formal.FormalContext,
+    output_root: Path,
+    *,
+    finished_by_provider: Mapping[str, datetime],
+) -> dict[str, datetime]:
+    manifest = formal.prepare_campaign(
+        context,
+        output_root,
+        execution_mode=formal.TEST_EXECUTION_MODE,
+    )
+    manifest_path = output_root / "campaign_manifest.json"
+    for filename, artifact_type in (
+        ("one_shot_stage.json", "q3_official_api_one_shot_stage"),
+        ("repair_stage.json", "q3_official_api_repair_stage"),
+        ("generation_stage.json", "q3_official_api_generation_stage"),
+    ):
+        _write_json(
+            output_root / filename,
+            formal._stage_payload(artifact_type, [], manifest_path),
+        )
+    request_after: dict[str, datetime] = {}
+    for config in context.configs:
+        finished = finished_by_provider[config.provider_id].astimezone(timezone.utc)
+        started = finished - timedelta(seconds=1)
+        attempt_dir = (
+            output_root
+            / "minimal"
+            / config.provider_id
+            / "attempts"
+            / "a01"
+        )
+        _write_json(
+            attempt_dir / "request.json",
+            {
+                "artifact_type": "q3_official_api_request",
+                "schema_version": 1,
+                "provider_configuration": config.identity_payload,
+            },
+        )
+        _write_json(
+            attempt_dir / "attempt.json",
+            {
+                "artifact_type": "q3_official_api_attempt",
+                "schema_version": 1,
+                "provider_id": config.provider_id,
+                "started_at_utc": started.isoformat(timespec="milliseconds"),
+                "finished_at_utc": finished.isoformat(timespec="milliseconds"),
+            },
+        )
+        request_after[config.provider_id] = finished
+    assert manifest["campaign_manifest_sha256"]
+    return request_after
 
 
 def _preregistration_fixture(
@@ -572,12 +689,28 @@ def _fixture_context(
         config = api.provider_config({"providers": [row]}, provider_id)
         pilot_path = tmp_path / "pilots" / provider_id / api._model_identity(config) / "pilot_summary.json"
         summary = _pilot_summary(pilot_path, row)
+        summary["runner_file_sha256"] = hashlib.sha256(
+            f"historical-pilot-runner:{provider_id}".encode("utf-8")
+        ).hexdigest()
+        if provider_id == "qwen_official":
+            historical_configuration = dict(summary["provider_configuration"])
+            historical_configuration["api_key_env"] = ["QWEN_API_KEY"]
+            summary["provider_configuration"] = historical_configuration
+            summary["provider_configuration_sha256"] = q3._stable_hash(
+                historical_configuration
+            )
+        summary.pop("summary_sha256")
+        summary["summary_sha256"] = q3._stable_hash(summary)
+        _write_json(pilot_path, summary)
         pilot_bindings.append(
             {
                 "provider_id": provider_id,
                 "path": str(pilot_path.resolve()),
                 "sha256": q3._sha256_file(pilot_path),
                 "summary_sha256": summary["summary_sha256"],
+                "provider_configuration_sha256": summary[
+                    "provider_configuration_sha256"
+                ],
                 "runner_file_sha256": summary["runner_file_sha256"],
                 "amendment_file_sha256_at_pilot": summary[
                     "amendment_file_sha256_at_pilot"
@@ -775,6 +908,7 @@ def _fixture_context(
             "official_api_calls_authorized": True,
             "formal_api_experiment_authorized": True,
             "formal_generation_authorized": True,
+            "post_campaign_catalog_observation_authorized": True,
         },
         "execution_freeze_gate": {
             "formal_gate": True,
@@ -793,6 +927,23 @@ def _fixture_context(
             "status": "frozen_for_execution",
             "formal_outcomes_observed_before_freeze": False,
             "schedule_frozen_before_generation": True,
+            "provider_identity_gate": dict(
+                formal.POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+            ),
+            "post_campaign_catalog_bindings": [
+                {
+                    "provider_id": provider_id,
+                    "path": str(
+                        (
+                            tmp_path
+                            / "post-campaign-catalogs"
+                            / f"{provider_id}.json"
+                        ).resolve()
+                    ),
+                    "artifact_existed_at_a003_freeze": False,
+                }
+                for provider_id in formal.REQUIRED_PROVIDER_IDS
+            ],
             "schedule_derivation": {
                 "status": "frozen_for_post_a003_derivation",
                 "path": str(schedule_path.resolve()),
@@ -899,7 +1050,12 @@ class MixedTransport:
         return api.HttpResult(
             status_code=200,
             headers={"x-request-id": str(self.calls)},
-            body=_body(str(payload["model"]), source, f"response-{self.calls}"),
+            body=_body(
+                str(payload["model"]),
+                source,
+                f"response-{self.calls}",
+                system_fingerprint=f"fp-{payload['model']}",
+            ),
         )
 
 
@@ -954,6 +1110,8 @@ def _credentials(context: formal.FormalContext) -> dict[str, formal.Credential]:
         ("qwen_official", "body_hash_format"),
         ("qwen_official", "non_utc_start"),
         ("qwen_official", "time_reversal"),
+        ("qwen_official", "malformed_response_date"),
+        ("qwen_official", "stale_response_date"),
         ("qwen_official", "response_retained"),
         ("qwen_official", "generation_performed"),
         ("qwen_official", "selected_not_observed"),
@@ -993,6 +1151,10 @@ def test_formal_catalog_binding_rejects_rehashed_semantic_tampering(
         payload["request_started_at_utc"] = "2026-07-19T08:00:00+08:00"
     elif case == "time_reversal":
         payload["request_started_at_utc"] = "2026-07-19T00:00:02Z"
+    elif case == "malformed_response_date":
+        payload["response_date_header"] = "not-an-http-date"
+    elif case == "stale_response_date":
+        payload["response_date_header"] = "Sat, 18 Jul 2026 00:00:01 GMT"
     elif case == "response_retained":
         payload["response_body_retained"] = True
     elif case == "generation_performed":
@@ -1034,7 +1196,10 @@ def test_formal_catalog_binding_rejects_rehashed_semantic_tampering(
         formal._validate_catalog_bindings(
             (config,),
             {
-                binding_id: {"path": str(catalog_path.resolve())},
+                binding_id: {
+                    "path": str(catalog_path.resolve()),
+                    "sha256": q3._sha256_file(catalog_path),
+                },
                 "pilot_freeze_amendment": {
                     "path": str(authorization_path.resolve()),
                     "sha256": q3._sha256_file(authorization_path),
@@ -1047,9 +1212,237 @@ def test_formal_catalog_binding_rejects_rehashed_semantic_tampering(
         )
 
 
+def test_catalog_file_hash_and_parser_use_the_same_bytes(tmp_path: Path) -> None:
+    provider_row = next(
+        row for row in _provider_rows() if row["provider_id"] == "qwen_official"
+    )
+    config = api.provider_config(
+        {"providers": [provider_row]},
+        "qwen_official",
+    )
+    authorization_path = tmp_path / "a002k.json"
+    _catalog_authorization(authorization_path)
+    catalog_path = tmp_path / "qwen.json"
+    payload = _catalog_payload(
+        config.provider_id,
+        config.model,
+        authorization_path=authorization_path,
+    )
+    _write_json(catalog_path, payload)
+    frozen_file_sha256 = q3._sha256_file(catalog_path)
+    payload["selection_rule"] = "replaced after the file digest was captured"
+    payload.pop("manifest_sha256")
+    payload["manifest_sha256"] = q3._stable_hash(payload)
+    _write_json(catalog_path, payload)
+
+    with pytest.raises(formal.FormalCampaignError, match="file SHA-256 binding"):
+        formal._validate_catalog_bindings(
+            (config,),
+            {
+                "qwen_catalog": {
+                    "path": str(catalog_path.resolve()),
+                    "sha256": frozen_file_sha256,
+                },
+                "pilot_freeze_amendment": {
+                    "path": str(authorization_path.resolve()),
+                    "sha256": q3._sha256_file(authorization_path),
+                },
+                "catalog_collector": {
+                    "path": str(formal.DEFAULT_CATALOG_COLLECTOR.resolve()),
+                    "sha256": q3._sha256_file(formal.DEFAULT_CATALOG_COLLECTOR),
+                },
+            },
+        )
+
+
+def test_retained_deepseek_fresh_catalog_validates_after_collector_evolves() -> None:
+    provider_row = next(
+        row for row in _provider_rows() if row["provider_id"] == "deepseek_official"
+    )
+    config = api.provider_config({"providers": [provider_row]}, "deepseek_official")
+    catalog_path = formal.DEFAULT_DEEPSEEK_CATALOG
+    authorization_path = formal.DEFAULT_PILOT_FREEZE_AMENDMENT
+    manifest = json.loads(catalog_path.read_text(encoding="utf-8"))
+
+    assert catalog_path.name == "deepseek_official_catalog_20260720.json"
+    assert manifest["collector_file_sha256"] != q3._sha256_file(
+        formal.DEFAULT_CATALOG_COLLECTOR
+    )
+    validated = formal._validate_catalog_bindings(
+        (config,),
+        {
+            "deepseek_catalog": {
+                "path": str(catalog_path.resolve()),
+                "sha256": q3._sha256_file(catalog_path),
+            },
+            "pilot_freeze_amendment": {
+                "path": str(authorization_path.resolve()),
+                "sha256": q3._sha256_file(authorization_path),
+            },
+            "catalog_collector": {
+                "path": str(formal.DEFAULT_CATALOG_COLLECTOR.resolve()),
+                "sha256": q3._sha256_file(formal.DEFAULT_CATALOG_COLLECTOR),
+            },
+        },
+    )
+
+    assert validated["deepseek_official"]["http_status"] == 200
+    assert validated["deepseek_official"]["selected_request_model_observed"] is True
+
+
+def test_post_campaign_catalogs_must_postdate_the_global_last_attempt(
+    tmp_path: Path,
+) -> None:
+    context, _amendment_path, _bindings = _fixture_context(tmp_path / "design")
+    output_root = tmp_path / "campaign"
+    base = datetime(2026, 7, 21, 0, 0, tzinfo=timezone.utc)
+    request_after = _minimal_post_campaign_state(
+        context,
+        output_root,
+        finished_by_provider={
+            "deepseek_official": base + timedelta(seconds=1),
+            "qwen_official": base + timedelta(seconds=10),
+        },
+    )
+    paths = _post_campaign_catalogs(context, output_root)
+    deepseek_path = paths["deepseek_official"]
+    payload = json.loads(deepseek_path.read_text(encoding="utf-8"))
+    started = base + timedelta(seconds=2)
+    finished = base + timedelta(seconds=3)
+    payload["request_started_at_utc"] = started.isoformat(timespec="milliseconds")
+    payload["request_finished_at_utc"] = finished.isoformat(timespec="milliseconds")
+    payload["observed_at_utc"] = payload["request_finished_at_utc"]
+    payload["response_date_header"] = format_datetime(finished, usegmt=True)
+    payload.pop("manifest_sha256")
+    payload["manifest_sha256"] = q3._stable_hash(payload)
+    _write_json(deepseek_path, payload)
+
+    with pytest.raises(formal.FormalCampaignError, match="request time order"):
+        formal._validate_post_campaign_catalogs(
+            context,
+            output_root,
+            paths=paths,
+            request_after_by_provider=request_after,
+        )
+
+
+def test_post_campaign_catalog_rejects_rehashed_campaign_state_tamper(
+    tmp_path: Path,
+) -> None:
+    context, _amendment_path, _bindings = _fixture_context(tmp_path / "design")
+    output_root = tmp_path / "campaign"
+    base = datetime(2026, 7, 21, 0, 0, tzinfo=timezone.utc)
+    request_after = _minimal_post_campaign_state(
+        context,
+        output_root,
+        finished_by_provider={provider_id: base for provider_id in context.provider_ids},
+    )
+    paths = _post_campaign_catalogs(context, output_root)
+    qwen_path = paths["qwen_official"]
+    payload = json.loads(qwen_path.read_text(encoding="utf-8"))
+    state = dict(payload["post_campaign_binding"])
+    state["request_attempt_projection_sha256"] = "f" * 64
+    state.pop("state_sha256")
+    state["state_sha256"] = q3._stable_hash(state)
+    payload["post_campaign_binding"] = state
+    payload.pop("manifest_sha256")
+    payload["manifest_sha256"] = q3._stable_hash(payload)
+    _write_json(qwen_path, payload)
+
+    with pytest.raises(formal.FormalCampaignError, match="post-campaign state binding"):
+        formal._validate_post_campaign_catalogs(
+            context,
+            output_root,
+            paths=paths,
+            request_after_by_provider=request_after,
+        )
+
+
+def test_formal_token_ledger_rejects_total_smaller_than_component_sum(
+    tmp_path: Path,
+) -> None:
+    attempt_dir = tmp_path / "logical" / "attempts" / "a01"
+    _write_json(
+        attempt_dir / "request.json",
+        {
+            "artifact_type": "q3_official_api_request",
+            "schema_version": 1,
+            "provider_configuration": {"provider_id": "qwen_official"},
+        },
+    )
+    _write_json(
+        attempt_dir / "attempt.json",
+        {
+            "artifact_type": "q3_official_api_attempt",
+            "schema_version": 1,
+            "provider_id": "qwen_official",
+            "requested_model": "qwen3-coder-plus-2025-09-23",
+            "response_model": "qwen3-coder-plus-2025-09-23",
+            "response_id": "response-1",
+            "system_fingerprint": None,
+            "provider_request_ids": {
+                field: None for field in api.PROVIDER_REQUEST_ID_HEADERS
+            },
+            "started_at_utc": "2026-07-21T00:00:00Z",
+            "finished_at_utc": "2026-07-21T00:00:01Z",
+            "http_status": 200,
+            "transport_failure": False,
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 8,
+                "total_tokens": 10,
+            },
+            "usage_binding_errors": [],
+        },
+    )
+
+    with pytest.raises(formal.FormalCampaignError, match="component sum"):
+        formal.build_token_ledger(tmp_path, ("qwen_official",))
+
+
+@pytest.mark.parametrize(
+    ("provider_id", "environment_names"),
+    (
+        ("qwen_official", ["QWEN_API_KEY"]),
+        ("qwen_official", ["DASHSCOPE_API_KEY", "QWEN_API_KEY"]),
+        ("deepseek_official", ["DEEPSEEK_LEGACY_API_KEY"]),
+        ("deepseek_official", ["DEEPSEEK_API_KEY", "DEEPSEEK_LEGACY_API_KEY"]),
+    ),
+)
+def test_formal_provider_credential_errors_use_the_formal_boundary(
+    provider_id: str,
+    environment_names: list[str],
+) -> None:
+    providers = _provider_rows()
+    row = next(item for item in providers if item["provider_id"] == provider_id)
+    row["api_key_env"] = environment_names
+    amendment = {
+        "providers": providers,
+        "formal_execution": {"provider_ids": list(formal.REQUIRED_PROVIDER_IDS)},
+    }
+    with pytest.raises(formal.FormalCampaignError, match="configuration is invalid"):
+        formal._validate_provider_configs(amendment)
+
+
 def test_pending_amendment_cannot_start_formal_campaign(tmp_path: Path) -> None:
     with pytest.raises(formal.FormalCampaignError):
         formal.load_formal_context(amendment_path=A002, schedule_path=tmp_path / "missing.json")
+
+
+def test_formal_context_preserves_historical_excluded_pilot_identity(
+    tmp_path: Path,
+) -> None:
+    context, _amendment_path, _prerequisites = _fixture_context(tmp_path)
+    qwen_config = next(
+        config for config in context.configs if config.provider_id == "qwen_official"
+    )
+    qwen_pilot = next(
+        row
+        for row in context.pilot_bindings
+        if row["provider_id"] == "qwen_official"
+    )
+    assert qwen_pilot["provider_configuration_sha256"] != qwen_config.identity_sha256
+    assert qwen_pilot["runner_file_sha256"] != q3._sha256_file(ADAPTER)
 
 
 def test_campaign_lock_is_exclusive_and_released(tmp_path: Path) -> None:
@@ -1163,11 +1556,37 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
     assert deviations["deviation_count"] == 0
     assert deviations["campaign_incomplete"] is False
 
+    identity_ledger = formal.build_token_ledger(output_root, context.provider_ids)
+    _identity_summary, request_after = formal._validate_provider_attempt_identity(
+        context,
+        identity_ledger["attempts"],
+    )
+    with pytest.raises(formal.FormalCampaignError, match="post-campaign provider catalogs"):
+        formal._validate_post_campaign_catalogs(
+            context,
+            output_root,
+            paths=None,
+            request_after_by_provider=request_after,
+        )
+    drifted_catalogs = _post_campaign_catalogs(
+        context,
+        output_root,
+        model_overrides={"qwen_official": "qwen3-coder-drifted-alias"},
+    )
+    with pytest.raises(formal.FormalCampaignError, match="selected model binding"):
+        formal._validate_post_campaign_catalogs(
+            context,
+            output_root,
+            paths=drifted_catalogs,
+            request_after_by_provider=request_after,
+        )
+    post_campaign_catalogs = _post_campaign_catalogs(context, output_root)
     terminal_index = formal.freeze_terminal_index_stage(
         context,
         output_root,
         credentials=credentials,
         evaluator=evaluator,
+        post_campaign_catalog_paths=post_campaign_catalogs,
     )
     calls_at_terminal_freeze = sum(transport.calls for transport in transports.values())
     with pytest.raises(formal.FormalCampaignError, match="downstream evidence"):
@@ -1185,6 +1604,7 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
             output_root,
             credentials=credentials,
             evaluator=evaluator,
+            post_campaign_catalog_paths=post_campaign_catalogs,
         )
     assert confirmation_sources == []
     release_path = _write_custodian_release(context, output_root, terminal_index)
@@ -1195,6 +1615,7 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
         credentials=credentials,
         evaluator=evaluator,
         custodian_release_path=release_path,
+        post_campaign_catalog_paths=post_campaign_catalogs,
     )
     assert confirmation["candidate_count"] == 720
     assert confirmation["unique_claim_count"] >= 60
@@ -1223,6 +1644,7 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
         credentials=credentials,
         evaluator=evaluator,
         custodian_release_path=release_path,
+        post_campaign_catalog_paths=post_campaign_catalogs,
     )
     assert len(confirmation_sources) == confirmed_source_count
     assert evidence["files"]
@@ -1241,6 +1663,37 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
         "completion_tokens": 984,
         "total_tokens": 5904,
     }
+    assert all(
+        {
+            "response_model",
+            "response_id",
+            "system_fingerprint",
+            "provider_request_ids",
+            "started_at_utc",
+            "finished_at_utc",
+        }
+        <= set(attempt)
+        for attempt in ledger["attempts"]
+    )
+    identity_gate = json.loads(
+        (output_root / "provider_identity_gate.json").read_text(encoding="utf-8")
+    )
+    assert identity_gate["gate_passed"] is True
+    assert identity_gate["identity_interrupted"] is False
+    assert set(identity_gate["post_campaign_catalogs"]) == set(context.provider_ids)
+    for phase in ("pre_campaign_catalogs", "post_campaign_catalogs"):
+        for provider_id, row in identity_gate[phase].items():
+            evidence_path = output_root / row["evidence_path"]
+            assert provider_id in context.provider_ids
+            assert not Path(row["evidence_path"]).is_absolute()
+            assert evidence_path.is_file()
+            assert row["evidence_file_sha256"] == q3._sha256_file(evidence_path)
+            assert row["source_file_sha256"] != ""
+            assert row["selected_request_model_observed"] is True
+    assert all(
+        row["system_fingerprint_status"] == "continuous"
+        for row in identity_gate["provider_identity"].values()
+    )
     with pytest.raises(formal.FormalCampaignError, match="downstream evidence"):
         formal.run_generation_stage(
             context,
@@ -1248,6 +1701,95 @@ def test_full_offline_formal_campaign_closes_all_barriers(tmp_path: Path) -> Non
             credentials=credentials,
             transports=transports,
             evaluator=evaluator,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_error"),
+    (
+        ({"response_model": "unexpected-response-model"}, "response-model"),
+        ({"response_id": ""}, "response-model or response-id"),
+        ({"system_fingerprint": "fp-interrupted"}, "system_fingerprint"),
+        ({"system_fingerprint": None}, "system_fingerprint"),
+    ),
+)
+def test_provider_identity_gate_rejects_response_and_fingerprint_interruption(
+    tmp_path: Path,
+    mutation: Mapping[str, object],
+    expected_error: str,
+) -> None:
+    context, _amendment_path, _binding_paths = _fixture_context(tmp_path / "design")
+    attempts: list[dict[str, object]] = []
+    for config in context.configs:
+        for index in range(2):
+            attempts.append(
+                {
+                    "provider_id": config.provider_id,
+                    "requested_model": config.model,
+                    "response_model": config.model,
+                    "response_id": f"{config.provider_id}-{index}",
+                    "system_fingerprint": f"fp-{config.model}",
+                    "http_status": 200,
+                    "transport_failure": False,
+                    "started_at_utc": f"2026-07-21T00:00:0{index}Z",
+                    "finished_at_utc": f"2026-07-21T00:00:0{index}Z",
+                }
+            )
+    target = next(
+        attempt
+        for attempt in attempts
+        if attempt["provider_id"] == "qwen_official"
+        and attempt["response_id"] == "qwen_official-1"
+    )
+    target.update(mutation)
+    with pytest.raises(formal.FormalCampaignError, match=expected_error):
+        formal._validate_provider_attempt_identity(context, attempts)
+
+
+def test_provider_identity_gate_requires_a_successful_identity_response(
+    tmp_path: Path,
+) -> None:
+    context, _amendment_path, _binding_paths = _fixture_context(tmp_path / "design")
+    attempts = [
+        {
+            "provider_id": config.provider_id,
+            "requested_model": config.model,
+            "response_model": "",
+            "response_id": "",
+            "system_fingerprint": None,
+            "http_status": 503,
+            "transport_failure": True,
+            "started_at_utc": "2026-07-21T00:00:00Z",
+            "finished_at_utc": "2026-07-21T00:00:01Z",
+        }
+        for config in context.configs
+    ]
+
+    with pytest.raises(formal.FormalCampaignError, match="no successful response identity"):
+        formal._validate_provider_attempt_identity(context, attempts)
+
+
+def test_a003_must_freeze_post_campaign_identity_gate(tmp_path: Path) -> None:
+    context, amendment_path, binding_paths = _fixture_context(tmp_path / "design")
+    payload = json.loads(amendment_path.read_text(encoding="utf-8"))
+    payload["formal_execution"].pop("provider_identity_gate")
+    payload.pop("amendment_sha256")
+    payload["amendment_sha256"] = q3._stable_hash(payload)
+    _write_json(amendment_path, payload)
+    with pytest.raises(formal.FormalCampaignError, match="provider identity gate"):
+        formal.load_formal_context(
+            amendment_path=amendment_path,
+            schedule_path=context.schedule_path,
+            protocol_path=PROTOCOL,
+            tasks_path=TASKS,
+            oracle_path=ORACLE,
+            analysis_path=ANALYSIS,
+            analysis_addendum_path=ANALYSIS_ADDENDUM,
+            rubric_path=RUBRIC,
+            adapter_path=ADAPTER,
+            runtime_oracle_path=RUNTIME_ORACLE,
+            formal_runner_path=FORMAL_RUNNER,
+            binding_paths=binding_paths,
         )
 
 
@@ -1653,6 +2195,64 @@ def test_incomplete_deviation_declaration_blocks_confirmation(tmp_path: Path) ->
     formal._validate_self_hash(deviations, "deviations_sha256", "test deviations")
     with pytest.raises(formal.FormalCampaignError, match="incomplete campaign"):
         formal._validate_campaign_deviations(context, output_root)
+
+
+def test_deviations_phase_freezes_explicit_declaration_without_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, _amendment_path, _binding_paths = _fixture_context(tmp_path / "design")
+    output_root = tmp_path / "campaign"
+    formal.prepare_campaign(context, output_root)
+    generation = formal._with_self_hash(
+        {
+            "artifact_type": "q3_official_api_generation_stage",
+            "schema_version": 1,
+            "terminal_policy_cell_count": 720,
+        },
+        "stage_sha256",
+    )
+    _write_json(output_root / "generation_stage.json", generation)
+    monkeypatch.setattr(
+        formal,
+        "_credentials",
+        lambda *_args, **_kwargs: pytest.fail(
+            "deviations phase must not resolve provider credentials"
+        ),
+    )
+
+    result = formal.run_formal_phase(
+        phase="deviations",
+        context=context,
+        output_root=output_root,
+        deviation_declaration={
+            "artifact_type": "q3_official_api_campaign_deviation_declaration",
+            "schema_version": 1,
+            "campaign_incomplete": False,
+            "deviations": [{"deviation_id": "D1", "reason": "recorded"}],
+            "interruption_intervals": [
+                {"started_at_utc": "2026-07-20T00:00:00Z", "ended_at_utc": "2026-07-20T00:01:00Z"}
+            ],
+        },
+    )
+
+    assert result["campaign_incomplete"] is False
+    assert result["deviation_count"] == 1
+    assert result["interruption_interval_count"] == 1
+    assert (output_root / "campaign_deviations.json").is_file()
+
+
+def test_deviations_phase_rejects_non_strict_declaration(tmp_path: Path) -> None:
+    declaration = {
+        "artifact_type": "q3_official_api_campaign_deviation_declaration",
+        "schema_version": 1,
+        "campaign_incomplete": False,
+        "deviations": [],
+        "interruption_intervals": [],
+        "unreviewed_extra": True,
+    }
+    with pytest.raises(formal.FormalCampaignError, match="declaration is invalid"):
+        formal._campaign_deviation_declaration_rows(declaration)
 
 
 def test_five_transport_failures_create_owned_pause_receipt(tmp_path: Path) -> None:

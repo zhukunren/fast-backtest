@@ -513,7 +513,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "familyFilter" in catalog_page_source
     assert "statusFilter" in catalog_page_source
     assert "sortMode" in catalog_page_source
-    assert "v-for=\"item in filteredItems\"" in catalog_page_source
+    assert "v-for=\"(item, index) in filteredItems\"" in catalog_page_source
     assert "fetchLogTail" not in catalog_page_source
     assert "startBacktestRun" in catalog_page_source
     assert "fetchBacktestStatus" in catalog_page_source
@@ -523,7 +523,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert catalog_page_source.count('type="date"') == 2
     assert "date_overrides" in catalog_page_source
     assert "stopBacktestPolling" in catalog_page_source
-    assert "CompareToolbar" not in catalog_page_source
+    assert "CompareToolbar" in catalog_page_source
     assert "log-service-card" not in catalog_page_source
     assert "strategy-record" in card_source
     assert "record-metric" in card_source
@@ -536,7 +536,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "research-sidebar" not in detail_source
     assert "right-rail" not in detail_source
     assert "detail-links-panel" not in detail_source
-    assert "净值与质量" in detail_source
+    assert "收益与风险" in detail_source
     assert 'grid-template-areas: "chart insight"' in redesign_source
     assert ".research-performance-grid .performance-stat-panel" in redesign_source
     assert 'WEB_DEBUG", "0"' in server_source
@@ -559,7 +559,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "inferHoldingDays(buyDate, sellDate)" in detail_source
     assert "readRateValue(returnRateValue)" in detail_source
     assert "ReturnHeatmapPanel" in detail_source
-    assert '<ReturnHeatmapPanel :data="visibleNetValue" />' in detail_source
+    assert '<ReturnHeatmapPanel :data="visibleNetValue" embedded />' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 

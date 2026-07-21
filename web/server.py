@@ -48,6 +48,14 @@ from web.library import (
     _parse_strategy_config,
     start_library_backtest,
 )
+from web.admin_service import (
+    AdminRequestError,
+    delete_strategy,
+    get_market_update_progress,
+    install_uploaded_strategy,
+    is_market_update_running,
+    start_market_update,
+)
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.run_event_service import list_run_event_files, read_run_events_for_web
 
@@ -282,6 +290,12 @@ def compare_page():
     return _render_frontend_entry()
 
 
+@app.route("/admin")
+@app.route("/admin/")
+def admin_page():
+    return _render_frontend_entry()
+
+
 @app.route("/__frontend/<path:filename>")
 def frontend_asset(filename: str):
     if not _frontend_dist_root.is_dir():
@@ -449,6 +463,93 @@ def api_library_config_ini(name: str):
         return jsonify({"content": text})
     except Exception:
         return jsonify({"error": "read error"}), 500
+
+
+# ---- 管理接口 ----
+
+def _reject_if_admin_mutation_busy():
+    if is_running():
+        return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
+    if is_market_update_running():
+        return jsonify({"error": "market_update_running", "progress": get_market_update_progress()}), 409
+    return None
+
+
+def _admin_error_response(exc: AdminRequestError):
+    return jsonify({"error": str(exc)}), exc.status_code
+
+
+@app.route("/api/admin/strategies/upload", methods=["POST"])
+def api_admin_strategy_upload():
+    busy_response = _reject_if_admin_mutation_busy()
+    if busy_response is not None:
+        return busy_response
+    try:
+        payload = install_uploaded_strategy(request.files.get("file"), request.form)
+    except AdminRequestError as exc:
+        return _admin_error_response(exc)
+    except Exception as exc:
+        log_event(
+            "ERROR",
+            "admin_strategy",
+            "Strategy upload failed",
+            error=str(exc),
+            exception_type=type(exc).__name__,
+        )
+        return jsonify({"error": "strategy upload failed"}), 500
+    return jsonify({"ok": True, "strategy": payload})
+
+
+@app.route("/api/admin/strategies/<name>", methods=["DELETE"])
+def api_admin_strategy_delete(name: str):
+    busy_response = _reject_if_admin_mutation_busy()
+    if busy_response is not None:
+        return busy_response
+    try:
+        payload = delete_strategy(name)
+    except AdminRequestError as exc:
+        return _admin_error_response(exc)
+    except Exception as exc:
+        log_event(
+            "ERROR",
+            "admin_strategy",
+            "Strategy delete failed",
+            name=name,
+            error=str(exc),
+            exception_type=type(exc).__name__,
+        )
+        return jsonify({"error": "strategy delete failed"}), 500
+    return jsonify({"ok": True, **payload})
+
+
+@app.route("/api/admin/market_update/run", methods=["POST"])
+def api_admin_market_update_run():
+    if is_running():
+        return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "payload must be a JSON object"}), 400
+    try:
+        ok = start_market_update(data)
+    except AdminRequestError as exc:
+        return _admin_error_response(exc)
+    except Exception as exc:
+        log_event(
+            "ERROR",
+            "admin_market_update",
+            "Market update start failed",
+            error=str(exc),
+            exception_type=type(exc).__name__,
+        )
+        return jsonify({"error": "market update start failed"}), 500
+    if not ok:
+        return jsonify({"error": "market_update_running", "progress": get_market_update_progress()}), 409
+    return jsonify({"status": "started", "progress": get_market_update_progress()})
+
+
+@app.route("/api/admin/market_update/status")
+def api_admin_market_update_status():
+    return jsonify(get_market_update_progress())
 
 
 # ---- 日志服务 ----

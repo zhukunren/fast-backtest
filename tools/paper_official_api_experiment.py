@@ -28,7 +28,7 @@ from tools import paper_q3_experiment as q3
 from tools import paper_runtime_conformance as runtime_conformance
 
 
-DEFAULT_AMENDMENT = ROOT / "paper" / "control_plane" / "q3_official_api_amendment_002b.json"
+DEFAULT_AMENDMENT = ROOT / "paper" / "control_plane" / "q3_official_api_amendment_002k.json"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "paper_control_plane" / "q3_official_api_pilots"
 PILOT_TASK = {
     "id": "official_api_pilot_ema_8_23_retry_exact",
@@ -62,6 +62,10 @@ PILOT_GENERIC_CONFIRMATION_SCOPE = "sacrificial_pilot_generic"
 OFFICIAL_PROVIDER_BASE_URLS = {
     "deepseek_official": "https://api.deepseek.com",
     "qwen_official": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+}
+OFFICIAL_PROVIDER_CREDENTIAL_ENVIRONMENT_VARIABLES = {
+    "deepseek_official": "DEEPSEEK_API_KEY",
+    "qwen_official": "DASHSCOPE_API_KEY",
 }
 
 
@@ -253,6 +257,14 @@ def _validate_provider_endpoint(config: ProviderConfig) -> None:
 
 def _validate_provider_config(config: ProviderConfig) -> None:
     _validate_provider_endpoint(config)
+    expected_environment_name = OFFICIAL_PROVIDER_CREDENTIAL_ENVIRONMENT_VARIABLES.get(
+        config.provider_id
+    )
+    if config.api_key_env != (expected_environment_name,):
+        raise OfficialApiContractError(
+            "provider credential environment variable must be exactly "
+            f"{expected_environment_name}: {config.provider_id}"
+        )
     if not config.model.strip():
         raise OfficialApiContractError("provider model is empty")
     if not isinstance(config.max_tokens, int) or isinstance(config.max_tokens, bool) or config.max_tokens <= 0:
@@ -420,16 +432,18 @@ def provider_config(amendment: Mapping[str, Any], provider_id: str) -> ProviderC
     if len(matches) != 1:
         raise OfficialApiContractError(f"provider id is not uniquely configured: {provider_id}")
     row = matches[0]
-    aliases = row.get("api_key_env")
-    if not isinstance(aliases, list) or not aliases:
-        raise OfficialApiContractError("provider API key environment aliases are missing")
-    if any(not isinstance(item, str) or not ENV_NAME.fullmatch(item) for item in aliases):
-        raise OfficialApiContractError("provider API key environment aliases contain an invalid name")
+    environment_names = row.get("api_key_env")
+    if not isinstance(environment_names, list) or len(environment_names) != 1:
+        raise OfficialApiContractError(
+            "provider API key environment variable must contain exactly one name"
+        )
+    if not isinstance(environment_names[0], str) or not ENV_NAME.fullmatch(environment_names[0]):
+        raise OfficialApiContractError("provider API key environment variable is invalid")
     config = ProviderConfig(
         provider_id=str(row["provider_id"]),
         base_url=str(row["base_url"]),
         model=str(row["model"]),
-        api_key_env=tuple(str(item) for item in aliases),
+        api_key_env=(str(environment_names[0]),),
         max_tokens=int(row["max_tokens"]),
         temperature=float(row["temperature"]),
         top_p=float(row["top_p"]),
@@ -439,13 +453,19 @@ def provider_config(amendment: Mapping[str, Any], provider_id: str) -> ProviderC
     return config
 
 
-def load_api_key(config: ProviderConfig) -> tuple[str, str]:
-    for name in config.api_key_env:
-        value = os.environ.get(name)
-        if value and value.strip():
-            return value.strip(), name
+def load_api_key(
+    config: ProviderConfig,
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> tuple[str, str]:
+    _validate_provider_config(config)
+    name = config.api_key_env[0]
+    source = os.environ if environment is None else environment
+    value = source.get(name)
+    if value and value.strip():
+        return value.strip(), name
     raise OfficialApiContractError(
-        f"none of the configured API key environment variables is available: {', '.join(config.api_key_env)}"
+        f"configured API key environment variable is unavailable: {name}"
     )
 
 
@@ -576,10 +596,10 @@ def _normalize_usage(value: object) -> tuple[dict[str, int], list[str]]:
             errors.append(f"usage.{key} is missing or not a nonnegative integer")
         else:
             normalized[key] = item
-    if not errors and normalized["total_tokens"] < max(
-        normalized["prompt_tokens"], normalized["completion_tokens"]
+    if not errors and normalized["total_tokens"] < (
+        normalized["prompt_tokens"] + normalized["completion_tokens"]
     ):
-        errors.append("usage.total_tokens is smaller than a component")
+        errors.append("usage.total_tokens is smaller than the component sum")
     return normalized, errors
 
 
@@ -1809,11 +1829,12 @@ def run_pilot(
     output_root: Path,
     transport: ApiTransport | None = None,
     evaluator: Callable[[str], dict[str, Any]] = runtime_conformance.evaluate_source,
+    environment: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     amendment = load_api_amendment(amendment_path, require_frozen=False)
     pilot = _validate_pilot_gate(amendment, provider_id)
     config = provider_config(amendment, provider_id)
-    api_key, key_name = load_api_key(config)
+    api_key, key_name = load_api_key(config, environment=environment)
     campaign_root = Path(output_root).resolve() / PILOT_TASK["id"]
     model_root = campaign_root / _model_identity(config)
     _require_secret_absent_from_value("pilot output path", str(model_root), api_key)

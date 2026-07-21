@@ -160,13 +160,13 @@
     {
       "archive_path": "public/provider_catalogs/deepseek_official.json",
       "entry_id": "deepseek_catalog",
-      "source_path": "paper/control_plane/provider_manifests/deepseek_official_catalog.json",
+      "source_path": "paper/control_plane/provider_manifests/deepseek_official_catalog_20260720.json",
       "transform": "provider_catalog_public"
     },
     {
       "archive_path": "public/provider_catalogs/qwen_official.json",
       "entry_id": "qwen_catalog",
-      "source_path": "paper/control_plane/provider_manifests/qwen_official_catalog.json",
+      "source_path": "paper/control_plane/provider_manifests/qwen_official_catalog_PENDING.json",
       "transform": "provider_catalog_public"
     }
   ],

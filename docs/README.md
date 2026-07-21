@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-20
+Last verified: 2026-07-21
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
@@ -11,7 +11,8 @@ Last verified: 2026-07-20
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
 - `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex-only 策略生成、sealed protocol 预注册、campaign 与 holdout 主合同。
-- `paper/control_plane/README.md` - SCI 论文证据入口：已完成的 120-source 探索性审计，以及尚未执行的 2-provider x 60-task x 2-replicate x 3-arm 官方 API 确认设计；包含正式 runner、会在分析阶段直接重放外部登记证据的严格分析器、盲审链、确定性外部预注册工具和版本化治理记录。不包含盈利声明，V2 不参与论文证据。
+- `paper/control_plane/README.md` - SCI 论文证据入口：已完成的 120-source 探索性审计，以及尚未执行的 2-provider x 60-task x 2-replicate x 3-arm 官方 API 确认设计；A002k 目前只完成凭据治理前置并授权 authenticated catalog GET，DeepSeek fresh catalog 已保留并通过本地验证，Qwen fresh catalog、双 provider 配对门禁、外部预注册、A003、schedule 和 720-cell campaign 均未完成。包含正式 runner、严格分析器、盲审链、确定性外部预注册工具和版本化治理记录；不包含盈利声明，V2 不参与论文证据。
+- `paper/control_plane/MANUAL_OFFICIAL_API_EXECUTION_PLAN.md` - 由作者后续人工执行的官方 provider 实验门禁与命令顺序；当前仅是计划，不代表 Qwen/DeepSeek 正式生成、外部登记或独立人员承诺已经完成。
 
 ## Current Indexes
 

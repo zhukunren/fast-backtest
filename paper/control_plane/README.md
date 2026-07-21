@@ -70,6 +70,10 @@ Versioned evidence:
 - `manuscript_confirmatory_template.tex`: prospective official-API manuscript
   with fail-closed result placeholders. It must not be submitted as a completed
   experiment until the verified campaign analysis populates every placeholder.
+- `MANUAL_OFFICIAL_API_EXECUTION_PLAN.md`: author-run checklist for the remaining
+  provider observations, external registration, independent commitments,
+  A003, schedule, 720-cell campaign, identity revalidation, and analysis. It is
+  a plan, not evidence that any listed step has occurred.
 - `q3_confirmatory_protocol.json`, `q3_tasks.json`, and
   `q3_oracle_manifest.json`: the frozen V1-only next-stage design and hidden
   confirmation policy. Deprecated V2 code and evidence are out of scope.
@@ -79,8 +83,11 @@ Versioned evidence:
   semantic-review rubric.
 - `q3_official_api_amendment_002*.json`: immutable protocol and governance
   history for the official-provider design. `A002h` records that `A002g`
-  contains unsupported credential-rotation claims; the earlier artifacts are
-  retained but cannot unlock A003. No credential value is part of the research
+  contains unsupported credential-rotation claims, `A002i` remains
+  inadmissible, and `A002j` preserves that correction. The post-`A002j`
+  `A002k` attestation is the current credential-governance predecessor and
+  authorizes only authenticated catalog observations; it does not unlock A003,
+  scheduling, or generation. No credential value is part of the research
   artifacts.
 
 ## Prospective official-API experiment
@@ -106,11 +113,22 @@ The formal toolchain is:
   deterministic allowlisted ZIP and accepts only an OSF Registration or a
   published Zenodo record with an independently downloaded matching archive.
 
-Formal generation remains locked. Before A003 can exist, the study needs a
-valid successor credential-governance artifact, fresh authenticated catalogs,
-an externally timestamped deterministic preregistration bundle, a genuinely
-independent hidden-fixture custodian, and two genuinely independent qualified
-reviewers. These human/external facts must not be synthesized by an agent.
+Formal generation remains locked. A002k has completed only the
+credential-governance predecessor condition and permits authenticated catalog
+observations. Before A003 can exist, the study still needs a current validated
+fresh Qwen catalog and the resulting validated two-provider catalog pair, an
+externally timestamped deterministic preregistration bundle with an
+independently re-downloaded matching archive, a genuinely independent
+hidden-fixture custodian, and two genuinely independent qualified reviewers.
+These human/external facts must not be synthesized by an agent.
+
+No Qwen or DeepSeek generation call was made while preparing this manuscript
+snapshot. The provider result fields remain explicit `pending` placeholders;
+the author-run sequence is recorded in
+`MANUAL_OFFICIAL_API_EXECUTION_PLAN.md`. The retained DeepSeek pre-schedule
+catalog should be validated locally rather than requested again. The missing
+Qwen pre-schedule catalog and both required post-campaign observations are
+manual network steps governed by that plan.
 
 Re-run the deterministic evidence and analysis:
 

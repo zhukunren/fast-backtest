@@ -20,6 +20,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
@@ -72,10 +73,18 @@ DEFAULT_PILOT_FREEZE_AMENDMENT = (
     ROOT / "paper" / "control_plane" / "q3_official_api_amendment_002k.json"
 )
 DEFAULT_QWEN_CATALOG = (
-    ROOT / "paper" / "control_plane" / "provider_manifests" / "qwen_official_catalog.json"
+    ROOT
+    / "paper"
+    / "control_plane"
+    / "provider_manifests"
+    / "qwen_official_catalog_PENDING.json"
 )
 DEFAULT_DEEPSEEK_CATALOG = (
-    ROOT / "paper" / "control_plane" / "provider_manifests" / "deepseek_official_catalog.json"
+    ROOT
+    / "paper"
+    / "control_plane"
+    / "provider_manifests"
+    / "deepseek_official_catalog_20260720.json"
 )
 DEFAULT_EXTERNAL_PREREGISTRATION = (
     ROOT / "paper" / "control_plane" / "q3_official_api_external_preregistration.json"
@@ -109,6 +118,8 @@ DEFAULT_OUTPUT_ROOT = ROOT / "output" / "paper_control_plane" / "q3_official_api
 REQUIRED_PROVIDER_IDS = ("deepseek_official", "qwen_official")
 CATALOG_RESPONSE_BODY_SIZE_LIMIT_BYTES = 2_000_000
 CATALOG_OBSERVATION_PURPOSE = "fresh_pre_schedule_revalidation"
+POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE = "post_campaign_identity_revalidation"
+CATALOG_SERVER_DATE_TOLERANCE = timedelta(minutes=5)
 CATALOG_AUTHORIZATION_AMENDMENT_ID = (
     "Q3-A002k-post-a002j-credential-rotation-confirmation"
 )
@@ -154,7 +165,9 @@ CATALOG_PROVIDER_CONTRACTS: dict[str, dict[str, str]] = {
     "qwen_official": {
         "provider_organization": "Alibaba Cloud DashScope",
         "official_endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
-        "credential_environment_variable": "DASHSCOPE_API_KEY",
+        "credential_environment_variable": api.OFFICIAL_PROVIDER_CREDENTIAL_ENVIRONMENT_VARIABLES[
+            "qwen_official"
+        ],
         "selected_request_model": "qwen3-coder-plus-2025-09-23",
         "model_list_field": "code_model_ids_observed",
         "selection_flag": "selection_made_before_generation_pilot",
@@ -162,12 +175,42 @@ CATALOG_PROVIDER_CONTRACTS: dict[str, dict[str, str]] = {
     "deepseek_official": {
         "provider_organization": "DeepSeek",
         "official_endpoint": "https://api.deepseek.com/models",
-        "credential_environment_variable": "DEEPSEEK_API_KEY",
+        "credential_environment_variable": api.OFFICIAL_PROVIDER_CREDENTIAL_ENVIRONMENT_VARIABLES[
+            "deepseek_official"
+        ],
         "selected_request_model": "deepseek-v4-pro",
         "model_list_field": "models_observed",
         "selection_flag": "selection_made_before_any_deepseek_generation",
     },
 }
+EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLES = {
+    "deepseek_official": frozenset({"DEEPSEEK_API_KEY"}),
+    "qwen_official": frozenset({"QWEN_API_KEY", "DASHSCOPE_API_KEY"}),
+}
+POST_CAMPAIGN_IDENTITY_GATE_CONTRACT = {
+    "post_campaign_catalogs_required": True,
+    "catalog_observation_purpose": POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE,
+    "catalogs_must_postdate_provider_attempts": True,
+    "requested_and_response_models_must_match_frozen_model": True,
+    "system_fingerprint_must_be_continuous_when_observed": True,
+    "terminal_index_release_requires_identity_gate": True,
+}
+POST_CAMPAIGN_CATALOG_BINDING_KEYS = frozenset(
+    {"provider_id", "path", "artifact_existed_at_a003_freeze"}
+)
+POST_CAMPAIGN_STATE_KEYS = frozenset(
+    {
+        "campaign_manifest_file_sha256",
+        "one_shot_stage",
+        "repair_stage",
+        "generation_stage",
+        "request_attempt_file_count",
+        "request_attempt_projection_sha256",
+        "global_last_attempt_finished_at_utc",
+        "state_sha256",
+    }
+)
+POST_CAMPAIGN_STAGE_BINDING_KEYS = frozenset({"file_sha256", "stage_sha256"})
 REQUIRED_AMENDMENT_ID_PREFIX = "Q3-A003-"
 FORMAL_EXECUTION_MODE = "official_formal"
 TEST_EXECUTION_MODE = "test_only_nonconfirmatory"
@@ -538,6 +581,18 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _read_json_snapshot(path: Path) -> tuple[dict[str, Any], str]:
+    source = Path(path)
+    try:
+        payload = source.read_bytes()
+        value = api._strict_json_loads(payload.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise FormalCampaignError(f"invalid JSON artifact: {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise FormalCampaignError(f"JSON artifact must be an object: {path}")
+    return value, _sha256_bytes(payload)
+
+
 def _write_bytes_atomic(path: Path, value: bytes) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -690,6 +745,29 @@ def _validate_a003_freeze(
         raise FormalCampaignError("A003 does not attest that formal outcomes were unobserved")
     if formal.get("schedule_frozen_before_generation") is not True:
         raise FormalCampaignError("A003 does not attest that the schedule preceded generation")
+    if formal.get("provider_identity_gate") != POST_CAMPAIGN_IDENTITY_GATE_CONTRACT:
+        raise FormalCampaignError("A003 post-campaign provider identity gate differs")
+    post_catalog_bindings = formal.get("post_campaign_catalog_bindings")
+    if (
+        not isinstance(post_catalog_bindings, list)
+        or len(post_catalog_bindings) != len(REQUIRED_PROVIDER_IDS)
+        or any(not isinstance(row, Mapping) for row in post_catalog_bindings)
+    ):
+        raise FormalCampaignError("A003 post-campaign catalog path bindings are incomplete")
+    frozen_post_paths: dict[str, Path] = {}
+    for raw_row in post_catalog_bindings:
+        row = dict(raw_row)
+        provider_id = str(row.get("provider_id") or "")
+        if (
+            set(row) != POST_CAMPAIGN_CATALOG_BINDING_KEYS
+            or provider_id not in REQUIRED_PROVIDER_IDS
+            or provider_id in frozen_post_paths
+            or row.get("artifact_existed_at_a003_freeze") is not False
+        ):
+            raise FormalCampaignError("A003 post-campaign catalog path binding differs")
+        frozen_post_paths[provider_id] = _binding_path(row)
+    if len(set(frozen_post_paths.values())) != len(REQUIRED_PROVIDER_IDS):
+        raise FormalCampaignError("A003 post-campaign catalog paths are not unique")
     derivation = formal.get("schedule_derivation")
     if not isinstance(derivation, Mapping):
         raise FormalCampaignError("A003 schedule derivation commitment is missing")
@@ -1004,6 +1082,28 @@ def _parse_catalog_utc(value: Any, *, provider_id: str, field: str) -> datetime:
     return parsed
 
 
+def _parse_catalog_response_date(
+    value: Any,
+    *,
+    provider_id: str,
+) -> datetime | None:
+    if value == "":
+        return None
+    if (
+        not isinstance(value, str)
+        or len(value) > 512
+        or any(ord(character) < 32 for character in value)
+    ):
+        raise _catalog_error(provider_id, "response Date header is invalid")
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise _catalog_error(provider_id, "response Date header is not RFC7231") from exc
+    if parsed is None or parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise _catalog_error(provider_id, "response Date header is not RFC7231")
+    return parsed.astimezone(timezone.utc)
+
+
 def _valid_catalog_model_id(value: Any) -> bool:
     return (
         isinstance(value, str)
@@ -1055,12 +1155,29 @@ def _catalog_model_ids(
 def _validate_catalog_bindings(
     configs: Sequence[api.ProviderConfig],
     bindings: Mapping[str, Mapping[str, Any]],
-) -> None:
-    binding_ids = {
-        "qwen_official": "qwen_catalog",
-        "deepseek_official": "deepseek_catalog",
-    }
-    authorization_path = _binding_path(bindings["pilot_freeze_amendment"])
+    *,
+    binding_ids: Mapping[str, str] | None = None,
+    authorization_binding_id: str = "pilot_freeze_amendment",
+    authorization_amendment_id: str = CATALOG_AUTHORIZATION_AMENDMENT_ID,
+    authorization_recorded_at_field: str = "recorded_at_utc",
+    observation_purpose: str = CATALOG_OBSERVATION_PURPOSE,
+    request_after_by_provider: Mapping[str, datetime] | None = None,
+    expected_post_campaign_binding: Mapping[str, Any] | None = None,
+    post_campaign: bool = False,
+) -> dict[str, dict[str, Any]]:
+    resolved_binding_ids = dict(
+        binding_ids
+        or {
+            "qwen_official": "qwen_catalog",
+            "deepseek_official": "deepseek_catalog",
+        }
+    )
+    authorization_binding = bindings.get(authorization_binding_id)
+    if not isinstance(authorization_binding, Mapping):
+        raise FormalCampaignError(
+            f"catalog authorization binding is missing: {authorization_binding_id}"
+        )
+    authorization_path = _binding_path(authorization_binding)
     authorization_manifest = _read_json(authorization_path)
     _validate_self_hash(
         authorization_manifest,
@@ -1069,53 +1186,83 @@ def _validate_catalog_bindings(
     )
     authorization_scope = authorization_manifest.get("authorization_scope")
     authorization_gate = authorization_manifest.get("execution_freeze_gate")
-    if (
+    pre_campaign_authorized = (
         authorization_manifest.get("artifact_type")
-        != "q3_official_api_protocol_amendment"
-        or authorization_manifest.get("schema_version") != 1
-        or authorization_manifest.get("amendment_id")
-        != CATALOG_AUTHORIZATION_AMENDMENT_ID
-        or not isinstance(authorization_scope, Mapping)
-        or authorization_scope.get("authenticated_catalog_observation_calls_allowed")
-        is not True
-        or authorization_scope.get("formal_generation_authorized") is not False
-        or authorization_scope.get("schedule_creation_authorized") is not False
-        or not isinstance(authorization_gate, Mapping)
-        or authorization_gate.get("formal_model_generation_allowed") is not False
+        == "q3_official_api_protocol_amendment"
+        and authorization_manifest.get("schema_version") == 1
+        and authorization_manifest.get("amendment_id") == authorization_amendment_id
+        and isinstance(authorization_scope, Mapping)
+        and authorization_scope.get("authenticated_catalog_observation_calls_allowed")
+        is True
+        and authorization_scope.get("formal_generation_authorized") is False
+        and authorization_scope.get("schedule_creation_authorized") is False
+        and isinstance(authorization_gate, Mapping)
+        and authorization_gate.get("formal_model_generation_allowed") is False
+    )
+    formal = authorization_manifest.get("formal_execution")
+    post_campaign_authorized = (
+        authorization_manifest.get("artifact_type")
+        == "q3_official_api_protocol_amendment"
+        and authorization_manifest.get("schema_version") == 1
+        and authorization_manifest.get("amendment_id") == authorization_amendment_id
+        and isinstance(authorization_scope, Mapping)
+        and authorization_scope.get("formal_generation_authorized") is True
+        and authorization_scope.get("post_campaign_catalog_observation_authorized")
+        is True
+        and isinstance(formal, Mapping)
+        and formal.get("provider_identity_gate")
+        == POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+    )
+    if (post_campaign and not post_campaign_authorized) or (
+        not post_campaign and not pre_campaign_authorized
     ):
         raise FormalCampaignError(
-            "catalog authorization amendment does not preserve the pre-formal gate"
+            "catalog authorization amendment does not preserve the required phase gate"
         )
     authorization_recorded = _parse_catalog_utc(
-        authorization_manifest.get("recorded_at_utc"),
+        authorization_manifest.get(authorization_recorded_at_field),
         provider_id="catalog_authorization",
-        field="recorded_at_utc",
+        field=authorization_recorded_at_field,
     )
     authorization_self_sha256 = str(
         authorization_manifest.get("amendment_sha256") or ""
     )
     authorization_file_sha256 = str(
-        bindings["pilot_freeze_amendment"].get("sha256") or ""
+        authorization_binding.get("sha256") or ""
     ).casefold()
-    collector_file_sha256 = str(
-        bindings["catalog_collector"].get("sha256") or ""
-    ).casefold()
+    validated: dict[str, dict[str, Any]] = {}
+    request_after = dict(request_after_by_provider or {})
     for config in configs:
         contract = CATALOG_PROVIDER_CONTRACTS.get(config.provider_id)
         if contract is None:
             raise _catalog_error(config.provider_id, "provider is unsupported")
-        binding_id = binding_ids[config.provider_id]
-        manifest = _read_json(_binding_path(bindings[binding_id]))
+        binding_id = resolved_binding_ids[config.provider_id]
+        catalog_binding = bindings.get(binding_id)
+        if not isinstance(catalog_binding, Mapping):
+            raise _catalog_error(config.provider_id, "file binding is missing")
+        catalog_path = _binding_path(catalog_binding)
+        manifest, catalog_file_sha256 = _read_json_snapshot(catalog_path)
+        expected_file_sha256 = str(catalog_binding.get("sha256") or "").casefold()
+        if (
+            not _is_sha256(expected_file_sha256)
+            or expected_file_sha256 != catalog_file_sha256
+        ):
+            raise _catalog_error(config.provider_id, "file SHA-256 binding differs")
         expected_keys = CATALOG_COMMON_KEYS | {
             contract["model_list_field"],
             contract["selection_flag"],
         }
+        if post_campaign:
+            expected_keys |= {"post_campaign_binding"}
         if set(manifest) != expected_keys:
             raise _catalog_error(config.provider_id, "schema keys differ")
         _validate_self_hash(manifest, "manifest_sha256", f"{config.provider_id} catalog")
         manifest_sha256 = manifest.get("manifest_sha256")
         body_sha256 = manifest.get("decoded_response_body_sha256")
         observed_collector_sha256 = manifest.get("collector_file_sha256")
+        # Catalogs retain the collector revision used at observation time. Their
+        # complete bytes are frozen independently, so later collector hardening
+        # must not invalidate an earlier, already registered observation.
         if (
             not isinstance(manifest_sha256, str)
             or not _is_sha256(manifest_sha256)
@@ -1125,7 +1272,7 @@ def _validate_catalog_bindings(
             or body_sha256 != body_sha256.casefold()
             or not isinstance(observed_collector_sha256, str)
             or not _is_sha256(observed_collector_sha256)
-            or observed_collector_sha256 != collector_file_sha256
+            or observed_collector_sha256 != observed_collector_sha256.casefold()
         ):
             raise _catalog_error(config.provider_id, "SHA-256 field format differs")
         if (
@@ -1161,12 +1308,20 @@ def _validate_catalog_bindings(
             or manifest.get("observed_at_utc")
             != manifest.get("request_finished_at_utc")
             or started <= authorization_recorded
+            or (
+                config.provider_id in request_after
+                and started <= request_after[config.provider_id]
+            )
         ):
             raise _catalog_error(config.provider_id, "request time order differs")
         elapsed_ms = manifest.get("elapsed_ms")
         response_body_bytes = manifest.get("response_body_bytes")
         content_type = manifest.get("content_type")
         response_date = manifest.get("response_date_header")
+        response_date_utc = _parse_catalog_response_date(
+            response_date,
+            provider_id=config.provider_id,
+        )
         if (
             type(elapsed_ms) is not int
             or elapsed_ms < 0
@@ -1177,11 +1332,17 @@ def _validate_catalog_bindings(
             != CATALOG_RESPONSE_BODY_SIZE_LIMIT_BYTES
             or not isinstance(content_type, str)
             or content_type.split(";", 1)[0].strip().casefold() != "application/json"
-            or not isinstance(response_date, str)
-            or len(response_date) > 512
-            or any(ord(character) < 32 for character in response_date)
         ):
             raise _catalog_error(config.provider_id, "bounded response metadata differs")
+        if response_date_utc is not None and not (
+            started - CATALOG_SERVER_DATE_TOLERANCE
+            <= response_date_utc
+            <= finished + CATALOG_SERVER_DATE_TOLERANCE
+        ):
+            raise _catalog_error(
+                config.provider_id,
+                "response Date header falls outside the request window",
+            )
         if (
             type(manifest.get("http_status")) is not int
             or manifest.get("http_status") != 200
@@ -1195,7 +1356,7 @@ def _validate_catalog_bindings(
             or manifest.get("catalog_refresh_after_excluded_pilots") is not True
             or manifest.get("selection_changed_by_refresh") is not False
             or manifest.get("observation_purpose")
-            != CATALOG_OBSERVATION_PURPOSE
+            != observation_purpose
             or manifest.get("pagination_complete") is not True
             or manifest.get(contract["selection_flag"]) is not True
         ):
@@ -1228,14 +1389,14 @@ def _validate_catalog_bindings(
                 "recorded_at_utc",
             }
             or authorization_binding.get("amendment_id")
-            != CATALOG_AUTHORIZATION_AMENDMENT_ID
+            != authorization_amendment_id
             or authorization_candidate != authorization_path.resolve()
             or str(authorization_binding.get("file_sha256") or "").casefold()
             != authorization_file_sha256
             or authorization_binding.get("self_sha256")
             != authorization_self_sha256
             or authorization_binding.get("recorded_at_utc")
-            != authorization_manifest.get("recorded_at_utc")
+            != authorization_manifest.get(authorization_recorded_at_field)
         ):
             raise _catalog_error(
                 config.provider_id,
@@ -1255,6 +1416,19 @@ def _validate_catalog_bindings(
             for field in ("selection_rule", "formal_identity_limit")
         ):
             raise _catalog_error(config.provider_id, "catalog scope statements are missing")
+        if post_campaign:
+            post_binding = manifest.get("post_campaign_binding")
+            if (
+                not isinstance(post_binding, Mapping)
+                or expected_post_campaign_binding is None
+                or dict(post_binding) != dict(expected_post_campaign_binding)
+            ):
+                raise _catalog_error(
+                    config.provider_id,
+                    "post-campaign state binding differs",
+                )
+        validated[config.provider_id] = manifest
+    return validated
 
 
 def _load_budget(value: Any) -> FrozenBudget:
@@ -1295,7 +1469,12 @@ def _validate_provider_configs(amendment: Mapping[str, Any]) -> tuple[api.Provid
         row = rows[0]
         if row.get("status") != "frozen_for_execution":
             raise FormalCampaignError(f"formal provider is not frozen for execution: {provider_id}")
-        config = api.provider_config(amendment, provider_id)
+        try:
+            config = api.provider_config(amendment, provider_id)
+        except api.OfficialApiContractError as exc:
+            raise FormalCampaignError(
+                f"formal provider configuration is invalid: {provider_id}: {exc}"
+            ) from exc
         if row.get("accepted_response_models") != [config.model]:
             raise FormalCampaignError(f"accepted response model is not exact: {provider_id}")
         if str(row.get("provider_configuration_sha256") or "") != config.identity_sha256:
@@ -1304,11 +1483,59 @@ def _validate_provider_configs(amendment: Mapping[str, Any]) -> tuple[api.Provid
     return tuple(configs)
 
 
+def _validate_excluded_pilot_provider_configuration(
+    summary: Mapping[str, Any],
+    config: api.ProviderConfig,
+) -> dict[str, Any]:
+    provider_id = config.provider_id
+    raw = summary.get("provider_configuration")
+    expected_keys = set(config.identity_payload)
+    if not isinstance(raw, Mapping) or set(raw) != expected_keys:
+        raise FormalCampaignError(
+            f"excluded pilot provider configuration is invalid: {provider_id}"
+        )
+    pilot_configuration = dict(raw)
+    environment_names = pilot_configuration.get("api_key_env")
+    allowed_environment_names = EXCLUDED_PILOT_CREDENTIAL_ENVIRONMENT_VARIABLES[
+        provider_id
+    ]
+    if (
+        not isinstance(environment_names, list)
+        or len(environment_names) != 1
+        or environment_names[0] not in allowed_environment_names
+        or pilot_configuration.get("seed_sent_to_provider") is not False
+    ):
+        raise FormalCampaignError(
+            f"excluded pilot credential metadata is invalid: {provider_id}"
+        )
+    pilot_identity_sha256 = summary.get("provider_configuration_sha256")
+    if (
+        not isinstance(pilot_identity_sha256, str)
+        or pilot_identity_sha256 != _stable_hash(pilot_configuration)
+    ):
+        raise FormalCampaignError(
+            f"excluded pilot provider configuration hash differs: {provider_id}"
+        )
+    pilot_request_configuration = {
+        key: value
+        for key, value in pilot_configuration.items()
+        if key != "api_key_env"
+    }
+    formal_request_configuration = {
+        key: value
+        for key, value in config.identity_payload.items()
+        if key != "api_key_env"
+    }
+    if pilot_request_configuration != formal_request_configuration:
+        raise FormalCampaignError(
+            f"excluded pilot request configuration differs: {provider_id}"
+        )
+    return pilot_configuration
+
+
 def _validate_excluded_pilots(
     formal: Mapping[str, Any],
     configs: Sequence[api.ProviderConfig],
-    *,
-    adapter_sha256: str,
 ) -> tuple[dict[str, Any], ...]:
     raw = formal.get("excluded_pilot_bindings")
     if not isinstance(raw, list) or len(raw) != len(configs):
@@ -1327,6 +1554,7 @@ def _validate_excluded_pilots(
         if not path.is_file() or str(row.get("sha256") or "") != _sha256_file(path):
             raise FormalCampaignError(f"excluded pilot file binding differs: {config.provider_id}")
         summary = _read_json(path)
+        _validate_excluded_pilot_provider_configuration(summary, config)
         if (
             summary.get("artifact_type") != "q3_official_api_excluded_pilot_summary"
             or summary.get("schema_version") != 1
@@ -1336,18 +1564,17 @@ def _validate_excluded_pilots(
             or summary.get("pilot_readiness_errors") != []
             or summary.get("formal_unlock_allowed") is not False
             or summary.get("included_in_confirmatory_denominator") is not False
-            or summary.get("provider_configuration") != config.identity_payload
-            or summary.get("provider_configuration_sha256") != config.identity_sha256
             or summary.get("pilot_task") != api.PILOT_TASK
-            or summary.get("runner_file_sha256") != adapter_sha256
         ):
             raise FormalCampaignError(f"excluded pilot summary is invalid: {config.provider_id}")
         projection = {key: value for key, value in summary.items() if key != "summary_sha256"}
         if (
             summary.get("summary_sha256") != _stable_hash(projection)
             or row.get("summary_sha256") != summary.get("summary_sha256")
-            or row.get("runner_file_sha256") != adapter_sha256
             or row.get("runner_file_sha256") != summary.get("runner_file_sha256")
+            or row.get("provider_configuration_sha256")
+            != summary.get("provider_configuration_sha256")
+            or not _is_sha256(str(summary.get("runner_file_sha256") or ""))
             or row.get("amendment_file_sha256_at_pilot")
             != summary.get("amendment_file_sha256_at_pilot")
         ):
@@ -1656,6 +1883,8 @@ def load_formal_context(
         or authorization.get("official_api_calls_authorized") is not True
         or authorization.get("formal_api_experiment_authorized") is not True
         or authorization.get("formal_generation_authorized") is not True
+        or authorization.get("post_campaign_catalog_observation_authorized")
+        is not True
     ):
         raise FormalCampaignError("formal official-API execution is not explicitly authorized")
     if not isinstance(formal, Mapping):
@@ -1680,11 +1909,7 @@ def load_formal_context(
     budget = _load_budget(formal.get("budget"))
     configs = _validate_provider_configs(amendment)
     _validate_catalog_bindings(configs, bindings)
-    pilot_bindings = _validate_excluded_pilots(
-        formal,
-        configs,
-        adapter_sha256=str(bindings["official_api_adapter"]["sha256"]),
-    )
+    pilot_bindings = _validate_excluded_pilots(formal, configs)
     protocol, tasks = _validate_design_artifacts(
         protocol_path=paths["protocol"],
         tasks_path=paths["tasks"],
@@ -2165,6 +2390,8 @@ def _assert_generation_phase_state(
         root / "custodian_release.json",
         root / "campaign_deviations.json",
         root / "campaign_incomplete.json",
+        root / "token_ledger.json",
+        root / "provider_identity_gate.json",
         root / "confirmation_claims",
         root / "confirmation_stage.json",
         root / "campaign_completion.json",
@@ -3193,6 +3420,12 @@ def _experiment_bindings(context: FormalContext, output_root: Path) -> dict[str,
         "campaign_deviations_file_sha256": _sha256_file(
             Path(output_root) / "campaign_deviations.json"
         ),
+        "token_ledger_file_sha256": _sha256_file(
+            Path(output_root) / "token_ledger.json"
+        ),
+        "provider_identity_gate_file_sha256": _sha256_file(
+            Path(output_root) / "provider_identity_gate.json"
+        ),
     }
 
 
@@ -3318,6 +3551,39 @@ def freeze_campaign_deviations(
     return _write_immutable_json(root / "campaign_deviations.json", payload)
 
 
+def _campaign_deviation_declaration_rows(
+    declaration: Mapping[str, Any],
+) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
+    expected_fields = {
+        "artifact_type",
+        "schema_version",
+        "campaign_incomplete",
+        "deviations",
+        "interruption_intervals",
+    }
+    if (
+        set(declaration) != expected_fields
+        or declaration.get("artifact_type")
+        != "q3_official_api_campaign_deviation_declaration"
+        or declaration.get("schema_version") != 1
+        or type(declaration.get("campaign_incomplete")) is not bool
+        or not isinstance(declaration.get("deviations"), list)
+        or not isinstance(declaration.get("interruption_intervals"), list)
+    ):
+        raise FormalCampaignError("campaign deviation declaration is invalid")
+    deviations = declaration["deviations"]
+    interruption_intervals = declaration["interruption_intervals"]
+    if any(not isinstance(row, Mapping) for row in deviations):
+        raise FormalCampaignError("campaign deviation declaration rows must be objects")
+    if any(not isinstance(row, Mapping) for row in interruption_intervals):
+        raise FormalCampaignError("campaign interruption declaration rows must be objects")
+    return (
+        declaration["campaign_incomplete"],
+        [dict(row) for row in deviations],
+        [dict(row) for row in interruption_intervals],
+    )
+
+
 def _validate_campaign_deviations(
     context: FormalContext,
     output_root: Path,
@@ -3370,6 +3636,7 @@ def freeze_terminal_index_stage(
     evaluator: Callable[..., dict[str, Any]] = runtime_conformance.evaluate_source,
     cell_validator: Callable[..., dict[str, Any]] = api._validate_api_cell,
     repair_validator: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
+    post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     root = Path(output_root).resolve()
     _assert_execution_dependencies(
@@ -3402,6 +3669,14 @@ def freeze_terminal_index_stage(
         _stage_payload("q3_official_api_repair_stage", repair_rows, manifest_path),
     )
     _assert_generation_root_closure(context, root, include_repairs=True)
+    ledger = build_token_ledger(root, context.provider_ids)
+    _write_immutable_json(root / "token_ledger.json", ledger)
+    _freeze_provider_identity_gate(
+        context,
+        root,
+        ledger=ledger,
+        post_campaign_catalog_paths=post_campaign_catalog_paths,
+    )
     return _freeze_terminal_index(context, root, _candidate_rows(context, root))
 
 
@@ -3787,6 +4062,7 @@ def run_confirmation_stage(
     cell_validator: Callable[..., dict[str, Any]] = api._validate_api_cell,
     repair_validator: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
     custodian_release_path: Path | None = None,
+    post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     root = Path(output_root).resolve()
     manifest_path = root / "campaign_manifest.json"
@@ -3797,6 +4073,7 @@ def run_confirmation_stage(
         evaluator=evaluator,
         cell_validator=cell_validator,
         repair_validator=repair_validator,
+        post_campaign_catalog_paths=post_campaign_catalog_paths,
     )
     release = _validate_custodian_release(
         context,
@@ -3926,6 +4203,150 @@ def run_confirmation_stage(
     return _write_immutable_json(root / "confirmation_stage.json", payload)
 
 
+def _post_campaign_binding(output_root: Path) -> dict[str, Any]:
+    root = Path(output_root).resolve()
+    manifest_path = root / "campaign_manifest.json"
+    _campaign_manifest(root)
+    stage_specs = (
+        ("one_shot_stage", "one_shot_stage.json", "q3_official_api_one_shot_stage"),
+        ("repair_stage", "repair_stage.json", "q3_official_api_repair_stage"),
+        ("generation_stage", "generation_stage.json", "q3_official_api_generation_stage"),
+    )
+    stage_bindings: dict[str, dict[str, str]] = {}
+    for binding_id, filename, artifact_type in stage_specs:
+        path = root / filename
+        stage = _read_json(path)
+        _validate_self_hash(stage, "stage_sha256", filename)
+        if (
+            stage.get("artifact_type") != artifact_type
+            or stage.get("schema_version") != 1
+            or stage.get("campaign_manifest_file_sha256")
+            != _sha256_file(manifest_path)
+        ):
+            raise FormalCampaignError(
+                f"post-campaign state stage binding differs: {filename}"
+            )
+        stage_bindings[binding_id] = {
+            "file_sha256": _sha256_file(path),
+            "stage_sha256": str(stage["stage_sha256"]),
+        }
+
+    projection: list[dict[str, str]] = []
+    request_dirs: set[Path] = set()
+    attempt_dirs: set[Path] = set()
+    for request_path in sorted(
+        root.rglob("request.json"),
+        key=lambda item: item.as_posix().casefold(),
+    ):
+        request, digest = _read_json_snapshot(request_path)
+        if request.get("artifact_type") != "q3_official_api_request":
+            continue
+        request_dirs.add(request_path.parent.resolve())
+        projection.append(
+            {
+                "path": request_path.relative_to(root).as_posix(),
+                "file_sha256": digest,
+            }
+        )
+    finished_values: list[datetime] = []
+    for attempt_path in sorted(
+        root.rglob("attempt.json"),
+        key=lambda item: item.as_posix().casefold(),
+    ):
+        attempt, digest = _read_json_snapshot(attempt_path)
+        if (
+            attempt.get("artifact_type") != "q3_official_api_attempt"
+            or attempt.get("schema_version") != 1
+        ):
+            raise FormalCampaignError(
+                f"post-campaign state attempt binding differs: {attempt_path}"
+            )
+        attempt_dirs.add(attempt_path.parent.resolve())
+        started = _parse_utc(
+            attempt.get("started_at_utc"),
+            label=f"post-campaign attempt start: {attempt_path}",
+        )
+        finished = _parse_utc(
+            attempt.get("finished_at_utc"),
+            label=f"post-campaign attempt finish: {attempt_path}",
+        )
+        if finished < started:
+            raise FormalCampaignError(
+                f"post-campaign attempt timestamps are reversed: {attempt_path}"
+            )
+        finished_values.append(finished)
+        projection.append(
+            {
+                "path": attempt_path.relative_to(root).as_posix(),
+                "file_sha256": digest,
+            }
+        )
+    if not finished_values or request_dirs != attempt_dirs:
+        raise FormalCampaignError(
+            "post-campaign request/attempt state is empty or incomplete"
+        )
+    projection.sort(
+        key=lambda row: (str(row["path"]).casefold(), str(row["path"]))
+    )
+    binding: dict[str, Any] = {
+        "campaign_manifest_file_sha256": _sha256_file(manifest_path),
+        **stage_bindings,
+        "request_attempt_file_count": len(projection),
+        "request_attempt_projection_sha256": _stable_hash(projection),
+        "global_last_attempt_finished_at_utc": max(finished_values)
+        .astimezone(timezone.utc)
+        .isoformat(timespec="milliseconds"),
+    }
+    binding["state_sha256"] = _stable_hash(binding)
+    return binding
+
+
+def _validated_attempt_identity(
+    attempt: Mapping[str, Any],
+    *,
+    path: Path,
+) -> dict[str, Any]:
+    text_fields = ("requested_model", "response_model", "response_id")
+    if any(not isinstance(attempt.get(field), str) for field in text_fields):
+        raise FormalCampaignError(f"attempt response identity field is invalid: {path}")
+    system_fingerprint, fingerprint_error = api._normalize_optional_provider_identity(
+        attempt.get("system_fingerprint"),
+        field_name="system_fingerprint",
+    )
+    if fingerprint_error:
+        raise FormalCampaignError(
+            f"attempt system_fingerprint is invalid: {path}: {fingerprint_error}"
+        )
+    raw_request_ids = attempt.get("provider_request_ids")
+    expected_request_id_fields = set(api.PROVIDER_REQUEST_ID_HEADERS)
+    if not isinstance(raw_request_ids, Mapping) or set(raw_request_ids) != expected_request_id_fields:
+        raise FormalCampaignError(f"attempt provider request identity is invalid: {path}")
+    request_ids: dict[str, str | None] = {}
+    for field in api.PROVIDER_REQUEST_ID_HEADERS:
+        value, error = api._normalize_optional_provider_identity(
+            raw_request_ids.get(field),
+            field_name=f"provider_request_ids.{field}",
+        )
+        if error:
+            raise FormalCampaignError(
+                f"attempt provider request identity is invalid: {path}: {error}"
+            )
+        request_ids[field] = value
+    started = _parse_utc(attempt.get("started_at_utc"), label=f"attempt start: {path}")
+    finished = _parse_utc(attempt.get("finished_at_utc"), label=f"attempt finish: {path}")
+    if finished < started:
+        raise FormalCampaignError(f"attempt response identity timestamps are reversed: {path}")
+    return {
+        "requested_model": attempt["requested_model"],
+        "response_model": attempt["response_model"],
+        "response_id": attempt["response_id"],
+        "system_fingerprint": system_fingerprint,
+        "provider_request_ids": request_ids,
+        "started_at_utc": attempt["started_at_utc"],
+        "finished_at_utc": attempt["finished_at_utc"],
+    }
+
+
 def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[str, Any]:
     root = Path(output_root)
     provider_set = set(provider_ids)
@@ -3955,6 +4376,13 @@ def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[s
         provider = str(attempt.get("provider_id") or "")
         if provider not in provider_set:
             raise FormalCampaignError(f"attempt ledger contains an unbound provider: {path}")
+        identity = _validated_attempt_identity(attempt, path=path)
+        http_status = attempt.get("http_status")
+        transport_failure = attempt.get("transport_failure")
+        if not isinstance(http_status, int) or isinstance(http_status, bool):
+            raise FormalCampaignError(f"attempt HTTP status is invalid: {path}")
+        if type(transport_failure) is not bool:
+            raise FormalCampaignError(f"attempt transport-failure flag is invalid: {path}")
         if path.parent.parent.name != "attempts":
             raise FormalCampaignError(f"attempt path does not identify a logical call: {path}")
         logical_root = path.parent.parent.parent.resolve().as_posix()
@@ -3970,6 +4398,12 @@ def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[s
                     normalized = {}
                     break
                 normalized[key] = value
+            if normalized and normalized["total_tokens"] < (
+                normalized["prompt_tokens"] + normalized["completion_tokens"]
+            ):
+                raise FormalCampaignError(
+                    f"attempt token total is smaller than the component sum: {path}"
+                )
         else:
             usage_complete = False
         for key, value in normalized.items():
@@ -3980,10 +4414,9 @@ def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[s
             {
                 "path": path.relative_to(root).as_posix(),
                 "provider_id": provider,
-                "requested_model": str(attempt.get("requested_model") or ""),
-                "response_model": str(attempt.get("response_model") or ""),
-                "http_status": int(attempt.get("http_status") or 0),
-                "transport_failure": bool(attempt.get("transport_failure")),
+                **identity,
+                "http_status": http_status,
+                "transport_failure": transport_failure,
                 "usage": normalized,
                 "usage_binding_errors": list(errors)
                 if isinstance(errors, list)
@@ -4015,6 +4448,343 @@ def build_token_ledger(output_root: Path, provider_ids: Sequence[str]) -> dict[s
     return _with_self_hash(payload, "token_ledger_sha256")
 
 
+def _validate_provider_attempt_identity(
+    context: FormalContext,
+    attempts: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, datetime]]:
+    summaries: dict[str, dict[str, Any]] = {}
+    last_finished: dict[str, datetime] = {}
+    for config in context.configs:
+        provider_attempts = [
+            attempt
+            for attempt in attempts
+            if attempt.get("provider_id") == config.provider_id
+        ]
+        if not provider_attempts:
+            raise FormalCampaignError(
+                f"provider identity gate has no attempts: {config.provider_id}"
+            )
+        requested_models = sorted(
+            {str(attempt.get("requested_model") or "") for attempt in provider_attempts},
+            key=str.casefold,
+        )
+        identity_bearing = [
+            attempt
+            for attempt in provider_attempts
+            if 200 <= int(attempt.get("http_status") or 0) < 300
+            and attempt.get("transport_failure") is False
+        ]
+        response_models = sorted(
+            {str(attempt.get("response_model") or "") for attempt in identity_bearing},
+            key=str.casefold,
+        )
+        response_ids = [str(attempt.get("response_id") or "") for attempt in identity_bearing]
+        fingerprints = [attempt.get("system_fingerprint") for attempt in identity_bearing]
+        observed_fingerprints = sorted(
+            {str(value) for value in fingerprints if value is not None},
+            key=str.casefold,
+        )
+        if requested_models != [config.model]:
+            raise FormalCampaignError(
+                f"provider identity interrupted by requested-model drift: {config.provider_id}"
+            )
+        if not identity_bearing:
+            raise FormalCampaignError(
+                f"provider identity interrupted because no successful response identity was observed: "
+                f"{config.provider_id}"
+            )
+        if response_models != [config.model] or any(not value for value in response_ids):
+            raise FormalCampaignError(
+                f"provider identity interrupted by response-model or response-id drift: "
+                f"{config.provider_id}"
+            )
+        fingerprint_coverage = sum(value is not None for value in fingerprints)
+        if len(observed_fingerprints) > 1 or (
+            observed_fingerprints and fingerprint_coverage != len(identity_bearing)
+        ):
+            raise FormalCampaignError(
+                f"provider identity interrupted by system_fingerprint drift or coverage loss: "
+                f"{config.provider_id}"
+            )
+        finished_values = [
+            _parse_utc(
+                attempt.get("finished_at_utc"),
+                label=f"identity attempt finish: {config.provider_id}",
+            )
+            for attempt in provider_attempts
+        ]
+        last_finished[config.provider_id] = max(finished_values)
+        summaries[config.provider_id] = {
+            "frozen_requested_model": config.model,
+            "requested_models_observed": requested_models,
+            "response_models_observed": response_models,
+            "successful_identity_response_count": len(identity_bearing),
+            "response_ids_present_count": sum(bool(value) for value in response_ids),
+            "system_fingerprint_status": (
+                "continuous" if observed_fingerprints else "not_provided"
+            ),
+            "system_fingerprints_observed": observed_fingerprints,
+            "system_fingerprint_coverage_count": fingerprint_coverage,
+            "last_attempt_finished_at_utc": max(
+                str(attempt.get("finished_at_utc") or "")
+                for attempt in provider_attempts
+            ),
+            "identity_continuity_passed": True,
+        }
+    return summaries, last_finished
+
+
+def _validate_post_campaign_catalogs(
+    context: FormalContext,
+    output_root: Path,
+    *,
+    paths: Mapping[str, Path] | None,
+    request_after_by_provider: Mapping[str, datetime],
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, Any],
+]:
+    supplied = dict(paths or {})
+    expected_providers = set(context.provider_ids)
+    if set(supplied) != expected_providers:
+        missing = sorted(expected_providers - set(supplied), key=str.casefold)
+        unexpected = sorted(set(supplied) - expected_providers, key=str.casefold)
+        detail = []
+        if missing:
+            detail.append("missing=" + ",".join(missing))
+        if unexpected:
+            detail.append("unexpected=" + ",".join(unexpected))
+        raise FormalCampaignError(
+            "post-campaign provider catalogs are incomplete: " + "; ".join(detail)
+        )
+    formal = context.amendment.get("formal_execution")
+    raw_frozen_bindings = (
+        formal.get("post_campaign_catalog_bindings")
+        if isinstance(formal, Mapping)
+        else None
+    )
+    if not isinstance(raw_frozen_bindings, list):
+        raise FormalCampaignError("A003 post-campaign catalog path bindings are missing")
+    frozen_paths = {
+        str(row["provider_id"]): _binding_path(row)
+        for row in raw_frozen_bindings
+        if isinstance(row, Mapping)
+    }
+    bindings: dict[str, dict[str, Any]] = {
+        "catalog_collector": dict(context.bindings["catalog_collector"]),
+        "post_campaign_catalog_authorization": {
+            "path": str(context.amendment_path.resolve()),
+            "sha256": _sha256_file(context.amendment_path),
+        },
+    }
+    binding_ids: dict[str, str] = {}
+    for provider_id in context.provider_ids:
+        path = Path(supplied[provider_id]).resolve()
+        if path != frozen_paths.get(provider_id):
+            raise FormalCampaignError(
+                f"post-campaign provider catalog path differs from A003: {provider_id}"
+            )
+        if not path.is_file():
+            raise FormalCampaignError(
+                f"post-campaign provider catalog is missing: {provider_id}: {path}"
+            )
+        pre_binding_id = (
+            "qwen_catalog" if provider_id == "qwen_official" else "deepseek_catalog"
+        )
+        if path == _binding_path(context.bindings[pre_binding_id]):
+            raise FormalCampaignError(
+                f"post-campaign provider catalog reuses the pre-campaign artifact: {provider_id}"
+            )
+        binding_id = f"{provider_id}_post_campaign_catalog"
+        binding_ids[provider_id] = binding_id
+        bindings[binding_id] = {
+            "path": str(path),
+            "sha256": _sha256_file(path),
+        }
+    post_campaign_binding = _post_campaign_binding(output_root)
+    if (
+        set(post_campaign_binding) != POST_CAMPAIGN_STATE_KEYS
+        or any(
+            not isinstance(post_campaign_binding.get(stage_id), Mapping)
+            or set(post_campaign_binding[stage_id])
+            != POST_CAMPAIGN_STAGE_BINDING_KEYS
+            for stage_id in (
+                "one_shot_stage",
+                "repair_stage",
+                "generation_stage",
+            )
+        )
+    ):
+        raise FormalCampaignError("post-campaign state binding schema differs")
+    global_last_attempt = _parse_utc(
+        post_campaign_binding["global_last_attempt_finished_at_utc"],
+        label="post-campaign global last attempt",
+    )
+    if (
+        set(request_after_by_provider) != set(context.provider_ids)
+        or global_last_attempt != max(request_after_by_provider.values())
+    ):
+        raise FormalCampaignError(
+            "post-campaign state does not match the provider attempt ledger"
+        )
+    global_request_after = {
+        provider_id: global_last_attempt for provider_id in context.provider_ids
+    }
+    manifests = _validate_catalog_bindings(
+        context.configs,
+        bindings,
+        binding_ids=binding_ids,
+        authorization_binding_id="post_campaign_catalog_authorization",
+        authorization_amendment_id=str(context.amendment["amendment_id"]),
+        authorization_recorded_at_field="frozen_at_utc",
+        observation_purpose=POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE,
+        request_after_by_provider=global_request_after,
+        expected_post_campaign_binding=post_campaign_binding,
+        post_campaign=True,
+    )
+    return bindings, manifests, post_campaign_binding
+
+
+def _archive_provider_catalog(
+    output_root: Path,
+    *,
+    phase: str,
+    provider_id: str,
+    manifest: Mapping[str, Any],
+    source_file_sha256: str,
+    frozen_source_path: str | None = None,
+) -> dict[str, Any]:
+    if phase not in {"pre_campaign", "post_campaign"}:
+        raise FormalCampaignError(f"unsupported provider catalog evidence phase: {phase}")
+    root = Path(output_root).resolve()
+    destination = (
+        root
+        / "provider_catalogs"
+        / phase
+        / f"{provider_id}.json"
+    )
+    archived = _write_immutable_json(destination, manifest)
+    record = {
+        "evidence_path": destination.relative_to(root).as_posix(),
+        "evidence_file_sha256": _sha256_file(destination),
+        "source_file_sha256": source_file_sha256,
+        "manifest_sha256": str(archived.get("manifest_sha256") or ""),
+        "observed_at_utc": str(archived.get("observed_at_utc") or ""),
+        "selected_request_model": str(
+            archived.get("selected_request_model") or ""
+        ),
+        "selected_request_model_observed": archived.get(
+            "selected_request_model_observed"
+        ),
+        "observation_purpose": str(archived.get("observation_purpose") or ""),
+    }
+    if frozen_source_path is not None:
+        record["a003_frozen_path_sha256"] = _sha256_bytes(
+            frozen_source_path.encode("utf-8")
+        )
+    return record
+
+
+def _freeze_provider_identity_gate(
+    context: FormalContext,
+    output_root: Path,
+    *,
+    ledger: Mapping[str, Any],
+    post_campaign_catalog_paths: Mapping[str, Path] | None,
+) -> dict[str, Any]:
+    attempts = ledger.get("attempts")
+    if not isinstance(attempts, list) or any(
+        not isinstance(attempt, Mapping) for attempt in attempts
+    ):
+        raise FormalCampaignError("provider identity gate attempt ledger is invalid")
+    summaries, request_after = _validate_provider_attempt_identity(context, attempts)
+    post_bindings, post_manifests, post_campaign_binding = _validate_post_campaign_catalogs(
+        context,
+        output_root,
+        paths=post_campaign_catalog_paths,
+        request_after_by_provider=request_after,
+    )
+    pre_binding_ids = {
+        "qwen_official": "qwen_catalog",
+        "deepseek_official": "deepseek_catalog",
+    }
+    formal_execution = context.amendment.get("formal_execution")
+    raw_post_bindings = (
+        formal_execution.get("post_campaign_catalog_bindings")
+        if isinstance(formal_execution, Mapping)
+        else None
+    )
+    if not isinstance(raw_post_bindings, list):
+        raise FormalCampaignError("A003 post-campaign catalog path bindings are missing")
+    frozen_post_paths = {
+        str(row["provider_id"]): str(row["path"])
+        for row in raw_post_bindings
+        if isinstance(row, Mapping)
+    }
+    if set(frozen_post_paths) != set(context.provider_ids):
+        raise FormalCampaignError("A003 post-campaign catalog path bindings differ")
+    pre_catalogs = {
+        provider_id: _archive_provider_catalog(
+            output_root,
+            phase="pre_campaign",
+            provider_id=provider_id,
+            manifest=_read_json(
+                _binding_path(context.bindings[binding_id])
+            ),
+            source_file_sha256=str(context.bindings[binding_id]["sha256"]),
+        )
+        for provider_id, binding_id in sorted(
+            pre_binding_ids.items(), key=lambda item: item[0].casefold()
+        )
+    }
+    post_catalogs = {
+        provider_id: _archive_provider_catalog(
+            output_root,
+            phase="post_campaign",
+            provider_id=provider_id,
+            manifest=post_manifests[provider_id],
+            source_file_sha256=str(
+                post_bindings[f"{provider_id}_post_campaign_catalog"]["sha256"]
+            ),
+            frozen_source_path=frozen_post_paths[provider_id],
+        )
+        for provider_id in sorted(context.provider_ids, key=str.casefold)
+    }
+    payload = {
+        "artifact_type": "q3_official_api_provider_identity_gate",
+        "schema_version": 1,
+        "campaign_manifest_file_sha256": _sha256_file(
+            Path(output_root) / "campaign_manifest.json"
+        ),
+        "generation_stage_file_sha256": _sha256_file(
+            Path(output_root) / "generation_stage.json"
+        ),
+        "token_ledger_sha256": str(ledger.get("token_ledger_sha256") or ""),
+        "attempt_identity_sha256": _stable_hash(attempts),
+        "a003_authorization": {
+            "path": str(context.amendment_path.resolve()),
+            "file_sha256": _sha256_file(context.amendment_path),
+            "self_sha256": str(context.amendment["amendment_sha256"]),
+            "frozen_at_utc": str(context.amendment["frozen_at_utc"]),
+        },
+        "pre_campaign_catalogs": pre_catalogs,
+        "post_campaign_catalogs": post_catalogs,
+        "post_campaign_binding": post_campaign_binding,
+        "provider_identity": summaries,
+        "post_campaign_catalog_observation_purpose": (
+            POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+        ),
+        "identity_interrupted": False,
+        "gate_passed": True,
+    }
+    payload = _with_self_hash(payload, "identity_gate_sha256")
+    return _write_immutable_json(
+        Path(output_root) / "provider_identity_gate.json",
+        payload,
+    )
+
+
 def _recursive_manifest(root: Path, excluded: set[Path]) -> list[dict[str, Any]]:
     excluded_resolved = {path.resolve() for path in excluded}
     rows: list[dict[str, Any]] = []
@@ -4041,6 +4811,7 @@ def finalize_campaign(
     cell_validator: Callable[..., dict[str, Any]] = api._validate_api_cell,
     repair_validator: Callable[..., list[dict[str, Any]]] = api.run_repair_blocks,
     custodian_release_path: Path | None = None,
+    post_campaign_catalog_paths: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     root = Path(output_root).resolve()
     _assert_campaign_window(root)
@@ -4053,6 +4824,7 @@ def finalize_campaign(
         cell_validator=cell_validator,
         repair_validator=repair_validator,
         custodian_release_path=custodian_release_path,
+        post_campaign_catalog_paths=post_campaign_catalog_paths,
     )
     budget_snapshot = _assert_generation_root_closure(
         context,
@@ -4082,6 +4854,9 @@ def finalize_campaign(
         "custodian_release_file_sha256": _sha256_file(root / "custodian_release.json"),
         "confirmation_stage_file_sha256": _sha256_file(root / "confirmation_stage.json"),
         "token_ledger_file_sha256": _sha256_file(root / "token_ledger.json"),
+        "provider_identity_gate_file_sha256": _sha256_file(
+            root / "provider_identity_gate.json"
+        ),
         "planned_policy_cell_count": context.budget.planned_policy_cells_total,
         "confirmed_policy_cell_count": int(confirmation["candidate_count"]),
     }
@@ -4111,11 +4886,26 @@ def _run_formal_phase_unlocked(
     evaluator: Callable[..., dict[str, Any]] = runtime_conformance.evaluate_source,
     confirmation_evaluator: Callable[..., dict[str, Any]] | None = None,
     custodian_release_path: Path | None = None,
+    post_campaign_catalog_paths: Mapping[str, Path] | None = None,
+    deviation_declaration: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     root = Path(output_root).resolve()
     prepare_campaign(context, root)
     if (root / "evidence_manifest.json").is_file() and phase != "finalize":
         raise FormalCampaignError("formal campaign is already finalized")
+    if phase == "deviations":
+        if deviation_declaration is None:
+            raise FormalCampaignError("deviations phase requires an explicit declaration")
+        campaign_incomplete, deviations, interruption_intervals = (
+            _campaign_deviation_declaration_rows(deviation_declaration)
+        )
+        return freeze_campaign_deviations(
+            context,
+            root,
+            campaign_incomplete=campaign_incomplete,
+            deviations=deviations,
+            interruption_intervals=interruption_intervals,
+        )
     credentials = _credentials(context)
     active_transports = dict(transports or {})
     if phase == "generation":
@@ -4137,6 +4927,7 @@ def _run_formal_phase_unlocked(
             evaluator=evaluator,
             confirmation_evaluator=confirmation_evaluator,
             custodian_release_path=custodian_release_path,
+            post_campaign_catalog_paths=post_campaign_catalog_paths,
         )
     if phase == "terminal-index":
         return freeze_terminal_index_stage(
@@ -4144,6 +4935,7 @@ def _run_formal_phase_unlocked(
             root,
             credentials=credentials,
             evaluator=evaluator,
+            post_campaign_catalog_paths=post_campaign_catalog_paths,
         )
     if phase == "finalize":
         return finalize_campaign(
@@ -4153,6 +4945,7 @@ def _run_formal_phase_unlocked(
             evaluator=evaluator,
             confirmation_evaluator=confirmation_evaluator,
             custodian_release_path=custodian_release_path,
+            post_campaign_catalog_paths=post_campaign_catalog_paths,
         )
     raise FormalCampaignError(f"unknown formal phase: {phase}")
 
@@ -4166,6 +4959,8 @@ def run_formal_phase(
     evaluator: Callable[..., dict[str, Any]] = runtime_conformance.evaluate_source,
     confirmation_evaluator: Callable[..., dict[str, Any]] | None = None,
     custodian_release_path: Path | None = None,
+    post_campaign_catalog_paths: Mapping[str, Path] | None = None,
+    deviation_declaration: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     with _campaign_lock(output_root):
         return _run_formal_phase_unlocked(
@@ -4176,6 +4971,8 @@ def run_formal_phase(
             evaluator=evaluator,
             confirmation_evaluator=confirmation_evaluator,
             custodian_release_path=custodian_release_path,
+            post_campaign_catalog_paths=post_campaign_catalog_paths,
+            deviation_declaration=deviation_declaration,
         )
 
 
@@ -4184,7 +4981,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--phase",
         required=True,
-        choices=("generation", "terminal-index", "confirmation", "finalize"),
+        choices=("generation", "deviations", "terminal-index", "confirmation", "finalize"),
     )
     parser.add_argument("--execute-frozen-formal-campaign", action="store_true")
     parser.add_argument("--amendment", type=Path, default=DEFAULT_AMENDMENT)
@@ -4200,6 +4997,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--formal-runner", type=Path, default=DEFAULT_FORMAL_RUNNER)
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--custodian-release", type=Path)
+    parser.add_argument("--post-qwen-catalog", type=Path)
+    parser.add_argument("--post-deepseek-catalog", type=Path)
+    parser.add_argument(
+        "--deviation-declaration",
+        type=Path,
+        help=(
+            "strict JSON declaration required by --phase deviations; freezes "
+            "campaign_incomplete, deviations, and interruption_intervals"
+        ),
+    )
     return parser
 
 
@@ -4209,6 +5016,10 @@ def main(argv: list[str] | None = None) -> int:
         raise FormalCampaignError(
             "generation phases require --execute-frozen-formal-campaign after reviewing the frozen manifest"
         )
+    if args.phase == "deviations" and args.deviation_declaration is None:
+        raise FormalCampaignError("deviations phase requires --deviation-declaration")
+    if args.phase != "deviations" and args.deviation_declaration is not None:
+        raise FormalCampaignError("--deviation-declaration is only valid for deviations phase")
     context = load_formal_context(
         amendment_path=args.amendment,
         schedule_path=args.schedule,
@@ -4222,11 +5033,26 @@ def main(argv: list[str] | None = None) -> int:
         runtime_oracle_path=args.runtime_oracle,
         formal_runner_path=args.formal_runner,
     )
+    post_campaign_catalog_paths = {
+        provider_id: path
+        for provider_id, path in (
+            ("qwen_official", args.post_qwen_catalog),
+            ("deepseek_official", args.post_deepseek_catalog),
+        )
+        if path is not None
+    }
+    deviation_declaration = (
+        _read_json(args.deviation_declaration)
+        if args.deviation_declaration is not None
+        else None
+    )
     result = run_formal_phase(
         phase=args.phase,
         context=context,
         output_root=args.output_root,
         custodian_release_path=args.custodian_release,
+        post_campaign_catalog_paths=post_campaign_catalog_paths,
+        deviation_declaration=deviation_declaration,
     )
     print(json.dumps(result, ensure_ascii=True, indent=2, sort_keys=True))
     return 0

@@ -5,7 +5,7 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 import pytest
 
@@ -696,6 +696,11 @@ def _catalog_payload(
     *,
     authorization_path: Path,
     collector_path: Path,
+    observation_purpose: str = analysis.CATALOG_OBSERVATION_PURPOSE,
+    request_started_at_utc: str = "2026-07-20T00:50:00.000+00:00",
+    request_finished_at_utc: str = "2026-07-20T00:50:01.000+00:00",
+    authorization_recorded_at_field: str = "recorded_at_utc",
+    post_campaign_binding: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     provider_fields = {
         "qwen_official": (
@@ -710,6 +715,7 @@ def _catalog_payload(
         ),
     }
     organization, endpoint, environment_name = provider_fields[provider_id]
+    authorization = json.loads(authorization_path.read_text(encoding="utf-8"))
     payload: dict[str, object] = {
         "artifact_type": "q3_official_provider_catalog_manifest",
         "schema_version": 1,
@@ -717,9 +723,9 @@ def _catalog_payload(
         "provider_organization": organization,
         "official_endpoint": endpoint,
         "request_method": "GET",
-        "request_started_at_utc": "2026-07-20T00:50:00.000+00:00",
-        "request_finished_at_utc": "2026-07-20T00:50:01.000+00:00",
-        "observed_at_utc": "2026-07-20T00:50:01.000+00:00",
+        "request_started_at_utc": request_started_at_utc,
+        "request_finished_at_utc": request_finished_at_utc,
+        "observed_at_utc": request_finished_at_utc,
         "elapsed_ms": 1000,
         "http_status": 200,
         "content_type": "application/json; charset=utf-8",
@@ -740,21 +746,19 @@ def _catalog_payload(
         "selection_changed_by_refresh": False,
         "selection_rule": "Retain the model identifier frozen before the excluded pilots.",
         "formal_identity_limit": "The catalog binds a request identifier, not provider weights.",
-        "observation_purpose": analysis.CATALOG_OBSERVATION_PURPOSE,
+        "observation_purpose": observation_purpose,
         "pagination_complete": True,
         "authorization_amendment": {
-            "amendment_id": analysis.CATALOG_AUTHORIZATION_AMENDMENT_ID,
+            "amendment_id": authorization["amendment_id"],
             "path": str(authorization_path.resolve()),
             "file_sha256": analysis._sha256_file(authorization_path),
-            "self_sha256": json.loads(
-                authorization_path.read_text(encoding="utf-8")
-            )["amendment_sha256"],
-            "recorded_at_utc": json.loads(
-                authorization_path.read_text(encoding="utf-8")
-            )["recorded_at_utc"],
+            "self_sha256": authorization["amendment_sha256"],
+            "recorded_at_utc": authorization[authorization_recorded_at_field],
         },
         "collector_file_sha256": analysis._sha256_file(collector_path),
     }
+    if post_campaign_binding is not None:
+        payload["post_campaign_binding"] = dict(post_campaign_binding)
     if provider_id == "qwen_official":
         payload.update(
             {
@@ -780,6 +784,9 @@ def _write_small_campaign(
     relative_predecessor: bool = False,
     credential_predecessor_case: str = "valid",
     repair_initial_source_sha256_override: str | None = None,
+    attempt_identity_overrides: dict[
+        tuple[str, int, str], dict[str, object]
+    ] | None = None,
 ) -> None:
     contract = _small_contract()
     provider_hashes = {
@@ -911,6 +918,12 @@ def _write_small_campaign(
         else credential_successor_path
     )
     pilot_freeze_binding_path = str(pilot_freeze_path.resolve())
+    post_catalog_paths = {
+        provider_id: (
+            binding_root / f"{provider_id}-post-campaign-catalog.json"
+        ).resolve()
+        for provider_id in analysis.PROVIDERS
+    }
     a003 = _with_hash(
         {
             "artifact_type": "q3_official_api_protocol_amendment",
@@ -928,6 +941,21 @@ def _write_small_campaign(
             "formal_execution": {
                 "status": "frozen_for_execution",
                 "formal_outcomes_observed_before_freeze": False,
+                "provider_identity_gate": dict(
+                    analysis.POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+                ),
+                "post_campaign_catalog_bindings": [
+                    {
+                        "provider_id": provider_id,
+                        "path": str(post_catalog_paths[provider_id]),
+                        "artifact_existed_at_a003_freeze": False,
+                    }
+                    for provider_id in analysis.PROVIDERS
+                ],
+            },
+            "authorization_scope": {
+                "formal_generation_authorized": True,
+                "post_campaign_catalog_observation_authorized": True,
             },
             "execution_freeze_gate": {"ready_for_execution": True},
         },
@@ -1026,6 +1054,7 @@ def _write_small_campaign(
                     "sha256"
                 ],
                 "amendment_file_sha256_at_pilot": "a" * 64,
+                "provider_configuration_sha256": provider_hashes[provider_id],
             },
             "summary_sha256",
         )
@@ -1041,6 +1070,7 @@ def _write_small_campaign(
                 "amendment_file_sha256_at_pilot": pilot_summary[
                     "amendment_file_sha256_at_pilot"
                 ],
+                "provider_configuration_sha256": provider_hashes[provider_id],
             }
         )
     preregistration_sources = {
@@ -1245,15 +1275,35 @@ def _write_small_campaign(
                         "source_sha256": source_hash,
                         "diagnostic_report": report,
                     }
+                    identity_override = (attempt_identity_overrides or {}).get(
+                        (provider_id, replicate, arm),
+                        {},
+                    )
+                    response_model = identity_override.get(
+                        "response_model", models[provider_id]
+                    )
+                    system_fingerprint = identity_override.get(
+                        "system_fingerprint", f"fp_{provider_id}"
+                    )
+                    response_id = f"response-{provider_id}-r{replicate:02d}-{arm}"
+                    provider_request_ids = {
+                        "request-id": f"request-{provider_id}-r{replicate:02d}-{arm}",
+                        "x-request-id": None,
+                    }
                     attempt = {
                         "artifact_type": "q3_official_api_attempt",
                         "schema_version": 1,
                         "provider_id": provider_id,
                         "requested_model": models[provider_id],
-                        "response_model": models[provider_id],
+                        "response_model": response_model,
+                        "response_id": response_id,
+                        "system_fingerprint": system_fingerprint,
+                        "provider_request_ids": provider_request_ids,
                         "started_at_utc": "2026-07-19T00:00:00Z",
                         "finished_at_utc": "2026-07-19T00:00:01Z",
                         "elapsed_sec": 1.0,
+                        "http_status": 200,
+                        "transport_failure": False,
                         "usage": {
                             "prompt_tokens": 10,
                             "completion_tokens": 20,
@@ -1262,18 +1312,33 @@ def _write_small_campaign(
                         "usage_binding_errors": [],
                     }
                     attempt_path = cell_dir / "attempts" / "a01" / "attempt.json"
+                    _write_json(
+                        attempt_path.parent / "request.json",
+                        {
+                            "artifact_type": "q3_official_api_request",
+                            "schema_version": 1,
+                        },
+                    )
                     _write_json(attempt_path, attempt)
                     ledger_attempts.append(
                         {
                             "path": attempt_path.relative_to(root).as_posix(),
                             "provider_id": provider_id,
                             "requested_model": models[provider_id],
-                            "response_model": models[provider_id],
+                            "response_model": response_model,
+                            "response_id": response_id,
+                            "system_fingerprint": system_fingerprint,
+                            "provider_request_ids": provider_request_ids,
+                            "started_at_utc": "2026-07-19T00:00:00Z",
+                            "finished_at_utc": "2026-07-19T00:00:01Z",
+                            "http_status": 200,
+                            "transport_failure": False,
                             "usage": {
                                 "prompt_tokens": 10,
                                 "completion_tokens": 20,
                                 "total_tokens": 30,
                             },
+                            "usage_binding_errors": [],
                         }
                     )
                 _write_json(cell_dir / "cell.json", terminal)
@@ -1567,6 +1632,7 @@ def _write_small_campaign(
         "stage_sha256",
     )
     _write_json(root / "confirmation_stage.json", confirmation_stage)
+    ledger_attempts.sort(key=lambda row: str(row["path"]).casefold())
     ledger = _with_hash(
         {
             "artifact_type": "q3_official_api_formal_token_ledger",
@@ -1585,6 +1651,111 @@ def _write_small_campaign(
         "token_ledger_sha256",
     )
     _write_json(root / "token_ledger.json", ledger)
+    post_campaign_binding = analysis._post_campaign_state_binding(root)
+    post_catalogs: dict[str, dict[str, object]] = {}
+    for provider_id in analysis.PROVIDERS:
+        post_catalog = _catalog_payload(
+            provider_id,
+            models[provider_id],
+            authorization_path=a003_path,
+            collector_path=collector_path,
+            observation_purpose=(
+                analysis.POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+            ),
+            request_started_at_utc="2026-07-20T04:00:00.000+00:00",
+            request_finished_at_utc="2026-07-20T04:00:01.000+00:00",
+            authorization_recorded_at_field="frozen_at_utc",
+            post_campaign_binding=post_campaign_binding,
+        )
+        _write_json(post_catalog_paths[provider_id], post_catalog)
+        post_catalogs[provider_id] = post_catalog
+    formal_provider_identity = {
+        provider_id: {
+            "frozen_requested_model": models[provider_id],
+            "requested_models_observed": [models[provider_id]],
+            "response_models_observed": [models[provider_id]],
+            "successful_identity_response_count": 4,
+            "response_ids_present_count": 4,
+            "system_fingerprint_status": "continuous",
+            "system_fingerprints_observed": [f"fp_{provider_id}"],
+            "system_fingerprint_coverage_count": 4,
+            "last_attempt_finished_at_utc": "2026-07-19T00:00:01Z",
+            "identity_continuity_passed": True,
+        }
+        for provider_id in analysis.PROVIDERS
+    }
+    archived_pre_catalogs: dict[str, dict[str, object]] = {}
+    archived_post_catalogs: dict[str, dict[str, object]] = {}
+    for provider_id in analysis.PROVIDERS:
+        pre_source_path = Path(str(catalogs[provider_id]["path"]))
+        pre_manifest = json.loads(pre_source_path.read_text(encoding="utf-8"))
+        pre_evidence_path = (
+            root / "provider_catalogs" / "pre_campaign" / f"{provider_id}.json"
+        )
+        _write_json(pre_evidence_path, pre_manifest)
+        archived_pre_catalogs[provider_id] = {
+            "evidence_path": pre_evidence_path.relative_to(root).as_posix(),
+            "evidence_file_sha256": analysis._sha256_file(pre_evidence_path),
+            "source_file_sha256": analysis._sha256_file(pre_source_path),
+            "manifest_sha256": pre_manifest["manifest_sha256"],
+            "observed_at_utc": pre_manifest["observed_at_utc"],
+            "selected_request_model": pre_manifest["selected_request_model"],
+            "selected_request_model_observed": True,
+            "observation_purpose": analysis.CATALOG_OBSERVATION_PURPOSE,
+        }
+        post_evidence_path = (
+            root / "provider_catalogs" / "post_campaign" / f"{provider_id}.json"
+        )
+        _write_json(post_evidence_path, post_catalogs[provider_id])
+        frozen_post_path = str(post_catalog_paths[provider_id].resolve())
+        archived_post_catalogs[provider_id] = {
+            "evidence_path": post_evidence_path.relative_to(root).as_posix(),
+            "evidence_file_sha256": analysis._sha256_file(post_evidence_path),
+            "source_file_sha256": analysis._sha256_file(
+                post_catalog_paths[provider_id]
+            ),
+            "manifest_sha256": post_catalogs[provider_id]["manifest_sha256"],
+            "observed_at_utc": post_catalogs[provider_id]["observed_at_utc"],
+            "selected_request_model": post_catalogs[provider_id][
+                "selected_request_model"
+            ],
+            "selected_request_model_observed": True,
+            "observation_purpose": (
+                analysis.POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+            ),
+            "a003_frozen_path_sha256": analysis._sha256_bytes(
+                frozen_post_path.encode("utf-8")
+            ),
+        }
+    identity_gate = _with_hash(
+        {
+            "artifact_type": "q3_official_api_provider_identity_gate",
+            "schema_version": 1,
+            "campaign_manifest_file_sha256": campaign_file_hash,
+            "generation_stage_file_sha256": analysis._sha256_file(
+                root / "generation_stage.json"
+            ),
+            "token_ledger_sha256": ledger["token_ledger_sha256"],
+            "attempt_identity_sha256": analysis._stable_hash(ledger_attempts),
+            "a003_authorization": {
+                "path": str(a003_path.resolve()),
+                "file_sha256": analysis._sha256_file(a003_path),
+                "self_sha256": a003["amendment_sha256"],
+                "frozen_at_utc": a003["frozen_at_utc"],
+            },
+            "pre_campaign_catalogs": archived_pre_catalogs,
+            "post_campaign_catalogs": archived_post_catalogs,
+            "post_campaign_binding": post_campaign_binding,
+            "provider_identity": formal_provider_identity,
+            "post_campaign_catalog_observation_purpose": (
+                analysis.POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+            ),
+            "identity_interrupted": False,
+            "gate_passed": True,
+        },
+        "identity_gate_sha256",
+    )
+    _write_json(root / "provider_identity_gate.json", identity_gate)
     completion = _with_hash(
         {
             "artifact_type": "q3_official_api_formal_campaign_completion",
@@ -1613,6 +1784,9 @@ def _write_small_campaign(
                 root / "confirmation_stage.json"
             ),
             "token_ledger_file_sha256": analysis._sha256_file(root / "token_ledger.json"),
+            "provider_identity_gate_file_sha256": analysis._sha256_file(
+                root / "provider_identity_gate.json"
+            ),
             "planned_policy_cell_count": contract.planned_cell_count,
             "confirmed_policy_cell_count": contract.planned_cell_count,
         },
@@ -1638,6 +1812,53 @@ def _write_small_campaign(
         "evidence_manifest_sha256",
     )
     _write_json(root / "evidence_manifest.json", evidence)
+
+
+def _rehash_json_artifact(path: Path, hash_field: str) -> dict[str, object]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop(hash_field, None)
+    payload = _with_hash(payload, hash_field)
+    _write_json(path, payload)
+    return payload
+
+
+def _rewrite_campaign_evidence_manifest(root: Path) -> None:
+    evidence_files = [
+        {
+            "path": path.relative_to(root).as_posix(),
+            "size_bytes": path.stat().st_size,
+            "sha256": analysis._sha256_file(path),
+        }
+        for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().casefold())
+        if path.is_file() and path.name != "evidence_manifest.json"
+    ]
+    evidence = _with_hash(
+        {
+            "artifact_type": "q3_official_api_formal_recursive_evidence_manifest",
+            "schema_version": 1,
+            "excluded_paths": ["evidence_manifest.json"],
+            "files": evidence_files,
+        },
+        "evidence_manifest_sha256",
+    )
+    _write_json(root / "evidence_manifest.json", evidence)
+
+
+def _rebind_completion_after_identity_mutation(root: Path) -> None:
+    completion_path = root / "campaign_completion.json"
+    completion = json.loads(completion_path.read_text(encoding="utf-8"))
+    completion["token_ledger_file_sha256"] = analysis._sha256_file(
+        root / "token_ledger.json"
+    )
+    completion["provider_identity_gate_file_sha256"] = analysis._sha256_file(
+        root / "provider_identity_gate.json"
+    )
+    completion.pop("completion_sha256", None)
+    _write_json(
+        completion_path,
+        _with_hash(completion, "completion_sha256"),
+    )
+    _rewrite_campaign_evidence_manifest(root)
 
 
 @pytest.mark.parametrize(
@@ -1766,6 +1987,22 @@ def test_completed_campaign_exports_cells_and_rejects_tampering(tmp_path: Path) 
         "completion_tokens": 160,
         "total_tokens": 240,
     }
+    identity_rows = payload["campaign_evidence"]["attempt_identity_projection"]
+    assert payload["campaign_evidence"]["attempt_identity_projection_count"] == 8
+    assert len(identity_rows) == 8
+    assert set(identity_rows[0]) == set(analysis.ATTEMPT_IDENTITY_PROJECTION_KEYS)
+    assert all(row["response_model"] for row in identity_rows)
+    assert all(row["response_id"] for row in identity_rows)
+    assert all(row["provider_request_ids"]["request-id"] for row in identity_rows)
+    qwen_identity = payload["campaign_evidence"]["provider_identity"][
+        "qwen_official"
+    ]
+    assert qwen_identity["system_fingerprints_observed"] == [
+        "fp_qwen_official"
+    ]
+    assert qwen_identity["response_model_mismatch_attempt_count"] == 0
+    assert qwen_identity["system_fingerprint_consistent"] is True
+    assert qwen_identity["confirmatory_identity_eligible"] is True
     cells = analysis.validate_analysis_input(payload, contract)
     assert len(cells) == 12
     assert sum(cell.generation_elapsed_sec or 0.0 for cell in cells) == 8.0
@@ -1779,6 +2016,9 @@ def test_completed_campaign_exports_cells_and_rejects_tampering(tmp_path: Path) 
         verified_campaign_root=campaign_root,
     )
     assert report["confirmatory_campaign_integrity_bound"] is True
+    assert report["campaign_root_revalidated"] is True
+    assert report["provider_identity_gate"]["status"] == "passed"
+    assert report["provider_identity_gate"]["confirmatory_identity_eligible"] is True
     assert report["status"] == "deterministic_campaign_analysis_complete"
     layers = report["diagnostic_layers"]
     assert layers["status"] == (
@@ -1822,6 +2062,176 @@ def test_completed_campaign_exports_cells_and_rejects_tampering(tmp_path: Path) 
     cell_path.write_text(cell_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(analysis.OfficialAnalysisContractError, match="file binding differs"):
         analysis.build_analysis_input_from_campaign(campaign_root, contract=contract)
+
+
+def test_token_ledger_response_identity_cannot_be_rehashed_away(
+    tmp_path: Path,
+) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(campaign_root)
+    ledger_path = campaign_root / "token_ledger.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    ledger["attempts"][0]["response_id"] = "rehashed-ledger-only-response-id"
+    ledger.pop("token_ledger_sha256")
+    ledger = _with_hash(ledger, "token_ledger_sha256")
+    _write_json(ledger_path, ledger)
+
+    gate_path = campaign_root / "provider_identity_gate.json"
+    gate = json.loads(gate_path.read_text(encoding="utf-8"))
+    gate["token_ledger_sha256"] = ledger["token_ledger_sha256"]
+    gate["attempt_identity_sha256"] = analysis._stable_hash(ledger["attempts"])
+    gate.pop("identity_gate_sha256")
+    _write_json(gate_path, _with_hash(gate, "identity_gate_sha256"))
+    _rebind_completion_after_identity_mutation(campaign_root)
+
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match="token ledger attempt binding differs",
+    ):
+        analysis.build_analysis_input_from_campaign(
+            campaign_root,
+            contract=_small_contract(),
+        )
+
+
+def test_rehashed_post_campaign_alias_drift_cannot_bypass_identity_gate(
+    tmp_path: Path,
+) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(campaign_root)
+    catalog_path = (
+        campaign_root
+        / "provider_catalogs"
+        / "post_campaign"
+        / "qwen_official.json"
+    )
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    drifted_model = "qwen3-coder-drifted-alias"
+    catalog["selected_request_model"] = drifted_model
+    catalog["code_model_ids_observed"] = [drifted_model]
+    catalog.pop("manifest_sha256")
+    catalog = _with_hash(catalog, "manifest_sha256")
+    _write_json(catalog_path, catalog)
+
+    gate_path = campaign_root / "provider_identity_gate.json"
+    gate = json.loads(gate_path.read_text(encoding="utf-8"))
+    qwen_post = gate["post_campaign_catalogs"]["qwen_official"]
+    qwen_post["evidence_file_sha256"] = analysis._sha256_file(catalog_path)
+    qwen_post["source_file_sha256"] = analysis._sha256_file(catalog_path)
+    qwen_post["manifest_sha256"] = catalog["manifest_sha256"]
+    qwen_post["selected_request_model"] = drifted_model
+    gate.pop("identity_gate_sha256")
+    _write_json(gate_path, _with_hash(gate, "identity_gate_sha256"))
+    _rebind_completion_after_identity_mutation(campaign_root)
+
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match="selected model binding differs",
+    ):
+        analysis.build_analysis_input_from_campaign(
+            campaign_root,
+            contract=_small_contract(),
+        )
+
+
+def test_rehashed_provider_identity_attempt_digest_is_rejected(
+    tmp_path: Path,
+) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(campaign_root)
+    gate_path = campaign_root / "provider_identity_gate.json"
+    gate = json.loads(gate_path.read_text(encoding="utf-8"))
+    gate["attempt_identity_sha256"] = "f" * 64
+    gate.pop("identity_gate_sha256")
+    _write_json(gate_path, _with_hash(gate, "identity_gate_sha256"))
+    _rebind_completion_after_identity_mutation(campaign_root)
+
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match="provider-identity gate binding or continuity differs",
+    ):
+        analysis.build_analysis_input_from_campaign(
+            campaign_root,
+            contract=_small_contract(),
+        )
+
+
+def test_completion_must_bind_provider_identity_gate_file(tmp_path: Path) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(campaign_root)
+    completion_path = campaign_root / "campaign_completion.json"
+    completion = json.loads(completion_path.read_text(encoding="utf-8"))
+    completion["provider_identity_gate_file_sha256"] = "f" * 64
+    completion.pop("completion_sha256")
+    _write_json(
+        completion_path,
+        _with_hash(completion, "completion_sha256"),
+    )
+    _rewrite_campaign_evidence_manifest(campaign_root)
+
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match="campaign completion binding differs: provider_identity_gate_file_sha256",
+    ):
+        analysis.build_analysis_input_from_campaign(
+            campaign_root,
+            contract=_small_contract(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("identity_override", "error_pattern"),
+    (
+        (
+            {"response_model": "different-provider-model"},
+            "response-model or response-id drift",
+        ),
+        (
+            {"system_fingerprint": "fp_deepseek_official_changed"},
+            "system_fingerprint drift or coverage loss",
+        ),
+    ),
+)
+def test_provider_identity_interruption_blocks_completed_campaign_analysis(
+    tmp_path: Path,
+    identity_override: dict[str, object],
+    error_pattern: str,
+) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(
+        campaign_root,
+        attempt_identity_overrides={
+            ("deepseek_official", 2, "contract_one_shot"): identity_override
+        },
+    )
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match=error_pattern,
+    ):
+        analysis.build_analysis_input_from_campaign(
+            campaign_root,
+            contract=_small_contract(),
+        )
+
+
+def test_provider_identity_diagnostics_cannot_be_rehashed_away(tmp_path: Path) -> None:
+    campaign_root = tmp_path / "campaign"
+    _write_small_campaign(campaign_root)
+    contract = _small_contract()
+    payload = analysis.build_analysis_input_from_campaign(
+        campaign_root,
+        contract=contract,
+    )
+    payload["campaign_evidence"]["provider_identity"]["qwen_official"][
+        "system_fingerprint_consistent"
+    ] = False
+    _rehash_analysis_input(payload)
+
+    with pytest.raises(
+        analysis.OfficialAnalysisContractError,
+        match="provider-identity diagnostics differ from attempts",
+    ):
+        analysis.validate_analysis_input(payload, contract)
 
 
 def test_formal_provenance_resolves_repository_relative_credential_correction(
@@ -2088,3 +2498,104 @@ def test_analysis_rejects_preregistration_a003_campaign_time_reversal(
         match="time order differs",
     ):
         analysis._validate_preregistration_chain(campaign, bindings, amendment)
+
+
+def test_cli_reviewed_input_revalidates_campaign_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    campaign_root = tmp_path / "campaign"
+    reviewed_input = tmp_path / "reviewed-input.json"
+    normalized_output = tmp_path / "technical-input.json"
+    report_output = tmp_path / "report.json"
+    contract = object()
+    technical_payload = {"kind": "technical"}
+    reviewed_payload = {"kind": "reviewed"}
+    observed: dict[str, object] = {}
+
+    monkeypatch.setattr(analysis, "load_frozen_contract", lambda: contract)
+    monkeypatch.setattr(
+        analysis,
+        "build_analysis_input_from_campaign",
+        lambda root, *, contract: (
+            observed.update(build_root=root, build_contract=contract)
+            or technical_payload
+        ),
+    )
+    monkeypatch.setattr(
+        analysis,
+        "write_analysis_input",
+        lambda path, payload: observed.update(
+            normalized_path=path,
+            normalized_payload=payload,
+        ),
+    )
+    monkeypatch.setattr(
+        analysis,
+        "_read_json_object",
+        lambda path: observed.update(reviewed_path=path) or reviewed_payload,
+    )
+
+    def fake_analyze(
+        payload: Mapping[str, object],
+        *,
+        contract: object,
+        verified_campaign_root: Path,
+    ) -> dict[str, object]:
+        observed.update(
+            analyzed_payload=payload,
+            analyzed_contract=contract,
+            verified_campaign_root=verified_campaign_root,
+        )
+        return {
+            "comparisons": {analysis.PRIMARY_COMPARISON: {"effect": 0.0}},
+            "primary_decision": {"primary_support_rule_met": False},
+            "report_sha256": "a" * 64,
+        }
+
+    monkeypatch.setattr(analysis, "analyze_official_study", fake_analyze)
+    monkeypatch.setattr(
+        analysis,
+        "write_report",
+        lambda path, report: observed.update(report_path=path, report=report),
+    )
+
+    assert (
+        analysis.main(
+            [
+                "--campaign-root",
+                str(campaign_root),
+                "--reviewed-input",
+                str(reviewed_input),
+                "--normalized-output",
+                str(normalized_output),
+                "--output",
+                str(report_output),
+            ]
+        )
+        == 0
+    )
+    assert observed["build_root"] == campaign_root
+    assert observed["build_contract"] is contract
+    assert observed["normalized_payload"] is technical_payload
+    assert observed["reviewed_path"] == reviewed_input
+    assert observed["analyzed_payload"] is reviewed_payload
+    assert observed["analyzed_contract"] is contract
+    assert observed["verified_campaign_root"] == campaign_root
+    assert observed["report_path"] == report_output
+
+
+def test_cli_reviewed_input_requires_campaign_root(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        analysis.main(
+            [
+                "--input",
+                str(tmp_path / "technical-input.json"),
+                "--reviewed-input",
+                str(tmp_path / "reviewed-input.json"),
+                "--output",
+                str(tmp_path / "report.json"),
+            ]
+        )

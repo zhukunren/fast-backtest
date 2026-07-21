@@ -5,11 +5,13 @@ import StrategyLibraryPage from './features/catalog/StrategyLibraryPage.vue'
 
 const StrategyDetailPage = defineAsyncComponent(() => import('./features/detail/StrategyDetailPage.vue'))
 const StrategyComparePage = defineAsyncComponent(() => import('./features/compare/StrategyComparePage.vue'))
+const AdminPage = defineAsyncComponent(() => import('./features/admin/AdminPage.vue'))
 
 type AppRoute =
   | { kind: 'catalog' }
   | { kind: 'detail'; name: string }
   | { kind: 'compare'; names: string[]; returnTo: string | null }
+  | { kind: 'admin' }
 
 const route = ref<AppRoute>(resolveRoute(window.location.pathname, window.location.search))
 
@@ -18,7 +20,9 @@ watchEffect(() => {
     ? '策略回测结果'
     : route.value.kind === 'compare'
       ? '策略对比'
-      : '策略库'
+      : route.value.kind === 'admin'
+        ? '管理后台'
+        : '策略库'
 })
 
 function resolveRoute(pathname: string, search = ''): AppRoute {
@@ -37,6 +41,7 @@ function resolveRoute(pathname: string, search = ''): AppRoute {
       .filter((value, index, values) => value && values.indexOf(value) === index)
     return { kind: 'compare', names, returnTo: params.get('returnTo') }
   }
+  if (/^\/admin\/?$/.test(pathname)) return { kind: 'admin' }
   return { kind: 'catalog' }
 }
 
@@ -100,6 +105,7 @@ onBeforeUnmount(() => {
       </a>
       <nav class="site-nav" aria-label="主导航">
         <a href="/" :aria-current="route.kind === 'catalog' ? 'page' : undefined">全部策略</a>
+        <a href="/admin" :aria-current="route.kind === 'admin' ? 'page' : undefined">管理后台</a>
       </nav>
     </header>
 
@@ -109,6 +115,7 @@ onBeforeUnmount(() => {
         'site-main-catalog': route.kind === 'catalog',
         'site-main-detail': route.kind === 'detail',
         'site-main-compare': route.kind === 'compare',
+        'site-main-admin': route.kind === 'admin',
       }"
     >
       <StrategyDetailPage v-if="route.kind === 'detail'" :name="route.name" />
@@ -117,6 +124,7 @@ onBeforeUnmount(() => {
         :names="route.names"
         :return-to="route.returnTo"
       />
+      <AdminPage v-else-if="route.kind === 'admin'" />
       <StrategyLibraryPage v-else />
     </main>
   </div>

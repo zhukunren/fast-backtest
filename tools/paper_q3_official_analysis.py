@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
 
@@ -73,8 +74,51 @@ FROZEN_PLAN_STATUS = "frozen_before_confirmatory_generation"
 FROZEN_ADDENDUM_STATUS = "frozen_after_excluded_qwen_pilot_and_before_formal_generation"
 
 PROVIDERS = ("qwen_official", "deepseek_official")
+PROVIDER_REQUEST_ID_HEADERS = ("request-id", "x-request-id")
+MAX_PROVIDER_IDENTITY_VALUE_LENGTH = 256
+ATTEMPT_IDENTITY_PROJECTION_KEYS = frozenset(
+    {
+        "path",
+        "provider_id",
+        "requested_model",
+        "response_model",
+        "response_id",
+        "system_fingerprint",
+        "provider_request_ids",
+        "started_at_utc",
+        "finished_at_utc",
+        "http_status",
+        "transport_failure",
+    }
+)
+TOKEN_LEDGER_ATTEMPT_KEYS = ATTEMPT_IDENTITY_PROJECTION_KEYS | {
+    "usage",
+    "usage_binding_errors",
+}
 CATALOG_RESPONSE_BODY_SIZE_LIMIT_BYTES = 2_000_000
 CATALOG_OBSERVATION_PURPOSE = "fresh_pre_schedule_revalidation"
+POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE = "post_campaign_identity_revalidation"
+POST_CAMPAIGN_IDENTITY_GATE_CONTRACT = {
+    "post_campaign_catalogs_required": True,
+    "catalog_observation_purpose": POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE,
+    "catalogs_must_postdate_provider_attempts": True,
+    "requested_and_response_models_must_match_frozen_model": True,
+    "system_fingerprint_must_be_continuous_when_observed": True,
+    "terminal_index_release_requires_identity_gate": True,
+}
+POST_CAMPAIGN_STATE_KEYS = frozenset(
+    {
+        "campaign_manifest_file_sha256",
+        "one_shot_stage",
+        "repair_stage",
+        "generation_stage",
+        "request_attempt_file_count",
+        "request_attempt_projection_sha256",
+        "global_last_attempt_finished_at_utc",
+        "state_sha256",
+    }
+)
+POST_CAMPAIGN_STAGE_BINDING_KEYS = frozenset({"file_sha256", "stage_sha256"})
 CATALOG_AUTHORIZATION_AMENDMENT_ID = (
     "Q3-A002k-post-a002j-credential-rotation-confirmation"
 )
@@ -231,6 +275,11 @@ CAMPAIGN_FILES = {
         "q3_official_api_formal_token_ledger",
         "token_ledger_sha256",
     ),
+    "provider_identity_gate": (
+        "provider_identity_gate.json",
+        "q3_official_api_provider_identity_gate",
+        "identity_gate_sha256",
+    ),
     "campaign_completion": (
         "campaign_completion.json",
         "q3_official_api_formal_campaign_completion",
@@ -367,6 +416,10 @@ class AnalysisCell:
 
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
 
 
 def _stable_hash(value: Any) -> str:
@@ -652,6 +705,22 @@ def _validate_formal_amendment(campaign: Mapping[str, Any]) -> tuple[Path, dict[
     }
     formal = amendment.get("formal_execution")
     gate = amendment.get("execution_freeze_gate")
+    raw_post_catalogs = (
+        formal.get("post_campaign_catalog_bindings")
+        if isinstance(formal, Mapping)
+        else None
+    )
+    post_catalog_ids = [
+        row.get("provider_id")
+        for row in raw_post_catalogs
+        if isinstance(row, Mapping)
+        and set(row)
+        == {"provider_id", "path", "artifact_existed_at_a003_freeze"}
+        and isinstance(row.get("path"), str)
+        and bool(str(row.get("path") or ""))
+        and ".." not in Path(str(row.get("path"))).parts
+        and row.get("artifact_existed_at_a003_freeze") is False
+    ] if isinstance(raw_post_catalogs, list) else []
     if (
         amendment.get("artifact_type") != "q3_official_api_protocol_amendment"
         or amendment.get("schema_version") != 1
@@ -663,6 +732,12 @@ def _validate_formal_amendment(campaign: Mapping[str, Any]) -> tuple[Path, dict[
         or not isinstance(formal, Mapping)
         or formal.get("status") != "frozen_for_execution"
         or formal.get("formal_outcomes_observed_before_freeze") is not False
+        or formal.get("provider_identity_gate")
+        != POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+        or not isinstance(raw_post_catalogs, list)
+        or len(raw_post_catalogs) != len(PROVIDERS)
+        or len(post_catalog_ids) != len(PROVIDERS)
+        or set(post_catalog_ids) != set(PROVIDERS)
         or not isinstance(gate, Mapping)
         or gate.get("ready_for_execution") is not True
     ):
@@ -900,6 +975,12 @@ def _validate_catalog(
     requested_model: str,
     authorization_path: Path,
     collector_path: Path,
+    authorization_amendment_id: str = CATALOG_AUTHORIZATION_AMENDMENT_ID,
+    authorization_recorded_at_field: str = "recorded_at_utc",
+    observation_purpose: str = CATALOG_OBSERVATION_PURPOSE,
+    request_after: datetime | None = None,
+    expected_post_campaign_binding: Mapping[str, Any] | None = None,
+    post_campaign: bool = False,
 ) -> dict[str, Any]:
     contract = CATALOG_PROVIDER_CONTRACTS.get(provider_id)
     if contract is None:
@@ -913,35 +994,53 @@ def _validate_catalog(
     }
     authorization_scope = authorization_manifest.get("authorization_scope")
     authorization_gate = authorization_manifest.get("execution_freeze_gate")
-    if (
+    formal_execution = authorization_manifest.get("formal_execution")
+    common_authorization_valid = (
         authorization_manifest.get("artifact_type")
-        != "q3_official_api_protocol_amendment"
-        or authorization_manifest.get("schema_version") != 1
-        or authorization_manifest.get("amendment_id")
-        != CATALOG_AUTHORIZATION_AMENDMENT_ID
-        or not isinstance(authorization_claimed, str)
-        or authorization_claimed != _stable_hash(authorization_projection)
-        or not isinstance(authorization_scope, Mapping)
-        or authorization_scope.get("authenticated_catalog_observation_calls_allowed")
-        is not True
-        or authorization_scope.get("formal_generation_authorized") is not False
-        or authorization_scope.get("schedule_creation_authorized") is not False
-        or not isinstance(authorization_gate, Mapping)
-        or authorization_gate.get("formal_model_generation_allowed") is not False
+        == "q3_official_api_protocol_amendment"
+        and authorization_manifest.get("schema_version") == 1
+        and authorization_manifest.get("amendment_id") == authorization_amendment_id
+        and isinstance(authorization_claimed, str)
+        and authorization_claimed == _stable_hash(authorization_projection)
+        and isinstance(authorization_scope, Mapping)
+    )
+    pre_campaign_authorized = bool(
+        common_authorization_valid
+        and authorization_scope.get("authenticated_catalog_observation_calls_allowed")
+        is True
+        and authorization_scope.get("formal_generation_authorized") is False
+        and authorization_scope.get("schedule_creation_authorized") is False
+        and isinstance(authorization_gate, Mapping)
+        and authorization_gate.get("formal_model_generation_allowed") is False
+    )
+    post_campaign_authorized = bool(
+        common_authorization_valid
+        and authorization_scope.get("formal_generation_authorized") is True
+        and authorization_scope.get("post_campaign_catalog_observation_authorized")
+        is True
+        and isinstance(formal_execution, Mapping)
+        and formal_execution.get("provider_identity_gate")
+        == POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+    )
+    if (post_campaign and not post_campaign_authorized) or (
+        not post_campaign and not pre_campaign_authorized
     ):
         raise _catalog_error(provider_id, "authorization amendment differs")
     authorization_recorded = _parse_catalog_utc(
-        authorization_manifest.get("recorded_at_utc"),
+        authorization_manifest.get(authorization_recorded_at_field),
         provider_id=provider_id,
-        field="authorization recorded_at_utc",
+        field=f"authorization {authorization_recorded_at_field}",
     )
     authorization_file_sha256 = _sha256_file(authorization_path)
-    collector_file_sha256 = _sha256_file(collector_path)
+    if not collector_path.resolve(strict=True).is_file():
+        raise _catalog_error(provider_id, "collector binding is not a file")
     manifest = _read_json_object(path)
     expected_keys = CATALOG_COMMON_KEYS | {
         contract["model_list_field"],
         contract["selection_flag"],
     }
+    if post_campaign:
+        expected_keys |= {"post_campaign_binding"}
     if set(manifest) != expected_keys:
         raise _catalog_error(provider_id, "schema keys differ")
     claimed = manifest.get("manifest_sha256")
@@ -956,7 +1055,7 @@ def _validate_catalog(
         or not _is_sha256(body_sha256)
         or not isinstance(observed_collector_sha256, str)
         or not _is_sha256(observed_collector_sha256)
-        or observed_collector_sha256 != collector_file_sha256
+        or observed_collector_sha256 != observed_collector_sha256.casefold()
     ):
         raise _catalog_error(provider_id, "SHA-256 or self-hash differs")
     if (
@@ -992,6 +1091,7 @@ def _validate_catalog(
         or manifest.get("observed_at_utc")
         != manifest.get("request_finished_at_utc")
         or started <= authorization_recorded
+        or (request_after is not None and started <= request_after)
     ):
         raise _catalog_error(provider_id, "request time order differs")
     elapsed_ms = manifest.get("elapsed_ms")
@@ -1025,7 +1125,7 @@ def _validate_catalog(
         or manifest.get("retry_count") != 0
         or manifest.get("catalog_refresh_after_excluded_pilots") is not True
         or manifest.get("selection_changed_by_refresh") is not False
-        or manifest.get("observation_purpose") != CATALOG_OBSERVATION_PURPOSE
+        or manifest.get("observation_purpose") != observation_purpose
         or manifest.get("pagination_complete") is not True
         or manifest.get(contract["selection_flag"]) is not True
     ):
@@ -1058,13 +1158,13 @@ def _validate_catalog(
             "recorded_at_utc",
         }
         or authorization_binding.get("amendment_id")
-        != CATALOG_AUTHORIZATION_AMENDMENT_ID
+        != authorization_amendment_id
         or authorization_candidate != authorization_path.resolve()
         or str(authorization_binding.get("file_sha256") or "").casefold()
         != authorization_file_sha256
         or authorization_binding.get("self_sha256") != authorization_claimed
         or authorization_binding.get("recorded_at_utc")
-        != authorization_manifest.get("recorded_at_utc")
+        != authorization_manifest.get(authorization_recorded_at_field)
     ):
         raise _catalog_error(provider_id, "catalog authorization binding differs")
     expected_model = contract["selected_request_model"]
@@ -1081,6 +1181,14 @@ def _validate_catalog(
         for field in ("selection_rule", "formal_identity_limit")
     ):
         raise _catalog_error(provider_id, "catalog scope statements are missing")
+    if post_campaign:
+        post_binding = manifest.get("post_campaign_binding")
+        if (
+            not isinstance(post_binding, Mapping)
+            or expected_post_campaign_binding is None
+            or dict(post_binding) != dict(expected_post_campaign_binding)
+        ):
+            raise _catalog_error(provider_id, "post-campaign state binding differs")
     return manifest
 
 
@@ -1157,6 +1265,7 @@ def _validate_preregistration_chain(
         "summary_sha256",
         "runner_file_sha256",
         "amendment_file_sha256_at_pilot",
+        "provider_configuration_sha256",
     }
     pilots: list[dict[str, Any]] = []
     for provider_id in PROVIDERS:
@@ -1189,6 +1298,9 @@ def _validate_preregistration_chain(
             != summary.get("runner_file_sha256")
             or row.get("amendment_file_sha256_at_pilot")
             != summary.get("amendment_file_sha256_at_pilot")
+            or not _is_sha256(row.get("provider_configuration_sha256"))
+            or row.get("provider_configuration_sha256")
+            != summary.get("provider_configuration_sha256")
         ):
             raise OfficialAnalysisContractError(
                 f"campaign excluded-pilot summary differs: {provider_id}"
@@ -1800,6 +1912,7 @@ def _load_campaign_artifacts(
         "custodian_release": "custodian_release_file_sha256",
         "confirmation_stage": "confirmation_stage_file_sha256",
         "token_ledger": "token_ledger_file_sha256",
+        "provider_identity_gate": "provider_identity_gate_file_sha256",
     }
     for artifact_id, field in completion_bindings.items():
         filename = CAMPAIGN_FILES[artifact_id][0]
@@ -2087,6 +2200,102 @@ def _campaign_row_map(
     return rows
 
 
+def _optional_provider_identity_value(
+    value: Any,
+    *,
+    field: str,
+    label: str,
+) -> str | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > MAX_PROVIDER_IDENTITY_VALUE_LENGTH
+        or any(not 0x20 <= ord(character) <= 0x7E for character in value)
+    ):
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt {field} is invalid: {label}"
+        )
+    return value
+
+
+def _attempt_identity_record(
+    attempt: Mapping[str, Any],
+    *,
+    attempt_path: Path,
+    provider_id: str,
+) -> dict[str, Any]:
+    label = str(attempt_path)
+    requested_model = attempt.get("requested_model")
+    response_model = attempt.get("response_model")
+    response_id = attempt.get("response_id")
+    if not isinstance(requested_model, str) or not requested_model:
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt requested_model is invalid: {label}"
+        )
+    if not isinstance(response_model, str):
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt response_model is invalid: {label}"
+        )
+    if not isinstance(response_id, str):
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt response_id is invalid: {label}"
+        )
+    system_fingerprint = _optional_provider_identity_value(
+        attempt.get("system_fingerprint"),
+        field="system_fingerprint",
+        label=label,
+    )
+    raw_request_ids = attempt.get("provider_request_ids")
+    if (
+        not isinstance(raw_request_ids, Mapping)
+        or set(raw_request_ids) != set(PROVIDER_REQUEST_ID_HEADERS)
+    ):
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt provider_request_ids are invalid: {label}"
+        )
+    request_ids = {
+        header: _optional_provider_identity_value(
+            raw_request_ids.get(header),
+            field=f"provider_request_ids.{header}",
+            label=label,
+        )
+        for header in PROVIDER_REQUEST_ID_HEADERS
+    }
+    started_at = attempt.get("started_at_utc")
+    finished_at = attempt.get("finished_at_utc")
+    started = _parse_utc(started_at, label=f"physical attempt start time: {label}")
+    finished = _parse_utc(finished_at, label=f"physical attempt finish time: {label}")
+    if finished < started:
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt time order is invalid: {label}"
+        )
+    http_status = attempt.get("http_status")
+    transport_failure = attempt.get("transport_failure")
+    if type(http_status) is not int or not 0 <= http_status <= 599:
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt http_status is invalid: {label}"
+        )
+    if type(transport_failure) is not bool:
+        raise OfficialAnalysisContractError(
+            f"formal physical-attempt transport_failure is invalid: {label}"
+        )
+    return {
+        "path": attempt_path,
+        "provider_id": provider_id,
+        "requested_model": requested_model,
+        "response_model": response_model,
+        "response_id": response_id,
+        "system_fingerprint": system_fingerprint,
+        "provider_request_ids": request_ids,
+        "started_at_utc": str(started_at),
+        "finished_at_utc": str(finished_at),
+        "http_status": http_status,
+        "transport_failure": transport_failure,
+    }
+
+
 def _attempt_metrics(
     cell_dir: Path,
     *,
@@ -2133,6 +2342,11 @@ def _attempt_metrics(
             elapsed_total += float(elapsed)
             usage = attempt.get("usage")
             errors = attempt.get("usage_binding_errors")
+            ledger_usage_errors = (
+                list(errors)
+                if isinstance(errors, list)
+                else ["usage record missing"]
+            )
             normalized: dict[str, int] = {}
             if isinstance(usage, Mapping) and errors == []:
                 for token_field in token_totals:
@@ -2152,16 +2366,17 @@ def _attempt_metrics(
                 usage_complete = False
             for token_field, value in normalized.items():
                 token_totals[token_field] += value
+            identity = _attempt_identity_record(
+                attempt,
+                attempt_path=attempt_path,
+                provider_id=provider_id,
+            )
             attempts.append(
                 {
-                    "path": attempt_path,
-                    "provider_id": provider_id,
-                    "requested_model": str(attempt.get("requested_model") or ""),
-                    "response_model": str(attempt.get("response_model") or ""),
-                    "started_at_utc": str(attempt.get("started_at_utc") or ""),
-                    "finished_at_utc": str(attempt.get("finished_at_utc") or ""),
+                    **identity,
                     "elapsed_sec": float(elapsed),
                     "usage": normalized,
+                    "usage_binding_errors": ledger_usage_errors,
                     "usage_complete": bool(normalized),
                 }
             )
@@ -2216,26 +2431,38 @@ def _validate_token_ledger(
     if not isinstance(raw_attempt_rows, list) or len(raw_attempt_rows) != len(attempts):
         raise OfficialAnalysisContractError("formal token ledger attempt coverage differs")
     ledger_attempts: dict[str, Mapping[str, Any]] = {}
+    ordered_paths: list[str] = []
     for raw in raw_attempt_rows:
-        if not isinstance(raw, Mapping) or not isinstance(raw.get("path"), str):
+        if (
+            not isinstance(raw, Mapping)
+            or set(raw) != set(TOKEN_LEDGER_ATTEMPT_KEYS)
+            or not isinstance(raw.get("path"), str)
+        ):
             raise OfficialAnalysisContractError("formal token ledger contains an invalid attempt row")
         path = str(raw["path"])
         if path in ledger_attempts:
             raise OfficialAnalysisContractError("formal token ledger contains a duplicate attempt path")
         ledger_attempts[path] = raw
+        ordered_paths.append(path)
+    if ordered_paths != sorted(ordered_paths, key=str.casefold):
+        raise OfficialAnalysisContractError(
+            "formal token ledger attempts are not deterministically path-sorted"
+        )
     for attempt in attempts:
         path_value = attempt.get("path")
         if not isinstance(path_value, Path):
             raise OfficialAnalysisContractError("internal attempt path binding is invalid")
         relative = path_value.relative_to(campaign_root).as_posix()
         ledger_row = ledger_attempts.get(relative)
-        if (
-            ledger_row is None
-            or ledger_row.get("provider_id") != attempt.get("provider_id")
-            or ledger_row.get("requested_model") != attempt.get("requested_model")
-            or ledger_row.get("response_model") != attempt.get("response_model")
-            or ledger_row.get("usage") != attempt.get("usage")
-        ):
+        expected_row = {
+            "path": relative,
+            **{
+                key: attempt[key]
+                for key in TOKEN_LEDGER_ATTEMPT_KEYS
+                if key != "path"
+            },
+        }
+        if ledger_row is None or dict(ledger_row) != expected_row:
             raise OfficialAnalysisContractError(
                 f"formal token ledger attempt binding differs: {relative}"
             )
@@ -2245,6 +2472,803 @@ def _validate_token_ledger(
         "physical_http_attempt_count": len(attempts),
         "token_totals": totals,
         "by_provider": by_provider,
+    }
+
+
+def _attempt_identity_projection(
+    attempts: Sequence[Mapping[str, Any]],
+    *,
+    campaign_root: Path,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for attempt in attempts:
+        path = attempt.get("path")
+        if not isinstance(path, Path):
+            raise OfficialAnalysisContractError(
+                "internal physical-attempt identity path is invalid"
+            )
+        rows.append(
+            {
+                "path": path.relative_to(campaign_root).as_posix(),
+                **{
+                    key: attempt[key]
+                    for key in ATTEMPT_IDENTITY_PROJECTION_KEYS
+                    if key != "path"
+                },
+            }
+        )
+    return sorted(rows, key=lambda row: str(row["path"]).casefold())
+
+
+def _normalize_attempt_identity_projection(
+    raw_rows: Any,
+) -> list[dict[str, Any]]:
+    if not isinstance(raw_rows, list) or not raw_rows:
+        raise OfficialAnalysisContractError(
+            "campaign attempt-identity projection is missing"
+        )
+    rows: list[dict[str, Any]] = []
+    observed_paths: set[str] = set()
+    for index, raw in enumerate(raw_rows, start=1):
+        label = f"campaign attempt-identity row {index}"
+        if not isinstance(raw, Mapping) or set(raw) != set(
+            ATTEMPT_IDENTITY_PROJECTION_KEYS
+        ):
+            raise OfficialAnalysisContractError(f"{label} schema differs")
+        path = raw.get("path")
+        provider_id = raw.get("provider_id")
+        requested_model = raw.get("requested_model")
+        response_model = raw.get("response_model")
+        response_id = raw.get("response_id")
+        if not isinstance(path, str) or not path or path in observed_paths:
+            raise OfficialAnalysisContractError(f"{label} path is invalid")
+        if provider_id not in PROVIDERS:
+            raise OfficialAnalysisContractError(f"{label} provider is invalid")
+        if not isinstance(requested_model, str) or not requested_model:
+            raise OfficialAnalysisContractError(f"{label} requested_model is invalid")
+        if not isinstance(response_model, str):
+            raise OfficialAnalysisContractError(f"{label} response_model is invalid")
+        if not isinstance(response_id, str):
+            raise OfficialAnalysisContractError(f"{label} response_id is invalid")
+        fingerprint = _optional_provider_identity_value(
+            raw.get("system_fingerprint"),
+            field="system_fingerprint",
+            label=label,
+        )
+        raw_request_ids = raw.get("provider_request_ids")
+        if (
+            not isinstance(raw_request_ids, Mapping)
+            or set(raw_request_ids) != set(PROVIDER_REQUEST_ID_HEADERS)
+        ):
+            raise OfficialAnalysisContractError(
+                f"{label} provider_request_ids are invalid"
+            )
+        request_ids = {
+            header: _optional_provider_identity_value(
+                raw_request_ids.get(header),
+                field=f"provider_request_ids.{header}",
+                label=label,
+            )
+            for header in PROVIDER_REQUEST_ID_HEADERS
+        }
+        started_at = raw.get("started_at_utc")
+        finished_at = raw.get("finished_at_utc")
+        started = _parse_utc(started_at, label=f"{label} start time")
+        finished = _parse_utc(finished_at, label=f"{label} finish time")
+        if finished < started:
+            raise OfficialAnalysisContractError(f"{label} time order is invalid")
+        http_status = raw.get("http_status")
+        transport_failure = raw.get("transport_failure")
+        if type(http_status) is not int or not 0 <= http_status <= 599:
+            raise OfficialAnalysisContractError(f"{label} http_status is invalid")
+        if type(transport_failure) is not bool:
+            raise OfficialAnalysisContractError(
+                f"{label} transport_failure is invalid"
+            )
+        observed_paths.add(path)
+        rows.append(
+            {
+                "path": path,
+                "provider_id": str(provider_id),
+                "requested_model": requested_model,
+                "response_model": response_model,
+                "response_id": response_id,
+                "system_fingerprint": fingerprint,
+                "provider_request_ids": request_ids,
+                "started_at_utc": str(started_at),
+                "finished_at_utc": str(finished_at),
+                "http_status": http_status,
+                "transport_failure": transport_failure,
+            }
+        )
+    expected_order = sorted(rows, key=lambda row: str(row["path"]).casefold())
+    if rows != expected_order:
+        raise OfficialAnalysisContractError(
+            "campaign attempt-identity projection is not path-sorted"
+        )
+    return rows
+
+
+def _provider_identity_diagnostics(
+    attempt_rows: Sequence[Mapping[str, Any]],
+    *,
+    frozen_requested_models: Mapping[str, str],
+) -> dict[str, Any]:
+    diagnostics: dict[str, Any] = {}
+    for provider_id in PROVIDERS:
+        frozen_requested = frozen_requested_models.get(provider_id)
+        if not isinstance(frozen_requested, str) or not frozen_requested:
+            raise OfficialAnalysisContractError(
+                f"campaign frozen requested model is invalid: {provider_id}"
+            )
+        selected = [
+            row for row in attempt_rows if row.get("provider_id") == provider_id
+        ]
+        if not selected:
+            raise OfficialAnalysisContractError(
+                f"campaign attempt-identity coverage is missing: {provider_id}"
+            )
+        requested = sorted(
+            {str(row["requested_model"]) for row in selected}, key=str.casefold
+        )
+        returned = sorted(
+            {
+                str(row["response_model"])
+                for row in selected
+                if row.get("response_model")
+            },
+            key=str.casefold,
+        )
+        fingerprints = sorted(
+            {
+                str(row["system_fingerprint"])
+                for row in selected
+                if row.get("system_fingerprint") is not None
+            },
+            key=str.casefold,
+        )
+        requested_mismatches = sum(
+            row.get("requested_model") != frozen_requested for row in selected
+        )
+        response_mismatches = sum(
+            bool(row.get("response_model"))
+            and row.get("response_model") != frozen_requested
+            for row in selected
+        )
+        fingerprint_changed = len(fingerprints) > 1
+        interruption_reasons: list[str] = []
+        if requested_mismatches:
+            interruption_reasons.append("requested_model_mismatch")
+        if response_mismatches:
+            interruption_reasons.append("response_model_mismatch")
+        if fingerprint_changed:
+            interruption_reasons.append("system_fingerprint_changed_during_campaign")
+        first = min(
+            selected,
+            key=lambda row: _parse_utc(
+                row.get("started_at_utc"),
+                label=f"{provider_id} campaign attempt start time",
+            ),
+        )
+        last = max(
+            selected,
+            key=lambda row: _parse_utc(
+                row.get("finished_at_utc"),
+                label=f"{provider_id} campaign attempt finish time",
+            ),
+        )
+        diagnostics[provider_id] = {
+            "frozen_requested_model": frozen_requested,
+            "physical_http_attempt_count": len(selected),
+            "requested_models_observed": requested,
+            "nonempty_response_models_observed": returned,
+            "system_fingerprints_observed": fingerprints,
+            "response_model_observed_attempt_count": sum(
+                bool(row.get("response_model")) for row in selected
+            ),
+            "response_model_missing_attempt_count": sum(
+                not bool(row.get("response_model")) for row in selected
+            ),
+            "system_fingerprint_supplied_attempt_count": sum(
+                row.get("system_fingerprint") is not None for row in selected
+            ),
+            "system_fingerprint_missing_attempt_count": sum(
+                row.get("system_fingerprint") is None for row in selected
+            ),
+            "requested_model_mismatch_attempt_count": requested_mismatches,
+            "response_model_mismatch_attempt_count": response_mismatches,
+            "requested_model_consistent": requested == [frozen_requested],
+            "nonempty_response_model_consistent": response_mismatches == 0,
+            "system_fingerprint_consistent": not fingerprint_changed,
+            "identity_interrupted": bool(interruption_reasons),
+            "confirmatory_identity_eligible": not interruption_reasons,
+            "identity_interruption_reasons": interruption_reasons,
+            "campaign_window_utc": [
+                str(first["started_at_utc"]),
+                str(last["finished_at_utc"]),
+            ],
+        }
+    return diagnostics
+
+
+def _formal_provider_identity_summaries(
+    attempt_rows: Sequence[Mapping[str, Any]],
+    *,
+    frozen_requested_models: Mapping[str, str],
+) -> tuple[dict[str, dict[str, Any]], dict[str, datetime]]:
+    # Keep terminal analysis on the same identity-continuity algorithm used to
+    # close the formal campaign.
+    from tools import paper_official_api_formal as formal_campaign
+
+    configs: list[SimpleNamespace] = []
+    for provider_id in PROVIDERS:
+        frozen_model = frozen_requested_models.get(provider_id)
+        if not isinstance(frozen_model, str) or not frozen_model:
+            raise OfficialAnalysisContractError(
+                f"formal identity gate frozen model is invalid: {provider_id}"
+            )
+        configs.append(SimpleNamespace(provider_id=provider_id, model=frozen_model))
+    try:
+        return formal_campaign._validate_provider_attempt_identity(
+            SimpleNamespace(configs=tuple(configs)),
+            attempt_rows,
+        )
+    except formal_campaign.FormalCampaignError as exc:
+        raise OfficialAnalysisContractError(str(exc)) from exc
+
+
+def _identity_gate_binding_path(value: Any, *, label: str) -> Path:
+    if not isinstance(value, str) or not value or ".." in Path(value).parts:
+        raise OfficialAnalysisContractError(f"{label} path is invalid")
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise OfficialAnalysisContractError(f"{label} file is missing: {candidate}") from exc
+    if not resolved.is_file():
+        raise OfficialAnalysisContractError(f"{label} path is not a file: {resolved}")
+    return resolved
+
+
+def _identity_gate_evidence_path(
+    root: Path,
+    value: Any,
+    *,
+    label: str,
+) -> Path:
+    if not isinstance(value, str) or not value or "\\" in value:
+        raise OfficialAnalysisContractError(f"{label} path is invalid")
+    pure = PurePosixPath(value)
+    if pure.is_absolute() or ".." in pure.parts:
+        raise OfficialAnalysisContractError(f"{label} path is invalid")
+    candidate = root.joinpath(*pure.parts).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise OfficialAnalysisContractError(f"{label} path escapes campaign root") from exc
+    if not candidate.is_file():
+        raise OfficialAnalysisContractError(f"{label} file is missing: {value}")
+    return candidate
+
+
+def _post_campaign_state_binding(root: Path) -> dict[str, Any]:
+    manifest_path = root / "campaign_manifest.json"
+    stage_specs = (
+        ("one_shot_stage", "one_shot_stage.json", "q3_official_api_one_shot_stage"),
+        ("repair_stage", "repair_stage.json", "q3_official_api_repair_stage"),
+        (
+            "generation_stage",
+            "generation_stage.json",
+            "q3_official_api_generation_stage",
+        ),
+    )
+    stage_bindings: dict[str, dict[str, str]] = {}
+    for binding_id, filename, artifact_type in stage_specs:
+        path = root / filename
+        stage = _read_json_object(path)
+        claimed = stage.get("stage_sha256")
+        projection = {key: value for key, value in stage.items() if key != "stage_sha256"}
+        if (
+            stage.get("artifact_type") != artifact_type
+            or stage.get("schema_version") != 1
+            or stage.get("campaign_manifest_file_sha256")
+            != _sha256_file(manifest_path)
+            or claimed != _stable_hash(projection)
+        ):
+            raise OfficialAnalysisContractError(
+                f"post-campaign state stage binding differs: {filename}"
+            )
+        stage_bindings[binding_id] = {
+            "file_sha256": _sha256_file(path),
+            "stage_sha256": str(claimed),
+        }
+
+    request_dirs: set[Path] = set()
+    attempt_dirs: set[Path] = set()
+    projection_rows: list[dict[str, str]] = []
+    for request_path in sorted(
+        root.rglob("request.json"), key=lambda item: item.as_posix().casefold()
+    ):
+        request = _read_json_object(request_path)
+        if request.get("artifact_type") != "q3_official_api_request":
+            raise OfficialAnalysisContractError(
+                f"post-campaign state request binding differs: {request_path}"
+            )
+        if request.get("schema_version") != 1:
+            raise OfficialAnalysisContractError(
+                f"post-campaign state request schema differs: {request_path}"
+            )
+        request_dirs.add(request_path.parent.resolve())
+        projection_rows.append(
+            {
+                "path": request_path.relative_to(root).as_posix(),
+                "file_sha256": _sha256_file(request_path),
+            }
+        )
+    finished_values: list[datetime] = []
+    for attempt_path in sorted(
+        root.rglob("attempt.json"), key=lambda item: item.as_posix().casefold()
+    ):
+        attempt = _read_json_object(attempt_path)
+        if (
+            attempt.get("artifact_type") != "q3_official_api_attempt"
+            or attempt.get("schema_version") != 1
+        ):
+            raise OfficialAnalysisContractError(
+                f"post-campaign state attempt binding differs: {attempt_path}"
+            )
+        attempt_dirs.add(attempt_path.parent.resolve())
+        started = _parse_utc(
+            attempt.get("started_at_utc"),
+            label=f"post-campaign attempt start: {attempt_path}",
+        )
+        finished = _parse_utc(
+            attempt.get("finished_at_utc"),
+            label=f"post-campaign attempt finish: {attempt_path}",
+        )
+        if finished < started:
+            raise OfficialAnalysisContractError(
+                f"post-campaign attempt timestamps are reversed: {attempt_path}"
+            )
+        finished_values.append(finished)
+        projection_rows.append(
+            {
+                "path": attempt_path.relative_to(root).as_posix(),
+                "file_sha256": _sha256_file(attempt_path),
+            }
+        )
+    if not finished_values or request_dirs != attempt_dirs:
+        raise OfficialAnalysisContractError(
+            "post-campaign request/attempt state is empty or incomplete"
+        )
+    projection_rows.sort(key=lambda row: row["path"].casefold())
+    binding: dict[str, Any] = {
+        "campaign_manifest_file_sha256": _sha256_file(manifest_path),
+        **stage_bindings,
+        "request_attempt_file_count": len(projection_rows),
+        "request_attempt_projection_sha256": _stable_hash(projection_rows),
+        "global_last_attempt_finished_at_utc": max(finished_values)
+        .astimezone(timezone.utc)
+        .isoformat(timespec="milliseconds"),
+    }
+    binding["state_sha256"] = _stable_hash(binding)
+    return binding
+
+
+def _validate_formal_provider_identity_gate(
+    *,
+    root: Path,
+    gate: Mapping[str, Any],
+    ledger: Mapping[str, Any],
+    campaign: Mapping[str, Any],
+    provider_rows: Mapping[str, Mapping[str, Any]],
+    amendment_path: Path,
+    amendment: Mapping[str, Any],
+) -> dict[str, Any]:
+    expected_gate_keys = {
+        "artifact_type",
+        "schema_version",
+        "campaign_manifest_file_sha256",
+        "generation_stage_file_sha256",
+        "token_ledger_sha256",
+        "attempt_identity_sha256",
+        "a003_authorization",
+        "pre_campaign_catalogs",
+        "post_campaign_catalogs",
+        "post_campaign_binding",
+        "provider_identity",
+        "post_campaign_catalog_observation_purpose",
+        "identity_interrupted",
+        "gate_passed",
+        "identity_gate_sha256",
+    }
+    if set(gate) != expected_gate_keys:
+        raise OfficialAnalysisContractError(
+            "formal provider-identity gate schema differs"
+        )
+    raw_attempts = ledger.get("attempts")
+    if not isinstance(raw_attempts, list) or any(
+        not isinstance(row, Mapping) for row in raw_attempts
+    ):
+        raise OfficialAnalysisContractError(
+            "formal provider-identity gate token attempts are missing"
+        )
+    frozen_models = {
+        provider_id: str(provider_rows[provider_id]["requested_model"])
+        for provider_id in PROVIDERS
+    }
+    expected_identity, _last_finished = _formal_provider_identity_summaries(
+        raw_attempts,
+        frozen_requested_models=frozen_models,
+    )
+    expected_post_campaign_binding = _post_campaign_state_binding(root)
+    if (
+        gate.get("campaign_manifest_file_sha256")
+        != _sha256_file(root / "campaign_manifest.json")
+        or gate.get("generation_stage_file_sha256")
+        != _sha256_file(root / "generation_stage.json")
+        or gate.get("token_ledger_sha256") != ledger.get("token_ledger_sha256")
+        or gate.get("attempt_identity_sha256") != _stable_hash(raw_attempts)
+        or gate.get("post_campaign_binding") != expected_post_campaign_binding
+        or gate.get("provider_identity") != expected_identity
+        or gate.get("post_campaign_catalog_observation_purpose")
+        != POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+        or gate.get("identity_interrupted") is not False
+        or gate.get("gate_passed") is not True
+    ):
+        raise OfficialAnalysisContractError(
+            "formal provider-identity gate binding or continuity differs"
+        )
+
+    a003_authorization = gate.get("a003_authorization")
+    if (
+        not isinstance(a003_authorization, Mapping)
+        or set(a003_authorization)
+        != {"path", "file_sha256", "self_sha256", "frozen_at_utc"}
+        or _identity_gate_binding_path(
+            a003_authorization.get("path"), label="identity-gate A003"
+        )
+        != amendment_path.resolve(strict=True)
+        or a003_authorization.get("file_sha256") != _sha256_file(amendment_path)
+        or a003_authorization.get("self_sha256")
+        != amendment.get("amendment_sha256")
+        or a003_authorization.get("frozen_at_utc") != amendment.get("frozen_at_utc")
+    ):
+        raise OfficialAnalysisContractError(
+            "formal provider-identity gate A003 authorization differs"
+        )
+    formal_execution = amendment.get("formal_execution")
+    frozen_post_rows = (
+        formal_execution.get("post_campaign_catalog_bindings")
+        if isinstance(formal_execution, Mapping)
+        else None
+    )
+    if (
+        not isinstance(formal_execution, Mapping)
+        or formal_execution.get("provider_identity_gate")
+        != POST_CAMPAIGN_IDENTITY_GATE_CONTRACT
+        or not isinstance(frozen_post_rows, list)
+        or len(frozen_post_rows) != len(PROVIDERS)
+    ):
+        raise OfficialAnalysisContractError(
+            "formal A003 post-campaign identity commitment differs"
+        )
+    frozen_post_paths: dict[str, str] = {}
+    for raw in frozen_post_rows:
+        if not isinstance(raw, Mapping):
+            raise OfficialAnalysisContractError(
+                "formal A003 post-campaign catalog binding is invalid"
+            )
+        provider_id = raw.get("provider_id")
+        if (
+            set(raw)
+            != {"provider_id", "path", "artifact_existed_at_a003_freeze"}
+            or provider_id not in PROVIDERS
+            or provider_id in frozen_post_paths
+            or raw.get("artifact_existed_at_a003_freeze") is not False
+        ):
+            raise OfficialAnalysisContractError(
+                "formal A003 post-campaign catalog binding differs"
+            )
+        raw_path = raw.get("path")
+        if (
+            not isinstance(raw_path, str)
+            or not raw_path
+            or ".." in Path(raw_path).parts
+        ):
+            raise OfficialAnalysisContractError(
+                f"A003 post-campaign catalog path is invalid: {provider_id}"
+            )
+        frozen_post_paths[str(provider_id)] = raw_path
+    if len({value.casefold() for value in frozen_post_paths.values()}) != len(PROVIDERS):
+        raise OfficialAnalysisContractError(
+            "formal A003 post-campaign catalog paths are not unique"
+        )
+
+    raw_bindings = campaign.get("bindings")
+    pre_catalogs = gate.get("pre_campaign_catalogs")
+    post_catalogs = gate.get("post_campaign_catalogs")
+    if (
+        not isinstance(raw_bindings, Mapping)
+        or not isinstance(pre_catalogs, Mapping)
+        or set(pre_catalogs) != set(PROVIDERS)
+        or not isinstance(post_catalogs, Mapping)
+        or set(post_catalogs) != set(PROVIDERS)
+    ):
+        raise OfficialAnalysisContractError(
+            "formal provider-identity catalog coverage differs"
+        )
+    collector_binding = raw_bindings.get("catalog_collector")
+    if not isinstance(collector_binding, Mapping):
+        raise OfficialAnalysisContractError(
+            "formal provider-identity collector binding is missing"
+        )
+    collector_path = _validate_bound_file(
+        collector_binding,
+        label="campaign identity-gate catalog collector",
+    )
+    pre_paths: dict[str, Path] = {}
+    post_paths: dict[str, Path] = {}
+    catalog_record_keys = {
+        "evidence_path",
+        "evidence_file_sha256",
+        "source_file_sha256",
+        "manifest_sha256",
+        "observed_at_utc",
+        "selected_request_model",
+        "selected_request_model_observed",
+        "observation_purpose",
+    }
+    for provider_id in PROVIDERS:
+        binding_id = (
+            "qwen_catalog" if provider_id == "qwen_official" else "deepseek_catalog"
+        )
+        campaign_binding = raw_bindings.get(binding_id)
+        pre_row = pre_catalogs.get(provider_id)
+        post_row = post_catalogs.get(provider_id)
+        if (
+            not isinstance(campaign_binding, Mapping)
+            or not isinstance(pre_row, Mapping)
+            or set(pre_row) != catalog_record_keys
+            or not isinstance(post_row, Mapping)
+            or set(post_row)
+            != catalog_record_keys | {"a003_frozen_path_sha256"}
+        ):
+            raise OfficialAnalysisContractError(
+                f"formal provider-identity catalog binding differs: {provider_id}"
+            )
+        pre_path = _identity_gate_evidence_path(
+            root,
+            pre_row.get("evidence_path"),
+            label=f"identity-gate pre catalog {provider_id}",
+        )
+        expected_pre_path = _validate_bound_file(
+            campaign_binding,
+            label=f"campaign pre catalog {provider_id}",
+        )
+        post_path = _identity_gate_evidence_path(
+            root,
+            post_row.get("evidence_path"),
+            label=f"identity-gate post catalog {provider_id}",
+        )
+        frozen_post_candidate = Path(frozen_post_paths[provider_id])
+        if not frozen_post_candidate.is_absolute():
+            frozen_post_candidate = ROOT / frozen_post_candidate
+        if (
+            pre_row.get("evidence_file_sha256") != _sha256_file(pre_path)
+            or pre_row.get("source_file_sha256") != _sha256_file(expected_pre_path)
+            or pre_row.get("source_file_sha256")
+            != pre_row.get("evidence_file_sha256")
+            or post_row.get("evidence_file_sha256") != _sha256_file(post_path)
+            or post_row.get("source_file_sha256")
+            != post_row.get("evidence_file_sha256")
+            or post_row.get("a003_frozen_path_sha256")
+            != _sha256_bytes(frozen_post_paths[provider_id].encode("utf-8"))
+            or frozen_post_candidate.resolve() == expected_pre_path
+            or post_path == pre_path
+        ):
+            raise OfficialAnalysisContractError(
+                f"formal provider-identity pre/post catalog binding differs: {provider_id}"
+            )
+        manifest = _validate_catalog(
+            post_path,
+            provider_id=provider_id,
+            requested_model=frozen_models[provider_id],
+            authorization_path=amendment_path,
+            collector_path=collector_path,
+            authorization_amendment_id=str(amendment.get("amendment_id") or ""),
+            authorization_recorded_at_field="frozen_at_utc",
+            observation_purpose=POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE,
+            request_after=_parse_utc(
+                expected_post_campaign_binding[
+                    "global_last_attempt_finished_at_utc"
+                ],
+                label="post-campaign global last attempt",
+            ),
+            expected_post_campaign_binding=expected_post_campaign_binding,
+            post_campaign=True,
+        )
+        if (
+            post_row.get("manifest_sha256") != manifest.get("manifest_sha256")
+            or post_row.get("observed_at_utc") != manifest.get("observed_at_utc")
+            or post_row.get("selected_request_model")
+            != manifest.get("selected_request_model")
+            or post_row.get("selected_request_model_observed") is not True
+            or post_row.get("observation_purpose")
+            != POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+            or pre_row.get("selected_request_model")
+            != frozen_models[provider_id]
+            or pre_row.get("selected_request_model_observed") is not True
+            or pre_row.get("observation_purpose") != CATALOG_OBSERVATION_PURPOSE
+        ):
+            raise OfficialAnalysisContractError(
+                f"formal provider-identity post catalog manifest differs: {provider_id}"
+            )
+        pre_paths[provider_id] = pre_path
+        post_paths[provider_id] = post_path
+    if len(set(pre_paths.values()) | set(post_paths.values())) != len(PROVIDERS) * 2:
+        raise OfficialAnalysisContractError(
+            "formal provider-identity pre/post catalog paths are not distinct"
+        )
+    return dict(gate)
+
+
+def _campaign_provider_identity_gate(
+    campaign_evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    attempt_rows = _normalize_attempt_identity_projection(
+        campaign_evidence.get("attempt_identity_projection")
+    )
+    if campaign_evidence.get("attempt_identity_projection_count") != len(
+        attempt_rows
+    ):
+        raise OfficialAnalysisContractError(
+            "campaign attempt-identity projection count differs"
+        )
+    request_accounting = campaign_evidence.get("request_accounting")
+    raw_identity = campaign_evidence.get("provider_identity")
+    if not isinstance(request_accounting, Mapping) or not isinstance(
+        raw_identity, Mapping
+    ):
+        raise OfficialAnalysisContractError(
+            "campaign provider-identity evidence is missing"
+        )
+    if set(raw_identity) != set(PROVIDERS):
+        raise OfficialAnalysisContractError(
+            "campaign provider-identity coverage differs"
+        )
+    frozen_requested_models = {
+        provider_id: raw_identity[provider_id].get("frozen_requested_model")
+        if isinstance(raw_identity[provider_id], Mapping)
+        else None
+        for provider_id in PROVIDERS
+    }
+    expected_identity = _provider_identity_diagnostics(
+        attempt_rows,
+        frozen_requested_models=frozen_requested_models,
+    )
+    if dict(raw_identity) != expected_identity:
+        raise OfficialAnalysisContractError(
+            "campaign provider-identity diagnostics differ from attempts"
+        )
+    formal_gate = campaign_evidence.get("provider_identity_gate")
+    if not isinstance(formal_gate, Mapping):
+        raise OfficialAnalysisContractError(
+            "campaign formal provider-identity gate is missing"
+        )
+    formal_claimed = formal_gate.get("identity_gate_sha256")
+    formal_projection = {
+        key: value
+        for key, value in formal_gate.items()
+        if key != "identity_gate_sha256"
+    }
+    formal_post_binding = formal_gate.get("post_campaign_binding")
+    post_binding_projection = (
+        {
+            key: value
+            for key, value in formal_post_binding.items()
+            if key != "state_sha256"
+        }
+        if isinstance(formal_post_binding, Mapping)
+        else {}
+    )
+    formal_gate_keys = {
+        "artifact_type",
+        "schema_version",
+        "campaign_manifest_file_sha256",
+        "generation_stage_file_sha256",
+        "token_ledger_sha256",
+        "attempt_identity_sha256",
+        "a003_authorization",
+        "pre_campaign_catalogs",
+        "post_campaign_catalogs",
+        "post_campaign_binding",
+        "provider_identity",
+        "post_campaign_catalog_observation_purpose",
+        "identity_interrupted",
+        "gate_passed",
+        "identity_gate_sha256",
+    }
+    frozen_models = {
+        provider_id: str(expected_identity[provider_id]["frozen_requested_model"])
+        for provider_id in PROVIDERS
+    }
+    expected_formal_identity, _last_finished = _formal_provider_identity_summaries(
+        attempt_rows,
+        frozen_requested_models=frozen_models,
+    )
+    if (
+        set(formal_gate) != formal_gate_keys
+        or formal_gate.get("artifact_type")
+        != "q3_official_api_provider_identity_gate"
+        or formal_gate.get("schema_version") != 1
+        or not isinstance(formal_claimed, str)
+        or formal_claimed != _stable_hash(formal_projection)
+        or formal_gate.get("token_ledger_sha256")
+        != campaign_evidence.get("token_ledger_sha256")
+        or formal_gate.get("attempt_identity_sha256")
+        != campaign_evidence.get("token_ledger_attempt_identity_sha256")
+        or not isinstance(formal_post_binding, Mapping)
+        or set(formal_post_binding) != set(POST_CAMPAIGN_STATE_KEYS)
+        or formal_post_binding.get("state_sha256")
+        != _stable_hash(post_binding_projection)
+        or any(
+            not isinstance(formal_post_binding.get(stage_id), Mapping)
+            or set(formal_post_binding[stage_id])
+            != set(POST_CAMPAIGN_STAGE_BINDING_KEYS)
+            for stage_id in (
+                "one_shot_stage",
+                "repair_stage",
+                "generation_stage",
+            )
+        )
+        or type(formal_post_binding.get("request_attempt_file_count")) is not int
+        or formal_post_binding.get("request_attempt_file_count", 0) <= 0
+        or not _is_sha256(
+            str(formal_post_binding.get("request_attempt_projection_sha256") or "")
+        )
+        or formal_gate.get("provider_identity") != expected_formal_identity
+        or formal_gate.get("post_campaign_catalog_observation_purpose")
+        != POST_CAMPAIGN_CATALOG_OBSERVATION_PURPOSE
+        or formal_gate.get("identity_interrupted") is not False
+        or formal_gate.get("gate_passed") is not True
+    ):
+        raise OfficialAnalysisContractError(
+            "campaign formal provider-identity gate differs"
+        )
+    if request_accounting.get("physical_http_attempt_count") != len(attempt_rows):
+        raise OfficialAnalysisContractError(
+            "campaign attempt-identity coverage differs from request accounting"
+        )
+    accounting_by_provider = request_accounting.get("by_provider")
+    if not isinstance(accounting_by_provider, Mapping) or any(
+        not isinstance(accounting_by_provider.get(provider_id), Mapping)
+        or accounting_by_provider[provider_id].get("physical_http_attempt_count")
+        != expected_identity[provider_id]["physical_http_attempt_count"]
+        for provider_id in PROVIDERS
+    ):
+        raise OfficialAnalysisContractError(
+            "campaign provider-identity coverage differs by provider"
+        )
+    return {
+        "gate": "pre_post_catalog_and_attempt_identity_continuity",
+        "status": "passed",
+        "confirmatory_identity_eligible": True,
+        "identity_interrupted": False,
+        "interrupted_providers": [],
+        "identity_gate_sha256": formal_claimed,
+        "by_provider": {
+            provider_id: {
+                "status": "passed",
+                "identity_interruption_reasons": [],
+                "system_fingerprint_status": expected_formal_identity[provider_id][
+                    "system_fingerprint_status"
+                ],
+            }
+            for provider_id in PROVIDERS
+        },
     }
 
 
@@ -2599,36 +3623,27 @@ def build_analysis_input_from_campaign(
         logical_calls_by_provider,
         campaign_root=root,
     )
-    identity_by_provider: dict[str, Any] = {}
-    for provider_id in PROVIDERS:
-        selected = [attempt for attempt in all_attempts if attempt["provider_id"] == provider_id]
-        requested = sorted(
-            {str(attempt["requested_model"]) for attempt in selected}, key=str.casefold
-        )
-        returned = sorted(
-            {str(attempt["response_model"]) for attempt in selected if attempt["response_model"]},
-            key=str.casefold,
-        )
-        frozen_requested = str(provider_rows[provider_id]["requested_model"])
-        identity_by_provider[provider_id] = {
-            "frozen_requested_model": frozen_requested,
-            "requested_models_observed": requested,
-            "nonempty_response_models_observed": returned,
-            "requested_model_consistent": requested == [frozen_requested],
-            "nonempty_response_model_consistent": all(
-                value == frozen_requested for value in returned
-            ),
-            "campaign_window_utc": [
-                min(
-                    (str(attempt["started_at_utc"]) for attempt in selected),
-                    default="",
-                ),
-                max(
-                    (str(attempt["finished_at_utc"]) for attempt in selected),
-                    default="",
-                ),
-            ],
-        }
+    amendment_path, amendment = _validate_formal_amendment(campaign)
+    formal_identity_gate = _validate_formal_provider_identity_gate(
+        root=root,
+        gate=artifacts["provider_identity_gate"],
+        ledger=artifacts["token_ledger"],
+        campaign=campaign,
+        provider_rows=provider_rows,
+        amendment_path=amendment_path,
+        amendment=amendment,
+    )
+    attempt_identity = _attempt_identity_projection(
+        all_attempts,
+        campaign_root=root,
+    )
+    identity_by_provider = _provider_identity_diagnostics(
+        attempt_identity,
+        frozen_requested_models={
+            provider_id: str(provider_rows[provider_id]["requested_model"])
+            for provider_id in PROVIDERS
+        },
+    )
     campaign_evidence = {
         "artifact_type": "q3_official_api_analysis_campaign_evidence",
         "schema_version": 1,
@@ -2655,9 +3670,19 @@ def build_analysis_input_from_campaign(
         "terminal_index_sha256": terminal_index["terminal_index_sha256"],
         "confirmation_stage_file_sha256": _sha256_file(root / "confirmation_stage.json"),
         "token_ledger_file_sha256": _sha256_file(root / "token_ledger.json"),
+        "token_ledger_sha256": artifacts["token_ledger"]["token_ledger_sha256"],
+        "token_ledger_attempt_identity_sha256": _stable_hash(
+            artifacts["token_ledger"]["attempts"]
+        ),
+        "provider_identity_gate_file_sha256": _sha256_file(
+            root / "provider_identity_gate.json"
+        ),
+        "provider_identity_gate": formal_identity_gate,
         "campaign_completion_file_sha256": _sha256_file(root / "campaign_completion.json"),
         "evidence_manifest_file_sha256": _sha256_file(root / "evidence_manifest.json"),
         "request_accounting": request_accounting,
+        "attempt_identity_projection_count": len(attempt_identity),
+        "attempt_identity_projection": attempt_identity,
         "provider_identity": identity_by_provider,
         "formal_provenance": provenance,
     }
@@ -2705,6 +3730,8 @@ def validate_analysis_input(
         or not isinstance(campaign_evidence.get("formal_provenance"), Mapping)
     ):
         raise OfficialAnalysisContractError("analysis input campaign-evidence binding differs")
+    if isinstance(campaign_evidence, Mapping):
+        _campaign_provider_identity_gate(campaign_evidence)
     raw_cells = payload.get("cells")
     if not isinstance(raw_cells, list):
         raise OfficialAnalysisContractError("analysis input cells must be a list")
@@ -3815,13 +4842,30 @@ def analyze_official_study(
 
     frozen = contract or load_frozen_contract()
     cells = validate_analysis_input(payload, frozen)
-    campaign_verified = verified_campaign_root is not None
+    campaign_evidence = payload.get("campaign_evidence")
+    identity_gate = (
+        _campaign_provider_identity_gate(campaign_evidence)
+        if isinstance(campaign_evidence, Mapping)
+        else {
+            "gate": "attempt_response_model_and_system_fingerprint_continuity",
+            "status": "not_available_without_campaign_evidence",
+            "confirmatory_identity_eligible": False,
+            "identity_interrupted": False,
+            "interrupted_providers": [],
+            "by_provider": {},
+        }
+    )
+    campaign_root_revalidated = verified_campaign_root is not None
     if verified_campaign_root is not None:
         _verify_campaign_origin(
             payload,
             campaign_root=Path(verified_campaign_root),
             contract=frozen,
         )
+    campaign_verified = bool(
+        campaign_root_revalidated
+        and identity_gate["confirmatory_identity_eligible"]
+    )
     semantic_gate = _semantic_review_gate(payload, cells)
     by_key = {cell.key: cell for cell in cells}
     endpoint_getters = {
@@ -3977,7 +5021,6 @@ def analyze_official_study(
     invalid_confirmation_bindings = sum(
         cell.confirmation_passed and not cell.confirmation_binding_valid for cell in cells
     )
-    campaign_evidence = payload.get("campaign_evidence")
     report: dict[str, Any] = {
         "artifact_type": (
             "q3_official_api_confirmatory_analysis"
@@ -3993,6 +5036,8 @@ def analyze_official_study(
         "bindings": dict(frozen.bindings),
         "analysis_input_sha256": payload.get("analysis_input_sha256") or _stable_hash(payload),
         "confirmatory_campaign_integrity_bound": campaign_verified,
+        "campaign_root_revalidated": campaign_root_revalidated,
+        "provider_identity_gate": identity_gate,
         "campaign_evidence": dict(campaign_evidence)
         if isinstance(campaign_evidence, Mapping)
         else None,
@@ -4021,7 +5066,9 @@ def analyze_official_study(
         "primary_decision": {
             "comparison_id": PRIMARY_COMPARISON,
             "claim_status": (
-                "confirmatory" if campaign_verified else "descriptive_nonconfirmatory"
+                "confirmatory"
+                if campaign_verified
+                else "descriptive_nonconfirmatory"
             ),
             "point_estimate_positive": primary["effect"] > 0.0,
             "bootstrap_interval_lower_bound_positive": (
@@ -4071,7 +5118,9 @@ def analyze_official_study(
             "No profitability or population-wide model claim is supported by this report.",
             (
                 "Confirmatory interpretation requires live revalidation of the complete formal "
-                "campaign root; a normalized table alone is descriptive."
+                "campaign root and a passing provider-identity continuity gate; a normalized "
+                "table alone is descriptive, and an identity-interrupted campaign is rejected "
+                "before report construction."
             ),
         ],
     }
@@ -4154,6 +5203,14 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="completed formal campaign directory to validate and normalize",
     )
+    parser.add_argument(
+        "--reviewed-input",
+        type=Path,
+        help=(
+            "semantic-review-enriched normalized input; requires --campaign-root "
+            "so its technical projection is rebuilt and revalidated"
+        ),
+    )
     parser.add_argument("--output", type=Path, required=True, help="self-hashed analysis report")
     parser.add_argument(
         "--normalized-output",
@@ -4162,11 +5219,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.reviewed_input is not None and args.campaign_root is None:
+        parser.error("--reviewed-input requires --campaign-root")
+
     contract = load_frozen_contract()
     if args.campaign_root is not None:
-        payload = build_analysis_input_from_campaign(args.campaign_root, contract=contract)
+        technical_payload = build_analysis_input_from_campaign(
+            args.campaign_root,
+            contract=contract,
+        )
         if args.normalized_output is not None:
-            write_analysis_input(args.normalized_output, payload)
+            write_analysis_input(args.normalized_output, technical_payload)
+        payload = (
+            _read_json_object(args.reviewed_input)
+            if args.reviewed_input is not None
+            else technical_payload
+        )
     else:
         if args.normalized_output is not None:
             parser.error("--normalized-output is only valid with --campaign-root")

@@ -105,7 +105,7 @@ Quantitative Strategy Development}
 \author{Anonymous Author\\
 \small Affiliation withheld for review\\
 \small Corresponding author: \texttt{withheld@for.review}}
-\date{Manuscript snapshot: July 20, 2026}
+\date{Manuscript snapshot: July 21, 2026}
 
 \begin{document}
 \maketitle
@@ -474,6 +474,19 @@ pause receipt. A deviation ledger and global terminal index must account for
 all 720 cells before fixture release, and generation or repair is forbidden
 after that release.
 
+Generation completion opens a narrower identity-revalidation window before
+the terminal index can be released. A003 precommits distinct provider-specific
+paths for authenticated post-campaign catalog observations. The runner then
+requires every successful response model to equal the frozen requested model,
+requires a response identifier, and requires a single continuous
+\code{system_fingerprint} when that optional field is ever supplied. A provider
+that never supplies the field is recorded as such; mixed coverage or a changed
+value interrupts identity. The resulting identity-gate artifact binds the
+token ledger and both pre- and post-campaign catalogs. Missing catalogs,
+catalog alias drift, or interrupted response identity blocks terminal-index
+release, custodian release, and semantic confirmation rather than being
+treated as a downstream sensitivity analysis.
+
 Before granting confirmatory status, the campaign analyzer directly replays the
 bound external-registration verification from the retained ZIP, sidecar,
 official metadata response, and independent archive download. It also checks
@@ -519,7 +532,7 @@ external registration or independent timestamp.}
 \toprule
 Evidence tier & Design & Status and permitted use \\
 \midrule
-Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction and A002k records the subsequent credential-rotation attestation without retaining a credential value. Generation remains closed. The fresh DeepSeek pre-schedule catalog is complete; the matching Qwen catalog, external registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes have status \ConfirmatoryExecutionStatus. No treatment-effect claim. \\
+Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction and A002k records the subsequent credential-rotation attestation without retaining a credential value. A002k permits only authenticated catalog observations; generation remains closed. The post-A002k DeepSeek pre-schedule catalog is retained and locally validated. The matching fresh Qwen catalog, the resulting two-provider catalog-pair gate, external registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes remain \ConfirmatoryExecutionStatus. No treatment-effect claim. \\
 Development corpus & 20 tasks, 2 prompt conditions, 3 retained terminal responses & Completed; exploratory diagnosis of a deficient endpoint and execution design only. \\
 Implementation calibration & 17 faults plus 3 clean fixtures; 9 invalid transitions; 10 static and 10 V1 replays; local timing & Completed; fixed-corpus mechanism and same-environment repeatability claims only. \\
 Governance simulation & 20,000 paired campaigns per scenario under five policies & Completed fixed-design mechanism calibration; not preregistered deployment evidence, market evidence, or a causal estimate. \\
@@ -739,7 +752,7 @@ planned cell and attempt, and remove this paragraph.
 
 \FloatBarrier
 
-\begin{table*}[t]
+\begin{table*}[!htbp]
 \centering
 \caption{Primary confirmatory endpoint by official provider and arm. Each result
 cell must be reported as passes/planned outcomes (percentage), with technical
@@ -1081,8 +1094,11 @@ are outside this software-systems evaluation.
 
 \paragraph{Confirmatory completeness.}
 The principal limitation of this snapshot is direct: the Q3 model experiment
-has not produced a complete frozen analysis. Pending macros are visible so the
-design cannot be mistaken for a result. The manuscript is not ready for an
+has not produced a complete frozen analysis. No Qwen or DeepSeek generation
+call was made in preparing this snapshot; the provider experiment is reserved
+for later author execution under the repository's manual execution plan.
+Pending macros are visible so the design cannot be mistaken for a result. The
+manuscript is not ready for an
 empirical treatment-effect submission until all planned cells are terminal,
 every attempt is retained, both provider strata are complete, and the analysis
 artifact populates every result placeholder. Submission additionally requires
@@ -1164,17 +1180,22 @@ components:
   credential-governance, and audit history, including the inadmissible A002i
   attestation, the A002j correction, and the post-correction A002k rotation
   attestation; A003 and the derived schedule remain pending;
-  \item
-  \artifact{paper/control_plane/provider_manifests/deepseek_official_catalog_20260720.json}:
-  the authenticated fresh DeepSeek pre-schedule catalog observation; the
-  corresponding Qwen observation remains pending;
+  \item The retained and locally validated post-A002k DeepSeek catalog observation is
+  \artifact{provider_manifests/deepseek_official_catalog_20260720.json}
+  relative to the control-plane directory. The matching fresh Qwen observation
+  and therefore the required validated two-provider pair remain pending;
   \item \artifact{tools/paper_q3_experiment.py}: deterministic
   counterbalanced schedule derivation;
   \item \artifact{tools/paper_official_api_formal.py}: fail-closed formal
-  admission, global phase barriers, bounded repair, and evidence closure;
+  admission, global phase barriers, bounded repair, pre/post-campaign provider
+  identity revalidation, and evidence closure;
   \item \artifact{tools/paper_official_api_experiment.py}: official-provider
   requests, structured-response handling, transport accounting, and write-once
   attempt manifests under the normal trusted-local tooling;
+  \item \artifact{paper/control_plane/MANUAL_OFFICIAL_API_EXECUTION_PLAN.md}:
+  the author-run order for the remaining catalog, external, human-governance,
+  A003, campaign, identity, review, and analysis steps; this prospective
+  checklist is not execution evidence;
   \item {\small\artifact{tools/paper_q3_official_analysis.py}}: campaign
   reconstruction, registration-evidence replay, 720-cell ITT analysis,
   task-cluster inference, provider strata, and confirmatory/descriptive status
@@ -1352,6 +1373,7 @@ determination, and live public repository and archive records. The manuscript
 must not be submitted while any result or submission-gate macro displays the
 pending marker.
 
+\clearpage
 \section{Artifact-to-Claim Matrix}
 
 \begin{table*}[ht]

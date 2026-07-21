@@ -77,3 +77,39 @@ export async function postJson<T>(url: string, payload: unknown): Promise<JsonRe
     data,
   }
 }
+
+async function responseJsonResult<T>(response: Response): Promise<JsonResult<T>> {
+  let data: T | null = null
+  try {
+    data = (await response.json()) as T
+  } catch {
+    data = null
+  }
+
+  return {
+    ok: response.ok,
+    status: response.status,
+    data,
+  }
+}
+
+export async function postForm<T>(url: string, payload: FormData): Promise<JsonResult<T>> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+    },
+    body: payload,
+  })
+  return responseJsonResult<T>(response)
+}
+
+export async function deleteJson<T>(url: string): Promise<JsonResult<T>> {
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+    },
+  })
+  return responseJsonResult<T>(response)
+}

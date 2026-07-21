@@ -68,8 +68,9 @@ Vue 3 前端位于 `web/frontend/`：
 
 - `/`：策略列表、搜索、来源/状态筛选、排序、单策略与全部策略回测。
 - `/strategy/<name>`：指标、净值、收益分析、持仓、成交明细、重跑和导出。
+- `/admin`：上传策略、删除策略、启动行情更新和查看行情更新任务状态。
 
-首页通过轻量区间弹窗发起回测，并在运行期间显示统一进度；对比、日志和治理能力不作为主导航或首页工作流。
+首页通过轻量区间弹窗发起回测，并在运行期间显示统一进度；管理后台提供本地策略库维护入口。
 
 ```powershell
 cd web/frontend
@@ -106,8 +107,12 @@ python -m web
 - `GET /api/compare/enhanced?names=a,b`
 - `POST /api/backtest/run`
 - `GET /api/backtest/status`
+- `POST /api/admin/strategies/upload`
+- `DELETE /api/admin/strategies/<name>`
+- `POST /api/admin/market_update/run`
+- `GET /api/admin/market_update/status`
 
-对比与运行状态接口保留为后端兼容能力，当前主前端路由不提供独立对比页。
+管理接口默认不包含登录鉴权，适用于本机或受信网络内的 Web 服务。
 
 ## 本地数据
 

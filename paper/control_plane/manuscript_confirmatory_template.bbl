@@ -1,4 +1,4 @@
-\begin{thebibliography}{24}
+\begin{thebibliography}{23}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -100,13 +100,6 @@ Andrew~W. Lo.
 \newblock \emph{Financial Analysts Journal}, 58\penalty0 (4):\penalty0 36--52,
   2002.
 \newblock \doi{10.2469/faj.v58.n4.2453}.
-
-\bibitem[McNemar(1947)]{mcnemar1947note}
-Quinn McNemar.
-\newblock Note on the sampling error of the difference between correlated
-  proportions or percentages.
-\newblock \emph{Psychometrika}, 12\penalty0 (2):\penalty0 153--157, 1947.
-\newblock \doi{10.1007/BF02295996}.
 
 \bibitem[Mitchell et~al.(2019)Mitchell, Wu, Zaldivar, Barnes, Vasserman,
   Hutchinson, Spitzer, Raji, and Gebru]{mitchell2019modelcards}

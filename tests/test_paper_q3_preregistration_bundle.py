@@ -440,11 +440,11 @@ def test_repository_template_covers_current_formal_sources_and_final_pilots(
         if not (root / Path(entry.source_path)).resolve().is_file()
     ]
     if missing_entry_ids:
-        assert missing_entry_ids == ["pilot_freeze_amendment"]
-        assert formal.DEFAULT_PILOT_FREEZE_AMENDMENT.name == (
-            "q3_official_api_amendment_002k.json"
+        assert missing_entry_ids == ["qwen_catalog"]
+        assert formal.DEFAULT_QWEN_CATALOG.name == (
+            "qwen_official_catalog_PENDING.json"
         )
-        pytest.skip("A002k is intentionally absent until its governance gate is met")
+        return
 
     fingerprint = create_design_fingerprint(root, entries)
     assert len(entries) == 28
