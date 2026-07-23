@@ -238,7 +238,10 @@ def test_slot_pending_sell_rejects_stock_code_switch():
             )
 
 
-def test_slot_pending_sell_preserves_owner_until_partial_sell_completes():
+def test_slot_pending_sell_preserves_owner_until_partial_sell_completes(monkeypatch):
+    if hasattr(pd.options.mode, "copy_on_write"):
+        monkeypatch.setattr(pd.options.mode, "copy_on_write", True)
+
     with _with_env(
         PORTFOLIO_INITIAL_CAPITAL="100",
         TC_VOLUME_LIMIT="1",

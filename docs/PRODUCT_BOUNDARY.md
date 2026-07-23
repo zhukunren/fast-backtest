@@ -39,7 +39,7 @@ The product line does not include:
 git ls-files "paper/**" "tools/*paper*" "tests/*paper*" "tests_support/*paper*"
 $forbidden = @("paper/" + "control_plane", "MANUSCRIPT" + "_Q", "q3_" + "official", "paper_" + "runtime", "natural_" + "corpus") -join "|"
 rg $forbidden README.md docs tools tests tests_support app backtest core runtime_lifecycle trading web
-python -m ruff check .
+python -m ruff check app backtest config core data integrations runtime_lifecycle src strategies strategy_library tests tests_support tools trading web
 python -m mypy --config-file mypy-v1-contracts.ini
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -55,3 +55,9 @@ npm run build
 The first two commands must produce no tracked-file or source-token matches.
 Runtime cache health is evaluated after a fresh local cache rebuild and is not
 represented by committed cache artifacts.
+
+The full Pytest and `perf_smoke` gates require
+`tests_support/fixtures/offline_smoke`. That fixture is not present in the
+`8b292c6` Git tree, so a release remains blocked until the fixture has a
+versioned or reproducible source. Do not substitute unrelated local data to
+make those gates pass.

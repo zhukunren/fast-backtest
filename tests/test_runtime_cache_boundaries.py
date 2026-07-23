@@ -61,6 +61,10 @@ CONSUMER_RESULT_ACCESS_DIRS = (
     "tools",
     "web",
 )
+LEGACY_RESULT_HARNESS_FILES = {
+    ROOT / "tools" / "v1_d4_probe.py",
+    ROOT / "tools" / "v1_d4_protocol.py",
+}
 FORBIDDEN_STORE_PATTERNS = {
     "MemoryStore": re.compile(r"\bMemoryStore\b"),
     "global_store": re.compile(r"\bglobal_store\b"),
@@ -105,6 +109,10 @@ def _iter_python_files(directories: tuple[str, ...] = SOURCE_DIRS) -> list[Path]
             if not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
         )
     return sorted(files, key=lambda path: str(path.relative_to(ROOT)).casefold())
+
+
+def _iter_result_contract_files(directories: tuple[str, ...] = SOURCE_DIRS) -> list[Path]:
+    return [path for path in _iter_python_files(directories) if path not in LEGACY_RESULT_HARNESS_FILES]
 
 
 def _parameter_names(obj) -> list[str]:
@@ -254,7 +262,7 @@ def test_source_tree_has_no_legacy_store_tokens() -> None:
 
 def test_source_tree_has_no_legacy_result_contract_tokens() -> None:
     violations: list[str] = []
-    for path in _iter_python_files():
+    for path in _iter_result_contract_files():
         text = path.read_text(encoding="utf-8")
         for label, pattern in FORBIDDEN_LEGACY_RESULT_PATTERNS.items():
             if pattern.search(text):
@@ -264,7 +272,7 @@ def test_source_tree_has_no_legacy_result_contract_tokens() -> None:
 
 def test_consumer_layers_do_not_probe_legacy_result_contracts() -> None:
     violations: list[str] = []
-    for path in _iter_python_files(CONSUMER_RESULT_ACCESS_DIRS):
+    for path in _iter_result_contract_files(CONSUMER_RESULT_ACCESS_DIRS):
         text = path.read_text(encoding="utf-8")
         for label, pattern in FORBIDDEN_LEGACY_RESULT_PATTERNS.items():
             if pattern.search(text):

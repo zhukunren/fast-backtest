@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -153,7 +154,7 @@ def test_fixed_local_prices_are_sorted_and_release_isolated(tmp_path: Path) -> N
 
 
 def test_current_runner_import_error_does_not_trigger_legacy_fallback(monkeypatch) -> None:
-    import backtest.orchestration
+    orchestration = import_module("backtest.orchestration")
     import core.execution_policy
     import core.strategy_spec
     import runtime_lifecycle.reset
@@ -163,7 +164,7 @@ def test_current_runner_import_error_does_not_trigger_legacy_fallback(monkeypatc
         raise ImportError("runtime dependency failed")
 
     strategy = SimpleNamespace(trade_function=object())
-    monkeypatch.setattr(backtest.orchestration, "run_backtest", fail_current_runner)
+    monkeypatch.setattr(orchestration, "run_backtest", fail_current_runner)
     monkeypatch.setattr(core.execution_policy, "get_execution_policy", lambda _cfg: object())
     monkeypatch.setattr(core.strategy_spec, "get_strategy_risk_config", lambda **_kwargs: object())
     monkeypatch.setattr(core.strategy_spec, "get_strategy_spec", lambda **_kwargs: object())

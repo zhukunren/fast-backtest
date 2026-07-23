@@ -202,9 +202,9 @@ def _build_entry_exit_from_direction(
 ) -> tuple[np.ndarray, np.ndarray, bool]:
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     if buy_timing == "signal_close":
-        entry = direction.eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+        entry = direction.eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool, copy=True)
     else:
-        entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+        entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool, copy=True)
     if str(sell_timing).lower() == "next_open":
         exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
         allow_intraday = False
