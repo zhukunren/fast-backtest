@@ -3,6 +3,8 @@ Position/return calculation helpers.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
@@ -26,6 +28,7 @@ from .cost_helpers import (
     _resolve_slot_like_single_position_ratio,
     _trade_cost_rates_from_config,
 )
+from .cash_quotes import build_cash_quote_resolver
 from .result import PositionAccountingResult
 
 class NetValueRuntime:
@@ -544,11 +547,12 @@ def build_position_and_returns_cash_result(
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
+    price_frames: Mapping[str, pd.DataFrame] | None = None,
 ) -> PositionAccountingResult:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
     """
-    from .cash_execution import _simulate_cash_execution
+    from .cash_lifecycle import simulate_cash_execution
 
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
@@ -570,24 +574,28 @@ def build_position_and_returns_cash_result(
         max_single_position_pct=max_single_position_pct,
     )
 
-    open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    quote_resolver = build_cash_quote_resolver(price_frames)
+    copy_quotes = quote_resolver is not None
+    open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
     trade_date_arr = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
     stock_code_arr = (
-        df["stock_code"].astype(str).str.strip().to_numpy(copy=False)
+        df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
         if "stock_code" in df.columns
         else None
     )
     stock_name_arr = (
-        df["stock_name"].astype(str).str.strip().to_numpy(copy=False)
+        df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
         if "stock_name" in df.columns
         else None
     )
     vol_arr = None
     if "volume" in df.columns:
-        vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+        vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(
+            dtype="float64", copy=copy_quotes
+        )
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
@@ -627,7 +635,7 @@ def build_position_and_returns_cash_result(
         )
 
     cost_enabled = is_cost_enabled(cfg)
-    sim = _simulate_cash_execution(
+    sim = simulate_cash_execution(
         open_arr=open_arr,
         high_arr=high_arr,
         low_arr=low_arr,
@@ -650,8 +658,26 @@ def build_position_and_returns_cash_result(
         tc=tc,
         cost_enabled=cost_enabled,
         max_single_position_ratio=max_single_position_ratio,
+        quote_resolver=quote_resolver,
         collect_arrays=True,
     )
+
+    if quote_resolver is not None:
+        df["open"] = open_arr
+        df["high"] = high_arr
+        df["low"] = low_arr
+        df["close"] = close_arr
+        if vol_arr is not None:
+            df["volume"] = vol_arr
+        if stock_code_arr is not None:
+            df["stock_code"] = stock_code_arr
+        if stock_name_arr is not None:
+            df["stock_name"] = stock_name_arr
+        suppressed = sim.get("suppressed_signal_indices", ())
+        if suppressed:
+            direction_values = direction.to_numpy(dtype=object, copy=True)
+            direction_values[list(suppressed)] = None
+            df[SIGNAL_COL_DIRECTION] = direction_values
 
     accounting = _apply_cash_accounting(
         shares_arr=sim["shares"],
@@ -687,7 +713,7 @@ def build_position_and_returns_cash_result(
         slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
     cost_summary = None
     if cost_enabled:
-        pre_run = _simulate_cash_execution(
+        pre_run = simulate_cash_execution(
             open_arr=open_arr,
             high_arr=high_arr,
             low_arr=low_arr,
@@ -710,6 +736,7 @@ def build_position_and_returns_cash_result(
             tc=tc,
             cost_enabled=False,
             max_single_position_ratio=max_single_position_ratio,
+            quote_resolver=quote_resolver,
             collect_arrays=False,
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
