@@ -1,6 +1,7 @@
 """Performance-sensitive cash execution for slot-like net-value engines."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -731,6 +732,7 @@ def _simulate_cash_execution(
     tc: Any,
     cost_enabled: bool,
     max_single_position_ratio: float | None = None,
+    quote_resolver: Callable[[str, str], dict[str, object] | None] | None = None,
     collect_arrays: bool = True,
 ) -> dict[str, Any]:
     n = len(open_arr)
@@ -754,6 +756,8 @@ def _simulate_cash_execution(
     trade_return_arr = np.full(n, np.nan, dtype="float64") if collect_arrays else None
     fill_events: list[dict[str, object]] = []
     order_events: list[dict[str, object]] = []
+    suppressed_signal_indices: list[int] = []
+    last_sell_attempt_date: str | None = None
     ctx = _build_context(
         open_arr=open_arr,
         high_arr=high_arr,
@@ -788,6 +792,10 @@ def _simulate_cash_execution(
     for idx in range(n):
         stock_code = _resolve_text(stock_code_arr, idx) or None
         stock_name = _resolve_text(stock_name_arr, idx) or None
+        trade_date = _resolve_text(trade_date_arr, idx)
+        displaced_row = False
+        held_quote_tradable = True
+        scheduled_quote: tuple[object, ...] | None = None
         if shares <= 0 and pending_sell:
             pending_sell = False
             pending_sell_price_type = ctx.default_sell_price_type
@@ -795,23 +803,54 @@ def _simulate_cash_execution(
             active_stock_code = None
         elif stock_code_arr is not None:
             if not stock_code:
-                raise DataValidationError(
-                    "slot cash executor detected missing stock_code while shares remain: "
-                    f"held={active_stock_code!r}, trade_date={_resolve_text(trade_date_arr, idx)!r}."
-                )
+                stock_code = None
             if active_stock_code and stock_code != active_stock_code:
-                raise DataValidationError(
-                    "slot cash executor detected stock_code switch while a sell is pending or shares remain: "
-                    f"held={active_stock_code!r}, row={stock_code!r}, "
-                    f"trade_date={_resolve_text(trade_date_arr, idx)!r}. "
-                    "This would price the existing position with another stock's bar."
+                if not pending_sell or quote_resolver is None:
+                    row_label = stock_code if stock_code else None
+                    raise DataValidationError(
+                        "slot cash executor detected stock_code switch while a sell is pending or shares remain: "
+                        f"held={active_stock_code!r}, row={row_label!r}, trade_date={trade_date!r}. "
+                        "A held-quote resolver is required to preserve slot ownership."
+                    )
+                held_quote = quote_resolver(active_stock_code, trade_date)
+                if held_quote is None:
+                    raise DataValidationError(
+                        "slot cash executor cannot resolve held stock quote: "
+                        f"held={active_stock_code!r}, trade_date={trade_date!r}."
+                    )
+                scheduled_quote = (
+                    ctx.open_arr[idx],
+                    ctx.high_arr[idx],
+                    ctx.low_arr[idx],
+                    ctx.close_arr[idx],
+                    ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+                    ctx.prev_close_arr[idx],
+                    ctx.stock_code_arr[idx] if ctx.stock_code_arr is not None else None,
+                    ctx.stock_name_arr[idx] if ctx.stock_name_arr is not None else None,
                 )
+                ctx.open_arr[idx] = float(held_quote["open"])
+                ctx.high_arr[idx] = float(held_quote["high"])
+                ctx.low_arr[idx] = float(held_quote["low"])
+                ctx.close_arr[idx] = float(held_quote["close"])
+                ctx.prev_close_arr[idx] = float(held_quote["previous_close"])
+                if ctx.vol_arr is not None:
+                    ctx.vol_arr[idx] = float(held_quote["volume"])
+                if ctx.stock_code_arr is not None:
+                    ctx.stock_code_arr[idx] = active_stock_code
+                if ctx.stock_name_arr is not None:
+                    ctx.stock_name_arr[idx] = str(held_quote.get("stock_name") or "")
+                stock_code = active_stock_code
+                stock_name = str(held_quote.get("stock_name") or "") or None
+                held_quote_tradable = bool(held_quote.get("tradable", True))
+                displaced_row = True
             if active_stock_code is None:
                 active_stock_code = stock_code
 
         previous_position = shares > 0
-        entry_requested = bool(entry[idx])
+        entry_requested = bool(entry[idx]) and not displaced_row
         exit_requested = bool(exit_[idx]) or pending_sell
+        if pending_sell and trade_date and last_sell_attempt_date == trade_date:
+            exit_requested = False
         buy_exec = False
         sell_exec = False
         pending_sell_on_buy = False
@@ -843,27 +882,67 @@ def _simulate_cash_execution(
                 pending_sell = True
                 pending_sell_price_type = "open"
         if sell_exec and shares > 0:
-            (
-                cash,
-                shares,
-                pending_sell,
-                pending_sell_price_type,
-                active_stock_code,
-                cycle_buy_cash,
-                cycle_sell_cash,
-            ) = _execute_sell(
-                ctx,
-                idx=idx,
-                stock_code=stock_code,
-                stock_name=stock_name,
-                cash=cash,
-                shares=shares,
-                pending_sell=pending_sell,
-                pending_sell_price_type=pending_sell_price_type,
-                active_stock_code=active_stock_code,
-                cycle_buy_cash=cycle_buy_cash,
-                cycle_sell_cash=cycle_sell_cash,
-            )
+            last_sell_attempt_date = trade_date or last_sell_attempt_date
+            if displaced_row and not held_quote_tradable:
+                price_type = pending_sell_price_type if pending_sell else ctx.default_sell_price_type
+                raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
+                _skip_order(
+                    ctx,
+                    idx=idx,
+                    side="sell",
+                    qty=shares,
+                    price=raw_price,
+                    reason="missing_quote",
+                    cash=cash,
+                    shares=shares,
+                    price_type=price_type,
+                )
+                pending_sell = True
+                pending_sell_price_type = "open"
+            else:
+                (
+                    cash,
+                    shares,
+                    pending_sell,
+                    pending_sell_price_type,
+                    active_stock_code,
+                    cycle_buy_cash,
+                    cycle_sell_cash,
+                ) = _execute_sell(
+                    ctx,
+                    idx=idx,
+                    stock_code=stock_code,
+                    stock_name=stock_name,
+                    cash=cash,
+                    shares=shares,
+                    pending_sell=pending_sell,
+                    pending_sell_price_type=pending_sell_price_type,
+                    active_stock_code=active_stock_code,
+                    cycle_buy_cash=cycle_buy_cash,
+                    cycle_sell_cash=cycle_sell_cash,
+                )
+        if displaced_row:
+            if shares > 0:
+                suppressed_signal_indices.append(idx)
+                if ctx.buy_timing == "next_open" and idx + 1 < n:
+                    entry[idx + 1] = False
+            elif scheduled_quote is not None:
+                (
+                    ctx.open_arr[idx],
+                    ctx.high_arr[idx],
+                    ctx.low_arr[idx],
+                    ctx.close_arr[idx],
+                    scheduled_volume,
+                    ctx.prev_close_arr[idx],
+                    scheduled_stock_code,
+                    scheduled_stock_name,
+                ) = scheduled_quote
+                if ctx.vol_arr is not None and scheduled_volume is not None:
+                    ctx.vol_arr[idx] = scheduled_volume
+                if ctx.stock_code_arr is not None:
+                    ctx.stock_code_arr[idx] = scheduled_stock_code
+                if ctx.stock_name_arr is not None:
+                    ctx.stock_name_arr[idx] = scheduled_stock_name
         if collect_arrays:
             assert shares_arr is not None
             assert cash_arr is not None
@@ -901,6 +980,7 @@ def _simulate_cash_execution(
             "trade_return": trade_return_arr,
             "fill_events": fill_events,
             "order_events": order_events,
+            "suppressed_signal_indices": suppressed_signal_indices,
         }
     final_equity = cash + (shares * close_arr[-1] if n > 0 else 0.0)
     return {"final_equity": final_equity}

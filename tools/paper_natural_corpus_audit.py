@@ -8,12 +8,13 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 from collections import Counter
 from importlib import metadata
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 
@@ -22,12 +23,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 ANALYSIS_PATH = ROOT / "paper" / "control_plane" / "evidence" / "llm_conformance_analysis.json"
 AUDIT_PROTOCOL_PATH = ROOT / "paper" / "control_plane" / "natural_corpus_audit_protocol.json"
+SOURCE_MANIFEST_PATH = ROOT / "paper" / "control_plane" / "generated_sources" / "manifest.json"
 DEFAULT_RAW_ROOT = ROOT / "output" / "paper_control_plane" / "llm_conformance"
 DEFAULT_WORK_ROOT = ROOT / "output" / "paper_control_plane" / "natural_corpus_audit"
 DEFAULT_OUTPUT = ROOT / "paper" / "control_plane" / "evidence" / "natural_corpus_runtime_audit.json"
 EXPECTED_ANALYSIS_SHA256 = "6e5ecca98d5897989f8f746b4789badcaf74ba6eee54441754154bdcd2ada55b"
+EXPECTED_CELL_COUNT = 120
 RUFF_SELECT = "E9,F63,F7,F82"
 CONDITIONS = ("minimal_interface", "control_plane_contract")
+_CONDITION_RE = re.compile(r"[a-z0-9][a-z0-9_]*\Z")
+_TASK_RE = re.compile(r"t[0-9]{2}\Z")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 REPOSITORY_STRATEGY_DIRECTORIES = (
     ROOT / "strategy_library" / "builtin",
     ROOT / "strategy_library" / "custom",
@@ -61,14 +67,180 @@ def _stable_hash(value: Any) -> str:
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    source = Path(path)
+    try:
+        text = source.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"JSON must be UTF-8: {path}") from exc
+
+    def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON key in {path}: {key}")
+            result[key] = value
+        return result
+
+    payload = json.loads(text, object_pairs_hook=reject_duplicate_keys)
     if not isinstance(payload, dict):
         raise ValueError(f"JSON object required: {path}")
     return payload
 
 
+def _sort_key(value: str | Path) -> tuple[str, str]:
+    text = value.as_posix() if isinstance(value, Path) else str(value).replace("\\", "/")
+    return text.casefold(), text
+
+
+def _is_link_like(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(is_junction is not None and is_junction())
+
+
+def _absolute(path: Path) -> Path:
+    return Path(os.path.abspath(os.fspath(path)))
+
+
+def _is_relative_to(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return True
+
+
+def _reject_link_components(root: Path, path: Path, *, label: str) -> None:
+    root = _absolute(root)
+    path = _absolute(path)
+    if not _is_relative_to(path, root):
+        raise ValueError(f"{label} escapes its source root: {path}")
+    current = Path(root.anchor)
+    for part in root.parts[1:]:
+        current = current / part
+        if _is_link_like(current):
+            raise ValueError(f"linked paths are not allowed for {label}: {current}")
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if _is_link_like(current):
+            raise ValueError(f"linked paths are not allowed for {label}: {current}")
+
+
+def _require_sha256(value: object, *, label: str) -> str:
+    if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
+        raise ValueError(f"{label} must be a lowercase SHA-256 digest")
+    return value
+
+
+def _cell_identity(row: Mapping[str, Any], *, label: str) -> tuple[str, str, int, str]:
+    condition = row.get("condition")
+    task_id = row.get("task_id")
+    replicate = row.get("replicate")
+    cell_id = row.get("cell_id")
+    if not isinstance(condition, str) or _CONDITION_RE.fullmatch(condition) is None:
+        raise ValueError(f"{label} has an invalid condition")
+    if not isinstance(task_id, str) or _TASK_RE.fullmatch(task_id) is None:
+        raise ValueError(f"{label} has an invalid task_id")
+    if type(replicate) is not int or not 1 <= replicate <= 99:
+        raise ValueError(f"{label} has an invalid replicate")
+    expected_cell_id = f"{task_id}|{condition}|r{replicate:02d}"
+    if cell_id != expected_cell_id:
+        raise ValueError(f"{label} cell_id does not match condition/task/replicate")
+    return condition, task_id, replicate, expected_cell_id
+
+
+def _analysis_cells(analysis_path: Path) -> tuple[dict[str, Mapping[str, Any]], str]:
+    analysis_hash = _sha256_file(analysis_path)
+    if analysis_hash != EXPECTED_ANALYSIS_SHA256:
+        raise ValueError("the frozen LLM analysis hash does not match the Q3 protocol binding")
+    analysis = _load_json(analysis_path)
+    manifest = analysis.get("cell_manifest")
+    if not isinstance(manifest, list) or len(manifest) != EXPECTED_CELL_COUNT:
+        raise ValueError(f"the frozen cell manifest must contain exactly {EXPECTED_CELL_COUNT} cells")
+
+    by_id: dict[str, Mapping[str, Any]] = {}
+    identities: set[tuple[str, str, int]] = set()
+    folded_ids: dict[str, str] = {}
+    for index, item in enumerate(manifest):
+        if not isinstance(item, Mapping):
+            raise ValueError("cell manifest entries must be objects")
+        condition, task_id, replicate, cell_id = _cell_identity(
+            item, label=f"analysis cell {index}"
+        )
+        identity = (condition, task_id, replicate)
+        previous = folded_ids.get(cell_id.casefold())
+        if cell_id in by_id or identity in identities or previous is not None:
+            raise ValueError(f"analysis contains duplicate cell: {cell_id}")
+        _require_sha256(item.get("result_sha256"), label=f"analysis {cell_id} result_sha256")
+        evaluation = item.get("evaluation", {})
+        if not isinstance(evaluation, Mapping):
+            raise ValueError(f"analysis {cell_id} evaluation must be an object")
+        category = item.get("category")
+        if not isinstance(category, str):
+            raise ValueError(f"analysis {cell_id} category must be a string")
+        by_id[cell_id] = item
+        identities.add(identity)
+        folded_ids[cell_id.casefold()] = cell_id
+    return by_id, analysis_hash
+
+
+def _source_relative_path(value: object, *, label: str) -> PurePosixPath:
+    if not isinstance(value, str) or not value or "\\" in value:
+        raise ValueError(f"{label} must be a non-empty POSIX relative path")
+    relative = PurePosixPath(value)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError(f"{label} must remain within the generated source root")
+    if relative.as_posix() != value:
+        raise ValueError(f"{label} is not a normalized POSIX path")
+    return relative
+
+
+def _enumerate_python_sources(source_root: Path) -> list[str]:
+    source_root = _absolute(source_root)
+    if _is_link_like(source_root) or not source_root.is_dir():
+        raise ValueError("generated source root must be a link-free directory")
+    found: list[str] = []
+
+    def visit(directory: Path) -> None:
+        try:
+            names = sorted(os.listdir(directory), key=str.casefold)
+        except OSError as exc:
+            raise ValueError(f"cannot enumerate generated source directory: {directory}") from exc
+        folded_names: dict[str, str] = {}
+        for name in names:
+            previous = folded_names.get(name.casefold())
+            if previous is not None:
+                raise ValueError(
+                    f"case-insensitive path collision in generated sources: {previous} and {name}"
+                )
+            folded_names[name.casefold()] = name
+            child = directory / name
+            if _is_link_like(child):
+                raise ValueError(f"linked paths are not allowed in generated sources: {child}")
+            if child.is_dir():
+                visit(child)
+            elif child.is_file():
+                if child.suffix.casefold() == ".py":
+                    found.append(child.relative_to(source_root).as_posix())
+            else:
+                raise ValueError(f"generated source tree contains a non-regular path: {child}")
+
+    visit(source_root)
+    return sorted(found, key=_sort_key)
+
+
 def _relative_repo_path(path: Path) -> str:
     return Path(path).resolve().relative_to(ROOT).as_posix()
+
+
+def _portable_path(path: Path) -> str:
+    absolute = _absolute(Path(path))
+    try:
+        return absolute.relative_to(ROOT).as_posix()
+    except ValueError:
+        return absolute.as_posix()
 
 
 def _evaluator_identity() -> dict[str, Any]:
@@ -145,40 +317,222 @@ def _result_path(raw_root: Path, cell: Mapping[str, Any]) -> Path:
     )
 
 
-def load_frozen_cells(*, analysis_path: Path, raw_root: Path) -> list[dict[str, Any]]:
-    if _sha256_file(analysis_path) != EXPECTED_ANALYSIS_SHA256:
-        raise ValueError("the frozen LLM analysis hash does not match the Q3 protocol binding")
-    analysis = _load_json(analysis_path)
-    manifest = analysis.get("cell_manifest")
-    if not isinstance(manifest, list) or len(manifest) != 120:
-        raise ValueError("the frozen cell manifest must contain exactly 120 cells")
+def _load_cells_from_source_manifest(
+    *,
+    analysis_path: Path,
+    analysis_by_id: Mapping[str, Mapping[str, Any]],
+    analysis_sha256: str,
+    source_manifest_path: Path,
+) -> list[dict[str, Any]]:
+    manifest_path = _absolute(Path(source_manifest_path))
+    source_root = manifest_path.parent
+    _reject_link_components(source_root, manifest_path, label="generated source manifest")
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"generated source manifest is missing: {manifest_path}")
+    manifest = _load_json(manifest_path)
+    if manifest.get("artifact_type") != "llm_conformance_generated_source_manifest":
+        raise ValueError("unexpected generated source manifest artifact_type")
+    if manifest.get("schema_version") != 1:
+        raise ValueError("generated source manifest must use schema version 1")
+    if manifest.get("cell_count") != EXPECTED_CELL_COUNT:
+        raise ValueError(f"generated source manifest cell_count must be {EXPECTED_CELL_COUNT}")
+
+    analysis_binding = manifest.get("analysis")
+    if not isinstance(analysis_binding, Mapping):
+        raise ValueError("generated source manifest analysis binding must be an object")
+    bound_analysis_hash = _require_sha256(
+        analysis_binding.get("sha256"), label="generated source manifest analysis.sha256"
+    )
+    if bound_analysis_hash != analysis_sha256:
+        raise ValueError("generated source manifest analysis hash mismatch")
+    bound_analysis_path = analysis_binding.get("path")
+    if not isinstance(bound_analysis_path, str) or not bound_analysis_path:
+        raise ValueError("generated source manifest analysis.path must be a non-empty string")
+    bound_path = Path(bound_analysis_path)
+    bound_path = _absolute(bound_path if bound_path.is_absolute() else ROOT / bound_path)
+    if bound_path != _absolute(Path(analysis_path)):
+        raise ValueError("generated source manifest analysis path mismatch")
+
+    rows = manifest.get("files")
+    if not isinstance(rows, list) or len(rows) != EXPECTED_CELL_COUNT:
+        raise ValueError(
+            f"generated source manifest files must contain exactly {EXPECTED_CELL_COUNT} cells"
+        )
+    row_paths: list[str] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ValueError(f"generated source manifest file {index} must be an object")
+        path_value = row.get("path")
+        if not isinstance(path_value, str):
+            raise ValueError(f"generated source manifest file {index} path must be a string")
+        row_paths.append(path_value)
+    if row_paths != sorted(row_paths, key=_sort_key):
+        raise ValueError("generated source manifest files must be casefold sorted by path")
+    folded_paths: dict[str, str] = {}
+    for path_value in row_paths:
+        previous = folded_paths.get(path_value.casefold())
+        if previous is not None:
+            raise ValueError(
+                f"case-insensitive source manifest path collision: {previous} and {path_value}"
+            )
+        folded_paths[path_value.casefold()] = path_value
+
+    manifest_by_id: dict[str, Mapping[str, Any]] = {}
+    for index, item in enumerate(rows):
+        assert isinstance(item, Mapping)
+        _condition, _task_id, _replicate, cell_id = _cell_identity(
+            item, label=f"generated source manifest file {index}"
+        )
+        if cell_id in manifest_by_id:
+            raise ValueError(f"generated source manifest contains duplicate cell: {cell_id}")
+        manifest_by_id[cell_id] = item
+
+    analysis_ids = set(analysis_by_id)
+    manifest_ids = set(manifest_by_id)
+    if manifest_ids != analysis_ids:
+        missing = sorted(analysis_ids - manifest_ids, key=_sort_key)
+        extra = sorted(manifest_ids - analysis_ids, key=_sort_key)
+        raise ValueError(f"source manifest cell set mismatch: missing={missing}, extra={extra}")
+
     cells: list[dict[str, Any]] = []
-    for item in manifest:
-        if not isinstance(item, Mapping):
-            raise ValueError("cell manifest entries must be objects")
-        result_path = _result_path(raw_root, item)
-        expected_hash = str(item.get("result_sha256") or "")
-        if not result_path.is_file() or _sha256_file(result_path) != expected_hash:
-            raise ValueError(f"raw result binding failed: {item.get('cell_id')}")
-        result = _load_json(result_path)
-        code = str(dict(result.get("response") or {}).get("code") or "")
-        if not code:
-            raise ValueError(f"raw result has no source: {item.get('cell_id')}")
+    for index, item in enumerate(rows):
+        assert isinstance(item, Mapping)
+        condition, task_id, replicate, cell_id = _cell_identity(
+            item, label=f"generated source manifest file {index}"
+        )
+        analysis_item = analysis_by_id[cell_id]
+        expected_result_hash = _require_sha256(
+            item.get("result_sha256"), label=f"generated source {cell_id} result_sha256"
+        )
+        if expected_result_hash != analysis_item.get("result_sha256"):
+            raise ValueError(f"result_sha256 mismatch for cell: {cell_id}")
+        for field, observed in (
+            ("condition", condition),
+            ("task_id", task_id),
+            ("replicate", replicate),
+            ("category", item.get("category")),
+        ):
+            if observed != analysis_item.get(field):
+                raise ValueError(f"generated source manifest {field} mismatch for cell: {cell_id}")
+
+        relative = _source_relative_path(item.get("path"), label=f"generated source {cell_id} path")
+        expected_relative = PurePosixPath(condition) / task_id / f"r{replicate:02d}.py"
+        if relative != expected_relative:
+            raise ValueError(f"generated source path does not match cell identity: {cell_id}")
+        source_path = _absolute(source_root.joinpath(*relative.parts))
+        _reject_link_components(source_root, source_path, label=f"generated source {cell_id}")
+        if not source_path.is_file():
+            raise FileNotFoundError(f"generated source is missing: {relative.as_posix()}")
+        source_bytes = source_path.read_bytes()
+        expected_bytes = item.get("bytes")
+        if type(expected_bytes) is not int or expected_bytes < 0:
+            raise ValueError(f"generated source {cell_id} bytes must be a non-negative integer")
+        if len(source_bytes) != expected_bytes:
+            raise ValueError(f"source byte length mismatch for cell: {cell_id}")
+        expected_source_hash = _require_sha256(
+            item.get("sha256"), label=f"generated source {cell_id} sha256"
+        )
+        if _sha256_bytes(source_bytes) != expected_source_hash:
+            raise ValueError(f"source hash mismatch for cell: {cell_id}")
+        try:
+            source = source_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"generated source is not UTF-8: {cell_id}") from exc
+        if not source:
+            raise ValueError(f"generated source is empty: {cell_id}")
+        evaluation = analysis_item.get("evaluation", {})
+        assert isinstance(evaluation, Mapping)
         cells.append(
             {
-                "cell_id": str(item["cell_id"]),
-                "task_id": str(item["task_id"]),
-                "category": str(item.get("category") or ""),
-                "condition": str(item["condition"]),
-                "replicate": int(item["replicate"]),
-                "result_path": result_path,
-                "result_sha256": expected_hash,
-                "source": code,
-                "source_sha256": _sha256_bytes(code.encode("utf-8")),
-                "original_evaluation": dict(result.get("evaluation") or {}),
+                "cell_id": cell_id,
+                "task_id": task_id,
+                "category": str(item["category"]),
+                "condition": condition,
+                "replicate": replicate,
+                "source_path": source_path,
+                "result_sha256": expected_result_hash,
+                "source": source,
+                "source_bytes": source_bytes,
+                "source_sha256": expected_source_hash,
+                "original_evaluation": dict(evaluation),
             }
         )
-    return sorted(cells, key=lambda row: (row["condition"].casefold(), row["task_id"], row["replicate"]))
+
+    actual_paths = _enumerate_python_sources(source_root)
+    if actual_paths != sorted(row_paths, key=_sort_key):
+        expected_set = set(row_paths)
+        actual_set = set(actual_paths)
+        missing = sorted(expected_set - actual_set, key=_sort_key)
+        extra = sorted(actual_set - expected_set, key=_sort_key)
+        raise ValueError(f"generated Python source set mismatch: missing={missing}, extra={extra}")
+    return sorted(
+        cells,
+        key=lambda row: (row["condition"].casefold(), row["task_id"], row["replicate"]),
+    )
+
+
+def _load_cells_from_raw_results(
+    *, raw_root: Path, analysis_by_id: Mapping[str, Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    raw_root = _absolute(Path(raw_root))
+    if _is_link_like(raw_root) or not raw_root.is_dir():
+        raise FileNotFoundError(f"raw result root is missing or linked: {raw_root}")
+    cells: list[dict[str, Any]] = []
+    for cell_id in sorted(analysis_by_id, key=_sort_key):
+        item = analysis_by_id[cell_id]
+        result_path = _absolute(_result_path(raw_root, item))
+        _reject_link_components(raw_root, result_path, label=f"raw result {cell_id}")
+        expected_hash = str(item["result_sha256"])
+        if not result_path.is_file() or _sha256_file(result_path) != expected_hash:
+            raise ValueError(f"raw result binding failed: {cell_id}")
+        result = _load_json(result_path)
+        response = result.get("response")
+        if not isinstance(response, Mapping):
+            raise ValueError(f"raw result has no response object: {cell_id}")
+        source = response.get("code")
+        if not isinstance(source, str) or not source:
+            raise ValueError(f"raw result has no source: {cell_id}")
+        source_bytes = source.encode("utf-8")
+        evaluation = item.get("evaluation", {})
+        assert isinstance(evaluation, Mapping)
+        cells.append(
+            {
+                "cell_id": cell_id,
+                "task_id": str(item["task_id"]),
+                "category": str(item["category"]),
+                "condition": str(item["condition"]),
+                "replicate": int(item["replicate"]),
+                "source_path": result_path,
+                "result_sha256": expected_hash,
+                "source": source,
+                "source_bytes": source_bytes,
+                "source_sha256": _sha256_bytes(source_bytes),
+                "original_evaluation": dict(evaluation),
+            }
+        )
+    return sorted(
+        cells,
+        key=lambda row: (row["condition"].casefold(), row["task_id"], row["replicate"]),
+    )
+
+
+def load_frozen_cells(
+    *,
+    analysis_path: Path,
+    source_manifest_path: Path = SOURCE_MANIFEST_PATH,
+    raw_root: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Load the frozen corpus from committed sources, or an explicitly selected raw root."""
+
+    analysis_by_id, analysis_sha256 = _analysis_cells(Path(analysis_path))
+    if raw_root is not None:
+        return _load_cells_from_raw_results(raw_root=raw_root, analysis_by_id=analysis_by_id)
+    return _load_cells_from_source_manifest(
+        analysis_path=Path(analysis_path),
+        analysis_by_id=analysis_by_id,
+        analysis_sha256=analysis_sha256,
+        source_manifest_path=Path(source_manifest_path),
+    )
 
 
 def _literal_strategy_sort_spec(tree: ast.AST) -> Any | None:
@@ -444,8 +798,9 @@ def _audit_repository_controls(
 def run_audit(
     *,
     analysis_path: Path,
-    raw_root: Path,
     work_root: Path,
+    source_manifest_path: Path = SOURCE_MANIFEST_PATH,
+    raw_root: Path | None = None,
     timeout_sec: int = 30,
     limit: int = 0,
 ) -> dict[str, Any]:
@@ -457,7 +812,22 @@ def run_audit(
     protocol_analysis_hash = str(dict(audit_protocol.get("corpus") or {}).get("analysis_sha256") or "")
     if protocol_analysis_hash != EXPECTED_ANALYSIS_SHA256:
         raise ValueError("the natural-corpus audit protocol has an unexpected analysis binding")
-    cells = load_frozen_cells(analysis_path=analysis_path, raw_root=raw_root)
+    cells = load_frozen_cells(
+        analysis_path=analysis_path,
+        source_manifest_path=source_manifest_path,
+        raw_root=raw_root,
+    )
+    if raw_root is None:
+        source_corpus = {
+            "mode": "generated_source_manifest",
+            "manifest_path": _portable_path(source_manifest_path),
+            "manifest_sha256": _sha256_file(source_manifest_path),
+        }
+    else:
+        source_corpus = {
+            "mode": "explicit_raw_result_fallback",
+            "raw_root": _portable_path(raw_root),
+        }
     if int(limit) > 0:
         cells = cells[: int(limit)]
     work_root = Path(work_root).resolve()
@@ -472,7 +842,7 @@ def run_audit(
         cell_dir = work_root / cell["condition"] / cell["task_id"] / f"r{cell['replicate']:02d}"
         cell_dir.mkdir(parents=True, exist_ok=True)
         source_path = cell_dir / "candidate.py"
-        source_path.write_text(cell["source"], encoding="utf-8")
+        source_path.write_bytes(cell["source_bytes"])
         row = {
             key: cell[key]
             for key in (
@@ -508,17 +878,19 @@ def run_audit(
         "evaluator_identity": evaluator_identity,
         "repository_identity": repository_identity,
         "runtime_environment": runtime_environment,
+        "source_corpus": source_corpus,
         "rows": rows,
         "repository_controls": repository_controls,
     }
     return {
         "artifact_type": "natural_llm_corpus_runtime_audit",
         "schema_version": 2,
-        "status": "complete" if len(rows) == 120 else "partial",
+        "status": "complete" if len(rows) == EXPECTED_CELL_COUNT else "partial",
         "audit_protocol_path": _relative_repo_path(AUDIT_PROTOCOL_PATH),
         "audit_protocol_sha256": _sha256_file(AUDIT_PROTOCOL_PATH),
         "analysis_path": str(Path(analysis_path).resolve().relative_to(ROOT).as_posix()),
         "analysis_sha256": _sha256_file(analysis_path),
+        "source_corpus": source_corpus,
         "raw_cell_count": len(rows),
         "corpus_role": "post-hoc exploratory natural LLM output corpus; not Q3 confirmatory test data",
         "evaluator_identity": evaluator_identity,
@@ -551,7 +923,13 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--analysis", type=Path, default=ANALYSIS_PATH)
-    parser.add_argument("--raw-root", type=Path, default=DEFAULT_RAW_ROOT)
+    parser.add_argument("--source-manifest", type=Path, default=SOURCE_MANIFEST_PATH)
+    parser.add_argument(
+        "--raw-root",
+        type=Path,
+        default=None,
+        help="explicitly fall back to ignored raw result.json files instead of committed sources",
+    )
     parser.add_argument("--work-root", type=Path, default=DEFAULT_WORK_ROOT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--timeout-sec", type=int, default=30)
@@ -559,6 +937,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     report = run_audit(
         analysis_path=args.analysis,
+        source_manifest_path=args.source_manifest,
         raw_root=args.raw_root,
         work_root=args.work_root,
         timeout_sec=int(args.timeout_sec),

@@ -62,6 +62,8 @@
 \newcommand{\PhysicalAttemptCount}{\pendingresult}
 \newcommand{\TokenUsageSummary}{\pendingresult}
 \newcommand{\LatencySummary}{\pendingresult}
+\newcommand{\ProviderCostSummary}{\pendingresult}
+\newcommand{\IncrementalPassCostSummary}{\pendingresult}
 \newcommand{\ProviderIdentitySummary}{\pendingresult}
 \newcommand{\CatalogObservationSummary}{\pendingresult}
 \newcommand{\DeviationSummary}{\pendingresult}
@@ -105,7 +107,7 @@ Quantitative Strategy Development}
 \author{Anonymous Author\\
 \small Affiliation withheld for review\\
 \small Corresponding author: \texttt{withheld@for.review}}
-\date{Manuscript snapshot: July 21, 2026}
+\date{Manuscript snapshot: July 23, 2026}
 
 \begin{document}
 \maketitle
@@ -121,9 +123,11 @@ is a frozen confirmatory experiment with 60 Chinese-language A-share authoring
 tasks, two replicates, three arms, and two identifiable official API
 providers. Its 720 intention-to-treat cells compare interface-only one-shot
 generation, contract-conditioned one-shot generation, and at most two bounded
-repairs driven by deterministic validator diagnostics. Its primary endpoint is
-passage of a disjoint confirmation oracle through the canonical V1 execution
-path. Confirmatory model execution and all associated estimates have status
+additional repair calls conditioned on deterministic validator diagnostics.
+Its primary endpoint is confirmation-validated executable conformance, defined
+prospectively as joint passage of the source-bound diagnostic endpoint and the
+disjoint confirmation endpoint through the canonical V1 execution path.
+Confirmatory model execution and all associated estimates have status
 \ConfirmatoryExecutionStatus{} at this manuscript snapshot, and no treatment
 effect is claimed.
 
@@ -145,7 +149,7 @@ preregistered deployment evidence nor evidence of profitability. The measured
 median paired latency increment of full static/security preflight was 0.3997
 ms; storage overhead was not measured. These results support a layered
 evaluation design and narrowly scoped auditability claims, while leaving the
-central empirical repair-effect claim pending.
+central empirical bounded-workflow claim pending.
 \end{abstract}
 
 \noindent\textbf{Keywords:} large language models; software systems;
@@ -193,9 +197,10 @@ before model generation.
 The paper asks five research questions:
 
 \begin{description}[leftmargin=0.8cm,labelindent=0cm,style=nextline]
-  \item[RQ1.] Does bounded deterministic validator feedback increase the
-  probability that a contract-conditioned model output passes a disjoint
-  confirmation oracle, relative to its exact one-shot starting source?
+  \item[RQ1.] Does a bounded repair policy, comprising at most two additional
+  provider calls conditioned on deterministic diagnostics, change
+  confirmation-validated executable conformance relative to its identical
+  one-shot starting source?
   \item[RQ2.] Does a complete authoring contract improve one-shot executable
   conformance relative to an accurate interface-only prompt?
   \item[RQ3.] At which validation layer do generated candidates fail, and how
@@ -532,7 +537,7 @@ external registration or independent timestamp.}
 \toprule
 Evidence tier & Design & Status and permitted use \\
 \midrule
-Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction and A002k records the subsequent credential-rotation attestation without retaining a credential value. A002k permits only authenticated catalog observations; generation remains closed. The post-A002k DeepSeek and Qwen pre-schedule catalogs are retained and locally validated, satisfying the two-provider catalog-pair prerequisite. External registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes remain \ConfirmatoryExecutionStatus. No treatment-effect claim. \\
+Primary confirmatory experiment & 2 official providers, 60 tasks, 2 replicates, 3 arms; 720 ITT cells & A002j preserves the audit correction, A002k records the subsequent credential-rotation attestation without retaining a credential value, and A002l records the pre-registration path-integrity correction. The post-A002k DeepSeek and Qwen pre-schedule catalogs are retained and locally validated. Historical bundle 001 and corrected rebuild 001b are retained but inadmissible. The numbered 29-entry successor bundle 002 includes A002l and is source-rebuild verified, but it is not externally registered. External registration and archive re-download, one custodian and two reviewer commitments, A003, the derived schedule, campaign, and outcomes remain \ConfirmatoryExecutionStatus. Generation remains closed and no treatment-effect claim is made. \\
 Development corpus & 20 tasks, 2 prompt conditions, 3 retained terminal responses & Completed; exploratory diagnosis of a deficient endpoint and execution design only. \\
 Implementation calibration & 17 faults plus 3 clean fixtures; 9 invalid transitions; 10 static and 10 V1 replays; local timing & Completed; fixed-corpus mechanism and same-environment repeatability claims only. \\
 Governance simulation & 20,000 paired campaigns per scenario under five policies & Completed fixed-design mechanism calibration; not preregistered deployment evidence, market evidence, or a causal estimate. \\
@@ -808,6 +813,8 @@ Physical HTTP attempts & \PhysicalAttemptCount{}; frozen ceiling 1,920 \\
 Usable retained source responses & \UsableResponseRate{}; failures remain in ITT denominators \\
 Token completeness and totals & \TokenUsageSummary \\
 Generation latency, median/IQR/P95 & \LatencySummary \\
+Provider-billed cost by arm and provider & \ProviderCostSummary \\
+Incremental cost per additional primary-endpoint pass & \IncrementalPassCostSummary \\
 Requested/returned model identity and UTC windows & \ProviderIdentitySummary \\
 Authenticated catalogs before/after campaign & \CatalogObservationSummary \\
 Deviations and interruption intervals & \DeviationSummary \\
@@ -1034,10 +1041,11 @@ mechanical consequences of limiting holdout queries and combining source,
 provenance, and state controls.
 
 The completed evidence does \emph{not} establish the paper's central empirical
-claim that bounded validator feedback improves executable generation. That
-claim is reserved for the unfinished confirmatory experiment. A favorable
-repair result will need to survive task-cluster uncertainty, fixed-provider
-stratification, technical failures, and a disjoint confirmation oracle. The
+claim that a bounded policy of additional diagnosis-conditioned repair calls
+changes executable generation. That claim is reserved for the unfinished
+confirmatory experiment. A favorable bounded-workflow result will need to
+survive task-cluster uncertainty, fixed-provider stratification, technical
+failures, and the joint diagnostic-and-confirmation endpoint. The
 scheduled-order analysis is a descriptive internal-validity check for contract
 one-shot versus interface one-shot only; it is not a gate for the repair
 primary effect. A null or heterogeneous result would still be informative
@@ -1175,16 +1183,25 @@ components:
   \artifact{q3_official_api_analysis_addendum_002.json}, and
   \artifact{q3_task_semantic_rubric.json}: the ITT estimand, inference and
   gatekeeping rules, implementation bindings, and secondary-review contract;
-  \item the A002--A002k amendment sequence in
+  \item the A002--A002l amendment sequence in
   \artifact{paper/control_plane/}: retained non-retroactive provider, pilot,
   credential-governance, and audit history, including the inadmissible A002i
   attestation, the A002j correction, and the post-correction A002k rotation
-  attestation; A003 and the derived schedule remain pending;
+  attestation. A002l retains the inadmissible bundle histories and required a
+  numbered successor after correction of the local path-integrity checks; the
+  locally verified successor is listed below. A003 and the derived schedule
+  remain pending;
   \item The retained and locally validated post-A002k DeepSeek catalog is
   \artifact{provider_manifests/deepseek_official_catalog_20260720.json};
   \item the retained and locally validated post-A002k Qwen catalog is
   \artifact{provider_manifests/qwen_official_catalog_20260721.json}. Together,
   these observations complete the pre-schedule two-provider pair;
+  \item the numbered 29-entry successor preregistration ZIP is
+  \artifact{q3_official_api_preregistration_bundle_002.zip}. Its self-hashed
+  sidecar is \artifact{q3_official_api_preregistration_bundle_002.json}. Both
+  include A002l and pass source-rebuild verification. The historical unnumbered
+  files are inadmissible, and no local file is an external registration or
+  timestamp;
   \item \artifact{tools/paper_q3_experiment.py}: deterministic
   counterbalanced schedule derivation;
   \item \artifact{tools/paper_official_api_formal.py}: fail-closed formal
@@ -1192,7 +1209,9 @@ components:
   identity revalidation, and evidence closure;
   \item \artifact{tools/paper_official_api_experiment.py}: official-provider
   requests, structured-response handling, transport accounting, and write-once
-  attempt manifests under the normal trusted-local tooling;
+  attempt manifests under an exclusive trusted-local evidence root. Detectable
+  symbolic-link, junction, and reparse-point components are rejected; hostile
+  concurrent local directory replacement remains outside the threat model;
   \item \artifact{paper/control_plane/MANUAL_OFFICIAL_API_EXECUTION_PLAN.md}:
   the author-run order for the remaining catalog, external, human-governance,
   A003, campaign, identity, review, and analysis steps; this prospective
@@ -1250,7 +1269,7 @@ development prompt contract improved its own static endpoint from 52/60 to
 60/60 while both conditions produced zero native-loadable V1 modules and zero
 full generic-runtime passes. That failure motivated a primary confirmatory
 design with two official providers, 60 tasks, two replicates, three arms, and
-disjoint confirmation. The confirmatory repair effect is
+disjoint confirmation. The confirmatory bounded-workflow effect is
 \ConfirmatoryEffectStatus{} and is not claimed here.
 
 Fixed-corpus fault tests, governance injections, a known-null/known-signal
@@ -1362,7 +1381,8 @@ Before replacing any named pending result macro, the analysis must verify:
   \item primary and secondary comparisons follow the planned gatekeeping rule,
   with task-cluster intervals, provider strata, contract-vs-interface one-shot
   order strata, task-category and oracle-family strata, layer outcomes, repair
-  recovery, request/token/latency accounting, and semantic-review status
+  recovery, request/token/latency/cost accounting, cost per additional pass,
+  and semantic-review status
   reported; and
   \item the public review package reconstructs every numerator, denominator,
   repair trajectory, and confirmation claim without secrets.
@@ -1386,7 +1406,7 @@ pending marker.
 \toprule
 Claim & Required evidence & Explicitly not supported \\
 \midrule
-Bounded repair changes executable conformance & Complete two-provider 720-cell ITT evidence and attempts; externally registered design; frozen schedule and catalogs; disjoint confirmation reports; paired task-cluster analysis & Universal model superiority, semantic completeness, or profitability \\
+Up to two additional diagnosis-conditioned repair calls change executable conformance & Complete two-provider 720-cell ITT evidence and attempts; externally registered design; frozen schedule and catalogs; joint diagnostic and disjoint confirmation reports; paired task-cluster analysis; call, token, latency, and cost accounting & Effect of diagnostic content alone, superiority to a budget-matched generic retry, universal model superiority, semantic completeness, or profitability \\
 Contract changes one-shot conformance & Matched interface and contract outcomes under counterbalanced order and identical model settings & Effect of any single prompt clause \\
 Static compliance can miss deployment failure & Hash-bound 120-source development audit, import/interface diagnostics, and runtime records & Prospective treatment effect or future model success \\
 Source checks cover specified faults & Frozen labeled mutants, component configurations, issue records, and clean fixtures & Population fault prevalence or hostile-code safety \\

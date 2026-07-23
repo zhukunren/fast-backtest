@@ -65,6 +65,7 @@ class VectorizedPreset:
             allocation.trading_dfs,
             accounting_mode=assessment_source.accounting_mode,
             collect_ledger_artifacts=self.engine_id == "slot_broker",
+            price_frames=request.market_data.price_frames,
             trade_days=request.market_data.trade_days,
             execution_policy=request.execution_policy,
             cfg=request.engine_spec.runtime_config,

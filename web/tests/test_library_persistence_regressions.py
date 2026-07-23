@@ -627,7 +627,7 @@ def test_bulk_0316_rsi_reclaim_is_registered_as_generated_strategy():
     parser.read(str(cfg_path), encoding="utf-8")
     assert parser.get("strategy", "module") == "strategy.py"
     assert parser.get("backtest", "end_time") == "20261231"
-    assert parser.get("portfolio", "engine") == "legacy"
+    assert parser.get("portfolio", "engine") == "slot_broker"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "bulk_0316_rsi_reclaim")

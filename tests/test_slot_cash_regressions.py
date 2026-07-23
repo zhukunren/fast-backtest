@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.allocation.allocator import build_trade_segments
 from backtest.evaluation.trade_segment_summary import build_trade_segments_from_processed_df
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.netvalue.positions import add_position_and_returns_cash
+from backtest.netvalue.positions import add_position_and_returns_cash, build_position_and_returns_cash_result
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
@@ -236,6 +236,160 @@ def test_slot_pending_sell_rejects_stock_code_switch():
                 execution_policy=policy,
                 cfg=cfg,
             )
+
+
+def test_slot_pending_sell_preserves_owner_until_partial_sell_completes():
+    with _with_env(
+        PORTFOLIO_INITIAL_CAPITAL="100",
+        TC_VOLUME_LIMIT="1",
+        TC_MAX_PARTICIPATION="0.5",
+        TC_ENABLE="1",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        dates = pd.to_datetime(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]
+        )
+        planned = pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "BBB.SZ"],
+                "open": [10.0, 10.0, 10.0, 50.0, 50.0, 50.0],
+                "high": [10.0, 10.0, 10.0, 50.0, 50.0, 50.0],
+                "low": [10.0, 10.0, 10.0, 50.0, 50.0, 50.0],
+                "close": [10.0, 10.0, 10.0, 50.0, 50.0, 50.0],
+                "volume": [1000.0, 1000.0, 0.0, 1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", "sell", "buy", "", ""],
+            }
+        )
+        held_prices = pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": ["AAA.SZ"] * 6,
+                "open": [10.0] * 6,
+                "high": [10.0] * 6,
+                "low": [10.0] * 6,
+                "close": [10.0] * 6,
+                "volume": [1000.0, 1000.0, 0.0, 10.0, 100.0, 100.0],
+                "direction": ["buy", "", "sell", "", "", ""],
+            }
+        )
+
+        result = build_position_and_returns_cash_result(
+            planned,
+            initial_capital=100.0,
+            execution_policy=policy,
+            cfg=cfg,
+            price_frames={"AAA.SZ": held_prices},
+        )
+
+    out = result.frame
+    assert out["stock_code"].tolist()[3] == "AAA.SZ"
+    assert pd.isna(out["direction"].iloc[3])
+    assert out["shares"].astype(int).tolist()[2:6] == [10, 5, 0, 0]
+    assert result.fills_df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ", "AAA.SZ"]
+    assert result.fills_df["side"].tolist() == ["buy", "sell", "sell"]
+    assert result.fills_df["qty"].astype(int).tolist() == [10, 5, 5]
+
+
+def test_slot_pending_sell_carries_last_close_across_missing_held_quote():
+    with _with_env(PORTFOLIO_INITIAL_CAPITAL="100", TC_NO_TRADE_DAY="1"):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        dates = pd.to_datetime(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+        )
+        planned = pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", None, "BBB.SZ"],
+                "open": [10.0, 10.0, 10.0, None, 50.0],
+                "high": [10.0, 10.0, 10.0, None, 50.0],
+                "low": [10.0, 10.0, 10.0, None, 50.0],
+                "close": [10.0, 10.0, 10.0, None, 50.0],
+                "volume": [1000.0, 1000.0, 0.0, None, 1000.0],
+                "direction": ["buy", "", "sell", None, ""],
+            }
+        )
+        held_prices = pd.DataFrame(
+            {
+                "trade_date": dates[[0, 1, 2, 4]],
+                "stock_code": ["AAA.SZ"] * 4,
+                "open": [10.0] * 4,
+                "high": [10.0] * 4,
+                "low": [10.0] * 4,
+                "close": [10.0] * 4,
+                "volume": [1000.0, 1000.0, 0.0, 1000.0],
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+
+        result = build_position_and_returns_cash_result(
+            planned,
+            initial_capital=100.0,
+            execution_policy=policy,
+            cfg=cfg,
+            price_frames={"AAA.SZ": held_prices},
+        )
+
+    out = result.frame
+    assert out["stock_code"].iloc[3] == "AAA.SZ"
+    assert float(out["close"].iloc[3]) == 10.0
+    assert int(out["shares"].iloc[3]) == 10
+    assert int(out["shares"].iloc[4]) == 0
+    assert "missing_quote" in result.orders_df["reason"].tolist()
+
+
+def test_slot_pending_sell_attempts_at_most_once_per_trade_date():
+    with _with_env(
+        PORTFOLIO_INITIAL_CAPITAL="100",
+        TC_VOLUME_LIMIT="1",
+        TC_MAX_PARTICIPATION="0.5",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        planned_dates = pd.to_datetime(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-03", "2024-01-04"]
+        )
+        planned = pd.DataFrame(
+            {
+                "trade_date": planned_dates,
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+                "open": [10.0, 10.0, 10.0, 50.0, 50.0],
+                "high": [10.0, 10.0, 10.0, 50.0, 50.0],
+                "low": [10.0, 10.0, 10.0, 50.0, 50.0],
+                "close": [10.0, 10.0, 10.0, 50.0, 50.0],
+                "volume": [1000.0, 1000.0, 10.0, 1000.0, 1000.0],
+                "direction": ["buy", "", "sell", "buy", ""],
+            }
+        )
+        held_dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"])
+        held_prices = pd.DataFrame(
+            {
+                "trade_date": held_dates,
+                "stock_code": ["AAA.SZ"] * 4,
+                "open": [10.0] * 4,
+                "high": [10.0] * 4,
+                "low": [10.0] * 4,
+                "close": [10.0] * 4,
+                "volume": [1000.0, 1000.0, 10.0, 100.0],
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+
+        result = build_position_and_returns_cash_result(
+            planned,
+            initial_capital=100.0,
+            execution_policy=policy,
+            cfg=cfg,
+            price_frames={"AAA.SZ": held_prices},
+        )
+
+    sell_fills = result.fills_df[result.fills_df["side"] == "sell"]
+    jan_3 = sell_fills[pd.to_datetime(sell_fills["trade_date"]) == pd.Timestamp("2024-01-03")]
+    assert jan_3["qty"].astype(int).tolist() == [5]
+    assert int(result.frame["shares"].iloc[3]) == 5
+    assert int(result.frame["shares"].iloc[4]) == 0
 
 
 def test_allocator_caps_segments_within_explicit_trade_window():

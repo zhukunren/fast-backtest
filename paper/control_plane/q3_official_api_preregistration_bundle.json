@@ -1,0 +1,15 @@
+{
+  "archive_filename": "q3_official_api_preregistration_bundle.zip",
+  "archive_sha256": "80345bd0772ee5dee2003c2cc4a66a6a08c07a0b5e9d5d5fb723c2273d5f92d1",
+  "archive_size_bytes": 1314810,
+  "artifact_type": "q3_official_api_preregistration_bundle",
+  "bundle_record_sha256": "1d613e145a8ad431a6172763b1c2600e261d20fb7b224475401616b93c041ece",
+  "content_entry_count": 28,
+  "design_fingerprint_sha256": "715788cb7a49c91da98ce2a0df034c30aa6f481b4025bf9e7201fd31d5b7ad59",
+  "input_spec_sha256": "dc4f0fbfb8943e51b89f7dbce90b6a4e99d1a2786a86d1de3430af0213fbb11d",
+  "manifest_entry": "preregistration_manifest.json",
+  "manifest_entry_sha256": "412af00cc70c9e05b40cb64656d5f46491d0db0f6fd6110ed4bf5bcb5579938b",
+  "manifest_sha256": "9bd3c816d2d6bbcf6e9290641a4aaef6e1d6dc3fbe8365312266e9b3e630853b",
+  "schema_version": 1,
+  "status": "deterministic_preregistration_bundle_built_not_externally_registered"
+}

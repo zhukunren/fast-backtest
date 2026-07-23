@@ -1,14 +1,145 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
+import pytest
+
+import tools.paper_natural_corpus_audit as audit
 from tools.paper_natural_corpus_audit import (
+    ANALYSIS_PATH,
     AUDIT_PROTOCOL_PATH,
+    SOURCE_MANIFEST_PATH,
     _evaluator_identity,
     _runtime_environment_identity,
     inspect_v1_interface,
+    load_frozen_cells,
     repository_strategy_paths,
 )
+
+
+def _copied_source_manifest(tmp_path: Path) -> Path:
+    target = tmp_path / "generated_sources"
+    shutil.copytree(SOURCE_MANIFEST_PATH.parent, target)
+    return target / "manifest.json"
+
+
+def _rewrite_manifest(path: Path, mutate: object) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(mutate, tuple)
+    operation, value = mutate
+    if operation == "reverse":
+        payload["files"] = list(reversed(payload["files"]))
+    else:
+        payload["files"][0][operation] = value
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_committed_manifest_loads_exact_120_sources_without_raw_results() -> None:
+    cells = load_frozen_cells(analysis_path=ANALYSIS_PATH)
+    analysis = json.loads(ANALYSIS_PATH.read_text(encoding="utf-8"))
+    analysis_by_id = {row["cell_id"]: row for row in analysis["cell_manifest"]}
+
+    assert len(cells) == 120
+    assert {cell["cell_id"] for cell in cells} == set(analysis_by_id)
+    assert all(cell["source_path"].is_relative_to(SOURCE_MANIFEST_PATH.parent) for cell in cells)
+    assert all(cell["source_path"].read_bytes() == cell["source_bytes"] for cell in cells)
+    assert all(
+        cell["original_evaluation"] == analysis_by_id[cell["cell_id"]]["evaluation"]
+        for cell in cells
+    )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    (
+        (("reverse", None), "casefold sorted"),
+        (("result_sha256", "0" * 64), "result_sha256 mismatch"),
+        (("bytes", 0), "source byte length mismatch"),
+        (("sha256", "0" * 64), "source hash mismatch"),
+        (("path", "../escaped.py"), "generated source.*path"),
+    ),
+)
+def test_source_manifest_tampering_fails_closed(
+    tmp_path: Path, mutation: tuple[str, object], message: str
+) -> None:
+    manifest_path = _copied_source_manifest(tmp_path)
+    _rewrite_manifest(manifest_path, mutation)
+
+    with pytest.raises(ValueError, match=message):
+        load_frozen_cells(
+            analysis_path=ANALYSIS_PATH,
+            source_manifest_path=manifest_path,
+        )
+
+
+def test_source_manifest_cell_set_must_exactly_match_analysis(tmp_path: Path) -> None:
+    manifest_path = _copied_source_manifest(tmp_path)
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    row = payload["files"][0]
+    row["cell_id"] = "t99|control_plane_contract|r01"
+    row["task_id"] = "t99"
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="source manifest cell set mismatch"):
+        load_frozen_cells(
+            analysis_path=ANALYSIS_PATH,
+            source_manifest_path=manifest_path,
+        )
+
+
+def test_unmanifested_python_source_is_rejected(tmp_path: Path) -> None:
+    manifest_path = _copied_source_manifest(tmp_path)
+    (manifest_path.parent / "extra.PY").write_text("EXTRA = True\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="generated Python source set mismatch"):
+        load_frozen_cells(
+            analysis_path=ANALYSIS_PATH,
+            source_manifest_path=manifest_path,
+        )
+
+
+def test_linked_generated_source_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest_path = _copied_source_manifest(tmp_path)
+    linked = (manifest_path.parent / "control_plane_contract/t01/r01.py").absolute()
+    original = audit._is_link_like
+    monkeypatch.setattr(
+        audit,
+        "_is_link_like",
+        lambda path: Path(path).absolute() == linked or original(path),
+    )
+
+    with pytest.raises(ValueError, match="linked paths are not allowed"):
+        load_frozen_cells(
+            analysis_path=ANALYSIS_PATH,
+            source_manifest_path=manifest_path,
+        )
+
+
+def test_raw_root_is_an_explicit_fallback(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sentinel = [{"cell_id": "fallback"}]
+    monkeypatch.setattr(audit, "_analysis_cells", lambda _path: ({}, "0" * 64))
+    monkeypatch.setattr(
+        audit,
+        "_load_cells_from_raw_results",
+        lambda **_kwargs: sentinel,
+    )
+    monkeypatch.setattr(
+        audit,
+        "_load_cells_from_source_manifest",
+        lambda **_kwargs: pytest.fail("committed manifest loader should not run"),
+    )
+
+    assert load_frozen_cells(analysis_path=tmp_path / "analysis.json", raw_root=tmp_path) is sentinel
 
 
 def test_interface_inspection_accepts_canonical_v1_binding() -> None:

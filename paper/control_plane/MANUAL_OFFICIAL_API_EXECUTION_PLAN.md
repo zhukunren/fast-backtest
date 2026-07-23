@@ -12,11 +12,13 @@ passes the repository validators.
 
 | Item | Current state | Next actor |
 | --- | --- | --- |
-| A002k | Self-hash locally verified; immutable | Author rechecks before freeze |
+| A002k | Self-hash locally verified; immutable credential-governance predecessor | Author preserves byte for byte |
+| A002l | Self-hash locally verified; immutable path-integrity correction | Author rechecks before registration |
 | DeepSeek pre-schedule catalog | Retained and locally validated | Do not repeat this request |
 | Qwen pre-schedule catalog | Retained and locally validated | Do not repeat this request |
-| Two-provider catalog pair | Complete for the pre-schedule gate | Revalidate before fingerprinting |
-| Deterministic preregistration bundle | Missing | Author builds after final source freeze |
+| Two-provider catalog pair | Complete for the pre-schedule gate | Revalidate against bundle 002 before external registration and A003 admission |
+| Historical bundle 001 / rebuild 001b | Retained; inadmissible under A002l | Never register, rename as successor, or use for A003/inference |
+| Numbered successor bundle 002 | 29 entries; built locally; source-rebuild verified; not externally registered | Author registers this exact ZIP and obtains an independent re-download |
 | OSF Registration or published Zenodo record | Missing | Author creates and independently re-downloads it |
 | Independent custodian commitment | Missing | Real independent custodian |
 | Two independent reviewer commitments | Missing | Two real qualified reviewers |
@@ -24,6 +26,13 @@ passes the repository validators.
 | 720-cell formal campaign | Not run | Author runs after A003 admission |
 | Post-campaign provider catalogs | Not run | Author runs before terminal-index release |
 | Statistics and manuscript results | Pending | Analyzer output, then author verification |
+
+The current numbered successor bundle contains 29 allowlisted entries. Its design
+fingerprint is
+`32052ccd4ba6ba420676b4933b0888af522ec2a94808523b0def6302c79603aa`,
+and the ZIP SHA-256 is
+`ad3a51cb6d37194416e704d7db638e082a3c06405ca87f9f16370a9484aa753b`.
+These local hashes are consistency evidence only, not an external timestamp.
 
 ## Non-negotiable rules
 
@@ -36,10 +45,17 @@ passes the repository validators.
    record, but no current catalog or generation path resolves or accepts it.
 3. Excluded pilots never enter the formal denominator. No formal cell may be
    generated before A003 and its derived schedule exist.
-4. Do not edit A002k. A003 must be a new successor with real bindings and its
-   own self-hash.
+4. Do not edit A002k or A002l. A003 must be a new successor with real bindings
+   and its own self-hash. Historical bundle 001 and rebuild 001b remain
+   inadmissible and must not be promoted by renaming.
 5. Do not type estimates into the manuscript. Populate result macros only from
    a validated, self-hashed analysis reconstructed from the campaign tree.
+6. Use an ordinary local evidence root whose existing path components are not
+   symbolic links, junctions, or reparse points, and give the runner exclusive
+   write access for the campaign. The runner repeatedly checks path components
+   and fails closed on detectable redirection, but path-based operating-system
+   calls are not a security boundary against a hostile concurrent local process
+   that swaps directories between checks.
 
 ## 0. Verify the offline command surface
 
@@ -47,8 +63,9 @@ The repository now exposes and tests both campaign-time offline transitions
 that were previously missing from the CLI: `--phase deviations` freezes an
 explicit strict declaration without resolving provider credentials, and
 `--reviewed-input` combines semantic-enriched input with full campaign-root
-revalidation. Re-run the focused formal and analyzer tests before building the
-preregistration fingerprint. Do not substitute an improvised campaign-time
+revalidation. Re-run the focused formal and analyzer tests before verifying
+numbered successor bundle 002 and initiating external registration. Do not
+substitute an improvised campaign-time
 one-liner for either command.
 
 ## 1. Refresh the author process environment
@@ -80,29 +97,25 @@ The formal runner and preregistration input spec must bind exactly
 selected-model, request-time, or collector-contract mismatch leaves the gate
 closed and must not be repaired by replacing an observation in place.
 
-## 3. Freeze and externally register the exact design
+## 3. Verify and externally register the exact design
 
-Freeze code and tests only after reviewing every paper-scope diff. Run the
-focused tests, static checks, and required performance smoke test. Then compute,
-build, and source-rebuild verify the allowlisted preregistration archive:
+Numbered successor bundle 002 is already built and must be preserved byte for
+byte. Do not rerun `build` against its archive or record paths. After reviewing
+every paper-scope diff, run the focused tests, static checks, and required
+performance smoke test. Then verify the existing successor against the numbered
+input specification:
 
 ```powershell
-python tools\paper_q3_preregistration_bundle.py fingerprint `
-  --source-root . `
-  --spec paper\control_plane\templates\q3_preregistration_bundle_input_spec.template.json
-
-python tools\paper_q3_preregistration_bundle.py build `
-  --source-root . `
-  --spec paper\control_plane\templates\q3_preregistration_bundle_input_spec.template.json `
-  --archive paper\control_plane\q3_official_api_preregistration_bundle.zip `
-  --record paper\control_plane\q3_official_api_preregistration_bundle.json
-
 python tools\paper_q3_preregistration_bundle.py verify `
-  --archive paper\control_plane\q3_official_api_preregistration_bundle.zip `
-  --record paper\control_plane\q3_official_api_preregistration_bundle.json `
+  --archive paper\control_plane\q3_official_api_preregistration_bundle_002.zip `
+  --record paper\control_plane\q3_official_api_preregistration_bundle_002.json `
   --source-root . `
-  --spec paper\control_plane\templates\q3_preregistration_bundle_input_spec.template.json
+  --spec paper\control_plane\templates\q3_preregistration_bundle_input_spec_002.template.json
 ```
+
+If verification fails because any bound source changed, stop. Record a new
+immutable amendment and build a newly numbered successor at new paths; never
+overwrite bundle 002.
 
 The author must create a real OSF Registration or published Zenodo record,
 record its real identifier and timestamp using the repository template, obtain

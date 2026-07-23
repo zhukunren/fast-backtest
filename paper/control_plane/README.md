@@ -53,6 +53,10 @@ Versioned evidence:
   structural-screen boundaries, runtime checks, and unsupported claims.
 - `evidence/llm_conformance_analysis.json`: audited 120-cell aggregate and
   per-cell hashes/thread identities.
+- `generated_sources/manifest.json` and its 120 `.py` files: exact extracted
+  sources reconstructed from analysis-bound `result.json` envelopes. The
+  manifest binds each source to its cell, result hash, byte count, and source
+  hash; it is the default input to the natural-corpus audit.
 - `evidence/control_plane_benchmark.json`: component ablation, governance,
   static-evidence replay, isolated V1 offline replay, and local overhead.
 - `evidence/natural_corpus_runtime_audit.json`: exact-source structural, Ruff,
@@ -85,10 +89,12 @@ Versioned evidence:
   history for the official-provider design. `A002h` records that `A002g`
   contains unsupported credential-rotation claims, `A002i` remains
   inadmissible, and `A002j` preserves that correction. The post-`A002j`
-  `A002k` attestation is the current credential-governance predecessor and
-  authorizes only authenticated catalog observations; it does not unlock A003,
-  scheduling, or generation. No credential value is part of the research
-  artifacts.
+  `A002k` attestation is the credential-governance predecessor and authorizes
+  only authenticated catalog observations. `A002l` records the later local
+  preregistration-bundle path-integrity correction, retains bundle 001 and
+  rebuild 001b as inadmissible history, and requires numbered successor bundle
+  002. Neither amendment unlocks A003, scheduling, or generation. No credential
+  value is part of the research artifacts.
 
 ## Prospective official-API experiment
 
@@ -118,15 +124,31 @@ The formal toolchain is:
 Formal generation remains locked. A002k completed the credential-governance
 predecessor condition and authorized authenticated catalog observations. The
 retained dated Qwen and DeepSeek pre-schedule catalogs now pass the local
-two-provider catalog-pair gate. Before A003 can exist, the study still needs an
-externally timestamped deterministic preregistration bundle with an
+two-provider catalog-pair gate. A002l makes both the historical 28-entry bundle
+001 and pre-amendment corrected rebuild 001b inadmissible for registration,
+A003, scheduling, generation, or inference. The numbered 29-entry successor
+bundle 002 includes A002l and has been built and source-rebuild verified, with
+design fingerprint
+`32052ccd4ba6ba420676b4933b0888af522ec2a94808523b0def6302c79603aa`
+and ZIP SHA-256
+`ad3a51cb6d37194416e704d7db638e082a3c06405ca87f9f16370a9484aa753b`.
+This numbered local successor is not an external registration or timestamp.
+Before A003 can exist, the study still needs an externally timestamped
+registration of that exact successor bundle with an
 independently re-downloaded matching archive, a genuinely independent
 hidden-fixture custodian, and two genuinely independent qualified reviewers.
 These human/external facts must not be synthesized by an agent.
 
-No Qwen or DeepSeek generation call was made while preparing this manuscript
-snapshot. The provider result fields remain explicit `pending` placeholders;
-the author-run sequence is recorded in
+Formal evidence writers reject detectable symbolic-link, junction, or reparse-
+point components in evidence paths. Campaign execution requires an ordinary
+local evidence root and an exclusive trusted local writer; repeated path checks
+do not claim to defeat hostile concurrent directory replacement by another
+local process.
+
+At the current checkpoint, the workspace contains zero formal official-provider
+generation attempts. Excluded pilots remain historical, immutable, and outside
+the confirmatory denominator. The provider result fields remain explicit
+`pending` placeholders; the author-run sequence is recorded in
 `MANUAL_OFFICIAL_API_EXECUTION_PLAN.md`. The retained DeepSeek pre-schedule
 catalog and the retained Qwen pre-schedule catalog should be validated locally
 rather than requested again. Both required post-campaign observations remain
@@ -137,17 +159,24 @@ Re-run the deterministic evidence and analysis:
 ```powershell
 python tools\paper_control_plane_benchmark.py --output paper\control_plane\evidence\control_plane_benchmark.json
 python tools\paper_codex_analysis.py --json-out paper\control_plane\evidence\llm_conformance_analysis.json
+python tools\export_llm_conformance_sources.py
 python tools\paper_natural_corpus_audit.py
+python tools\paper_research_governance_simulation.py --output paper\control_plane\evidence\research_governance_simulation.json
 python -m pytest tests\test_paper_official_api_formal.py tests\test_paper_q3_official_analysis.py tests\test_paper_q3_blinded_review.py tests\test_paper_q3_preregistration_bundle.py -q
-python -m pytest tests\test_paper_runtime_oracle.py tests\test_paper_natural_corpus_audit.py tests\test_export_paper_review_bundle.py tests\test_paper_control_plane_benchmark.py tests\test_paper_codex_analysis.py tests\test_paper_codex_conformance.py tests\test_strategy_backtest_smoke_tool.py tests\test_paper_research_governance_simulation.py -q
-python tools\export_paper_review_bundle.py --repo-root . --output-dir output\paper_review_bundle --zip-path output\paper_review_bundle.zip
+python -m pytest tests\test_paper_runtime_oracle.py tests\test_paper_natural_corpus_audit.py tests\test_export_llm_conformance_sources.py tests\test_export_paper_review_bundle.py tests\test_paper_control_plane_benchmark.py tests\test_paper_codex_analysis.py tests\test_paper_codex_conformance.py tests\test_strategy_backtest_smoke_tool.py tests\test_paper_research_governance_simulation.py -q
+python tools\export_paper_review_bundle.py --refresh-artifact-manifest --repo-root . --output-dir output\paper_review_bundle --zip-path output\paper_review_bundle.zip
 ```
 
-Raw event streams and generated code remain below the ignored
-`output/paper_control_plane/` tree. Re-running the 120 remote calls requires the
-same Codex CLI-compatible custom provider and consumes provider quota; it is not
-part of the default reproduction command. Credentials, provider URLs, and raw
-authentication failures must not be copied into a review artifact.
+The explicit manifest-refresh flag is appropriate only after intentionally
+rebuilding the manuscript or evidence; ordinary exports fail closed when the
+allowlisted files no longer match the frozen manifest. Raw event streams and
+result envelopes remain below the ignored `output/paper_control_plane/` tree.
+The committed extracted-source corpus lets a full repository checkout rerun
+the exact-source audit without those raw envelopes. Re-running the 120 remote
+calls requires the same Codex CLI-compatible custom provider and consumes
+provider quota; it is not part of the default reproduction command.
+Credentials, provider URLs, and raw authentication failures must not be copied
+into a review artifact.
 
 The next-stage tooling enforces diagnostic/confirmation phase separation,
 immutable confirmation claims, complete request accounting, and independent

@@ -1155,7 +1155,7 @@ if __name__ == '__main__':
     # 兼容旧用法：不带参数时仍按脚本内默认配置执行。
     if len(sys.argv) == 1:
         main(
-            start_date='20000101',
+            start_date='20260701',
             end_date='20261231',
             update_stock=True,
             update_index=True,

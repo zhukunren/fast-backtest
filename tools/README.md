@@ -1,6 +1,6 @@
 # Tools
 
-`tools/` 只保留主项目 V1 回测、性能、数据和策略校验相关脚本。
+`tools/` 主要保留主项目 V1 回测、性能、数据和策略校验脚本。control-plane 论文脚本因现有证据与预注册路径绑定暂时保留在此；两篇论文的总入口见 `paper/README.md`。
 
 大多数脚本支持：
 
@@ -40,13 +40,16 @@ python tools/run_curated_regression.py --group gate --dry-run
 
 ## 论文证据
 
+本节记录因冻结路径暂留在 `tools/` 的兼容命令；论文源文件、状态和迁移约束统一从 `paper/README.md` 进入。
+
 - `tools/paper_codex_conformance.py`：执行冻结的双条件 Codex authoring 实验；远程调用需要显式配置的自定义 provider，并消耗配额。
 - `tools/paper_codex_analysis.py`：fail-closed 审计 120 个 cell 的 prompt、结果、事件流、唯一 thread、模型/CLI 身份，并生成任务聚类统计。
+- `tools/export_llm_conformance_sources.py`：校验分析清单绑定的 120 个 `result.json` 哈希和 cell 身份，要求 `last_message.json` 与 `result.response` 相同，再原子导出脱敏的 exact-source corpus 与逐文件哈希清单。
 - `tools/paper_control_plane_benchmark.py`：运行固定 fault corpus 的四配置组件消融、9 项 campaign 违规注入、10 次静态证据 replay、10 个独立进程的真实 V1 离线 fixture replay，以及本地 preflight 开销测量。
-- `tools/paper_natural_corpus_audit.py`：按旧分析清单逐项校验 120 个原始结果哈希，执行 Ruff、浅层结构筛查与独立进程 native-load 后验审计，并绑定后验协议、evaluator 文件、运行环境和 Git 身份；该语料不是新的确认集。
+- `tools/paper_natural_corpus_audit.py`：默认从已提交的 120-source manifest 校验 source/result/cell 哈希，执行 Ruff、浅层结构筛查与独立进程 native-load 后验审计，并绑定后验协议、evaluator 文件、运行环境和 Git 身份；`--raw-root` 仅是显式旧原始结果回退，该语料不是新的确认集。
 - `tools/paper_runtime_oracle.py`：对单个候选运行 native V1 加载、输入不变性、确定性、乱序一致性、短历史和 prefix-causality 有界黑盒检查；单股票合成 fixture 不代表完整语义或 canonical backtest。
 - `tools/paper_research_governance_simulation.py`：运行固定设计的 known-null、known-signal 和 integrity-stress 治理机制模拟；结果不是市场或盈利证据。
-- `tools/export_paper_review_bundle.py`：按显式 allowlist 导出匿名审稿材料，校验路径边界并扫描凭据、私钥、非公开 provider URL 和本机绝对路径；导出前还会核对论文 artifact manifest 的文件集合、字节数和 SHA-256，再生成确定性 ZIP。
+- `tools/export_paper_review_bundle.py`：按已完成论文的显式 allowlist 导出匿名审稿材料（排除前瞻 Q3 证据），校验路径边界并扫描凭据、私钥、非公开 provider URL 和本机绝对路径；默认核对冻结 artifact manifest 后生成确定性 ZIP，只有显式 `--refresh-artifact-manifest` 才更新文件身份。
 - `tools/paper_official_api_formal.py`：V1-only 官方 API 确认实验 runner；A003 后确定性派生顺序，执行 720-cell ITT campaign、bounded repair、transport pause、全局 terminal barrier、独立 custodian release、hidden confirmation 与递归证据绑定。任何准入材料缺失时必须在网络请求前失败。
 - `tools/paper_q3_official_analysis.py`：从完整 campaign 根目录重建确认分析，并直接重放外部登记 metadata、独立 archive 下载、冻结源覆盖和 registration/A003/campaign 时间顺序；裸 `--input` 只能生成 descriptive/non-confirmatory 报告，确认状态要求重新校验全部正式证据链。
 - `tools/paper_q3_blinded_review.py`：生成不暴露 provider/arm/replicate 的 reviewer packet，冻结两份独立首轮评分并保留 adjudication 证据链。
@@ -54,10 +57,12 @@ python tools/run_curated_regression.py --group gate --dry-run
 
 ```powershell
 python tools/paper_codex_analysis.py --json-out paper/control_plane/evidence/llm_conformance_analysis.json
+python tools/export_llm_conformance_sources.py
 python tools/paper_control_plane_benchmark.py --output paper/control_plane/evidence/control_plane_benchmark.json
 python tools/paper_natural_corpus_audit.py
+python tools/paper_research_governance_simulation.py --output paper/control_plane/evidence/research_governance_simulation.json
 python -m pytest tests/test_paper_official_api_formal.py tests/test_paper_q3_official_analysis.py tests/test_paper_q3_blinded_review.py tests/test_paper_q3_preregistration_bundle.py -q
-python tools/export_paper_review_bundle.py --repo-root . --output-dir output/paper_review_bundle --zip-path output/paper_review_bundle.zip
+python tools/export_paper_review_bundle.py --refresh-artifact-manifest --repo-root . --output-dir output/paper_review_bundle --zip-path output/paper_review_bundle.zip
 ```
 
 正式 Q3 campaign 当前仍锁定；不得用伪造的外部登记、custodian 或 reviewer 材料绕过准入，也不得把 excluded pilot 计入 720-cell 确认分母。凭据只从本机环境变量读取，任何值都不得进入命令参数、日志或研究 artifact。

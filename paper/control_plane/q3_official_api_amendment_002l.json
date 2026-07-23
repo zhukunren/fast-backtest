@@ -1,0 +1,136 @@
+{
+  "amendment_id": "Q3-A002l-local-preregistration-bundle-path-integrity-correction",
+  "amendment_sha256": "30e2955c824cb491522b4a1b3cb76876d53aa65e31c129b7351a1cd38e9ff573",
+  "artifact_type": "q3_official_api_protocol_amendment",
+  "schema_version": 1,
+  "status": "pre_external_registration_bundle_history_corrected_successor_required_formal_generation_locked",
+  "created_date": "2026-07-22",
+  "recorded_at_utc": "2026-07-21T19:03:17.7381993Z",
+  "amends": {
+    "official_api_amendment_002k": {
+      "path": "paper/control_plane/q3_official_api_amendment_002k.json",
+      "file_sha256": "ddc4e116620a6c6d8b9b92c859ea2510e7d175b5daca25989f95eed2a1adfa56",
+      "self_sha256": "7dc4ab4116d4dfd2b8ffa8b372c7a7737de8198d47732cb829d54a35ad9e6b06",
+      "preserved_byte_for_byte": true,
+      "credential_governance_and_catalog_authorization_preserved": true
+    }
+  },
+  "bundle_history": {
+    "historical_local_preregistration_bundle_001": {
+      "archive_path_at_initial_build": "paper/control_plane/q3_official_api_preregistration_bundle.zip",
+      "record_path_at_initial_build": "paper/control_plane/q3_official_api_preregistration_bundle.json",
+      "retained_archive_path": "paper/control_plane/retained/local_preregistration_bundle_001_inadmissible/q3_official_api_preregistration_bundle.zip",
+      "retained_record_path": "paper/control_plane/retained/local_preregistration_bundle_001_inadmissible/q3_official_api_preregistration_bundle.json",
+      "archive_file_sha256": "bc5c209eb3b494e90e83145440dd75fca6e01bbaf182dbe871b9d2c1686a9907",
+      "archive_size_bytes": 1295355,
+      "record_file_sha256": "46843150bdca1e5bb6765aad7a80516bdbb48a650ffe88ade7c4a4543294ce02",
+      "record_self_sha256": "eddbefc9a2573d5e8711830669589a89dc56448b49d429030c6b56ba417480e4",
+      "design_fingerprint_sha256": "be7f7a6a6aea0cb228ab1f9381aa3406e8c62bbe2c0ddfd8db93a3f7213ee069",
+      "content_entry_count": 28,
+      "archive_and_record_internal_binding_verified": true,
+      "source_rebuild_matches_current_corrected_sources": false,
+      "original_canonical_path_continuity_preserved": false,
+      "retained_bytes_match_initial_recorded_hashes": true,
+      "external_registration_exists": false,
+      "admissible_for_external_registration_a003_schedule_generation_or_inference": false
+    },
+    "pre_amendment_corrected_rebuild_001b": {
+      "archive_path": "paper/control_plane/q3_official_api_preregistration_bundle.zip",
+      "record_path": "paper/control_plane/q3_official_api_preregistration_bundle.json",
+      "archive_file_sha256": "80345bd0772ee5dee2003c2cc4a66a6a08c07a0b5e9d5d5fb723c2273d5f92d1",
+      "archive_size_bytes": 1314810,
+      "record_file_sha256": "4af3566518b5a09d552780bb9bc66472f3e87f620ec879d38155e68fcf80c137",
+      "record_self_sha256": "1d613e145a8ad431a6172763b1c2600e261d20fb7b224475401616b93c041ece",
+      "design_fingerprint_sha256": "715788cb7a49c91da98ce2a0df034c30aa6f481b4025bf9e7201fd31d5b7ad59",
+      "content_entry_count": 28,
+      "archive_and_record_internal_binding_verified": true,
+      "source_rebuild_matches_current_pre_amendment_sources": true,
+      "includes_this_correction_amendment": false,
+      "external_registration_exists": false,
+      "admissible_as_numbered_successor_bundle": false
+    }
+  },
+  "audit_finding": {
+    "finding_type": "pre_external_registration_evidence_link_closure_and_bundle_path_continuity_defect",
+    "detected_before_external_registration": true,
+    "historical_bundle_001_link_closure_defect": true,
+    "historical_bundle_001_original_path_continuity_breach": true,
+    "resumed_audit_observation": "The canonical unnumbered bundle paths contained a corrected 28-entry pre-amendment rebuild rather than the recorded bytes of historical bundle 001. Byte-identical copies of historical bundle 001 remained locally recoverable and are retained at explicit inadmissible audit paths.",
+    "link_closure_finding": "The adapter bundled in historical bundle 001 did not reject symbolic links, Windows junctions, or other reparse points throughout retained evidence, and the formal runner used recursive enumeration that could follow or omit linked evidence.",
+    "research_integrity_effect": "Historical bundle 001 and the pre-amendment corrected rebuild 001b are retained as local audit artifacts but are inadmissible for external registration, A003, schedule derivation, formal generation, or confirmatory inference. Only a numbered successor that includes this amendment may proceed to external registration.",
+    "formal_official_api_generation_observed_before_detection": false,
+    "formal_official_api_outcomes_observed_before_detection": false,
+    "credential_values_read_compared_retained_or_hashed_during_audit": false
+  },
+  "remediation": {
+    "successor_code_commit": "c9ee7deae01acf47762ee83ea61b3b48855bd78e",
+    "successor_code_commit_is_private_wip_not_preregistration_freeze": true,
+    "official_api_adapter_file_sha256": "5dfc18a5b387ec446bd7d4b2f41f532268c2490d6cc1224821255240c00f387d",
+    "formal_runner_file_sha256": "0a1187f12f5e6ca957f99011e763b6c906564debb45dbc507ed1f7ffb1f70fe2",
+    "official_api_adapter_tests_file_sha256": "787e4af67d0a3e43a0fe4ddbd224100b910dc5bcdc8580b9fe39be46c910c6db",
+    "formal_runner_tests_file_sha256": "f442c339c930f6a3fbf4f0982aac8b1d2fec39653f39f11f9f3b00564a8b2447",
+    "pre_amendment_corrected_28_entry_fingerprint_sha256": "715788cb7a49c91da98ce2a0df034c30aa6f481b4025bf9e7201fd31d5b7ad59",
+    "historical_bundle_001_retained_at_explicit_inadmissible_paths": true,
+    "successor_bundle_required": true,
+    "successor_bundle_archive_path": "paper/control_plane/q3_official_api_preregistration_bundle_002.zip",
+    "successor_bundle_record_path": "paper/control_plane/q3_official_api_preregistration_bundle_002.json",
+    "successor_bundle_input_spec_path": "paper/control_plane/templates/q3_preregistration_bundle_input_spec_002.template.json",
+    "successor_bundle_must_include_this_amendment": true,
+    "successor_bundle_built_at_this_amendment": false,
+    "successor_bundle_externally_registered_at_this_amendment": false
+  },
+  "non_retroactivity": {
+    "a002k_modified": false,
+    "prior_amendment_catalog_pilot_or_receipt_modified_or_deleted": false,
+    "historical_bundle_001_original_path_continuity_preserved": false,
+    "historical_bundle_001_bytes_retained_and_hash_verified": true,
+    "pre_amendment_corrected_rebuild_001b_reclassified_as_numbered_successor": false,
+    "excluded_pilots_reclassified_as_confirmatory": false,
+    "formal_schedule_existed_at_this_amendment": false,
+    "q3_a003_existed_at_this_amendment": false
+  },
+  "authorization_scope": {
+    "new_api_calls_authorized_by_this_artifact": false,
+    "new_catalog_observation_calls_authorized_by_this_artifact": false,
+    "new_excluded_pilot_generation_authorized_by_this_artifact": false,
+    "formal_generation_authorized": false,
+    "schedule_creation_authorized": false,
+    "local_deterministic_numbered_successor_bundle_build_allowed": true,
+    "external_registration_requires_exact_verified_numbered_successor_bundle_and_human_action": true,
+    "credential_values_retained": false
+  },
+  "execution_freeze_gate": {
+    "fresh_pre_schedule_provider_catalogs_ready": true,
+    "historical_local_bundle_001_admissible": false,
+    "pre_amendment_corrected_rebuild_001b_admissible": false,
+    "verified_numbered_successor_preregistration_bundle_ready": false,
+    "external_preregistration_timestamp_ready": false,
+    "independent_archive_redownload_ready": false,
+    "hidden_fixture_independent_custodian_commitment_ready": false,
+    "independent_reviewer_commitment_1_ready": false,
+    "independent_reviewer_commitment_2_ready": false,
+    "q3_a003_ready": false,
+    "formal_model_generation_allowed": false,
+    "ready_for_schedule": false,
+    "schedule_creation_allowed": false,
+    "blocking_fields": [
+      "verified_numbered_successor_preregistration_bundle",
+      "external_preregistration_timestamp",
+      "independent_archive_redownload",
+      "hidden_fixture_independent_custodian_commitment",
+      "independent_reviewer_commitment_1",
+      "independent_reviewer_commitment_2",
+      "q3_official_api_amendment_003"
+    ]
+  },
+  "observability_at_freeze": {
+    "formal_official_api_generation_attempt_count_observed_in_workspace": 0,
+    "formal_schedule_exists": false,
+    "q3_a003_exists": false
+  },
+  "immutability_policy": {
+    "after_self_hash_freeze": "Do not edit this file. Preserve A002k, both retained pre-A002l bundle histories, and any numbered successor; bind external registration, independent commitments, and A003 only through successor artifacts.",
+    "prior_artifact_overwrite_allowed": false,
+    "prior_artifact_deletion_allowed": false
+  }
+}

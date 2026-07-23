@@ -3,6 +3,8 @@ Position/return calculation helpers.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
@@ -536,6 +538,110 @@ def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]
     return buy_exec, sell_exec
 
 
+def _build_cash_quote_resolver(price_frames: Mapping[str, pd.DataFrame] | None):
+    if not price_frames:
+        return None
+
+    cache: dict[str, dict[str, object] | None] = {}
+
+    def _load(code: str) -> dict[str, object] | None:
+        if code in cache:
+            return cache[code]
+        frame = price_frames.get(code)
+        if frame is None or frame.empty or COL_TRADE_DATE not in frame.columns:
+            cache[code] = None
+            return None
+        dates = pd.to_datetime(frame[COL_TRADE_DATE], errors="raise").dt.normalize().to_numpy()
+        if len(dates) > 1 and not bool(np.all(dates[:-1] < dates[1:])):
+            raise ConfigurationError(f"{code}: price frame dates must be strictly increasing and unique")
+        closes = pd.to_numeric(frame["close"], errors="coerce").to_numpy(dtype="float64", copy=False)
+        previous_closes = np.empty(len(closes), dtype="float64")
+        if len(closes):
+            previous_closes[0] = np.nan
+        if len(closes) > 1:
+            previous_closes[1:] = closes[:-1]
+        if "pre_close" in frame.columns:
+            supplied = pd.to_numeric(frame["pre_close"], errors="coerce").to_numpy(
+                dtype="float64", copy=False
+            )
+            previous_closes = np.where(np.isfinite(supplied), supplied, previous_closes)
+        meta: dict[str, object] = {
+            "dates": dates,
+            "open": pd.to_numeric(frame["open"], errors="coerce").to_numpy(dtype="float64", copy=False),
+            "high": pd.to_numeric(frame["high"], errors="coerce").to_numpy(dtype="float64", copy=False),
+            "low": pd.to_numeric(frame["low"], errors="coerce").to_numpy(dtype="float64", copy=False),
+            "close": closes,
+            "previous_close": previous_closes,
+            "volume": (
+                pd.to_numeric(frame["volume"], errors="coerce").to_numpy(dtype="float64", copy=False)
+                if "volume" in frame.columns
+                else None
+            ),
+            "stock_name": (
+                str(frame["stock_name"].iloc[0]).strip()
+                if "stock_name" in frame.columns and len(frame)
+                else ""
+            ),
+        }
+        cache[code] = meta
+        return meta
+
+    def resolve(code: str, trade_date: str) -> dict[str, object] | None:
+        meta = _load(code)
+        if meta is None:
+            return None
+        dates = meta["dates"]
+        assert isinstance(dates, np.ndarray)
+        target = np.datetime64(pd.Timestamp(trade_date).normalize(), "ns")
+        pos = int(np.searchsorted(dates, target, side="left"))
+        exact = pos < len(dates) and dates[pos] == target
+        mark_pos = pos if exact else pos - 1
+        if mark_pos < 0:
+            return None
+
+        close_values = meta["close"]
+        assert isinstance(close_values, np.ndarray)
+        if exact:
+            open_values = meta["open"]
+            high_values = meta["high"]
+            low_values = meta["low"]
+            previous_values = meta["previous_close"]
+            assert isinstance(open_values, np.ndarray)
+            assert isinstance(high_values, np.ndarray)
+            assert isinstance(low_values, np.ndarray)
+            assert isinstance(previous_values, np.ndarray)
+            volume_values = meta["volume"]
+            volume = (
+                float(volume_values[mark_pos])
+                if isinstance(volume_values, np.ndarray)
+                else np.nan
+            )
+            return {
+                "open": float(open_values[mark_pos]),
+                "high": float(high_values[mark_pos]),
+                "low": float(low_values[mark_pos]),
+                "close": float(close_values[mark_pos]),
+                "previous_close": float(previous_values[mark_pos]),
+                "volume": volume,
+                "stock_name": str(meta["stock_name"]),
+                "tradable": True,
+            }
+
+        last_close = float(close_values[mark_pos])
+        return {
+            "open": last_close,
+            "high": last_close,
+            "low": last_close,
+            "close": last_close,
+            "previous_close": last_close,
+            "volume": 0.0,
+            "stock_name": str(meta["stock_name"]),
+            "tradable": False,
+        }
+
+    return resolve
+
+
 def build_position_and_returns_cash_result(
     df: pd.DataFrame,
     *,
@@ -544,6 +650,7 @@ def build_position_and_returns_cash_result(
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
+    price_frames: Mapping[str, pd.DataFrame] | None = None,
 ) -> PositionAccountingResult:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
@@ -570,24 +677,28 @@ def build_position_and_returns_cash_result(
         max_single_position_pct=max_single_position_pct,
     )
 
-    open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
-    low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    quote_resolver = _build_cash_quote_resolver(price_frames)
+    copy_quotes = quote_resolver is not None
+    open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
+    low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
     trade_date_arr = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
     stock_code_arr = (
-        df["stock_code"].astype(str).str.strip().to_numpy(copy=False)
+        df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
         if "stock_code" in df.columns
         else None
     )
     stock_name_arr = (
-        df["stock_name"].astype(str).str.strip().to_numpy(copy=False)
+        df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
         if "stock_name" in df.columns
         else None
     )
     vol_arr = None
     if "volume" in df.columns:
-        vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+        vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(
+            dtype="float64", copy=copy_quotes
+        )
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
@@ -650,8 +761,26 @@ def build_position_and_returns_cash_result(
         tc=tc,
         cost_enabled=cost_enabled,
         max_single_position_ratio=max_single_position_ratio,
+        quote_resolver=quote_resolver,
         collect_arrays=True,
     )
+
+    if quote_resolver is not None:
+        df["open"] = open_arr
+        df["high"] = high_arr
+        df["low"] = low_arr
+        df["close"] = close_arr
+        if vol_arr is not None:
+            df["volume"] = vol_arr
+        if stock_code_arr is not None:
+            df["stock_code"] = stock_code_arr
+        if stock_name_arr is not None:
+            df["stock_name"] = stock_name_arr
+        suppressed = sim.get("suppressed_signal_indices", ())
+        if suppressed:
+            direction_values = direction.to_numpy(dtype=object, copy=True)
+            direction_values[list(suppressed)] = None
+            df[SIGNAL_COL_DIRECTION] = direction_values
 
     accounting = _apply_cash_accounting(
         shares_arr=sim["shares"],
@@ -710,6 +839,7 @@ def build_position_and_returns_cash_result(
             tc=tc,
             cost_enabled=False,
             max_single_position_ratio=max_single_position_ratio,
+            quote_resolver=quote_resolver,
             collect_arrays=False,
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan

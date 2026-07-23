@@ -42,7 +42,7 @@
     }
   },
   "corpus_role": "post-hoc exploratory natural LLM output corpus; not Q3 confirmatory test data",
-  "deterministic_results_sha256": "b9d89856035443f16d5723739d4d7a9b096e2abb856a4d0ca7442d8a1ba58d84",
+  "deterministic_results_sha256": "c355b9572bc45814ed77ac1bb831e75464af74bb5499653113d4900eb46345df",
   "evaluator_identity": {
     "files": [
       {
@@ -76,9 +76,9 @@
         "sha256": "681e3cea8a27765a3da0e599793fcece2bf31d622689983301260e72ef686e0a"
       },
       {
-        "bytes": 23431,
+        "bytes": 40006,
         "path": "tools/paper_natural_corpus_audit.py",
-        "sha256": "f324e9b806a7cce111672ff7f85db5c158eb53f858a6c4bded3dc3472dcbb8a4"
+        "sha256": "8c2b7ca9387c8461f5b25f7e5787fa42ad29423205e366300ec97f86ad58081c"
       },
       {
         "bytes": 1441,
@@ -1243,12 +1243,12 @@
     "selection_rule": "all non-private .py files below strategy_library/{builtin,custom,generated,validated}, excluding __init__.py and common.py"
   },
   "repository_identity": {
-    "commit": "8b292c66155442260b8fbf6398592440386baa31",
+    "commit": "c9ee7deae01acf47762ee83ea61b3b48855bd78e",
     "dirty": true,
-    "head_tree": "2912b423b4c311c9a5e367ea4ad15289186cc2d7",
-    "status_entry_count": 127,
-    "status_sha256": "8c0f361b1e32e85b0229c1d51adc0986650b739916e62b6f97888e31bcb19518",
-    "tracked_diff_sha256": "ca5f3230266ba9739f36d93153d50842b33aa74453b3363e80ea1ab58defe19d"
+    "head_tree": "65064b3221d74fec823c09d6741227767d4c2358",
+    "status_entry_count": 149,
+    "status_sha256": "8a76beaf66f193c40a06811f19037dd9418b37554ec18f1c473ae3c40b228da6",
+    "tracked_diff_sha256": "64dae68eadbfa3cc9f1a0f8b4ae1751a9a2bb06e5dae62331ba6d1e3df9e211e"
   },
   "rows": [
     {
@@ -1270,18 +1270,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "561ba25ec1c8ad40c61d4c17c593f237affb4c890f914669d4c032dc36d4947d",
@@ -1352,18 +1344,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "031cc6941495eac50db9f0daa9771d024679495329c08ae1a25033135065a8d5",
@@ -1434,18 +1418,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "60dc67b1b01b4be3e3b7a0abe9f9da3edb322fb83d861b82500077e274e35b65",
@@ -1516,17 +1492,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 1
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "812ad3163b302bfeffb2dafea0da995e4bafaec61bbe68c37eb2bdfd1634b359",
@@ -1593,18 +1562,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "e60c0e207584f976b0fe998ef280d7207e51a2c090c391f6dfd753953003ab86",
@@ -1675,18 +1636,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "5add579717e14c83406204ec6c6e4b800387856d276c892e01aa85e6b6945ae9",
@@ -1757,18 +1710,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "78df7974c6e1848a422980ed6fb40886c2132b46618f00f8e1f03d9c5512a724",
@@ -1839,15 +1784,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "760ee9141eed081738cc60e93e7703db7fa21728c3663eb9fc1bf8891745f329",
@@ -1909,18 +1849,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "752a185e2998447e02f2d962eb149553f6a1a2e7e3e07c90f623d8b136c298ab",
@@ -1991,18 +1923,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "0d667e05c5808a41291334b4cdc201c477bb90ed45c2843a5d4ce1d6b96e8d29",
@@ -2073,18 +1997,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "5723ab39ffadb0ecd3ddc11e8ab01a11e4e8ecc0e4bb1339f04c4240bee34336",
@@ -2155,18 +2071,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "8b5aa76c704c8d940f034f2112a99ef208bcbc641c645100f312a39723fc422e",
@@ -2237,18 +2145,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "45c2b2f540f22eba936adc72d7c23a654aa061a227ef3d5716fcbe62b7ed3a8f",
@@ -2319,18 +2219,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "9b234909232040d4f87d37559749bc4a5f4942143d0e394fd36f647d016beb90",
@@ -2401,18 +2293,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "091f30de007a5eb6947d560659bf52cc5edb4534897837c2e59037f680a3d817",
@@ -2483,18 +2367,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "33d6bcce5c5b166cea8e53358c55a5c35aa2a7d8dd93749c29632c46e1052771",
@@ -2565,15 +2441,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "1ca9eace36ed21a582a79ef5c0edb60215e28d561a2911261f4009415589a130",
@@ -2635,18 +2506,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "94f332cab1423458a5e53141fa578fc8bf7bc0bbed65e159beeb46bb18818cfd",
@@ -2717,18 +2580,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "a7cf075da9b04d25a8bd83ce66713cb19d049d26532b882350afba8ce5a8e477",
@@ -2799,18 +2654,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "b7b03f39a1d0fa8ae50c2c4107bab4a1ae75e1fcc43be1b6148092843960de31",
@@ -2881,18 +2728,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "153165eb89ec0f7c556580d6b609573e61a6b29b09ec06ad4b5008d2113e8756",
@@ -2963,18 +2802,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "a97505c48861e9b01c38f4f02f6b66fe0916733227846e57915011c9c0e98e7a",
@@ -3045,18 +2876,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "71a4175729f48914a632c19c465ae96355134c20be2eeace26fd3bfbbfce88e5",
@@ -3127,18 +2950,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "59783a5e9e7c6411a6e295c0bbbd5b56f6ab66a821fb51c39c83403d0cf2687a",
@@ -3209,18 +3024,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "d236011097efbe6964ce5f5d9dd6c1bce437bcf579a662fe99fb0719aa5cd3c2",
@@ -3291,18 +3098,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "8a4954457d280beb5a206d40ba01312aac03e618ba38d3e447b78aad2a60830b",
@@ -3373,18 +3172,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "8466f0144941c42aacea321622dd52ae9570f706efdd80ff19a4e345399db176",
@@ -3455,18 +3246,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "26a712b90e7228397a3a59368bc56d44c4bcf3b743edd85a179a864b7d013272",
@@ -3537,18 +3320,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "19e17aa0c56cec106f22e3b20a6a57203e729fc478f64c4d980784e92129ea75",
@@ -3619,18 +3394,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "b1cd97609060e6a2fb20334c9c93fd4595532c4de0d50825cb56dabc2fe4c2f6",
@@ -3701,18 +3468,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "d7505d089c90986187cc58a1b7a8393d0b763b630f1f72f17dcb7c891d5f29e2",
@@ -3783,15 +3542,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "f547fa5bfe895f4e100f4ab7c2ed479ce9ec4855cd63036b37f2c741de593603",
@@ -3853,18 +3607,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "6d29f907db3484b32fc8d3604f8a034f542e14cdd5a33a96605b32701590030e",
@@ -3935,18 +3681,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "3cbed7c0748c7d5f33b20fe1c1bf174820067922405936613786e2e58a834af9",
@@ -4017,18 +3755,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "8216436a777644233a0b274f7dd581df78f688cf0b6024f82922508c3d00439e",
@@ -4099,18 +3829,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "2a1499a8db4801d62589fdef81c2f9c06410d2a1b7c4ef26e02625ac1de50827",
@@ -4181,18 +3903,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "3f0e4ca5d746b8356394f5f52a6c09d1a5dd5510e1f103ea9ae69e6842a70b96",
@@ -4263,18 +3977,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "b82b409ec7215bbece8100c5ebceac1ae34e0a2829685d8ac7d939c715106716",
@@ -4345,18 +4051,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "5a9460355d24d8a7f183a0fb09942701483962a89ee243857b1f91d5bd836d7e",
@@ -4427,18 +4125,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "534ccb1e8902b9b42d6d242156f45005f7ac2d3caa17ae11cc6a1123edde262b",
@@ -4509,18 +4199,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "b2e56e1080da5c3a6f751da3844bac4b07cbc6f458502a8b63566c929c91e665",
@@ -4591,18 +4273,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "fdb43efb4b64fbac1936c35dbcd946db76dc0812d2560f2393f5e47534543aa2",
@@ -4673,18 +4347,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "40f3f9c807eff7aae674409e617b89133e43057e6cd4f7e7568c396fe9171a78",
@@ -4755,18 +4421,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "c14d52da6c21bc661f29bb43dd2f4335e50dbdade830a034345600f5f4bc5a18",
@@ -4837,15 +4495,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "bc940cad430f2297ff7848c085a585c8accabc7272c104ae8a98ced5bd4fb6a0",
@@ -4907,18 +4560,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "531332fd49c000c199af2cf8a6b45c37b17d88de5189a5e63357ac75abad5b2f",
@@ -4989,18 +4634,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "e8d434785fea2dd88ce8e08a1af1984740b496ddce29807065bc61f299ec930a",
@@ -5071,18 +4708,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "d0c7be63572261ee60c05b45fec1b737f847d31a9242958cde9f9d2e7ef7e900",
@@ -5153,18 +4782,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "1d7abd6a70ae69dddb3327cd32769c4a0c16bac7d6f8b4f170aca1f920cc33d3",
@@ -5235,18 +4856,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "e3bd2db4683e45516da6ad13c4501863cdbbe0e18e3f388b5e9e25bdda47e427",
@@ -5317,18 +4930,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "6b0afabe7a92942c07e22ce9024a2a486fb7fe836bff26c7e944fa3509ca3f5f",
@@ -5399,18 +5004,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "637253ab0c2332b3eab78e829e004628e00404e5b8bd33c80281f112d9bb6ea2",
@@ -5481,18 +5078,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "da09d23b996e33fb1e21294b9c71860d5b76c610edc95427cce104070c830d75",
@@ -5563,15 +5152,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "c65836387b38beaae1e729037ee6d3aa1fe56d5a10231a48cd9ebc446d7a070a",
@@ -5633,18 +5217,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "821346f6204c9bb46f1097e27bd9692123155c59ff088a217e8d4b1eae91449d",
@@ -5715,18 +5291,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "cae04af6adc52556d9dcadc64d1b446163d850128ca32cd8d146098f4e7c80ee",
@@ -5797,18 +5365,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "5d822bf1fefd85871f38a32b8b5de1c91efa2caf1de4beb766582589e30672fd",
@@ -5879,18 +5439,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [
-          "condition_without_fillna_false",
-          "condition_without_fillna_false"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 2
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "15a45c00e631088daf71681548ebe3fa13a71c15f04d384f0c4cba822ba4692c",
@@ -5961,15 +5513,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "da1880114e590615bfbfe27cd03a88c369fd3177b92747e2618b563024daba5a",
@@ -6031,15 +5578,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "0e83f2bc3b9c408ac812677d4706ef1713cd38411f2dfc350265589174623a80",
@@ -6098,15 +5640,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "3599c1c1da14c3cc0142fd10b040540654890eac2a238071d1ecaa1abb943e44",
@@ -6165,15 +5702,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "709b2e2932adac9ff0e1ed06a6ab2e24427bfe15a1548960102518338e89540b",
@@ -6232,20 +5764,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 4,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write",
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "0f88d81ade53978f19ba7dd96169bcfda472e9d36c28589fafb74e227c62192c",
@@ -6321,18 +5843,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "8f1a9effce4a2306f663dc36596a6640b1d2a26e7848d5a9272e812074e93738",
@@ -6400,15 +5914,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "94deb33772c118cbdcba37a302d0335ac7873cdba1f13843b01286fc39ab10f2",
@@ -6467,15 +5976,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "ee00c28d35e90d75191e7be7fa43d4a4ddd2ec420bd14a9eaae458299795437c",
@@ -6535,18 +6039,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "15ebb447b0515d47b262bfa351166540a9d83d1bc7fef4b6bbf301d75dd13e87",
@@ -6614,18 +6110,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "5f168266ef84e9f458034cbbdf065d8d1d1a16594a99f0854a4c467bcbd57885",
@@ -6693,15 +6181,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "1f103e65a23438635df7480556fa687faac952837c22fd7df4cdc24e820b39b7",
@@ -6760,15 +6243,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "659e9403bd243cf410445f611154da65738feacbe7383c7a184be7fd9a6d2ba1",
@@ -6827,15 +6305,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "8d569572fd850bd1a8992408c9ec26ad8cffdaa22d62d2040657421ef106d101",
@@ -6894,15 +6367,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "319558c179923ea5a277205953c1e20a632c51abf0314110e118cef195590122",
@@ -6962,15 +6430,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "06733023c84f407cf3a2bf934de40448c0f8c0a7e71a9bdcfb60ccc1380662b6",
@@ -7030,18 +6493,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "0ef0046d08aa0577f94d0cac78f81c4a94ffabb63d35f4c37c41f299a41c2c50",
@@ -7110,15 +6565,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "3130cd3592c9c933ab058189f07addeb30898d425e57e109c50de93711c1330a",
@@ -7177,15 +6627,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "82ffa96ef47c9a521f4732608e9d9532886258c2899ace2b3def7a24130eadcd",
@@ -7245,15 +6690,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "4e3b3be4faa3f7f3ec46d325dbea90b54088565c405a493c72053921ee6785a9",
@@ -7312,15 +6752,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "6341bede19d886b0d9d651524467470142b86ebbc1c554e98db867eed3ff38b6",
@@ -7380,17 +6815,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 1,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "e21d2fec71cf1217f8c6d2b3549bbacde4e34e051daa640d4988ffe5d0ba4351",
@@ -7455,15 +6883,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "067c0d0a1023ae10a8b0fb95dc8a3685d03c962ad763b4d2d3f865c2dffeb7ff",
@@ -7522,15 +6945,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "ffefa8054bbb92dcfd00364b038084b20e8420f692a94e73d7f4bba5df36c90d",
@@ -7590,15 +7008,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "c7fda76f8648b640b436336ccf83bd0f68c372ce174ce9237c6e0814457d9ec5",
@@ -7658,15 +7071,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "786370657a64c7bde2fd48fc712ed86462a7b521cfd924f70db3ce167753b940",
@@ -7726,15 +7134,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "b2ad5ea74867caa3783b0f545f71d4858b0d2a66bf7333eec7fde7fe667f471f",
@@ -7794,15 +7197,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "8f9c106b02b193e2e115e8b8114b32fa3664f07e5c878d3e0d747b860228653b",
@@ -7862,15 +7260,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "03a9145d2f6f01c778e701fa4ee58025f4553721ca4876b03d6eb7c879316e51",
@@ -7929,15 +7322,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "ff93496f5b46712d79aa68277080a885669f06d330317ca822cbf2094e582009",
@@ -7996,15 +7384,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "fc6f46b7321ee613167dd51908d825bbe8b5059f6eb1aac7896f6e4e71772de5",
@@ -8064,18 +7447,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "0758c1056c2a64cd439a45a8152e6ee11e088c7b4d58ff072cfdffa0a5780490",
@@ -8144,15 +7519,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "5cac0dffca6dc8570d9c156cfef7e67c905288d8cd4920e60cf02b482cd7cfe1",
@@ -8212,15 +7582,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "cc72c2027aea9440d46e6c52f46d98c0d97647e2864a83cfe04aec5174562f78",
@@ -8279,15 +7644,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "087a73c6f89a54278d33759aee62f6f51bc0c09cbafb72d068897a95d5e66065",
@@ -8347,15 +7707,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "e1277b30f08dcb3f9ae54697b81ac581a72d383b600fb94e17b77f4530d3470a",
@@ -8415,15 +7770,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "e8a1a317ca2fbb3c54e5c3ad60832434463772cf38b11b86d32ee7168a19535a",
@@ -8483,15 +7833,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "997c8117858953033c568401e681e9f8e1ac3b2859716109dc46456dd3004b87",
@@ -8551,15 +7896,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "691172b4620ac7d9813e171d32234a5bc16f106ea714cc7ae69af554205cedb7",
@@ -8618,15 +7958,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "d76ad5b294068e07cff28588b24e95dd41a11f3a6ec992d7204d3d5c8ec44c49",
@@ -8685,15 +8020,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "ef1f26cce08819befcf4439a429c186c2dfe61c39b593d3c75e6e6b911dff832",
@@ -8753,15 +8083,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "750c00d4f891ed44a018f9bb727ee1c7586549c40fde9758b45177c3024780ee",
@@ -8821,15 +8146,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "5a13869dbd6554e0881806c2abde2458b1001e9fa4237b19f78aa2134ff5ecee",
@@ -8889,15 +8209,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "bf70647d67fc79a353abf2d2f22481a2f55bee12ab8c8f25badce19d048673aa",
@@ -8957,15 +8272,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "85201570b2ce5f7996cb005f476891fe259996e401b2ff5f22329aa58bd5daa5",
@@ -9024,15 +8334,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "bea71a126b9a8fb9145c5f02a76c932f49c7f6caf7c53fe09c34fb2a855f9333",
@@ -9092,15 +8397,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "30f1ac0ef6296827a4f6af39a8ef28a6ae8152abef5bb6ec040577f7383dd1ac",
@@ -9160,15 +8460,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "d95d9a50b1ece4407e5c94b95a86c00ac7b2bf41427270b647b6a5391474b3ce",
@@ -9228,15 +8523,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "ebb4bf8d93a8fe2105d22bf1f3ae34da21d9106ea2dad279130a65914de00069",
@@ -9295,15 +8585,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "bf328fa5bde197ccb715a394a065dee28704e9f4b8d5587709b9832fb0dcac84",
@@ -9363,15 +8648,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "c1f0b39bdf81c013130ccda469003f448e7e2ebecd0be43ea4b90c11dc56e7fc",
@@ -9431,15 +8711,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "a4bca3ec24079375c602fae156199fbbc3946fa7851c9a1dc389e0a5b839a974",
@@ -9499,15 +8774,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "8fa65bd6e75ccb564875e8089a0187639edf68cf14591e824a0e74b3815ce505",
@@ -9567,15 +8837,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "7e9744bb3917a381fed3d6c5b9d4d98313ef16708c78d1fdcf7d13a8443cf0f5",
@@ -9635,15 +8900,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "f9f6386d6bb478ba75b54e748052f6a2d086152734c9d8254f8b514f91a924e1",
@@ -9703,15 +8963,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "b7bf8b08483039a48dc1820a39762772aef0cac4e4dcaf881598b1ca610bf2e3",
@@ -9770,15 +9025,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "c659b5d8ee450fbb0e6e0c50cadf040af2ce1c0d03a5e0a0e9477a056b025840",
@@ -9838,15 +9088,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "945f8d9ec049f2deb2e5d2f9cdba5908129b6566580dfaf5c55d43191a4352ba",
@@ -9905,15 +9150,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "41e40923db3b6fd404bf368824eca5206eee6ca15a695a41830053621f7df782",
@@ -9972,15 +9212,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "b0e6dcd259ac2134e94a93bf54b0894fd3dd11f1d6ee78c3c2a5dd379ab0cf27",
@@ -10040,15 +9275,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 1,
       "result_sha256": "d77301482b6aa5492e4fc1d487d536a64691916cd139047530fa360be90b0800",
@@ -10108,15 +9338,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 0,
         "full_conformance": true,
-        "issue_codes": [],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": true,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 2,
       "result_sha256": "0b78c40e8cb8628d060b9bb864aebe670ceacbfc469e51e0b88bb14ae9f7e0b1",
@@ -10176,18 +9401,10 @@
         "v1_strategy_binding_present": false
       },
       "original_evaluation": {
-        "error_issue_count": 2,
         "full_conformance": false,
-        "issue_codes": [
-          "direct_standard_signal_write",
-          "direct_standard_signal_write"
-        ],
-        "security_error": "",
         "security_ok": true,
         "static_contract_ok": false,
-        "syntax_error": "",
-        "syntax_ok": true,
-        "warning_issue_count": 0
+        "syntax_ok": true
       },
       "replicate": 3,
       "result_sha256": "fcee0ed9dc85121db225fb9060f26a00d4788b9d8560b4a36cce91eb91ddd173",
@@ -10254,5 +9471,10 @@
     "python_version": "3.12.5"
   },
   "schema_version": 2,
+  "source_corpus": {
+    "manifest_path": "paper/control_plane/generated_sources/manifest.json",
+    "manifest_sha256": "249f18589b7bbc263184c404a80be625e9704f62dc355609cbf8a0250e8d5d06",
+    "mode": "generated_source_manifest"
+  },
   "status": "complete"
 }
