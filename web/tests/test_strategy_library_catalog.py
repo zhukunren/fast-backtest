@@ -19,6 +19,13 @@ def test_default_library_root_is_inside_web_subsystem():
     assert library.LIBRARY_ROOT == ROOT / "web" / "strategy_library"
 
 
+def test_admin_control_surface_is_not_registered():
+    routes = {rule.rule for rule in app.url_map.iter_rules()}
+
+    assert "/admin" not in routes
+    assert not any(route.startswith("/api/admin/") for route in routes)
+
+
 def _write_strategy_module(module_path: Path, body: str) -> None:
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(body, encoding="utf-8")
@@ -449,6 +456,7 @@ def test_index_can_force_legacy_template_even_when_vue_manifest_exists(tmp_path,
 
 def test_frontend_visualization_panels_register_required_echarts_modules_and_payload_fallbacks():
     root = Path(__file__).resolve().parents[1]
+    app_source = (root / "frontend" / "src" / "App.vue").read_text(encoding="utf-8")
     echarts_source = (root / "frontend" / "src" / "lib" / "echarts.ts").read_text(encoding="utf-8")
     detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
     compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
@@ -523,7 +531,11 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert catalog_page_source.count('type="date"') == 2
     assert "date_overrides" in catalog_page_source
     assert "stopBacktestPolling" in catalog_page_source
-    assert "CompareToolbar" not in catalog_page_source
+    assert "CompareToolbar" in catalog_page_source
+    assert '@toggle-compare="toggleCompare"' in catalog_page_source
+    assert "StrategyComparePage" in app_source
+    assert "kind: 'compare'" in app_source
+    assert "AdminPage" not in app_source
     assert "log-service-card" not in catalog_page_source
     assert "strategy-record" in card_source
     assert "record-metric" in card_source

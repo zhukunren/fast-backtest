@@ -3,24 +3,38 @@ import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } fr
 import StrategyLibraryPage from './features/catalog/StrategyLibraryPage.vue'
 
 const StrategyDetailPage = defineAsyncComponent(() => import('./features/detail/StrategyDetailPage.vue'))
+const StrategyComparePage = defineAsyncComponent(() => import('./features/compare/StrategyComparePage.vue'))
 
 type AppRoute =
   | { kind: 'catalog' }
   | { kind: 'detail'; name: string }
+  | { kind: 'compare'; names: string[] }
 
-const route = ref<AppRoute>(resolveRoute(window.location.pathname))
+const route = ref<AppRoute>(resolveRoute(window.location.pathname, window.location.search))
 
 watchEffect(() => {
-  document.title = route.value.kind === 'detail' ? '策略回测结果' : '策略库'
+  document.title = route.value.kind === 'detail'
+    ? '策略回测结果'
+    : route.value.kind === 'compare'
+      ? '策略对比'
+      : '策略库'
 })
 
-function resolveRoute(pathname: string): AppRoute {
+function resolveRoute(pathname: string, search = ''): AppRoute {
   const match = pathname.match(/^\/strategy\/([^/]+)\/?$/)
   if (match?.[1]) {
     return {
       kind: 'detail',
       name: safeDecodeURIComponent(match[1]),
     }
+  }
+  if (/^\/compare\/?$/.test(pathname)) {
+    const params = new URLSearchParams(search)
+    const names = params.getAll('names')
+      .flatMap(value => value.split(','))
+      .map(value => value.trim())
+      .filter((value, index, values) => value && values.indexOf(value) === index)
+    return { kind: 'compare', names }
   }
   return { kind: 'catalog' }
 }
@@ -34,7 +48,7 @@ function safeDecodeURIComponent(value: string): string {
 }
 
 function syncRoute() {
-  route.value = resolveRoute(window.location.pathname)
+  route.value = resolveRoute(window.location.pathname, window.location.search)
 }
 
 onMounted(() => window.addEventListener('popstate', syncRoute))
@@ -53,8 +67,15 @@ onBeforeUnmount(() => window.removeEventListener('popstate', syncRoute))
       </nav>
     </header>
 
-    <main class="site-main" :class="{ 'site-main-catalog': route.kind === 'catalog' }">
+    <main
+      class="site-main"
+      :class="{
+        'site-main-catalog': route.kind === 'catalog',
+        'site-main-compare': route.kind === 'compare',
+      }"
+    >
       <StrategyDetailPage v-if="route.kind === 'detail'" :name="route.name" />
+      <StrategyComparePage v-else-if="route.kind === 'compare'" :names="route.names" />
       <StrategyLibraryPage v-else />
     </main>
   </div>

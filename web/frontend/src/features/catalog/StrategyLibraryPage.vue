@@ -3,7 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import { fetchLibraryCatalog } from '../../api/library'
 import type { BacktestProgress, LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
+import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
+
+const MAX_COMPARE_ITEMS = 4
+const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
 
 const loading = ref(true)
 const actionPending = ref(false)
@@ -13,6 +17,7 @@ const searchQuery = ref('')
 const familyFilter = ref('all')
 const statusFilter = ref('all')
 const sortMode = ref('return_desc')
+const selectedCompareNames = ref<string[]>(readCompareSelection())
 const backtestProgress = ref<BacktestProgress>({ running: false })
 const backtestMessage = ref('')
 const runDialogOpen = ref(false)
@@ -28,6 +33,12 @@ let awaitingBacktestCompletion = false
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
 const overview = computed(() => catalog.value?.overview)
+const selectedCompareItems = computed<StrategyLibraryItem[]>(() => {
+  const itemByName = new Map(items.value.map(item => [item.name, item]))
+  return selectedCompareNames.value
+    .map(name => itemByName.get(name))
+    .filter((item): item is StrategyLibraryItem => Boolean(item))
+})
 const filteredItems = computed<StrategyLibraryItem[]>(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const rows = items.value.filter((item) => {
@@ -97,12 +108,81 @@ const backtestStatusText = computed(() => {
   if (elapsed > 0) parts.push(`${elapsed.toFixed(0)} 秒`)
   return parts.join(' · ')
 })
-const runDialogTitle = computed(() => runTargets.value.length === 1 ? '回测策略' : `回测全部 ${runTargets.value.length} 个策略`)
+const compareStatusText = computed(() => {
+  const count = selectedCompareItems.value.length
+  return count < 2
+    ? `已选 ${count} / ${MAX_COMPARE_ITEMS} · 至少选择 2 个`
+    : `已选 ${count} / ${MAX_COMPARE_ITEMS} · 可以开始对比`
+})
+const compareBacktestStatusText = computed(() => {
+  if (actionPending.value) return '正在提交回测'
+  if (backtestProgress.value.running) return backtestStatusText.value || '回测运行中'
+  return '回测空闲'
+})
+const canOpenCompare = computed(() => selectedCompareItems.value.length >= 2)
+const canRunSelected = computed(() => selectedCompareItems.value.length > 0 && !backtestBusy.value)
+const canRunAll = computed(() => !loading.value && items.value.length > 0 && !backtestBusy.value)
+const runDialogTitle = computed(() => {
+  if (runTargets.value.length === 1) return '回测策略'
+  if (runTargets.value.length === items.value.length) return `回测全部 ${runTargets.value.length} 个策略`
+  return `回测已选 ${runTargets.value.length} 个策略`
+})
 const runDialogTargetText = computed(() => {
   if (runTargets.value.length !== 1) return `本次任务包含 ${runTargets.value.length} 个策略。`
   const item = runTargets.value[0]
   return item?.title || item?.name || ''
 })
+
+function readCompareSelection(): string[] {
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
+    if (!Array.isArray(stored)) return []
+    return stored
+      .map(value => String(value || '').trim())
+      .filter((value, index, values) => value && values.indexOf(value) === index)
+      .slice(0, MAX_COMPARE_ITEMS)
+  } catch {
+    return []
+  }
+}
+
+function persistCompareSelection() {
+  try {
+    window.sessionStorage.setItem(COMPARE_SELECTION_KEY, JSON.stringify(selectedCompareNames.value))
+  } catch {
+    // Selection persistence is optional in restricted browser contexts.
+  }
+}
+
+function pruneCompareSelection() {
+  const knownNames = new Set(items.value.map(item => item.name))
+  selectedCompareNames.value = selectedCompareNames.value.filter(name => knownNames.has(name))
+}
+
+function toggleCompare(name: string) {
+  if (selectedCompareNames.value.includes(name)) {
+    selectedCompareNames.value = selectedCompareNames.value.filter(selected => selected !== name)
+    return
+  }
+  if (selectedCompareNames.value.length >= MAX_COMPARE_ITEMS) return
+  if (!items.value.some(item => item.name === name)) return
+  selectedCompareNames.value = [...selectedCompareNames.value, name]
+}
+
+function removeCompareItem(name: string) {
+  selectedCompareNames.value = selectedCompareNames.value.filter(selected => selected !== name)
+}
+
+function clearCompareSelection() {
+  selectedCompareNames.value = []
+}
+
+function openComparePage() {
+  if (!canOpenCompare.value) return
+  const params = new URLSearchParams({ names: selectedCompareNames.value.join(',') })
+  window.history.pushState(window.history.state, '', `/compare?${params.toString()}`)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
 
 function numberOr(value: number | null | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -141,6 +221,7 @@ async function loadCatalog() {
   error.value = ''
   try {
     catalog.value = await fetchLibraryCatalog()
+    pruneCompareSelection()
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
@@ -148,11 +229,12 @@ async function loadCatalog() {
   }
 }
 
-function openBacktestDialog(item?: StrategyLibraryItem) {
+function openBacktestDialog(target?: StrategyLibraryItem | StrategyLibraryItem[]) {
   if (backtestBusy.value) return
-  const targets = item ? [item] : items.value.slice()
+  const targets = Array.isArray(target) ? target.slice() : target ? [target] : items.value.slice()
   if (!targets.length) return
   runTargets.value = targets
+  const item = targets.length === 1 ? targets[0] : undefined
   const useActualWindow = item?.cache_date_source === 'override'
   runStartDate.value = item
     ? normalizeDateInput(useActualWindow ? item.cache_actual_start_time : item.start_time)
@@ -274,6 +356,8 @@ function stopBacktestPolling() {
   window.clearInterval(backtestPollTimer)
   backtestPollTimer = null
 }
+
+watch(selectedCompareNames, persistCompareSelection, { deep: true })
 
 watch(runDialogOpen, async (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
@@ -400,6 +484,21 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <CompareToolbar
+      v-if="selectedCompareItems.length"
+      :items="selectedCompareItems"
+      :status-text="compareStatusText"
+      :backtest-status-text="compareBacktestStatusText"
+      :can-open-compare="canOpenCompare"
+      :can-run-selected="canRunSelected"
+      :can-run-all="canRunAll"
+      @remove="removeCompareItem"
+      @clear="clearCompareSelection"
+      @open-compare="openComparePage"
+      @run-selected="openBacktestDialog(selectedCompareItems)"
+      @run-all="openBacktestDialog()"
+    />
+
     <div v-if="loading" class="strategy-table-shell strategy-skeleton" aria-label="正在加载策略">
       <div v-for="index in 6" :key="index" class="skeleton-row"><span></span><span></span><span></span></div>
     </div>
@@ -435,7 +534,10 @@ onBeforeUnmount(() => {
           :item="item"
           :running="backtestProgress.running && backtestProgress.current === item.name"
           :run-disabled="backtestBusy"
+          :selected-for-compare="selectedCompareNames.includes(item.name)"
+          :compare-disabled="selectedCompareNames.length >= MAX_COMPARE_ITEMS"
           @run="openBacktestDialog(item)"
+          @toggle-compare="toggleCompare"
         />
       </div>
     </section>

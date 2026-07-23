@@ -339,6 +339,11 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.strategy-record.is-selected:not(.is-active) {
+  background: #f7f9fd;
+  box-shadow: inset 3px 0 0 #5879a8;
+}
+
 .strategy-record > div {
   min-width: 0;
   padding: 16px 12px;
@@ -589,6 +594,39 @@
 .record-actions {
   align-items: stretch;
   gap: 4px;
+}
+
+.record-compare-option {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #ffffff;
+  color: #667180;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.record-compare-option.is-selected {
+  border-color: #7894bc;
+  background: #edf3fb;
+  color: var(--accent);
+}
+
+.record-compare-option:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.record-compare-option input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .strategy-index .library-run-button {

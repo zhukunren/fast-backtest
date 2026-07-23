@@ -6,10 +6,13 @@ const props = defineProps<{
   item: StrategyLibraryItem
   running: boolean
   runDisabled: boolean
+  selectedForCompare: boolean
+  compareDisabled: boolean
 }>()
 
 const emit = defineEmits<{
   run: [name: string]
+  toggleCompare: [name: string]
 }>()
 
 const title = computed(() => props.item.title || props.item.name)
@@ -79,10 +82,14 @@ function formatCount(value?: number | null): string {
 function requestBacktest() {
   emit('run', props.item.name)
 }
+
+function requestCompare() {
+  emit('toggleCompare', props.item.name)
+}
 </script>
 
 <template>
-  <article class="strategy-record" role="row" :class="{ 'is-active': running }">
+  <article class="strategy-record" role="row" :class="{ 'is-active': running, 'is-selected': selectedForCompare }">
     <div class="record-primary" role="cell">
       <div class="record-rank" aria-hidden="true">{{ String(item.rank || '').padStart(2, '0') }}</div>
       <div class="record-identity">
@@ -143,6 +150,16 @@ function requestBacktest() {
     </div>
 
     <div class="record-actions" role="cell">
+      <label class="record-compare-option" :class="{ 'is-selected': selectedForCompare }">
+        <input
+          type="checkbox"
+          :checked="selectedForCompare"
+          :disabled="compareDisabled && !selectedForCompare"
+          :aria-label="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"
+          @change="requestCompare"
+        />
+        <span>{{ selectedForCompare ? '已选' : '对比' }}</span>
+      </label>
       <button
         class="library-run-button"
         type="button"
