@@ -67,6 +67,7 @@ The Web UI opens on the strategy catalog, where individual or all-strategy
 backtests can be started with an optional date range. Select a strategy to
 inspect its metrics, equity curve, return analysis, holdings, and execution
 records; rerun and export actions also remain available on the detail page.
+Select two to four strategies in the catalog to open the comparison workspace.
 
 For the production Web frontend:
 
@@ -76,7 +77,8 @@ npm ci
 npm run build
 ```
 
-Full-edition docs are in `docs/full/README.md`.
+The maintained product boundary is in `docs/PRODUCT_BOUNDARY.md`; full-edition
+docs are in `docs/full/README.md`.
 For generated-strategy research, Codex is the only active agent. Use
 `tools/codex_strategy.py` for trusted-local backtest/validation workers with
 `--n-jobs auto` to use all available CPU cores, and use

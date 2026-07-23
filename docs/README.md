@@ -1,13 +1,14 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-16
+Last verified: 2026-07-24
 
 本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
 
 ## Read First
 
 - `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
+- `docs/PRODUCT_BOUNDARY.md` - 当前产品保留面、排除面、变更规则和验收命令。
 - `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
 - `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex-only 策略生成、sealed protocol 预注册、campaign 与 holdout 主合同。
