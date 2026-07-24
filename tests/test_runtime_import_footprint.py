@@ -34,6 +34,8 @@ OPTIONAL_MODULES = {
     "backtest.evaluation.topn_signal_segments",
     "backtest.fixed_rebalance_runner",
     "backtest.netvalue.cash_execution",
+    "backtest.netvalue.cash_lifecycle",
+    "backtest.netvalue.cash_quotes",
     "backtest.single_runner",
     "backtest.slot_broker",
     "backtest.static_allocation",

@@ -28,7 +28,6 @@ from .cost_helpers import (
     _resolve_slot_like_single_position_ratio,
     _trade_cost_rates_from_config,
 )
-from .cash_quotes import build_cash_quote_resolver
 from .result import PositionAccountingResult
 
 class NetValueRuntime:
@@ -553,6 +552,7 @@ def build_position_and_returns_cash_result(
     基于现金/持仓的净值计算（含交易成本与股数）。
     """
     from .cash_lifecycle import simulate_cash_execution
+    from .cash_quotes import build_cash_quote_resolver
 
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
