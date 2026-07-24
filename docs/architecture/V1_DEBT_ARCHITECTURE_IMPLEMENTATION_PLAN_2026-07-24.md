@@ -1,0 +1,836 @@
+# V1 清债与架构优化实施方案
+
+Status: active
+Created: 2026-07-24
+Scope: V1 + Web + `src/jshs`
+Execution mode: sequential small PRs
+
+本文是后续新对话实施清债和架构优化的活动执行合同。它不替代
+`CURRENT_ARCHITECTURE.md` 的架构事实源，也不替代
+`MAINTAINABILITY_DEBT_REGISTER.md` 的债务棘轮；本文负责规定实施顺序、
+每个工作包的边界、验证命令、完成条件和无法取得额外数据时的证据边界。
+
+---
+
+## 1. 目标
+
+在不增加外部数据、不新增 engine/run mode、不改变既有交易语义的前提下，完成以下工作：
+
+1. 让当前 HEAD 的测试、覆盖率、性能和工作树身份形成新鲜、可核验的基线。
+2. 修复 V1 已识别的资源生命周期和测试基础设施问题。
+3. 为核心交易、状态机、并发隔离和前端状态流补足可用现有 fixture 完成的安全网。
+4. 拆分低风险大文件，收紧 Web、app、data 内部职责。
+5. 分阶段拆分四个最高优先级核心函数，降低复杂度和状态耦合。
+6. 扩大分组覆盖率和渐进 Mypy 边界，建立只降不升的产品代码债务指标。
+7. 明确无法验证的真实数据偏差与发布证据，不用合成数据冒充真实数据认证。
+
+本文追求的是行为等价、资源所有权明确、回归可定位和预算持续下降，不追求目录美化或一次性“清零”。
+
+---
+
+## 2. 现实约束与证据边界
+
+### 2.1 当前可用条件
+
+- 当前 Git 仓库、现有源码、配置和测试。
+- `tests_support/fixtures/offline_smoke` 及仓库已有合成/离线 fixture。
+- 已存在的 perf/hotpath baseline。
+- 现有 V1/Web 单元、集成、离线 E2E、artifact 和缓存测试。
+- 本机可用的 Python/Node 工具链。
+
+### 2.2 当前不可用条件
+
+- 新的 point-in-time 股票池、历史指数成分、退市样本或企业行动数据。
+- 新的固定真实行情快照或可用于新旧版本 A/B 的额外数据集。
+- 新的券商/模拟盘成交记录。
+- 可替代真实数据的外部基准结果。
+
+### 2.3 明确延期的事项
+
+以下事项标记为 `deferred_external_data`，不属于本轮完成条件：
+
+- 幸存者偏差、历史成分生效、退市覆盖和企业行动的完整实证审计。
+- 固定真实数据新旧版本 A/B。
+- 基于真实数据的配对 RSS 认证。
+- 用券商或模拟盘记录校准成交、滑点和容量模型。
+- 依赖新增真实数据的结果 oracle。
+
+处理规则：
+
+- 不为这些事项伪造“通过”证据。
+- 不用现有合成 fixture 宣称完成真实数据偏差审计。
+- 不因这些事项阻塞可由现有 fixture 验证的结构清债。
+- 在最终报告中保留 `deferred_external_data`，并明确当前结果不是生产资金认证。
+- 将来数据条件具备时，另立独立验收项目，不回填或改写本轮历史证据。
+
+### 2.4 本轮仍可严格验证的内容
+
+- 同一输入下的行为等价和确定性。
+- 交易日期排序、T+1、窗口末处理、停牌/无量/涨跌停等既有合同。
+- 现金、持仓、订单、成交和净值之间的不变量。
+- serial/parallel、panel/逐股等已有离线路径的一致性。
+- cache/artifact 的所有权、异常清理、原子发布和损坏拒绝。
+- 配置、缓存和 session 的进程内隔离。
+- 当前离线 fixture 上的性能与 RSS 回归。
+- Web 后端合同、前端纯函数、组件和异步状态流。
+
+---
+
+## 3. 范围
+
+### 3.1 纳入
+
+- `app/`
+- `backtest/`
+- `config/`
+- `core/`
+- `data/`
+- `integrations/` 中仍被 V1 保留的兼容入口
+- `runtime_lifecycle/`
+- `src/jshs/`
+- `strategies/`
+- `strategy_library/`
+- `tests/`、`tests_support/`
+- `tools/` 中 V1 验证与门禁工具
+- `trading/`
+- `web/` 和 `web/frontend/`
+
+### 3.2 排除
+
+- `projects/engine_v2/`
+- `projects/engine_v3/`
+- 新 engine、新 run mode、新缓存层和新数据源
+- 策略收益优化、候选搜索和参数调优
+- 公开 API 功能扩张
+- 真实资金生产认证
+- 与本轮清债无关的全仓改名、格式化或目录搬迁
+
+若工作包意外需要修改 V2/V3，立即停止并将该依赖记录为边界问题，不得顺手处理。
+
+---
+
+## 4. 起始事实与重新基线要求
+
+2026-07-24 只读审计得到以下参考值：
+
+- V1/Web：`1518 passed`，耗时 `143.72s`。
+- Ruff 通过。
+- V1 contract Mypy 和 `src/jshs` Mypy 通过。
+- maintainability audit：硬超限 `0`；500 行存量为 `68` 个文件 / `53,079` 行。
+- complexity audit：硬热点 `0`；复杂度 15 热点 `41` 个 / excess `216` / max `29`。
+- 手工产品代码统计约有 `32` 个运行时文件超过 500 行。
+- 前端没有 `*.test.*` 或 `*.spec.*`，`package.json` 没有 test script。
+- 仓库中最新可见完整 full-gate 报告属于旧提交，不证明当前 HEAD。
+
+这些数字只用于说明起点，不是后续 PR 可直接引用的正式基线。`WP-00` 必须在实际开始实施的 clean HEAD 上重新测量，并将新结果写入本文件的进度表。若新结果不同，以 `WP-00` 的同 SHA 报告为准。
+
+`MAINTAINABILITY_DEBT_REGISTER.md` 已记录本次实施前扫描值，但它不替代 clean HEAD
+基线；在 `WP-00` 后必须用同 SHA 审计结果同步更新。
+
+---
+
+## 5. 总体实施规则
+
+### 5.1 PR 规则
+
+- 一个 PR 只处理一个工作包或一个工作包中的一个明确阶段。
+- 文件搬迁、行为修改、性能优化不得混在同一个 PR。
+- 纯结构 PR 不改变公开签名、异常类型、错误文本、日志 TAG、DataFrame schema、列顺序、dtype、排序键或结果原因文本。
+- 行为修复必须先有失败测试，并独立于结构拆分提交。
+- 不增加永久 compatibility wrapper、双实现、feature flag 或动态 registry。
+- 不引入万能 `Context`、`Manager`、`Service` 或无明确领域含义的 `utils.py`。
+- 新的状态对象必须最小、类型明确，并区分只读输入、可变状态和诊断结果。
+- 不删除测试来降低行数，不按任意行号切分测试文件。
+- 不提高复杂度、文件行数、runtime import、性能或 RSS 预算。
+- 指标改善后，必须在同一 PR 下调精确棘轮，不能留下 stale budget。
+- 结构 PR 中禁止更新 perf/hotpath baseline；若确需更新，另开证据充分的 baseline PR。
+
+### 5.2 确定性规则
+
+- 文件列表继续使用 case-insensitive 排序。
+- 所有 shift/rolling 前继续按 `trade_date` 排序。
+- 新增集合到列表的转换必须显式稳定排序。
+- serial/parallel 结果必须在领域可观察输出上保持一致。
+- 不依赖 dict/set 的偶然迭代顺序生成 order id、slot id 或报告行。
+
+### 5.3 完成定义
+
+一个工作包只有同时满足以下条件才可标记 `completed`：
+
+1. 代码和测试边界符合工作包描述。
+2. 聚焦测试通过。
+3. 本文验证矩阵要求的所有命令通过。
+4. Git diff 中没有无关改动、生成缓存或本地凭据。
+5. 相关预算没有上升，改善后的预算已下调。
+6. 本文件进度表记录 commit、验证命令和证据路径。
+7. 文档事实与代码一致。
+
+---
+
+## 6. 分阶段工作包
+
+工作包按顺序执行。除明确写明可并行外，不应跳过前置工作包。
+
+### 实施前置：计划进入版本历史
+
+`WP-00` 要求 clean HEAD，因此本方案和两个索引必须先进入版本历史：
+
+- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md`
+- `docs/architecture/README.md`
+- `docs/README.md`
+
+如果新对话开始时这三份文档仍未提交：
+
+- 先检查 dirty worktree 的精确文件列表。
+- 只有在 dirty 内容恰好是上述三份计划文档，且用户明确要求提交时，才创建 docs-only 计划采纳提交。
+- 如果还有任何其他未提交内容，保留原状并报告；不得自动 stash、restore、reset 或把无关改动混入计划提交。
+- 计划提交完成且工作树 clean 后，才开始 `WP-00`。
+
+该 docs-only 提交不代表任何清债工作包已经完成。
+
+### Phase 0：冻结当前事实
+
+#### WP-00：clean HEAD 基线
+
+类型：只读验证，不改生产代码。
+
+操作：
+
+```powershell
+git status --short
+git rev-parse HEAD
+python tools/audit_full_release.py
+python tools/audit_ci_constraints.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python -m mypy --config-file mypy-v1-contracts.ini
+python -m mypy src/jshs
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-baseline-<short-sha>.json
+```
+
+验收：
+
+- 开始时工作树 clean。
+- full-gate 报告 `status=completed`、`ok=true`、`identity_stable=true`。
+- 报告 commit 等于 `git rev-parse HEAD`。
+- 记录测试数、覆盖率、maintainability、complexity、perf、hotpath、runtime import 和前端 bundle 数据。
+- 更新本文件进度表以及 `MAINTAINABILITY_DEBT_REGISTER.md` 的当前数字。
+
+停止条件：
+
+- 任一 required gate 失败时，不进入后续结构工作。
+- 对每个失败建立独立的 `WP-00-FIX-nn`，先恢复基线。
+- 不允许用旧报告、提高阈值或刷新性能 baseline 使基线变绿。
+
+#### WP-01：full-gate 证据新鲜度校验
+
+类型：低风险工具和 CI 改进。
+
+目标：避免仓库继续引用不属于当前 commit 的完整门禁报告。
+
+实施：
+
+- 增加一个小型报告校验入口，验证 profile、required steps、Git SHA、dirty 状态和 identity stability。
+- CI 生成 `ci-<full-sha>.json` 后立即校验，再上传 artifact。
+- 本地 dirty 报告可以诊断，但不得标记为 release evidence。
+- 不使用可变 `latest.json` 作为发布证据。
+
+验收：
+
+- 错误 SHA、dirty、缺 step、失败 step 和不稳定 identity 都返回非零。
+- 当前 SHA 的 clean 完整报告通过。
+- 该工具本身有单元测试。
+
+#### WP-02：pytest 临时目录和默认收集范围
+
+类型：低风险测试基础设施。
+
+实施：
+
+- 修复 `_pytest_tmp` 中 `tmp_path_*` 历史目录积累。
+- session 使用单一、可识别的 `run_<id>` 根目录，并避免并发运行互删。
+- 删除失败输出明确路径；CI 中失败，本地至少发出 warning。
+- 尊重显式 `--basetemp`，不得回退到用户 Home。
+- 让根 `pytest` 默认收集 `tests` 和 `web/tests`，或在唯一入口中显式保证二者都被收集；不得维持两个含义不同的“全量测试”。
+
+验收：
+
+- 连续两次运行后顶层不新增孤立 `tmp_path_*`。
+- active、stale、非法路径、并发 run 和删除失败路径均有测试。
+- 全量测试数量与显式执行 `tests web/tests` 一致。
+
+### Phase 1：先补安全网和资源所有权
+
+#### WP-10：batch shared cache 生命周期
+
+类型：聚焦行为修复，优先级最高。
+
+目标文件：`backtest/engine_batch.py`。
+
+问题：`owned_shared_cache.cleanup()` 位于正常返回末尾；创建 shared cache 后发生异常时可能漏清理。
+
+实施：
+
+- 明确外部注入 cache 与函数内部创建 cache 的所有权差异。
+- 用 `try/finally`、小型 owner 对象或 `ExitStack` 保证 owned cache 恰好清理一次。
+- worker 仍只能 attach/read，不能获得 cleanup 权限。
+- cleanup 失败保留原始业务异常，并记录结构化告警。
+
+验收：
+
+- 正常结束、panel 提前返回、market-rank 异常、并行异常和 cleanup 自身异常均有测试。
+- 外部 cache 不被关闭。
+- owned cache 在所有退出路径恰好 cleanup 一次。
+- runtime import footprint 不增长。
+
+#### WP-11：核心函数 characterization tests
+
+类型：只加测试，不改生产行为。
+
+目标函数：
+
+- `backtest.metrics.engine_metrics_trade_ops.build_trades_result_from_signals`
+- `backtest.slot_broker.build_slot_broker_risk_fills`
+- `backtest.engine_batch.run_backtest_all_stocks`
+- `backtest.allocation.allocator.build_trade_segments`
+
+最低覆盖场景：
+
+- 两种 buy/sell timing、T+1、末日买入、孤立卖出、未平仓结算和止损阈值。
+- `direction_override` 的 index、长度、列名和触发位置。
+- strategy fill 后再 risk fill、风险降低和恢复、partial fill、lot rounding、现金不足、费用和滑点。
+- 多 slot 稳定排序、连续 order id、现金和股数逐笔守恒。
+- serial/parallel fallback、panel 快路径、market-rank 注入和缺行情路径。
+- group cap、reentry、slot ownership、缺 next bar、停牌/无量和窗口末处理。
+
+测试原则：
+
+- 比较领域结果和合同，不断言私有 helper 的存在。
+- 固定输出 schema、排序、原因文本和诊断计数。
+- 使用已有 fixture 或最小合成输入，不新增外部数据依赖。
+
+#### WP-12：离线不变量与确定性
+
+类型：测试增强，可与 WP-11 分多个 PR 顺序执行。
+
+新增不变量：
+
+- `cash + position market value == total equity`，使用项目既有舍入规则和容差。
+- 无订单不得有成交，无成交不得改变持仓。
+- 股数非负，卖出量不超过可卖持仓。
+- 无合法 held quote 时不得凭空生成 fill。
+- 同一输入重复运行两次，归一化结果 hash 一致。
+- 输入行重新排列后，按合同排序的结果一致。
+- 已支持的 serial/parallel、panel/逐股路径输出一致。
+
+注意：这些不变量证明的是实现内部一致性，不证明真实市场偏差已经消除。
+
+#### WP-13：session 配置和运行状态隔离
+
+类型：中风险架构安全网。
+
+实施顺序：
+
+1. 盘点 V1/Web 运行中对 `os.environ`、模块级可变状态和进程 cache 的写入。
+2. 为两个不同配置的 session 增加交错或并发测试。
+3. 对框架自有状态优先改为显式 config/context 传递。
+4. 第三方策略若修改模块全局状态，继续要求进程隔离或调用方串行化，不承诺无法保证的线程安全。
+
+验收：
+
+- 两个 session 的配置、缓存、输出目录和结果身份互不污染。
+- session 结束后框架自有环境覆盖全部恢复。
+- 普通 session 不调用进程级 reset。
+- 不引入仓库级全局锁来掩盖状态所有权问题。
+
+#### WP-14：前端测试基础
+
+类型：低到中风险前端基础设施。
+
+实施：
+
+- 引入与当前 Vite/Vue 兼容的 Vitest、Vue Test Utils、DOM environment 和 coverage provider。
+- 第一批测试覆盖 API 成功/HTTP 错误/网络错误/非 JSON、持仓聚合、收益热图、图表数据转换和小型组件空状态。
+- 第二批覆盖目录加载、搜索/筛选/排序、回测提交、运行中禁用、成功、失败恢复、详情和比较页。
+- ECharts 使用窄 stub；禁止依赖 canvas 像素和大块 snapshot。
+- full quality gate 在 frontend build 前运行前端测试。
+
+阶段目标：
+
+- 首批稳定模块 statement coverage `>=90%`、branch coverage `>=80%`。
+- 前端整体建立门槛后 statement coverage `>=60%`、branch coverage `>=50%`，之后只升不降。
+- 不使用固定 sleep；异步测试等待可观察状态。
+
+### Phase 2：低风险结构清债
+
+本阶段只做职责拆分和内部依赖收口，不改变算法。
+
+#### WP-20：Web holdings 投影拆分
+
+目标文件：`web/export_holdings.py`。
+
+目标结构：
+
+```text
+web/holdings/
+  common.py
+  slot_like.py
+  broker.py
+```
+
+实施：
+
+- `common.py` 只保留共享值规范化和账户汇总原语。
+- `slot_like.py` 负责 slot/legacy daily holdings 投影。
+- `broker.py` 负责 ledger position snapshot/fill 投影。
+- 原入口只做 execution 类型分派并返回稳定 payload。
+- 更新内部 imports；不新增永久兼容 re-export。
+
+验收：
+
+- JSON schema、日期顺序、金额、股数、费用和已实现盈亏逐字段一致。
+- 每个新实现文件少于 500 行。
+- 原 500 行债务指标下降。
+
+#### WP-21：Web insights 拆分
+
+目标文件：`web/library_insights.py`。
+
+目标结构：
+
+```text
+web/insights/
+  metrics.py
+  strategy_analysis.py
+  holding_review.py
+  health.py
+```
+
+验收：
+
+- API payload、零收益处理、回撤区间、月份排序和 health 状态不变。
+- 每个模块职责单一且少于 500 行。
+- 不在拆分 PR 中修改分析公式。
+
+#### WP-22：run protocol artifacts 拆分
+
+目标文件：`app/run_protocol_artifacts.py`。
+
+目标结构：
+
+```text
+app/run_protocol/
+  compiled_plan.py
+  research_audit.py
+  experiment_record.py
+  artifact_manifest.py
+```
+
+验收：
+
+- artifact schema、stable hash、issue code、decision 和 manifest 路径不变。
+- app 仍不依赖 `tools` 或 `integrations`。
+- 写盘顺序和 generation 发布时机不变。
+
+#### WP-23：market_data 内部参数和职责收口
+
+目标文件：`data/market_data.py`。
+
+约束：该文件继续作为稳定 reader facade，不迁移公开入口。
+
+实施：
+
+- 引入最小 frozen `_MysqlReadContext`，统一数据库、代码标签/值和日期窗口等重复参数。
+- 先改错误构造、空结果验证和 query frame 私有 helper。
+- 再让 daily、THS、OHLCV candidate probe 使用 context。
+- 仅当私有 MySQL helper 形成清晰职责时迁入独立内部模块。
+
+验收：
+
+- 所有公开 reader 签名不变，`cfg` 仍为显式 keyword-only 参数。
+- local/MySQL fallback、缺表、缺列、空结果和错误分类不变。
+- runtime import footprint 和 hotpath 不回退。
+
+Phase 2 目标：
+
+- 产品运行时 `>500` 行文件从 WP-00 基线至少减少 4 个。
+- 新增模块均不超过 500 行。
+- 不以拆分测试文件抵消产品代码债务。
+
+### Phase 3：核心热路径清债
+
+本阶段严格按 `metrics -> slot broker -> batch -> allocator` 顺序执行。每项至少分为“准备/纯计算”和“状态迁移/收口”两个 PR。
+
+#### WP-30：engine metrics trade ops
+
+目标函数：`build_trades_result_from_signals`。
+
+拆分顺序：
+
+1. 将 summary 纯函数迁到已有 stats 模块，保持 import footprint。
+2. 引入私有 `_PreparedTradeInputs`，只包含规范化 frame、价格数组、resolved flags 和 execution semantics。
+3. 提取 `_prepare_trade_inputs`、普通交易窗和结果投影。
+4. 单独提取止损状态机；返回 rows、direction override 和计数，不直接写日志。
+
+禁止顺手删除当前未使用参数或改变公开 API；API 清理另开项目。
+
+目标：
+
+- 顶层函数少于 80 行。
+- 顶层 C901 `<=12`。
+- signal/stop-loss/final-exit 原因文本和结果 schema 完全不变。
+
+#### WP-31：slot broker risk fills
+
+目标函数：`build_slot_broker_risk_fills`。
+
+拆分顺序：
+
+1. 引入最小 `_RiskDayContext` 和 `_SlotShadowState`。
+2. 提取 strategy fills replay、desired quantities 和 risk note 纯函数。
+3. 让 fill builder 接收 day context，降低长参数链。
+4. 提取单 slot/单日 delta 应用；函数返回 fill 和新状态，不由调用方重复修改 cash/shares。
+5. 稳定后再考虑将风险投影实现迁入专用模块，迁移和行为改动不得同 PR。
+
+目标：
+
+- 顶层 C901 `<=12`。
+- 每笔交易后 shadow cash/shares 与输出 fill 一致。
+- order id、槽位排序、费用、滑点和 partial-fill 语义不变。
+
+#### WP-32：batch orchestration
+
+目标函数：`run_backtest_all_stocks`。
+
+在 WP-10 已解决生命周期后，按以下阶段拆分：
+
+```text
+resolve window/universe
+-> prepare panel/price source
+-> prepare market rank
+-> build execution plan
+-> execute serial/parallel
+-> collect result
+```
+
+实施要求：
+
+- 集中当前重复的 batch-plan 重算，不让 n_jobs/backend/price_cache 状态分散同步。
+- 每个阶段返回窄 typed result，不共享任意 dict。
+- 保留 panel signal 快路径的显式早返回合同。
+- 保留所有 stage timing key、fallback 日志和诊断计数。
+- 顶层继续拥有 owned resource 生命周期。
+
+目标：
+
+- 顶层函数少于 120 行。
+- 顶层 C901 `<=15`。
+- 默认 runtime import 模块数不增加。
+- serial/parallel/panel 离线结果不变。
+
+#### WP-33：allocation state machine
+
+目标函数：`build_trade_segments`。
+
+引入：
+
+- `AllocationInputs`：只读输入和已解析 policy。
+- `AllocationState`：slot、候选游标和 revisit schedule。
+- `AllocationDiagnostics`：所有跳过原因和计数。
+
+拆分：
+
+```text
+prepare allocation inputs
+-> initialize slots/schedule
+-> process one trade day
+-> assign one candidate/slot
+-> finalize rows and diagnostics
+```
+
+实施要求：
+
+- 消除核心循环中的闭包/nonlocal 状态。
+- 选择、写入和诊断分开，但不改变候选优先级。
+- 保持 `str.casefold` 排序、trade-day 顺序、slot ownership、group cap 和 reentry 语义。
+
+目标：
+
+- 顶层函数少于 120 行。
+- 顶层 C901 `<=15`。
+- 固定 TopN 切片、交易段行顺序、告警计数和离线净值不变。
+
+Phase 3 目标：
+
+- 四个目标顶层函数全部低于复杂度 15 advisory 线，或达到本文更严格的单项指标。
+- complexity advisory count 和 excess 相对 WP-00 明确下降；同 PR 更新精确棘轮。
+- 产品代码 max complexity 降至不高于 25，之后继续棘轮下降。
+- perf、hotpath 和 RSS 不越过现有预算。
+
+### Phase 4：质量收口和非核心债务
+
+#### WP-40：分组覆盖率与渐进 Mypy
+
+覆盖率分组至少包括：
+
+- execution/netvalue/trading
+- orchestration/allocation
+- data/cache
+- config/contracts
+- Web backend
+- strategies runtime/static checks
+
+规则：
+
+- 先生成分组 baseline，再收紧；不得凭空设置无法达到的总门槛。
+- 每个活跃 Python 文件必须归组或有明确排除理由。
+- `strategy_library/generated` 和 Web 发布快照可排除，但框架策略运行时不得排除。
+- 全局 combined coverage 最终目标 `>=80%`。
+- execution/netvalue/trading 和核心 contracts 的 branch coverage 目标 `>=70%`。
+- 其他产品组不得低于 WP-00 后建立的精确 baseline。
+
+Mypy 按已清债模块逐区纳入：
+
+```text
+contracts/result
+-> metrics/slot broker
+-> batch/allocation
+-> data readers
+-> Web backend
+```
+
+不一次性全仓 strict，不使用大量 `type: ignore` 伪造完成。
+
+#### WP-41：策略源码单向发布
+
+目标：消除 `strategy_library` 与 `web/strategy_library` 人工双改风险。
+
+实施：
+
+- 明确 canonical source。
+- 用发布工具生成 Web snapshot 和 source/config manifest。
+- CI 校验 snapshot SHA，不允许手工漂移。
+- 先验证所有现有消费者，再删除重复人工维护路径。
+
+该工作包不改变策略逻辑，不重新验证策略收益。
+
+#### WP-42：deprecated compatibility 审计
+
+目标：处理仍存在于 `integrations/agent_runtime` 等位置的兼容入口。
+
+规则：
+
+- 仓库内无调用者不等于外部一定无调用者。
+- 能确认无消费者的入口可独立删除。
+- 无法确认外部消费者时，保留并记录 deprecation owner/expiry，不强删。
+- 不为兼容入口增加新能力。
+
+#### WP-43：最终验收与文档收口
+
+操作：
+
+- 重新执行 WP-00 的完整命令矩阵。
+- 更新 `CURRENT_ARCHITECTURE.md` 的真实结构。
+- 更新 `MAINTAINABILITY_DEBT_REGISTER.md` 的最终精确棘轮。
+- 更新 `docs/architecture/README.md` 和 `docs/README.md`。
+- 生成同 SHA、clean、identity stable 的最终 full-gate 报告。
+
+最终报告必须分开声明：
+
+- `completed_offline_engineering_evidence`
+- `deferred_external_data`
+- `not_production_capital_certification`
+
+---
+
+## 7. 验证矩阵
+
+### 7.1 所有代码 PR
+
+先运行聚焦测试，然后至少运行：
+
+```powershell
+python tests/test_offline_smoke.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python tools/perf_smoke.py
+```
+
+`perf_smoke.py` 是本项目对所有代码/架构修改的固定要求，即使改动不在明显热路径也不跳过。
+
+### 7.2 热路径、状态机、净值、行情、缓存和批调度 PR
+
+追加：
+
+```powershell
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+```
+
+并运行相关专项测试，例如：
+
+```powershell
+python -m pytest tests/test_execution_semantics.py tests/test_end_to_end_consistency.py -q
+python -m pytest tests/test_slot_broker_engine.py tests/test_slot_cash_regressions.py -q
+python -m pytest tests/test_batch_parallel_planning.py tests/test_batch_session_cache.py -q
+python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py -q
+```
+
+### 7.3 Web 后端 PR
+
+```powershell
+python -m pytest web/tests tests/test_web_execution.py tests/test_web_exporter.py -q
+python tools/perf_smoke.py
+```
+
+### 7.4 Web 前端 PR
+
+以实际新增 script 名为准，至少应等价于：
+
+```powershell
+Set-Location web/frontend
+npm ci
+npm run test:unit
+npm run build
+```
+
+回到仓库根目录后仍运行 `python tools/perf_smoke.py`，并在波次结束运行完整 full gate。
+
+### 7.5 每个 Phase 结束
+
+```powershell
+python -m ruff check app backtest config core data integrations runtime_lifecycle src strategies strategy_library tests tests_support tools trading web
+python -m mypy --config-file mypy-v1-contracts.ini
+python -m mypy src/jshs
+python -m pytest -q tests web/tests
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-phase-<n>-<short-sha>.json
+```
+
+报告必须绑定当前 commit；旧 Phase 报告不能替代新 Phase 报告。
+
+---
+
+## 8. 偏差、失败和停止协议
+
+### 8.1 发现既有行为缺陷
+
+- 停止当前结构 PR。
+- 先添加能稳定复现的失败测试。
+- 用独立 bugfix PR 修复并完成全套相关门禁。
+- bugfix 合并后重新开始结构工作，不把行为变化藏在搬迁 diff 中。
+
+### 8.2 性能或 RSS 失败
+
+- 不立即更新 baseline。
+- 先确认运行协议、机器负载、输入身份和 Git SHA。
+- 使用现有重复采样定位是稳定回退还是环境噪声。
+- 稳定回退必须修复或撤销结构改动。
+- baseline 更新只能在算法/硬件/测量协议确有独立理由时另开 PR。
+
+### 8.3 缺少额外数据
+
+- 若任务只影响 `deferred_external_data`，记录延期，不阻塞当前离线工程工作。
+- 若某项代码行为无法用现有 fixture 或合成最小输入证明，停止该项，不凭假设合并。
+- 不下载未知来源数据，不用未经身份固定的本地文件生成正式 oracle。
+
+### 8.4 预算改善或恶化
+
+- 恶化：PR 失败，不提高预算。
+- 改善：同 PR 下调精确预算和债务登记。
+- 文件拆分后总产品代码显著膨胀：视为失败，即使 500 行计数下降。
+- 通过新增薄 wrapper 把复杂度转移到更多模块：视为失败。
+
+---
+
+## 9. 量化退出条件
+
+本轮实施完成至少满足：
+
+- 当前 SHA 有 clean、完整、identity-stable 的 full-gate 报告。
+- 现有 1200 行和复杂度 30 硬红线继续保持零例外。
+- 产品运行时 `>500` 行文件相对 WP-00 至少减少 4 个，第二轮目标再降至不超过 20 个。
+- 四个核心目标函数达到本文行数和复杂度目标。
+- complexity advisory count/excess 明确低于 WP-00，预算已同步下调。
+- shared cache 所有异常退出路径有确定清理测试。
+- pytest 临时目录不再持续泄漏，默认全量测试包含 V1 和 Web。
+- 前端单测进入 full gate，并建立只升不降的覆盖率门槛。
+- 后端全局 combined coverage 达到 `>=80%`，或若首次分组基线证明短期不可达，则每组均严格高于 WP-00 且有下一轮数字目标；不得降低现有 75% 门槛。
+- 清债涉及的核心模块进入渐进 Mypy 范围。
+- strategy/Web 重复源码改为单向发布，或明确记录不能迁移的消费者和期限。
+- `deferred_external_data` 保持明确，不被误写为完成。
+
+---
+
+## 10. 进度表
+
+状态只使用：`pending`、`in_progress`、`completed`、`blocked`、`deferred_external_data`。
+
+| 工作包 | 状态 | Commit/PR | 关键证据 | 备注 |
+| --- | --- | --- | --- | --- |
+| WP-00 clean HEAD 基线 | pending |  |  | 新对话第一项 |
+| WP-01 full-gate 证据校验 | pending |  |  |  |
+| WP-02 pytest 临时目录与收集 | pending |  |  |  |
+| WP-10 shared cache 生命周期 | pending |  |  | 最高优先级代码修复 |
+| WP-11 characterization tests | pending |  |  |  |
+| WP-12 离线不变量与确定性 | pending |  |  |  |
+| WP-13 session 隔离 | pending |  |  |  |
+| WP-14 前端测试基础 | pending |  |  |  |
+| WP-20 Web holdings | pending |  |  |  |
+| WP-21 Web insights | pending |  |  |  |
+| WP-22 run protocol artifacts | pending |  |  |  |
+| WP-23 market_data 内部收口 | pending |  |  |  |
+| WP-30 engine metrics | pending |  |  |  |
+| WP-31 slot broker | pending |  |  |  |
+| WP-32 batch orchestration | pending |  |  |  |
+| WP-33 allocation state machine | pending |  |  |  |
+| WP-40 coverage/Mypy | pending |  |  |  |
+| WP-41 策略单向发布 | pending |  |  |  |
+| WP-42 deprecated compatibility | pending |  |  |  |
+| WP-43 最终验收和文档 | pending |  |  |  |
+| 真实数据偏差完整审计 | deferred_external_data |  |  | 等待新增可信数据条件 |
+| 真实数据 A/B 与配对 RSS | deferred_external_data |  |  | 不阻塞离线清债 |
+| 券商成交模型校准 | deferred_external_data |  |  | 另立项目 |
+
+---
+
+## 11. 新对话启动模板
+
+新对话不要一次领取多个工作包。第一轮使用：
+
+```text
+请先完整阅读 AGENTS.md、docs/architecture/CURRENT_ARCHITECTURE.md、
+docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md 和
+docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md。
+
+如果当前未提交内容恰好只有该实施方案、docs/architecture/README.md 和
+docs/README.md，请先核对 diff 并创建一个 docs-only 计划采纳提交；本提示明确授权该提交。
+如果存在其他未提交内容，不得处理或混入提交，先报告并停止。
+
+本轮只执行计划中的 WP-00，不修改 V2/V3，不新增或下载数据。
+先检查工作树和当前 HEAD，按文档生成 clean baseline；若门禁失败，停止后续工作，
+定位失败并给出独立修复建议。完成后更新实施方案进度表，记录 commit、命令和证据路径。
+```
+
+WP-00 完成后的后续对话使用：
+
+```text
+请读取 AGENTS.md 和
+docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md，
+确认进度表与当前 Git HEAD。本轮只执行下一个 pending 工作包 <WP-ID>。
+
+遵守一项 PR 一个职责、不得提高预算、不得更新性能 baseline、不得触碰 V2/V3、
+不得新增或下载数据。先补聚焦测试，再实施，按验证矩阵完成所有门禁，最后更新进度表。
+如果发现需要外部数据或会改变交易语义，立即停止并按偏差协议记录，不自行扩展范围。
+```
+
+---
+
+## 12. 文档关系
+
+- 当前架构事实：`docs/architecture/CURRENT_ARCHITECTURE.md`
+- 当前债务和预算：`docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md`
+- 产品边界：`docs/PRODUCT_BOUNDARY.md`
+- 使用和验证入口：`docs/handbook.md`
+- 历史文档取回：`docs/archive/README.md`
+
+若本文与当前代码事实冲突，以代码、同 SHA 的门禁报告和 `CURRENT_ARCHITECTURE.md` 为准，并在当前工作包中修正文档。

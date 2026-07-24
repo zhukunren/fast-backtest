@@ -161,7 +161,7 @@ python tools\manage_artifact_generations.py --output-root output activate <gener
 
 `activate` 只原子切换已验证的 READY generation，不提供旧 engine runtime 开关，也不等同于真实 release rollback drill。Web strategy cache 使用同一底层协议，但在每个策略自己的 `web_cache/artifact_generations/v1-schema-v2/` 下维护独立 current。
 
-## 9. Web 策略库
+## 9. Web 策略库与维护台
 
 启动：
 
@@ -169,7 +169,7 @@ python tools\manage_artifact_generations.py --output-root output activate <gener
 python -m web
 ```
 
-Web 只负责策略库：
+Web 的主产品面仍是策略库：
 
 - 前端主信息架构为策略首页和回测详情页。
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
@@ -180,7 +180,13 @@ Web 只负责策略库：
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 
-Web 不再包含生成终端、替代引擎接口或研究脚本入口。
+`/admin` 提供受限维护台，可安装经过校验的 `.py/.zip` 策略、执行可恢复删除，以及触发固定的
+行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、安全与合同校验；覆盖和
+删除会先移入 `web/data/admin/deleted_strategies/`。维护任务与回测互斥，不提供任意命令或文件
+写入入口。未配置 `WEB_ADMIN_TOKEN` 时管理 API 只接受 loopback；远程调用必须通过
+`X-Web-Admin-Token` 提供已配置 token。
+
+Web 不包含生成终端、替代引擎接口或研究脚本入口。
 
 Web cache 检查、回切、重建和严格健康检查：
 

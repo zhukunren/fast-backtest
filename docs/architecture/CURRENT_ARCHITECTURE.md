@@ -143,6 +143,13 @@ SignalDecisionPipeline
 payload/execution 生成净值、交易、订单、持仓和 market-state JSON。CSV 输出由
 `backtest.reporting.write_run_result_outputs()` 统一投影，并返回本次实际写入的精确路径集合。
 
+`web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
+`web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
+`web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，
+`web/maintenance_common.py` 保存共享任务原语。`web/server.py` 对 `/api/admin/` 统一执行
+loopback 或 `WEB_ADMIN_TOKEN` 鉴权，并保证维护任务与回测互斥；该边界不提供任意命令或
+未校验文件写入。
+
 V1 后端写盘产物使用 `v1-schema-v2` release 隔离目录：先写
 `.staging/<run_id>`，校验 catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
 为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证

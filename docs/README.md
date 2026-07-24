@@ -3,77 +3,49 @@
 Status: active
 Last verified: 2026-07-24
 
-本索引只列当前导航入口。历史计划、旧审计、已完成修复记录和 superseded 方案统一从 `docs/archive/README.md` 进入。
+本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
+快照不留在活动文档树中，需要时从 Git 历史取回。
 
-## Read First
+## 从这里开始
 
-- `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
-- `docs/PRODUCT_BOUNDARY.md` - 当前产品保留面、排除面、变更规则和验收命令。
-- `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
-- `docs/internal_workspace.md` - 内部主仓入口、V1 语义、性能路径和验证命令。
-- `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex-only 策略生成、sealed protocol 预注册、campaign 与 holdout 主合同。
+- `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
+- `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面和防回潮规则。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
+- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；包含无新增数据条件下的执行顺序、验证和交接模板。
 
-## Current Indexes
-
-- `docs/architecture/README.md` - 当前架构事实、边界和架构归档入口。
-- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md` - V1 装配式核心重构立项与 D4 验收合同；D0-D3、后端/Web cache generation 和 14/14 Web cache 重建已落地，真实数据 A/B/配对 RSS及完整旧 release rollback 仍待完成。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 硬红线、500 行/复杂度 15 存量债务棘轮、默认运行时导入预算、活动结构项目和重新引入规则。
-- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算、运行前后工作树身份门禁和剩余风险。
-- `constraints-ci.txt` - CI 与发布证据环境的直接及传递依赖精确版本。
-- `tools/audit_ci_constraints.py` - 当前安装依赖闭包与精确约束一致性审计。
-- `tools/audit_complexity.py` - 复杂度 30 硬红线和复杂度 15 存量债务棘轮。
-- `tools/audit_frontend_bundle.py` - 基于 Vite manifest 的 500 KB JavaScript chunk 门禁。
-- `tools/inspect_run_artifacts.py` - 校验旧 run metadata/protocol 文件或当前/指定 immutable generation。
-- `tools/manage_artifact_generations.py` - 列出、校验并原子回切 READY generation；不切换 engine runtime。
-- `docs/public/README.md` - `jshs` 公开包 alpha 用户文档入口。
-- `docs/public/public_repository.md` - 公开仓库固定导出形态与发布边界。
-- `docs/strategy_field_dictionary.md` - 策略字段、单位、`required_fields/price_columns` 分工、行情不变量、多横截面 rank/市场宽度聚合契约和 AI 生成策略注意事项。
-- `docs/validation/README.md` - 校验文档索引。
-- `docs/validation/long_window.md` - 固定真实数据窗口的夜间验证前置条件与产物。
-- `docs/validation/performance_budget.example.json` - 性能预算示例。
-- `tools/build_validation_protocol.py` - rolling / walk-forward 诊断窗口生成器；不会自动赋予 OOS 身份。
-
-## Specialized Indexes
-
-- `docs/agent/README.md` - Codex-only 策略生成、验证和晋级边界索引。
-- `docs/agent/CODEX_ONLY_WORKFLOW.md` - 当前唯一主动 agent 工作流；`tools/codex_strategy.py` 提供可信本地全核回测/验证入口，`tools/codex_campaign.py` 管理可选 campaign。
-- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - agent 单候选策略回测 runner 合约、结构化产物和建议字段语义说明。
-- `docs/full/README.md` - 完整工作区交付入口：V1 CLI、Web、数据、策略库和 full gate。
-- `strategies/templates/README.md` - rule-first AI 策略模板、运行时边界、功能选择和自检清单。
-- `tools/README.md` - 工具脚本速查。
-- `web/README.md` - Web 策略库、策略首页与回测详情页说明。
-- `web/docs/WEB_CACHE_GENERATION_PLAN_2026-07-16.md` - Web cache generation、重建和恢复的实施与验收记录。
-
-## Historical Records
-
-- `docs/archive/README.md` - 历史文档入口。
-
-## 独立项目
-
-- `projects/engine_v2/README.md` - V2 独立项目入口。V2 不参与主项目 CLI、Web、配置或策略加载链。
-- `projects/engine_v3/README.md` - V3 独立研究项目入口，同样不参与 V1 主调用链。
-
-## 固定快速回归入口
+## 运行与验证
 
 ```powershell
-python tools/run_curated_regression.py --group unit
-python tools/run_curated_regression.py --group integration
-python tools/run_curated_regression.py --group e2e
-```
-
-`tools/run_curated_regression.py` 是固定快速回归入口的单点来源；需要查看底层 pytest 命令时使用 `--dry-run`。
-
-## 性能和 smoke
-
-```powershell
+python main.py
+python -m web
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
+```
+
+涉及热路径、行情切片、缓存、状态机、净值、批量调度或 panel 路径时追加：
+
+```powershell
 python tools/hotpath_smoke.py
-python tools/audit_maintainability.py
-python tools/audit_complexity.py
-python -m pytest tests/test_runtime_import_footprint.py -q
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-`tools/perf_smoke.py` 默认包含 warmup，并在唯一 fixture 子目录中正式采样 3 次；同时门禁 profile 回测内核耗时中位数和完整子进程树峰值 RSS 中位数。时间基线容忍 20%，RSS 基线容忍 5%，缺失或非法基线会直接失败；端到端耗时与最大 RSS 仍写入报告。`hotpath_smoke.py` 同样 fail closed：canonical schema 2 固定 3 轮、每轮 5 个样本、3 次预热、每批至少 100ms，以关闭循环 GC 后的墙钟作为比较指标并保留进程 CPU 诊断，rows、测量协议和四个 case 必须完全一致；缺失、损坏、漏 case 或非法耗时都会失败。只有显式 `--update-baseline` 才能刷新基线，普通 `--json-out` 不能覆盖 baseline。触及热路径时不要跳过该门禁。
+固定回归组、完整门禁和各类专项验证以 `docs/handbook.md` 的“验证”章节为准，不在索引中
+复制维护。
+
+## 分类索引
+
+- `docs/architecture/README.md` - 当前架构、维护性债务和活动实施计划。
+- `docs/validation/README.md` - 数据、策略和长窗口验证协议。
+- `docs/agent/README.md` - Codex-only 策略工作流及兼容入口边界。
+- `docs/public/README.md` - `jshs` 公开包文档。
+- `docs/full/README.md` - 完整工作区交付说明。
+- `tools/README.md` - 工具脚本速查。
+- `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
+- `web/docs/README.md` - Web 子系统规则和发布证据索引。
+- `strategies/templates/README.md` - 策略模板与自检合同。
+
+## 历史与独立项目
+
+- `docs/archive/README.md` - 已删除历史文档的 Git 取回方法和替代入口。
+- `projects/engine_v2/README.md` - 独立 V2 项目，本轮不处理。
+- `projects/engine_v3/README.md` - 独立 V3 项目，本轮不处理。

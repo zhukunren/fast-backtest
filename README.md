@@ -69,6 +69,14 @@ inspect its metrics, equity curve, return analysis, holdings, and execution
 records; rerun and export actions also remain available on the detail page.
 Select two to four strategies in the catalog to open the comparison workspace.
 
+The `/admin` route exposes a bounded maintenance console for validated strategy
+installation/recoverable deletion, fixed market-data and panel tasks, and
+fast-forward version updates. It does not expose arbitrary commands or file
+writes. Admin APIs are loopback-only unless `WEB_ADMIN_TOKEN` is configured;
+remote clients send that value in the `X-Web-Admin-Token` header.
+Uploaded strategies are displayed from the server-side `web/strategy_library/`
+directory. A successful code update requires restarting the Web service.
+
 For the production Web frontend:
 
 ```powershell
