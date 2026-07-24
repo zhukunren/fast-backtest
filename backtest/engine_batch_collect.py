@@ -1,10 +1,9 @@
-"""
-Result collection helpers for batch backtests.
-"""
+"""Result collection and owned-resource helpers for batch backtests."""
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import Protocol
 
 import pandas as pd
 
@@ -27,6 +26,51 @@ def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
                 code = f"UNKNOWN_{len(uniq)}"
             uniq[code] = info
     return list(uniq.values())
+
+
+class _CleanupCache(Protocol):
+    def cleanup(self) -> None: ...
+
+
+@dataclass(slots=True)
+class BatchSharedCacheOwner:
+    logger: object | None = None
+    _cache: _CleanupCache | None = field(default=None, init=False, repr=False)
+
+    def replace(
+        self,
+        cache: _CleanupCache | None,
+        *,
+        stage: str,
+        primary_error: BaseException | None = None,
+    ) -> None:
+        if cache is self._cache:
+            return
+        previous, self._cache = self._cache, cache
+        if previous is None:
+            return
+        try:
+            previous.cleanup()
+        except Exception as exc:
+            try:
+                primary_error_type = type(primary_error).__name__ if primary_error is not None else "none"
+                log_warn(
+                    "[WARN] [BATCH_SHARED_CACHE_CLEANUP_FAILED] "
+                    f"owner=run_backtest_all_stocks stage={stage} "
+                    f"cache_type={type(previous).__name__} error_type={type(exc).__name__} "
+                    f"primary_error_type={primary_error_type} error={exc}",
+                    self.logger,
+                )
+            except Exception:
+                pass
+
+    def close(
+        self,
+        *,
+        stage: str,
+        primary_error: BaseException | None = None,
+    ) -> None:
+        self.replace(None, stage=stage, primary_error=primary_error)
 
 
 @dataclass(slots=True)
@@ -179,5 +223,6 @@ class BatchResultAccumulator:
 
 __all__ = [
     "BatchResultAccumulator",
+    "BatchSharedCacheOwner",
     "_unique_warmup_shortfalls",
 ]

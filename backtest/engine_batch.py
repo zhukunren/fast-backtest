@@ -38,7 +38,7 @@ from .engine_batch_worker import (
     _run_batch_single_stock_worker,
     _worker_df_cache_limit,
 )
-from .engine_batch_collect import BatchResultAccumulator
+from .engine_batch_collect import BatchResultAccumulator, BatchSharedCacheOwner
 from .pipeline_result import BatchBacktestResult
 
 _PANEL_SOURCE_AUTO = "auto"
@@ -347,15 +347,6 @@ def _resolve_batch_universe(ctx, *, cfg) -> tuple[UniverseResolution, pd.DataFra
     )
 
 
-def _cleanup_shared_cache(shared_cache) -> None:
-    if shared_cache is None:
-        return
-    try:
-        shared_cache.cleanup()
-    except Exception as exc:
-        log_warn(f"shared price cache cleanup failed: {exc}")
-
-
 def _adapt_panel_price_cache(
     frames_by_stock: dict[str, pd.DataFrame],
     *,
@@ -363,24 +354,20 @@ def _adapt_panel_price_cache(
     end_date: str,
     n_jobs: int,
     cfg,
-) -> tuple[object | None, object | None]:
+    cache_owner: BatchSharedCacheOwner,
+) -> object | None:
+    cache_owner.close(stage="panel_cache_before_build")
     if frames_by_stock and max(1, int(n_jobs or 1)) > 1 and _panel_shared_cache_enabled(cfg):
         from core.caching.shared_price_cache import SharedPriceFrameCache
 
         shared_cache = SharedPriceFrameCache.from_frames(frames_by_stock)
+        cache_owner.replace(shared_cache, stage="panel_cache_created")
         log_info(
             "panel price_cache 已写入 SharedPriceFrameCache，允许 loky 多进程共享读取: "
             f"stocks={len(shared_cache)}"
         )
-        return adapt_batch_price_cache(shared_cache), shared_cache
-    return (
-        adapt_batch_price_cache(
-            frames_by_stock,
-            start_date=start_date,
-            end_date=end_date,
-        ),
-        None,
-    )
+        return adapt_batch_price_cache(shared_cache)
+    return adapt_batch_price_cache(frames_by_stock, start_date=start_date, end_date=end_date)
 
 
 def _try_preload_source_off_price_cache(
@@ -389,6 +376,7 @@ def _try_preload_source_off_price_cache(
     stock_code_list: list[str],
     start_date: str,
     end_date: str,
+    cache_owner: BatchSharedCacheOwner,
 ) -> object | None:
     if not stock_code_list or not _source_off_preload_enabled(cfg):
         return None
@@ -404,17 +392,16 @@ def _try_preload_source_off_price_cache(
             progress_desc="SourceOff preload",
             show_progress=not bool(cfg.run.quiet),
         )
+        cache_owner.replace(shared_cache, stage="source_off_cache_created")
     except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
         log_warn(f"SOURCE_OFF_PRELOAD=1 预加载旧行情表失败，已回退 source=off 实时逐股读取: {exc}")
         return None
     if len(shared_cache) <= 0:
-        _cleanup_shared_cache(shared_cache)
+        cache_owner.close(stage="source_off_cache_empty")
         log_warn("SOURCE_OFF_PRELOAD=1 未预加载到任何行情，已回退 source=off 实时逐股读取。")
         return None
-    log_info(
-        "SOURCE_OFF_PRELOAD=1 已从旧单股行情表预加载 SharedPriceFrameCache: "
-        f"stocks={len(shared_cache)}"
-    )
+    preload_message = f"SOURCE_OFF_PRELOAD=1 已从旧单股行情表预加载 SharedPriceFrameCache: stocks={len(shared_cache)}"
+    log_info(preload_message)
     return shared_cache
 
 
@@ -537,7 +524,7 @@ def _run_parallel_batch_results(
     )
 
 
-def run_backtest_all_stocks(
+def _run_backtest_all_stocks_impl(
     start_time: str,
     end_time: str,
     trade_func: callable,
@@ -545,10 +532,8 @@ def run_backtest_all_stocks(
     execution_policy=None,
     compute_metrics_override: bool | None = None,
     ctx,
+    cache_owner: BatchSharedCacheOwner,
 ) -> BatchBacktestResult:
-    """
-    批量回测所有股票。
-    """
     if ctx is None:
         raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
     cfg = ctx.cfg
@@ -611,7 +596,6 @@ def run_backtest_all_stocks(
     market_rank_store = None
     worker_market_rank_store = None
     rank_precompute_cache = None
-    owned_shared_cache = None
     panel_feature_source = None
     panel_preload = None
     panel_start_read = resolved_window[0] if resolved_window is not None else start_time
@@ -682,12 +666,13 @@ def run_backtest_all_stocks(
                         base_stage_timings=stage_timings,
                     )
             adapt_start = time.perf_counter()
-            price_cache, owned_shared_cache = _adapt_panel_price_cache(
+            price_cache = _adapt_panel_price_cache(
                 panel_preload.frames_by_stock,
                 start_date=panel_start_read,
                 end_date=panel_end_read,
                 n_jobs=int(cfg.joblib.n_jobs or 1),
                 cfg=cfg,
+                cache_owner=cache_owner,
             )
             _record_stage("batch_panel_adapt_price_cache", time.perf_counter() - adapt_start)
         if price_cache is not None:
@@ -703,15 +688,16 @@ def run_backtest_all_stocks(
             batch_size = batch_plan.batch_size
     if price_cache is None and _source_off_preload_enabled(cfg):
         source_off_start = time.perf_counter()
-        owned_shared_cache = _try_preload_source_off_price_cache(
+        preloaded_shared_cache = _try_preload_source_off_price_cache(
             cfg=cfg,
             stock_code_list=stock_code_list,
             start_date=panel_start_read,
             end_date=panel_end_read,
+            cache_owner=cache_owner,
         )
         _record_stage("source_off_preload", time.perf_counter() - source_off_start)
-        if owned_shared_cache is not None:
-            price_cache = adapt_batch_price_cache(owned_shared_cache)
+        if preloaded_shared_cache is not None:
+            price_cache = adapt_batch_price_cache(preloaded_shared_cache)
             batch_plan = _build_batch_plan(
                 stock_code_list=stock_code_list,
                 n_jobs=int(cfg.joblib.n_jobs or 1),
@@ -736,7 +722,7 @@ def run_backtest_all_stocks(
         if price_cache is None:
             from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 
-            owned_shared_cache = build_shared_price_frame_cache_from_mysql(
+            preloaded_shared_cache = build_shared_price_frame_cache_from_mysql(
                 stock_code_list,
                 start_date=market_rank_start_read,
                 end_date=market_rank_end_read,
@@ -745,7 +731,8 @@ def run_backtest_all_stocks(
                 progress_desc="MarketRank preload",
                 show_progress=not bool(cfg.run.quiet),
             )
-            price_cache = adapt_batch_price_cache(owned_shared_cache)
+            cache_owner.replace(preloaded_shared_cache, stage="market_rank_cache_created")
+            price_cache = adapt_batch_price_cache(preloaded_shared_cache)
             batch_plan = _build_batch_plan(
                 stock_code_list=stock_code_list,
                 n_jobs=int(cfg.joblib.n_jobs or 1),
@@ -794,13 +781,13 @@ def run_backtest_all_stocks(
                     for code, group in panel_with_rank.groupby("stock_code", sort=False)
                 }
             )
-            _cleanup_shared_cache(owned_shared_cache)
-            price_cache, owned_shared_cache = _adapt_panel_price_cache(
+            price_cache = _adapt_panel_price_cache(
                 panel_preload.frames_by_stock,
                 start_date=panel_start_read,
                 end_date=panel_end_read,
                 n_jobs=int(cfg.joblib.n_jobs or 1),
                 cfg=cfg,
+                cache_owner=cache_owner,
             )
             worker_market_rank_store = None
             log_info("market_rank_precompute 已注入 panel price_cache，单股阶段跳过 rank merge")
@@ -890,13 +877,25 @@ def run_backtest_all_stocks(
         quiet=bool(cfg.run.quiet),
         profile_timing=profile_timing,
     )
-    result = accumulator.to_batch_result(stage_timings=stage_timings)
-    if owned_shared_cache is not None:
-        try:
-            owned_shared_cache.cleanup()
-        except Exception as exc:
-            log_warn(f"shared price cache cleanup failed: {exc}")
-    return result
+    return accumulator.to_batch_result(stage_timings=stage_timings)
+
+
+def run_backtest_all_stocks(
+    start_time: str, end_time: str, trade_func: callable, *,
+    execution_policy=None, compute_metrics_override: bool | None = None, ctx,
+) -> BatchBacktestResult:
+    """批量回测所有股票。"""
+    cache_owner = BatchSharedCacheOwner(logger=getattr(ctx, "logger", None))
+    primary_error: BaseException | None = None
+    try:
+        return _run_backtest_all_stocks_impl(
+            start_time, end_time, trade_func, execution_policy=execution_policy,
+            compute_metrics_override=compute_metrics_override, ctx=ctx, cache_owner=cache_owner)
+    except BaseException as exc:
+        primary_error = exc
+        raise
+    finally:
+        cache_owner.close(stage="run_exit", primary_error=primary_error)
 
 
 __all__ = [

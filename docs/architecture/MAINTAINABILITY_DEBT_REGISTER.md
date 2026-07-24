@@ -13,17 +13,18 @@ Last verified: 2026-07-24
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 68 个 / 53,054 行 | 精确棘轮，只能下降 |
-| 复杂度 15 存量 | 41 个 / excess 216 / max 29 | 精确棘轮，只能下降 |
+| 500 行存量 | 68 个 / 53,053 行 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 41 个 / excess 214 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
-以上预算已由 `WP-00` 在 clean commit
+500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
 `3298a3bc7b62ea75ade5d3bd8ad1187976ff1a08` 上重新验证。主证据为
 `output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json`：`1534 passed`、combined
 coverage `76.59%`、`identity_stable=true`；维护性和复杂度结构化证据位于同目录的
-`v1-debt-maintainability-3298a3b.json` 与 `v1-debt-complexity-3298a3b.json`。dirty worktree
-的即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，
-不得把预算抬到新的实测值。
+`v1-debt-maintainability-3298a3b.json` 与 `v1-debt-complexity-3298a3b.json`。复杂度 excess
+在 `WP-10` 将 batch shared-cache cleanup 分支收口到 owner 后降至 `214`；同 SHA 完整证据
+记录在活动实施计划。dirty worktree 的即时测量仍不属于 release evidence；改善时同步
+下调本表和工具常量，恶化时修复代码，不得把预算抬到新的实测值。
 
 ```powershell
 python tools/audit_maintainability.py
