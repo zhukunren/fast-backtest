@@ -37,8 +37,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-14` 前端测试基础：Vitest、Vue Test Utils、DOM environment、coverage 和首批交互合同。
-2. `web/export_holdings.py`、`web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
+1. `WP-20` 拆分 `web/export_holdings.py` 的共享、slot-like 和 broker 投影职责。
+2. `web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
 3. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 

@@ -51,6 +51,43 @@ $env:WEB_VUE_DEV_SERVER='http://127.0.0.1:5173'
 
 此时访问 Flask 的 `/`、`/strategy/<name>` 时，会直接注入 Vite 开发入口。
 
+## 验证与构建
+
+当前 Vite 8 与 Vitest 4 工具链支持 Node.js
+`^20.19.0 || ^22.12.0 || >=24.0.0`，本仓库已使用 Node.js `24.6.0`
+验证。安装锁定依赖并依次运行单元测试、类型检查和生产构建：
+
+```powershell
+cd web/frontend
+npm ci
+npm run test:unit
+npm run typecheck
+npm run build
+```
+
+`npm run test:unit` 使用 Vitest、Vue Test Utils、happy-dom 和 V8 coverage，
+不会启动 watch 模式。当前稳定白名单包括：
+
+- `src/api/**/*.ts`
+- `src/utils/chart.ts`
+- `src/utils/returnHeatmap.ts`
+- `src/features/detail/holdingsAggregation.ts`
+- `src/components/EmptyState.vue`
+
+白名单对每个文件分别要求 statements `>=90%`、branches `>=80%`；当前
+聚合报告为 statements `98.62%`、branches `92.74%`。另行测量的全量可
+执行源码基线只有 statements `40.22%`、branches `32.44%`，因此尚未启用
+前端整体 statements `60%`、branches `50%` 门槛。主要缺口位于 `App.vue`、
+管理页面、`DataTable` 和 ECharts 图表组件；稳定白名单门槛不能表述为前端
+整体覆盖率。
+
+仓库级 full quality gate 使用 `--include-web-build` 时，会先执行 required
+的 `npm run test:unit`，通过后再执行 `npm run build`，最后审计前端 bundle。
+
+当前 lockfile 的 `npm audit` 无 critical 漏洞；Vite、PostCSS 和 ECharts
+公告当前没有可用的兼容修复。依赖升级应保留现有 Node、Vite、Vitest 与
+coverage provider 的兼容约束，不得使用 `npm audit fix --force` 强制跨越这些约束。
+
 ## 当前能力
 
 - 策略首页：搜索、来源/状态筛选、排序、策略结果卡片、单策略/全部策略回测

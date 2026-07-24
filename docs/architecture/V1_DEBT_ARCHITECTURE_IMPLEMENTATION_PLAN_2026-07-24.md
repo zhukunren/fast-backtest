@@ -776,7 +776,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-11 characterization tests | completed | `85c4e8d` | `output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json`；validator required steps `20/20` | `1610 passed`，coverage `76.78%`，下一项 `WP-12` |
 | WP-12 离线不变量与确定性 | completed | `8cb80e3`, `9eeba2b` | `output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json`；validator required steps `20/20` | `1654 passed`，coverage `76.89%`，下一项 `WP-13` |
 | WP-13 session 隔离 | completed | `c3f7a35` | `output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json`；validator required steps `20/20` | `1692 passed`，coverage `77.05%`，下一项 `WP-14` |
-| WP-14 前端测试基础 | pending |  |  |  |
+| WP-14 前端测试基础 | completed | `97266f3` | `output/tools/full_quality_gate/v1-debt-wp14-97266f3.json`；validator required steps `21/21` | 前端 `85 passed`，稳定白名单 coverage `98.62% / 92.74%`，下一项 `WP-20` |
 | WP-20 Web holdings | pending |  |  |  |
 | WP-21 Web insights | pending |  |  |  |
 | WP-22 run protocol artifacts | pending |  |  |  |
@@ -1021,6 +1021,52 @@ python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json --expected-profile ci --expected-commit c3f7a353e5d73328e0830e6a779caedf09eebfe9 --require-web-build
+```
+
+### WP-14 前端测试基础记录
+
+- 实现 commit：`97266f3ba30e71a44f55ad8f92c9a87e44e78900`。前端引入精确同版的
+  Vitest 与 `@vitest/coverage-v8` `4.1.10`、Vue Test Utils `2.4.11` 和
+  happy-dom `20.11.1`；统一 setup 负责 auto-unmount、DOM/browser stub 和 storage/timer 清理。
+- 新增 `12` 个测试文件、`85` 个测试，覆盖 API 成功、HTTP/网络/非 JSON 响应，持仓聚合、
+  收益热图、图表转换和空状态组件，以及目录加载、错误重试、搜索/筛选/排序、回测提交、
+  运行中禁用、成功刷新、失败恢复、详情与比较页。测试不使用固定 sleep、大 snapshot、canvas
+  像素断言或宽泛 ECharts mock。
+- 稳定白名单包括全部 `src/api`、`chart.ts`、`returnHeatmap.ts`、
+  `holdingsAggregation.ts` 和 `EmptyState.vue`；coverage 逐文件门禁 statements `>=90%`、
+  branches `>=80%`，实现证据实测聚合为 `98.62% / 92.74%`，没有用大文件平均掩盖低覆盖文件。
+- 独立全量可执行 TS/Vue 测量为 statements `40.22%`、branches `32.44%`；当前不能宣称或启用
+  整体 `60% / 50%` 门槛。主要缺口为 App、admin、DataTable 和 ECharts 面板，留给后续覆盖率
+  工作包补齐后首次锁定，现有稳定白名单门槛只升不降。
+- 测试发现并修复两个生产合同问题：管理 API 不再让成功但非对象/非 JSON 响应以 `null` 冒充
+  `Promise<T>`；日期字符串按本地正午归一，避免负 UTC 时区下 `2025-01-01` 被归入上一年季度。
+  跨时区回归覆盖 `America/Los_Angeles` 与 `Pacific/Honolulu`。
+- `full_quality_gate.py --include-web-build` 现在按 required unit tests、build、bundle audit 顺序执行，
+  每个命令显式记录 cwd；validator 从同一命令矩阵要求 `21/21` 步骤，报告仍绑定起止 clean
+  Git identity。
+- `npm audit --audit-level=critical --json` 为 critical `0`。当前 registry 对 Vite Windows 路径、
+  PostCSS source map 和 ECharts XSS 公告没有可用兼容修复，直接依赖链 `fixAvailable=false`；未执行
+  会破坏兼容性的 `npm audit fix --force`，该依赖风险保留为后续升级事项。
+- clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp14-97266f3.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `21/21`，耗时 `529.63s`。
+- 完整门禁：Python `1692 passed`、combined coverage `77.05%`；前端 `85 passed`；comparison
+  `0.037s`、峰值 RSS `90.3MiB`；hotpath 四项、Ruff、两组 Mypy、offline smoke、Web build 与
+  bundle audit 全部通过。维护性保持 `68` 个 / `53,049` 行，复杂度保持 `41` 个 /
+  excess `214` / max `29`。
+
+验证命令：
+
+```powershell
+Set-Location web/frontend
+npm run typecheck
+npm run test:unit
+npm run build
+Set-Location ../..
+python -m pytest tests/test_full_release_tools.py tests/test_validate_full_gate_report.py -q
+python tools/perf_smoke.py
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp14-97266f3.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp14-97266f3.json --expected-profile ci --expected-commit 97266f3ba30e71a44f55ad8f92c9a87e44e78900 --require-web-build
 ```
 
 ---

@@ -77,13 +77,32 @@ remote clients send that value in the `X-Web-Admin-Token` header.
 Uploaded strategies are displayed from the server-side `web/strategy_library/`
 directory. A successful code update requires restarting the Web service.
 
-For the production Web frontend:
+For reproducible Web frontend verification and the production build, use Node
+`^20.19.0 || ^22.12.0 || >=24.0.0` (the current workspace is verified with
+Node `24.6.0`):
 
 ```powershell
 cd web\frontend
 npm ci
+npm run test:unit
+npm run typecheck
 npm run build
 ```
+
+`test:unit` runs the non-interactive Vitest suite with coverage. The stable
+frontend whitelist enforces per-file statement coverage of at least `90%` and
+branch coverage of at least `80%`; the current aggregate report is `98.62%`
+statements and `92.74%` branches. A separate measurement of all executable
+frontend sources is `40.22%` statements and `32.44%` branches, so the planned
+overall `60%`/`50%` gate is not enabled yet. The main remaining areas are
+`App.vue`, the admin pages, `DataTable`, and ECharts components.
+
+When `--include-web-build` is enabled, the full quality gate runs the required
+frontend unit-test step before the frontend build, then audits the generated
+bundle. At the current lockfile, `npm audit` reports no critical
+vulnerabilities. Compatible fixes are not currently available for the Vite,
+PostCSS, or ECharts advisories; do not use `npm audit fix --force` to bypass
+their compatibility constraints.
 
 The maintained product boundary is in `docs/PRODUCT_BOUNDARY.md`; full-edition
 docs are in `docs/full/README.md`.

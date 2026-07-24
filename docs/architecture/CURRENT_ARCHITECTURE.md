@@ -188,7 +188,7 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 - 类型：严格 V1 contract Mypy（当前 13 个合同文件）与独立公共包 Mypy。
 - 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
-- 交付：依赖闭包、前端 build/bundle、release audit 和带工作树身份检查的 full gate。
+- 交付：依赖闭包、前端逐文件 coverage 单测、build/bundle、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时固定先运行单测，再构建和审计 bundle。
 
 主命令：
 

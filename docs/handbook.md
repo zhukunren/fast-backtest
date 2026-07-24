@@ -247,6 +247,11 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out "o
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
 ```
 
+`--include-web-build` 会在 `web/frontend` 依次运行 `npm run test:unit`、`npm run build`，再从
+仓库根执行 bundle audit；三项均为 required step。前端单测对首批稳定白名单启用逐文件
+statements `90%`、branches `80%` 门槛，coverage 报告写入
+`output/tools/frontend_coverage/`，不写入受版本控制的源码目录。
+
 裸 `python -m pytest` 的默认收集范围就是 `tests` 与 `web/tests`，与显式传入两棵测试树
 等价。未传 `--basetemp` 时，每个 session 使用仓库 `_pytest_tmp/run_<id>` 下的唯一临时根，
 并发 session 相互隔离并在结束时受控清理；显式 `--basetemp` 完全由调用方拥有，不套用
