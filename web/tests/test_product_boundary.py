@@ -22,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[2]
         "codex_2024_now_ret400_win55_2x2",
         "codex_chase_dd_control_breakout",
         "codex_chase_momentum_breakout",
-        "codex_net_mf_amount_pulse",
         "codex_post_burst_quiet_reclaim",
     ),
 )
@@ -31,6 +30,13 @@ def test_selected_library_strategies_use_slot_broker(strategy_name: str):
     parser.read(str(library.LIBRARY_ROOT / strategy_name / "config.ini"), encoding="utf-8")
 
     assert parser.get("portfolio", "engine") == "slot_broker"
+
+
+def test_deleted_strategies_are_absent_from_product_library():
+    deleted = {"bulk_0212_rsi_reclaim", "codex_net_mf_amount_pulse"}
+    catalog_names = {item["name"] for item in library.get_library_catalog()["items"]}
+
+    assert deleted.isdisjoint(catalog_names)
 
 
 def test_maintenance_control_surface_is_registered():

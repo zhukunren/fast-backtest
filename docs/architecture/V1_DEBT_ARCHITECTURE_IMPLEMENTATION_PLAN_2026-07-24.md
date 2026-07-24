@@ -116,7 +116,7 @@ Execution mode: sequential small PRs
 - V1/Web：`1518 passed`，耗时 `143.72s`。
 - Ruff 通过。
 - V1 contract Mypy 和 `src/jshs` Mypy 通过。
-- maintainability audit：硬超限 `0`；500 行存量为 `68` 个文件 / `53,079` 行。
+- maintainability audit：硬超限 `0`；500 行存量为 `68` 个文件 / `53,054` 行。
 - complexity audit：硬热点 `0`；复杂度 15 热点 `41` 个 / excess `216` / max `29`。
 - 手工产品代码统计约有 `32` 个运行时文件超过 500 行。
 - 前端没有 `*.test.*` 或 `*.spec.*`，`package.json` 没有 test script。

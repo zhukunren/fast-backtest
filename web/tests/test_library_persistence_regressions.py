@@ -403,12 +403,6 @@ def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
             "20 日高点突破",
         ),
         (
-            "codex_net_mf_amount_pulse",
-            "20261231",
-            "主力净流入脉冲",
-            "净流入金额",
-        ),
-        (
             "codex_post_burst_quiet_reclaim",
             "20261231",
             "爆发后静默修复",
@@ -447,17 +441,9 @@ def test_unique_generated_strategies_are_registered_in_web_library(
     assert buy_logic_snippet in entry["buy_logic"]
 
 
-def test_codex_net_mf_amount_pulse_uses_mysql_amount_fields_in_web_library():
+def test_codex_net_mf_amount_pulse_keeps_amount_fields_in_canonical_source():
     name = "codex_net_mf_amount_pulse"
-    strategy_dir = library.LIBRARY_ROOT / name
-    cfg_path = strategy_dir / "config.ini"
-    strategy_path = strategy_dir / "strategy.py"
-
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-    parser.read(str(cfg_path), encoding="utf-8")
-
-    assert parser.get("panel", "source") == "off"
-    assert parser.get("mysql", "daily_fields") == "amount,net_mf_amount,pre_close,pct_chg"
+    strategy_path = ROOT / "strategy_library" / "generated" / f"{name}.py"
 
     strategy_meta = library._extract_strategy_meta(strategy_path)
     assert strategy_meta["price_columns"] == [
@@ -509,26 +495,15 @@ def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
     assert "短周期 RSI 自低位上穿 32" in entry["buy_logic"]
 
 
-def test_bulk_0212_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = library.LIBRARY_ROOT / "bulk_0212_rsi_reclaim"
-    cfg_path = strategy_dir / "config.ini"
-
-    assert cfg_path.is_file()
-
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-    parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
-    assert parser.get("backtest", "end_time") == "20261231"
-
+@pytest.mark.parametrize(
+    "name",
+    ("bulk_0212_rsi_reclaim", "codex_net_mf_amount_pulse"),
+)
+def test_deleted_web_strategies_are_not_registered(name: str):
+    assert not (library.LIBRARY_ROOT / name).exists()
     catalog = library.get_library_catalog()
-    entry = next(item for item in catalog["items"] if item["name"] == "bulk_0212_rsi_reclaim")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
-    assert entry["title"] == "RSI回踩修复-短持版"
-    assert entry["style_label"] == "超跌修复型"
-    assert "成交量不弱于近 14 日均量" in entry["buy_logic"]
-    assert "持有满 4 天" in entry["sell_logic"]
+
+    assert name not in {item["name"] for item in catalog["items"]}
 
 
 def test_bulk_0312_rsi_reclaim_is_registered_as_generated_strategy():
