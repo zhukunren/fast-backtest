@@ -56,7 +56,7 @@ packaging==26.2
 pathspec==1.1.1
 pluggy==1.6.0
 pydantic_core==2.33.2
-Pygments==2.19.1
+Pygments==2.20.0
 pyproject_hooks==1.2.0
 python-dateutil==2.9.0.post0
 pytz==2025.2
