@@ -423,6 +423,37 @@ def test_managed_logging_cleanup_preserves_external_handler(tmp_path: Path) -> N
             handler.close()
 
 
+def test_managed_logging_cleanup_closes_detached_handler(tmp_path: Path) -> None:
+    managed_root = tmp_path / "managed"
+    managed_root.mkdir()
+    managed_log = managed_root / "detached.log"
+    external_log = tmp_path / "external.log"
+    logger = logging.getLogger(f"wp02-detached-{os.getpid()}-{id(tmp_path)}")
+    logger.propagate = False
+    managed_handler = logging.FileHandler(managed_log, encoding="utf-8")
+    external_handler = logging.FileHandler(external_log, encoding="utf-8")
+    logger.addHandler(managed_handler)
+    logger.addHandler(external_handler)
+    logger.removeHandler(managed_handler)
+
+    try:
+        closed = close_file_handlers_under(managed_root)
+
+        assert closed == (managed_log.resolve(),)
+        assert managed_handler.stream is None
+        assert external_handler in logger.handlers
+        logger.warning("external handler remains usable")
+        external_handler.flush()
+        assert "external handler remains usable" in external_log.read_text(
+            encoding="utf-8"
+        )
+    finally:
+        for handler in (managed_handler, external_handler):
+            if handler in logger.handlers:
+                logger.removeHandler(handler)
+            handler.close()
+
+
 def test_remove_retry_never_chmods_nested_reparse_target(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

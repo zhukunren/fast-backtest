@@ -17,18 +17,30 @@ def close_file_handlers_under(root: Path) -> tuple[Path, ...]:
     ]
     loggers = [logging.getLogger(), *named_loggers]
     matched: dict[int, tuple[logging.Handler, Path, list[logging.Logger]]] = {}
+
+    def register(handler: logging.Handler, owner: logging.Logger | None = None) -> None:
+        filename = getattr(handler, "baseFilename", None)
+        if not filename:
+            return
+        try:
+            path = Path(filename).resolve(strict=False)
+            path.relative_to(root_resolved)
+        except (OSError, ValueError):
+            return
+        record = matched.setdefault(id(handler), (handler, path, []))
+        if owner is not None:
+            record[2].append(owner)
+
     for logger in loggers:
         for handler in logger.handlers:
-            filename = getattr(handler, "baseFilename", None)
-            if not filename:
-                continue
-            try:
-                path = Path(filename).resolve(strict=False)
-                path.relative_to(root_resolved)
-            except (OSError, ValueError):
-                continue
-            record = matched.setdefault(id(handler), (handler, path, []))
-            record[2].append(logger)
+            register(handler, logger)
+
+    # A fixture can detach a FileHandler without closing it. Logging retains a
+    # weak reference to that live handler even though no logger owns it anymore.
+    for handler_ref in tuple(getattr(logging, "_handlerList", ())):
+        handler = handler_ref()
+        if isinstance(handler, logging.Handler):
+            register(handler)
 
     closed: list[Path] = []
     for handler, path, owners in matched.values():

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import sqlite3
 
@@ -260,6 +261,6 @@ def test_frozen_shortlist_allows_one_holdout_for_frozen_source(tmp_path) -> None
     assert snapshot["holdout_evaluations"][0]["status"] == "completed"
     assert snapshot["holdout_evaluations"][0]["decision"] == "PASS"
 
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         count = conn.execute("SELECT COUNT(*) FROM holdout_evaluations").fetchone()[0]
     assert count == 1
