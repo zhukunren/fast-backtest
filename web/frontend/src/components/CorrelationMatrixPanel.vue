@@ -153,6 +153,7 @@ function buildMatrixOption(): EChartsOption {
 
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
     tooltip: {
       position: 'top',
       formatter: (params: any) => {
@@ -220,6 +221,7 @@ function buildRollingOption(): EChartsOption {
 
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
     title: {
       text: `滚动相关性 (${windowSize.value}日窗口)`,
       subtext: pair,

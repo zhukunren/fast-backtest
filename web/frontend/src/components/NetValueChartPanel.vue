@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChartNoAxesCombined } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
@@ -27,6 +28,19 @@ interface DragState {
   currentY: number
 }
 
+interface IndexRange {
+  startIndex: number
+  endIndex: number
+}
+
+interface AxisScale {
+  min: number
+  max: number
+  interval: number
+}
+
+type ChartVariant = 'default' | 'workbench'
+
 const props = withDefaults(defineProps<{
   data: NetValuePayload | null
   focusDate: string
@@ -34,10 +48,12 @@ const props = withDefaults(defineProps<{
   note?: string
   showControls?: boolean
   showDataZoom?: boolean
+  variant?: ChartVariant
 }>(), {
   title: '净值走势图',
   showControls: true,
   showDataZoom: true,
+  variant: 'default',
 })
 
 const emit = defineEmits<{
@@ -70,6 +86,7 @@ let chart: ECharts | null = null
 let dragState: DragState | null = null
 let activeSelection: SelectionState | null = null
 let lastFocusedIndex = -1
+let workbenchVisibleRange: IndexRange | null = null
 
 const chartData = computed(() => {
   const dates = Array.isArray(props.data?.dates) ? props.data?.dates?.map(String) : []
@@ -89,6 +106,24 @@ const chartData = computed(() => {
 })
 
 const hasChartData = computed(() => chartData.value.dates.length > 0)
+const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values))
+const chartPalette = computed(() => props.variant === 'workbench'
+  ? {
+      strategy: '#dc2626',
+      strategyArea: 'rgba(220, 38, 38, 0.06)',
+      benchmark: '#2563eb',
+      excess: '#64748b',
+      drawdown: '#0f766e',
+      drawdownArea: 'rgba(15, 118, 110, 0.16)',
+    }
+  : {
+      strategy: '#2563eb',
+      strategyArea: 'rgba(37, 99, 235, 0.08)',
+      benchmark: '#64748b',
+      excess: '#0f766e',
+      drawdown: '#0f766e',
+      drawdownArea: 'rgba(15, 118, 110, 0.16)',
+    })
 const chartNote = computed(() => {
   if (!hasChartData.value) return '当前策略还没有可展示的净值曲线。'
   const parts = ['黑底卡片会随十字光标移动并同步每日持仓焦点。']
@@ -104,6 +139,25 @@ const chartNote = computed(() => {
   return parts.join(' · ')
 })
 const displayChartNote = computed(() => props.note ?? chartNote.value)
+const chartAriaLabel = computed(() => {
+  const { dates, values } = chartData.value
+  if (!dates.length || !values.length) return `${props.title}，暂无可用净值数据。`
+  const firstValue = Number(values[0])
+  const latestValue = Number(values[values.length - 1])
+  const periodReturn = firstValue > 0 && Number.isFinite(latestValue)
+    ? (latestValue / firstValue) - 1
+    : null
+  const maximumDrawdown = drawdownValues.value.length
+    ? Math.min(...drawdownValues.value.filter(Number.isFinite))
+    : null
+  return [
+    props.title,
+    `${dates[0]}至${dates[dates.length - 1]}，共${dates.length}个净值点`,
+    `最新净值${Number.isFinite(latestValue) ? latestValue.toFixed(4) : '-'}`,
+    `区间收益${periodReturn == null ? '-' : formatPercent(periodReturn)}`,
+    `最大回撤${maximumDrawdown == null ? '-' : formatDrawdown(maximumDrawdown)}`,
+  ].join('。')
+})
 
 watch(chartData, async () => {
   await nextTick()
@@ -111,8 +165,17 @@ watch(chartData, async () => {
 })
 
 watch(
+  () => props.variant,
+  async () => {
+    await nextTick()
+    renderChart()
+  },
+)
+
+watch(
   () => props.focusDate,
   value => {
+    if (props.variant === 'workbench') return
     if (!value || !chartData.value.dates.length) return
     const index = chartData.value.dates.indexOf(value)
     if (index >= 0) {
@@ -140,6 +203,7 @@ function handleResize() {
 
 function disposeChart() {
   if (!chart) return
+  chart.off('datazoom')
   const zr = chart.getZr()
   zr.off('mousedown')
   zr.off('mousemove')
@@ -147,12 +211,23 @@ function disposeChart() {
   zr.off('globalout')
   chart.dispose()
   chart = null
+  workbenchVisibleRange = null
 }
 
 function buildOption(): EChartsOption {
   const hasBenchmark = chartData.value.benchmarkValues.length === chartData.value.dates.length
   const hasExcess = chartData.value.excessValues.length === chartData.value.dates.length
   const hasTiming = chartData.value.timingRegions.length > 0
+  const isWorkbench = props.variant === 'workbench'
+  const palette = chartPalette.value
+  const benchmarkSeriesName = isWorkbench
+    ? chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, '')
+    : chartData.value.benchmarkLabel
+  const legendData = [
+    '策略净值',
+    ...(hasBenchmark ? [benchmarkSeriesName] : []),
+    ...(hasExcess ? ['超额曲线'] : []),
+  ]
   const series: SeriesOption[] = [
     {
       id: 'net-value-series',
@@ -160,14 +235,14 @@ function buildOption(): EChartsOption {
       type: 'line',
       data: chartData.value.values,
       showSymbol: false,
-      lineStyle: { width: 2, color: '#2563eb' },
-      itemStyle: { color: '#2563eb' },
-      areaStyle: { color: 'rgba(37, 99, 235, 0.08)' },
+      lineStyle: { width: 2, color: palette.strategy },
+      itemStyle: { color: palette.strategy },
+      areaStyle: { color: palette.strategyArea },
       markLine: {
         silent: true,
         symbol: 'none',
         lineStyle: { color: 'rgba(132, 148, 168, 0.5)', type: 'dashed' },
-        label: { color: '#8494a8', formatter: '1.00' },
+        label: { color: '#8494a8', formatter: isWorkbench ? '0%' : '1.00' },
         data: [{ yAxis: 1 }],
       },
     },
@@ -175,12 +250,12 @@ function buildOption(): EChartsOption {
   if (hasBenchmark) {
     series.push({
       id: 'benchmark-series',
-      name: chartData.value.benchmarkLabel,
+      name: benchmarkSeriesName,
       type: 'line',
       data: chartData.value.benchmarkValues,
       showSymbol: false,
-      lineStyle: { width: 1.7, color: '#64748b' },
-      itemStyle: { color: '#64748b' },
+      lineStyle: { width: 1.7, color: palette.benchmark },
+      itemStyle: { color: palette.benchmark },
     })
   }
   if (hasExcess) {
@@ -190,8 +265,8 @@ function buildOption(): EChartsOption {
       type: 'line',
       data: chartData.value.excessValues,
       showSymbol: false,
-      lineStyle: { width: 1.9, color: '#0f766e' },
-      itemStyle: { color: '#0f766e' },
+      lineStyle: { width: 1.9, color: palette.excess },
+      itemStyle: { color: palette.excess },
     })
   }
   if (hasTiming) {
@@ -214,11 +289,62 @@ function buildOption(): EChartsOption {
       z: 0,
     } as SeriesOption)
   }
+  if (isWorkbench) {
+    series.push({
+      id: 'drawdown-risk-series',
+      name: '回撤',
+      type: 'line',
+      xAxisIndex: 1,
+      yAxisIndex: 1,
+      data: drawdownValues.value,
+      showSymbol: false,
+      lineStyle: { width: 1.35, color: palette.drawdown },
+      itemStyle: { color: palette.drawdown },
+      areaStyle: { color: palette.drawdownArea },
+      z: 2,
+    })
+  }
+
+  const primaryXAxis = {
+    type: 'category' as const,
+    gridIndex: 0,
+    data: chartData.value.dates,
+    boundaryGap: false,
+    axisLabel: {
+      show: !isWorkbench,
+      color: '#8494a8',
+      rotate: isWorkbench ? 0 : 28,
+      hideOverlap: true,
+    },
+    axisTick: { show: !isWorkbench },
+    axisLine: { lineStyle: { color: '#d9e2ec' } },
+  }
+  const workbenchTimeAxis = {
+    type: 'category' as const,
+    gridIndex: 1,
+    data: chartData.value.dates,
+    boundaryGap: false,
+    axisLabel: {
+      color: '#8494a8',
+      fontSize: 10,
+      width: 64,
+      overflow: 'truncate' as const,
+      hideOverlap: true,
+      showMinLabel: true,
+      showMaxLabel: true,
+    },
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#d9e2ec' } },
+  }
+  const zoomAxisIndex = isWorkbench ? [0, 1] : 0
 
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
+    axisPointer: isWorkbench ? { link: [{ xAxisIndex: [0, 1] }] } : undefined,
     legend: (hasBenchmark || hasExcess)
       ? {
+          data: legendData,
           top: 2,
           left: 56,
           itemWidth: 18,
@@ -229,15 +355,17 @@ function buildOption(): EChartsOption {
     tooltip: {
       trigger: 'axis',
       triggerOn: 'mousemove|click',
-      alwaysShowContent: true,
+      alwaysShowContent: !isWorkbench,
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
       borderWidth: 1,
       textStyle: { color: '#e2e8f0' },
       axisPointer: { type: 'cross', snap: true, crossStyle: { color: 'rgba(148, 163, 184, 0.45)' } },
+      formatter: isWorkbench ? formatWorkbenchTooltip : undefined,
       valueFormatter: (value: unknown) => {
         const num = Number(value)
-        return Number.isFinite(num) ? num.toFixed(4) : '-'
+        if (!Number.isFinite(num)) return '-'
+        return isWorkbench ? `${((num - 1) * 100).toFixed(2)}%` : num.toFixed(4)
       },
       position: (point, _params, _dom, _rect, size) => {
         const [x, y] = point as number[]
@@ -249,28 +377,39 @@ function buildOption(): EChartsOption {
         ]
       },
     },
-    grid: { left: 56, right: 24, top: (hasBenchmark || hasExcess) ? 56 : 28, bottom: props.showDataZoom ? 48 : 22 },
-    xAxis: {
-      type: 'category',
-      data: chartData.value.dates,
-      boundaryGap: false,
-      axisLabel: { color: '#8494a8', rotate: 28 },
-      axisLine: { lineStyle: { color: '#d9e2ec' } },
-    },
-    yAxis: {
-      type: 'value' as const,
-      ...(buildYAxisOption(rangeValue.value) as Record<string, unknown>),
-      axisLabel: { color: '#8494a8', formatter: (value: number) => Number(value).toFixed(2) },
-      splitLine: { lineStyle: { color: '#edf2f8' } },
-    },
+    grid: isWorkbench
+      ? [
+          {
+            left: 56,
+            right: 36,
+            top: 36,
+            bottom: props.showDataZoom ? 104 : 68,
+          },
+          {
+            left: 56,
+            right: 36,
+            height: 36,
+            bottom: props.showDataZoom ? 54 : 22,
+          },
+        ]
+      : {
+          left: 56,
+          right: 24,
+          top: (hasBenchmark || hasExcess) ? 56 : 28,
+          bottom: props.showDataZoom ? 48 : 22,
+        },
+    xAxis: isWorkbench ? [primaryXAxis, workbenchTimeAxis] : primaryXAxis,
+    yAxis: buildChartYAxis(workbenchVisibleRange),
     dataZoom: props.showDataZoom
       ? [
-          { id: 'detail-zoom-inside', type: 'inside' },
+          { id: 'detail-zoom-inside', type: 'inside', xAxisIndex: zoomAxisIndex },
           {
             id: 'detail-zoom-slider',
             type: 'slider',
+            xAxisIndex: zoomAxisIndex,
             height: 12,
-            bottom: 14,
+            bottom: isWorkbench ? 16 : 14,
+            showDetail: false,
             borderColor: '#d9e2ec',
             fillerColor: 'rgba(37, 99, 235, 0.14)',
             backgroundColor: 'rgba(217, 226, 236, 0.28)',
@@ -317,7 +456,7 @@ function buildTimingMarkAreaData(regions: TimingRegion[], dates: string[]) {
         name: region.label || (region.time_ok ? '允许开仓' : '禁止开仓'),
         xAxis: region.start,
         itemStyle: {
-          color: region.time_ok ? 'rgba(22, 163, 74, 0.08)' : 'rgba(220, 38, 38, 0.09)',
+          color: region.time_ok ? 'rgba(22, 163, 74, 0.035)' : 'rgba(220, 38, 38, 0.045)',
         },
       },
       { xAxis: endBoundary },
@@ -325,7 +464,99 @@ function buildTimingMarkAreaData(regions: TimingRegion[], dates: string[]) {
   })
 }
 
-function buildYAxisOption(value: 'all' | 10 | 60) {
+function buildDrawdownValues(values: number[]): number[] {
+  let peak = Number.NEGATIVE_INFINITY
+  return values.map(rawValue => {
+    const value = Number(rawValue)
+    if (!Number.isFinite(value)) return 0
+    peak = Math.max(peak, value)
+    return peak > 0 ? Math.min(0, (value / peak) - 1) : 0
+  })
+}
+
+function normalizeIndexRange(range: IndexRange | null): IndexRange {
+  const lastIndex = Math.max(0, chartData.value.dates.length - 1)
+  if (!range) return { startIndex: 0, endIndex: lastIndex }
+  const startIndex = clamp(Math.round(range.startIndex), 0, lastIndex)
+  const endIndex = clamp(Math.round(range.endIndex), startIndex, lastIndex)
+  return { startIndex, endIndex }
+}
+
+function buildNiceStep(rawStep: number): number {
+  if (!Number.isFinite(rawStep) || rawStep <= 0) return 0.01
+  const exponent = Math.floor(Math.log10(rawStep))
+  const magnitude = 10 ** exponent
+  const fraction = rawStep / magnitude
+  const niceFraction = fraction <= 1
+    ? 1
+    : fraction <= 2
+      ? 2
+      : fraction <= 2.5
+        ? 2.5
+        : fraction <= 5
+          ? 5
+          : 10
+  return niceFraction * magnitude
+}
+
+function roundAxisValue(value: number): number {
+  return Number(value.toPrecision(12))
+}
+
+function buildWorkbenchValueScale(range: IndexRange | null): AxisScale {
+  const visibleRange = normalizeIndexRange(range)
+  const seriesValues = [
+    chartData.value.values,
+    chartData.value.benchmarkValues,
+    chartData.value.excessValues,
+  ]
+  let minimum = 1
+  let maximum = 1
+  for (const values of seriesValues) {
+    for (let index = visibleRange.startIndex; index <= visibleRange.endIndex; index += 1) {
+      const value = Number(values[index])
+      if (!Number.isFinite(value)) continue
+      minimum = Math.min(minimum, value)
+      maximum = Math.max(maximum, value)
+    }
+  }
+
+  const rawSpan = maximum - minimum
+  const span = rawSpan > 0 ? rawSpan : 0.1
+  const padding = Math.max(span * 0.08, 0.005)
+  const paddedMinimum = minimum - padding
+  const paddedMaximum = maximum + padding
+  const interval = buildNiceStep((paddedMaximum - paddedMinimum) / 5)
+  const axisMinimum = 1 + (Math.floor((paddedMinimum - 1) / interval) * interval)
+  const axisMaximum = 1 + (Math.ceil((paddedMaximum - 1) / interval) * interval)
+
+  return {
+    min: roundAxisValue(axisMinimum),
+    max: roundAxisValue(Math.max(axisMinimum + interval, axisMaximum)),
+    interval: roundAxisValue(interval),
+  }
+}
+
+function buildDrawdownScale(range: IndexRange | null): AxisScale {
+  const visibleRange = normalizeIndexRange(range)
+  let maximumDrawdown = 0
+  for (let index = visibleRange.startIndex; index <= visibleRange.endIndex; index += 1) {
+    const value = Number(drawdownValues.value[index])
+    if (!Number.isFinite(value)) continue
+    maximumDrawdown = Math.max(maximumDrawdown, Math.abs(Math.min(0, value)))
+  }
+  const paddedDrawdown = Math.max(maximumDrawdown * 1.08, 0.02)
+  const interval = buildNiceStep(paddedDrawdown / 2.5)
+  const minimum = -Math.max(interval * 2, Math.ceil(paddedDrawdown / interval) * interval)
+  return {
+    min: roundAxisValue(minimum),
+    max: 0,
+    interval: roundAxisValue(interval),
+  }
+}
+
+function buildYAxisOption(value: 'all' | 10 | 60, range: IndexRange | null = null) {
+  if (props.variant === 'workbench') return buildWorkbenchValueScale(range)
   const fixed = resolveFixedAxisRange(chartData.value.values, value)
   if (fixed) {
     return {
@@ -339,6 +570,172 @@ function buildYAxisOption(value: 'all' | 10 | 60) {
   }
 }
 
+function buildChartYAxis(range: IndexRange | null = null) {
+  const primaryAxis = {
+    type: 'value' as const,
+    gridIndex: 0,
+    ...(buildYAxisOption(rangeValue.value, range) as Record<string, unknown>),
+    axisPointer: props.variant === 'workbench' ? { label: { show: false } } : undefined,
+    axisLabel: {
+      color: '#8494a8',
+      formatter: (value: number) => props.variant === 'workbench'
+        ? `${Math.round((Number(value) - 1) * 100).toLocaleString('zh-CN')}%`
+        : Number(value).toFixed(2),
+    },
+    splitLine: { lineStyle: { color: '#edf2f8' } },
+  }
+  if (props.variant !== 'workbench') return primaryAxis
+
+  return [
+    primaryAxis,
+    {
+      type: 'value' as const,
+      gridIndex: 1,
+      ...buildDrawdownScale(range),
+      name: '回撤',
+      nameLocation: 'end' as const,
+      nameRotate: 0,
+      nameGap: -14,
+      nameTextStyle: {
+        color: '#8494a8',
+        fontSize: 9,
+        align: 'left' as const,
+        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+        borderRadius: 2,
+        padding: [1, 3],
+      },
+      axisLabel: {
+        color: '#8494a8',
+        fontSize: 9,
+        formatter: (value: number) => `${Math.round(Number(value) * 100)}%`,
+      },
+      axisTick: { show: false },
+      axisLine: { show: false },
+      splitLine: { lineStyle: { color: '#edf2f8', type: 'dashed' as const } },
+    },
+  ]
+}
+
+function escapeTooltipText(value: unknown): string {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function resolveTooltipDataIndex(rawParams: unknown): number {
+  const params = Array.isArray(rawParams) ? rawParams : [rawParams]
+  for (const param of params) {
+    if (!param || typeof param !== 'object') continue
+    const dataIndex = Number((param as { dataIndex?: unknown }).dataIndex)
+    if (Number.isFinite(dataIndex)) {
+      return clamp(Math.round(dataIndex), 0, Math.max(0, chartData.value.dates.length - 1))
+    }
+  }
+  return clamp(lastFocusedIndex, 0, Math.max(0, chartData.value.dates.length - 1))
+}
+
+function formatWorkbenchTooltip(rawParams: unknown): string {
+  const index = resolveTooltipDataIndex(rawParams)
+  const palette = chartPalette.value
+  const rows = [
+    {
+      label: '策略净值',
+      value: chartData.value.values[index],
+      color: palette.strategy,
+      formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+    },
+    ...(chartData.value.benchmarkValues.length
+      ? [{
+          label: chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, ''),
+          value: chartData.value.benchmarkValues[index],
+          color: palette.benchmark,
+          formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+        }]
+      : []),
+    ...(chartData.value.excessValues.length
+      ? [{
+          label: '超额曲线',
+          value: chartData.value.excessValues[index],
+          color: palette.excess,
+          formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+        }]
+      : []),
+    {
+      label: '回撤',
+      value: drawdownValues.value[index],
+      color: palette.drawdown,
+      formatter: (value: number) => formatDrawdown(value),
+    },
+  ].filter(row => Number.isFinite(Number(row.value)))
+
+  return [
+    `<div style="margin-bottom:6px;font-weight:700">${escapeTooltipText(chartData.value.dates[index])}</div>`,
+    ...rows.map(row => (
+      `<div style="display:flex;min-width:190px;align-items:center;justify-content:space-between;gap:16px">`
+      + `<span><i style="display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:${row.color}"></i>${escapeTooltipText(row.label)}</span>`
+      + `<strong>${escapeTooltipText(row.formatter(Number(row.value)))}</strong>`
+      + '</div>'
+    )),
+  ].join('')
+}
+
+function asEventRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : null
+}
+
+function resolveZoomIndex(rawValue: unknown, rawPercent: unknown, fallback: number): number {
+  const dates = chartData.value.dates
+  const lastIndex = Math.max(0, dates.length - 1)
+  if (rawValue != null) {
+    const dateIndex = dates.indexOf(String(rawValue))
+    if (dateIndex >= 0) return dateIndex
+    if (typeof rawValue === 'number' && Number.isFinite(rawValue)) {
+      return clamp(Math.round(rawValue), 0, lastIndex)
+    }
+  }
+  const percent = Number(rawPercent)
+  if (Number.isFinite(percent)) {
+    return clamp(Math.round((clamp(percent, 0, 100) / 100) * lastIndex), 0, lastIndex)
+  }
+  return clamp(fallback, 0, lastIndex)
+}
+
+function resolveDataZoomRange(rawEvent: unknown): IndexRange | null {
+  const event = asEventRecord(rawEvent)
+  if (!event || !chartData.value.dates.length) return null
+  const batch = Array.isArray(event.batch) ? event.batch.map(asEventRecord).find(Boolean) : null
+  const payload = batch ?? event
+  const currentRange = normalizeIndexRange(workbenchVisibleRange)
+  const startIndex = resolveZoomIndex(payload.startValue, payload.start, currentRange.startIndex)
+  const endIndex = resolveZoomIndex(payload.endValue, payload.end, currentRange.endIndex)
+  return {
+    startIndex: Math.min(startIndex, endIndex),
+    endIndex: Math.max(startIndex, endIndex),
+  }
+}
+
+function handleWorkbenchDataZoom(rawEvent: unknown) {
+  if (!chart || props.variant !== 'workbench') return
+  const nextRange = resolveDataZoomRange(rawEvent)
+  if (!nextRange) return
+  if (
+    workbenchVisibleRange
+    && workbenchVisibleRange.startIndex === nextRange.startIndex
+    && workbenchVisibleRange.endIndex === nextRange.endIndex
+  ) return
+  workbenchVisibleRange = nextRange
+  chart.setOption({ yAxis: buildChartYAxis(nextRange) })
+}
+
+function attachWorkbenchDataZoomHandler() {
+  if (!chart) return
+  chart.off('datazoom')
+  if (props.variant === 'workbench') chart.on('datazoom', handleWorkbenchDataZoom)
+}
+
 function renderChart() {
   if (!chartRef.value || !hasChartData.value) {
     disposeChart()
@@ -348,12 +745,21 @@ function renderChart() {
 
   const instance = chart ?? init(chartRef.value)
   chart = instance
+  const initialRange = resolveRangeIndices(chartData.value.dates, rangeValue.value)
+  workbenchVisibleRange = props.variant === 'workbench' ? initialRange : null
   instance.setOption(buildOption(), true)
   attachSelectionHandlers()
-  applyRange(rangeValue.value)
+  applyRange(rangeValue.value, props.variant !== 'workbench')
+  attachWorkbenchDataZoomHandler()
 
   const preferredIndex = props.focusDate ? chartData.value.dates.indexOf(props.focusDate) : -1
-  syncFocusToIndex(preferredIndex >= 0 ? preferredIndex : chartData.value.dates.length - 1)
+  const preferredFocusIndex = preferredIndex >= 0 ? preferredIndex : chartData.value.dates.length - 1
+  lastFocusedIndex = preferredFocusIndex
+  if (props.variant === 'workbench') {
+    chart.dispatchAction({ type: 'hideTip' })
+  } else {
+    syncFocusToIndex(preferredFocusIndex)
+  }
 }
 
 function syncFocusToIndex(index: number) {
@@ -367,15 +773,16 @@ function syncFocusToIndex(index: number) {
   })
 }
 
-function applyRange(value: 'all' | 10 | 60) {
+function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
   rangeValue.value = normalizeRangeValue(value)
   if (!chart || !chartData.value.dates.length) return
 
   const range = resolveRangeIndices(chartData.value.dates, rangeValue.value)
   if (!range) return
+  if (props.variant === 'workbench') workbenchVisibleRange = range
 
   chart.setOption({
-    yAxis: buildYAxisOption(rangeValue.value),
+    yAxis: buildChartYAxis(range),
     dataZoom: props.showDataZoom
       ? [
           { id: 'detail-zoom-inside', startValue: chartData.value.dates[range.startIndex], endValue: chartData.value.dates[range.endIndex] },
@@ -384,7 +791,11 @@ function applyRange(value: 'all' | 10 | 60) {
       : [],
   })
   clearSelection()
-  syncFocusToIndex(lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1)
+  if (showTooltip) {
+    syncFocusToIndex(lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1)
+  } else {
+    chart.dispatchAction({ type: 'hideTip' })
+  }
 }
 
 function clearSelection() {
@@ -589,6 +1000,10 @@ function attachSelectionHandlers() {
   })
 
   zr.on('globalout', () => {
+    if (props.variant === 'workbench') {
+      chart?.dispatchAction({ type: 'hideTip' })
+      return
+    }
     if (!chartData.value.dates.length) return
     const fallbackIndex = lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1
     syncFocusToIndex(fallbackIndex)
@@ -600,7 +1015,7 @@ function attachSelectionHandlers() {
   <section class="panel">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">{{ props.title }}</h2>
+        <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />{{ props.title }}</h2>
         <p v-if="displayChartNote" class="panel-note">{{ displayChartNote }}</p>
       </div>
       <div v-if="props.showControls" class="detail-toolbar">
@@ -615,7 +1030,7 @@ function attachSelectionHandlers() {
 
     <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
     <div v-else ref="chartWrapRef" class="detail-chart-wrap">
-      <div ref="chartRef" class="detail-chart"></div>
+      <div ref="chartRef" class="detail-chart" role="img" :aria-label="chartAriaLabel"></div>
       <div v-if="isBandVisible" class="detail-selection-band" :style="selectionBandStyle"></div>
       <div v-if="isSelectionBoxVisible && selectionBoxPayload" class="detail-selection-box" :style="selectionBoxStyle">
         <p class="detail-selection-title">框选区间</p>

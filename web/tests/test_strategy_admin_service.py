@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pytest
+from werkzeug.datastructures import FileStorage
+
+import web.strategy_admin_service as strategy_admin_service
+from web.maintenance_service import MaintenanceRequestError
+
+
+SAFE_STRATEGY = b'''\
+import pandas as pd
+
+STRATEGY_META = {"sort_spec": ["-score"]}
+
+def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out = out.sort_values("trade_date")
+    out["score"] = 1.0
+    return out
+'''
+
+
+def _upload(filename: str, data: bytes) -> FileStorage:
+    return FileStorage(stream=io.BytesIO(data), filename=filename)
+
+
+@pytest.fixture
+def admin_paths(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    monkeypatch.setattr(strategy_admin_service, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(strategy_admin_service, "_UPLOAD_TEMP_ROOT", tmp_path / "uploads")
+    monkeypatch.setattr(strategy_admin_service, "_DELETED_ROOT", tmp_path / "deleted")
+    monkeypatch.setattr(strategy_admin_service, "log_event", lambda *args, **kwargs: None)
+    return library_root, tmp_path / "deleted"
+
+
+def test_install_python_strategy_is_visible_and_delete_is_recoverable(admin_paths):
+    library_root, deleted_root = admin_paths
+
+    installed = strategy_admin_service.install_uploaded_strategy(
+        _upload("local_alpha.py", SAFE_STRATEGY),
+        {
+            "strategy_name": "local_alpha",
+            "title": "Local Alpha",
+            "summary": "local development",
+            "start_time": "2024-01-01",
+            "end_time": "2026-07-24",
+        },
+    )
+
+    strategy_dir = library_root / "local_alpha"
+    assert installed["name"] == "local_alpha"
+    assert installed["source_file"] == "strategy.py"
+    assert (strategy_dir / "strategy.py").is_file()
+    config_text = (strategy_dir / "config.ini").read_text(encoding="utf-8")
+    assert "module = strategy.py" in config_text
+    assert "start_time = 20240101" in config_text
+
+    deleted = strategy_admin_service.delete_strategy("local_alpha")
+
+    assert deleted["deleted"] is True
+    assert deleted["recoverable"] is True
+    assert not strategy_dir.exists()
+    assert (deleted_root / deleted["archive_id"] / "strategy.py").is_file()
+
+
+def test_overwrite_archives_previous_strategy(admin_paths):
+    library_root, deleted_root = admin_paths
+    form = {"strategy_name": "local_alpha", "title": "Local Alpha"}
+    strategy_admin_service.install_uploaded_strategy(_upload("alpha.py", SAFE_STRATEGY), form)
+
+    updated_source = SAFE_STRATEGY.replace(b'1.0', b'2.0')
+    installed = strategy_admin_service.install_uploaded_strategy(
+        _upload("alpha.py", updated_source),
+        {**form, "overwrite": "1"},
+    )
+
+    assert installed["overwritten"] is True
+    assert installed["archive_id"]
+    assert (deleted_root / installed["archive_id"] / "strategy.py").is_file()
+    assert b'2.0' in (library_root / "local_alpha" / "strategy.py").read_bytes()
+
+
+def test_zip_upload_rejects_parent_directory_path(admin_paths):
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, "w") as archive:
+        archive.writestr("../evil.py", SAFE_STRATEGY)
+    payload.seek(0)
+
+    with pytest.raises(MaintenanceRequestError, match="非法路径"):
+        strategy_admin_service.install_uploaded_strategy(
+            FileStorage(stream=payload, filename="bad.zip"),
+            {"strategy_name": "bad"},
+        )
+
+
+def test_upload_rejects_unsafe_strategy_source(admin_paths):
+    unsafe = b"import os\n\ndef trade_function(df):\n    return df\n"
+
+    with pytest.raises(MaintenanceRequestError, match="unsafe_import"):
+        strategy_admin_service.install_uploaded_strategy(
+            _upload("unsafe.py", unsafe),
+            {"strategy_name": "unsafe"},
+        )

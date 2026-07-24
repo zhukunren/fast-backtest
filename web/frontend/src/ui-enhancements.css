@@ -1,0 +1,339 @@
+/**
+ * 急速回测 Web - UI 增强样式
+ * 高ROI视觉改进：按钮交互、加载动画、间距优化
+ */
+
+/* ===== 1. 增强按钮交互反馈 ===== */
+
+/* 主按钮 - 更流畅的过渡和更明显的悬停效果 */
+.primary-btn,
+.catalog-run-all,
+.dialog-primary {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.primary-btn:hover:not(:disabled),
+.catalog-run-all:hover:not(:disabled),
+.dialog-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 16px rgba(37, 99, 235, 0.24), 0 2px 4px rgba(37, 99, 235, 0.12);
+}
+
+.primary-btn:active:not(:disabled),
+.catalog-run-all:active:not(:disabled),
+.dialog-primary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(37, 99, 235, 0.08);
+}
+
+/* 次要按钮 - 悬停时边框和阴影增强 */
+.secondary-btn,
+.toolbar-btn,
+.library-run-button {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.secondary-btn:hover:not(:disabled),
+.toolbar-btn:hover:not(:disabled),
+.library-run-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.secondary-btn:active:not(:disabled),
+.toolbar-btn:active:not(:disabled),
+.library-run-button:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* ===== 2. 加载骨架屏 Shimmer 动画 ===== */
+
+.skeleton-row span {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, #f0f3f7 0%, #e8ecf1 50%, #f0f3f7 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 覆盖原有的 fade 动画 */
+.strategy-skeleton .skeleton-row span {
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+/* ===== 3. 回测进度条动画增强 ===== */
+
+.catalog-run-progress {
+  position: relative;
+  overflow: hidden;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(226, 232, 240, 0.5);
+}
+
+.catalog-run-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #3b82f6, #60a5fa);
+  background-size: 200% 100%;
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: progress-flow 2s ease-in-out infinite;
+}
+
+@keyframes progress-flow {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* ===== 4. 策略卡片悬停效果增强 ===== */
+
+.strategy-card,
+.strategy-record {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.strategy-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1), 0 4px 8px rgba(15, 23, 42, 0.06);
+}
+
+.strategy-record:hover {
+  box-shadow: inset 3px 0 0 var(--ui-primary-border), 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* ===== 5. 概览指标卡片优化 ===== */
+
+.overview-metric,
+.catalog-summary-item {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.overview-metric:hover,
+.catalog-summary-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+/* 领先策略卡片高亮 */
+.overview-leader {
+  position: relative;
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.06), rgba(37, 99, 235, 0.04));
+}
+
+.overview-leader::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: linear-gradient(180deg, #ea580c, #2563eb);
+  border-radius: 2px 0 0 2px;
+}
+
+/* ===== 6. 间距与呼吸感优化 ===== */
+
+/* 策略库主容器增加间距 */
+.strategy-index {
+  gap: 24px;
+}
+
+/* 筛选栏与表格之间增加间距 */
+.catalog-toolbar {
+  margin-bottom: 2px; /* 与 table-shell 的上边框视觉对齐 */
+}
+
+.strategy-table-shell {
+  margin-top: 0;
+}
+
+/* 筛选栏内部间距优化 */
+.catalog-filter-grid {
+  gap: 16px;
+}
+
+.catalog-filter-grid label {
+  gap: 8px;
+}
+
+/* 概览区域间距 */
+.strategy-overview {
+  margin-top: 20px;
+  margin-bottom: 20px;
+}
+
+/* ===== 7. 输入框焦点状态增强 ===== */
+
+.catalog-filter-grid input:focus,
+.catalog-filter-grid select:focus,
+.backtest-input:focus,
+.backtest-dialog-fields input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ===== 8. 状态指示器脉冲优化 ===== */
+
+.run-status-indicator.is-running {
+  animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes status-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4);
+  }
+  50% {
+    opacity: 0.85;
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0);
+  }
+}
+
+/* ===== 9. 迷你图表悬停效果 ===== */
+
+.record-curve {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.strategy-record:hover .record-curve svg polyline,
+.strategy-record:hover .record-curve svg circle {
+  filter: brightness(1.1);
+  transition: filter 0.2s ease;
+}
+
+/* ===== 10. 对话框入场动画 ===== */
+
+.backtest-dialog-backdrop {
+  animation: backdrop-fade-in 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.backtest-dialog {
+  animation: dialog-slide-in 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ===== 11. 空状态与错误状态优化 ===== */
+
+.catalog-state,
+.empty-state,
+.error-state {
+  animation: state-fade-in 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes state-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ===== 12. 链接悬停效果增强 ===== */
+
+.record-title-line > a,
+.card-link,
+.library-result-link,
+.overview-leader > a {
+  position: relative;
+  transition: color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.record-title-line > a::after,
+.card-link::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: currentColor;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.record-title-line > a:hover::after,
+.card-link:hover::after {
+  width: 100%;
+}
+
+/* ===== 13. 指标数值高亮动画 ===== */
+
+.overview-metric > strong,
+.record-metric strong {
+  transition: color 0.2s ease;
+}
+
+.overview-metric:hover > strong,
+.strategy-record:hover .record-metric strong {
+  color: #2563eb;
+}
+
+/* ===== 响应式优化 - 禁用减少动画偏好 ===== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .primary-btn:hover:not(:disabled),
+  .secondary-btn:hover:not(:disabled),
+  .strategy-card:hover,
+  .strategy-record:hover,
+  .overview-metric:hover {
+    transform: none;
+  }
+}
+
+/* ===== 移动端触摸反馈优化 ===== */
+
+@media (max-width: 760px) {
+  /* 移动端减少悬停效果，增加点击反馈 */
+  .primary-btn:active:not(:disabled),
+  .secondary-btn:active:not(:disabled),
+  .strategy-card:active,
+  .overview-metric:active {
+    transform: scale(0.98);
+  }
+}

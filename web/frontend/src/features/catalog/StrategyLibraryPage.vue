@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowUpRight, Play, Search, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import { fetchLibraryCatalog } from '../../api/library'
@@ -6,30 +7,47 @@ import type { BacktestProgress, LibraryCatalogResponse, StrategyLibraryItem } fr
 import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
 
+const DEFAULT_FAMILY_FILTER = 'all'
+const DEFAULT_STATUS_FILTER = 'all'
+const DEFAULT_SORT_MODE = 'return_desc'
 const MAX_COMPARE_ITEMS = 4
 const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
+const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
+const VALID_SORT_MODES = new Set([
+  'return_desc',
+  'drawdown_asc',
+  'win_desc',
+  'trades_desc',
+  'updated_desc',
+  'name',
+])
 
+const initialCatalogState = readCatalogState()
 const loading = ref(true)
 const actionPending = ref(false)
 const error = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
-const searchQuery = ref('')
-const familyFilter = ref('all')
-const statusFilter = ref('all')
-const sortMode = ref('return_desc')
+const searchQuery = ref(initialCatalogState.query)
+const familyFilter = ref(initialCatalogState.family)
+const statusFilter = ref(initialCatalogState.status)
+const sortMode = ref(initialCatalogState.sort)
 const selectedCompareNames = ref<string[]>(readCompareSelection())
 const backtestProgress = ref<BacktestProgress>({ running: false })
 const backtestMessage = ref('')
+const backtestMessageTitle = ref('')
 const runDialogOpen = ref(false)
 const runTargets = ref<StrategyLibraryItem[]>([])
 const runStartDate = ref('')
 const runEndDate = ref('')
 const runDialogError = ref('')
 const runStartInput = ref<HTMLInputElement | null>(null)
+const runDialogPanel = ref<HTMLElement | null>(null)
 
 let backtestPollTimer: number | null = null
 let backtestStatusRequestPending = false
 let awaitingBacktestCompletion = false
+let dialogReturnFocus: HTMLElement | null = null
+let syncingCatalogStateFromHistory = false
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
 const overview = computed(() => catalog.value?.overview)
@@ -108,6 +126,11 @@ const backtestStatusText = computed(() => {
   if (elapsed > 0) parts.push(`${elapsed.toFixed(0)} 秒`)
   return parts.join(' · ')
 })
+const backtestStatusTitle = computed(() => (
+  backtestProgress.value.running
+    ? backtestStatusText.value
+    : backtestMessageTitle.value || backtestStatusText.value
+))
 const compareStatusText = computed(() => {
   const count = selectedCompareItems.value.length
   return count < 2
@@ -133,6 +156,17 @@ const runDialogTargetText = computed(() => {
   return item?.title || item?.name || ''
 })
 
+function readCatalogState(): { query: string; family: string; status: string; sort: string } {
+  const params = new URLSearchParams(window.location.search)
+  const requestedSort = params.get('sort') || DEFAULT_SORT_MODE
+  return {
+    query: params.get('q') || '',
+    family: params.get('family') || DEFAULT_FAMILY_FILTER,
+    status: params.get('status') || DEFAULT_STATUS_FILTER,
+    sort: VALID_SORT_MODES.has(requestedSort) ? requestedSort : DEFAULT_SORT_MODE,
+  }
+}
+
 function readCompareSelection(): string[] {
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
@@ -150,8 +184,55 @@ function persistCompareSelection() {
   try {
     window.sessionStorage.setItem(COMPARE_SELECTION_KEY, JSON.stringify(selectedCompareNames.value))
   } catch {
-    // Selection persistence is optional in restricted browser contexts.
+    // Session storage may be unavailable in restricted browser contexts.
   }
+}
+
+function currentCatalogPath(): string {
+  if (window.location.pathname !== '/') return '/'
+  return `${window.location.pathname}${window.location.search}`
+}
+
+function buildDetailHref(name: string): string {
+  const params = new URLSearchParams({ returnTo: currentCatalogPath() })
+  return `/strategy/${encodeURIComponent(name)}?${params.toString()}`
+}
+
+function syncCatalogUrlState() {
+  if (syncingCatalogStateFromHistory || window.location.pathname !== '/') return
+  const url = new URL(window.location.href)
+  setOptionalUrlParam(url.searchParams, 'q', searchQuery.value.trim(), '')
+  setOptionalUrlParam(url.searchParams, 'family', familyFilter.value, DEFAULT_FAMILY_FILTER)
+  setOptionalUrlParam(url.searchParams, 'status', statusFilter.value, DEFAULT_STATUS_FILTER)
+  setOptionalUrlParam(url.searchParams, 'sort', sortMode.value, DEFAULT_SORT_MODE)
+  const nextPath = `${url.pathname}${url.search}${url.hash}`
+  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  if (nextPath !== currentPath) window.history.replaceState(window.history.state, '', nextPath)
+}
+
+function setOptionalUrlParam(params: URLSearchParams, key: string, value: string, defaultValue: string) {
+  if (!value || value === defaultValue) params.delete(key)
+  else params.set(key, value)
+}
+
+function applyCatalogStateFromHistory() {
+  if (window.location.pathname !== '/') return
+  const state = readCatalogState()
+  syncingCatalogStateFromHistory = true
+  searchQuery.value = state.query
+  familyFilter.value = state.family
+  statusFilter.value = state.status
+  sortMode.value = state.sort
+  void nextTick(() => {
+    syncingCatalogStateFromHistory = false
+  })
+}
+
+function normalizeLoadedFilters() {
+  const familyValues = new Set((catalog.value?.filters.families ?? []).map(option => option.value))
+  const statusValues = new Set((catalog.value?.filters.statuses ?? []).map(option => option.value))
+  if (!familyValues.has(familyFilter.value)) familyFilter.value = DEFAULT_FAMILY_FILTER
+  if (!statusValues.has(statusFilter.value)) statusFilter.value = DEFAULT_STATUS_FILTER
 }
 
 function pruneCompareSelection() {
@@ -160,26 +241,69 @@ function pruneCompareSelection() {
 }
 
 function toggleCompare(name: string) {
-  if (selectedCompareNames.value.includes(name)) {
-    selectedCompareNames.value = selectedCompareNames.value.filter(selected => selected !== name)
+  const selectedIndex = selectedCompareNames.value.indexOf(name)
+  if (selectedIndex >= 0) {
+    selectedCompareNames.value = selectedCompareNames.value.filter(selectedName => selectedName !== name)
     return
   }
-  if (selectedCompareNames.value.length >= MAX_COMPARE_ITEMS) return
-  if (!items.value.some(item => item.name === name)) return
+  if (selectedCompareNames.value.length >= MAX_COMPARE_ITEMS || !items.value.some(item => item.name === name)) return
   selectedCompareNames.value = [...selectedCompareNames.value, name]
 }
 
 function removeCompareItem(name: string) {
-  selectedCompareNames.value = selectedCompareNames.value.filter(selected => selected !== name)
+  selectedCompareNames.value = selectedCompareNames.value.filter(selectedName => selectedName !== name)
 }
 
 function clearCompareSelection() {
   selectedCompareNames.value = []
 }
 
+function recordCatalogScroll() {
+  if (window.location.pathname !== '/') return
+  try {
+    window.sessionStorage.setItem(CATALOG_SCROLL_KEY, JSON.stringify({
+      path: currentCatalogPath(),
+      scrollY: window.scrollY,
+      timestamp: Date.now(),
+    }))
+  } catch {
+    // Navigation should continue even when session storage is unavailable.
+  }
+}
+
+async function restoreCatalogScroll() {
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(CATALOG_SCROLL_KEY) || 'null') as {
+      path?: unknown
+      scrollY?: unknown
+      timestamp?: unknown
+    } | null
+    if (!stored) return
+    const timestamp = Number(stored.timestamp)
+    const scrollY = Number(stored.scrollY)
+    const isFresh = Number.isFinite(timestamp) && Date.now() - timestamp < 2 * 60 * 60 * 1000
+    if (stored.path !== currentCatalogPath() || !Number.isFinite(scrollY) || scrollY < 0 || !isFresh) {
+      window.sessionStorage.removeItem(CATALOG_SCROLL_KEY)
+      return
+    }
+    await nextTick()
+    await new Promise<void>(resolve => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+    })
+    window.scrollTo({ top: scrollY, behavior: 'auto' })
+    window.sessionStorage.removeItem(CATALOG_SCROLL_KEY)
+  } catch {
+    // Invalid or unavailable session state is safe to ignore.
+  }
+}
+
 function openComparePage() {
   if (!canOpenCompare.value) return
-  const params = new URLSearchParams({ names: selectedCompareNames.value.join(',') })
+  recordCatalogScroll()
+  const params = new URLSearchParams({
+    names: selectedCompareNames.value.join(','),
+    returnTo: currentCatalogPath(),
+  })
   window.history.pushState(window.history.state, '', `/compare?${params.toString()}`)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
@@ -210,10 +334,57 @@ function compactDate(value: string): string {
   return normalizeDateInput(value).replaceAll('-', '')
 }
 
+function normalizeMessage(value: unknown): string {
+  return String(value || '').replace(/\s+/g, ' ').trim()
+}
+
+function truncateMessage(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value
+  return `${value.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`
+}
+
+function setBacktestMessage(message: string, title = message) {
+  backtestMessage.value = message
+  backtestMessageTitle.value = title
+}
+
+function completedBacktestMessage(progress: BacktestProgress): { text: string; title: string } {
+  if (progress.cancelled) {
+    const completed = Number(progress.completed || 0)
+    const total = Number(progress.total || 0)
+    const message = total > 0
+      ? `回测已取消，已完成 ${completed}/${total} 个策略。`
+      : '回测已取消。'
+    return { text: message, title: message }
+  }
+
+  const failedResults = (progress.results ?? []).filter((result) => {
+    const status = String(result.status || '').trim().toLowerCase()
+    return status.includes('failed') || status === 'error' || Boolean(normalizeMessage(result.error))
+  })
+  if (!failedResults.length) {
+    const message = '回测完成，结果已更新。'
+    return { text: message, title: message }
+  }
+
+  const firstFailure = failedResults.find(result => normalizeMessage(result.error)) || failedResults[0]
+  const resultName = normalizeMessage(firstFailure?.name || firstFailure?.module)
+  const catalogItem = items.value.find(item => item.name === resultName)
+  const itemTitle = normalizeMessage(catalogItem?.title)
+  const strategyLabel = itemTitle && resultName && itemTitle !== resultName
+    ? `${itemTitle}（${resultName}）`
+    : itemTitle || resultName || '未知策略'
+  const reason = normalizeMessage(firstFailure?.error) || '未返回错误详情'
+  const prefix = `回测完成，${failedResults.length} 个策略失败：`
+  const fullMessage = `${prefix}${strategyLabel}：${reason}`
+  const visibleMessage = `${prefix}${truncateMessage(strategyLabel, 36)}：${truncateMessage(reason, 88)}`
+  return { text: visibleMessage, title: fullMessage }
+}
+
 function resetFilters() {
   searchQuery.value = ''
-  familyFilter.value = 'all'
-  statusFilter.value = 'all'
+  familyFilter.value = DEFAULT_FAMILY_FILTER
+  statusFilter.value = DEFAULT_STATUS_FILTER
 }
 
 async function loadCatalog() {
@@ -221,6 +392,7 @@ async function loadCatalog() {
   error.value = ''
   try {
     catalog.value = await fetchLibraryCatalog()
+    normalizeLoadedFilters()
     pruneCompareSelection()
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
@@ -242,6 +414,7 @@ function openBacktestDialog(target?: StrategyLibraryItem | StrategyLibraryItem[]
   runEndDate.value = item
     ? normalizeDateInput(useActualWindow ? item.cache_actual_end_time : item.end_time)
     : ''
+  dialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   runDialogError.value = ''
   runDialogOpen.value = true
 }
@@ -253,7 +426,25 @@ function closeBacktestDialog() {
 }
 
 function handleDialogKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && runDialogOpen.value) closeBacktestDialog()
+  if (!runDialogOpen.value) return
+  if (event.key === 'Escape') {
+    closeBacktestDialog()
+    return
+  }
+  if (event.key !== 'Tab' || !runDialogPanel.value) return
+  const focusable = Array.from(runDialogPanel.value.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+  )).filter(element => !element.hasAttribute('hidden'))
+  if (!focusable.length) return
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last?.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
 async function submitBacktest() {
@@ -298,7 +489,7 @@ async function submitBacktest() {
         total: names.length,
         completed: 0,
       }
-      backtestMessage.value = `已提交 ${names.length} 个策略。`
+      setBacktestMessage(`已提交 ${names.length} 个策略。`)
       runDialogOpen.value = false
       ensureBacktestPolling()
       await syncBacktestStatus()
@@ -333,12 +524,12 @@ async function syncBacktestStatus() {
     if (wasRunning || awaitingBacktestCompletion) {
       awaitingBacktestCompletion = false
       stopBacktestPolling()
-      const failed = (backtestProgress.value.results ?? []).filter(result => String(result.status || '').includes('failed')).length
-      backtestMessage.value = failed ? `回测完成，${failed} 个策略失败。` : '回测完成，结果已更新。'
+      const completionMessage = completedBacktestMessage(backtestProgress.value)
+      setBacktestMessage(completionMessage.text, completionMessage.title)
       await loadCatalog()
     }
   } catch {
-    if (wasRunning) backtestMessage.value = '回测状态同步失败，正在重试。'
+    if (wasRunning) setBacktestMessage('回测状态同步失败，正在重试。')
   } finally {
     backtestStatusRequestPending = false
   }
@@ -357,33 +548,41 @@ function stopBacktestPolling() {
   backtestPollTimer = null
 }
 
-watch(selectedCompareNames, persistCompareSelection, { deep: true })
+watch([searchQuery, familyFilter, statusFilter, sortMode], () => syncCatalogUrlState())
+watch(selectedCompareNames, () => persistCompareSelection(), { deep: true })
 
 watch(runDialogOpen, async (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
   if (open) {
     await nextTick()
     runStartInput.value?.focus()
+  } else if (dialogReturnFocus?.isConnected) {
+    await nextTick()
+    dialogReturnFocus.focus()
+    dialogReturnFocus = null
   }
 })
 
 onMounted(async () => {
   window.addEventListener('keydown', handleDialogKeydown)
+  window.addEventListener('popstate', applyCatalogStateFromHistory)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
+  await restoreCatalogScroll()
 })
 
 onBeforeUnmount(() => {
   stopBacktestPolling()
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleDialogKeydown)
+  window.removeEventListener('popstate', applyCatalogStateFromHistory)
 })
 </script>
 
 <template>
-  <section class="strategy-index">
+  <section class="strategy-index" :class="{ 'has-compare-selection': selectedCompareItems.length > 0 }">
     <header class="strategy-hero">
       <div>
-        <p class="strategy-kicker">STRATEGY RESEARCH / A-SHARE</p>
+        <p class="strategy-kicker">策略研究 / A股</p>
         <h1>策略库</h1>
         <p class="strategy-hero-meta">{{ countText }} · 最近回测 {{ latestUpdateText }}</p>
       </div>
@@ -393,7 +592,7 @@ onBeforeUnmount(() => {
         :disabled="loading || !items.length || backtestBusy"
         @click="openBacktestDialog()"
       >
-        <span aria-hidden="true">&#9654;</span>
+        <Play :size="15" fill="currentColor" aria-hidden="true" />
         {{ backtestBusy ? '回测运行中' : '回测全部' }}
       </button>
     </header>
@@ -423,10 +622,11 @@ onBeforeUnmount(() => {
       </div>
       <div class="overview-leader">
         <span>领先策略</span>
-        <a v-if="overview?.best?.name" :href="`/strategy/${encodeURIComponent(overview.best.name)}`">
+        <a v-if="overview?.best?.name" :href="buildDetailHref(overview.best.name)" @click="recordCatalogScroll">
           <strong>{{ overview.best.title || overview.best.name }}</strong>
           <small :class="numberOr(overview.best.cum_return, 0) >= 0 ? 'metric-positive' : 'metric-negative'">
-            {{ formatPercent(overview.best.cum_return, 2, true) }} <span aria-hidden="true">&#8594;</span>
+            {{ formatPercent(overview.best.cum_return, 2, true) }}
+            <ArrowUpRight :size="14" aria-hidden="true" />
           </small>
         </a>
         <strong v-else>-</strong>
@@ -437,9 +637,17 @@ onBeforeUnmount(() => {
       <div class="catalog-run-status-copy">
         <span class="run-status-indicator" :class="{ 'is-running': backtestProgress.running }" aria-hidden="true"></span>
         <strong>{{ backtestProgress.running ? '正在回测' : '回测状态' }}</strong>
-        <span>{{ backtestStatusText }}</span>
+        <span :title="backtestStatusTitle || undefined">{{ backtestStatusText }}</span>
       </div>
-      <div v-if="backtestProgress.running" class="catalog-run-progress" aria-hidden="true">
+      <div
+        v-if="backtestProgress.running"
+        class="catalog-run-progress"
+        role="progressbar"
+        aria-label="回测进度"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="Math.round(backtestPercent)"
+      >
         <span :style="{ width: `${backtestPercent}%` }"></span>
       </div>
     </section>
@@ -448,7 +656,10 @@ onBeforeUnmount(() => {
       <div class="catalog-filter-grid">
         <label class="strategy-search">
           <span>搜索</span>
-          <input v-model="searchQuery" type="search" placeholder="名称、代码或策略风格" />
+          <div class="search-control">
+            <Search :size="15" aria-hidden="true" />
+            <input v-model="searchQuery" type="search" placeholder="名称、代码或策略风格" />
+          </div>
         </label>
         <label>
           <span>来源</span>
@@ -529,29 +740,41 @@ onBeforeUnmount(() => {
       </div>
       <div class="strategy-table-body" role="rowgroup">
         <StrategyCard
-          v-for="item in filteredItems"
+          v-for="(item, index) in filteredItems"
           :key="item.name"
           :item="item"
+          :display-rank="index + 1"
           :running="backtestProgress.running && backtestProgress.current === item.name"
           :run-disabled="backtestBusy"
           :selected-for-compare="selectedCompareNames.includes(item.name)"
           :compare-disabled="selectedCompareNames.length >= MAX_COMPARE_ITEMS"
+          :detail-href="buildDetailHref(item.name)"
           @run="openBacktestDialog(item)"
           @toggle-compare="toggleCompare"
+          @open-detail="recordCatalogScroll"
         />
       </div>
     </section>
 
     <Teleport to="body">
       <div v-if="runDialogOpen" class="backtest-dialog-backdrop" @mousedown.self="closeBacktestDialog">
-        <section class="backtest-dialog" role="dialog" aria-modal="true" aria-labelledby="backtest-dialog-title">
+        <section
+          ref="runDialogPanel"
+          class="backtest-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="backtest-dialog-title"
+          :aria-describedby="runDialogError ? 'backtest-dialog-error' : 'backtest-dialog-description'"
+        >
           <header class="backtest-dialog-head">
             <div>
-              <p>BACKTEST WINDOW</p>
+              <p>回测区间</p>
               <h2 id="backtest-dialog-title">{{ runDialogTitle }}</h2>
-              <span>{{ runDialogTargetText }}</span>
+              <span id="backtest-dialog-description">{{ runDialogTargetText }}</span>
             </div>
-            <button type="button" title="关闭" aria-label="关闭回测窗口" :disabled="actionPending" @click="closeBacktestDialog">&times;</button>
+            <button type="button" title="关闭" aria-label="关闭回测窗口" :disabled="actionPending" @click="closeBacktestDialog">
+              <X :size="18" aria-hidden="true" />
+            </button>
           </header>
 
           <div class="backtest-dialog-fields">
@@ -564,12 +787,12 @@ onBeforeUnmount(() => {
               <input v-model="runEndDate" type="date" :disabled="actionPending" />
             </label>
           </div>
-          <p v-if="runDialogError" class="backtest-dialog-error" role="alert">{{ runDialogError }}</p>
+          <p v-if="runDialogError" id="backtest-dialog-error" class="backtest-dialog-error" role="alert">{{ runDialogError }}</p>
 
           <footer class="backtest-dialog-actions">
             <button class="dialog-secondary" type="button" :disabled="actionPending" @click="closeBacktestDialog">取消</button>
             <button class="dialog-primary" type="button" :disabled="actionPending" @click="submitBacktest">
-              <span aria-hidden="true">&#9654;</span>
+              <Play :size="14" fill="currentColor" aria-hidden="true" />
               {{ actionPending ? '提交中...' : '开始回测' }}
             </button>
           </footer>

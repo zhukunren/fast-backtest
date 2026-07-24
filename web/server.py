@@ -25,6 +25,7 @@ _frontend_dist_root = _frontend_root / "dist"
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
+from web.admin_routes import admin_api
 from web.library import (
     LIBRARY_ROOT,
     build_library_catalog_csv,
@@ -50,11 +51,14 @@ from web.library import (
 )
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.run_event_service import list_run_event_files, read_run_events_for_web
+from web.task_gate import reject_backtest_submission_if_busy
 
 app = Flask(
     __name__,
     template_folder=str(Path(__file__).resolve().parent / "templates"),
 )
+app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
+app.register_blueprint(admin_api)
 
 
 def _configure_cors() -> None:
@@ -251,8 +255,6 @@ def _render_frontend_entry():
     return render_template("index.html", frontend_bundle=bundle)
 
 
-# ---- 首页 ----
-
 @app.route("/")
 def index():
     return _render_frontend_entry()
@@ -278,6 +280,8 @@ def strategy_detail_modern(name: str):
 
 @app.route("/compare")
 @app.route("/compare/")
+@app.route("/admin")
+@app.route("/admin/")
 def compare_page():
     return _render_frontend_entry()
 
@@ -533,17 +537,11 @@ def api_run_events_detail(run_id: str):
     return jsonify(payload)
 
 
-# ---- 回测执行 ----
-
 @app.route("/api/backtest/run", methods=["POST"])
 def api_backtest_run():
-    if is_running():
-        log_event(
-            "WARNING",
-            "backtest_api",
-            "Backtest run rejected because another task is running",
-        )
-        return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
+    busy_response = reject_backtest_submission_if_busy(backtest_running=is_running())
+    if busy_response is not None:
+        return busy_response
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict):

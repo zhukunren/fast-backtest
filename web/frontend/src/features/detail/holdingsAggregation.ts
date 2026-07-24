@@ -2,11 +2,95 @@ import type {
   DailyHoldingHistoryRow,
   DailyHoldingRow,
   DailyHoldingsPayload,
+  DailyHoldingsSummary,
   HoldingsCurrentView,
   HoldingsDisplayMode,
   SlotAggregatedHoldingRow,
   StockAggregatedHoldingRow,
 } from '../../types/library'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+const HOLDING_ROW_KEYS = [
+  'slot',
+  'code',
+  'name',
+  'dir',
+  'close',
+  'shares',
+  'original_shares',
+  'holding_value',
+  'cost_price',
+  'cost_value',
+  'unrealized_pnl',
+  'unrealized_pnl_pct',
+  'nv',
+  'utilization_rate',
+  'effective_position_ratio',
+] as const
+
+function isDailyHoldingRow(value: unknown): value is DailyHoldingRow {
+  if (!isRecord(value)) return false
+  return HOLDING_ROW_KEYS.some((key) => {
+    const field = value[key]
+    return field != null && (typeof field !== 'string' || Boolean(field.trim()))
+  })
+}
+
+function sanitizeHoldingRows(value: unknown): DailyHoldingRow[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(isDailyHoldingRow)
+    .map(row => ({ ...row }))
+}
+
+function comparableDateKey(value: unknown): string {
+  const digits = String(value || '').replace(/\D/g, '')
+  return digits.length >= 8 ? digits.slice(0, 8) : ''
+}
+
+export function buildEffectiveDailyHoldings(
+  payload: DailyHoldingsPayload | null,
+  endDate: string,
+): DailyHoldingsPayload | null {
+  if (!payload || !isRecord(payload)) return null
+
+  const cutoff = comparableDateKey(endDate)
+  const sourceHoldings = isRecord(payload.holdings_by_date) ? payload.holdings_by_date : {}
+  const sourceSummaries = isRecord(payload.summary_by_date) ? payload.summary_by_date : {}
+  const sourceDates = Array.isArray(payload.dates) && payload.dates.length
+    ? payload.dates
+    : Array.from(new Set([
+      ...Object.keys(sourceHoldings),
+      ...Object.keys(sourceSummaries),
+    ])).sort((left, right) => left.localeCompare(right))
+  const dates = Array.from(new Set(
+    sourceDates
+      .map(value => String(value || '').trim())
+      .filter(Boolean)
+      .filter((date) => {
+        const dateKey = comparableDateKey(date)
+        return !cutoff || Boolean(dateKey && dateKey <= cutoff)
+      }),
+  ))
+
+  const holdingsByDate: Record<string, DailyHoldingRow[]> = {}
+  const summaryByDate: Record<string, DailyHoldingsSummary> = {}
+  for (const date of dates) {
+    holdingsByDate[date] = sanitizeHoldingRows(sourceHoldings[date])
+    const summary = sourceSummaries[date]
+    if (isRecord(summary)) summaryByDate[date] = { ...summary }
+  }
+
+  return {
+    ...payload,
+    dates,
+    holdings_by_date: holdingsByDate,
+    summary_by_date: summaryByDate,
+  }
+}
 
 function asFiniteNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
@@ -104,10 +188,8 @@ function summarizeHoldingText(values: string[], limit = 3): string {
   return `${safeValues.slice(0, limit).join('、')} 等${safeValues.length}项`
 }
 
-function normalizeHoldingRowsForAggregation(rows: DailyHoldingRow[]): DailyHoldingRow[] {
-  const normalizedRows = Array.isArray(rows)
-    ? rows.map(row => ({ ...row }))
-    : []
+function normalizeHoldingRowsForAggregation(rows: unknown): DailyHoldingRow[] {
+  const normalizedRows = sanitizeHoldingRows(rows)
   const slotGroups = new Map<string, DailyHoldingRow[]>()
   for (const row of normalizedRows) {
     const slot = String(row.slot || '').trim() || '组合'
@@ -152,7 +234,7 @@ export function getDailyHoldingsRowsForDate(payload: DailyHoldingsPayload | null
   const safeDate = String(dateKey || '').trim()
   if (!safeDate) return []
   const grouped = payload?.holdings_by_date
-  return Array.isArray(grouped?.[safeDate]) ? grouped[safeDate] : []
+  return sanitizeHoldingRows(grouped?.[safeDate])
 }
 
 export function buildHoldingsRowsByStock(rows: DailyHoldingRow[]): StockAggregatedHoldingRow[] {
@@ -408,11 +490,11 @@ export function buildHoldingsRowsBySlot(rows: DailyHoldingRow[]): SlotAggregated
 
 export function flattenDailyHoldings(payload: DailyHoldingsPayload | null): DailyHoldingHistoryRow[] {
   const grouped = payload?.holdings_by_date
-  if (!grouped || typeof grouped !== 'object') return []
+  if (!isRecord(grouped)) return []
   const rows: DailyHoldingHistoryRow[] = []
   const dates = Object.keys(grouped).sort((left, right) => right.localeCompare(left))
   for (const tradeDate of dates) {
-    const dayRows = Array.isArray(grouped[tradeDate]) ? grouped[tradeDate] : []
+    const dayRows = sanitizeHoldingRows(grouped[tradeDate])
     for (const row of dayRows) {
       rows.push({
         trade_date: tradeDate,

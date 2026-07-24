@@ -13,6 +13,7 @@ type TradingWeekHeatmapPoint = [number, number, number, string]
 
 const props = defineProps<{
   holdings: DailyHoldingSummaryPoint[] | null
+  embedded?: boolean
 }>()
 
 const chartRef = ref<HTMLDivElement | null>(null)
@@ -114,6 +115,9 @@ onBeforeUnmount(() => {
 
 function handleResize() {
   chart?.resize()
+  if (chart && hasData.value) {
+    chart.setOption(viewMode.value === 'calendar' ? buildCalendarOption() : buildTimelineOption(), true)
+  }
 }
 
 function disposeChart() {
@@ -178,6 +182,12 @@ function buildCalendarOption(): EChartsOption {
   if (!processedData.value) return {}
 
   const { heatmapData, weekKeys, monthAxisLabels, yearAxisLabels, yearBoundaryWeeks, maxRatioPercent } = processedData.value
+  const isCompact = (chartRef.value?.clientWidth ?? 0) < 520
+  const monthLabelByWeek = new Map(weekKeys.map((weekKey, index) => [weekKey, monthAxisLabels[index] || '']))
+  const yearLabelByWeek = new Map(weekKeys.map((weekKey, index) => [weekKey, yearAxisLabels[index] || '']))
+  const compactStart = weekKeys.length > 52
+    ? Math.max(0, ((weekKeys.length - 52) / weekKeys.length) * 100)
+    : 0
 
   return {
     animation: false,
@@ -193,7 +203,7 @@ function buildCalendarOption(): EChartsOption {
       min: 0,
       max: maxRatioPercent,
       dimension: 2,
-      calculable: true,
+      calculable: !isCompact,
       orient: 'horizontal',
       left: 'center',
       bottom: 20,
@@ -204,9 +214,9 @@ function buildCalendarOption(): EChartsOption {
       textStyle: { color: '#586a80' },
     },
     grid: {
-      left: 72,
-      right: 24,
-      top: 86,
+      left: isCompact ? 48 : 72,
+      right: isCompact ? 12 : 24,
+      top: isCompact ? 72 : 86,
       bottom: 86,
     },
     xAxis: [
@@ -218,7 +228,13 @@ function buildCalendarOption(): EChartsOption {
         axisLabel: {
           color: '#64748b',
           interval: 0,
-          formatter: (_value: string, index: number) => monthAxisLabels[index] || '',
+          fontSize: isCompact ? 10 : 12,
+          formatter: (value: string) => {
+            const label = monthLabelByWeek.get(value) || ''
+            if (!isCompact || !label) return label
+            const month = Number(label.replace(/\D/g, ''))
+            return [1, 4, 7, 10].includes(month) ? label : ''
+          },
         },
         axisTick: { show: false },
         axisLine: { lineStyle: { color: '#d9e2ec' } },
@@ -233,7 +249,8 @@ function buildCalendarOption(): EChartsOption {
           color: '#334155',
           interval: 0,
           fontWeight: 700,
-          formatter: (_value: string, index: number) => yearAxisLabels[index] || '',
+          fontSize: isCompact ? 10 : 12,
+          formatter: (value: string) => yearLabelByWeek.get(value) || '',
         },
         axisTick: { show: false },
         axisLine: { lineStyle: { color: '#d9e2ec' } },
@@ -243,16 +260,19 @@ function buildCalendarOption(): EChartsOption {
       type: 'category',
       inverse: true,
       data: ['周一', '周二', '周三', '周四', '周五'],
-      axisLabel: { color: '#8494a8' },
+      axisLabel: { color: '#8494a8', fontSize: isCompact ? 10 : 12 },
       axisTick: { show: false },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
       splitArea: { show: true, areaStyle: { color: ['#ffffff', '#fbfdff'] } },
     },
     dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1] },
+      { type: 'inside', xAxisIndex: [0, 1], start: isCompact ? compactStart : 0, end: 100 },
       {
         type: 'slider',
         xAxisIndex: [0, 1],
+        start: isCompact ? compactStart : 0,
+        end: 100,
+        showDetail: false,
         height: 12,
         bottom: 40,
         borderColor: '#d9e2ec',
@@ -291,6 +311,7 @@ function buildTimelineOption(): EChartsOption {
 
   const { dates, timelineData, maxRatioPercent } = processedData.value
   const values = timelineData.map(d => Number(d[1]))
+  const isCompact = (chartRef.value?.clientWidth ?? 0) < 520
 
   return {
     animation: false,
@@ -304,14 +325,16 @@ function buildTimelineOption(): EChartsOption {
         return `${item.axisValue}<br/>仓位: ${item.value}%`
       },
     },
-    grid: { left: 56, right: 24, top: 40, bottom: 48 },
+    grid: { left: isCompact ? 48 : 56, right: isCompact ? 12 : 24, top: 40, bottom: 48 },
     xAxis: {
       type: 'category',
       data: dates,
       boundaryGap: false,
       axisLabel: {
         color: '#8494a8',
-        rotate: 28,
+        rotate: isCompact ? 0 : 28,
+        hideOverlap: true,
+        fontSize: isCompact ? 10 : 12,
         formatter: (value: string, index: number) => formatTimelineAxisLabel(value, dates[index - 1] || ''),
       },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
@@ -322,7 +345,7 @@ function buildTimelineOption(): EChartsOption {
       nameTextStyle: { color: '#64748b' },
       min: 0,
       max: maxRatioPercent,
-      axisLabel: { color: '#8494a8', formatter: '{value}%' },
+      axisLabel: { color: '#8494a8', formatter: '{value}%', fontSize: isCompact ? 10 : 12 },
       splitLine: { lineStyle: { color: '#edf2f8' } },
     },
     dataZoom: [
@@ -379,10 +402,10 @@ function renderChart() {
 </script>
 
 <template>
-  <section class="panel">
+  <section class="panel" :class="{ 'embedded-panel': props.embedded }" :aria-label="props.embedded ? '持仓热力图' : undefined">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">持仓热力图</h2>
+        <h2 v-if="!props.embedded" class="panel-title">持仓热力图</h2>
         <p class="panel-note">
           {{ viewMode === 'calendar' ? '交易周视图仅展示周一至周五，并通过年份分隔线与顶轴年份标识区分跨年边界' : '时间线视图展示仓位变化趋势' }}
         </p>

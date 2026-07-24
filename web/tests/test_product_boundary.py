@@ -33,16 +33,30 @@ def test_selected_library_strategies_use_slot_broker(strategy_name: str):
     assert parser.get("portfolio", "engine") == "slot_broker"
 
 
-def test_admin_control_surface_is_not_registered():
+def test_maintenance_control_surface_is_registered():
     routes = {rule.rule for rule in app.url_map.iter_rules()}
 
-    assert "/admin" not in routes
-    assert not any(route.startswith("/api/admin/") for route in routes)
+    assert "/admin" in routes
+    assert "/api/admin/data-update/run" in routes
+    assert "/api/admin/version-update/run" in routes
+    assert "/api/admin/strategies/upload" in routes
+    assert "/api/admin/strategies/<name>" in routes
 
 
-def test_product_ui_registers_compare_without_admin():
+def test_product_ui_registers_compare_and_maintenance():
     app_source = (ROOT / "web" / "frontend" / "src" / "App.vue").read_text(encoding="utf-8")
 
     assert "StrategyComparePage" in app_source
     assert "kind: 'compare'" in app_source
-    assert "AdminPage" not in app_source
+    assert "AdminPage" in app_source
+    assert "kind: 'admin'" in app_source
+
+
+def test_admin_api_requires_configured_token(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    client = app.test_client()
+
+    unauthorized = client.get("/api/admin/status")
+
+    assert unauthorized.status_code == 401
+    assert unauthorized.get_json()["error"] == "admin_auth_required"
