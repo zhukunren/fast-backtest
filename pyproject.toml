@@ -45,6 +45,7 @@ extend-exclude = [
     "projects/engine_v2/docs/archive",
     "strategy_library/generated",
     "web/.claude",
+    "web/data",
     "web/strategy_library",
 ]
 

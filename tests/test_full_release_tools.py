@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +90,12 @@ def test_full_quality_gate_dry_run_contains_expected_steps() -> None:
     assert "offline_smoke" in names
     assert "perf_smoke" not in names
     assert "full_v1_tests" not in names
+
+
+def test_active_source_lint_excludes_web_runtime_data() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+    assert "web/data" in config["tool"]["ruff"]["extend-exclude"]
 
 
 def test_full_quality_gate_ci_includes_complete_v1_and_type_check() -> None:
