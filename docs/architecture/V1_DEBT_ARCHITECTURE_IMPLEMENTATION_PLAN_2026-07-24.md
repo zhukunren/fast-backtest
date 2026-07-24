@@ -772,7 +772,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-00-FIX-02 删除策略后的 Web 合同 | completed | `3298a3b` | Web 回归 `168 passed`；offline/perf smoke；维护性和复杂度审计 | 保留 canonical 资金流字段合同，Web 目录断言改为删除态 |
 | WP-01 full-gate 证据校验 | completed | `55dafaa` | `output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json`；validator required steps `20/20` | `1547 passed`，coverage `76.59%`，clean/identity stable |
 | WP-02 pytest 临时目录与收集 | completed | `a46b3d7`, `aaf2c2a` | `output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json`；validator required steps `20/20` | `1577 passed`，coverage `76.59%`，下一项 `WP-10` |
-| WP-10 shared cache 生命周期 | pending |  |  | 最高优先级代码修复 |
+| WP-10 shared cache 生命周期 | completed | `8b05b3d` | `output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json`；validator required steps `20/20` | `1587 passed`，coverage `76.62%`，下一项 `WP-11` |
 | WP-11 characterization tests | pending |  |  |  |
 | WP-12 离线不变量与确定性 | pending |  |  |  |
 | WP-13 session 隔离 | pending |  |  |  |
@@ -875,6 +875,39 @@ $env:CI = "true"
 python tools/run_curated_regression.py --group research_trust
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json --expected-profile ci --expected-commit aaf2c2ab65879b24e62c193fe01818d3aa467803 --require-web-build
+```
+
+### WP-10 batch shared cache 生命周期记录
+
+- 实现 commit：`8b05b3d205db7982d243526981334c1091693357`。
+- `run_backtest_all_stocks` 现在由 batch 级 owner 在外层 `try/finally` 统一管理内部创建的
+  panel、source-off 和 market-rank shared cache；外部注入 cache 不进入 owner，worker 仍只持有
+  attach/read proxy，不具备 cleanup 权限。
+- owner 在 cleanup 前先解除自身引用，保证每个 cache 最多清理一次。panel rank 注入重建时先
+  释放旧 shared cache 再适配 replacement，覆盖 shared、mapping、空 frames 和构建失败路径，
+  避免新旧大 cache 同时驻留导致峰值内存翻倍。
+- cleanup 或结构化告警输出失败均不改写正常结果或原始业务异常；告警使用
+  `[WARN] [BATCH_SHARED_CACHE_CLEANUP_FAILED]`，记录 stage、cache/error 类型和原始异常类型。
+- 生命周期聚焦测试 `10 passed`；batch lifecycle/planning/session/support/worker/runtime-import
+  相关回归 `125 passed`；全量活动源码 Ruff、离线 smoke、固定 `2025-05-16` TopN 均通过。
+- clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `20/20`。
+- 完整门禁：`1587 passed`，combined statement/branch coverage `76.62%`，comparison
+  `0.037s`，峰值 RSS `90.8MiB`；hotpath 四项通过。维护性降至 `68` 个 / `53,053` 行，
+  复杂度降至 `41` 个 / excess `214` / max `29`，运行时本地模块数仍为 `117`，Mypy 和
+  Web build 全部通过。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_batch_shared_cache_lifecycle.py tests/test_batch_parallel_planning.py tests/test_batch_session_cache.py tests/test_engine_batch_support.py tests/test_batch_worker_runtime.py tests/test_runtime_import_footprint.py -q
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+$env:CI = "true"
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json --expected-profile ci --expected-commit 8b05b3d205db7982d243526981334c1091693357 --require-web-build
 ```
 
 ---
