@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-24
+Last verified: 2026-07-25
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -11,7 +11,7 @@ Last verified: 2026-07-24
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
-- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；`WP-00`、`WP-01`、`WP-02`、`WP-10` 已完成，下一项为 `WP-11`。
+- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；`WP-00`、`WP-01`、`WP-02`、`WP-10`、`WP-11` 已完成，下一项为 `WP-12`。
 
 ## 运行与验证
 

@@ -773,7 +773,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-01 full-gate 证据校验 | completed | `55dafaa` | `output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json`；validator required steps `20/20` | `1547 passed`，coverage `76.59%`，clean/identity stable |
 | WP-02 pytest 临时目录与收集 | completed | `a46b3d7`, `aaf2c2a` | `output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json`；validator required steps `20/20` | `1577 passed`，coverage `76.59%`，下一项 `WP-10` |
 | WP-10 shared cache 生命周期 | completed | `8b05b3d` | `output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json`；validator required steps `20/20` | `1587 passed`，coverage `76.62%`，下一项 `WP-11` |
-| WP-11 characterization tests | pending |  |  |  |
+| WP-11 characterization tests | completed | `85c4e8d` | `output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json`；validator required steps `20/20` | `1610 passed`，coverage `76.78%`，下一项 `WP-12` |
 | WP-12 离线不变量与确定性 | pending |  |  |  |
 | WP-13 session 隔离 | pending |  |  |  |
 | WP-14 前端测试基础 | pending |  |  |  |
@@ -908,6 +908,41 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 $env:CI = "true"
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json --expected-profile ci --expected-commit 8b05b3d205db7982d243526981334c1091693357 --require-web-build
+```
+
+### WP-11 核心函数 characterization tests 记录
+
+- 实现 commit：`85c4e8d3e96f2cc55afe682d661666605791f507`；仅新增四个测试文件，
+  未修改生产代码、配置、性能 baseline 或 V2/V3。
+- engine metrics 新增 `11` 个 case，覆盖四种 buy/sell timing 组合、T+1、末日买入、
+  孤立卖出、未平仓结算、止损阈值，以及 `direction_override` 的 index、长度、列名和触发位置；
+  同时固定八列交易 schema、排序、价格、收益、原因与诊断文本。
+- slot broker 新增 `4` 个 case，覆盖 strategy fill 后执行 risk fill、风险降低与真实
+  `0.5 -> 1.0` 风控恢复、partial fill、lot rounding、现金不足、费用、滑点、多 slot
+  casefold 稳定排序、连续 order id，以及逐笔现金/股数守恒。
+- batch 新增 `3` 个 case，固定 parallel 初始化失败回退 serial 后的结果等价、panel 信号
+  快路径 schema/排序，以及 market-rank 注入结合缺行情过滤的 rank、结果顺序和告警文本。
+- allocator 新增 `5` 个 case，覆盖 group cap strict/relax、reentry、slot ownership、缺
+  next bar、停牌/无量、窗口末过滤和强制退出；固定八列输出、slot 顺序、完整 diagnostics
+  schema、计数与中文原因文本。四组共 `23 passed`，相关专项联合回归 `209 passed`。
+- clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `20/20`。
+- 完整门禁：`1610 passed`，combined statement/branch coverage `76.78%`，comparison
+  `0.036s`，峰值 RSS `90.5MiB`；hotpath 四项通过。维护性保持 `68` 个 / `53,053` 行，
+  复杂度保持 `41` 个 / excess `214` / max `29`，运行时本地模块数仍为 `117`，Ruff、
+  offline smoke、固定 TopN、Mypy 和 Web build 全部通过。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_engine_metrics_trade_ops_characterization.py tests/test_slot_broker_characterization.py tests/test_engine_batch_characterization.py tests/test_allocator_trade_segments_characterization.py -q
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+$env:CI = "true"
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json --expected-profile ci --expected-commit 85c4e8d3e96f2cc55afe682d661666605791f507 --require-web-build
 ```
 
 ---
