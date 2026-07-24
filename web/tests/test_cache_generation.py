@@ -295,7 +295,8 @@ def test_full_web_cache_rebuild_report_is_sorted_and_measured(tmp_path: Path, mo
         )
         (strategy_dir / "cache").mkdir()
 
-    def _fake_run(name: str):
+    def _fake_run(name: str, *, clear_outputs: bool = False):
+        assert clear_outputs is True
         strategy_dir = library_root / name
         publish_web_cache_generation(
             strategy_dir,

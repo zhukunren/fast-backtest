@@ -21,7 +21,11 @@ from core.artifact_schema import (
     RUN_METADATA_SCHEMA_VERSION,
     artifact_schema_fields,
 )
-from web.cache_generation import clear_web_cache_generations, publish_web_cache_generation
+from web.cache_generation import (
+    clear_web_cache_generations,
+    publish_web_cache_generation,
+    resolve_current_web_cache,
+)
 from web.execution import execute_web_backtest
 from web.exporter import (
     build_daily_holdings_payload,
@@ -312,6 +316,8 @@ def _write_failure_cache(
         failure_meta["error"] = str(error)
     failure_meta.update(artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION))
     strategy_dir.mkdir(parents=True, exist_ok=True)
+    if _current_success_cache_matches_failure_meta(strategy_dir, failure_meta):
+        return
     with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
         _write_json_atomic(materialized / "meta.json", failure_meta, default=str)
@@ -320,6 +326,35 @@ def _write_failure_cache(
             _cache_generation_id(failure_meta),
             materialized,
         )
+
+
+def _cached_generation_status(meta: dict[str, Any]) -> str:
+    extra = meta.get("extra")
+    if isinstance(extra, dict):
+        status = str(extra.get("status") or "").strip()
+        if status:
+            return status
+    return str(meta.get("status") or "").strip()
+
+
+def _current_success_cache_matches_failure_meta(
+    strategy_dir: Path,
+    failure_meta: dict[str, Any],
+) -> bool:
+    expected_cache_config = failure_meta.get("cache_config")
+    if not isinstance(expected_cache_config, dict):
+        return False
+    try:
+        snapshot = resolve_current_web_cache(strategy_dir)
+        meta_path = snapshot.artifact_path("meta.json")
+        current_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not isinstance(current_meta, dict):
+        return False
+    if _cached_generation_status(current_meta) not in {"completed", "no_signal"}:
+        return False
+    return current_meta.get("cache_config") == expected_cache_config
 
 
 def _normalize_library_cache_meta(
@@ -343,7 +378,12 @@ def _normalize_library_cache_meta(
     return meta
 
 
-def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+def _run_single(
+    name: str,
+    date_overrides: dict[str, Any] | None = None,
+    *,
+    clear_outputs: bool = False,
+) -> dict[str, Any]:
     """运行单个策略库中的策略并缓存结果。"""
     t0 = time.time()
     strategy_dir = LIBRARY_ROOT / name
@@ -449,6 +489,8 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
                 output_root=strat_out,
                 date_overrides=effective_window,
             )
+        if clear_outputs:
+            overrides["run.clear_outputs"] = True
         execution = execute_web_backtest(
             base_cfg=base_cfg,
             overrides=overrides,

@@ -121,6 +121,7 @@ def rebuild_cache_generations(
     *,
     archive_flat: bool = False,
     archive_id: str | None = None,
+    clear_outputs: bool = True,
 ) -> dict[str, Any]:
     root = Path(library_root).resolve()
     selected = _strategy_names(root, names)
@@ -144,7 +145,7 @@ def rebuild_cache_generations(
             strategy_dir = root / name
             before = inspect_current_web_cache(strategy_dir)
             item_started = time.perf_counter()
-            result = library._run_single(name)
+            result = library._run_single(name, clear_outputs=clear_outputs)
             elapsed = time.perf_counter() - item_started
             after = inspect_current_web_cache(strategy_dir)
             status = str(result.get("status") or "failed")
@@ -171,6 +172,7 @@ def rebuild_cache_generations(
         "started_at": started_at,
         "finished_at": _utc_now(),
         "library_root": str(root),
+        "clear_outputs": bool(clear_outputs),
         "summary": {
             "strategy_count": len(results),
             "succeeded": succeeded,
@@ -190,6 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--name", dest="names", action="append")
     parser.add_argument("--archive-flat", action="store_true")
     parser.add_argument("--archive-id")
+    parser.add_argument(
+        "--preserve-outputs",
+        action="store_true",
+        help="保留策略目录中已有输出文件。默认清理每个策略的 CSV/XLS 输出后再重建。",
+    )
     parser.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
 
@@ -199,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             args.names,
             archive_flat=args.archive_flat,
             archive_id=args.archive_id,
+            clear_outputs=not args.preserve_outputs,
         )
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
