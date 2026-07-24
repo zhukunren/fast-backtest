@@ -46,7 +46,7 @@ jobs:
           --panel-path data/panel_cache/stock_daily.parquet
           --json-out output/tools/long_window_validation/latest.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nightly-long-window-${{ github.run_id }}
