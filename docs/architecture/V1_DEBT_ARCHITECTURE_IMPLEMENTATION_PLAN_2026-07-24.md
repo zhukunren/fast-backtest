@@ -771,7 +771,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-00-FIX-01 active lint 运行时归档边界 | completed | `ef2e5f7` | `20 passed`；全量活动源码 Ruff；offline/perf smoke | `web/data` 是被忽略的运行时数据根，不扫描可恢复删除快照 |
 | WP-00-FIX-02 删除策略后的 Web 合同 | completed | `3298a3b` | Web 回归 `168 passed`；offline/perf smoke；维护性和复杂度审计 | 保留 canonical 资金流字段合同，Web 目录断言改为删除态 |
 | WP-01 full-gate 证据校验 | completed | `55dafaa` | `output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json`；validator required steps `20/20` | `1547 passed`，coverage `76.59%`，clean/identity stable |
-| WP-02 pytest 临时目录与收集 | pending |  |  |  |
+| WP-02 pytest 临时目录与收集 | completed | `a46b3d7`, `aaf2c2a` | `output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json`；validator required steps `20/20` | `1577 passed`，coverage `76.59%`，下一项 `WP-10` |
 | WP-10 shared cache 生命周期 | pending |  |  | 最高优先级代码修复 |
 | WP-11 characterization tests | pending |  |  |  |
 | WP-12 离线不变量与确定性 | pending |  |  |  |
@@ -843,6 +843,38 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 ```powershell
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json --expected-profile ci --expected-commit 55dafaac14adccdde758b1d618ec137655024cf4 --require-web-build
+```
+
+### WP-02 pytest 临时目录与默认收集记录
+
+- 实现 commits：`a46b3d70ba02c12d2a36d82829689d5a2f9eca92`（session 隔离、清理和
+  收集合同）与 `aaf2c2ab65879b24e62c193fe01818d3aa467803`（teardown 资源所有权收口）。
+- 默认 session 在仓库 `_pytest_tmp/run_<id>` 下使用唯一临时根；active marker 通过跨进程
+  文件锁保护，并发 session 不互删。stale、legacy `tmp_path_*` 和 orphan marker 按名称、
+  路径边界与宽限期受控清理；非法名称、越界路径和 reparse point 均拒绝。
+- 裸 `python -m pytest` 默认收集 `tests` 与 `web/tests`，合同测试验证其完整 nodeid 集合与
+  显式执行两棵测试树一致。调用方显式提供的 `--basetemp` 原样保留，不进入仓库默认
+  session 生命周期，也不回退到用户 Home。
+- 删除失败会输出绝对路径：本地至少产生 warning，`CI=true` 时 session 非零。teardown
+  还会定向关闭本次 run 内已从 logger 解绑但仍存活的 FileHandler，外部 handler 不受影响；
+  SQLite 测试连接也显式关闭，不依赖进程退出释放 Windows 文件句柄。
+- 聚焦合同 `30 passed`；`research_trust` 在 `CI=true` 下 `142 passed` 且无 teardown warning；
+  连续和四进程并发 session 均未新增 run/marker，显式 `--basetemp` 合同通过。
+- clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `20/20`。
+- 完整门禁：`1577 passed`，combined coverage `76.59%`，comparison `0.040s`，峰值 RSS
+  `90.6MiB`；维护性仍为 `68` 个 / `53,054` 行，复杂度仍为 `41` 个 / excess `216` /
+  max `29`，hotpath、Mypy 和 Web build 全部通过。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_pytest_temp_lifecycle.py tests/test_pytest_collection_and_temp_contract.py -q
+$env:CI = "true"
+python tools/run_curated_regression.py --group research_trust
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json --expected-profile ci --expected-commit aaf2c2ab65879b24e62c193fe01818d3aa467803 --require-web-build
 ```
 
 ---
