@@ -1,6 +1,7 @@
 # Product V1 Clean release acceptance
 
-Status: candidate contract frozen; evidence pending.
+Status: completed for Web product V1 clean release at
+`82817a77f8b8a3ecf6b310732ca99efcfee9a28e`.
 
 This contract closes the Web strategy-library product cutover without weakening
 the repository's historical five-engine formal D4 protocol. The formal protocol

@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-15
+**更新日期**: 2026-07-24
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -159,6 +159,12 @@ generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。
 真实策略全量重建与严格健康检查，耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、
 进程树峰值 RSS `8,317,964,288 bytes`。READY generation 的显式回切只验证 cache reader/writer
 原语，仍不能替代 D4 的完整旧 release rollback drill。
+
+2026-07-24 的 Web 产品 V1 clean release 已完成独立验收：最终候选
+`82817a77f8b8a3ecf6b310732ca99efcfee9a28e` 在 clean worktree 下通过 full quality
+gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的真实数据 A/B，
+以及旧 Web release rollback drill。该结论只覆盖 Web 策略库产品面；历史五引擎 formal
+D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本产品验收而删除。
 
 ## 8. 验证边界
 
