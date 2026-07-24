@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import configparser
-import json
 import sys
 import threading
 import time
@@ -86,114 +85,10 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     assert meta["result"]["actual_segment_win_rate"] == 0.571
 
 
-def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, monkeypatch):
-    library_root = tmp_path / "strategy_library"
-    strategy_dir = library_root / "demo"
-    cache_dir = strategy_dir / "cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
-    (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n",
-        encoding="utf-8",
-    )
-    (cache_dir / "net_value.json").write_text(
-        json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False),
-        encoding="utf-8",
-    )
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
-    monkeypatch.setattr(
-        library,
-        "execute_web_backtest",
-        lambda **kwargs: SimpleNamespace(
-            status="failed",
-            error="database unavailable",
-            meta={"run_id": "demo_failed", "extra": {"status": "running"}},
-            run_result=None,
-            artifacts=None,
-        ),
-    )
-
-    result = library._run_single("demo")
-
-    assert result["status"] == "failed"
-    assert result["error"] == "database unavailable"
-    failure_meta = json.loads(
-        resolve_current_web_cache(strategy_dir).artifact_path("meta.json").read_text(encoding="utf-8")
-    )
-    assert failure_meta["strategy_module"] == "strategy.py"
-    assert failure_meta["extra"]["status"] == "failed"
-    assert failure_meta["extra"]["error"] == "database unavailable"
-    entry = library.get_library_catalog()["items"][0]
-    assert entry["status"] == "failed"
-    assert entry["status_label"] == "回测失败"
-    assert entry["error"] == "database unavailable"
-    assert library.get_library_net_value("demo") is None
-
-
-def test_run_single_keeps_success_current_when_same_version_rerun_fails(tmp_path, monkeypatch):
-    library_root = tmp_path / "strategy_library"
-    strategy_dir = library_root / "demo"
-    strategy_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
-    (strategy_dir / "config.ini").write_text(
-        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n",
-        encoding="utf-8",
-    )
-    equity_curve = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "sum_net_value": [1.0, 1.1],
-        }
-    )
-    fake_result = curve_result(
-        run_id="successful-run",
-        equity_curve=equity_curve,
-        execution=ledger_execution(equity_curve=equity_curve),
-    )
-    calls = 0
-
-    def fake_execute_web_backtest(**kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return SimpleNamespace(
-                status="completed",
-                error=None,
-                meta={"run_id": "successful-run", "extra": {"status": "running"}},
-                run_result=fake_result,
-                outcome=None,
-            )
-        return SimpleNamespace(
-            status="failed",
-            error="temporary data source failure",
-            meta={"run_id": "failed-run", "extra": {"status": "running"}},
-            run_result=None,
-            outcome=None,
-        )
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
-    monkeypatch.setattr(library, "execute_web_backtest", fake_execute_web_backtest)
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
-
-    first = library._run_single("demo")
-    second = library._run_single("demo")
-
-    snapshot = resolve_current_web_cache(strategy_dir)
-    catalog_entry = library.get_library_catalog()["items"][0]
-
-    assert first["status"] == "completed"
-    assert second["status"] == "failed"
-    assert snapshot.generation_id == "successful-run"
-    assert catalog_entry["cache_status"] == "valid"
-    assert catalog_entry["status"] == "completed"
-    assert library.get_library_net_value("demo") is not None
+# Failure cache/current lifecycle coverage lives in
+# test_library_failure_cache_lifecycle.py.
+#
+# Keep this legacy persistence file focused on successful publication paths.
 
 
 def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(tmp_path, monkeypatch):
