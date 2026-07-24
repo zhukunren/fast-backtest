@@ -3,13 +3,57 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import logging
 import math
-from typing import Dict, Optional
+from typing import Dict, Literal, Optional
 
 from .order import Order, Fill, Position
 from ..costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
 from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_positive_price(value: float) -> float | None:
+    try:
+        price = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return price if math.isfinite(price) and price > 0 else None
+
+
+def _finite_nonnegative(value: float | int | str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def _execution_price(
+    price: float,
+    *,
+    side: Literal["buy", "sell"],
+    slippage_bps: float | int | str | None,
+) -> float:
+    valid_price = _finite_positive_price(price)
+    valid_slippage = _finite_nonnegative(slippage_bps)
+    if valid_price is None or valid_slippage is None:
+        return 0.0
+    try:
+        adjusted = apply_slippage(valid_price, side, valid_slippage)
+    except (ArithmeticError, TypeError, ValueError):
+        return 0.0
+    return _finite_positive_price(adjusted) or 0.0
+
+
+def _finite_sum(*values: float) -> float | None:
+    try:
+        total = float(math.fsum(values))
+    except (OverflowError, ValueError):
+        return None
+    return total if math.isfinite(total) else None
+
 
 @dataclass
 class BrokerConfig:
@@ -212,12 +256,12 @@ class SimpleBroker:
             return None
 
         tc = get_tc(self.cost_cfg)
-        slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = apply_slippage(price, "buy", slippage_bps)
+        slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
+        exec_price = _execution_price(price, side="buy", slippage_bps=slippage_bps)
         notional = float(qty) * float(exec_price)
         slippage_cost = max(exec_price - float(price), 0.0) * qty
 
-        if notional <= 0:
+        if not math.isfinite(notional) or notional <= 0:
             self._record_order(
                 Order(
                     order_id=self._next_order_id(),
@@ -357,10 +401,12 @@ class SimpleBroker:
             return None
 
         tc = get_tc(self.cost_cfg)
-        slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = apply_slippage(price, "sell", slippage_bps)
+        slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
+        exec_price = _execution_price(price, side="sell", slippage_bps=slippage_bps)
         notional = float(qty_to_sell) * float(exec_price)
         slippage_cost = max(float(price) - exec_price, 0.0) * qty_to_sell
+        if not math.isfinite(notional) or notional <= 0:
+            return None
 
         total_cost = 0.0
         commission = 0.0
@@ -378,7 +424,12 @@ class SimpleBroker:
         else:
             total_cost = 0.0
 
-        proceeds = float(math.fsum([float(notional), -float(total_cost)]))
+        proceeds = _finite_sum(float(notional), -float(total_cost))
+        if proceeds is None:
+            return None
+        updated_cash = _finite_sum(float(self.cash), proceeds)
+        if updated_cash is None:
+            return None
         order_id = self._next_order_id()
         self._record_order(
             Order(
@@ -391,7 +442,7 @@ class SimpleBroker:
                 status="filled",
             )
         )
-        self.cash = float(math.fsum([float(self.cash), float(proceeds)]))
+        self.cash = updated_cash
         pos.qty -= qty_to_sell
         pos.last_price = float(exec_price)
         pos.last_date = trade_date
