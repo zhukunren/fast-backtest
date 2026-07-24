@@ -51,6 +51,15 @@ jobs:
           --include-web-build
           --json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json
 
+      - name: Validate full quality gate report
+        if: always()
+        run: >
+          python tools/validate_full_gate_report.py
+          output/tools/full_quality_gate/ci-${{ github.sha }}.json
+          --expected-profile ci
+          --expected-commit ${{ github.sha }}
+          --require-web-build
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

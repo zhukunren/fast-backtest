@@ -26,6 +26,7 @@ REQUIRED_FILES = (
     "tools/audit_ci_constraints.py",
     "tools/full_quality_gate.py",
     "tools/syntax_check.py",
+    "tools/validate_full_gate_report.py",
 )
 
 TEXT_SUFFIXES = {
