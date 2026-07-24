@@ -190,8 +190,8 @@ git config --get core.hooksPath
 - `track/v3` + `projects/engine_v3/...` 路径检查通过
 - repo-local hooksPath 当前已设置为 `.githooks`
 - 当前仓库已实际创建：
-  - `D:\项目\急速回测_重构版_v2` -> `track/v2/main`
-  - `D:\项目\急速回测_重构版_v3` -> `track/v3/main`
+  - `<workspace>_v2` -> `track/v2/main`
+  - `<workspace>_v3` -> `track/v3/main`
 
 ## 12. 不做什么
 

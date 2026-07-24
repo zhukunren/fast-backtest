@@ -6,6 +6,7 @@ from pathlib import Path
 
 import web.library as library
 import web.server as server_module
+from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
 
 
@@ -59,6 +60,22 @@ exclude_st = 1
         (cache_dir / "meta.json").write_text(
             json.dumps(cached_meta, ensure_ascii=False),
             encoding="utf-8",
+        )
+        final_net_value = cached_meta.get("result", {}).get("final_net_value", 1.0)
+        (cache_dir / "net_value.json").write_text(
+            json.dumps(
+                {
+                    "dates": ["2024-01-02"],
+                    "net_value": [final_net_value],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(
+            strategy_dir,
+            flat_cache_dir=cache_dir,
+            generation_id=str(cached_meta.get("run_id") or "fixture-run"),
         )
 
 
@@ -371,6 +388,8 @@ STRATEGY_META = {
 
 def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
     dist_root = tmp_path / "frontend_dist"
+    (dist_root / "favicon.svg").parent.mkdir(parents=True, exist_ok=True)
+    (dist_root / "favicon.svg").write_text("<svg></svg>", encoding="utf-8")
     manifest_path = dist_root / ".vite" / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
@@ -394,8 +413,11 @@ def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
         assert response.status_code == 200
         text = response.get_data(as_text=True)
         assert 'id="app"' in text
+        assert 'href="/__frontend/favicon.svg"' in text
         assert "/__frontend/assets/app.js" in text
         assert "/__frontend/assets/app.css" in text
+        favicon = client.get("/__frontend/favicon.svg")
+        assert favicon.status_code == 200
 
 
 def test_index_can_force_legacy_template_even_when_vue_manifest_exists(tmp_path, monkeypatch):
@@ -431,6 +453,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
     compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
     heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
+    net_value_source = (root / "frontend" / "src" / "components" / "NetValueChartPanel.vue").read_text(encoding="utf-8")
+    library_types_source = (root / "frontend" / "src" / "types" / "library.ts").read_text(encoding="utf-8")
     distribution_source = (root / "frontend" / "src" / "components" / "TradeDistributionPanel.vue").read_text(encoding="utf-8")
     return_heatmap_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapPanel.vue").read_text(encoding="utf-8")
     return_heatmap_chart_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapChart.vue").read_text(encoding="utf-8")
@@ -438,6 +462,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     return_heatmap_utils_source = (root / "frontend" / "src" / "utils" / "returnHeatmap.ts").read_text(encoding="utf-8")
     card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(encoding="utf-8")
     catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
+    redesign_source = (root / "frontend" / "src" / "frontend-redesign.css").read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
 
     assert "BarChart" in echarts_source
@@ -483,17 +508,47 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "(end / base) - 1" in return_heatmap_utils_source
     assert "buildReturnHeatmapPanelNote" in return_heatmap_utils_source
     assert "Promise.allSettled" in compare_source
-    assert "latestBacktestResultMap" in catalog_page_source
-    assert ':latest-run-result="latestBacktestResultMap.get(item.name) || null"' in catalog_page_source
-    assert "fetchLogTail" in catalog_page_source
-    assert "log-service-card" in catalog_page_source
-    assert "strategy-failure-alert" in card_source
-    assert "回测执行失败" in card_source
-    assert "配置校验失败" in card_source
-    assert "查看最近日志" in card_source
+    assert "fetchLibraryCatalog" in catalog_page_source
+    assert "searchQuery" in catalog_page_source
+    assert "familyFilter" in catalog_page_source
+    assert "statusFilter" in catalog_page_source
+    assert "sortMode" in catalog_page_source
+    assert "v-for=\"(item, index) in filteredItems\"" in catalog_page_source
+    assert "fetchLogTail" not in catalog_page_source
+    assert "startBacktestRun" in catalog_page_source
+    assert "fetchBacktestStatus" in catalog_page_source
+    assert 'class="catalog-run-all"' in catalog_page_source
+    assert '@run="openBacktestDialog(item)"' in catalog_page_source
+    assert 'class="backtest-dialog"' in catalog_page_source
+    assert catalog_page_source.count('type="date"') == 2
+    assert "date_overrides" in catalog_page_source
+    assert "stopBacktestPolling" in catalog_page_source
+    assert "CompareToolbar" in catalog_page_source
+    assert "log-service-card" not in catalog_page_source
+    assert "strategy-record" in card_source
+    assert "record-metric" in card_source
+    assert "library-run-button" in card_source
+    assert "emit('run', props.item.name)" in card_source
+    assert "详情" in card_source
+    assert "backtest-card-panel" not in card_source
+    assert "查看最近日志" not in card_source
+    assert 'class="library-result-link"' in card_source
+    assert "research-sidebar" not in detail_source
+    assert "right-rail" not in detail_source
+    assert "detail-links-panel" not in detail_source
+    assert "收益与风险" in detail_source
+    assert 'grid-template-areas: "chart insight"' in redesign_source
+    assert ".research-performance-grid .performance-stat-panel" in redesign_source
     assert 'WEB_DEBUG", "0"' in server_source
     assert "WEB_CORS_ORIGINS" in server_source
     assert "/api/logs/tail" in server_source
+    assert "MarkAreaComponent" in echarts_source
+    assert "TimingRegion" in library_types_source
+    assert "timing?: TimingPayload" in library_types_source
+    assert "timing-background-series" in net_value_source
+    assert "normalizeTimingRegions" in net_value_source
+    assert "buildTimingMarkAreaData" in net_value_source
+    assert "绿色允许开仓，红色禁止开仓" in net_value_source
 
     assert "summary_by_date?.[date]" in detail_source
     assert "summary?.position_value" in detail_source
@@ -504,7 +559,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "inferHoldingDays(buyDate, sellDate)" in detail_source
     assert "readRateValue(returnRateValue)" in detail_source
     assert "ReturnHeatmapPanel" in detail_source
-    assert '<ReturnHeatmapPanel :data="netValue" />' in detail_source
+    assert '<ReturnHeatmapPanel :data="visibleNetValue" embedded />' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 
@@ -519,6 +574,22 @@ STRATEGY_META = {
     "portfolio_num_i": 2,
     "use_index_timing": True,
     "use_board_timing": True,
+}
+STRATEGY_SEMANTICS = {
+    "strategy_type": "mean_reversion",
+    "holding_period": "short",
+    "market": "A_share",
+    "timeframe": "daily",
+}
+STRATEGY_DESCRIPTION = {
+    "entry": "mean reversion entry",
+    "exit": "mean reversion exit",
+    "ranking": "rank by reclaim score",
+}
+STRATEGY_LIMITS = {
+    "max_indicators": 30,
+    "max_conditions": 10,
+    "max_rolling_window": 250,
 }
 """
 
@@ -537,6 +608,11 @@ STRATEGY_META = {
 
     item = library.get_library_catalog()["items"][0]
     assert item["summary"] == "买入条件：按策略评分排序后买入前 4 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：2*2；风格：综合选股型"
+    assert item["strategy_semantics"]["strategy_type"] == "mean_reversion"
+    assert item["holding_period"] == "short"
+    assert item["strategy_description"]["entry"] == "mean reversion entry"
+    assert item["ranking"] == "rank by reclaim score"
+    assert item["strategy_limits"]["max_conditions"] == 10
 
 
 def test_library_catalog_tags_are_hidden():
@@ -598,3 +674,50 @@ def test_api_backtest_run_rejects_unknown_strategy_name(monkeypatch):
 
     assert response.status_code == 404
     assert response.get_json()["error"] == "unknown strategy: missing_demo"
+
+
+def test_api_backtest_run_validates_single_sided_override_against_strategy_config(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_alpha"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
+
+    with app.test_client() as client:
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                "names": ["demo_alpha"],
+                "date_overrides": {"demo_alpha": {"end_time": "20231231"}},
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid date range for demo_alpha"
+
+
+def test_api_library_config_redacts_sensitive_values(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_alpha"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text(
+        "[mysql]\npassword = actual-secret\nhost = 127.0.0.1\n[tushare]\ntoken: actual-token\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
+
+    with app.test_client() as client:
+        response = client.get("/api/library/demo_alpha/config")
+
+    assert response.status_code == 200
+    content = response.get_json()["content"]
+    assert "actual-secret" not in content
+    assert "actual-token" not in content
+    assert "password = <redacted>" in content
+    assert "token: <redacted>" in content
+    assert "host = 127.0.0.1" in content

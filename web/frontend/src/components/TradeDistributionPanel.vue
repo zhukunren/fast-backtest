@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Activity } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption } from '../lib/echarts'
@@ -12,9 +13,16 @@ interface Trade {
   return_rate: number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   trades: Trade[] | null
-}>()
+  title?: string
+  note?: string
+  showControls?: boolean
+}>(), {
+  title: '交易分布分析',
+  note: '按不同维度统计交易次数和平均收益率',
+  showControls: true,
+})
 
 const chartRef = ref<HTMLDivElement | null>(null)
 const viewMode = ref<'month' | 'weekday' | 'holding_days'>('month')
@@ -40,6 +48,15 @@ const zeroTradeMonthLabels = computed(() => {
   return processedData.value?.byMonth
     .filter(item => item.count === 0)
     .map(item => item.month) || []
+})
+const chartAriaLabel = computed(() => {
+  const modeLabels = {
+    month: '月份',
+    weekday: '星期',
+    holding_days: '持仓天数',
+  }
+  const tradeCount = Array.isArray(props.trades) ? props.trades.length : 0
+  return `${props.title}。当前按${modeLabels[viewMode.value]}统计${tradeCount}笔交易，柱形表示交易次数，折线表示平均收益率。`
 })
 
 function parseTradeDate(value: string): Date | null {
@@ -90,6 +107,15 @@ function monthIndexToKey(index: number): string {
   const year = Math.floor(index / 12)
   const month = `${(index % 12) + 1}`.padStart(2, '0')
   return `${year}-${month}`
+}
+
+function formatDistributionAxisLabel(value: string): string {
+  if (viewMode.value !== 'month') return value
+  const match = String(value || '').match(/^(\d{4})-(\d{2})$/)
+  if (!match) return value
+  const [, year, month] = match
+  if (month === '01') return `${year}\n01`
+  return ['04', '07', '10'].includes(month) ? month : ''
 }
 
 function computeMonthDistribution(trades: Trade[]) {
@@ -237,6 +263,7 @@ function buildOption(): EChartsOption {
 
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
     tooltip: {
       trigger: 'axis',
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
@@ -252,7 +279,13 @@ function buildOption(): EChartsOption {
     xAxis: {
       type: 'category',
       data: xData,
-      axisLabel: { color: '#8494a8', rotate: viewMode.value === 'month' ? 45 : 0, interval: viewMode.value === 'month' ? 0 : 'auto' },
+      axisLabel: {
+        color: '#8494a8',
+        rotate: 0,
+        interval: viewMode.value === 'month' ? 0 : 'auto',
+        hideOverlap: true,
+        formatter: formatDistributionAxisLabel,
+      },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
     },
     yAxis: [
@@ -278,13 +311,7 @@ function buildOption(): EChartsOption {
         yAxisIndex: 0,
         data: countData,
         itemStyle: { color: '#3b82f6' },
-        label: {
-          show: viewMode.value === 'month',
-          position: 'top',
-          color: '#94a3b8',
-          fontSize: 10,
-          formatter: (params: any) => Number(params.value) === 0 ? '0' : '',
-        },
+        label: { show: false },
         barMaxWidth: 40,
       },
       {
@@ -317,15 +344,16 @@ function renderChart() {
   <section class="panel">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">交易分布分析</h2>
-        <p class="panel-note">按不同维度统计交易次数和平均收益率</p>
+        <h2 class="panel-title"><Activity :size="17" aria-hidden="true" />{{ props.title }}</h2>
+        <p v-if="props.note" class="panel-note">{{ props.note }}</p>
       </div>
-      <div class="detail-toolbar">
+      <div v-if="props.showControls" class="detail-toolbar">
         <div class="range-chip-group">
           <button
             class="toolbar-btn"
             type="button"
             :class="{ active: viewMode === 'month' }"
+            :aria-pressed="viewMode === 'month'"
             @click="viewMode = 'month'"
           >
             按月份
@@ -334,6 +362,7 @@ function renderChart() {
             class="toolbar-btn"
             type="button"
             :class="{ active: viewMode === 'weekday' }"
+            :aria-pressed="viewMode === 'weekday'"
             @click="viewMode = 'weekday'"
           >
             按星期
@@ -342,6 +371,7 @@ function renderChart() {
             class="toolbar-btn"
             type="button"
             :class="{ active: viewMode === 'holding_days' }"
+            :aria-pressed="viewMode === 'holding_days'"
             @click="viewMode = 'holding_days'"
           >
             按持仓天数
@@ -352,7 +382,7 @@ function renderChart() {
 
     <div v-if="!hasData" class="empty-state detail-chart-empty">暂无交易数据</div>
     <template v-else>
-      <div ref="chartRef" class="distribution-chart"></div>
+      <div ref="chartRef" class="distribution-chart" role="img" :aria-label="chartAriaLabel"></div>
       <p v-if="zeroTradeMonthLabels.length" class="zero-month-note">
         0 交易月份：{{ zeroTradeMonthLabels.join('、') }}
       </p>

@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "S0-CONTRACT-001",
+      "classification": "approved_fix",
+      "closed": true,
+      "engines": [
+        "fixed_rebalance"
+      ],
+      "match": {
+        "kind": "scalar",
+        "name": "mode",
+        "baseline": "fixed_rebalance",
+        "candidate": "curve"
+      },
+      "owner": "V1 architecture",
+      "decision": "Keep run mode orthogonal to engine identity: fixed_rebalance is an engine and its supported mode is curve.",
+      "evidence": "The same-engine equity, order, fill, daily-state, position and metric hashes must still pass."
+    },
+    {
+      "id": "S0-ART-001",
+      "classification": "approved_fix",
+      "closed": true,
+      "engines": [
+        "broker",
+        "slot_broker"
+      ],
+      "match": {
+        "kind": "frame_missing",
+        "name": "execution.daily_state",
+        "baseline": false,
+        "candidate": true
+      },
+      "candidate_equals": "equity_curve",
+      "owner": "V1 architecture",
+      "decision": "Expose the existing equity/daily-state frame directly instead of relying on legacy accessors or attrs.",
+      "evidence": "Candidate daily_state must have the same canonical hash as candidate equity_curve."
+    },
+    {
+      "id": "S0-ART-002",
+      "classification": "approved_fix",
+      "closed": true,
+      "engines": [
+        "broker",
+        "slot_broker"
+      ],
+      "match": {
+        "kind": "frame_missing",
+        "name": "execution.risk_orders",
+        "baseline": false,
+        "candidate": true
+      },
+      "candidate_rows": 0,
+      "owner": "V1 architecture",
+      "decision": "Expose a schema-valid empty risk-order ledger when no risk order occurred.",
+      "evidence": "Candidate risk_orders must remain empty for the paired baseline case."
+    },
+    {
+      "id": "S0-ART-003",
+      "classification": "approved_fix",
+      "closed": true,
+      "engines": [
+        "broker",
+        "slot_broker"
+      ],
+      "match": {
+        "kind": "frame_missing",
+        "name": "execution.risk_fills",
+        "baseline": false,
+        "candidate": true
+      },
+      "candidate_rows": 0,
+      "owner": "V1 architecture",
+      "decision": "Expose a schema-valid empty risk-fill ledger when no risk fill occurred.",
+      "evidence": "Candidate risk_fills must remain empty for the paired baseline case."
+    },
+    {
+      "id": "S0-ART-004",
+      "classification": "approved_fix",
+      "closed": true,
+      "engines": [
+        "broker",
+        "slot_broker"
+      ],
+      "match": {
+        "kind": "frame_missing",
+        "name": "execution.rejections",
+        "baseline": false,
+        "candidate": true
+      },
+      "candidate_rows": 0,
+      "owner": "V1 architecture",
+      "decision": "Expose a schema-valid empty rejection ledger when no rejection occurred.",
+      "evidence": "Candidate rejections must remain empty for the paired baseline case."
+    }
+  ]
+}

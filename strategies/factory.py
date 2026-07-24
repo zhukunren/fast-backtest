@@ -4,18 +4,20 @@ Helpers for exporting the class-based strategy runtime contract.
 from __future__ import annotations
 
 import sys
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
 
-from .base import BaseStrategy
+from core.strategy_protocol import (
+    MarketFeatureFunction,
+    PanelFeatureFunction,
+    PanelSignalFunction,
+    ResetFunction,
+    TimingFunction,
+    TradeFunction,
+)
 
-TradeFunction = Callable[[pd.DataFrame], pd.DataFrame]
-MarketFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
-TimingFunction = Callable[..., Any]
-ResetFunction = Callable[[], None]
+from .base import BaseStrategy
 
 
 def _clear_module_lru_caches(module_name: str) -> None:
@@ -45,6 +47,9 @@ def create_strategy_class(
     *,
     trade_function: TradeFunction,
     strategy_meta: dict[str, Any],
+    strategy_semantics: dict[str, Any] | None = None,
+    strategy_description: dict[str, Any] | None = None,
+    strategy_limits: dict[str, Any] | None = None,
     build_market_features: MarketFeatureFunction | None = None,
     build_panel_features: PanelFeatureFunction | None = None,
     build_panel_signals: PanelSignalFunction | None = None,
@@ -63,6 +68,12 @@ def create_strategy_class(
         raise TypeError("trade_function must be callable")
     if not isinstance(strategy_meta, dict):
         raise TypeError("strategy_meta must be a dict")
+    if strategy_semantics is not None and not isinstance(strategy_semantics, dict):
+        raise TypeError("strategy_semantics must be a dict")
+    if strategy_description is not None and not isinstance(strategy_description, dict):
+        raise TypeError("strategy_description must be a dict")
+    if strategy_limits is not None and not isinstance(strategy_limits, dict):
+        raise TypeError("strategy_limits must be a dict")
 
     def _trade(self: BaseStrategy, df: pd.DataFrame) -> pd.DataFrame:
         return trade_function(df)
@@ -74,6 +85,9 @@ def create_strategy_class(
     namespace: dict[str, Any] = {
         "__module__": getattr(trade_function, "__module__", __name__),
         "STRATEGY_META": strategy_meta,
+        "STRATEGY_SEMANTICS": dict(strategy_semantics or {}),
+        "STRATEGY_DESCRIPTION": dict(strategy_description or {}),
+        "STRATEGY_LIMITS": dict(strategy_limits or {}),
         "trade_function": _trade,
         "reset_runtime_state": staticmethod(runtime_reset),
     }

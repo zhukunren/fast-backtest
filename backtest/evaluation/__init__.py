@@ -8,7 +8,6 @@ from typing import Any
 
 
 _LAZY_IMPORTS = {
-    "build_assess_summary": (".assess", "build_assess_summary"),
     "build_assess_summary_from_broker": (".assess", "build_assess_summary_from_broker"),
     "build_assess_summary_from_segments": (".assess", "build_assess_summary_from_segments"),
     "load_assess_broker_fills": (".assess", "load_assess_broker_fills"),
@@ -29,7 +28,6 @@ def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
 
 __all__ = [
-    "build_assess_summary",
     "build_assess_summary_from_broker",
     "build_assess_summary_from_segments",
     "load_assess_broker_fills",

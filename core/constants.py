@@ -76,6 +76,9 @@ LIMIT_UP_PERCENT_CYTECH = LIMIT_UP_PCT_CYTECH * 100.0
 LIMIT_UP_PERCENT_BEIJING = LIMIT_UP_PCT_BEIJING * 100.0
 LIMIT_UP_PERCENT_ST = LIMIT_UP_PCT_ST * 100.0
 
+# A 股日线回测默认价格最小变动单位（人民币元）
+PRICE_TICK_A_SHARE = 0.01
+
 # ============================================================================
 # 数据必需列
 # ============================================================================
@@ -107,3 +110,7 @@ DEFAULT_LOCK_DD = -0.12       # 锁定回撤
 
 # 浮点容差
 FLOAT_TOLERANCE = 1e-9
+
+# 比例/FSM 状态切换容差。保留比通用浮点容差更严格的历史口径，
+# 但通过命名常量避免在风控、仓位比例比较中散落 magic number。
+RATIO_TOLERANCE = 1e-12

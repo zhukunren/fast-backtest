@@ -6,7 +6,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from core.data_quality import check_price_frame_quality, write_data_quality_report
+from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality
+from core.data_quality import write_data_quality_report
 
 
 pytestmark = pytest.mark.unit
@@ -64,3 +65,43 @@ def test_write_data_quality_report_writes_json(tmp_path: Path) -> None:
     assert payload["artifact_type"] == "data_quality_report"
     assert payload["ok"] is False
     assert payload["issues"][0]["code"] == "empty_frame"
+
+
+def test_check_point_in_time_frame_rejects_future_available_at() -> None:
+    report = check_point_in_time_frame(
+        pd.DataFrame(
+            {
+                "trade_date": ["20240102", "20240103"],
+                "available_at": ["20240102", "20240104"],
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+            }
+        ),
+        source="pit",
+    )
+
+    assert report.ok is False
+    assert any(issue.code == "future_available_at" for issue in report.issues)
+
+
+def test_audit_panel_manifest_payload_checks_hash_and_symbol_coverage_warnings() -> None:
+    report = audit_panel_manifest_payload(
+        {
+            "format": "parquet",
+            "schema_version": 2,
+            "created_at_utc": "2026-01-01T00:00:00+00:00",
+            "source": "unit",
+            "output": "panel.parquet",
+            "rows": 3,
+            "stocks": 1,
+            "min_trade_date": "2024-01-02",
+            "max_trade_date": "2024-01-03",
+            "duplicate_keys": 0,
+            "columns": ["trade_date", "stock_code", "open", "high", "low", "close"],
+        },
+        source="manifest",
+    )
+    codes = {issue.code for issue in report.issues}
+
+    assert report.ok is True
+    assert "manifest_missing_file_sha256" in codes
+    assert "manifest_missing_symbol_coverage" in codes

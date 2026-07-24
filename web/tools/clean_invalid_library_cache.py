@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from web import library
+from web.cache_generation import clear_web_cache_generations, web_cache_output_root
 
 
 @dataclass(slots=True)
@@ -47,11 +47,12 @@ def _resolve_strategy_names(selected: list[str] | None) -> list[str]:
 
 
 def _safe_cache_dir(name: str) -> Path:
-    cache_dir = (LIBRARY_ROOT / name / "cache").resolve()
+    strategy_dir = (LIBRARY_ROOT / name).resolve()
+    cache_dir = web_cache_output_root(strategy_dir).resolve()
     library_root = LIBRARY_ROOT.resolve()
     cache_dir.relative_to(library_root)
-    if cache_dir.name != "cache":
-        raise ValueError(f"拒绝删除非 cache 目录: {cache_dir}")
+    if cache_dir.name != "web_cache" or cache_dir.parent != strategy_dir:
+        raise ValueError(f"拒绝删除非 Web cache generation 目录: {cache_dir}")
     return cache_dir
 
 
@@ -81,8 +82,7 @@ def clean_invalid_library_caches(
         if result is None or result.cache_status != "invalid":
             continue
         if not dry_run:
-            shutil.rmtree(result.cache_dir)
-            result.removed = True
+            result.removed = clear_web_cache_generations(LIBRARY_ROOT / name)
         results.append(result)
     return results
 

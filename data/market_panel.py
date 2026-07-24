@@ -8,21 +8,24 @@ import json
 import os
 from pathlib import Path
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError, StrategyError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
+from .strategy_panel_hooks import (
+    PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR,
+    apply_panel_features_if_available,
+    apply_panel_signals_if_available,
+)
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
 ConfigLoader = Callable[[], object]
-PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
 
 DEFAULT_SUMMARY_TABLE = "stock_daily_all"
 DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily"
@@ -262,9 +265,28 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     numeric_cols = [col for col in ("open", "high", "low", "close", "volume", "vol", "amount") if col in out.columns]
     for col in numeric_cols:
         out[col] = pd.to_numeric(out[col], errors="coerce")
+    out = _drop_incomplete_ohlcv_rows(out)
+    if out.empty:
+        out.attrs[_PANEL_SORTED_ATTR] = True
+        return out.reset_index(drop=True)
 
     out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
-    return out.reset_index(drop=True)
+    out = out.reset_index(drop=True)
+    out.attrs[_PANEL_SORTED_ATTR] = True
+    return out
+
+
+def _drop_incomplete_ohlcv_rows(df: pd.DataFrame) -> pd.DataFrame:
+    required_cols = [col for col in ("open", "high", "low", "close", "volume") if col in df.columns]
+    if not required_cols:
+        return df
+
+    invalid_mask = pd.Series(False, index=df.index, dtype=bool)
+    for col in required_cols:
+        invalid_mask = invalid_mask | df[col].isna()
+    if not bool(invalid_mask.any()):
+        return df
+    return df.loc[~invalid_mask].copy()
 
 
 def read_price_panel_from_summary_table(
@@ -394,7 +416,6 @@ def _validate_panel_manifest(
     min_ts = _parse_date_yyyymmdd_or_iso(manifest.get("min_trade_date"))
     max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
     if start_ts is not None and min_ts is not None and min_ts > start_ts:
         raise DataValidationError(
             f"Parquet panel manifest 起始日期不足: min_trade_date={min_ts.date()} start_date={start_ts.date()}"
@@ -472,6 +493,12 @@ def _read_parquet_with_pyarrow_dataset(
                 filters.append(ds.field("trade_date") >= start_ts.strftime("%Y%m%d"))
             if end_ts is not None:
                 filters.append(ds.field("trade_date") <= end_ts.strftime("%Y%m%d"))
+    if "stock_code" in schema_names and stock_codes:
+        code_values = sorted(
+            {variant for code in stock_codes for variant in (str(code), str(code).upper(), str(code).lower())},
+            key=str.casefold,
+        )
+        filters.append(ds.field("stock_code").isin(code_values))
 
     filter_expr = None
     for expr in filters:
@@ -540,7 +567,7 @@ def read_price_panel_from_parquet(
         raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {exc}") from exc
     except DataValidationError:
         raise
-    except Exception as exc:
+    except Exception:
         try:
             raw = _read_parquet_with_pandas(panel_path=panel_path, columns=requested)
         except ImportError as import_exc:
@@ -553,14 +580,15 @@ def read_price_panel_from_parquet(
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
     panel = _normalize_panel_frame(raw)
-    return _normalize_panel_frame(
-        _filter_panel_frame(
-            panel,
-            stock_codes=codes,
-            start_date=start_date,
-            end_date=end_date,
-        )
+    filtered = _filter_panel_frame(
+        panel,
+        stock_codes=codes,
+        start_date=start_date,
+        end_date=end_date,
     )
+    if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
+        filtered = filtered.reset_index(drop=True)
+    return filtered.copy()
 
 
 def read_price_panel(
@@ -620,58 +648,28 @@ def read_price_panel(
     raise DataSourceError(f"未启用 panel source，无法读取 panel: {panel_source}")
 
 
-def split_panel_by_stock(panel: pd.DataFrame) -> dict[str, pd.DataFrame]:
+def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False) -> dict[str, pd.DataFrame]:
     if panel is None or panel.empty:
         return {}
     if "stock_code" not in panel.columns or "trade_date" not in panel.columns:
         raise DataValidationError("split_panel_by_stock 需要 stock_code/trade_date 列")
 
     out: dict[str, pd.DataFrame] = {}
-    work = _normalize_panel_frame(panel)
+    work = panel if assume_normalized else _normalize_panel_frame(panel)
     for code, grp in work.groupby("stock_code", sort=False):
         code_text = str(code).strip().upper()
         if not code_text:
             continue
-        out[code_text] = grp.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        out[code_text] = grp.reset_index(drop=True)
     return out
 
 
-def _build_panel_features_if_available(
-    panel: pd.DataFrame,
-    *,
-    strategy,
-) -> pd.DataFrame:
-    if strategy is None:
-        return panel
-    hook = getattr(strategy, "build_panel_features", None)
-    if not callable(hook):
-        return panel
-    enriched = hook(panel)
-    if not isinstance(enriched, pd.DataFrame):
-        raise StrategyError("build_panel_features(panel) 必须返回 pandas.DataFrame")
-    if "trade_date" not in enriched.columns or "stock_code" not in enriched.columns:
-        raise StrategyError("build_panel_features(panel) 返回值缺少 trade_date/stock_code 列")
-    return _normalize_panel_frame(enriched)
+def _build_panel_features_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame:
+    return apply_panel_features_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
 
 
-def _build_panel_signals_if_available(
-    panel: pd.DataFrame,
-    *,
-    strategy,
-) -> pd.DataFrame | None:
-    if strategy is None:
-        return None
-    hook = getattr(strategy, "build_panel_signals", None)
-    if not callable(hook):
-        return None
-    signals = hook(panel)
-    if not isinstance(signals, pd.DataFrame):
-        raise StrategyError("build_panel_signals(panel) 必须返回 pandas.DataFrame")
-    if "trade_date" not in signals.columns or "stock_code" not in signals.columns:
-        raise StrategyError("build_panel_signals(panel) 返回值缺少 trade_date/stock_code 列")
-    if "direction" not in signals.columns:
-        raise StrategyError("build_panel_signals(panel) 返回值缺少 direction 列")
-    return _normalize_panel_frame(signals)
+def _build_panel_signals_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame | None:
+    return apply_panel_signals_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
 
 
 def preload_panel_ohlcv_result(
@@ -683,6 +681,7 @@ def preload_panel_ohlcv_result(
     table_name: str | None = None,
     batch_codes: int | None = None,
     strategy=None,
+    split_frames: bool = True,
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> PanelPreloadResult:
@@ -704,9 +703,14 @@ def preload_panel_ohlcv_result(
     panel = _build_panel_features_if_available(panel, strategy=strategy)
     timings["panel_build_features"] = time.perf_counter() - started
 
-    started = time.perf_counter()
-    frames = split_panel_by_stock(panel)
-    timings["panel_split_by_stock"] = time.perf_counter() - started
+    frames: dict[str, pd.DataFrame]
+    if split_frames:
+        started = time.perf_counter()
+        frames = split_panel_by_stock(panel, assume_normalized=True)
+        timings["panel_split_by_stock"] = time.perf_counter() - started
+    else:
+        frames = {}
+        timings["panel_split_by_stock"] = 0.0
 
     return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)
 
@@ -731,6 +735,7 @@ def preload_panel_ohlcv_frames(
         table_name=table_name,
         batch_codes=batch_codes,
         strategy=strategy,
+        split_frames=True,
         cfg=cfg,
         config_loader=config_loader,
     ).frames_by_stock

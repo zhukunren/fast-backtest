@@ -1,18 +1,21 @@
 # OpenClaw Integration
 
+> **Deprecated compatibility surface (2026-07-14).** OpenClaw 不再是本仓库的主动
+> agent 或推荐编排入口。Codex 是唯一主动 agent；新策略研究使用
+> `tools/codex_strategy.py`、`tools/codex_campaign.py` 和
+> `docs/agent/CODEX_ONLY_WORKFLOW.md`。本目录只保留旧脚本、示例和 payload 兼容，不再扩展
+> workflow、HTTP 或 MCP 能力。
+
 This folder keeps a standalone integration surface for OpenClaw. It does not change the default V1 CLI, and it does not mix the still-incubating V2 CLI into the main entrypoint.
+
+Everything below is retained for compatibility and historical reference. It is
+not the current operating procedure.
 
 ## Files
 
 - `integrations/openclaw/cli_adapter.py` - machine-friendly CLI bridge for health, validation, and backtest calls
 - `integrations/openclaw/strategy_workflow.py` - scaffold -> validate -> backtest workflow for generated strategies
 - `integrations/openclaw/local_http_adapter.py` - local HTTP bridge for automation tools that prefer JSON over shell stdout
-- `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - recommended call order, prompt protocol, override rules, and JSON fields OpenClaw should rely on
-- `integrations/openclaw/WORKED_STRATEGY_EXAMPLE.md` - concrete scaffold-edit-validate-backtest walkthrough and expectations
-- `integrations/openclaw/worked_example.py` - reproducible worked example that writes `strategies/generated/openclaw_demo_alpha.py` and runs the offline smoke fixture
-- `integrations/openclaw/BATCH_CANDIDATE_WORKFLOW.md` - concrete multi-candidate generation, ranking, and cleanup walkthrough
-- `integrations/openclaw/batch_candidate_example.py` - reproducible batch exploration example that generates several candidates, backtests them, and emits a ranked JSON payload
-- `integrations/openclaw/MCP_ADAPTER_DESIGN.md` - MCP-oriented design note and migration path
 - `integrations/openclaw/runtime.py` - shared repo-local glue around stable V1 entrypoints
 
 ## Why this folder exists
@@ -34,14 +37,14 @@ Validate one strategy:
 
 ```powershell
 python integrations/openclaw/cli_adapter.py validate `
-  --module strategies.builtin.offline_smoke
+  --module strategy_library.builtin.offline_smoke
 ```
 
 Run one backtest:
 
 ```powershell
 python integrations/openclaw/cli_adapter.py backtest `
-  --module strategies.builtin.offline_smoke `
+  --module strategy_library.builtin.offline_smoke `
   --start-time 20240101 `
   --end-time 20240131
 ```
@@ -68,7 +71,7 @@ python integrations/openclaw/strategy_workflow.py full `
   --end-time 20240131
 ```
 
-The generated file lands in `strategies/generated/openclaw_<name>.py`, so OpenClaw can edit the file in place and rerun the workflow later.
+The generated file lands in `strategy_library/generated/openclaw_<name>.py`, so OpenClaw can edit the file in place and rerun the workflow later.
 
 ## Local HTTP bridge
 
@@ -86,11 +89,17 @@ Routes:
 - `POST /workflow/init`
 - `POST /workflow/full`
 
+The compatibility server keeps health checks responsive while execution is in
+progress. `/validate`, `/backtest`, and `/workflow/full` share one non-blocking
+execution slot because the V1 process reset boundary is serialized. A second
+execution request receives HTTP `409` with `status=busy`,
+`error_code=session_busy`, and `retryable=true`; callers should retry later.
+
 Example request:
 
 ```json
 {
-  "module": "strategies.builtin.offline_smoke",
+  "module": "strategy_library.builtin.offline_smoke",
   "start_time": "20240101",
   "end_time": "20240131",
   "overrides": {
@@ -114,5 +123,6 @@ All adapters return JSON to stdout or over HTTP. The contract is intentionally s
 
 - backtests use the stable V1 session service under `app/backtest_session_service.py`
 - validation uses `app/strategy_validation_service.py`
+- same-process validation/backtest execution is serialized; use separate worker processes for parallel throughput
 - strategy modules still must export `class Strategy(BaseStrategy)`
 - this folder is a repo-local adapter layer, not a new engine

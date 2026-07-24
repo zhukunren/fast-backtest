@@ -48,13 +48,20 @@ def _prepare_sample_data(sample_dir: Path) -> None:
 
 @contextmanager
 def _with_env(sample_dir: Path):
+    output_root = (sample_dir / "output").resolve()
     with temporary_env(
         {
             "LOCAL_DATA_DIR": str(sample_dir.resolve()),
-            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "SIGNAL_DATA_DIR": str(output_root / "signal_data"),
+            "STOCK_DATA_DIR": str(output_root / "stock_data"),
+            "TRADE_DATA_DIR": str(output_root / "trade_data"),
+            "RETURN_DATE_DIR": str(output_root / "return_date"),
+            "RETURN_DATE_WITH_RETURNS_DIR": str(output_root / "return_date_with_returns"),
+            "NET_VALUE_UNIQUE_DATE_DIR": str(output_root / "net_value_unique_date"),
+            "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "RUN_MODE": "single",
             "DEFAULT_STOCK_CODE": "300001.SZ",
-            "FAST_PIPELINE": "1",
+            "FAST_PIPELINE": "0",
             "COMPUTE_METRICS": "1",
             "PLOT_NET_VALUE": "0",
             "CLEAR_OUTPUTS": "0",
@@ -71,15 +78,17 @@ def _with_env(sample_dir: Path):
         yield
 
 
-def test_e2e_smoke_single_mode_runs_full_pipeline():
-    sample_dir = Path.home() / ".codex" / "memories" / "e2e_single_sample"
+def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
+    sample_dir = tmp_path / "e2e_single_sample"
     if sample_dir.exists():
         shutil.rmtree(sample_dir, ignore_errors=True)
     try:
         _prepare_sample_data(sample_dir)
 
         with _with_env(sample_dir):
-            from backtest.portfolio_runner import run_portfolio_backtest_result
+            from backtest.orchestration import run_backtest
+            from backtest.artifacts import resolve_current_generation
+            from backtest.result import SinglePayload
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
@@ -94,7 +103,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline():
             execution_policy = get_execution_policy(cfg)
             risk_cfg = get_strategy_risk_config(module=strategy)
 
-            result = run_portfolio_backtest_result(
+            result = run_backtest(
                 "20250102",
                 "20250131",
                 trade_func=strategy.trade_function,
@@ -104,11 +113,17 @@ def test_e2e_smoke_single_mode_runs_full_pipeline():
                 risk_cfg=risk_cfg,
                 strategy=strategy,
             )
-            merged_df = result.merged_df_or_none()
+            payload = result.payload
+            merged_df = payload.frame if isinstance(payload, SinglePayload) else None
 
             assert isinstance(merged_df, pd.DataFrame)
             assert not merged_df.empty
             assert "sum_net_value" in merged_df.columns
             assert "trade_date" in merged_df.columns
+            generation = resolve_current_generation(Path(cfg.paths.signal_data).parent)
+            assert generation.generation_id == result.identity.run_id
+            assert generation.paths_for_catalog("single_signal")
+            assert generation.paths_for_catalog("single_price")
+            assert generation.paths_for_catalog("single_trades")
     finally:
         shutil.rmtree(sample_dir, ignore_errors=True)

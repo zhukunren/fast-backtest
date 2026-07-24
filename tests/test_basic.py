@@ -65,7 +65,7 @@ def _with_local_test_env():
     with temporary_env(
         {
             "LOCAL_DATA_DIR": str(_get_sample_dir()),
-            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "OFFSET_DAYS": "0",
             "FAST_PIPELINE": "1",
         }
@@ -92,7 +92,7 @@ def test_imports() -> None:
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies import load_strategy, BaseStrategy  # noqa: F401
     from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
-    from backtest.portfolio_runner import run_portfolio_backtest_result  # noqa: F401
+    from backtest.orchestration import run_backtest  # noqa: F401
     print("   All imports OK!")
 
 

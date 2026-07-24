@@ -1,12 +1,17 @@
 # Agent Runtime CLI Contract
 
+> **Deprecated compatibility contract (2026-07-14).** `agent_runtime` CLI 不再是主动
+> agent 或推荐入口。Codex 是唯一主动 agent；新调用使用 `tools/codex_strategy.py`、
+> `tools/codex_campaign.py`，规范见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。本文仅用于旧脚本和
+> 旧 JSON payload 兼容，不接受新的工作流或决策能力。
+
 本文件描述当前过渡期 `agent_runtime` CLI 的机器友好命令面与 JSON 约定。
 
-当前状态（2026-04-22）：
+当前状态（2026-07-14）：
 
-- 阶段：阶段 2 过渡实现
+- 阶段：deprecated compatibility
 - 范围：当前已落地的 CLI 子命令
-- 目标：为 Codex / 其他 repo-local agent 提供稳定、可脚本化的最小命令面
+- 目标：只维持旧调用和旧 payload 可读性；不承载主动 agent 决策
 
 相关入口：
 
@@ -14,17 +19,17 @@
 - `docs/agent/RUNBOOK.md`
 - `integrations/agent_runtime/README.md`
 
-## 1. 当前支持的命令
+## 1. 兼容命令（不推荐用于新工作流）
 
 ```powershell
 python -m integrations.agent_runtime.cli health
 python -m integrations.agent_runtime.cli preflight
 python -m integrations.agent_runtime.cli init-strategy --name demo_alpha
-python -m integrations.agent_runtime.cli validate --module strategies.generated.agent_demo_alpha
-python -m integrations.agent_runtime.cli backtest --module strategies.generated.agent_demo_alpha --start-time 20250102 --end-time 20250331 --pack --record-memory
+python -m integrations.agent_runtime.cli validate --module strategy_library.generated.agent_demo_alpha
+python -m integrations.agent_runtime.cli backtest --module strategy_library.generated.agent_demo_alpha --start-time 20250102 --end-time 20250331 --pack --record-memory
 python -m integrations.agent_runtime.cli offline-smoke --pack --record-memory
 python -m integrations.agent_runtime.cli compare-runs --run-id run_a --run-id run_b
-python -m integrations.agent_runtime.cli promote --module strategies.generated.agent_demo_alpha --run-ref run_a
+python -m integrations.agent_runtime.cli promote --module strategy_library.generated.agent_demo_alpha --run-ref run_a
 ```
 
 说明：
@@ -55,7 +60,7 @@ python -m integrations.agent_runtime.cli promote --module strategies.generated.a
 用途：
 
 - 返回当前 runtime 迁移状态；
-- 让 agent 识别当前 canonical path 仍在从 `integrations/openclaw/` 过渡到 `integrations/agent_runtime/`。
+- 让旧调用识别该 surface 已弃用；canonical path 是 Codex-only 工具，而非另一套 integration runtime。
 
 首批关键字段：
 
@@ -83,7 +88,7 @@ python -m integrations.agent_runtime.cli promote --module strategies.generated.a
 
 用途：
 
-- 从 canonical template 初始化 `strategies/generated/agent_<slug>.py`
+- 从 canonical template 初始化 `strategy_library/generated/agent_<slug>.py`
 
 首批关键字段：
 
@@ -241,7 +246,7 @@ python -m integrations.agent_runtime.cli promote --module strategies.generated.a
 
 ```powershell
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a
 ```
 
@@ -249,7 +254,7 @@ python -m integrations.agent_runtime.cli promote `
 
 ```powershell
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a `
   --evidence-ref smoke=run:offline_smoke_20260422_124547 `
   --evidence-ref topn_slice=file:output/agent_evidence/topn_slice_2025-05-16.json `
@@ -263,7 +268,7 @@ python -m integrations.agent_runtime.cli promote `
 
 ```powershell
 python -m integrations.agent_runtime.cli promote `
-  --module strategies.generated.agent_demo_alpha `
+  --module strategy_library.generated.agent_demo_alpha `
   --run-ref run_a `
   --no-auto-evidence `
   --evidence smoke=pass
@@ -318,7 +323,7 @@ python -m integrations.agent_runtime.cli promote `
   - `ref_target`
   - `ref_origin`
 - 当前 `smoke` 默认 required；`topn_slice` / `regression` 默认 conditional，可通过 `--require-evidence` 升级为 blocking checklist
-- 若 source 不在 `strategies/generated/`、缺少 `run_ref`、run pack 不可读或 validation 未通过，当前会返回：
+- 若 source 不在 `strategy_library/generated/`、缺少 `run_ref`、run pack 不可读或 validation 未通过，当前会返回：
   - `status=promotion_blocked`
   - `ok=false`
 - 若 `run_ref` 对应的 validation module 与 `--module` 不一致，当前会返回：
@@ -358,7 +363,7 @@ python -m integrations.agent_runtime.cli promote `
   "candidate_run_id": "run_b",
   "baseline": {
     "run_id": "run_a",
-    "module": "strategies.generated.agent_demo_alpha",
+    "module": "strategy_library.generated.agent_demo_alpha",
     "status": "completed",
     "validation_decision": "hold",
     "final_net_value": 1.1,
@@ -367,7 +372,7 @@ python -m integrations.agent_runtime.cli promote `
   },
   "candidate": {
     "run_id": "run_b",
-    "module": "strategies.generated.agent_demo_alpha",
+    "module": "strategy_library.generated.agent_demo_alpha",
     "status": "completed",
     "validation_decision": "promote",
     "final_net_value": 1.25,
@@ -445,7 +450,7 @@ health -> preflight -> offline-smoke -> validate/backtest -> compare-runs -> pro
 
 - 当前 `compare-runs` 依赖 run pack 已存在且最少包含 `summary.json` 与 `metrics.json`
 - 当前 `preferred_run_id` 只基于首批有限指标，不等于生产晋级许可
-- 当前 `promote` 只允许自动写入 `strategies/validated/`，且要求显式 approval flag
+- 当前 `promote` 只允许自动写入 `strategy_library/validated/`，且要求显式 approval flag
 - 当前 `promote` 的默认自动发现只在单一匹配时自动采用，不保证已经理解业务上最优证据组合；出现多候选时仍需显式 disambiguate
 - 从 `generated` 晋级到 `validated`，仍必须遵守：
   - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`

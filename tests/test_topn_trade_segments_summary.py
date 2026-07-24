@@ -16,7 +16,8 @@ if str(ROOT) not in sys.path:
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from backtest.allocation.trade_extraction import build_all_trade_segments
-from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
+from backtest.result import compute_curve_metrics
+from tests_support.run_result_factory import curve_result, vectorized_execution
 
 
 pytestmark = pytest.mark.integration
@@ -284,13 +285,15 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics(monke
         }
     )
 
-    result = PortfolioRunResult.from_data(
-        mode="curve",
-        data=merged_df,
-        artifacts=PortfolioArtifacts(
-            stage=PortfolioStageResult(
-                trade_segments_summary_df=trade_segments_summary_df,
-            ),
+    result = curve_result(
+        equity_curve=merged_df,
+        metrics=compute_curve_metrics(
+            merged_df,
+            trade_segments_summary_df=trade_segments_summary_df,
+        ),
+        execution=vectorized_execution(
+            equity_curve=merged_df,
+            trade_segments_summary_df=trade_segments_summary_df,
         ),
     )
     summary.print_final_summary(ctx, result)

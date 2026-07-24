@@ -1,464 +1,480 @@
+"""AI_STRATEGY_CONTRACT
+
+Rule-first AI strategy template for V1 daily TopN backtests.
+
+AI_EDITABLE_LAYOUT: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing
+
+SCOPE:
+- This template is for V1 daily TopN stock strategies.
+- Strategy files generate features, buy candidates, sell intents, and sortable
+  priority columns. The engine owns execution, holdings, costs, risk controls,
+  TopN allocation, A-share trading rules, and NAV.
+- Codex may read the whole repository and all run artifacts. This template is a
+  high-signal starting point, not a closed interface.
+
+CAPABILITY_FREEDOM:
+- Every formula and indicator below is replaceable example scaffolding, not a
+  required strategy pattern.
+- During research, Codex may inspect all repository source, tests, data, and
+  artifacts and use any available backtest, validation, diagnostic, profiling,
+  or experiment tool. TOOL_MAP is not exhaustive.
+- Strategy hooks may define helper functions or classes and use available
+  project APIs or installed libraries for any causal and reproducible
+  computation, including custom indicators, statistics, models, state or
+  sequence rules, and event logic.
+- The standard per-stock hooks are not the capability ceiling. Use expert
+  factory or full-panel hooks when they fit the strategy.
+- Research tools belong in the authoring and analysis workflow.
+- Do not launch CLIs or subprocesses or perform external writes from per-symbol
+  or panel hot-path hooks.
+- Only causality, input invariants, output contracts, and engine ownership of
+  execution, holdings, costs, allocation, risk controls, and NAV are fixed.
+
+CAPABILITY_MAP:
+- Single-stock time-series rules:
+  edit feature_engine() and entry_exit_rules(); use rolling/shift/pct_change
+  only after the runtime has sorted by trade_date.
+- Cross-sectional ranks:
+  set STRATEGY_META["use_market_features"] = True, configure
+  market_rank_specs, generate mf_* source columns in market_feature_sources(),
+  then use injected rank_col/pct_col/count_col in entry_exit_rules() or
+  priority_score().
+- Market breadth / daily aggregates:
+  set use_market_features=True, configure market_aggregate_specs, generate
+  mf_* source columns such as mf_is_up or mf_is_strong, then use injected
+  market_* columns in entry_exit_rules() or priority_score().
+- Index / board timing:
+  set use_index_timing/use_board_timing/require_board_member and edit the
+  timing hooks. The framework applies timing filters after signal generation.
+- Candidate priority:
+  buy_cond=True means "eligible candidate"; score only ranks same-day
+  candidates for TopN selection and is not a position weight.
+- Full-panel expert hooks:
+  TemplateRuntime.create_strategy_class() can expose build_panel_features() and
+  build_panel_signals() for causal whole-market vectorization. Codex may inspect
+  core/strategy_protocol.py, strategies/factory.py, and engine panel tests before
+  using them. Panel signal hooks should call
+  trading.signal_guardrails.finalize_signals() with aligned boolean conditions;
+  the standard hooks remain the simpler default.
+
+TOOL_MAP (common entry points, not a whitelist):
+- codex_strategy.py backtest/validate: canonical trusted-local execution entry.
+- codex_campaign.py: optional candidate/campaign state and shortlist tooling.
+- strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
+- benchmark_panel_fastpath.py / inspect_run_artifacts.py: performance and evidence.
+
+FLOW:
+- feature_engine -> entry_exit_rules -> priority_score -> fixed runtime guardrails
+
+HARD_RULES:
+- Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok.
+- Return boolean buy_cond/sell_cond Series with exactly the working DataFrame index.
+- Signal/trade hooks preserve every input trade_date/stock_code row, its order,
+  and original OHLCV. Framework market-feature projections may return keys plus
+  declared features; full-panel feature hooks preserve the complete price panel.
+- Do not implement a portfolio state machine, cash curve, matching engine, or
+  fee model inside a strategy file.
+- Do not use future data: no shift(-1), negative pct_change, centered rolling,
+  future windows, or t+1 prices in t-day signals.
+- Do not do cross-sectional rank/aggregate inside a single-stock df; use
+  market_rank_specs and market_aggregate_specs so the framework can build the
+  full market panel first.
+"""
 from __future__ import annotations
 
-from data.timing_readers import (
-    create_board_member_cache,
-    get_all_board_codes,
-    get_board_members,
-    read_board_index_for_timing,
-    read_index_for_timing,
-)
-
-from strategies.factory import create_strategy_class
-
-from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_no_duplicate_dates,
-    validate_required_columns,
-)
-from core.market_timing import (
-    apply_timing_filter,
-    align_timing_signal,
-    create_index_timing_cache,
-)
-from core.timing_flags import coerce_timing_flag_series
-from strategies.templates.guardrails import apply_guardrails
 
-# ==========================================================
-# 策略元信息（允许模板作者修改）
-# 作用：
-# - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
-# 约束：
-# - sort_spec 必填；必须在 trade_function 返回的 df 中存在，且尽量为数值型（越大越优先用 '-' 降序）
-# - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
-# - 若需要全市场横截面排名，设置 use_market_rank=True，并把 sort_spec 改为 ["+market_rank"]
-# - sort_spec 支持三种写法：
-#     1) "-a, b"（逗号分隔字符串）
-#     2) ["-a", "b"]（列表）
-#     3) [("a", False), ("b", True)]（二元组列表，False=降序）
-# ==========================================================
+from strategies.templates.runtime import create_template_runtime
+
+
+# SWITCH_GUIDE:
+# - use_market_features=False:
+#   Use only per-stock time-series features. Do not read injected
+#   *_rank/*_pct_rank/*_rank_count or market_* columns.
+# - use_market_features=True:
+#   Requires at least one market_rank_specs or market_aggregate_specs entry.
+#   market_feature_sources() must generate every declared feature_col/source_col.
+#   The framework builds the full market panel, then injects rank/pct/count and
+#   market_* aggregate columns back into trade_function().
+# - market_rank_specs:
+#   Cross-sectional rank contract. feature_col should normally be mf_* and must
+#   not be the final TopN score. Use pct_col in rules when "top x%" matters.
+# - market_aggregate_specs:
+#   Market breadth contract. source_col is a per-stock mf_* numeric/boolean
+#   source; output_col is the per-date market_* aggregate injected later.
+# - market_feature_passthrough_cols:
+#   Extra mf_* columns copied from market_feature_sources() into trade_function()
+#   without rank or aggregation.
+# - use_index_timing:
+#   Enables build_index_timing_signal(index_df). The framework filters new buys
+#   after raw signal generation; existing positions remain engine-managed.
+# - use_board_timing / require_board_member:
+#   board_index_codes selects board indices. require_board_member filters
+#   candidates to board members; use_board_timing filters new buys by board date.
+# - risk_control:
+#   Engine-level new-position scaling. Do not implement cash, holdings, or NAV
+#   state inside this strategy template.
 STRATEGY_META = {
+    "name": "template_rule_first_topn",
+    "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+    "universe_assumption": {
+        "source": "runtime",
+        "locked": False,
+        "notes": "No hard-coded symbols; the runner supplies the actual UniverseSpec.",
+    },
+    "validation": {
+        "train_period": ["2020-01-01", "2023-12-31"],
+        "test_period": ["2024-01-01", "2025-12-31"],
+    },
+    "expected_market_regimes": ["trend", "risk_on"],
     "sort_spec": ["-score"],
-    "use_market_rank": False,  # True=先全市场计算每日排名，再注入 market_rank 给 trade_function/TopN 使用
-    "market_rank_feature_col": "score",  # build_market_features 返回的特征列名
-    "market_rank_ascending": False,  # False=特征值越大排名越靠前；True=特征值越小排名越靠前
-    "use_index_timing": True,  # 是否启用择时
-    "use_board_timing": True,  # 是否启用板块指数择时
-    "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
-    "require_board_member": True,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
-    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位,>=2
-    "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位,>=2
+    "portfolio_num_j": 5,
+    "portfolio_num_i": 2,
+    # Enable this only when market_rank_specs or market_aggregate_specs is non-empty.
+    "use_market_features": False,
+    # Cross-sectional rank example:
+    # [{
+    #     "feature_col": "mf_rank_score",
+    #     "rank_col": "mf_rank",
+    #     "pct_col": "mf_pct_rank",
+    #     "count_col": "mf_rank_count",
+    #     "ascending": False,
+    # }]
+    "market_rank_specs": [],
+    # Market breadth example:
+    # [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
+    "market_aggregate_specs": [],
+    # Extra mf_* columns to inject unchanged into trade_function.
+    "market_feature_passthrough_cols": [],
+    "use_index_timing": False,
+    "index_code": "399006.SZ",
+    "use_board_timing": False,
+    "require_board_member": False,
+    "board_index_codes": [],
     "risk_control": {
-        "enable_nv": False,   # 净值风控开关
-        "enable_dd": False,   # 回撤风控开关
-        # 净值触发阈值（净值 < 阈值触发对应状态）
-        "nv_warn": 0.9,
-        "nv_danger": 0.8,
-        "nv_clear": 0.5,
-        # 回撤阈值（负值）：warning/danger/lock
-        "warn_dd": -0.05,
-        "danger_dd": -0.08,
-        "lock_dd": -0.12,
-        # 风控仓位比例（净值风控）
-        "nv_ratio_normal": 1.0,
-        "nv_ratio_warning": 0.8,
-        "nv_ratio_danger": 0.5,
-        "nv_ratio_clear": 0.3,
-        # 风控仓位比例（回撤风控）
-        "dd_ratio_normal": 1.0,
-        "dd_ratio_warning": 0.8,
-        "dd_ratio_danger": 0.5,
-        "dd_ratio_lock": 0.3,
+        "enable_nv": False,
+        "enable_dd": False,
     },
 }
 
-# ==========================================================
-# 模板修改提示（务必遵守）
-# - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
-# - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
-# - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
-# - 横截面排名通过 STRATEGY_META["use_market_rank"] 控制；启用后只修改 build_market_features 的 market_features 区
-# - time_ok: bool，True=允许买入；仅影响 buy_cond
-# - score: sort_spec 必填时，必须提供对应字段，必须数值型，NaN 建议填极小值
-# - direction: 只能在信号生成区写入 buy/sell/""
-# ==========================================================
 
-# ==========================================================
-# 指数择时函数（固定名称，模板作者决策择时逻辑）
-# - 仅修改 build_time_ok中的<editable> 区域
-# - 约定：返回带 time_ok 列的指数 df,示例供参考，可根据策略需要修改指标、指数和逻辑，禁止使用未来数据。
-# - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表
-# - require_board_member=False 仅表示“显式板块集合的日级择时开关”，不会校验个股是否属于该板块
-# - 若 use_board_timing=True 且 require_board_member=False，则必须显式配置 board_index_codes，不能留空后回退到全部板块
-# - 以下是指数择时的示例
-# ==========================================================
-def build_time_ok(stock_code: str) -> pd.DataFrame:
-    """计算择时信号并返回指数 df（需包含 trade_date/time_ok）。"""
-    from config import get_config
-    from data import compute_trade_date_offset
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=stock_code,
-        )
-    # 约定：time_ok 按 trade_date 对齐，避免未来函数。
-    stock_code = str(stock_code or "").strip().upper()
-    if not stock_code:
-        stock_code = "UNKNOWN"
-    #<editable id="index_code">
-    index_code = "399006.SZ" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证500) 399006.SZ(创业板指)
-    #</editable>
-    index_df = read_index_for_timing(
-        index_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "amount", "high", "low", "open"],
-        cfg=cfg,
-    )
-    if index_df is None or index_df.empty:
-        raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
-    if "trade_date" not in index_df.columns or "close" not in index_df.columns:
-        raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
-
-    index_df = index_df.copy()
-    index_df["trade_date"] = pd.to_datetime(index_df["trade_date"], errors="raise").dt.normalize()
-    index_df = index_df.sort_values("trade_date", kind="mergesort")
-    #<editable id="timing_filter">
-    # =======================示例：指数 5D 均线在60D 均线上升时允许买入============================
-    index_df["close"] = pd.to_numeric(index_df["close"], errors="raise")
-    index_df["ma5"] = index_df["close"].rolling(5, min_periods=5).mean()
-    index_df["ma60"] = index_df["close"].rolling(60, min_periods=60).mean()
-    idx_signal = index_df["ma5"] > index_df["ma60"]
-    index_df["time_ok"] = idx_signal.fillna(False).astype(bool)
-    #</editable>
-    return index_df
+STRATEGY_SEMANTICS = {
+    "strategy_type": "rule_based_topn",
+    "holding_period": "medium",
+    "market": "A_share",
+    "timeframe": "daily",
+    "primary_signals": ["trend", "momentum", "liquidity", "risk_filter"],
+    "risk_profile": "balanced",
+}
 
 
-# ==========================================================
-# 板块择时函数（可选）
-# - 返回带 board_time_ok 的板块指数 df，示例供参考，可根据策略需要修改指标和逻辑，禁止使用未来数据。
-# - 约定：板块择时按 trade_date 对齐，禁止使用未来数据。
-# ==========================================================
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
+STRATEGY_DESCRIPTION = {
+    "entry": "Rules define buy_cond directly from time-series features, optional market ranks, and optional market breadth.",
+    "exit": "Rules define sell_cond directly from trend failure, momentum decay, or risk deterioration.",
+    "ranking": "score is candidate priority for same-day TopN selection after buy_cond is true; it is not a position weight.",
+    "market_features": "Optional mf_* source columns feed framework-generated cross-sectional rank and market_* breadth columns.",
+    "risk": "Execution, T+1, tradability filters, costs, allocation, risk control, and NAV are handled by the engine.",
+    "data_assumptions": "Signals are formed after the t-day close and must not use future data.",
+}
+
+
+# Advisory authoring budgets used for static-check warnings, not runtime limits.
+# Codex may adjust or exceed them when the strategy rationale justifies it.
+STRATEGY_LIMITS = {
+    "max_indicators": 40,
+    "max_conditions": 12,
+    "max_rolling_window": 250,
+    "max_rolling_calls": 40,
+}
+
+
+def _declared_market_feature_columns() -> list[str]:
+    """Return market feature columns that build_market_features_hook must expose."""
+    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
+    if isinstance(rank_specs, dict):
+        rank_specs = [rank_specs]
+    aggregate_specs = STRATEGY_META.get("market_aggregate_specs", []) or []
+    if isinstance(aggregate_specs, dict):
+        aggregate_specs = [aggregate_specs]
+
+    columns: list[str] = []
+    for item in rank_specs:
+        if isinstance(item, dict):
+            col = str(item.get("feature_col", "")).strip()
+            if col:
+                columns.append(col)
+    for item in aggregate_specs:
+        if isinstance(item, dict):
+            col = str(item.get("source_col", "")).strip()
+            if col:
+                columns.append(col)
+
+    raw_passthrough = STRATEGY_META.get("market_feature_passthrough_cols", []) or []
+    if isinstance(raw_passthrough, str):
+        columns.extend(col.strip() for col in raw_passthrough.split(",") if col.strip())
+    elif isinstance(raw_passthrough, (list, tuple)):
+        columns.extend(str(col).strip() for col in raw_passthrough if str(col).strip())
+
+    return list(dict.fromkeys(columns))
+
+
+def _first_declared_pct_rank_col() -> str:
+    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
+    if isinstance(rank_specs, dict):
+        rank_specs = [rank_specs]
+    for item in rank_specs:
+        if isinstance(item, dict):
+            col = str(item.get("pct_col", "")).strip()
+            if col:
+                return col
+    return ""
+
+
+def _declared_market_aggregate_outputs() -> list[str]:
+    aggregate_specs = STRATEGY_META.get("market_aggregate_specs", []) or []
+    if isinstance(aggregate_specs, dict):
+        aggregate_specs = [aggregate_specs]
+    outputs = [
+        str(item.get("output_col", "")).strip()
+        for item in aggregate_specs
+        if isinstance(item, dict) and str(item.get("output_col", "")).strip()
+    ]
+    return list(dict.fromkeys(outputs))
+
+
+def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
+    """Build single-stock time-series features.
+
+    Input is already normalized, copied, sorted by trade_date, and validated by
+    the fixed runtime. Keep this function vectorized; it may run for many
+    symbols during search.
     """
-    计算板块择时信号并返回指数 df（包含 trade_date/board_time_ok）。
-    默认示例：5 日均线在 60 日均线上方视为 time_ok。
-    """
-    from config import get_config
-    from data import compute_trade_date_offset
-
-    board_code = str(board_code or "").strip()
-    if not board_code:
-        raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_code'] 配置。")
-
-    cfg = get_config()
-    start_date = str(cfg.backtest.start_time)
-    end_date = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days > 0:
-        start_date, end_date = compute_trade_date_offset(
-            start_date,
-            end_date,
-            offset_days,
-            exchange=cfg.tushare.exchange,
-            cal_start=cfg.tushare.trade_cal_start,
-            cal_end=cfg.tushare.trade_cal_end,
-            allow_clamp=True,
-            stock_code=board_code,
-        )
-
-    idx_df = read_board_index_for_timing(
-        board_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "open", "high", "low"],
-        cfg=cfg,
-    )
-    if idx_df is None or idx_df.empty:
-        raise ValueError(f"板块指数数据为空: {board_code}")
-    if "trade_date" not in idx_df.columns or "close" not in idx_df.columns:
-        raise ValueError(f"板块指数缺少必要列: {idx_df.columns.tolist()}")
-
-    idx_df = idx_df.copy()
-    idx_df["trade_date"] = pd.to_datetime(idx_df["trade_date"], errors="raise").dt.normalize()
-    idx_df = idx_df.sort_values("trade_date", kind="mergesort")
-
-    idx_df["close"] = pd.to_numeric(idx_df["close"], errors="raise")
-    idx_df["ma5"] = idx_df["close"].rolling(5, min_periods=5).mean()
-    idx_df["ma60"] = idx_df["close"].rolling(60, min_periods=60).mean()
-    idx_df["board_time_ok"] = (idx_df["ma5"] > idx_df["ma60"]).fillna(False).astype(bool)
-    # apply_timing_filter 期望列名 time_ok
-    idx_df["time_ok"] = idx_df["board_time_ok"]
-    return idx_df[["trade_date", "time_ok", "board_time_ok"]]
-
-
-@lru_cache(maxsize=16)
-def _board_timing_builder(board_code: str):
-    """
-    返回可用于 apply_timing_filter 的板块择时函数，带缓存以避免重复读取日线。
-    """
-
-    def _fn(_ignored_stock_code: str) -> pd.DataFrame:
-        return build_board_time_ok(board_code)
-
-    # 告诉 _build_timing_cache_key 按板块级别缓存（不含个股）
-    _fn._timing_cache_by_stock = False  # type: ignore[attr-defined]
-    return _fn
-
-
-# ==========================================================
-# 全市场横截面排名特征（可选）
-# - 默认不启用；启用方式：
-#   STRATEGY_META["use_market_rank"] = True
-#   STRATEGY_META["sort_spec"] = ["+market_rank"]
-# - 本函数只返回窄表：trade_date / stock_code / market_rank_feature_col
-# - 禁止使用未来数据；shift/rolling 前必须按 trade_date 排序
-# ==========================================================
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df = normalize_columns(df)
-    df = parse_trade_date(df)
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-    validate_required_columns(df)
-
-    feature_col = str(STRATEGY_META.get("market_rank_feature_col", "score") or "score")
-
-    # <editable id="market_features">
-    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
+    # AI_EDIT_TASK: feature_engine
+    # Input: one stock, sorted by trade_date, no portfolio state.
+    # Output: time-series features and intermediate columns.
+    # Allowed: rolling/shift/pct_change with non-negative windows, optional
+    # fields such as amount/net_mf_amount after checking column existence.
+    # Replace the example completely if useful. Custom helpers, project APIs,
+    # installed libraries, indicators, statistics, and model features are allowed.
+    # Forbidden: buy_cond/sell_cond, final signal columns, cross-sectional
+    # groupby rank, cash/holding state, or future data.
+    # <editable id="feature_engine">
     df["ret_1"] = df["close"].pct_change(1)
-    df["mom_20"] = df["close"].pct_change(20)
-    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
-    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = (df["volume"] / df["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
+    df["momentum_20"] = df["close"].pct_change(20)
+    df["momentum_60"] = df["close"].pct_change(60)
+    df["ma10"] = df["close"].rolling(10, min_periods=10).mean()
+    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
+    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
+    df["volatility_20"] = df["ret_1"].rolling(20, min_periods=20).std()
+    df["volume_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["volume_ratio"] = (df["volume"] / df["volume_ma20"]).replace([np.inf, -np.inf], np.nan)
 
-    trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
-    mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
-    vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
-    vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
-    raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
-    df[feature_col] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    # </editable>
-
-    return df.loc[:, ["trade_date", "stock_code", feature_col]].copy()
-
-# ==========================================================
-# 主策略函数
-# ==========================================================
-
-
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    【策略模板：trade_function(df)】
-    <generated_trade_function>
-    - 严格禁止使用未来数据。
-    - 模板作者只允许修改：
-      1) 指标计算区（新增/修改指标列）
-      1.2) TopN 排名特征计算区（使用 STRATEGY_META["sort_spec"]）
-      1.3) 全市场横截面排名特征区（build_market_features；仅 use_market_rank=True 时使用）
-      1.5) 择时计算区（可选：读取指数行情做择时过滤）
-      2) 条件计算区（定义 buy_cond / sell_cond；可选定义 score 用于同日 TopN 排序）
-    - 3) 信号生成区（状态机/字段名）禁止修改，确保回测口径一致：
-      信号在 t 日收盘产生，订单在 t+1 日开盘成交（next bar open）。
-      4) 严格禁止在指标/条件计算区修改 df 的 direction/buy_signal_raw/sell_signal_raw 列，必须在信号生成区统一处理。
-      5)尽量使用向量化计算保证效率。
-    """
-
-    # ==========================================================
-    # 0) 数据预处理（不要在此写策略逻辑）
-    # ==========================================================
-    df = df.copy()
-    df = normalize_columns(df)
-    df = parse_trade_date(df)
-
-    # 确保 trade_date 排序稳定，避免 shift/rolling 对齐错误
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-
-    validate_no_duplicate_dates(df)
-    validate_required_columns(df)
-
-    # ==========================================================
-    # 1) 指标计算区（ONLY indicators）按策略自主决策，禁止使用未来数据
-    # ==========================================================
-    # <editable id="indicators">
-    # ======示例： 趋势 + 动量 + 波动（无未来函数）======
-
-    # 均线（趋势）
-    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
-
-    # 收益率/动量
-    df["ret_1"] = df["close"].pct_change(1)
-    df["mom_20"] = df["close"].pct_change(20)  # 20日动量
-
-    # 波动率（收益率滚动标准差）
-    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
-
-    # 量能（与20日均量比）
-    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = df["volume"] / df["vol_ma_20"]
-    df["vol_ratio"] = df["vol_ratio"].replace([np.inf, -np.inf], np.nan)
-    # </editable>
-    
-    # ==========================================================
-    # 1.2) TopN 排名特征计算区（ONLY topn-rank features）按策略自主决策，禁止使用未来数据
-    # ==========================================================
-    # <editable id="topn_features">
-    # ======示例： TopN 评分：趋势 + 动量 + 量能 - 波动惩罚 ======
-
-    market_feature_col = str(STRATEGY_META.get("market_rank_feature_col", "score") or "score")
-    if bool(STRATEGY_META.get("use_market_rank", False)) and market_feature_col in df.columns:
-        df[market_feature_col] = pd.to_numeric(df[market_feature_col], errors="coerce").fillna(-1e9).astype(float)
-        if market_feature_col != "score":
-            df["score"] = df[market_feature_col]
+    if "net_mf_amount" in df.columns:
+        net_mf = pd.to_numeric(df["net_mf_amount"], errors="coerce")
+        df["moneyflow_5"] = net_mf.rolling(5, min_periods=5).sum()
     else:
-        # 趋势强度：短中长均线多头程度
-        trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
-
-        # 动量：20日涨幅（截断极端）
-        mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
-
-        # 量能加分：放量确认（截断）
-        vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
-
-        # 波动惩罚：波动越大分越低（截断）
-        vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
-
-        # 综合评分（权重保持简单稳健）
-        raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
-
-        # 关键：避免 NaN 导致排序退化
-        df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+        df["moneyflow_5"] = 0.0
     # </editable>
+    return df
 
-    # ==========================================================
-    # 1.5) 择时计算区（ONLY timing），按策略自主决策是否启用及如何计算，禁止使用未来数据
-    # ==========================================================
-    # <editable id="timing">
-    # ======示例： 指数择时：指数在60日均线之上才允许买入 ======
-    use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
-    use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
-    require_board_member = bool(STRATEGY_META.get("require_board_member", False))
-    apply_now = False
 
-    raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
-    if isinstance(raw_board, str):
-        board_codes = [s.strip() for s in raw_board.split(",") if s.strip()]
-    elif isinstance(raw_board, (list, tuple)):
-        board_codes = [str(s).strip() for s in raw_board if str(s).strip()]
-    else:
-        board_codes = []
-    board_codes = list(dict.fromkeys(board_codes))  # 去重保持顺序
+def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+    """Build mf_* source columns for framework-generated market features.
 
-    if not board_codes and (use_board_timing or require_board_member):
-
-        board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
-    # 若未显式指定 require_board_member，则随板块配置自动开启成分约束
-    if "require_board_member" not in STRATEGY_META:
-        require_board_member = bool(board_codes)
-    # </editable>
-
-    timing_ok = apply_timing_filter(
-        df,
-        build_time_ok=build_time_ok,
-        use_index_timing=use_index_timing,
-        apply_filter=apply_now,  # 仅在需要时于 trade_function 内计算
-        timing_cache=create_index_timing_cache(),
-        cache_key_scope=("trade_function", "trade_function", 0),
+    This hook is optional. It is used only when use_market_features=True. The
+    framework will stitch all stocks together by trade_date before computing
+    ranks or aggregates.
+    """
+    # AI_EDIT_TASK: market_feature_sources
+    # Input: one stock, already passed through feature_engine().
+    # Output: every market_rank_specs[].feature_col,
+    # market_aggregate_specs[].source_col, and passthrough column declared in
+    # STRATEGY_META. Prefer mf_* names.
+    # Effect: the framework later computes cross-sectional ranks and market
+    # breadth after stitching all stocks together by trade_date.
+    # Forbidden: final score, buy_cond/sell_cond, standard signal columns, or
+    # single-stock groupby("trade_date") cross-sectional calculations.
+    # <editable id="market_feature_sources">
+    trend_quality = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
+    momentum_quality = (0.6 * df["momentum_20"] + 0.4 * df["momentum_60"]).replace(
+        [np.inf, -np.inf],
+        np.nan,
     )
+    liquidity_quality = (df["volume_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
+    volatility_penalty = df["volatility_20"].clip(lower=0.0, upper=0.15)
 
-    # 板块择时与成分标记（多板块，按日 OR：通过的板块成分标为 True）
-    # 板块择时与成分标记：仅在需要在 trade_function 内过滤时才计算，默认交给汇总阶段
-    if apply_now and board_codes:
-        board_member_ok = pd.Series(False, index=df.index)
-        board_time_ok = pd.Series(False, index=df.index)
-        for code in board_codes:
-            try:
+    df["mf_rank_score"] = (
+        0.45 * momentum_quality
+        + 0.35 * trend_quality
+        + 0.15 * liquidity_quality
+        - 0.20 * volatility_penalty
+    ).replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-                members = get_board_members(code, cache=create_board_member_cache())
-            except Exception as e:
-                raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e
-            if require_board_member:
-                member_mask = df["stock_code"].astype(str).str.upper().isin(members)
-            else:
-                member_mask = pd.Series(True, index=df.index)
+    ret_1 = pd.to_numeric(df["ret_1"], errors="coerce")
+    df["mf_is_up"] = (ret_1 > 0).where(ret_1.notna(), np.nan).astype(float)
+    df["mf_is_strong"] = (ret_1 >= 0.03).where(ret_1.notna(), np.nan).astype(float)
+    # </editable>
+    return df
 
-            if use_board_timing:
-                board_df = build_board_time_ok(code)
-                idx_series = pd.Series(
-                    coerce_timing_flag_series(
-                        board_df["board_time_ok"],
-                        column_name="board_time_ok",
-                    ).to_numpy(dtype=bool),
-                    index=board_df["trade_date"],
-                )
-                time_mask = align_timing_signal(idx_series, df)
-            else:
-                time_mask = pd.Series(True, index=df.index)
 
-            board_member_ok |= member_mask
-            board_time_ok |= time_mask
+def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+    df = feature_engine(df)
+    df = market_feature_sources(df)
 
-        df["board_member_ok"] = board_member_ok
-        df["board_time_ok"] = board_time_ok
+    return_cols = ["trade_date", "stock_code", *_declared_market_feature_columns()]
+    missing = [col for col in return_cols if col not in df.columns]
+    if missing:
+        raise ValueError(
+            "build_market_features_hook missing declared columns: "
+            f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
+        )
+    return df.loc[:, return_cols].copy()
 
-    # ==========================================================
-    # 2) 条件计算区（ONLY conditions）按策略自主决策，禁止使用未来数据
-    # ==========================================================
-    # <editable id="conditions">
-    # ======示例： 入场：趋势转强 + 动量为正 + 量能确认 ======
-    trend_up = (df["ma_fast"] > df["ma_mid"]) & (df["ma_mid"] > df["ma_slow"])
-    trend_turn = (df["ma_fast"] > df["ma_mid"]) & (df["ma_fast"].shift(1) <= df["ma_mid"].shift(1))
 
-    mom_ok = df["mom_20"] > 0
-    vol_ok = df["vol_ratio"] > 1.0
+def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    """Create buy/sell rules; directly generate a first-class rule output."""
+    # AI_EDIT_TASK: entry_exit_rules
+    # Input: per-stock features plus optional injected market rank/breadth cols.
+    # Output: bool Series buy_cond and sell_cond aligned to df.index.
+    # Semantics: buy_cond is candidate eligibility, sell_cond is exit intent.
+    # These are rule outputs, not factor thresholds forced through score.
+    # Rules may use any causal indicator, event/state logic, statistical method,
+    # or model output; they do not need to be derived from score.
+    # End with fillna(False). Do not write standard signal columns directly.
+    # <editable id="entry_exit_rules">
+    enough_history = df["ma60"].notna()
+    tradable_volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0) > 0
+    trend_ok = (df["ma20"] > df["ma60"]) & (df["close"] > df["ma20"])
+    momentum_ok = df["momentum_20"] > 0.03
+    volatility_ok = pd.to_numeric(df["volatility_20"], errors="coerce").fillna(np.inf) < 0.12
+    liquidity_ok = pd.to_numeric(df["volume_ratio"], errors="coerce").fillna(0.0) > 0.80
 
-    buy_cond = trend_up & trend_turn & mom_ok & vol_ok
+    rank_ok = pd.Series(True, index=df.index)
+    pct_col = _first_declared_pct_rank_col()
+    if bool(STRATEGY_META.get("use_market_features", False)) and pct_col and pct_col in df.columns:
+        # pct_rank is usually 0..1 where smaller means better rank.
+        rank_ok = pd.to_numeric(df[pct_col], errors="coerce").fillna(1.0) <= 0.35
 
-    # ====== 出场：趋势走弱 或 动量跌破 ======
-    trend_break = (df["ma_fast"] < df["ma_mid"]) & (df["ma_fast"].shift(1) >= df["ma_mid"].shift(1))
-    mom_down = df["mom_20"] < -0.05
+    breadth_ok = pd.Series(True, index=df.index)
+    for output_col in _declared_market_aggregate_outputs():
+        if output_col in df.columns:
+            breadth_ok &= pd.to_numeric(df[output_col], errors="coerce").fillna(0.0) >= 0.45
 
-    sell_cond = trend_break | mom_down
+    df["entry_gate"] = (enough_history & tradable_volume & volatility_ok & liquidity_ok & rank_ok & breadth_ok)
+    buy_cond = df["entry_gate"] & trend_ok & momentum_ok
+    sell_cond = (df["ma20"] < df["ma60"]) | (df["momentum_20"] < -0.05) | (~volatility_ok)
 
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
     # </editable>
+    return buy_cond, sell_cond, df
 
-    # timing_ok / board_* 在汇总阶段再过滤，这里不拦截买入
 
-    # ==========================================================
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    # 3) 信号生成区（固定函数，不可修改）
-    # 作用:
-    #   - 涨停过滤 + 标准信号列写入
-    #   - 校验 sort_spec 需要的列
-    # ==========================================================
-    df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
+def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
+    """Create STRATEGY_META["sort_spec"] columns for same-day TopN priority."""
+    _ = sell_cond
+    # AI_EDIT_TASK: priority_score
+    # Input: features plus buy_cond/sell_cond from entry_exit_rules().
+    # Output: numeric sortable columns referenced by STRATEGY_META["sort_spec"].
+    # Semantics: score ranks candidates after buy_cond is true; it is not a signal state or weight.
+    # It is also not an entry rule or target allocation.
+    # Priority may be linear, nonlinear, rule-based, rank-based, or model-based;
+    # it does not need to be normalized or share the entry-rule calculation.
+    # Keep NaN handling explicit so non-candidates sort to the end.
+    # <editable id="priority_score">
+    trend_score = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
+    momentum_score = df["momentum_20"].clip(lower=-0.5, upper=0.8)
+    liquidity_score = (df["volume_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
+    volatility_penalty = df["volatility_20"].clip(lower=0.0, upper=0.15)
 
+    raw_score = (
+        0.35 * trend_score
+        + 0.45 * momentum_score
+        + 0.15 * liquidity_score
+        - 0.20 * volatility_penalty
+    )
+
+    pct_col = _first_declared_pct_rank_col()
+    if bool(STRATEGY_META.get("use_market_features", False)) and pct_col and pct_col in df.columns:
+        market_rank_bonus = 1.0 - pd.to_numeric(df[pct_col], errors="coerce").fillna(1.0)
+        raw_score = raw_score + 0.25 * market_rank_bonus.clip(0.0, 1.0)
+
+    candidate_mask = pd.Series(buy_cond, index=df.index).fillna(False)
+    df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    df.loc[~candidate_mask, "score"] = -1e9
+    # </editable>
     return df
 
-Strategy = create_strategy_class(
-    trade_function=trade_function,
+
+def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    df = feature_engine(df)
+    buy_cond, sell_cond, df = entry_exit_rules(df)
+    df = priority_score(df, buy_cond, sell_cond)
+    return buy_cond, sell_cond, df
+
+
+def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+    """Optional market-index timing hook; active only when use_index_timing=True."""
+    # AI_EDIT_TASK: index_timing
+    # Input: index OHLCV sorted by trade_date. Active only when
+    # STRATEGY_META["use_index_timing"] is True.
+    # Output: bool Series aligned to index_df.index. The framework filters new
+    # buys when False; existing positions are handled by the engine.
+    # <editable id="index_timing">
+    ma60 = index_df["close"].rolling(60, min_periods=60).mean()
+    signal = index_df["close"] >= ma60
+    # </editable>
+    return signal.fillna(False)
+
+
+def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+    """Optional board timing hook; active only when use_board_timing=True."""
+    # AI_EDIT_TASK: board_timing
+    # Input: board-index OHLCV sorted by trade_date. Active only when
+    # STRATEGY_META["use_board_timing"] is True.
+    # Output: bool Series aligned to board_df.index. Configure board_index_codes
+    # and require_board_member in STRATEGY_META to control board membership.
+    # <editable id="board_timing">
+    ma20 = board_df["close"].rolling(20, min_periods=20).mean()
+    ma60 = board_df["close"].rolling(60, min_periods=60).mean()
+    signal = ma20 >= ma60
+    # </editable>
+    return signal.fillna(False)
+
+
+_RUNTIME = create_template_runtime(
     strategy_meta=STRATEGY_META,
+    build_strategy_signals=build_strategy_signals,
+    build_market_features_hook=build_market_features_hook,
+    build_index_timing_signal=build_index_timing_signal,
+    build_board_timing_signal=build_board_timing_signal,
+)
+
+
+def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+    # AI_LOCKED_BLOCK: fixed runtime applies preprocessing and guardrails.
+    return _RUNTIME.trade_function(df)
+
+
+def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_market_features(df)
+
+
+def build_time_ok(stock_code: str) -> pd.DataFrame:
+    return _RUNTIME.build_time_ok(stock_code)
+
+
+def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    return _RUNTIME.build_board_time_ok(board_code)
+
+
+Strategy = _RUNTIME.create_strategy_class(
+    trade_function=trade_function,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
     build_market_features=build_market_features,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,

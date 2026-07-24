@@ -27,12 +27,12 @@ def test_progress_state_helpers_keep_shape_and_elapsed(monkeypatch) -> None:
     monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
 
     progress = start_progress(total=3, current_key="current_module", include_error=True)
-    progress["current_module"] = "strategies.builtin.demo"
+    progress["current_module"] = "strategy_library.builtin.demo"
     snapshot = snapshot_progress(progress)
 
     assert snapshot["running"] is True
     assert snapshot["total"] == 3
-    assert snapshot["current_module"] == "strategies.builtin.demo"
+    assert snapshot["current_module"] == "strategy_library.builtin.demo"
     assert snapshot["error"] == ""
     assert snapshot["elapsed_sec"] == 4.2
 

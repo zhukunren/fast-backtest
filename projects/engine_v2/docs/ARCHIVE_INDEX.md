@@ -1,7 +1,7 @@
 # Engine V2 Historical Docs Index
 
 **文档状态**: active index
-**更新日期**: 2026-05-27
+**更新日期**: 2026-07-14
 
 本文件是 V2 历史计划与审计材料的入口。当前事实不要从历史文档反推，优先阅读：
 
@@ -15,8 +15,9 @@
 
 - `archive/`：completed、historical、superseded 的 V2 计划、shadow evidence、execution split、test split、production IO / rollout contract、debt-stop 与早期 standalone/replacement 审计材料。
 - `archive/ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md`：旧规则生成 DSL 设计记录；旧生成链路废弃后仅作审计资料。
-- `archive/ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md`：旧规则生成改进记录；当前 authoring 入口已切到 `strategy_authoring/` 与模板验收工具。
+- `archive/ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md`：旧规则生成改进记录；当前 authoring 入口已切到 `tools/strategy_authoring/` 与模板验收工具。
 - `archive/README.md`：早期已归档文档说明。
+- `archive/legacy_shadow_tests_2026-07-14/`：主项目移除 V1 bridge 后冻结的历史 `v2_shadow` 对比测试，仅作契约审计文本。
 - `validation/`：仍作为当前校验协议入口保留。
 
 ## Current Rule

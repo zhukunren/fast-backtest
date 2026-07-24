@@ -9,10 +9,6 @@ from core.constants import (
     DIRECTION_BUY,
     DIRECTION_NONE,
     DIRECTION_SELL,
-    LIMIT_UP_PERCENT_BEIJING,
-    LIMIT_UP_PERCENT_CYTECH,
-    LIMIT_UP_PERCENT_ST,
-    RISK_COL_NEXT_UP_LIMIT_OK,
     SIGNAL_COL_BUY,
     SIGNAL_COL_BUY_RAW,
     SIGNAL_COL_DIRECTION,
@@ -24,13 +20,48 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_no_duplicate_dates,
 )
-from trading.market_rules import (
-    infer_limit_percent_series,
-    is_st_name,
-    is_st_stock,
-)
 
 _NUMERIC_COLS = ("open", "high", "low", "close", "volume")
+
+
+def _coerce_signal_value(value: object, *, column_name: str, error_cls: type[Exception]) -> bool:
+    if value is None or value is pd.NA or value is pd.NaT:
+        return False
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, (float, np.floating)):
+        if np.isnan(value):
+            return False
+        if np.isfinite(value) and value in (0.0, 1.0):
+            return bool(value)
+    raise error_cls(
+        f"{column_name} must contain only boolean-compatible values (bool, 0/1, or null)"
+    )
+
+
+def coerce_signal_bool_array(
+    series: pd.Series,
+    *,
+    column_name: str,
+    expected_index: pd.Index | None = None,
+    copy: bool = False,
+    error_cls: type[Exception] = ValueError,
+) -> np.ndarray:
+    """Convert a signal Series without treating arbitrary non-empty values as true."""
+    if not isinstance(series, pd.Series):
+        raise error_cls(f"{column_name} must be a pandas Series")
+    if expected_index is not None and not series.index.equals(expected_index):
+        raise error_cls(f"{column_name} index must exactly match the strategy DataFrame index")
+    if pd.api.types.is_bool_dtype(series.dtype):
+        return series.fillna(False).to_numpy(dtype=bool, copy=copy)
+
+    values = [
+        _coerce_signal_value(value, column_name=column_name, error_cls=error_cls)
+        for value in series.to_numpy(copy=False)
+    ]
+    return np.asarray(values, dtype=bool).copy() if copy else np.asarray(values, dtype=bool)
 
 
 def preprocess_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
@@ -90,58 +121,29 @@ def finalize_signals(
     df: pd.DataFrame,
     buy_cond: pd.Series,
     sell_cond: pd.Series,
-    *,
-    base_main_pct: float = 9.8,
 ) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
+    """Write raw strategy intent; the engine owns tradability and execution."""
+    buy_raw = coerce_signal_bool_array(
+        buy_cond,
+        column_name="buy_cond",
+        expected_index=df.index,
+    )
+    sell_raw = coerce_signal_bool_array(
+        sell_cond,
+        column_name="sell_cond",
+        expected_index=df.index,
+    )
 
-    open_arr = df["open"].to_numpy(dtype="float64", copy=False)
-    close_arr = df["close"].to_numpy(dtype="float64", copy=False)
-    next_open_arr = np.empty(len(df), dtype="float64")
-    if len(df) > 0:
-        next_open_arr[:-1] = open_arr[1:]
-        next_open_arr[-1] = np.nan
-    prev_close_arr = close_arr.copy()
-    prev_close_arr[prev_close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open_arr / prev_close_arr - 1.0) * 100.0
-
-    code_series = df[COL_STOCK_CODE]
-    name_series = df["stock_name"] if "stock_name" in df.columns else None
-    single_stock = len(df) <= 1 or code_series.eq(code_series.iloc[0]).all()
-    if single_stock:
-        code_val = str(code_series.iloc[0]).strip().upper() if len(code_series) else ""
-        code_no_suffix = code_val.split(".")[0]
-        name_val = str(name_series.iloc[0]) if name_series is not None and len(name_series) else None
-        if code_val.endswith(".BJ") or code_no_suffix.startswith("BJ"):
-            limit_pct = LIMIT_UP_PERCENT_BEIJING
-        elif code_no_suffix.startswith(("688", "689", "300", "301")):
-            limit_pct = LIMIT_UP_PERCENT_CYTECH
-        elif code_val and (is_st_stock(code_val) or is_st_name(name_val)):
-            limit_pct = LIMIT_UP_PERCENT_ST
-        else:
-            limit_pct = float(base_main_pct)
-    else:
-        limit_pct = infer_limit_percent_series(
-            code_series.astype(str),
-            base_main_pct=base_main_pct,
-            name_series=name_series,
-        ).to_numpy(dtype="float64", copy=False)
-
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    df[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
     df[SIGNAL_COL_BUY_RAW] = buy_raw
     df[SIGNAL_COL_SELL_RAW] = sell_raw
-    df[SIGNAL_COL_BUY] = buy_trade
+    df[SIGNAL_COL_BUY] = buy_raw
     df[SIGNAL_COL_SELL] = sell_raw
     direction_arr = np.full(len(df), DIRECTION_NONE, dtype=object)
-    direction_arr[buy_trade] = DIRECTION_BUY
+    direction_arr[buy_raw] = DIRECTION_BUY
     direction_arr[sell_raw] = DIRECTION_SELL
     df[SIGNAL_COL_DIRECTION] = direction_arr
 
     return df
 
 
-__all__ = ["finalize_signals", "preprocess_ohlcv"]
+__all__ = ["coerce_signal_bool_array", "finalize_signals", "preprocess_ohlcv"]

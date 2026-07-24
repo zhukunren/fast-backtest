@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -26,6 +26,7 @@ class StrategyValidationGate:
     base_case: str = ""
     level: str = "hard"
     description: str = ""
+    min_fraction: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class StrategyValidationProtocol:
     defaults: dict[str, Any]
     cases: tuple[StrategyValidationCase, ...]
     gates: tuple[StrategyValidationGate, ...]
+    research_governance: dict[str, Any] = field(default_factory=dict)
 
 
 __all__ = [

@@ -25,7 +25,7 @@ from app.diagnostics.multi_start import (
 from app.diagnostics.snapshot import build_diagnostic_snapshot
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
-from backtest.results import PortfolioRunResult
+from tests_support.run_result_factory import curve_result
 from config import apply_config_overrides, get_config
 from core.caching.runtime_cache import create_runtime_cache
 
@@ -67,17 +67,14 @@ def _make_ctx(tmp_path: Path):
 def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Path):
     service = BacktestDiagnosticsService()
     ctx = _make_ctx(tmp_path)
-    result = PortfolioRunResult(
-        mode="curve",
-        data=pd.DataFrame(
+    result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.1],
             }
         ),
         signal_stock_count=3,
-        final_net_value=1.1,
-        max_drawdown=0.0,
     )
     fake_report = {
         "metrics": {"cum_return": 0.1},
@@ -113,17 +110,14 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
         "feedback_lines": ["多起始点稳健性较差"],
     }
 
-    result = PortfolioRunResult(
-        mode="curve",
-        data=pd.DataFrame(
+    result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.1],
             }
         ),
         signal_stock_count=2,
-        final_net_value=1.1,
-        max_drawdown=0.0,
     )
 
     summary.print_final_summary(ctx, result)
@@ -206,9 +200,8 @@ def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config(
             "diagnostics.multi_start_enabled": "1",
         },
     )
-    result = PortfolioRunResult.from_data(
-        mode="curve",
-        data=pd.DataFrame(
+    result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
                 "sum_net_value": [1.0, 1.1],
@@ -292,7 +285,7 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
 
     @contextmanager
     def _fake_tempdir(*args, **kwargs):
-        _ = args, kwargs
+        assert kwargs["ignore_cleanup_errors"] is True
         temp_dir = tmp_path / "multi_start_tmp"
         temp_dir.mkdir(parents=True, exist_ok=True)
         yield str(temp_dir)

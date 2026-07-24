@@ -97,6 +97,9 @@ def build_validation_summary_payload(
         "json_report": validation_result.get("json_report", ""),
         "markdown_report": validation_result.get("markdown_report", ""),
         "summary": validation_result.get("summary", {}),
+        "preflight": validation_result.get("preflight", {}),
+        "identity": validation_result.get("identity", {}),
+        "research_governance": validation_result.get("research_governance", {}),
     }
 
 

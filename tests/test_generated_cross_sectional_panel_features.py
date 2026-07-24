@@ -3,14 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from backtest.market_rank import attach_market_rank_columns_to_panel, build_market_rank_store_from_feature_panel
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
-from core.strategy_spec import get_strategy_spec
-from strategies.generated.codex_cross_sectional_momentum_rank import Strategy
+from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy
 
 
 def _panel_fixture() -> pd.DataFrame:
-    dates = pd.date_range("2024-01-02", periods=90, freq="D")
+    dates = pd.date_range("2024-01-02", periods=150, freq="D")
     rows: list[dict[str, object]] = []
     for code, base in (("AAA.SZ", 10.0), ("BBB.SZ", 20.0)):
         for idx, trade_date in enumerate(dates):
@@ -29,28 +27,18 @@ def _panel_fixture() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_build_panel_signals_matches_ranked_single_stock_trade_function_raw_signals() -> None:
+def test_build_panel_signals_matches_single_stock_trade_function_raw_signals() -> None:
     strategy = Strategy()
     panel = _panel_fixture()
     enriched = strategy.build_panel_features(panel)
     panel_signals = strategy.build_panel_signals(enriched)
-    stock_codes = sorted(panel["stock_code"].unique().tolist(), key=str.casefold)
-    rank_store = build_market_rank_store_from_feature_panel(
-        feature_panel=enriched,
-        stock_code_list=stock_codes,
-        spec=get_strategy_spec(module=strategy),
-    )
-    ranked_panel = attach_market_rank_columns_to_panel(enriched, rank_store=rank_store)
 
     key_cols = [
-        "cross_section_score",
-        "market_rank",
-        "market_rank_count",
-        "market_pct_rank",
+        "score",
         SIGNAL_COL_BUY_RAW,
         SIGNAL_COL_SELL_RAW,
     ]
-    for code, single in ranked_panel.groupby("stock_code", sort=False):
+    for code, single in enriched.groupby("stock_code", sort=False):
         expected = strategy.trade_function(single.reset_index(drop=True))
         actual = (
             panel_signals.loc[panel_signals["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
@@ -59,14 +47,13 @@ def test_build_panel_signals_matches_ranked_single_stock_trade_function_raw_sign
         pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
         assert actual[SIGNAL_COL_BUY_RAW].tolist() == expected[SIGNAL_COL_BUY_RAW].tolist()
         assert actual[SIGNAL_COL_SELL_RAW].tolist() == expected[SIGNAL_COL_SELL_RAW].tolist()
-        for col in ("cross_section_score", "market_rank", "market_rank_count", "market_pct_rank"):
-            np.testing.assert_allclose(
-                actual[col].to_numpy(dtype=float),
-                expected[col].to_numpy(dtype=float),
-                rtol=1e-12,
-                atol=1e-12,
-                equal_nan=True,
-            )
+        np.testing.assert_allclose(
+            actual["score"].to_numpy(dtype=float),
+            expected["score"].to_numpy(dtype=float),
+            rtol=1e-12,
+            atol=1e-12,
+            equal_nan=True,
+        )
 
 
 def test_build_panel_features_matches_single_stock_market_features() -> None:
@@ -75,15 +62,16 @@ def test_build_panel_features_matches_single_stock_market_features() -> None:
     enriched = strategy.build_panel_features(panel)
 
     key_cols = [
-        "cross_section_score",
-        "mom_20",
-        "mom_60",
-        "ma_20",
-        "ma_60",
-        "volume_ratio_20",
+        "ret_20",
+        "ret_60",
+        "ma20",
+        "ma60",
+        "vol_ratio20",
+        "close_pos",
+        "body_pct",
     ]
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = strategy.build_market_features(single.reset_index(drop=True))
+        expected = strategy.trade_function(single.reset_index(drop=True))
         actual = (
             enriched.loc[enriched["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
             .reset_index(drop=True)

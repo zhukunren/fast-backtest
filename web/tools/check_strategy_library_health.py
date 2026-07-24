@@ -62,12 +62,15 @@ def check_strategy_library_health() -> list[HealthEntry]:
         diag: dict[str, Any] = library.diagnose_library_cache(directory.name)
         cache_status = str(diag.get("cache_status") or "missing")
         cache_reason = str(diag.get("cache_reason") or "")
-        if cache_status == "invalid":
+        if cache_status == "missing":
+            issues.append("missing_cache")
+        elif cache_status == "invalid":
             issues.append("invalid_cache")
         elif cache_status == "failed":
             issues.append("failed_cache")
 
-        status = "ok" if not issues else ("warning" if set(issues) <= {"invalid_cache", "failed_cache"} else "error")
+        cache_issues = {"missing_cache", "invalid_cache", "failed_cache"}
+        status = "ok" if not issues else ("warning" if set(issues) <= cache_issues else "error")
         entries.append(
             HealthEntry(
                 name=directory.name,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable as AbcCallable
-from typing import Callable, Optional, Set, Tuple
+from typing import Callable, Set, Tuple
 
 import pandas as pd
 

@@ -9,6 +9,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from config import session_config_scope
 from core.dataframe_schema import normalize_trade_output
 from core.constants import (
     COL_STOCK_CODE,
@@ -22,12 +23,14 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from core.exceptions import DataValidationError, StrategyError
-from core.invariants import ensure_trade_date_normalized
+from core.invariants import (
+    assert_price_frame_preserved,
+    capture_price_frame_invariants,
+    ensure_trade_date_normalized,
+)
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.strategy_spec import StrategySpec
-from backtest.trade_state_machine import apply_trade_state_machine as _apply_trade_state_machine
-
-from .execution_semantics import resolve_execution_semantics
+from backtest.raw_signal_events import filter_raw_signal_events
 
 
 def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -112,6 +115,8 @@ def _build_signal_payload(
     signal_df = df.iloc[signal_pos] if include_signal_df else df.iloc[signal_pos[:1]]
 
     buy_pos = np.flatnonzero(buy_mask)
+    if buy_pos.size == 0:
+        return empty_df, empty_df
     buy_payload_df = df.iloc[buy_pos] if buy_pos.size else empty_df
 
     sig_cols: list[str] = []
@@ -125,6 +130,9 @@ def _build_signal_payload(
             sig_cols.append(col)
     extra_cols = [col for col in buy_payload_df.columns if col not in sig_cols]
     signal_payload = buy_payload_df.loc[:, sig_cols + extra_cols]
+    if SIGNAL_COL_DIRECTION in signal_payload.columns:
+        signal_payload = signal_payload.copy()
+        signal_payload[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
     signal_payload = _attach_signal_payload_industry(
         signal_payload,
         stock_industry_map=stock_industry_map,
@@ -150,27 +158,15 @@ def _apply_trade_func_and_state_machine(
     aggregate_t1_stats: bool = True,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
-    collect_t1_stats = bool(aggregate_t1_stats)
-    reset_t1_stats = None
-    get_t1_stats = None
-    if collect_t1_stats:
-        try:
-            from backtest.trade_state_machine import get_t1_stats, reset_t1_stats
-        except Exception:
-            reset_t1_stats = None
-            get_t1_stats = None
-
-    if reset_t1_stats is not None:
-        reset_t1_stats()
+    expected_price_frame = capture_price_frame_invariants(df)
     t_trade_start = time.perf_counter()
     try:
-        df = trade_func(df)
+        with session_config_scope(cfg):
+            df = trade_func(df)
     except Exception as exc:
         raise StrategyError(f"{stock_code}: trade_function 执行失败: {exc}") from exc
     t_trade_func_sec = time.perf_counter() - t_trade_start
-    if df is None or df.empty:
-        return None, t_trade_func_sec, 0.0, t1_stats, "trade_func_empty"
-
+    assert_price_frame_preserved(expected_price_frame, df, source=f"{stock_code}: trade_function")
     df = _canonicalize_raw_signal_cols(df)
     df = _validate_trade_frame_contract(df, stock_code=stock_code)
 
@@ -181,66 +177,42 @@ def _apply_trade_func_and_state_machine(
     if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(df.columns):
         raise DataValidationError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
 
-    buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
-    sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
-
-    if getattr(spec, "use_index_timing", False) and "time_ok" in df.columns:
-        time_ok_mask = df["time_ok"].fillna(False).to_numpy(dtype=bool)
-        if len(time_ok_mask) != len(buy_raw):
-            raise DataValidationError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
-        buy_raw = np.logical_and(buy_raw, time_ok_mask)
-
     if execution_policy is not None:
-        semantics = resolve_execution_semantics(execution_policy)
-        resolved_shift_t1_sell = semantics.shift_t1_sell if shift_t1_sell is None else bool(shift_t1_sell)
-        resolved_allow_terminal_buy = (
-            semantics.allow_terminal_buy if allow_terminal_buy is None else bool(allow_terminal_buy)
-        )
+        resolved_policy = execution_policy
     else:
-        resolved_shift_t1_sell = bool(shift_t1_sell)
-        resolved_allow_terminal_buy = bool(allow_terminal_buy)
+        from types import SimpleNamespace
 
-    if reset_t1_stats is not None:
-        reset_t1_stats()
-    if eval_mask is not None:
-        inside = eval_mask.to_numpy(dtype=bool)
-        buy_raw = np.logical_and(buy_raw, inside)
-        sell_raw = np.logical_and(sell_raw, inside)
-        if not resolved_allow_terminal_buy:
-            end_mask = (df[COL_TRADE_DATE] == end_eval).to_numpy(dtype=bool)
-            buy_raw = np.logical_and(buy_raw, ~end_mask)
+        resolved_policy = SimpleNamespace(
+            buy_timing="signal_close" if bool(allow_terminal_buy) else "next_open",
+            sell_timing="signal_close",
+            shift_t1_sell=bool(shift_t1_sell),
+            allow_intraday=False,
+        )
 
-    code_val = str(df[COL_STOCK_CODE].iloc[0]) if COL_STOCK_CODE in df.columns and len(df) > 0 else ""
     t_state_start = time.perf_counter()
-    buy_trade, sell_trade = _apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        trade_dates=None,
-        stock_code=code_val,
-        print_on_shift=False,
-        shift_t1_sell=resolved_shift_t1_sell,
-        allow_terminal_buy=resolved_allow_terminal_buy,
-        aggregate_t1_stats=collect_t1_stats,
-        cfg=cfg,
+    raw_events = filter_raw_signal_events(
+        df,
+        spec=spec,
+        execution_policy=resolved_policy,
+        start_eval=start_eval if eval_mask is not None else None,
+        end_eval=end_eval if eval_mask is not None else None,
+        error_cls=DataValidationError,
     )
     t_state_machine_sec = time.perf_counter() - t_state_start
 
-    df[SIGNAL_COL_BUY_RAW] = buy_raw
-    df[SIGNAL_COL_SELL_RAW] = sell_raw
-    df[SIGNAL_COL_BUY] = buy_trade
-    df[SIGNAL_COL_SELL] = sell_trade
+    df[SIGNAL_COL_BUY_RAW] = raw_events.buy
+    df[SIGNAL_COL_SELL_RAW] = raw_events.sell
+    df[SIGNAL_COL_BUY] = raw_events.buy
+    df[SIGNAL_COL_SELL] = raw_events.sell
     direction_arr = np.full(len(df), "", dtype=object)
-    direction_arr[buy_trade] = DIRECTION_BUY
-    direction_arr[sell_trade] = DIRECTION_SELL
+    direction_arr[raw_events.buy] = DIRECTION_BUY
+    direction_arr[raw_events.sell] = DIRECTION_SELL
     df[SIGNAL_COL_DIRECTION] = direction_arr
 
     if eval_mask is not None:
         df = df.loc[eval_mask].copy()
         if df.empty:
             return None, t_trade_func_sec, t_state_machine_sec, t1_stats, "trade_func_empty"
-
-    if get_t1_stats is not None:
-        t1_stats = get_t1_stats()
 
     df = normalize_trade_output(
         df,

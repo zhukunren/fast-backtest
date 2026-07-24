@@ -120,6 +120,29 @@ def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
     assert second == {"price_l2_cache": "1"}
 
 
+@pytest.mark.parametrize(
+    "env_key",
+    [
+        "OFFSET_DAYS",
+        "LOOKBACK_DAYS",
+        "BENCHMARK_SOURCE_CODES",
+        "MYSQL_DAILY_FIELDS",
+        "DAILY_FIELDS",
+    ],
+)
+def test_get_config_reloads_for_all_config_env_aliases(monkeypatch, env_key: str) -> None:
+    cache = app_config.create_config_cache()
+    monkeypatch.setattr(app_config, "load_config", lambda: {env_key: os.environ.get(env_key, "")})
+
+    monkeypatch.setenv(env_key, "first")
+    first = app_config.get_config(cache=cache)
+    monkeypatch.setenv(env_key, "second")
+    second = app_config.get_config(cache=cache)
+
+    assert first == {env_key: "first"}
+    assert second == {env_key: "second"}
+
+
 def test_get_config_ignores_untracked_env_keys(monkeypatch) -> None:
     values = iter(["cfg-a", "cfg-b"])
     cache = app_config.create_config_cache()
@@ -184,6 +207,20 @@ def test_config_cache_scope_restores_previous_cache_value() -> None:
         assert app_config.get_config(cache=cache) == "inner"
 
     assert app_config.get_config(cache=cache) == "outer"
+
+
+def test_session_config_scope_is_nested_and_does_not_mutate_global_cache() -> None:
+    cache = app_config.create_config_cache()
+    cache.replace("global")
+
+    assert app_config.get_session_config() != "outer"
+    with app_config.session_config_scope("outer"):
+        assert app_config.get_session_config() == "outer"
+        with app_config.session_config_scope("inner"):
+            assert app_config.get_session_config() == "inner"
+        assert app_config.get_session_config() == "outer"
+
+    assert app_config.get_config(cache=cache) == "global"
 
 
 def test_replace_config_cache_returns_previous_value() -> None:
@@ -252,7 +289,7 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[panel]\nsource = summary\npath = data/panel_cache/test_stock_daily\nbatch_codes = 250\ninject_market_rank = 0\n",
+        "[panel]\nsource = summary\npath = data/panel_cache/test_stock_daily\nbatch_codes = 250\ninject_market_rank = 0\nuse_panel_signal_hook = 1\n",
         encoding="utf-8",
     )
 
@@ -267,3 +304,4 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     assert cfg.panel.path == "data/panel_cache/test_stock_daily"
     assert cfg.panel.batch_codes == 250
     assert cfg.panel.inject_market_rank is False
+    assert cfg.panel.use_signal_hook is True

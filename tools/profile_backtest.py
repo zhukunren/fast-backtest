@@ -1,10 +1,10 @@
 """用途:
-- 对结构化回测 case 做定时剖析，输出总耗时与阶段耗时 JSON。
+- 对结构化回测 case 做定时剖析，输出总耗时、回测内核耗时与阶段耗时 JSON。
 - 当前主要用于 `offline_smoke` 基准、性能回归排查和基线采样。
 
 用法:
 - 直接打印结果：`python tools/profile_backtest.py --case offline_smoke`
-- MySQL 真实股票数据：`python tools/profile_backtest.py --case mysql_real --stock-limit 200`
+- 真实股票数据（MySQL 或 Parquet panel）：`python tools/profile_backtest.py --case mysql_real --stock-limit 200`
 - 输出到文件：`python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json`"""
 from __future__ import annotations
 
@@ -21,58 +21,46 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.result import CurvePayload, RunResult
+
 
 def _warm_offline_smoke_imports() -> None:
     # Keep the structured timer focused on the backtest path itself
     # rather than one-time import cost from the runner stack.
-    from backtest.portfolio_runner import (
-        _load_signal_pipeline_deps,
-        _load_vectorized_stage_deps,
-        run_portfolio_backtest_result,  # noqa: F401
-    )
+    from backtest.engines import compose_engine
+    from backtest.orchestration import run_backtest  # noqa: F401
+    from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
-    from runtime_lifecycle.process_reset import list_reset_callbacks
-    from runtime_lifecycle.reset import reset_runtime_state  # noqa: F401
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: F401
     from strategies import load_strategy  # noqa: F401
 
     _load_signal_pipeline_deps()
-    _load_vectorized_stage_deps()
-    list_reset_callbacks(load_defaults=True)
+    compose_engine("legacy")
 
 
-def _stage_timings_from_result(result: object) -> dict[str, float]:
-    if hasattr(result, "stage_timings_or_empty"):
-        return {
-            str(name): float(value)
-            for name, value in sorted(result.stage_timings_or_empty().items())
-        }
-    if isinstance(getattr(result, "stage_timings_sec", None), dict):
-        return {
-            str(name): float(value)
-            for name, value in sorted(getattr(result, "stage_timings_sec").items())
-        }
-    return {}
+def _stage_timings_from_result(result: RunResult) -> dict[str, float]:
+    return {
+        str(name): float(value)
+        for name, value in sorted(result.timings_sec.items(), key=lambda item: str(item[0]).casefold())
+    }
 
 
 def _profile_payload_from_result(
     *,
     case: str,
     elapsed: float,
-    result: object,
+    result: RunResult,
     extra: dict[str, object] | None = None,
 ) -> dict[str, object]:
+    curve_payload = result.payload if isinstance(result.payload, CurvePayload) else None
+    metrics = curve_payload.metrics if curve_payload is not None else None
     payload: dict[str, object] = {
         "case": case,
         "elapsed_sec": float(elapsed),
-        "duration_sec": float(getattr(result, "duration_sec", 0.0) or 0.0),
-        "signal_stock_count": int(getattr(result, "signal_stock_count", 0) or 0),
-        "final_net_value": (
-            None
-            if getattr(result, "final_net_value", None) is None
-            else float(getattr(result, "final_net_value"))
-        ),
+        "duration_sec": float(result.duration_sec or 0.0),
+        "signal_stock_count": int(result.request.signal_stock_count),
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
         "stage_timings_sec": _stage_timings_from_result(result),
     }
     if extra:
@@ -88,10 +76,27 @@ def _profile_offline_smoke() -> dict[str, object]:
     import pandas  # noqa: F401
     _warm_offline_smoke_imports()
 
+    price_cache_mode = str(os.environ.get("PROFILE_OFFLINE_PRICE_CACHE_MODE") or "memory").strip() or "memory"
     started = perf_counter()
-    run = run_offline_smoke_backtest(profile_timing=True)
+    run = run_offline_smoke_backtest(
+        profile_timing=True,
+        price_cache_mode=price_cache_mode,
+    )
     elapsed = perf_counter() - started
-    return _profile_payload_from_result(case="offline_smoke", elapsed=elapsed, result=run.result)
+    extra: dict[str, object] = {}
+    setup_elapsed_sec = getattr(run, "setup_elapsed_sec", None)
+    backtest_elapsed_sec = getattr(run, "backtest_elapsed_sec", None)
+    if setup_elapsed_sec is not None:
+        extra["setup_elapsed_sec"] = float(setup_elapsed_sec)
+    if backtest_elapsed_sec is not None:
+        extra["backtest_elapsed_sec"] = float(backtest_elapsed_sec)
+    extra["price_cache_mode"] = str(getattr(run, "price_cache_mode", price_cache_mode) or price_cache_mode)
+    return _profile_payload_from_result(
+        case="offline_smoke",
+        elapsed=elapsed,
+        result=run.result,
+        extra=extra,
+    )
 
 
 _MYSQL_TABLE_RE = re.compile(r"^(?P<code>\d{6})[_\.](?P<suffix>SH|SZ|BJ)$", re.IGNORECASE)
@@ -186,6 +191,32 @@ def _list_mysql_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
     return out
 
 
+def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
+    from data.market_panel import _load_panel_manifest, _resolve_panel_path
+
+    panel_path = _resolve_panel_path(getattr(cfg.panel, "path", ""), cfg=cfg)
+    manifest = _load_panel_manifest(panel_path)
+    if manifest is None:
+        raise RuntimeError(f"Parquet panel 缺少 manifest: {panel_path}")
+    coverage = manifest.get("symbol_coverage")
+    if not isinstance(coverage, list):
+        raise RuntimeError(f"Parquet panel manifest 缺少 symbol_coverage: {panel_path}")
+
+    codes = [
+        str(item.get("stock_code") or "")
+        for item in coverage
+        if isinstance(item, dict)
+    ]
+    out = tuple(
+        code
+        for code in _unique_sorted_stock_codes(codes)
+        if _mysql_profile_table_code_allowed(cfg, code)
+    )
+    if stock_limit is not None and stock_limit > 0:
+        return out[:stock_limit]
+    return out
+
+
 def _resolve_mysql_profile_stock_codes(
     cfg,
     *,
@@ -195,6 +226,9 @@ def _resolve_mysql_profile_stock_codes(
     explicit = _unique_sorted_stock_codes(_split_csv(raw_stock_codes))
     if explicit:
         return explicit
+    panel_source = str(getattr(getattr(cfg, "panel", None), "source", "") or "").strip().lower()
+    if panel_source == "parquet":
+        return _list_parquet_panel_stock_codes(cfg, stock_limit=stock_limit)
     return _list_mysql_stock_codes(cfg, stock_limit=stock_limit)
 
 
@@ -243,11 +277,11 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
 def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     import pandas  # noqa: F401
 
-    from backtest.portfolio_runner import run_portfolio_backtest_result
+    from backtest.orchestration import run_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
-    from runtime_lifecycle.reset import reset_runtime_state
     from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+    from runtime_lifecycle.reset import reset_runtime_state
     from strategies import load_strategy
 
     _warm_offline_smoke_imports()
@@ -262,8 +296,9 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     )
     if not stock_codes:
         raise RuntimeError(
-            f"mysql_real profile 未找到可用股票表: stock_db={cfg.mysql.stock_db!r} "
-            "请检查 MySQL 配置，或通过 --stock-codes 显式指定。"
+            "mysql_real profile 未找到可用股票代码: "
+            f"panel_source={getattr(cfg.panel, 'source', '')!r} stock_db={cfg.mysql.stock_db!r}; "
+            "请检查 Parquet manifest 或 MySQL 配置，或通过 --stock-codes 显式指定。"
         )
 
     reset_runtime_state(clear_strategy_cache=True)
@@ -273,7 +308,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     risk_cfg = get_strategy_risk_config(module=strategy)
 
     started = perf_counter()
-    result = run_portfolio_backtest_result(
+    result = run_backtest(
         cfg.backtest.start_time,
         cfg.backtest.end_time,
         trade_func=strategy.trade_function,

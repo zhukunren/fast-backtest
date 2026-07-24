@@ -5,6 +5,7 @@ from typing import Iterable
 import pandas as pd
 
 from core.exceptions import PriceDataError
+from core.price_data_errors import is_expected_missing_price_data_error
 from core.caching.price_frame import normalize_price_cache_code
 from core.caching.shared_price_cache import SharedPriceFrameCache
 
@@ -43,6 +44,9 @@ def build_shared_price_frame_cache_from_mysql(
             )
         except (FileNotFoundError, PriceDataError):
             if not allow_missing:
+                raise
+        except Exception as exc:
+            if not allow_missing or not is_expected_missing_price_data_error(exc):
                 raise
     return SharedPriceFrameCache.from_frames(frames)
 

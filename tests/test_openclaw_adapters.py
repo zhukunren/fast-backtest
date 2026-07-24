@@ -32,7 +32,7 @@ def test_strategy_workflow_run_skips_backtest_when_validation_fails(monkeypatch,
         [
             "run",
             "--module",
-            "strategies.generated.openclaw_demo",
+            "strategy_library.generated.openclaw_demo",
             "--start-time",
             "20240101",
             "--end-time",
@@ -63,7 +63,7 @@ def test_local_http_dispatch_routes_to_backtest(monkeypatch) -> None:
         "POST",
         "/backtest",
         {
-            "module": "strategies.generated.openclaw_demo",
+            "module": "strategy_library.generated.openclaw_demo",
             "start_time": "20240101",
             "end_time": "20240131",
             "overrides": {"run.run_mode": "curve"},
@@ -73,3 +73,36 @@ def test_local_http_dispatch_routes_to_backtest(monkeypatch) -> None:
     assert int(status) == 200
     assert payload["ok"] is True
     assert payload["overrides"]["run.run_mode"] == "curve"
+
+
+def test_local_http_execution_routes_fail_fast_while_busy(monkeypatch) -> None:
+    monkeypatch.setattr(
+        local_http_adapter,
+        "run_backtest",
+        lambda *args, **kwargs: pytest.fail("busy execution must not reach the runtime"),
+    )
+    assert local_http_adapter._EXECUTION_SLOT.acquire(blocking=False)
+    try:
+        status, payload = local_http_adapter.dispatch_request(
+            "POST",
+            "/backtest",
+            {
+                "module": "strategy_library.generated.openclaw_demo",
+                "start_time": "20240101",
+                "end_time": "20240131",
+            },
+        )
+        health_status, health = local_http_adapter.dispatch_request("GET", "/health")
+    finally:
+        local_http_adapter._EXECUTION_SLOT.release()
+
+    assert int(status) == 409
+    assert payload == {
+        "ok": False,
+        "status": "busy",
+        "error_code": "session_busy",
+        "error": "another validation or backtest session is already running",
+        "retryable": True,
+    }
+    assert int(health_status) == 200
+    assert health["ok"] is True

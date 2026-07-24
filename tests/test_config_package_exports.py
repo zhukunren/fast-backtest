@@ -21,6 +21,7 @@ def test_config_package_reexports_model_symbols() -> None:
         "AppConfig",
         "BacktestConfig",
         "DiagnosticsConfig",
+        "FixedRebalanceConfig",
         "JoblibConfig",
         "MysqlConfig",
         "PanelConfig",

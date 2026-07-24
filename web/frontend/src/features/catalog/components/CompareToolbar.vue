@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from '@lucide/vue'
 import type { StrategyLibraryItem } from '../../../types/library'
 
 defineProps<{
@@ -10,7 +11,7 @@ defineProps<{
   canRunAll: boolean
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   remove: [name: string]
   clear: []
   openCompare: []
@@ -23,9 +24,6 @@ const emit = defineEmits<{
   <section class="compare-toolbar">
     <div class="compare-toolbar-main">
       <p class="compare-toolbar-title">策略对比</p>
-      <p class="compare-toolbar-note">
-        选择 2 到 4 个策略后可直接进入对比，也可以先按卡片区间发起单独回测。
-      </p>
       <div class="compare-chip-list">
         <template v-if="items.length">
           <span
@@ -34,7 +32,14 @@ const emit = defineEmits<{
             class="compare-chip"
           >
             <span>{{ item.title || item.name }}</span>
-            <button type="button" @click="$emit('remove', item.name)">×</button>
+            <button
+              type="button"
+              :title="`移除 ${item.title || item.name}`"
+              :aria-label="`移除 ${item.title || item.name}`"
+              @click="$emit('remove', item.name)"
+            >
+              <X :size="13" aria-hidden="true" />
+            </button>
           </span>
         </template>
         <span v-else class="compare-empty">当前还没有加入对比的策略。</span>
@@ -42,7 +47,7 @@ const emit = defineEmits<{
     </div>
 
     <div class="compare-toolbar-side">
-      <span class="toolbar-status">{{ statusText }}</span>
+      <span class="toolbar-status" aria-live="polite">{{ statusText }}</span>
       <div class="toolbar-inline-status">
         <span class="toolbar-separator" aria-hidden="true"></span>
         <span class="toolbar-status" :class="{ busy: backtestStatusText !== '回测空闲' }">{{ backtestStatusText }}</span>

@@ -3,10 +3,11 @@ from __future__ import annotations
 import builtins
 from dataclasses import replace
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 from config import get_config
-from core.run_metadata import build_run_metadata
+from core.run_metadata import _build_data_manifest, build_run_metadata
 
 
 def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():
@@ -27,7 +28,7 @@ def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():
                 start_time="20240101",
                 end_time="20241231",
                 fast_pipeline=True,
-                strategy_module="strategies.builtin.breakout_20",
+                strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
 
@@ -46,7 +47,7 @@ def test_build_run_metadata_respects_explicit_run_meta_git_disable():
                 start_time="20240101",
                 end_time="20241231",
                 fast_pipeline=True,
-                strategy_module="strategies.builtin.breakout_20",
+                strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
 
@@ -70,7 +71,7 @@ def test_build_run_metadata_uses_provided_git_snapshot_without_collecting_again(
             start_time="20240101",
             end_time="20241231",
             fast_pipeline=True,
-            strategy_module="strategies.builtin.breakout_20",
+            strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=fake_git,
         )
@@ -88,7 +89,7 @@ def test_build_run_metadata_accepts_explicit_none_git_snapshot():
             start_time="20240101",
             end_time="20241231",
             fast_pipeline=True,
-            strategy_module="strategies.builtin.breakout_20",
+            strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=None,
         )
@@ -112,7 +113,7 @@ def test_build_run_metadata_does_not_import_joblib_for_version_snapshot():
             start_time="20240101",
             end_time="20241231",
             fast_pipeline=True,
-            strategy_module="strategies.builtin.breakout_20",
+            strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
         )
 
@@ -130,7 +131,7 @@ def test_build_run_metadata_skips_data_manifest_by_default():
                 start_time="20240101",
                 end_time="20241231",
                 fast_pipeline=True,
-                strategy_module="strategies.builtin.breakout_20",
+                strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
 
@@ -153,12 +154,26 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
                 start_time="20240101",
                 end_time="20241231",
                 fast_pipeline=True,
-                strategy_module="strategies.builtin.breakout_20",
+                strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
 
     assert meta["data_manifest"] == fake_manifest
     manifest_mock.assert_called_once()
+
+
+def test_data_manifest_collection_does_not_write_into_input_directory_by_default(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DATA_MANIFEST_WRITE", raising=False)
+
+    manifest = _build_data_manifest()
+
+    assert manifest is not None
+    assert "manifest_path" not in manifest
+    assert not (tmp_path / "manifest.json").exists()
 
 
 def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_path):
@@ -178,7 +193,7 @@ def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_pa
             start_time="20240101",
             end_time="20241231",
             fast_pipeline=True,
-            strategy_module="strategies.builtin.breakout_20",
+            strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=None,
         )
@@ -201,7 +216,7 @@ def test_build_run_metadata_masks_sensitive_nested_config_values():
         start_time="20240101",
         end_time="20241231",
         fast_pipeline=True,
-        strategy_module="strategies.builtin.breakout_20",
+        strategy_module="strategy_library.builtin.breakout_20",
         strategy_meta=None,
     )
 

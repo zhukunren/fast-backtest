@@ -25,6 +25,7 @@ _frontend_dist_root = _frontend_root / "dist"
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
+from web.admin_routes import admin_api
 from web.library import (
     LIBRARY_ROOT,
     build_library_catalog_csv,
@@ -45,15 +46,19 @@ from web.library import (
     get_library_trades,
     get_progress,
     is_running,
+    _parse_strategy_config,
     start_library_backtest,
 )
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.run_event_service import list_run_event_files, read_run_events_for_web
+from web.task_gate import reject_backtest_submission_if_busy
 
 app = Flask(
     __name__,
     template_folder=str(Path(__file__).resolve().parent / "templates"),
 )
+app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
+app.register_blueprint(admin_api)
 
 
 def _configure_cors() -> None:
@@ -68,6 +73,16 @@ def _configure_cors() -> None:
 _configure_cors()
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
+_SENSITIVE_CONFIG_TOKENS = frozenset({
+    "api_key",
+    "apikey",
+    "credential",
+    "password",
+    "passwd",
+    "private_key",
+    "secret",
+    "token",
+})
 
 
 def _valid_name(name: object) -> bool:
@@ -141,6 +156,26 @@ def _strategy_dir(name: str) -> Path:
     return LIBRARY_ROOT / name
 
 
+def _redact_ini_secrets(text: str) -> str:
+    lines: list[str] = []
+    assignment = re.compile(r"^(\s*)([^#;][^=:]*?)(\s*[=:]\s*)(.*)$")
+    for line in str(text).splitlines(keepends=True):
+        ending = "\n" if line.endswith("\n") else ""
+        body = line[:-1] if ending else line
+        match = assignment.match(body)
+        if match is None:
+            lines.append(line)
+            continue
+        key = re.sub(r"[^a-z0-9]+", "_", match.group(2).strip().lower()).strip("_")
+        if key in _SENSITIVE_CONFIG_TOKENS or any(
+            key.endswith(f"_{token}") for token in _SENSITIVE_CONFIG_TOKENS
+        ):
+            lines.append(f"{match.group(1)}{match.group(2)}{match.group(3)}<redacted>{ending}")
+        else:
+            lines.append(line)
+    return "".join(lines)
+
+
 def _force_legacy_frontend() -> bool:
     legacy_query = str(request.args.get("legacy") or "").strip().lower()
     if legacy_query in {"1", "true", "yes", "on"}:
@@ -170,6 +205,7 @@ def _resolve_vue_entry() -> dict[str, object] | None:
         return {
             "mode": "dev",
             "css_urls": [],
+            "favicon_url": f"{dev_server}/favicon.svg",
             "js_url": f"{dev_server}/src/main.ts",
         }
 
@@ -204,6 +240,7 @@ def _resolve_vue_entry() -> dict[str, object] | None:
     return {
         "mode": "prod",
         "css_urls": css_urls,
+        "favicon_url": url_for("frontend_asset", filename="favicon.svg"),
         "js_url": url_for("frontend_asset", filename=js_file),
     }
 
@@ -217,8 +254,6 @@ def _render_frontend_entry():
         return render_template("legacy.html")
     return render_template("index.html", frontend_bundle=bundle)
 
-
-# ---- 首页 ----
 
 @app.route("/")
 def index():
@@ -245,6 +280,8 @@ def strategy_detail_modern(name: str):
 
 @app.route("/compare")
 @app.route("/compare/")
+@app.route("/admin")
+@app.route("/admin/")
 def compare_page():
     return _render_frontend_entry()
 
@@ -300,7 +337,7 @@ def api_library_detail(name: str):
 def api_library_net_value(name: str):
     if not _valid_name(name):
         return jsonify({"error": "invalid name"}), 400
-    data = get_library_net_value(name)
+    data = get_library_net_value(name, include_timing=True)
     if data is None:
         return jsonify({"error": "no data"}), 404
     return jsonify(data)
@@ -412,7 +449,7 @@ def api_library_config_ini(name: str):
     if not cfg_path.is_file():
         return jsonify({"error": "not found"}), 404
     try:
-        text = cfg_path.read_text(encoding="utf-8")
+        text = _redact_ini_secrets(cfg_path.read_text(encoding="utf-8"))
         return jsonify({"content": text})
     except Exception:
         return jsonify({"error": "read error"}), 500
@@ -500,19 +537,15 @@ def api_run_events_detail(run_id: str):
     return jsonify(payload)
 
 
-# ---- 回测执行 ----
-
 @app.route("/api/backtest/run", methods=["POST"])
 def api_backtest_run():
-    if is_running():
-        log_event(
-            "WARNING",
-            "backtest_api",
-            "Backtest run rejected because another task is running",
-        )
-        return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
+    busy_response = reject_backtest_submission_if_busy(backtest_running=is_running())
+    if busy_response is not None:
+        return busy_response
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "payload must be a JSON object"}), 400
     names = data.get("names")
     available_names: set[str] | None = None
 
@@ -524,15 +557,16 @@ def api_backtest_run():
             return jsonify({"error": f"unknown strategy: {name}"}), 404
         return None
 
-    if names is not None:
-        if not isinstance(names, list):
-            return jsonify({"error": "names must be a list"}), 400
-        for n in names:
-            if not _valid_name(n):
-                return jsonify({"error": f"invalid name: {n}"}), 400
-            unknown_response = _ensure_known_strategy(n)
-            if unknown_response is not None:
-                return unknown_response
+    if not isinstance(names, list) or not names:
+        return jsonify({"error": "names must be a non-empty list"}), 400
+    for n in names:
+        if not _valid_name(n):
+            return jsonify({"error": f"invalid name: {n}"}), 400
+        unknown_response = _ensure_known_strategy(n)
+        if unknown_response is not None:
+            return unknown_response
+    names = list(dict.fromkeys(names))
+    selected_names = set(names)
 
     raw_date_overrides = data.get("date_overrides")
     date_overrides: dict[str, dict[str, str]] | None = None
@@ -546,6 +580,8 @@ def api_backtest_run():
             unknown_response = _ensure_known_strategy(name)
             if unknown_response is not None:
                 return unknown_response
+            if name not in selected_names:
+                return jsonify({"error": f"date override is not selected: {name}"}), 400
             if not isinstance(payload, dict):
                 return jsonify({"error": f"date_overrides[{name}] must be an object"}), 400
             start_time = ""
@@ -555,7 +591,14 @@ def api_backtest_run():
                 end_time = _normalize_backtest_date(payload.get("end_time"))
             except ValueError as exc:
                 return jsonify({"error": str(exc)}), 400
-            if start_time and end_time and start_time > end_time:
+            strat_cfg = _parse_strategy_config(_strategy_dir(name) / "config.ini")
+            effective_start = start_time or _normalize_backtest_date(
+                strat_cfg.get("backtest.start_time")
+            )
+            effective_end = end_time or _normalize_backtest_date(
+                strat_cfg.get("backtest.end_time")
+            )
+            if effective_start and effective_end and effective_start > effective_end:
                 return jsonify({"error": f"invalid date range for {name}"}), 400
             if start_time or end_time:
                 date_overrides[name] = {}

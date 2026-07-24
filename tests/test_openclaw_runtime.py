@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioRunResult
 from integrations.openclaw import runtime as openclaw_runtime
+from tests_support.run_result_factory import curve_result, signal_artifacts
 
 
 pytestmark = pytest.mark.unit
@@ -30,7 +30,7 @@ def test_scaffold_strategy_module_creates_generated_file(tmp_path, monkeypatch) 
 
     assert result["ok"] is True
     assert result["action"] == "created"
-    assert result["module"] == "strategies.generated.openclaw_demo_alpha"
+    assert result["module"] == "strategy_library.generated.openclaw_demo_alpha"
     assert Path(result["path"]).read_text(encoding="utf-8") == "# template\n"
 
 
@@ -56,7 +56,7 @@ def test_run_validation_returns_machine_readable_summary(monkeypatch, tmp_path) 
         lambda: (lambda reload=False: "cfg", _ServiceStub),
     )
 
-    result = openclaw_runtime.run_validation("strategies.generated.openclaw_demo")
+    result = openclaw_runtime.run_validation("strategy_library.generated.openclaw_demo")
 
     assert result["ok"] is True
     assert result["decision"] == "promote"
@@ -77,7 +77,7 @@ def test_run_validation_suppresses_console_noise(monkeypatch, capsys, tmp_path) 
             return {
                 "output_root": str(report_root),
                 "summary": {"passed": True, "decision": "promote"},
-                "module": "strategies.generated.openclaw_demo",
+                "module": "strategy_library.generated.openclaw_demo",
             }
 
     monkeypatch.setattr(
@@ -86,7 +86,7 @@ def test_run_validation_suppresses_console_noise(monkeypatch, capsys, tmp_path) 
         lambda: (lambda reload=False: "cfg", _ServiceStub),
     )
 
-    result = openclaw_runtime.run_validation("strategies.generated.openclaw_demo")
+    result = openclaw_runtime.run_validation("strategy_library.generated.openclaw_demo")
 
     assert result["ok"] is True
     assert capsys.readouterr().out == ""
@@ -99,14 +99,12 @@ def test_run_backtest_summarizes_successful_outcome(monkeypatch) -> None:
             "sum_net_value": [1.0, 1.05],
         }
     )
-    run_result = PortfolioRunResult(
-        mode="curve",
-        data=net_value_df,
-        final_net_value=1.05,
-        max_drawdown=0.0,
-        stage_timings_sec={"pipeline": 0.12},
-    )
     summary_df = pd.DataFrame({"metric": ["return"], "value": [0.05]})
+    run_result = curve_result(
+        equity_curve=net_value_df,
+        decision_artifacts=signal_artifacts(backtest_summary_df=summary_df),
+        timings_sec={"pipeline": 0.12},
+    )
 
     outcome = SimpleNamespace(
         ctx=SimpleNamespace(
@@ -128,14 +126,8 @@ def test_run_backtest_summarizes_successful_outcome(monkeypatch) -> None:
             lambda meta, default="": str((meta or {}).get("extra", {}).get("status") or default),
         ),
     )
-    monkeypatch.setattr(
-        PortfolioRunResult,
-        "summary_df_or_none",
-        lambda self: summary_df,
-    )
-
     result = openclaw_runtime.run_backtest(
-        "strategies.generated.openclaw_demo",
+        "strategy_library.generated.openclaw_demo",
         start_time="20240101",
         end_time="20240131",
     )
@@ -161,7 +153,7 @@ def test_run_backtest_suppresses_console_noise(monkeypatch, capsys) -> None:
             tag_log_path=Path("output/logs/backtest_run-noise.log"),
             run_meta_dir=Path("output/run_meta"),
         ),
-        result=PortfolioRunResult(mode="curve", data=net_value_df, final_net_value=1.0, max_drawdown=0.0),
+        result=curve_result(equity_curve=net_value_df),
     )
 
     def _noisy_session(*args, **kwargs):
@@ -181,7 +173,7 @@ def test_run_backtest_suppresses_console_noise(monkeypatch, capsys) -> None:
     )
 
     result = openclaw_runtime.run_backtest(
-        "strategies.generated.openclaw_demo",
+        "strategy_library.generated.openclaw_demo",
         start_time="20240101",
         end_time="20240131",
     )

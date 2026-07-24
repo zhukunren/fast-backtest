@@ -22,7 +22,7 @@ class ShadowAdapterRequest:
     """Stable non-CLI request object for repo-local V2 shadow runs."""
 
     selector: str = "all"
-    engine_mode: str = "v2_shadow"
+    engine_mode: str = "v2"
     output_root: str | Path | None = None
 
 

@@ -49,6 +49,7 @@ class RunConfig:
     precheck_tradable_topn: bool
     topn_candidate_factor: float
     signal_read_fail_ratio: float
+    signal_available_at: str
     exec_buy_timing: str
     exec_sell_timing: str
     exec_shift_t1: bool
@@ -71,6 +72,7 @@ class PerformanceConfig:
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
+    source_off_preload: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,7 @@ class PanelConfig:
     batch_codes: int
     read_workers: int
     inject_market_rank: bool
+    use_signal_hook: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,10 +100,12 @@ class MysqlConfig:
     charset: str
     stock_db: str
     index_db: str
+    etf_db: str
     ths_index_db: str
     ths_index_member_db: str
     driver: str
     daily_fields: tuple[str, ...] = ()
+    allow_local_auth_fallback: bool = False
 
     def sqlalchemy_url(self, db_name: str) -> str:
         driver = (self.driver or "").strip() or "pymysql"
@@ -161,6 +166,19 @@ class PortfolioConfig:
     cash_buffer_pct: float
     allow_partial_fill: bool
     lot_size: int
+    force_close_mode: str = "mark_to_market"
+
+
+@dataclass(frozen=True)
+class FixedRebalanceConfig:
+    target_weights: str
+    symbol_type: str = "stock"
+    rebalance_frequency: str = "month_start"
+    rebalance_dates: str = ""
+    buy_price_col: str = "open"
+    sell_price_col: str = "open"
+    mark_price_col: str = "close"
+    normalize_weights: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,6 +206,7 @@ class AppConfig:
     diagnostics: DiagnosticsConfig
     transaction_cost: TransactionCostConfig
     portfolio: PortfolioConfig
+    fixed_rebalance: FixedRebalanceConfig
     trade_constraints: TradeConstraintConfig
 
 
@@ -195,6 +214,7 @@ __all__ = [
     "AppConfig",
     "BacktestConfig",
     "DiagnosticsConfig",
+    "FixedRebalanceConfig",
     "JoblibConfig",
     "MysqlConfig",
     "PanelConfig",

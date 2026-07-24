@@ -233,7 +233,7 @@ def _build_data_manifest() -> dict[str, Any] | None:
     )
     manifest["prices_dir"] = _dir_stats(local_dir / "prices", max_files=max_files)
 
-    write_manifest = _truthy(os.environ.get("DATA_MANIFEST_WRITE"), default=True)
+    write_manifest = _truthy(os.environ.get("DATA_MANIFEST_WRITE"), default=False)
     if write_manifest:
         manifest_path = local_dir / "manifest.json"
         try:
@@ -311,7 +311,17 @@ def _version_snapshot() -> dict[str, Any]:
         "python": sys.version.split()[0],
         "platform": platform.platform(),
     }
-    for dist_name in ("numpy", "pandas", "joblib"):
+    for dist_name in (
+        "numpy",
+        "pandas",
+        "joblib",
+        "numba",
+        "pyarrow",
+        "pydantic",
+        "SQLAlchemy",
+        "PyMySQL",
+        "tushare",
+    ):
         resolved = _distribution_version(dist_name)
         if resolved:
             versions[dist_name] = resolved
@@ -364,6 +374,7 @@ def build_run_metadata(
         "STATE_MACHINE_JIT",
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",
+        "SIGNAL_AVAILABLE_AT",
         "EXEC_BUY_TIMING",
         "EXEC_SELL_TIMING",
         "EXEC_SHIFT_T1",
@@ -423,6 +434,14 @@ def build_run_metadata(
         "PORTFOLIO_CASH_BUFFER_PCT",
         "PORTFOLIO_ALLOW_PARTIAL_FILL",
         "PORTFOLIO_LOT_SIZE",
+        "FIXED_REBALANCE_TARGET_WEIGHTS",
+        "FIXED_REBALANCE_SYMBOL_TYPE",
+        "FIXED_REBALANCE_FREQUENCY",
+        "FIXED_REBALANCE_DATES",
+        "FIXED_REBALANCE_BUY_PRICE_COL",
+        "FIXED_REBALANCE_SELL_PRICE_COL",
+        "FIXED_REBALANCE_MARK_PRICE_COL",
+        "FIXED_REBALANCE_NORMALIZE_WEIGHTS",
         "TC_NO_TRADE_DAY",
         "TC_LIMIT_ENABLE",
         "TC_LIMIT_UP_PCT",

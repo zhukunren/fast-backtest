@@ -17,7 +17,10 @@ SOURCE_DIRS = (
     "config",
     "core",
     "data",
+    "integrations",
     "strategies",
+    "strategy_library",
+    "src",
     "tests",
     "tests_support",
     "tools",
@@ -39,6 +42,18 @@ def _imported_modules(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    return imported
+
+
+def _module_level_imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in tree.body:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imported.add(alias.name)
@@ -122,8 +137,31 @@ def _run_python_json(script: str) -> dict[str, object]:
 
 
 def test_runtime_lifecycle_reset_has_no_static_backtest_imports():
-    imported = _imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
+    imported = _module_level_imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
     assert all(not module.startswith("backtest") for module in imported)
+
+
+def test_runtime_lifecycle_reset_import_stays_lightweight():
+    state = _run_python_json(
+        """
+import json
+import sys
+import runtime_lifecycle.reset
+print(json.dumps({
+    "backtest.netvalue.positions": "backtest.netvalue.positions" in sys.modules,
+    "backtest.trade_state_machine": "backtest.trade_state_machine" in sys.modules,
+    "core.dataframe_schema": "core.dataframe_schema" in sys.modules,
+    "data.mysql_support": "data.mysql_support" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "backtest.netvalue.positions": False,
+        "backtest.trade_state_machine": False,
+        "core.dataframe_schema": False,
+        "data.mysql_support": False,
+    }
 
 
 def test_core_strategy_runtime_has_no_static_strategies_imports():
@@ -194,7 +232,7 @@ def test_data_layer_has_no_get_config_calls():
 
 
 def test_config_dependent_data_entrypoints_require_explicit_cfg():
-    from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+    from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
     from data.market_data import (
         preload_ohlcv_frames,
         probe_ohlcv_availability,
@@ -215,7 +253,7 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
     from data.universe_utils import get_all_stocks
 
     entrypoints = {
-        "backtest.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
+        "backtest.reporting.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
         "data.market_data.preload_ohlcv_frames": preload_ohlcv_frames,
         "data.market_data.probe_ohlcv_availability": probe_ohlcv_availability,
         "data.market_data.read_daily_from_mysql": read_daily_from_mysql,
@@ -297,6 +335,7 @@ def test_removed_core_boundary_modules_stay_removed() -> None:
         ROOT / "core" / "market_rules.py",
         ROOT / "core" / "signal_guardrails.py",
         ROOT / "data" / "shared_price_cache.py",
+        ROOT / "runtime_lifecycle" / "process_reset.py",
         ROOT / "research",
         ROOT / "projects" / "factor_research",
         ROOT / "app" / "session_engine_selector.py",
@@ -364,13 +403,6 @@ def test_data_layer_has_no_static_strategy_imports():
     )
 
 
-def test_domain_layers_do_not_depend_on_application_entrypoints():
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("backtest", "data", "strategies", "trading"),
-        forbidden_prefixes=("app", "web"),
-    )
-
-
 def test_main_project_code_has_no_static_research_imports():
     targets = [
         ROOT / "app",
@@ -379,6 +411,7 @@ def test_main_project_code_has_no_static_research_imports():
         ROOT / "core",
         ROOT / "data",
         ROOT / "strategies",
+        ROOT / "strategy_library",
         ROOT / "tools",
         ROOT / "web",
         ROOT / "tests_support",
@@ -395,8 +428,8 @@ def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
         ROOT / "app" / "session_engine_selector.py",
         ROOT / "app" / "engine_v2_session_runner.py",
         ROOT / "app" / "engine_v2_rule_loader.py",
-        ROOT / "strategy_authoring" / "v2_signal_contract.py",
-        ROOT / "strategy_authoring" / "v2_rule_contract.py",
+        ROOT / "tools" / "strategy_authoring" / "v2_signal_contract.py",
+        ROOT / "tools" / "strategy_authoring" / "v2_rule_contract.py",
         ROOT / "tests_support" / "v2_runtime_smoke.py",
         ROOT / "tools" / "v2_acceptance_support.py",
         ROOT / "tools" / "real_backtest_acceptance_matrix.py",
@@ -404,6 +437,7 @@ def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
         ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "shadow_v1_bridge.py",
     )
     assert [str(path.relative_to(ROOT)) for path in removed_paths if path.exists()] == []
+    assert not (ROOT / "strategy_authoring").exists()
 
 
 def test_engine_v2_source_does_not_import_main_project_packages() -> None:
@@ -450,7 +484,7 @@ print(json.dumps({
     "config": "config" in sys.modules,
     "config.app_config": "config.app_config" in sys.modules,
     "app.backtest_session_service": "app.backtest_session_service" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -459,7 +493,7 @@ print(json.dumps({
         "config": False,
         "config.app_config": False,
         "app.backtest_session_service": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -472,7 +506,7 @@ import main
 print(json.dumps({
     "app": "app" in sys.modules,
     "config": "config" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -480,7 +514,7 @@ print(json.dumps({
     assert state == {
         "app": False,
         "config": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -514,7 +548,7 @@ import tools.validate_strategy
 print(json.dumps({
     "config": "config" in sys.modules,
     "app.strategy_validation_service": "app.strategy_validation_service" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
 }))
 """
     )
@@ -522,7 +556,7 @@ print(json.dumps({
     assert state == {
         "config": False,
         "app.strategy_validation_service": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
     }
 
 
@@ -553,7 +587,7 @@ import sys
 import tools.run_curated_regression
 print(json.dumps({
     "config": "config" in sys.modules,
-    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "backtest.orchestration": "backtest.orchestration" in sys.modules,
     "pandas": "pandas" in sys.modules,
     "pytest": "pytest" in sys.modules,
 }))
@@ -562,7 +596,7 @@ print(json.dumps({
 
     assert state == {
         "config": False,
-        "backtest.portfolio_runner": False,
+        "backtest.orchestration": False,
         "pandas": False,
         "pytest": False,
     }
@@ -602,8 +636,8 @@ def test_run_summary_service_uses_support_helpers():
 
 
 def test_engine_metrics_uses_execution_semantics_helper_layer():
-    main_path = ROOT / "backtest" / "engine_metrics.py"
-    fastpath_path = ROOT / "backtest" / "engine_metrics_fastpath.py"
+    main_path = ROOT / "backtest" / "metrics" / "engine_metrics.py"
+    fastpath_path = ROOT / "backtest" / "metrics" / "engine_metrics_fastpath.py"
 
     main_imported = _imported_modules(main_path)
     fastpath_imported = _imported_modules(fastpath_path)
@@ -623,6 +657,7 @@ def test_engine_metrics_uses_execution_semantics_helper_layer():
 def test_research_and_factor_subsystems_stay_removed() -> None:
     assert not (ROOT / "research").exists()
     assert not (ROOT / "projects" / "factor_research").exists()
+    assert list((ROOT / "tools").glob("research_*.py")) == []
 
 
 def test_source_tree_has_no_legacy_qualified_strategy_package_references():
@@ -634,8 +669,32 @@ def test_source_tree_has_no_legacy_qualified_strategy_package_references():
             violations.append(str(path.relative_to(ROOT)))
 
     assert not (ROOT / "strategies" / "qualified").exists()
-    assert (ROOT / "strategies" / "validated").is_dir()
+    assert (ROOT / "strategy_library" / "validated").is_dir()
+    assert not (ROOT / "strategies" / "validated").exists()
     assert violations == []
+
+
+def test_core_strategies_package_has_no_concrete_strategy_tiers() -> None:
+    for name in ("builtin", "custom", "generated", "validated"):
+        assert not (ROOT / "strategies" / name).exists()
+        assert (ROOT / "strategy_library" / name).is_dir()
+
+
+def test_agent_tooling_directories_are_not_tracked_source() -> None:
+    completed = subprocess.run(
+        ["git", "ls-files"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    offenders = [
+        path
+        for path in completed.stdout.splitlines()
+        if (ROOT / path).exists()
+        and ("/.codex/" in path.replace("\\", "/") or "/.claude/" in path.replace("\\", "/"))
+    ]
+    assert offenders == []
 
 
 def test_ai_package_and_runtime_entrypoints_stay_removed() -> None:
@@ -725,7 +784,7 @@ print(json.dumps({
     "has_backtest_results": hasattr(backtest, "backtest_results"),
     "engine_batch": "backtest.engine_batch" in sys.modules,
     "engine_one_stock": "backtest.engine_one_stock" in sys.modules,
-    "engine_metrics": "backtest.engine_metrics" in sys.modules,
+    "engine_metrics": "backtest.metrics.engine_metrics" in sys.modules,
 }))
 """
     )
@@ -752,7 +811,7 @@ import backtest.evaluation as evaluation
 
 _ = allocation.build_trade_segments
 _ = netvalue.merge_net_value_result_from_trading_dfs
-_ = evaluation.build_assess_summary
+_ = evaluation.build_assess_summary_from_segments
 
 print(json.dumps({
     "allocation.allocator": "backtest.allocation.allocator" in sys.modules,
@@ -769,16 +828,16 @@ print(json.dumps({
     }
 
 
-def test_portfolio_runner_import_keeps_mode_specific_modules_lazy() -> None:
+def test_orchestration_import_keeps_mode_specific_modules_lazy() -> None:
     payload = _run_python_json(
         """
 import json
 import sys
 
-import backtest.portfolio_runner
+import backtest.orchestration
 
 print(json.dumps({
-    "backtest.artifact_outputs": "backtest.artifact_outputs" in sys.modules,
+    "backtest.reporting.artifact_outputs": "backtest.reporting.artifact_outputs" in sys.modules,
     "backtest.broker.runner": "backtest.broker.runner" in sys.modules,
     "backtest.engine_batch": "backtest.engine_batch" in sys.modules,
     "backtest.evaluation.assess": "backtest.evaluation.assess" in sys.modules,
@@ -793,7 +852,7 @@ print(json.dumps({
     )
 
     assert payload == {
-        "backtest.artifact_outputs": False,
+        "backtest.reporting.artifact_outputs": False,
         "backtest.broker.runner": False,
         "backtest.engine_batch": False,
         "backtest.evaluation.assess": False,

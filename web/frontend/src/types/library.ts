@@ -1,13 +1,26 @@
 export interface FilterOption {
   label: string
   value: string
+  count?: number
 }
 
 export interface CatalogOverview {
   total: number
   cached: number
   completed: number
+  waiting?: number
   positive: number
+  high_risk?: number
+  completion_rate?: number
+  avg_return?: number | null
+  latest_timestamp?: string | null
+  best?: {
+    name?: string
+    title?: string
+    cum_return?: number | null
+    max_drawdown?: number | null
+    timestamp?: string | null
+  } | null
 }
 
 export interface StrategyLibraryItem {
@@ -20,6 +33,16 @@ export interface StrategyLibraryItem {
   portfolio_label?: string | null
   family?: string | null
   family_label?: string | null
+  strategy_semantics?: Record<string, unknown> | null
+  strategy_description?: Record<string, unknown> | null
+  strategy_limits?: Record<string, unknown> | null
+  strategy_type?: string | null
+  holding_period?: string | null
+  market?: string | null
+  timeframe?: string | null
+  entry?: string | null
+  exit?: string | null
+  ranking?: string | null
   rank?: number | null
   status?: string
   status_label?: string
@@ -49,6 +72,9 @@ export interface StrategyLibraryItem {
   git_dirty?: boolean | null
   cache_status?: string | null
   cache_reason?: string | null
+  cache_generation_id?: string | null
+  cache_artifact_count?: number | null
+  cache_size_bytes?: number | null
   cache_actual_start_time?: string | null
   cache_actual_end_time?: string | null
   cache_date_source?: string | null
@@ -117,6 +143,9 @@ export interface LibraryHealthItem {
   run_id?: string
   cache_status?: string
   cache_reason?: string
+  cache_generation_id?: string
+  cache_artifact_count?: number
+  cache_size_bytes?: number
   issues?: string[]
   cache_actual_start_time?: string
   cache_actual_end_time?: string
@@ -254,6 +283,7 @@ export interface LibraryReviewStockRow extends Record<string, unknown> {
   latest_holding_value?: number | null
   latest_unrealized_pnl?: number | null
   realized_pnl?: number | null
+  realized_return_sum?: number | null
   total_pnl?: number | null
   trade_count?: number | null
   avg_position_ratio?: number | null
@@ -302,6 +332,34 @@ export interface LibraryReportResponse {
   content: string
 }
 
+export interface TimingState {
+  date: string
+  time_ok: boolean
+}
+
+export interface TimingRegion {
+  start: string
+  end: string
+  time_ok: boolean
+  label?: string
+}
+
+export interface TimingSummary {
+  ok_days?: number
+  blocked_days?: number
+  total_days?: number
+}
+
+export interface TimingPayload {
+  enabled?: boolean
+  label?: string
+  ok_label?: string
+  blocked_label?: string
+  states?: TimingState[]
+  regions?: TimingRegion[]
+  summary?: TimingSummary
+}
+
 export interface NetValuePayload {
   dates?: string[]
   net_value?: number[]
@@ -310,6 +368,7 @@ export interface NetValuePayload {
   benchmark_label?: string
   benchmark_name?: string
   benchmark_code?: string
+  timing?: TimingPayload
 }
 
 export type TableValue = string | number | boolean | null | undefined
@@ -417,10 +476,15 @@ export interface BacktestWindow {
 
 export interface BacktestProgress {
   running: boolean
+  task_id?: string
   total?: number
   completed?: number
   current?: string
   elapsed_sec?: number
+  task_age_sec?: number
+  updated_at?: string
+  finished_at?: string
+  cancelled?: boolean
   results?: BacktestRunResult[]
 }
 

@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from multiprocessing.shared_memory import SharedMemory
-from typing import Iterable, Mapping
+from typing import Mapping
 
 import numpy as np
 import pandas as pd
 
-from core.exceptions import DataValidationError, PriceDataError
+from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-from core.caching.price_frame import normalize_price_cache_code, normalized_price_cache_codes
+from core.caching.price_frame import (
+    normalize_price_cache_code,
+    normalized_price_cache_codes,
+    parse_price_cache_trade_day_np,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +23,8 @@ class SharedPriceBlockSpec:
     dtype_descr: tuple[tuple[str, str], ...]
     stock_code: str
     stock_name: str | None
+    object_columns: tuple[str, ...] = ()
+    object_values: tuple[tuple[object, ...], ...] = ()
 
 
 def _normalize_stock_name(df: pd.DataFrame) -> str | None:
@@ -34,8 +40,9 @@ def _normalize_stock_name(df: pd.DataFrame) -> str | None:
 _SHARED_BASE_COLUMNS = {"trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "name", "direction"}
 
 
-def _iter_shared_extra_numeric_columns(df: pd.DataFrame) -> list[str]:
-    cols: list[str] = []
+def _split_shared_extra_columns(df: pd.DataFrame) -> tuple[list[str], list[str]]:
+    numeric_cols: list[str] = []
+    object_cols: list[str] = []
     seen = set(_SHARED_BASE_COLUMNS)
     seen.update({"volume", "vol"})
     for raw_col in df.columns:
@@ -43,14 +50,24 @@ def _iter_shared_extra_numeric_columns(df: pd.DataFrame) -> list[str]:
         folded = col.casefold()
         if folded in seen:
             continue
+        series = df[raw_col]
         coerced = pd.to_numeric(df[raw_col], errors="coerce")
-        if coerced.notna().any():
-            cols.append(col)
-            seen.add(folded)
-    return cols
+        non_null = series.notna()
+        if pd.api.types.is_numeric_dtype(series):
+            numeric_cols.append(col)
+        elif bool(non_null.any()) and not bool(coerced.loc[non_null].isna().any()):
+            numeric_cols.append(col)
+        else:
+            object_cols.append(col)
+        seen.add(folded)
+    return numeric_cols, object_cols
 
 
-def _build_shared_array(df: pd.DataFrame, *, stock_code: str) -> tuple[np.ndarray, str | None]:
+def _build_shared_array(
+    df: pd.DataFrame,
+    *,
+    stock_code: str,
+) -> tuple[np.ndarray, str | None, tuple[str, ...], tuple[tuple[object, ...], ...]]:
     if "trade_date" not in df.columns:
         raise DataValidationError(f"{stock_code}: 共享缓存缺少 trade_date 列。")
     normalized_df = ensure_trade_date_normalized(df, col="trade_date")
@@ -71,16 +88,20 @@ def _build_shared_array(df: pd.DataFrame, *, stock_code: str) -> tuple[np.ndarra
     for col in ("volume", "vol"):
         if col in df.columns:
             dtype_fields.append((col, "float64"))
-    extra_cols = _iter_shared_extra_numeric_columns(df)
-    for col in extra_cols:
+    numeric_extra_cols, object_extra_cols = _split_shared_extra_columns(normalized_df)
+    for col in numeric_extra_cols:
         dtype_fields.append((col, "float64"))
 
     arr = np.empty(len(df), dtype=np.dtype(dtype_fields))
     arr["trade_date"] = trade_dates.to_numpy(dtype="datetime64[ns]", copy=False)
-    for col in ("open", "high", "low", "close", "volume", "vol", *extra_cols):
+    for col in ("open", "high", "low", "close", "volume", "vol", *numeric_extra_cols):
         if col in arr.dtype.names:
-            arr[col] = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=np.float64, copy=False)
-    return arr, _normalize_stock_name(df)
+            arr[col] = pd.to_numeric(normalized_df[col], errors="coerce").to_numpy(dtype=np.float64, copy=False)
+    object_values = tuple(
+        tuple(normalized_df[col].astype(object).where(normalized_df[col].notna(), None).tolist())
+        for col in object_extra_cols
+    )
+    return arr, _normalize_stock_name(normalized_df), tuple(object_extra_cols), object_values
 
 
 class SharedPriceFrameCache:
@@ -137,7 +158,7 @@ class SharedPriceFrameCache:
                 df = frames[raw_code]
                 if df is None or df.empty:
                     continue
-                arr, stock_name = _build_shared_array(df, stock_code=code)
+                arr, stock_name, object_columns, object_values = _build_shared_array(df, stock_code=code)
                 shm = SharedMemory(create=True, size=int(arr.nbytes))
                 shm_arr = np.ndarray(arr.shape, dtype=arr.dtype, buffer=shm.buf)
                 shm_arr[:] = arr
@@ -147,6 +168,8 @@ class SharedPriceFrameCache:
                     dtype_descr=tuple((str(name), str(arr.dtype.fields[name][0])) for name in arr.dtype.names or ()),
                     stock_code=code,
                     stock_name=stock_name,
+                    object_columns=object_columns,
+                    object_values=object_values,
                 )
                 owner_handles[code] = shm
             return cls(blocks=blocks, owner_handles=owner_handles)
@@ -182,8 +205,8 @@ class SharedPriceFrameCache:
         if spec is None:
             return None
         _shm, arr, spec = self._attach(code)
-        start_ts = pd.to_datetime(start_date, format="%Y%m%d", errors="raise").to_datetime64()
-        end_ts = pd.to_datetime(end_date, format="%Y%m%d", errors="raise").to_datetime64()
+        start_ts = parse_price_cache_trade_day_np(start_date)
+        end_ts = parse_price_cache_trade_day_np(end_date)
         trade_dates = arr["trade_date"]
         left = int(trade_dates.searchsorted(start_ts, side="left"))
         right = int(trade_dates.searchsorted(end_ts, side="right"))
@@ -208,6 +231,10 @@ class SharedPriceFrameCache:
             if col in out or col in {"trade_date", "open", "high", "low", "close", "volume", "vol"}:
                 continue
             out[col] = np.array(arr[col][left:right], copy=True)
+        for col, values in zip(spec.object_columns, spec.object_values):
+            if col in out:
+                continue
+            out[col] = list(values[left:right])
         return pd.DataFrame(out)
 
     def columns_for(self, stock_code: str) -> list[str]:
@@ -224,6 +251,9 @@ class SharedPriceFrameCache:
             if col in cols or col in {"open", "high", "low", "close"}:
                 continue
             cols.append(col)
+        for col in spec.object_columns:
+            if col not in cols:
+                cols.append(col)
         return cols
 
     def close(self) -> None:

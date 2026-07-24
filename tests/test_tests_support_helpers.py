@@ -55,7 +55,7 @@ def test_temporary_env_can_skip_config_reload(monkeypatch: pytest.MonkeyPatch) -
     assert reload_calls == []
 
 
-def test_write_local_market_dataset_writes_expected_fixture_files() -> None:
+def test_write_local_market_dataset_writes_expected_fixture_files(tmp_path: Path) -> None:
     trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"])
     price_a = build_price_frame(
         trade_days,
@@ -76,7 +76,7 @@ def test_write_local_market_dataset_writes_expected_fixture_files() -> None:
         volume=[2000, 2200],
     )
 
-    sample_dir = Path.home() / ".codex" / "memories" / "tests_support_local_data"
+    sample_dir = tmp_path / "tests_support_local_data"
     if sample_dir.exists():
         shutil.rmtree(sample_dir, ignore_errors=True)
     try:

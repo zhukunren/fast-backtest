@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import logging
 import math
-from typing import Dict, Iterable, Optional
+from typing import Dict, Optional
 
-from .order import Order, Fill, Position, Side
+from .order import Order, Fill, Position
 from ..costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
+from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ class BrokerConfig:
     lot_size: int = 100
     allow_partial_fill: bool = True
     cash_buffer_pct: float = 0.0
+    max_positions: int = 0
 
 
 def _buy_cost_breakdown(
@@ -50,18 +52,20 @@ def _max_affordable_buy_qty(
     lot_size: int,
     exec_price: float,
     cost_cfg: object,
+    stock_code: str | None = None,
 ) -> tuple[int, float, float, float, float]:
-    qty_limit = (int(qty_limit) // lot_size) * lot_size
+    qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
     if cash <= 0 or qty_limit <= 0 or exec_price <= 0:
         return 0, 0.0, 0.0, 0.0, 0.0
 
     best_qty = 0
     best_tuple = (0.0, 0.0, 0.0, 0.0)
     left = 1
-    right = qty_limit // lot_size
+    step = buy_qty_step(stock_code, lot_size=lot_size)
+    right = qty_limit // step
     while left <= right:
         mid = (left + right) // 2
-        qty = mid * lot_size
+        qty = normalize_buy_qty(stock_code, mid * step, lot_size=lot_size)
         notional, commission, stamp_tax, total_cost = _buy_cost_breakdown(
             cost_cfg,
             qty=qty,
@@ -80,6 +84,13 @@ def _max_affordable_buy_qty(
 
 @dataclass
 class SimpleBroker:
+    """Small per-run broker with explicit mutable lifecycle.
+
+    A broker instance owns cash, positions, orders, fills, and missing-price
+    log suppression for one portfolio run. Reuse across runs must call
+    ``reset()`` first; normal runner code creates a fresh instance per run.
+    """
+
     cfg: BrokerConfig
     cost_cfg: object
     cash: float = 0.0
@@ -91,6 +102,14 @@ class SimpleBroker:
     def __post_init__(self) -> None:
         if self.cash <= 0:
             self.cash = float(self.cfg.initial_cash)
+
+    def reset(self, *, cash: float | None = None) -> None:
+        """Clear run-local state so an explicitly reused instance is clean."""
+        self.cash = float(self.cfg.initial_cash if cash is None else cash)
+        self.positions.clear()
+        self.orders.clear()
+        self.fills.clear()
+        self._missing_price_logs.clear()
 
     def _next_order_id(self) -> str:
         return f"order_{len(self.orders) + 1}"
@@ -160,7 +179,7 @@ class SimpleBroker:
             return None
 
         lot = max(int(self.cfg.lot_size or 1), 1)
-        qty = (qty // lot) * lot
+        qty = normalize_buy_qty(stock_code, qty, lot_size=lot)
         if qty <= 0:
             self._record_order(
                 Order(
@@ -172,6 +191,22 @@ class SimpleBroker:
                     price=float(price),
                     status="skipped",
                     reason="below_lot_size",
+                )
+            )
+            return None
+
+        max_positions = int(getattr(self.cfg, "max_positions", 0) or 0)
+        if max_positions > 0 and stock_code not in self.positions and len(self.positions) >= max_positions:
+            self._record_order(
+                Order(
+                    order_id=self._next_order_id(),
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="buy",
+                    qty=qty,
+                    price=float(price),
+                    status="rejected",
+                    reason="max_positions",
                 )
             )
             return None
@@ -225,6 +260,7 @@ class SimpleBroker:
                 lot_size=lot,
                 exec_price=float(exec_price),
                 cost_cfg=self.cost_cfg,
+                stock_code=stock_code,
             )
             if qty <= 0:
                 self._record_order(
@@ -292,6 +328,7 @@ class SimpleBroker:
         stock_code: str,
         price: float,
         qty: Optional[int] = None,
+        note: str = "",
     ) -> Optional[Fill]:
         pos = self.positions.get(stock_code)
         if pos is None or pos.qty <= 0:
@@ -309,7 +346,13 @@ class SimpleBroker:
             )
             return None
 
-        qty_to_sell = pos.qty if qty is None else min(int(qty), pos.qty)
+        requested_qty = pos.qty if qty is None else min(int(qty), pos.qty)
+        qty_to_sell = normalize_sell_qty(
+            stock_code,
+            requested_qty,
+            position_qty=int(pos.qty),
+            lot_size=max(int(self.cfg.lot_size or 1), 1),
+        )
         if qty_to_sell <= 0:
             return None
 
@@ -367,16 +410,17 @@ class SimpleBroker:
             slippage_cost=float(slippage_cost),
             total_cost=float(total_cost),
             cash_delta=float(proceeds),
+            note=str(note or ""),
         )
         self._record_fill(fill)
         return fill
 
-    def close_all(self, *, trade_date: str, price_map: Dict[str, float]) -> None:
+    def close_all(self, *, trade_date: str, price_map: Dict[str, float], note: str = "") -> None:
         for code in list(self.positions.keys()):
             price = price_map.get(code)
             if price is None:
                 continue
-            self.sell(trade_date=trade_date, stock_code=code, price=price, qty=None)
+            self.sell(trade_date=trade_date, stock_code=code, price=price, qty=None, note=note)
 
     def equity(self, price_map: Dict[str, float]) -> float:
         return self.mark_to_market(price_map)

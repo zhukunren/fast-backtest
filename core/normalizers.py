@@ -115,6 +115,12 @@ def normalize_direction(value: Any, *, strict: bool = False) -> str:
 
 def normalize_direction_series(series: pd.Series) -> pd.Series:
     """批量标准化 direction 列为小写字符串（不做严格校验）。"""
+    if (
+        series.dtype == object
+        and not series.hasnans
+        and set(series.unique()).issubset(VALID_DIRECTIONS)
+    ):
+        return series
     return series.fillna("").astype(str).str.strip().str.lower()
 
 

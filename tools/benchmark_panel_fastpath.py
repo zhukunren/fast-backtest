@@ -19,8 +19,7 @@ if str(ROOT) not in sys.path:
 
 
 DEFAULT_STRATEGIES = (
-    "strategies/generated/codex_ma5_ma10_volume_rank_growth_boards_2025.py",
-    "strategies/generated/codex_cross_sectional_momentum_rank.py",
+    "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py",
 )
 
 
@@ -348,11 +347,11 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples:\n"
             "  python tools/benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
-            "  python tools/benchmark_panel_fastpath.py --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80\n"
+            "  python tools/benchmark_panel_fastpath.py --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 120\n"
         ),
     )
     parser.add_argument("--strategies", default=",".join(DEFAULT_STRATEGIES), help="Comma-separated strategy modules/paths.")
-    parser.add_argument("--strategy-offsets", default="", help="Comma-separated label=offset overrides, e.g. codex_cross_sectional_momentum_rank=80.")
+    parser.add_argument("--strategy-offsets", default="", help="Comma-separated label=offset overrides, e.g. codex_2024_2026_qualified_reclaim_chase=120.")
     parser.add_argument("--start-date", default="20260401")
     parser.add_argument("--end-date", default="20260429")
     parser.add_argument("--stock-limit", default="500")

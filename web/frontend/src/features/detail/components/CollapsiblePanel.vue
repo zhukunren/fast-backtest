@@ -1,19 +1,27 @@
 <script setup lang="ts">
-type CollapsibleVariant = 'panel' | 'subsection'
+import { ChevronDown } from '@lucide/vue'
+import { ref, useId, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   title: string
   summary?: string
   modelValue: boolean
-  variant?: CollapsibleVariant
 }>(), {
   summary: '',
-  variant: 'panel',
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
+
+const componentId = useId()
+const contentId = `collapsible-panel-${componentId}`
+const triggerId = `collapsible-trigger-${componentId}`
+const hasOpened = ref(props.modelValue)
+
+watch(() => props.modelValue, value => {
+  if (value) hasOpened.value = true
+})
 
 function togglePanel() {
   emit('update:modelValue', !props.modelValue)
@@ -22,26 +30,36 @@ function togglePanel() {
 
 <template>
   <section
-    class="collapsible-panel"
-    :class="[
-      props.variant === 'panel' ? 'panel collapsible-card' : 'detail-subsection collapsible-subsection',
-      { 'is-open': props.modelValue },
-    ]"
+    class="panel collapsible-panel collapsible-card"
+    :class="{ 'is-open': props.modelValue }"
   >
-    <button
-      class="collapsible-panel-trigger"
-      type="button"
-      :aria-expanded="props.modelValue"
-      @click="togglePanel"
+    <h3 class="collapsible-panel-heading">
+      <button
+        :id="triggerId"
+        class="collapsible-panel-trigger"
+        type="button"
+        :aria-expanded="props.modelValue"
+        :aria-controls="contentId"
+        :title="props.modelValue ? `收起${title}` : `展开${title}`"
+        @click="togglePanel"
+      >
+        <span class="collapsible-panel-title-wrap">
+          <span class="collapsible-panel-title">{{ title }}</span>
+          <span v-if="summary" class="collapsible-panel-summary">{{ summary }}</span>
+        </span>
+        <span class="collapsible-panel-state" aria-hidden="true">
+          <ChevronDown :size="16" />
+        </span>
+      </button>
+    </h3>
+    <div
+      v-show="props.modelValue"
+      :id="contentId"
+      class="collapsible-panel-body"
+      role="region"
+      :aria-labelledby="triggerId"
     >
-      <span class="collapsible-panel-title-wrap">
-        <span class="collapsible-panel-title">{{ title }}</span>
-        <span v-if="summary" class="collapsible-panel-summary">{{ summary }}</span>
-      </span>
-      <span class="collapsible-panel-state">{{ props.modelValue ? '收起' : '展开' }}</span>
-    </button>
-    <div v-if="props.modelValue" class="collapsible-panel-body">
-      <slot />
+      <slot v-if="hasOpened" />
     </div>
   </section>
 </template>

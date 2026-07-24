@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.fills_ledger import build_fills_ledger_payload
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
-from backtest.signal.precheck import precheck_tradable
+from backtest.reporting.fills_ledger import build_fills_ledger_payload
+from backtest.signal.precheck import precheck_tradable_result
+from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 
 
 def test_precheck_tradable_attaches_filter_diagnostics() -> None:
@@ -28,10 +28,10 @@ def test_precheck_tradable_attaches_filter_diagnostics() -> None:
         }
     )
 
-    out = precheck_tradable(df, cfg=cfg, price_frames={})
+    result = precheck_tradable_result(df, cfg=cfg, price_frames={})
 
-    assert out.empty
-    assert out.attrs["precheck_diagnostics"] == {
+    assert result.frame.empty
+    assert result.diagnostics == {
         "input_rows": 1,
         "output_rows": 0,
         "buy_timing": "next_open",
@@ -57,7 +57,7 @@ def test_fills_ledger_merges_broker_strategy_and_risk_fills() -> None:
             "source": ["strategy"],
         }
     )
-    fills_df.attrs["risk_fills_df"] = pd.DataFrame(
+    risk_fills_df = pd.DataFrame(
         {
             "order_id": ["risk_1"],
             "trade_date": pd.to_datetime(["2024-01-03"]),
@@ -69,9 +69,16 @@ def test_fills_ledger_merges_broker_strategy_and_risk_fills() -> None:
             "source": ["risk"],
         }
     )
-    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_fills_df=fills_df))
+    result = curve_result(
+        engine_id="broker",
+        equity_curve=pd.DataFrame(),
+        execution=ledger_execution(
+            fills_df=fills_df,
+            risk_fills_df=risk_fills_df,
+        ),
+    )
 
-    payload = build_fills_ledger_payload(artifacts)
+    payload = build_fills_ledger_payload(result)
 
     assert payload is not None
     assert payload["artifact_type"] == "fills_ledger"
@@ -83,9 +90,9 @@ def test_fills_ledger_merges_broker_strategy_and_risk_fills() -> None:
 
 
 def test_fills_ledger_projects_vectorized_buy_sell_rows() -> None:
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
+    result = curve_result(
+        execution=vectorized_execution(
+            processed_frames={
                 "df_1_1": pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
@@ -95,11 +102,11 @@ def test_fills_ledger_projects_vectorized_buy_sell_rows() -> None:
                         "shares": [100, 0],
                     }
                 )
-            }
-        )
+            },
+        ),
     )
 
-    payload = build_fills_ledger_payload(artifacts)
+    payload = build_fills_ledger_payload(result)
 
     assert payload is not None
     assert payload["meta"]["engine"] == "vectorized"

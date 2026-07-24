@@ -29,6 +29,8 @@ pydantic_validate_sample = 200
 ```powershell
 python tools/data_quality_audit.py --target offline-smoke
 python tools/data_quality_audit.py --target local-source
+python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
+python tools/data_quality_audit.py --target point-in-time --input output/features.csv --available-at-col available_at
 python tools/run_curated_regression.py --group gate
 ```
 
@@ -41,7 +43,45 @@ python tools/run_curated_regression.py --group gate
 
 ## 边界
 
+- `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
+  Bonferroni 和 engine/protocol 可比性同样属于研究治理，不属于 Pydantic 行级校验。Codex 是
+  唯一主动 agent；`tools/codex_strategy.py` / `tools/codex_campaign.py` 是治理入口。
+  sealed protocol 语义 hash 必须在候选 discovery 前预注册，这一门禁也不受
+  `PYDANTIC_VALIDATE` 开关影响。
+- 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
+  `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
+- 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
+  `use_market_features`、`market_rank_specs`、`market_aggregate_specs`、`market_feature_passthrough_cols`，
+  并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`
+  等旧单 rank 字段。
+  `use_market_features=True` 时必须至少声明非空 `market_rank_specs` 或 `market_aggregate_specs`；
+  `market_aggregate_specs[].agg` 仅支持 `mean/sum/median/count/min/max/std`，输出列不能和源列、
+  rank 输出列或 passthrough 列重名。
+  策略可选研究契约字段包括 `name`、`hypothesis`、`required_fields`、`universe_assumption`、
+  `validation` 和 `expected_market_regime(s)`；缺失这些字段默认只生成 warning，使用
+  `python tools/validate_strategy_spec.py --module <module> --strict` 可将缺失项作为失败处理。
+  `required_fields` 只记录研究审计依赖；基础 OHLCV 之外的运行时加载列由 `price_columns`
+  声明。TemplateRuntime、V1 单票入口和 panel 入口会校验完整行情结果保持
+  `trade_date/stock_code` 行、顺序和原始 OHLCV；键保持的特征/信号投影可省略价格列，
+  但不能删改键行或改写返回的价格列。字符串信号与错位条件索引也会被拒绝；这些 fail-fast 契约不受
+  `PYDANTIC_VALIDATE` 开关影响。
+  `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
+  和 `evidence_policy` 是 agent 导航索引语义，不属于 Pydantic 校验模型；Codex 仍可读取源码、
+  日志、CSV、run metadata 和完整协议产物，并在记录原因后覆盖 runner 建议。
+  `universe_assumption` 只声明策略适用股票池假设，不负责读取或过滤股票池；运行层会解析实际
+  Universe 并写入 run metadata / compiled plan，research audit 会对可验证的 symbols、prefixes、
+  `exclude_bj`、`exclude_st` 不一致生成 warning，声明 `universe_locked` 时不一致会升级为 error。
+  `STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION`、`STRATEGY_LIMITS` 只允许作为 dict 静态声明，不驱动回测执行。
+- `tools/strategy_static_check.py` 会读取 `STRATEGY_LIMITS` 并对超预算的 rolling 窗口、rolling 次数、
+  df 列赋值数量和 buy/sell 条件复杂度生成 warning；这些 warning 不会把策略判为失败。
 - `core.schema` 保持轻量，只保留 attrs、sort helper 和 `SignalSchema`。
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。
 - `projects/engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
+- 策略验真协议窗口必须落在当前数据 manifest 覆盖范围内；默认 full-window 起点使用
+  `20240102`，避免早于 Parquet panel 最早交易日。
+- `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
+  source 配置 hash 和逐股票覆盖摘要；CLI 还会重算当前 Parquet 实际 SHA-256。
+  panel/manifest 缺失、`file_sha256` 缺失或实际内容不匹配都是 hard failure，不是 warning。
+- `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等
+  非价格数据的可见时间检查；缺少 `available_at` 或出现未来可见时间会失败。

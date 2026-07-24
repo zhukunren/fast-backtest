@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>策略库</title>
   {% if frontend_bundle %}
+  <link rel="icon" type="image/svg+xml" href="{{ frontend_bundle.favicon_url }}" />
     {% for css_url in frontend_bundle.css_urls %}
   <link rel="stylesheet" href="{{ css_url }}" />
     {% endfor %}

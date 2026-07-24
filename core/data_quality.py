@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Iterable
@@ -14,6 +15,19 @@ from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 
 DATA_QUALITY_REPORT_SCHEMA_VERSION = 1
 PRICE_REQUIRED_COLUMNS = (COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close")
+PANEL_MANIFEST_REQUIRED_KEYS = (
+    "format",
+    "schema_version",
+    "created_at_utc",
+    "source",
+    "output",
+    "rows",
+    "stocks",
+    "min_trade_date",
+    "max_trade_date",
+    "duplicate_keys",
+    "columns",
+)
 
 
 @dataclass(slots=True)
@@ -223,6 +237,224 @@ def check_price_frame_quality(
     return report
 
 
+def sha256_file(path: Path | str, *, chunk_size: int = 1024 * 1024) -> str:
+    hasher = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def stable_hash_payload(payload: Any) -> str:
+    blob = json.dumps(payload, ensure_ascii=True, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _parse_date_series(values: pd.Series) -> pd.Series:
+    text = values.astype(str).str.strip()
+    numeric_like = text.str.fullmatch(r"\d{8}", na=False)
+    parsed = pd.to_datetime(text.where(~numeric_like), errors="coerce")
+    if bool(numeric_like.any()):
+        parsed_numeric = pd.to_datetime(text.where(numeric_like), format="%Y%m%d", errors="coerce")
+        parsed = parsed.where(~numeric_like, parsed_numeric)
+    return parsed
+
+
+def check_point_in_time_frame(
+    df: pd.DataFrame,
+    *,
+    source: str = "",
+    trade_date_col: str = COL_TRADE_DATE,
+    available_at_col: str = "available_at",
+) -> DataQualityReport:
+    issues: list[DataQualityIssue] = []
+    report = DataQualityReport(
+        dataset_type="point_in_time_frame",
+        source=str(source or "unknown"),
+        row_count=int(len(df)) if isinstance(df, pd.DataFrame) else 0,
+        column_count=int(len(df.columns)) if isinstance(df, pd.DataFrame) else 0,
+        issues=issues,
+    )
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        _add_issue(issues, severity="error", code="empty_frame", message="point-in-time frame is empty")
+        return report
+
+    missing = [col for col in (trade_date_col, available_at_col) if col not in df.columns]
+    if missing:
+        _add_issue(
+            issues,
+            severity="error",
+            code="missing_point_in_time_columns",
+            message=f"missing point-in-time columns: {missing}",
+            count=len(missing),
+        )
+        return report
+
+    work = df.copy()
+    trade_dates = _parse_date_series(work[trade_date_col])
+    available_at = _parse_date_series(work[available_at_col])
+    bad_trade_date = trade_dates.isna()
+    bad_available_at = available_at.isna()
+    if bad_trade_date.any():
+        _add_issue(
+            issues,
+            severity="error",
+            code="invalid_trade_date",
+            message=f"{trade_date_col} contains invalid values",
+            count=int(bad_trade_date.sum()),
+            sample=_safe_sample(work.loc[bad_trade_date], [trade_date_col, available_at_col, COL_STOCK_CODE]),
+        )
+    if bad_available_at.any():
+        _add_issue(
+            issues,
+            severity="error",
+            code="invalid_available_at",
+            message=f"{available_at_col} contains invalid values",
+            count=int(bad_available_at.sum()),
+            sample=_safe_sample(work.loc[bad_available_at], [trade_date_col, available_at_col, COL_STOCK_CODE]),
+        )
+
+    future_mask = available_at.notna() & trade_dates.notna() & available_at.gt(trade_dates)
+    if future_mask.any():
+        _add_issue(
+            issues,
+            severity="error",
+            code="future_available_at",
+            message=f"{available_at_col} must be <= {trade_date_col}",
+            count=int(future_mask.sum()),
+            sample=_safe_sample(work.loc[future_mask], [trade_date_col, available_at_col, COL_STOCK_CODE]),
+        )
+    return report
+
+
+def audit_panel_manifest_payload(
+    payload: dict[str, Any],
+    *,
+    source: str = "",
+    required_columns: Iterable[str] = PRICE_REQUIRED_COLUMNS,
+    min_rows: int = 1,
+    min_stocks: int = 1,
+) -> DataQualityReport:
+    issues: list[DataQualityIssue] = []
+    output_hint = payload.get("output") if isinstance(payload, dict) else ""
+    report = DataQualityReport(
+        dataset_type="panel_manifest",
+        source=str(source or output_hint or "unknown"),
+        row_count=int(payload.get("rows") or 0) if isinstance(payload, dict) else 0,
+        column_count=len(payload.keys()) if isinstance(payload, dict) else 0,
+        issues=issues,
+    )
+    if not isinstance(payload, dict) or not payload:
+        _add_issue(issues, severity="error", code="empty_manifest", message="panel manifest is empty")
+        return report
+
+    missing_keys = [key for key in PANEL_MANIFEST_REQUIRED_KEYS if key not in payload]
+    if missing_keys:
+        _add_issue(
+            issues,
+            severity="error",
+            code="missing_manifest_keys",
+            message=f"panel manifest missing keys: {missing_keys}",
+            count=len(missing_keys),
+        )
+
+    rows = int(payload.get("rows") or 0)
+    stocks = int(payload.get("stocks") or 0)
+    if rows < int(min_rows):
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_rows_below_minimum",
+            message=f"panel manifest rows below minimum: rows={rows} min_rows={min_rows}",
+            count=rows,
+        )
+    if stocks < int(min_stocks):
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_stocks_below_minimum",
+            message=f"panel manifest stocks below minimum: stocks={stocks} min_stocks={min_stocks}",
+            count=stocks,
+        )
+
+    duplicate_keys = int(payload.get("duplicate_keys") or 0)
+    if duplicate_keys:
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_duplicate_keys",
+            message=f"panel manifest reports duplicate stock_code+trade_date keys: {duplicate_keys}",
+            count=duplicate_keys,
+        )
+
+    columns = {str(col).strip().casefold() for col in payload.get("columns") or []}
+    missing_columns = [col for col in required_columns if str(col).strip().casefold() not in columns]
+    if missing_columns:
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_missing_columns",
+            message=f"panel manifest missing required columns: {missing_columns}",
+            count=len(missing_columns),
+        )
+
+    min_date = pd.to_datetime(payload.get("min_trade_date"), errors="coerce")
+    max_date = pd.to_datetime(payload.get("max_trade_date"), errors="coerce")
+    if pd.isna(min_date) or pd.isna(max_date):
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_invalid_date_range",
+            message="panel manifest min_trade_date/max_trade_date must be valid dates",
+        )
+    elif min_date > max_date:
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_reversed_date_range",
+            message="panel manifest min_trade_date is after max_trade_date",
+        )
+
+    file_sha256 = str(payload.get("file_sha256") or "").strip()
+    if not file_sha256:
+        _add_issue(
+            issues,
+            severity="warning",
+            code="manifest_missing_file_sha256",
+            message="panel manifest does not include file_sha256",
+        )
+    source_config_hash = str(payload.get("source_config_hash") or "").strip()
+    if not source_config_hash:
+        _add_issue(
+            issues,
+            severity="warning",
+            code="manifest_missing_source_config_hash",
+            message="panel manifest does not include source_config_hash",
+        )
+    symbol_coverage = payload.get("symbol_coverage")
+    if not isinstance(symbol_coverage, list) or not symbol_coverage:
+        _add_issue(
+            issues,
+            severity="warning",
+            code="manifest_missing_symbol_coverage",
+            message="panel manifest does not include per-symbol coverage",
+        )
+    return report
+
+
+def read_panel_manifest(path: Path | str) -> dict[str, Any]:
+    manifest_path = Path(path)
+    if manifest_path.suffix.lower() == ".parquet":
+        manifest_path = manifest_path.with_suffix(".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise TypeError(f"panel manifest must be a JSON object: {manifest_path}")
+    return payload
+
+
 def write_data_quality_report(path: Path | str, report: DataQualityReport) -> Path:
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -235,9 +467,15 @@ def write_data_quality_report(path: Path | str, report: DataQualityReport) -> Pa
 
 __all__ = [
     "DATA_QUALITY_REPORT_SCHEMA_VERSION",
+    "PANEL_MANIFEST_REQUIRED_KEYS",
     "PRICE_REQUIRED_COLUMNS",
     "DataQualityIssue",
     "DataQualityReport",
+    "audit_panel_manifest_payload",
     "check_price_frame_quality",
+    "check_point_in_time_frame",
+    "read_panel_manifest",
+    "sha256_file",
+    "stable_hash_payload",
     "write_data_quality_report",
 ]

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import sys
+import configparser
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,62 +14,165 @@ if str(ROOT) not in sys.path:
 
 pytestmark = pytest.mark.unit
 
+FULL_WORKSPACE_AVAILABLE = (ROOT / "config" / "config.ini").is_file()
 
-ACTIVE_DOCS = (
+PUBLIC_DOCS = (
     ROOT / "README.md",
+    ROOT / "docs" / "public" / "README.md",
+    ROOT / "docs" / "public" / "quickstart.md",
+    ROOT / "docs" / "public" / "strategy_guide.md",
+    ROOT / "docs" / "public" / "data_guide.md",
+    ROOT / "docs" / "public" / "api_reference.md",
+    ROOT / "docs" / "public" / "benchmark.md",
+    ROOT / "docs" / "public" / "faq.md",
+    ROOT / "docs" / "public" / "troubleshooting.md",
+    ROOT / "docs" / "public" / "limitations.md",
+    ROOT / "docs" / "public" / "public_repository.md",
+    ROOT / "docs" / "public" / "release_checklist.md",
+    ROOT / "docs" / "public" / "why_jshs.md",
+    ROOT / "tools" / "README.md",
+)
+
+INTERNAL_DOCS = (
     ROOT / "docs" / "README.md",
-    ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
+    ROOT / "docs" / "PRODUCT_BOUNDARY.md",
     ROOT / "docs" / "handbook.md",
+    ROOT / "docs" / "full" / "README.md",
+    ROOT / "docs" / "full" / "data_onboarding.md",
+    ROOT / "docs" / "full" / "web.md",
+    ROOT / "docs" / "full" / "engine_boundary.md",
+    ROOT / "docs" / "full" / "release_candidate.md",
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
-    ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+    ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
+    ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
+    ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
-    ROOT / "tools" / "README.md",
     ROOT / "web" / "README.md",
     ROOT / "web" / "docs" / "README.md",
     ROOT / "strategies" / "templates" / "README.md",
 )
+
+ACTIVE_DOCS = tuple(path for path in (*PUBLIC_DOCS, *INTERNAL_DOCS) if path.is_file())
+RETIRED_INTERNAL_DOCS = (
+    ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
+    ROOT / "docs" / "internal_workspace.md",
+    ROOT / "docs" / "agent" / "archive" / "README.md",
+    ROOT / "docs" / "architecture" / "COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md",
+    ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+    ROOT / "docs" / "architecture" / "REPOSITORY_SLIM_BOUNDARY_2026-05-26.md",
+    ROOT / "web" / "docs" / "WEB_CACHE_GENERATION_PLAN_2026-07-16.md",
+)
+ACTIVE_AGENT_DOC_NAMES = {
+    "AGENT_STRATEGY_BACKTEST_RUNNER.md",
+    "CLI_CONTRACT.md",
+    "CODEX_ONLY_WORKFLOW.md",
+    "MCP_CONTRACT.md",
+    "README.md",
+    "RUNBOOK.md",
+    "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md",
+}
 
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _require_full_workspace() -> None:
+    if not FULL_WORKSPACE_AVAILABLE:
+        pytest.skip("internal workspace docs are not present in the public snapshot")
+
+
 def test_active_docs_point_to_current_source_of_truth() -> None:
-    docs_index = _read(ROOT / "docs" / "README.md")
     root_readme = _read(ROOT / "README.md")
+    assert root_readme.startswith("# JSHS")
+    assert "Complete daily A-share backtesting workspace" in root_readme
+    assert "Full workspace: V1 CLI, Web UI, data adapters" in root_readme
+    assert "from jshs import Backtest, Broker, Strategy" in root_readme
+    assert "主项目只保留 V1 引擎" not in root_readme
+
+    public_index = _read(ROOT / "docs" / "public" / "README.md")
+    for name in (
+        "quickstart.md",
+        "strategy_guide.md",
+        "data_guide.md",
+        "api_reference.md",
+        "benchmark.md",
+        "faq.md",
+        "public_repository.md",
+        "troubleshooting.md",
+        "release_checklist.md",
+        "limitations.md",
+        "why_jshs.md",
+    ):
+        assert name in public_index
+
+    if not FULL_WORKSPACE_AVAILABLE:
+        return
+
+    docs_index = _read(ROOT / "docs" / "README.md")
+    handbook = _read(ROOT / "docs" / "handbook.md")
     architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
 
     for token in (
-        "`docs/ACTIVE_ENTRYPOINTS.md`",
+        "`docs/PRODUCT_BOUNDARY.md`",
         "`docs/handbook.md`",
         "`docs/architecture/CURRENT_ARCHITECTURE.md`",
-        "`docs/architecture/PROJECT_9_SCORE_READINESS.md`",
+        "`docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md`",
         "`tools/README.md`",
         "`web/README.md`",
     ):
         assert token in docs_index
 
-    assert "主项目只保留 V1 引擎" in root_readme
-    assert "projects/engine_v2/`，作为独立项目" in root_readme
+    assert "python main.py" in docs_index
+    assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
 
 
-def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:
+def test_active_agent_doc_surface_stays_bounded() -> None:
+    _require_full_workspace()
+    agent_root = ROOT / "docs" / "agent"
+    actual = {path.name for path in agent_root.glob("*.md")}
+    assert actual == ACTIVE_AGENT_DOC_NAMES
+
+
+def test_superseded_docs_stay_out_of_the_active_tree() -> None:
+    _require_full_workspace()
+    restored = [str(path.relative_to(ROOT)) for path in RETIRED_INTERNAL_DOCS if path.exists()]
+    assert restored == []
+
+
+def test_default_strategy_entrypoint_is_validated_or_builtin() -> None:
+    _require_full_workspace()
+    parser = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
+    parser.read(ROOT / "config" / "config.ini", encoding="utf-8")
+
+    raw_module = parser.get("strategy", "module")
+    normalized = raw_module.replace("\\", "/").strip()
+
+    assert not normalized.startswith("strategy_library/generated/")
+    assert normalized.startswith(("strategy_library/validated/", "strategy_library/builtin/"))
+    if normalized.endswith(".py"):
+        assert (ROOT / normalized).is_file()
+
+
+def test_quick_regression_commands_have_one_canonical_source() -> None:
+    _require_full_workspace()
     expected_lines = (
         "python tools/run_curated_regression.py --group unit",
         "python tools/run_curated_regression.py --group integration",
         "python tools/run_curated_regression.py --group e2e",
     )
-    for path in (
-        ROOT / "README.md",
-        ROOT / "docs" / "README.md",
-        ROOT / "docs" / "architecture" / "README.md",
-    ):
+    handbook = _read(ROOT / "docs" / "handbook.md")
+    for line in expected_lines:
+        assert line in handbook
+
+    for path in (ROOT / "docs" / "README.md", ROOT / "docs" / "architecture" / "README.md"):
         text = _read(path)
+        assert "`docs/handbook.md`" in text
         for line in expected_lines:
-            assert line in text, f"{path.relative_to(ROOT)} missing {line}"
+            assert line not in text, f"{path.relative_to(ROOT)} duplicates {line}"
 
 
 def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
@@ -100,27 +204,34 @@ def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
 
 
 def test_active_docs_preserve_v2_as_independent_project_only() -> None:
+    _require_full_workspace()
     allowed_files = (
-        ROOT / "README.md",
         ROOT / "docs" / "README.md",
+        ROOT / "docs" / "PRODUCT_BOUNDARY.md",
         ROOT / "docs" / "handbook.md",
         ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
         ROOT / "docs" / "architecture" / "README.md",
-        ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
+        ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
         ROOT / "docs" / "validation" / "pydantic.md",
     )
     for path in allowed_files:
         text = _read(path)
         if "V2" in text:
-            assert "独立" in text
+            assert any(token in text for token in ("独立", "isolated", "independent"))
             assert "projects/engine_v2" in text
 
 
-def test_web_docs_stay_strategy_library_only() -> None:
+def test_web_docs_stay_within_product_boundary() -> None:
+    _require_full_workspace()
     readme = _read(ROOT / "web" / "README.md")
     docs_index = _read(ROOT / "web" / "docs" / "README.md")
 
     assert "策略库" in readme
+    assert "维护台" in readme
+    assert "WEB_ADMIN_TOKEN" in readme
+    assert "POST /api/admin/strategies/upload" in readme
+    assert "可恢复删除" in readme
+    assert "不开放任意命令或未校验文件写入" in readme
     assert "AI 终端" not in readme
     assert "V2 API" not in readme
     assert "CODEX_TERMINAL_BRIDGE" not in docs_index
@@ -129,13 +240,17 @@ def test_web_docs_stay_strategy_library_only() -> None:
 
 
 def test_validation_docs_index_mentions_performance_budget_example() -> None:
+    _require_full_workspace()
     docs_index = _read(ROOT / "docs" / "README.md")
     validation_index = _read(ROOT / "docs" / "validation" / "README.md")
 
-    assert "`docs/validation/performance_budget.example.json`" in docs_index
+    assert "`docs/validation/README.md`" in docs_index
     assert "`performance_budget.example.json`" in validation_index
     assert "`tools/performance_budget.py`" in validation_index
+    assert "`long_window.md`" in validation_index
+    assert "`tools/run_long_window_validation.py`" in validation_index
     assert (ROOT / "docs" / "validation" / "performance_budget.example.json").is_file()
+    assert (ROOT / "docs" / "validation" / "long_window.md").is_file()
 
 
 def test_v2_project_does_not_import_main_project_packages() -> None:
@@ -146,7 +261,12 @@ def test_v2_project_does_not_import_main_project_packages() -> None:
         "app",
         "backtest",
         "config",
+        "core",
+        "data",
+        "runtime_lifecycle",
         "strategies",
+        "strategy_library",
+        "trading",
         "web",
     )
     violations: list[str] = []

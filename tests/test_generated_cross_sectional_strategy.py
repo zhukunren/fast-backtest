@@ -5,8 +5,10 @@ import pandas as pd
 from core.strategy_spec import get_strategy_spec
 from strategies import load_strategy
 
+MODULE_NAME = "strategy_library.generated.codex_2024_2026_qualified_reclaim_chase"
 
-def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 90) -> pd.DataFrame:
+
+def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 150) -> pd.DataFrame:
     dates = pd.date_range("2024-01-02", periods=periods)
     close = [10.0 + idx * 0.05 for idx in range(periods)]
     return pd.DataFrame(
@@ -22,54 +24,30 @@ def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 90) -> pd.
     )
 
 
-def test_cross_sectional_momentum_rank_strategy_contract() -> None:
-    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+def test_qualified_reclaim_chase_strategy_contract() -> None:
+    strategy = load_strategy(MODULE_NAME)
     df = _sample_price_frame()
 
-    feature_df = strategy.build_market_features(df)
-    ranked_df = df.merge(feature_df, on=["trade_date", "stock_code"], how="left", sort=False)
-    ranked_df["market_rank"] = 1
-    ranked_df["market_rank_count"] = 1
-    ranked_df["market_pct_rank"] = 1.0
+    feature_df = strategy.build_panel_features(df)
+    out = strategy.trade_function(df)
 
-    out = strategy.trade_function(ranked_df)
-
-    assert strategy.STRATEGY_META["use_market_rank"] is True
-    assert feature_df.columns.tolist() == [
-        "trade_date",
-        "stock_code",
-        "cross_section_score",
-        "mom_20",
-        "mom_60",
-        "ma_20",
-        "ma_60",
-        "volume_ratio_20",
-    ]
-    assert strategy.STRATEGY_META["market_rank_passthrough_cols"] == [
-        "mom_20",
-        "mom_60",
-        "ma_20",
-        "ma_60",
-        "volume_ratio_20",
-    ]
-    assert "cross_section_score" in out.columns
-    assert "mom_20" in out.columns
-    assert "market_rank" in out.columns
+    assert strategy.STRATEGY_META["sort_spec"] == ["-score"]
+    assert strategy.STRATEGY_META["portfolio_num_j"] >= 1
+    assert strategy.STRATEGY_META["portfolio_num_i"] >= 1
+    assert "ret_60" in feature_df.columns
+    assert "vol_ratio20" in feature_df.columns
+    assert "score" in out.columns
     assert "buy_signal_raw" in out.columns
     assert "sell_signal_raw" in out.columns
     assert "direction" in out.columns
 
 
-def test_cross_sectional_momentum_rank_strategy_spec_passthrough_contract() -> None:
-    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+def test_qualified_reclaim_chase_strategy_spec_contract() -> None:
+    strategy = load_strategy(MODULE_NAME)
     spec = get_strategy_spec(module=strategy)
 
-    assert spec.use_market_rank is True
-    assert spec.market_rank_feature_col == "cross_section_score"
-    assert spec.market_rank_passthrough_cols == (
-        "mom_20",
-        "mom_60",
-        "ma_20",
-        "ma_60",
-        "volume_ratio_20",
-    )
+    assert spec.sort_spec == (("score", False),)
+    assert spec.use_index_timing is True
+    assert spec.use_board_timing is False
+    assert spec.use_market_features is False
+    assert spec.market_rank_specs == ()

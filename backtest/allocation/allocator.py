@@ -13,7 +13,7 @@ from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
 )
-from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
 from core.logging import log_info, log_warn
@@ -22,9 +22,8 @@ from core.output_utils import is_fast_pipeline
 from core.caching.price_data_cache import PriceDataCache
 from ..constraints import HardRuleConstraint, DiversifyConstraint
 
-from ..context import BacktestContext
 from ..portfolio_signals import prepare_portfolio_signals
-from ..results import AllocationBuildResult
+from ..pipeline_result import AllocationBuildResult
 from .reentry_policy import EmptyReentryController
 
 
@@ -231,9 +230,13 @@ def _resolve_segment_end(
     natural_sell_idx = int(sell_pos_arr[next_sell_ptr])
     if natural_sell_idx > last_allowed_idx:
         return last_allowed_idx, True
-    if str(sell_timing).strip().lower() == "next_open" and natural_sell_idx < last_allowed_idx:
-        natural_sell_idx += 1
-    elif str(sell_timing).strip().lower() == "signal_close":
+    sell_timing_norm = str(sell_timing).strip().lower()
+    if sell_timing_norm == "next_open":
+        if natural_sell_idx < last_allowed_idx:
+            natural_sell_idx += 1
+        else:
+            return last_allowed_idx, True
+    elif sell_timing_norm == "signal_close":
         entry_idx = idx if str(buy_timing).strip().lower() == "signal_close" else idx + 1
         if natural_sell_idx == entry_idx and (bool(shift_t1_sell) or (not bool(allow_intraday))):
             shifted_idx = natural_sell_idx + 1
@@ -259,7 +262,7 @@ def _write_assigned_segment(
         last_row["close"] = meta["close"][idx]
         last_row["high"] = meta["high"][idx]
         last_row["low"] = meta["low"][idx]
-        last_row[SIGNAL_COL_DIRECTION] = meta["dir"][idx]
+        last_row[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
         volume_arr = meta["volume"]
         last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
         if seg_end > idx:
@@ -277,6 +280,7 @@ def _write_assigned_segment(
         idx,
         seg_end,
         force_sell_at_end=force_sell_at_end,
+        force_buy_at_start=True,
     )
 
 
@@ -319,6 +323,7 @@ def _append_segment_rows(
     end: int,
     *,
     force_sell_at_end: bool = False,
+    force_buy_at_start: bool = False,
 ) -> None:
     """Append rows for positions [start, end] from cached price-meta arrays."""
     dates = meta["dates"]
@@ -333,6 +338,8 @@ def _append_segment_rows(
     if volume_arr is None:
         for pos in range(start, end + 1):
             dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+            if force_buy_at_start and pos == start:
+                dir_val = DIRECTION_BUY
             if force_sell_at_end and pos != end and dir_val == DIRECTION_SELL:
                 dir_val = None
             append_row(
@@ -350,6 +357,8 @@ def _append_segment_rows(
         return
     for pos in range(start, end + 1):
         dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+        if force_buy_at_start and pos == start:
+            dir_val = DIRECTION_BUY
         if force_sell_at_end and pos != end and dir_val == DIRECTION_SELL:
             dir_val = None
         append_row(
@@ -568,7 +577,15 @@ def _build_price_meta(
         raise DataValidationError(
             f"{code}: price_df.trade_date 必须严格升序且唯一，无法使用 searchsorted 构造价格索引。"
         )
-    dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
+    dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=True)
+    if SIGNAL_COL_SELL in price_df.columns:
+        sell_mask = price_df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool, copy=False)
+        sell_pos = np.flatnonzero(sell_mask)
+        if sell_pos.size and not bool(np.all(dirs[sell_pos] == DIRECTION_SELL)):
+            dirs = np.asarray(dirs, dtype=object).copy()
+            dirs[sell_mask] = DIRECTION_SELL
+    else:
+        sell_pos = np.flatnonzero(dirs == DIRECTION_SELL)
     meta = {
         "dates": dates,
         "stock_codes": price_df[COL_STOCK_CODE].to_numpy(copy=False),
@@ -578,7 +595,7 @@ def _build_price_meta(
         "low": price_df["low"].to_numpy(copy=False),
         "dir": dirs,
         "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
-        "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
+        "sell_pos": sell_pos,
         "last_idx": int(len(price_df) - 1),
         "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
         "stock_name": (
@@ -728,18 +745,14 @@ def build_trade_segments(
     trade_days: Optional[pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     execution_policy=None,
-    ctx: BacktestContext | None = None,
     cfg=None,
     spec=None,
+    runtime_cache=None,
 ) -> AllocationBuildResult:
-    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
     if execution_policy is None:
-        raise DataValidationError(
-            "execution_policy 不能为空：请显式传入 execution_policy（或提供包含 execution_policy 的 ctx）。"
-        )
-    cfg = cfg or getattr(ctx, "cfg", None)
+        raise DataValidationError("execution_policy 不能为空：请显式传入 execution_policy。")
     if cfg is None:
-        raise DataValidationError("build_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
+        raise DataValidationError("build_trade_segments 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
 
@@ -748,9 +761,8 @@ def build_trade_segments(
     if signal_df is None or signal_df.empty:
         raise DataValidationError("未提供 signal_df：请使用 run_signal_pipeline(return_data=True) 传入本次回测的 TopN。")
 
-    spec = spec or getattr(ctx, "spec", None)
     if spec is None:
-        raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
+        raise DataValidationError("build_trade_segments 需要显式传入 spec。")
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
     stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
@@ -811,7 +823,7 @@ def build_trade_segments(
 
     price_cache = PriceDataCache(
         cfg=cfg,
-        runtime_cache=getattr(ctx, "runtime_cache", None),
+        runtime_cache=runtime_cache,
         frames=price_frames,
         use_runtime_cache=True,
         allow_missing=allow_missing_stock_data,
@@ -864,6 +876,9 @@ def build_trade_segments(
     append_empty_slot_row = _append_empty_slot_row
     finalize_slot_for_day = _finalize_slot_for_day
     prepare_day_slots_for_assignment = _prepare_day_slots_for_assignment
+    shift_t1_sell = bool(getattr(execution_policy, "shift_t1_sell", False))
+    allow_intraday = bool(getattr(execution_policy, "allow_intraday", False))
+
     def resolve_segment_end(meta, *, idx, last_allowed_idx, sell_timing):
         return _resolve_segment_end(
             meta,
@@ -871,9 +886,10 @@ def build_trade_segments(
             last_allowed_idx=last_allowed_idx,
             sell_timing=sell_timing,
             buy_timing=buy_timing,
-            shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
-            allow_intraday=bool(getattr(execution_policy, "allow_intraday", False)),
+            shift_t1_sell=shift_t1_sell,
+            allow_intraday=allow_intraday,
         )
+
     select_next_candidate_signal = _select_next_candidate_signal
     apply_assigned_candidate = _apply_assigned_candidate
     write_assigned_segment = _write_assigned_segment
@@ -1058,8 +1074,6 @@ def build_trade_segments(
         "group_cap_relax_assign": int(group_cap_relax_assign),
     }
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
-    for frame in out.values():
-        frame.attrs["allocation_diagnostics"] = dict(diagnostics)
 
     _log_constraint_summary(
         skip_missing_price=skip_missing_price,

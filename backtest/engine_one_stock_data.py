@@ -4,8 +4,6 @@ Data/window/output helpers for the single-stock backtest pipeline.
 from __future__ import annotations
 
 from collections.abc import Mapping
-import os
-from pathlib import Path
 import time
 from typing import Any
 
@@ -124,29 +122,6 @@ def _collect_warmup_shortfall(
         "actual_start": actual_start_str,
         "actual_end": actual_end_str,
     }
-
-
-def _write_signal_and_price_outputs(
-    *,
-    cfg,
-    write_outputs: bool,
-    stock_code: str,
-    signal_payload: pd.DataFrame,
-    df_price: pd.DataFrame,
-) -> None:
-    if write_outputs:
-        os.makedirs(cfg.paths.signal_data, exist_ok=True)
-        signal_payload.to_csv(
-            str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
-            index=False,
-        )
-
-    if write_outputs:
-        os.makedirs(cfg.paths.stock_data, exist_ok=True)
-        df_price.to_csv(
-            str(Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"),
-            index=False,
-        )
 
 
 def _parse_trade_day_yyyymmdd(value: str) -> pd.Timestamp:
@@ -298,5 +273,4 @@ __all__ = [
     "_resolve_trade_calendar_warn_ratio",
     "_resolve_trade_window",
     "_slice_mapping_price_cache_frame",
-    "_write_signal_and_price_outputs",
 ]

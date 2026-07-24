@@ -52,6 +52,20 @@ def test_price_frame_cache_helpers_normalize_codes_and_slice_dates() -> None:
     assert sliced.index.tolist() == [0, 1]
 
 
+def test_price_frame_cache_slice_falls_back_for_unsorted_dates() -> None:
+    df = _price_frame().iloc[[2, 0, 1]].reset_index(drop=True)
+
+    sliced = slice_price_frame_by_date(
+        df,
+        stock_code="AAA.SZ",
+        start_date="20240103",
+        end_date="20240104",
+    )
+
+    assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240104", "20240103"]
+    assert sliced["close"].tolist() == [11.1, 10.6]
+
+
 def test_price_frame_cache_slice_requires_trade_date() -> None:
     with pytest.raises(DataValidationError, match="price_cache 缺少 trade_date"):
         slice_price_frame_by_date(
@@ -140,6 +154,44 @@ def test_shared_price_frame_cache_preserves_extra_numeric_price_fields() -> None
         assert sliced["net_amount"].tolist() == [1500.0]
         assert sliced["net_amount_rate"].tolist() == [12.0]
         assert "net_amount_rate" in cache.columns_for("AAA.SZ")
+    finally:
+        cache.cleanup()
+
+
+def test_shared_price_frame_cache_preserves_all_nan_numeric_feature_fields() -> None:
+    frame = _price_frame("AAA.SZ").assign(
+        ma_fast=[None, 10.2, 10.4],
+        ma_mid=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
+        ma_slow=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
+    )
+    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    try:
+        sliced = cache.slice_df("AAA.SZ", "20240102", "20240104")
+
+        assert sliced is not None
+        assert str(sliced["ma_mid"].dtype) == "float64"
+        assert str(sliced["ma_slow"].dtype) == "float64"
+        assert sliced["ma_mid"].isna().all()
+        assert sliced["ma_slow"].isna().all()
+        assert sliced["ma_mid"].tolist() != [None, None, None]
+    finally:
+        cache.cleanup()
+
+
+def test_shared_price_frame_cache_preserves_extra_object_price_fields() -> None:
+    frame = _price_frame("AAA.SZ").assign(
+        sector=["growth", "value", "growth"],
+        regime=["risk_on", None, "risk_off"],
+    )
+    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    try:
+        sliced = cache.slice_df("AAA.SZ", "20240103", "20240104")
+
+        assert sliced is not None
+        assert sliced["sector"].tolist() == ["value", "growth"]
+        assert sliced["regime"].tolist() == [None, "risk_off"]
+        assert "sector" in cache.columns_for("AAA.SZ")
+        assert "regime" in cache.columns_for("AAA.SZ")
     finally:
         cache.cleanup()
 

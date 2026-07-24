@@ -10,6 +10,9 @@ class BaseStrategy(ABC):
     """策略基类 - 所有策略必须实现此接口"""
 
     STRATEGY_META: Dict[str, Any] = {}
+    STRATEGY_SEMANTICS: Dict[str, Any] = {}
+    STRATEGY_DESCRIPTION: Dict[str, Any] = {}
+    STRATEGY_LIMITS: Dict[str, Any] = {}
 
     @abstractmethod
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -21,8 +24,9 @@ class BaseStrategy(ABC):
 
         输出:
             df: DataFrame，必须包含 buy_signal_raw/sell_signal_raw（仅原始信号）
-                同时包含 direction（"buy"/"sell"/""）
                 sort_spec 对应排序指标列必需
+
+        标准 direction/buy_signal/sell_signal 由框架状态机统一生成，策略不得手写。
         """
         pass
 

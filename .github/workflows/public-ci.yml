@@ -1,0 +1,72 @@
+name: public-ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  public-package:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package
+        run: |
+          python -m pip install pip setuptools wheel -c constraints-ci.txt
+          python -m pip install -e .[dev] -c constraints-ci.txt
+
+      - name: Lint public surface
+        run: python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/benchmark_public_api.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
+
+      - name: Type check public package
+        run: python -m mypy src/jshs
+
+      - name: Public tests and coverage
+        run: python -m pytest tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
+
+      - name: Public hygiene audit
+        run: python tools/audit_public_hygiene.py
+
+      - name: Sample data audit
+        run: python tools/audit_sample_data.py
+
+      - name: Release version check
+        run: python tools/check_release_version.py
+
+      - name: Public benchmark smoke
+        run: python tools/benchmark_public_api.py --runs 3 --warmups 1 --repeat-factor 3 --json-out output/public_benchmark_ci.json
+
+      - name: Export public repo snapshot
+        run: python tools/export_public_repo.py --target output/public_repo_ci
+
+      - name: Public snapshot smoke
+        run: python tools/smoke_public_snapshot.py --target output/public_repo_smoke_ci
+
+      - name: Quickstart
+        run: |
+          python examples/quickstart.py
+          python examples/custom_strategy.py
+          python examples/cross_sectional_rank.py
+
+      - name: Doctor
+        run: python -m jshs.doctor
+
+      - name: Build package
+        run: python -m build --outdir dist_public
+
+      - name: Check release artifacts
+        run: python tools/check_release_artifacts.py dist_public
+
+      - name: Installed wheel smoke
+        run: python tools/smoke_installed_wheel.py

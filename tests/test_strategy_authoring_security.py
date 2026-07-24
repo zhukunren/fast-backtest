@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from data.data_loader import _quote_sql_identifier
-from strategy_authoring.security import validate_strategy_code_security
+from tools.strategy_authoring.security import validate_strategy_code_security
 
 
 pytestmark = pytest.mark.unit

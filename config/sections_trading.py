@@ -6,7 +6,7 @@ from __future__ import annotations
 import configparser
 
 from .loader_utils import pick_bool, pick_float, pick_int, pick_text
-from .models import PortfolioConfig, TradeConstraintConfig, TransactionCostConfig
+from .models import FixedRebalanceConfig, PortfolioConfig, TradeConstraintConfig, TransactionCostConfig
 
 _PORTFOLIO_SECTION = "portfolio"
 _PORTFOLIO_SIGNAL_ALLOCATION_SECTION = "portfolio_signal_allocation"
@@ -130,7 +130,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             _PORTFOLIO_SECTION,
             "engine",
             env="PORTFOLIO_ENGINE",
-            fallback="legacy",
+            fallback="slot_broker",
             lower=True,
         ),
         empty_reentry_mode=_pick_section_text(
@@ -244,6 +244,82 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             fallback="100",
             default=100,
         ),
+        force_close_mode=_pick_section_text(
+            parser,
+            _PORTFOLIO_SECTION,
+            "force_close_mode",
+            env="PORTFOLIO_FORCE_CLOSE_MODE",
+            fallback="mark_to_market",
+            lower=True,
+        ),
+    )
+
+
+def build_fixed_rebalance(parser: configparser.ConfigParser) -> FixedRebalanceConfig:
+    section = "fixed_rebalance"
+    return FixedRebalanceConfig(
+        target_weights=_pick_section_text(
+            parser,
+            section,
+            "target_weights",
+            env="FIXED_REBALANCE_TARGET_WEIGHTS",
+            fallback="",
+        ),
+        symbol_type=_pick_section_text(
+            parser,
+            section,
+            "symbol_type",
+            env="FIXED_REBALANCE_SYMBOL_TYPE",
+            fallback="stock",
+            lower=True,
+        ),
+        rebalance_frequency=_pick_section_text(
+            parser,
+            section,
+            "rebalance_frequency",
+            env="FIXED_REBALANCE_FREQUENCY",
+            fallback="month_start",
+            lower=True,
+        ),
+        rebalance_dates=_pick_section_text(
+            parser,
+            section,
+            "rebalance_dates",
+            env="FIXED_REBALANCE_DATES",
+            fallback="",
+        ),
+        buy_price_col=_pick_section_text(
+            parser,
+            section,
+            "buy_price_col",
+            env="FIXED_REBALANCE_BUY_PRICE_COL",
+            fallback="open",
+            lower=True,
+        ),
+        sell_price_col=_pick_section_text(
+            parser,
+            section,
+            "sell_price_col",
+            env="FIXED_REBALANCE_SELL_PRICE_COL",
+            fallback="open",
+            lower=True,
+        ),
+        mark_price_col=_pick_section_text(
+            parser,
+            section,
+            "mark_price_col",
+            env="FIXED_REBALANCE_MARK_PRICE_COL",
+            fallback="close",
+            lower=True,
+        ),
+        normalize_weights=_pick_section_bool(
+            parser,
+            section,
+            "normalize_weights",
+            env="FIXED_REBALANCE_NORMALIZE_WEIGHTS",
+            fallback="0",
+            default=False,
+        ),
     )
 
 
@@ -309,6 +385,7 @@ def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstrain
 
 
 __all__ = [
+    "build_fixed_rebalance",
     "build_portfolio",
     "build_trade_constraints",
     "build_transaction_cost",

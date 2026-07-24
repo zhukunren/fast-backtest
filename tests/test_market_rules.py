@@ -15,7 +15,9 @@ from core.constants import LIMIT_UP_PCT_ST, LIMIT_UP_PERCENT_ST
 from trading.market_rules import (
     infer_limit_pct,
     infer_limit_percent_series,
+    limit_price,
     register_st_codes,
+    round_price_to_tick,
     resolve_main_limit_percent,
 )
 
@@ -58,11 +60,23 @@ def test_resolve_main_limit_percent_accepts_injected_config_loader() -> None:
     assert np.isclose(resolve_main_limit_percent(cfg=cfg), 12.3)
 
 
+def test_limit_price_rounds_to_a_share_tick() -> None:
+    assert np.isclose(limit_price(10.03, 0.1, side="up"), 11.03)
+    assert np.isclose(limit_price(10.03, 0.1, side="down"), 9.03)
+
+
+def test_round_price_to_tick_supports_adverse_slippage_rounding() -> None:
+    assert np.isclose(round_price_to_tick(10.001, mode="up"), 10.01)
+    assert np.isclose(round_price_to_tick(10.009, mode="down"), 10.00)
+
+
 def main() -> int:
     try:
         test_infer_limit_pct_with_stock_name()
         test_infer_limit_series_with_name_fallback()
         test_infer_limit_series_with_registered_codes()
+        test_limit_price_rounds_to_a_share_tick()
+        test_round_price_to_tick_supports_adverse_slippage_rounding()
         print("[OK] market rules")
         return 0
     except AssertionError as e:

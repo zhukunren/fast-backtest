@@ -9,6 +9,14 @@ import pandas as pd
 
 
 @dataclass(frozen=True, slots=True)
+class PositionAccountingResult:
+    frame: pd.DataFrame
+    cost_summary: dict[str, object] | None = None
+    orders_df: pd.DataFrame | None = None
+    fills_df: pd.DataFrame | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class NetValueMergeResult:
     merged_df: pd.DataFrame
     processed_dfs: dict[str, pd.DataFrame]
@@ -19,6 +27,8 @@ class NetValueMergeResult:
     cost_summary_df: pd.DataFrame | None = None
     portfolio_orders_df: pd.DataFrame | None = None
     portfolio_fills_df: pd.DataFrame | None = None
+    risk_orders_df: pd.DataFrame | None = None
+    risk_fills_df: pd.DataFrame | None = None
 
 
-__all__ = ["NetValueMergeResult"]
+__all__ = ["NetValueMergeResult", "PositionAccountingResult"]

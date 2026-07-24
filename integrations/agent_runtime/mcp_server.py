@@ -254,7 +254,7 @@ def dispatch_tool_call(tool_name: str, arguments: dict[str, Any] | None = None) 
     if tool_name == "run_offline_smoke":
         request_payload = {
             "tool": "run_offline_smoke",
-            "module": "strategies.builtin.offline_smoke",
+            "module": "strategy_library.builtin.offline_smoke",
             "start_time": "20250102",
             "end_time": "20250331",
             "profile_timing": bool(arguments.get("profile_timing", False)),

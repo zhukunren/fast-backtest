@@ -9,6 +9,7 @@ from core.invariants import ensure_trade_date_normalized
 
 from .broker.engine import _max_affordable_buy_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from trading.lot_rules import normalize_sell_qty
 
 
 _FILL_COLUMNS = [
@@ -111,21 +112,24 @@ def build_slot_broker_risk_orders(risk_fills_df: pd.DataFrame | None) -> pd.Data
 
 
 def build_slot_broker_orders_and_fills(
-    processed_dfs: dict[str, pd.DataFrame] | None,
+    *,
+    slot_orders: dict[str, pd.DataFrame] | None,
+    slot_fills: dict[str, pd.DataFrame] | None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    if not isinstance(processed_dfs, dict) or not processed_dfs:
+    order_map = slot_orders if isinstance(slot_orders, dict) else {}
+    fill_map = slot_fills if isinstance(slot_fills, dict) else {}
+    slot_ids = sorted(set(order_map) | set(fill_map), key=str.casefold)
+    if not slot_ids:
         return _empty_order_df(), _empty_fill_df()
 
     fill_frames: list[pd.DataFrame] = []
     order_frames: list[pd.DataFrame] = []
-    for slot_id, processed_df in sorted(processed_dfs.items(), key=lambda item: str(item[0]).casefold()):
-        if not isinstance(processed_df, pd.DataFrame):
-            continue
-        slot_fills_df = processed_df.attrs.get("slot_fills_df") if hasattr(processed_df, "attrs") else None
+    for slot_id in slot_ids:
+        slot_fills_df = fill_map.get(slot_id)
         normalized = _normalize_slot_fill_frame(str(slot_id), slot_fills_df)
         if not normalized.empty:
             fill_frames.append(normalized)
-        slot_orders_df = processed_df.attrs.get("slot_orders_df") if hasattr(processed_df, "attrs") else None
+        slot_orders_df = order_map.get(slot_id)
         normalized_orders = _normalize_slot_order_frame(str(slot_id), slot_orders_df)
         if not normalized_orders.empty:
             order_frames.append(normalized_orders)
@@ -318,6 +322,7 @@ def build_slot_broker_risk_fills(
     *,
     raw_processed_dfs: dict[str, pd.DataFrame] | None,
     risk_processed_dfs: dict[str, pd.DataFrame] | None,
+    strategy_fills_dfs: dict[str, pd.DataFrame] | None,
     initial_slot_capital: float,
     lot_size: int,
     allow_partial_fill: bool,
@@ -326,6 +331,7 @@ def build_slot_broker_risk_fills(
 ) -> pd.DataFrame:
     if not isinstance(raw_processed_dfs, dict) or not isinstance(risk_processed_dfs, dict):
         return pd.DataFrame()
+    strategy_fills = strategy_fills_dfs if isinstance(strategy_fills_dfs, dict) else {}
 
     risk_rows: list[dict[str, object]] = []
     risk_order_idx = int(starting_order_index)
@@ -338,7 +344,7 @@ def build_slot_broker_risk_fills(
         if "effective_position_ratio" not in risk_df.columns:
             continue
 
-        fills_by_date = _normalize_strategy_slot_fills(raw_df.attrs.get("slot_fills_df") if hasattr(raw_df, "attrs") else None)
+        fills_by_date = _normalize_strategy_slot_fills(strategy_fills.get(slot_id))
         snapshot_by_date = _build_slot_snapshot_by_date(raw_df)
         shadow_qty: dict[str, int] = {}
         shadow_cash = float(initial_slot_capital)
@@ -383,7 +389,12 @@ def build_slot_broker_risk_fills(
             desired_qty: dict[str, int] = {}
             for code, item in raw_positions.items():
                 qty = int(item["qty"])
-                target_qty = int((qty * scale) // lot_size) * lot_size if lot_size > 1 else int(qty * scale)
+                target_qty = normalize_sell_qty(
+                    code,
+                    int(qty * scale),
+                    position_qty=qty,
+                    lot_size=lot_size,
+                )
                 target_qty = min(target_qty, qty)
                 if target_qty > 0:
                     desired_qty[code] = target_qty
@@ -465,6 +476,7 @@ def build_slot_broker_risk_fills(
                             lot_size=lot_size,
                             exec_price=exec_price,
                             cost_cfg=cost_cfg,
+                            stock_code=code,
                         )
                     else:
                         probe = _build_risk_fill_row(

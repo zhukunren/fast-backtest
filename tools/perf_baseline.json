@@ -1,30 +1,38 @@
 {
-  "timestamp": "2026-05-04T00:34:46",
+  "timestamp": "2026-07-08T16:13:05",
   "command": [
-    "C:\\Users\\11705\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "python",
     "tools/profile_backtest.py",
     "--case",
-    "offline_smoke",
-    "--json-out",
-    "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\output\\tools\\perf_smoke\\_tmp\\profile_20260504_003445.json"
+    "offline_smoke"
   ],
-  "elapsed_sec": 0.4885181999998167,
   "python": "3.12.5",
   "platform": "win32",
   "warmup_runs": 1,
+  "repeat_runs": 3,
   "profile": {
     "case": "offline_smoke",
-    "elapsed_sec": 0.07468510000035167,
-    "duration_sec": 0.05350184440612793,
+    "elapsed_sec": 0.09115769999334589,
+    "duration_sec": 0.04444694519042969,
     "signal_stock_count": 1,
     "final_net_value": 1.2451471702583727,
     "stage_timings_sec": {
-      "backtest_all_stocks": 0.013356199982808903,
-      "build_trade_segments": 0.002835199993569404,
-      "merge_net_value": 0.011128600017400458,
-      "run_signal_pipeline": 0.009142200025962666
-    }
+      "backtest_all_stocks": 0.009394199994858354,
+      "batch_collect_results": 0.008763899997575209,
+      "batch_worker_run_total": 0.008767299994360656,
+      "build_trade_segments": 0.0033591999963391572,
+      "merge_net_value": 0.017003999993903562,
+      "run_signal_pipeline": 0.012666499998886138
+    },
+    "setup_elapsed_sec": 0.028142000024672598,
+    "backtest_elapsed_sec": 0.05399159999797121,
+    "price_cache_mode": "memory"
   },
-  "comparison_elapsed_sec": 0.07468510000035167,
-  "comparison_source": "profile.elapsed_sec"
+  "comparison_elapsed_sec": 0.05399159999797121,
+  "comparison_source": "median_sample",
+  "comparison_peak_rss_bytes": 94523392,
+  "rss_comparison_source": "median_sample_peak",
+  "rss_baseline_timestamp": "2026-07-15T15:29:30",
+  "rss_baseline_sample_count": 7,
+  "rss_baseline_observed_max_bytes": 94720000
 }

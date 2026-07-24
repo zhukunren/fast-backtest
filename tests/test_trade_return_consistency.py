@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import (
     _apply_position_costs,
-    _attach_cost_summary,
+    _build_frame_cost_summary,
     _infer_exec_flags_from_trade_prices,
     add_position_and_returns,
     add_position_and_returns_cash,
@@ -149,7 +149,7 @@ def test_apply_position_costs_updates_daily_return_net_value_and_trade_return():
     assert np.isclose(out["trade_return"].iloc[1], 0.17612, rtol=1e-12, atol=1e-12)
 
 
-def test_attach_cost_summary_records_counts_and_cost_drag():
+def test_build_frame_cost_summary_records_counts_and_cost_drag():
     df = pd.DataFrame(
         {
             "net_value": [1.00, 0.96],
@@ -159,15 +159,13 @@ def test_attach_cost_summary_records_counts_and_cost_drag():
     buy_exec = pd.Series([True, False], dtype=bool)
     sell_exec = pd.Series([False, True], dtype=bool)
 
-    out = _attach_cost_summary(
+    summary = _build_frame_cost_summary(
         df,
         buy_exec=buy_exec,
         sell_exec=sell_exec,
         pre_net_value=1.00,
     )
 
-    assert out is df
-    summary = out.attrs["cost_summary"]
     assert summary["buy_cnt"] == 1
     assert summary["sell_cnt"] == 1
     assert np.isclose(summary["net_value_pre_cost"], 1.00, rtol=1e-12, atol=1e-12)

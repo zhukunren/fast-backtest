@@ -3,6 +3,8 @@ Pre-check tradability for merged buy signals.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
@@ -12,21 +14,115 @@ from core.constants import (
     DIRECTION_BUY,
     SIGNAL_COL_DIRECTION,
 )
-from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_ST
+from core.constants import (
+    FLOAT_TOLERANCE,
+    LIMIT_UP_PCT_BEIJING,
+    LIMIT_UP_PCT_CYTECH,
+    LIMIT_UP_PCT_ST,
+    PRICE_TICK_A_SHARE,
+)
 from core.logging import log_info, log_warn
 from trading.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
 from core.caching.price_data_cache import PriceDataCache
 from core.normalizers import normalize_direction_series
 
-def precheck_tradable(
+
+@dataclass(frozen=True, slots=True)
+class PrecheckResult:
+    frame: pd.DataFrame
+    diagnostics: dict[str, int | str | bool]
+
+
+def _buy_row_mask(group: pd.DataFrame) -> np.ndarray:
+    if "buy_signal" in group.columns or "buy_signal_raw" in group.columns:
+        buy_mask = pd.Series(False, index=group.index)
+        if "buy_signal" in group.columns:
+            buy_mask = buy_mask | group["buy_signal"].fillna(False).astype(bool)
+        if "buy_signal_raw" in group.columns:
+            buy_mask = buy_mask | group["buy_signal_raw"].fillna(False).astype(bool)
+        return buy_mask.to_numpy(dtype=bool)
+    if SIGNAL_COL_DIRECTION in group.columns:
+        directions = normalize_direction_series(group[SIGNAL_COL_DIRECTION])
+        return directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+    return np.ones(len(group), dtype=bool)
+
+
+def _drop_limit_locked_buys(
+    *,
+    code: str,
+    cons,
+    stock_name_arr: np.ndarray | None,
+    exec_pos: np.ndarray,
+    prev_close: np.ndarray,
+    low: np.ndarray,
+    close: np.ndarray,
+    active_mask: np.ndarray,
+    valid_positions: np.ndarray,
+    keep_mask: np.ndarray,
+) -> int:
+    code_upper = code.upper().strip()
+    code_no_suffix = code_upper.split(".")[0]
+    is_beijing = code_upper.endswith(".BJ") or code_no_suffix.startswith("BJ")
+    is_science = code_no_suffix.startswith("688") or code_no_suffix.startswith("689")
+    is_growth = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
+    if is_science or is_growth:
+        up_pct = np.full(len(valid_positions), LIMIT_UP_PCT_CYTECH, dtype="float64")
+    elif is_beijing:
+        up_pct = np.full(len(valid_positions), LIMIT_UP_PCT_BEIJING, dtype="float64")
+    elif is_st_stock(code_upper):
+        up_pct = np.full(len(valid_positions), LIMIT_UP_PCT_ST, dtype="float64")
+    else:
+        up_pct = np.full(len(valid_positions), cons.limit_up_pct, dtype="float64")
+        if stock_name_arr is not None:
+            st_name_mask = (
+                pd.Series(stock_name_arr[exec_pos], dtype=object)
+                .astype(str)
+                .str.strip()
+                .str.match(_ST_NAME_RE, na=False)
+                .to_numpy(dtype=bool)
+            )
+            if st_name_mask.any():
+                up_pct[st_name_mask] = LIMIT_UP_PCT_ST
+    raw_limit_up = prev_close * (1.0 + up_pct)
+    limit_up = np.floor(raw_limit_up / PRICE_TICK_A_SHARE + 0.5 + 1e-12) * PRICE_TICK_A_SHARE
+    locked = (
+        active_mask
+        & (prev_close > 0)
+        & (low >= (limit_up - FLOAT_TOLERANCE))
+        & (close >= (limit_up - FLOAT_TOLERANCE))
+    )
+    locked_count = int(locked.sum())
+    if locked_count:
+        keep_mask[valid_positions[locked]] = False
+    return locked_count
+
+
+def _log_precheck_diagnostics(diagnostics: dict[str, int | str | bool]) -> None:
+    messages = (
+        ("warn_missing_price", "缺行情/缺next_bar 放行"),
+        ("drop_missing_price", "缺行情/缺next_bar 过滤"),
+        ("drop_no_trade", "停牌/无量过滤"),
+        ("drop_limit", "涨停过滤"),
+        ("warn_exception", "异常放行"),
+    )
+    parts = [
+        f"{label} {int(diagnostics[key])}"
+        for key, label in messages
+        if int(diagnostics[key]) > 0
+    ]
+    if parts:
+        log_info("预检结果：" + "，".join(parts) + "。")
+
+
+def precheck_tradable_result(
     df: pd.DataFrame,
     *,
     cfg=None,
     price_frames: dict[str, pd.DataFrame] | None = None,
     execution_policy=None,
     runtime_cache=None,
-) -> pd.DataFrame:
+) -> PrecheckResult:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
@@ -38,7 +134,14 @@ def precheck_tradable(
         raise ValueError("precheck_tradable 需要显式传入 cfg。")
     cons = cfg.trade_constraints
     if not (cfg.run.precheck_tradable_topn and cons):
-        return df
+        return PrecheckResult(
+            frame=df,
+            diagnostics={
+                "enabled": False,
+                "input_rows": int(len(df)),
+                "output_rows": int(len(df)),
+            },
+        )
     buy_timing = str(
         getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", "next_open")) or ""
     ).strip().lower() or "next_open"
@@ -84,18 +187,7 @@ def precheck_tradable(
             if "stock_name" in price_df.columns and len(price_df) > 0:
                 p_stock_name_arr = price_df["stock_name"].to_numpy(dtype=object, copy=False)
             # 仅对 buy 行做逐行判断，减少 Python 开销
-            if "buy_signal" in g.columns or "buy_signal_raw" in g.columns:
-                buy_mask = pd.Series(False, index=g.index)
-                if "buy_signal" in g.columns:
-                    buy_mask = buy_mask | g["buy_signal"].fillna(False).astype(bool)
-                if "buy_signal_raw" in g.columns:
-                    buy_mask = buy_mask | g["buy_signal_raw"].fillna(False).astype(bool)
-                is_buy = buy_mask.to_numpy(dtype=bool)
-            elif SIGNAL_COL_DIRECTION in g.columns:
-                dirs = normalize_direction_series(g[SIGNAL_COL_DIRECTION])
-                is_buy = dirs.eq(DIRECTION_BUY).to_numpy(dtype=bool)
-            else:
-                is_buy = np.ones(len(g), dtype=bool)
+            is_buy = _buy_row_mask(g)
 
             if not is_buy.any():
                 filtered.append(g)
@@ -185,43 +277,18 @@ def precheck_tradable(
                     active_mask = active_mask & ~no_trade
 
                 if cons.enable_limit and active_mask.any():
-                    code_upper = code.upper().strip()
-                    code_no_suffix = code_upper.split(".")[0]
-                    is_bj = code_upper.endswith(".BJ") or code_no_suffix.startswith("BJ")
-                    is_kc = code_no_suffix.startswith("688") or code_no_suffix.startswith("689")
-                    is_cy = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
-                    is_st_code = is_st_stock(code_upper)
-
-                    if is_kc or is_cy:
-                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_CYTECH, dtype="float64")
-                    elif is_bj:
-                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_BEIJING, dtype="float64")
-                    elif is_st_code:
-                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_ST, dtype="float64")
-                    else:
-                        up_pct = np.full(len(vpos), cons.limit_up_pct, dtype="float64")
-                        if p_stock_name_arr is not None:
-                            name_vals = p_stock_name_arr[exec_pos]
-                            name_series = pd.Series(name_vals, dtype=object)
-                            st_name_mask = (
-                                name_series.astype(str)
-                                .str.strip()
-                                .str.match(_ST_NAME_RE, na=False)
-                                .to_numpy(dtype=bool)
-                            )
-                            if st_name_mask.any():
-                                up_pct[st_name_mask] = LIMIT_UP_PCT_ST
-
-                    flat = (
-                        (np.abs(open1 - high1) <= FLOAT_TOLERANCE)
-                        & (np.abs(high1 - low1) <= FLOAT_TOLERANCE)
-                        & (np.abs(low1 - close1) <= FLOAT_TOLERANCE)
+                    drop_limit += _drop_limit_locked_buys(
+                        code=code,
+                        cons=cons,
+                        stock_name_arr=p_stock_name_arr,
+                        exec_pos=exec_pos,
+                        prev_close=prev_close,
+                        low=low1,
+                        close=close1,
+                        active_mask=active_mask,
+                        valid_positions=vpos,
+                        keep_mask=keep_mask,
                     )
-                    limit_up = prev_close * (1.0 + up_pct)
-                    lock = active_mask & flat & (prev_close > 0) & (close1 >= (limit_up - FLOAT_TOLERANCE))
-                    if lock.any():
-                        drop_limit += int(lock.sum())
-                        keep_mask[vpos[lock]] = False
             g = g.loc[keep_mask].reset_index(drop=True)
             filtered.append(g)
         except Exception as exc:
@@ -233,7 +300,7 @@ def precheck_tradable(
             continue
 
     out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
-    out.attrs["precheck_diagnostics"] = {
+    diagnostics: dict[str, int | str | bool] = {
         "input_rows": int(len(df)),
         "output_rows": int(len(out)),
         "buy_timing": buy_timing,
@@ -244,20 +311,25 @@ def precheck_tradable(
         "drop_limit": int(drop_limit),
         "warn_exception": int(warn_exception),
     }
-    if any(x > 0 for x in [warn_missing_price, drop_missing_price, drop_no_trade, drop_limit, warn_exception]):
-        parts = []
-        if warn_missing_price:
-            parts.append(f"缺行情/缺next_bar 放行 {warn_missing_price}")
-        if drop_missing_price:
-            parts.append(f"缺行情/缺next_bar 过滤 {drop_missing_price}")
-        if drop_no_trade:
-            parts.append(f"停牌/无量过滤 {drop_no_trade}")
-        if drop_limit:
-            parts.append(f"涨停过滤 {drop_limit}")
-        if warn_exception:
-            parts.append(f"异常放行 {warn_exception}")
-        log_info("预检结果：" + "，".join(parts) + "。")
-    return out
+    _log_precheck_diagnostics(diagnostics)
+    return PrecheckResult(frame=out, diagnostics=diagnostics)
 
 
-__all__ = ["precheck_tradable"]
+def precheck_tradable(
+    df: pd.DataFrame,
+    *,
+    cfg=None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
+    execution_policy=None,
+    runtime_cache=None,
+) -> pd.DataFrame:
+    return precheck_tradable_result(
+        df,
+        cfg=cfg,
+        price_frames=price_frames,
+        execution_policy=execution_policy,
+        runtime_cache=runtime_cache,
+    ).frame
+
+
+__all__ = ["PrecheckResult", "precheck_tradable", "precheck_tradable_result"]

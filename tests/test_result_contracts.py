@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from backtest.result import (
+    CurvePayload,
+    LedgerExecutionArtifacts,
+    RUN_RESULT_SCHEMA_VERSION,
+    compute_curve_metrics,
+)
+from tests_support.run_result_factory import curve_result, ledger_execution
+
+pytestmark = pytest.mark.unit
+
+
+def test_curve_metrics_require_standard_sum_net_value_column() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "net_value": [1.0],
+        }
+    )
+
+    assert compute_curve_metrics(frame) is None
+
+
+def test_curve_result_uses_schema_v2_discriminated_payload() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    result = curve_result(equity_curve=frame, signal_stock_count=3)
+
+    assert result.schema_version == RUN_RESULT_SCHEMA_VERSION == 2
+    assert result.request.mode == "curve"
+    assert result.request.signal_stock_count == 3
+    assert isinstance(result.payload, CurvePayload)
+    assert result.payload.equity_curve is frame
+    assert result.payload.metrics is not None
+    assert result.payload.metrics.final_net_value == pytest.approx(1.1)
+
+
+def test_ledger_artifacts_expose_rejections_and_daily_state_directly() -> None:
+    curve = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "sum_net_value": [1.0],
+        }
+    )
+    rejections = pd.DataFrame({"reason_code": ["partial_fill_volume_cap"]})
+    daily_state = pd.DataFrame({"active_position_count": [1]})
+    execution = ledger_execution(
+        equity_curve=curve,
+        rejections_df=rejections,
+        daily_state_df=daily_state,
+    )
+    result = curve_result(equity_curve=curve, engine_id="broker", execution=execution)
+
+    payload = result.payload
+    assert isinstance(payload, CurvePayload)
+    assert isinstance(payload.execution, LedgerExecutionArtifacts)
+    assert payload.execution.rejections_df is rejections
+    assert payload.execution.daily_state_df is daily_state
+
+
+def test_run_result_has_no_legacy_optional_container_accessors() -> None:
+    result = curve_result()
+
+    assert not hasattr(result, "artifacts")
+    assert not hasattr(result, "net_value_df_or_none")
+    assert not hasattr(result, "portfolio_fills_df_or_none")

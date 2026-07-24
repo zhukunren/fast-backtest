@@ -1,0 +1,39 @@
+# Public Repository Contract
+
+The public repository is the exported `jshs` package surface, not the full
+internal workspace.
+
+Generate it with:
+
+```powershell
+python tools\export_public_repo.py --target output\public_repo_check --clean
+python tools\smoke_public_snapshot.py --target output\public_repo_smoke
+```
+
+The exported repository must contain only these top-level areas:
+
+- `.github`
+- `docs/public`
+- `examples`
+- `src/jshs`
+- `tests`
+- `tools`
+- root governance and packaging files such as `README.md`, `LICENSE`,
+  `pyproject.toml`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `ROADMAP.md`, and `MANIFEST.in`
+
+It must not contain internal roots such as `app`, `backtest`, `config`, `core`,
+`data`, `integrations`, `projects`, `strategies`, `strategy_library`,
+`trading`, or `web`.
+
+## Publishing
+
+Use the exported snapshot as the source for a standalone public repository or a
+dedicated release branch such as `opensource-release`.
+
+Before pushing that repository or branch, run the snapshot smoke command above.
+It verifies linting, type checking, public tests, coverage, hygiene audits,
+sample-data audits, nested export, examples, package build, artifact checks, and
+installed-wheel behavior from the exported tree.
+
+Do not push the full internal workspace as the public repository.

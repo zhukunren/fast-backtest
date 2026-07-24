@@ -1,42 +1,51 @@
 # Docs Index
 
-当前文档只描述主项目的 V1 小系统事实。历史计划、旧审计和已废弃方向只从 `docs/archive/README.md` 或对应独立项目目录进入。
+Status: active
+Last verified: 2026-07-24
 
-## Active Entry Points
+本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
+快照不留在活动文档树中，需要时从 Git 历史取回。
 
-- `docs/ACTIVE_ENTRYPOINTS.md` - 日常最短入口和验证命令。
-- `docs/handbook.md` - 主项目使用手册：运行、配置、目录、策略、验证。
-- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前真实架构。
-- `docs/architecture/PROJECT_9_SCORE_READINESS.md` - 9 分目标边界、性能预算和剩余风险。
-- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - 仓库瘦身边界与防回潮规则。
-- `docs/validation/README.md` - 校验文档索引。
-- `docs/validation/pydantic.md` - Pydantic 数据校验说明。
-- `docs/validation/performance_budget.example.json` - 性能预算示例。
-- `tools/README.md` - 工具脚本速查。
-- `web/README.md` - Web 策略库说明。
-- `docs/archive/README.md` - 历史文档入口。
+## 从这里开始
 
-## 独立项目
+- `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
+- `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面和防回潮规则。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
+- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；包含无新增数据条件下的执行顺序、验证和交接模板。
 
-- `projects/engine_v2/README.md` - V2 独立项目入口。V2 不参与主项目 CLI、Web、配置或策略加载链。
-
-## 固定快速回归入口
+## 运行与验证
 
 ```powershell
-python tools/run_curated_regression.py --group unit
-python tools/run_curated_regression.py --group integration
-python tools/run_curated_regression.py --group e2e
-```
-
-`tools/run_curated_regression.py` 是固定快速回归入口的单点来源；需要查看底层 pytest 命令时使用 `--dry-run`。
-
-## 性能和 smoke
-
-```powershell
+python main.py
+python -m web
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
+```
+
+涉及热路径、行情切片、缓存、状态机、净值、批量调度或 panel 路径时追加：
+
+```powershell
 python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
-`tools/perf_smoke.py` 默认包含 warmup，降低 Windows 冷启动噪声。触及热路径时不要跳过 `hotpath_smoke`。
+固定回归组、完整门禁和各类专项验证以 `docs/handbook.md` 的“验证”章节为准，不在索引中
+复制维护。
+
+## 分类索引
+
+- `docs/architecture/README.md` - 当前架构、维护性债务和活动实施计划。
+- `docs/validation/README.md` - 数据、策略和长窗口验证协议。
+- `docs/agent/README.md` - Codex-only 策略工作流及兼容入口边界。
+- `docs/public/README.md` - `jshs` 公开包文档。
+- `docs/full/README.md` - 完整工作区交付说明。
+- `tools/README.md` - 工具脚本速查。
+- `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
+- `web/docs/README.md` - Web 子系统规则和发布证据索引。
+- `strategies/templates/README.md` - 策略模板与自检合同。
+
+## 历史与独立项目
+
+- `docs/archive/README.md` - 已删除历史文档的 Git 取回方法和替代入口。
+- `projects/engine_v2/README.md` - 独立 V2 项目，本轮不处理。
+- `projects/engine_v3/README.md` - 独立 V3 项目，本轮不处理。

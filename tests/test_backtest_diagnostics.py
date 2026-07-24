@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioArtifacts, PortfolioStageResult, SignalArtifacts
-from backtest.diagnostics import build_backtest_diagnostic_report
+from backtest.decisions import SignalDecisionArtifacts
+from backtest.reporting.diagnostics import build_backtest_diagnostic_report
+from tests_support.run_result_factory import ledger_execution, vectorized_execution
 
 
 pytestmark = pytest.mark.unit
@@ -67,15 +68,13 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        artifacts=PortfolioArtifacts(
-            signals=SignalArtifacts(
-                daily_summary_df=signal_daily_summary_df,
-            ),
-            stage=PortfolioStageResult(
-                return_date_with_returns_dict=return_date_with_returns_dict,
-                trade_segments_df=trade_segments_df,
-                trade_segments_summary_df=trade_segments_summary_df,
-            ),
+        decision_artifacts=SignalDecisionArtifacts(
+            daily_summary_df=signal_daily_summary_df,
+        ),
+        execution=vectorized_execution(
+            processed_frames=return_date_with_returns_dict,
+            trade_segments_df=trade_segments_df,
+            trade_segments_summary_df=trade_segments_summary_df,
         ),
         start_time="20240102",
         end_time="20240104",
@@ -126,10 +125,10 @@ def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segmen
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        artifacts=PortfolioArtifacts(
-            stage=PortfolioStageResult(
-                portfolio_fills_df=fills_df,
-                portfolio_daily_state_df=pd.DataFrame(
+        decision_artifacts=None,
+        execution=ledger_execution(
+            fills_df=fills_df,
+            daily_state_df=pd.DataFrame(
                     {
                         "trade_date": pd.to_datetime(["2024-01-02"]),
                         "active_position_count": [1],
@@ -137,7 +136,6 @@ def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segmen
                         "buying_power": [900.0],
                     }
                 ),
-            ),
         ),
         start_time="20240102",
         end_time="20240104",
@@ -176,13 +174,11 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        artifacts=PortfolioArtifacts(
-            signals=SignalArtifacts(
-                daily_summary_df=signal_daily_summary_df,
-            ),
-            stage=PortfolioStageResult(
-                trade_segments_summary_df=trade_segments_summary_df,
-            ),
+        decision_artifacts=SignalDecisionArtifacts(
+            daily_summary_df=signal_daily_summary_df,
+        ),
+        execution=vectorized_execution(
+            trade_segments_summary_df=trade_segments_summary_df,
         ),
         start_time="20240102",
         end_time="20240117",

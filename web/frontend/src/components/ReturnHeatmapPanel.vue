@@ -16,6 +16,7 @@ import {
 
 const props = defineProps<{
   data: NetValuePayload | null
+  embedded?: boolean
 }>()
 
 const granularity = ref<ReturnHeatmapGranularity>(DEFAULT_RETURN_HEATMAP_GRANULARITY)
@@ -40,10 +41,10 @@ watch(hasExcessSeries, value => {
 </script>
 
 <template>
-  <section class="panel">
+  <section class="panel" :class="{ 'embedded-panel': props.embedded }" :aria-label="props.embedded ? '收益热力图' : undefined">
     <header class="panel-head">
       <div>
-        <h2 class="panel-title">收益热力图</h2>
+        <h2 v-if="!props.embedded" class="panel-title">收益热力图</h2>
         <p class="panel-note">{{ panelNote }}</p>
       </div>
       <div class="detail-toolbar">

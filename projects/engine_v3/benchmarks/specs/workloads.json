@@ -35,7 +35,7 @@
         "fast_pipeline": true
       },
       "sample_observation": {
-        "strategy_module": "strategies.custom.grid_candidate",
+        "strategy_module": "strategy_library.custom.grid_candidate",
         "signal_stock_count": 1427,
         "actual_segment_trade_count": 493,
         "actual_segment_win_rate": 0.3711967545638945,
@@ -43,7 +43,7 @@
         "duration_sec": 35.6706919670105
       },
       "repro_commands": [
-        "python tools/multi_strategy_backtest.py --dir strategies/custom grid_candidate --keep-artifacts --output-dir output/tools/multi_strategy_custom_scan"
+        "python tools/multi_strategy_backtest.py --dir strategy_library/custom grid_candidate --keep-artifacts --output-dir output/tools/multi_strategy_custom_scan"
       ],
       "performance_metrics": [
         "elapsed_sec_cold",
@@ -93,7 +93,7 @@
         "portfolio_engine": "legacy"
       },
       "sample_observation": {
-        "sample_strategy_module": "strategies.validated.gen_1006",
+        "sample_strategy_module": "strategy_library.validated.gen_1006",
         "sample_signal_stock_count": 1847,
         "sample_actual_segment_trade_count": 309,
         "sample_final_net_value": 0.6078702741618153,
@@ -101,7 +101,7 @@
         "batch_evidence_family": "output/tools/multi_strategy_qualified_scan/run_meta/*.json"
       },
       "repro_commands": [
-        "python tools/multi_strategy_backtest.py --dir strategies/validated --keep-artifacts --output-dir output/tools/multi_strategy_qualified_scan"
+        "python tools/multi_strategy_backtest.py --dir strategy_library/validated --keep-artifacts --output-dir output/tools/multi_strategy_qualified_scan"
       ],
       "performance_metrics": [
         "elapsed_sec_cold",
@@ -152,7 +152,7 @@
         "portfolio_engine": "legacy"
       },
       "sample_observation": {
-        "strategy_module": "strategies.validated.ai_iterative_momentum",
+        "strategy_module": "strategy_library.validated.ai_iterative_momentum",
         "signal_stock_count": 1914,
         "actual_segment_trade_count": 1087,
         "actual_segment_win_rate": 0.44986200551977923,
@@ -160,7 +160,7 @@
         "duration_sec": 33.58105778694153
       },
       "repro_commands": [
-        "python tools/multi_strategy_backtest.py --dir strategies/validated ai_iterative_momentum --keep-artifacts --output-dir output/tools/multi_strategy_qualified_scan"
+        "python tools/multi_strategy_backtest.py --dir strategy_library/validated ai_iterative_momentum --keep-artifacts --output-dir output/tools/multi_strategy_qualified_scan"
       ],
       "performance_metrics": [
         "elapsed_sec_cold",
@@ -218,13 +218,13 @@
         "future_batch_runner": "pending"
       },
       "sample_observation": {
-        "sample_module": "strategies.generated.openclaw_demo_alpha",
+        "sample_module": "strategy_library.generated.openclaw_demo_alpha",
         "historical_validation_family": "output/tools/strategy_validation/20260409_*_openclaw_*",
         "historical_case_count": 5
       },
       "repro_commands": [
-        "python tools/validate_strategy.py --module strategies.generated.openclaw_demo_alpha",
-        "python tools/validate_strategy.py --module strategies.generated.focus_medium_frontier_i6"
+        "python tools/validate_strategy.py --module strategy_library.generated.openclaw_demo_alpha",
+        "python tools/validate_strategy.py --module strategy_library.generated.focus_medium_frontier_i6"
       ],
       "performance_metrics": [
         "candidate_count",

@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from integrations.agent_runtime.memory_store import record_experiment
 from integrations.agent_runtime.result_pack import DEFAULT_AGENT_RUNS_DIR, pack_run_result
 from integrations.openclaw import runtime as openclaw_runtime
 
@@ -19,7 +18,7 @@ from integrations.openclaw import runtime as openclaw_runtime
 TEMPLATE_PATHS = {
     "basic": ROOT / "strategies" / "templates" / "template.py",
 }
-GENERATED_DIR = ROOT / "strategies" / "generated"
+GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_PROTOCOL_PATH = ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
 SUMMARY_ARTIFACT_NAME = "summary.json"
 METRICS_ARTIFACT_NAME = "metrics.json"
@@ -55,7 +54,7 @@ def slugify_strategy_name(name: str) -> str:
 
 def build_generated_module_name(strategy_name: str) -> str:
     slug = slugify_strategy_name(strategy_name)
-    return f"strategies.generated.agent_{slug}"
+    return f"strategy_library.generated.agent_{slug}"
 
 
 def module_to_path(module_name: str) -> Path:
@@ -323,7 +322,7 @@ def _classify_backtest_failure(result: dict[str, Any]) -> dict[str, Any]:
                 "re-run backtest after the strategy module imports cleanly",
             ],
         }
-    if "run_portfolio_backtest_result:" in lowered_reason:
+    if "run_backtest:" in lowered_reason:
         return {
             "error_stage": "runtime",
             "error_code": "backtest_execution_failed",
@@ -784,14 +783,11 @@ def run_backtest(
         )
         final_result["pack_result"] = pack_result
     if record_memory:
-        memory_result = record_experiment(
-            backtest_result=final_result,
-            validation_result=validation_result,
-            request=request,
-            pack_result=pack_result,
-            memory_root=memory_root,
-        )
-        final_result["memory_result"] = memory_result
+        final_result["memory_result"] = {
+            "ok": False,
+            "status": "removed_use_codex_campaign_sqlite",
+            "memory_root": str(memory_root or ""),
+        }
     return final_result
 
 
@@ -809,8 +805,18 @@ def run_offline_smoke(
 
     run = run_offline_smoke_backtest(profile_timing=profile_timing)
     result = run.result
-    net_value_df = result.net_value_df_or_none()
-    summary_df = result.summary_df_or_none()
+    from backtest.decisions import SignalDecisionArtifacts
+    from backtest.result import CurvePayload
+
+    payload = result.payload
+    net_value_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
+    summary_df = (
+        payload.decision_artifacts.backtest_summary_df
+        if isinstance(payload, CurvePayload)
+        and isinstance(payload.decision_artifacts, SignalDecisionArtifacts)
+        else None
+    )
+    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
     trade_date_start = None
     trade_date_end = None
     if net_value_df is not None and not net_value_df.empty and "trade_date" in net_value_df.columns:
@@ -822,8 +828,8 @@ def run_offline_smoke(
         "ok": True,
         "adapter": "agent_runtime",
         "backing_runtime": "tests_support.offline_smoke_support",
-        "mode": result.mode,
-        "module": "strategies.builtin.offline_smoke",
+        "mode": result.request.mode,
+        "module": "strategy_library.builtin.offline_smoke",
         "run_id": run_id,
         "status": "completed",
         "reason": "",
@@ -831,19 +837,21 @@ def run_offline_smoke(
         "end_time": "20250331",
         "log_path": "",
         "run_meta_dir": "",
-        "final_net_value": result.final_net_value,
-        "max_drawdown": result.max_drawdown,
-        "signal_stock_count": result.signal_stock_count,
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
+        "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+        "signal_stock_count": result.request.signal_stock_count,
         "duration_sec": result.duration_sec,
         "net_value_rows": int(len(net_value_df)) if net_value_df is not None else 0,
         "trade_date_start": trade_date_start,
         "trade_date_end": trade_date_end,
         "summary_preview": openclaw_runtime.dataframe_preview(summary_df),
         "net_value_preview": openclaw_runtime.dataframe_preview(net_value_df),
-        "stage_timings_sec": result.stage_timings_or_empty(),
-        "actual_segment_trade_count": result.actual_segment_trade_count,
-        "actual_segment_avg_trade_return": result.actual_segment_avg_trade_return,
-        "actual_segment_win_rate": result.actual_segment_win_rate,
+        "stage_timings_sec": dict(result.timings_sec),
+        "actual_segment_trade_count": metrics.actual_segment_trade_count if metrics is not None else 0,
+        "actual_segment_avg_trade_return": (
+            metrics.actual_segment_avg_trade_return if metrics is not None else 0.0
+        ),
+        "actual_segment_win_rate": metrics.actual_segment_win_rate if metrics is not None else 0.0,
     }
     pack_result = None
     if pack:
@@ -855,14 +863,11 @@ def run_offline_smoke(
         )
         final_result["pack_result"] = pack_result
     if record_memory:
-        memory_result = record_experiment(
-            backtest_result=final_result,
-            validation_result=validation_result,
-            request=request,
-            pack_result=pack_result,
-            memory_root=memory_root,
-        )
-        final_result["memory_result"] = memory_result
+        final_result["memory_result"] = {
+            "ok": False,
+            "status": "removed_use_codex_campaign_sqlite",
+            "memory_root": str(memory_root or ""),
+        }
     return final_result
 
 
@@ -890,7 +895,6 @@ __all__ = [
     "module_to_path",
     "parse_override_items",
     "pack_run_result",
-    "record_experiment",
     "resolve_run_dir",
     "run_backtest",
     "run_offline_smoke",

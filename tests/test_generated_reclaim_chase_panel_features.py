@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.generated.codex_2024_2026_qualified_reclaim_chase import (
+from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import (
     FEATURE_COLUMNS,
     _compute_single_stock_features,
     _prepare_single_stock_frame,

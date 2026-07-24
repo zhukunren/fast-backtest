@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pandas as pd
 
 from app.session_metadata import write_completed_metadata
-from backtest.results import PortfolioRunResult
 from core.caching.price_data_cache import PriceDataCache
 from core.caching.runtime_cache import create_runtime_cache
+from tests_support.run_result_factory import curve_result
 
 
 def _write_price_csv(path: Path) -> None:
@@ -59,7 +59,7 @@ def test_completed_metadata_includes_runtime_cache_diagnostics(tmp_path: Path) -
         start_ts=time.time() - 1.0,
         runtime_cache=runtime_cache,
     )
-    result = PortfolioRunResult(mode="curve", data=pd.DataFrame())
+    result = curve_result(equity_curve=pd.DataFrame())
 
     write_completed_metadata(ctx, result=result)
 
@@ -88,7 +88,7 @@ def test_completed_metadata_includes_run_event_summary_when_enabled(tmp_path: Pa
         runtime_cache=create_runtime_cache(),
         event_logger=event_logger,
     )
-    result = PortfolioRunResult(mode="curve", data=pd.DataFrame())
+    result = curve_result(equity_curve=pd.DataFrame())
 
     write_completed_metadata(ctx, result=result)
 

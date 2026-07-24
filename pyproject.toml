@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jshs"
+version = "0.1.0a0"
+description = "Lightweight daily A-share backtesting primitives."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "JSHS contributors" }]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.1",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.8", "plotly>=5.20"]
+db = ["sqlalchemy>=2.0", "PyMySQL>=1.1", "tushare>=1.2.89"]
+web = ["flask>=2.3", "flask-cors>=4.0"]
+dev = ["build>=1.2", "pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.5", "mypy>=1.10", "psutil>=6.1"]
+
+[project.scripts]
+jshs-doctor = "jshs.doctor:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+jshs = ["py.typed"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = [
+    "projects/engine_v2/docs/archive",
+    "strategy_library/generated",
+    "web/.claude",
+    "web/strategy_library",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"config/__init__.py" = ["F401"]
+"examples/*.py" = ["E402"]
+"integrations/**/*.py" = ["E402"]
+"strategy_library/**/*.py" = ["E402"]
+"tests/**/*.py" = ["E402"]
+"tests_support/**/*.py" = ["E402"]
+"tools/**/*.py" = ["E402"]
+"web/**/*.py" = ["E402"]

@@ -1,6 +1,7 @@
 import { use } from 'echarts/core'
 import { BarChart, HeatmapChart, LineChart } from 'echarts/charts'
 import {
+  AriaComponent,
   CalendarComponent,
   DataZoomComponent,
   GridComponent,
@@ -17,6 +18,7 @@ use([
   BarChart,
   HeatmapChart,
   LineChart,
+  AriaComponent,
   CalendarComponent,
   GridComponent,
   LegendComponent,

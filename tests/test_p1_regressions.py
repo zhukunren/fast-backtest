@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.engine_metrics import backtest_results
+from backtest.metrics.engine_metrics import backtest_results
 from backtest.trade_state_machine import get_t1_stats, reset_t1_stats
 from core.execution_policy import ExecutionPolicy
 

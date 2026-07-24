@@ -119,6 +119,16 @@ def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
 
     assert run_cfg.pydantic_validate is False
     assert run_cfg.pydantic_validate_sample == 200
+    assert run_cfg.signal_available_at == "after_close"
+
+
+def test_build_run_supports_signal_available_at_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("SIGNAL_AVAILABLE_AT", "BEFORE_CLOSE")
+
+    run_cfg = build_run(_parser({"run": {"signal_available_at": "after_close"}}))
+
+    assert run_cfg.signal_available_at == "before_close"
+    assert "SIGNAL_AVAILABLE_AT" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> None:
@@ -132,11 +142,11 @@ def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> No
 
 
 def test_build_strategy_prefers_env_override(monkeypatch) -> None:
-    monkeypatch.setenv("STRATEGY_MODULE", "strategies.builtin.offline_smoke")
+    monkeypatch.setenv("STRATEGY_MODULE", "strategy_library.builtin.offline_smoke")
 
-    cfg = build_strategy(_parser({"strategy": {"module": "strategies.builtin.breakout_20"}}))
+    cfg = build_strategy(_parser({"strategy": {"module": "strategy_library.builtin.breakout_20"}}))
 
-    assert cfg.module == "strategies.builtin.offline_smoke"
+    assert cfg.module == "strategy_library.builtin.offline_smoke"
 
 
 def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> None:
@@ -190,6 +200,15 @@ def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     )
 
     assert cfg.password == "secret-from-env"
+
+
+def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeypatch) -> None:
+    parser = _parser({"mysql": {"allow_local_auth_fallback": "0"}})
+
+    assert build_mysql(parser).allow_local_auth_fallback is False
+
+    monkeypatch.setenv("MYSQL_ALLOW_LOCAL_AUTH_FALLBACK", "1")
+    assert build_mysql(parser).allow_local_auth_fallback is True
 
 
 def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
@@ -281,11 +300,13 @@ def test_build_joblib_reads_env_override_and_keeps_auto_batch_size(monkeypatch) 
 def test_build_performance_honors_env_override(monkeypatch) -> None:
     monkeypatch.setenv("DEBUG_STOCK_LIST", "1")
     monkeypatch.setenv("NET_VALUE_JIT", "0")
+    monkeypatch.setenv("SOURCE_OFF_PRELOAD", "1")
 
     cfg = build_performance(_parser({"performance": {"debug_stock_list": "0", "net_value_jit": "1"}}))
 
     assert cfg.debug_stock_list is True
     assert cfg.net_value_jit is False
+    assert cfg.source_off_preload is True
 
 
 def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
@@ -295,6 +316,8 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
     monkeypatch.setenv("PRICE_PANEL_INJECT_MARKET_RANK", "1")
+    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
+    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
 
     cfg = build_panel(_parser({"panel": {"source": "off", "table": "stock_daily_all"}}))
 
@@ -304,6 +327,22 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     assert cfg.batch_codes == 500
     assert cfg.read_workers == 4
     assert cfg.inject_market_rank is True
+    assert cfg.use_signal_hook is True
+
+
+def test_build_panel_accepts_clear_panel_signal_hook_alias(monkeypatch) -> None:
+    cfg = build_panel(
+        _parser({"panel": {"use_signal_hook": "0", "use_panel_signal_hook": "1"}})
+    )
+
+    assert cfg.use_signal_hook is True
+
+    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
+    monkeypatch.setenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", "0")
+
+    cfg = build_panel(_parser({"panel": {"use_panel_signal_hook": "1"}}))
+
+    assert cfg.use_signal_hook is False
 
 
 def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
@@ -313,6 +352,9 @@ def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_INJECT_MARKET_RANK" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_USE_SIGNAL_HOOK" in TRACKED_CONFIG_ENV_KEYS
+    assert "SOURCE_OFF_PRELOAD" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_panel_accepts_parquet_source() -> None:
@@ -320,6 +362,7 @@ def test_build_panel_accepts_parquet_source() -> None:
 
     assert cfg.source == "parquet"
     assert cfg.path == "data/panel_cache/stock_daily"
+    assert cfg.use_signal_hook is False
 
 
 def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:
@@ -343,6 +386,7 @@ def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None
 def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PORTFOLIO_ENGINE", "BROKER")
     monkeypatch.setenv("PORTFOLIO_ALLOW_PARTIAL_FILL", "0")
+    monkeypatch.setenv("PORTFOLIO_FORCE_CLOSE_MODE", "TRADABLE_ONLY")
 
     cfg = build_portfolio(
         _parser(
@@ -362,6 +406,14 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     assert cfg.slot_assignment_mode == "round_robin"
     assert cfg.group_cap_fallback == "relax"
     assert cfg.allow_partial_fill is False
+    assert cfg.force_close_mode == "tradable_only"
+
+
+def test_build_portfolio_defaults_to_slot_broker_engine() -> None:
+    cfg = build_portfolio(_parser({"portfolio": {}}))
+
+    assert cfg.engine == "slot_broker"
+    assert cfg.force_close_mode == "mark_to_market"
 
 
 def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_section() -> None:

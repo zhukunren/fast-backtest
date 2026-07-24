@@ -1,49 +1,31 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { Zap } from '@lucide/vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import StrategyLibraryPage from './features/catalog/StrategyLibraryPage.vue'
 
 const StrategyDetailPage = defineAsyncComponent(() => import('./features/detail/StrategyDetailPage.vue'))
-const StrategyDetailModern = defineAsyncComponent(() => import('./features/detail/StrategyDetailModern.vue'))
 const StrategyComparePage = defineAsyncComponent(() => import('./features/compare/StrategyComparePage.vue'))
+const AdminPage = defineAsyncComponent(() => import('./features/admin/AdminPage.vue'))
 
 type AppRoute =
   | { kind: 'catalog' }
   | { kind: 'detail'; name: string }
-  | { kind: 'detailModern'; name: string }
-  | { kind: 'compare'; names: string[] }
+  | { kind: 'compare'; names: string[]; returnTo: string | null }
+  | { kind: 'admin' }
 
-const route = ref<AppRoute>(resolveRoute(window.location.pathname))
-const currentSectionLabel = computed(() => {
-  if (route.value.kind === 'catalog') return '策略库'
-  if (route.value.kind === 'compare') return '多策略对比'
-  if (route.value.kind === 'detailModern') return '策略详情新版'
-  return '策略详情'
-})
+const route = ref<AppRoute>(resolveRoute(window.location.pathname, window.location.search))
 
 watchEffect(() => {
-  if (route.value.kind === 'catalog') {
-    document.title = '策略库'
-    return
-  }
-  if (route.value.kind === 'compare') {
-    document.title = '策略对比'
-    return
-  }
-  if (route.value.kind === 'detailModern') {
-    document.title = '策略详情新版'
-    return
-  }
-  document.title = '策略详情'
+  document.title = route.value.kind === 'detail'
+    ? '策略回测结果'
+    : route.value.kind === 'compare'
+      ? '策略对比'
+      : route.value.kind === 'admin'
+        ? '管理后台'
+        : '策略库'
 })
 
-function resolveRoute(pathname: string): AppRoute {
-  const modernMatch = pathname.match(/^\/strategy\/(.+)\/modern\/?$/)
-  if (modernMatch?.[1]) {
-    return {
-      kind: 'detailModern',
-      name: safeDecodeURIComponent(modernMatch[1]),
-    }
-  }
+function resolveRoute(pathname: string, search = ''): AppRoute {
   const match = pathname.match(/^\/strategy\/([^/]+)\/?$/)
   if (match?.[1]) {
     return {
@@ -51,18 +33,15 @@ function resolveRoute(pathname: string): AppRoute {
       name: safeDecodeURIComponent(match[1]),
     }
   }
-  const path = pathname.replace(/\/+$/, '')
-  if (path === '/compare') {
-    const params = new URLSearchParams(window.location.search)
-    const names = (params.get('names') || '')
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean)
-    return {
-      kind: 'compare',
-      names,
-    }
+  if (/^\/compare\/?$/.test(pathname)) {
+    const params = new URLSearchParams(search)
+    const names = params.getAll('names')
+      .flatMap(value => value.split(','))
+      .map(value => value.trim())
+      .filter((value, index, values) => value && values.indexOf(value) === index)
+    return { kind: 'compare', names, returnTo: params.get('returnTo') }
   }
+  if (/^\/admin\/?$/.test(pathname)) return { kind: 'admin' }
   return { kind: 'catalog' }
 }
 
@@ -75,34 +54,77 @@ function safeDecodeURIComponent(value: string): string {
 }
 
 function syncRoute() {
-  route.value = resolveRoute(window.location.pathname)
+  route.value = resolveRoute(window.location.pathname, window.location.search)
+}
+
+function resolveReturnTarget(): string | null {
+  const rawTarget = new URLSearchParams(window.location.search).get('returnTo')
+  if (!rawTarget) return null
+  try {
+    const target = new URL(rawTarget, window.location.origin)
+    const normalizedPath = target.pathname.replace(/\/$/, '') || '/'
+    if (target.origin !== window.location.origin || !['/', '/compare'].includes(normalizedPath)) return null
+    return `${target.pathname}${target.search}${target.hash}`
+  } catch {
+    return null
+  }
+}
+
+function handleReturnLink(event: MouseEvent) {
+  if (route.value.kind === 'catalog' || event.defaultPrevented || event.button !== 0) return
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const source = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null
+  if (!source || source.target || source.hasAttribute('download')) return
+  const href = new URL(source.href, window.location.href)
+  if (href.origin !== window.location.origin || href.pathname !== '/' || href.search || href.hash) return
+  const returnTarget = resolveReturnTarget()
+  if (!returnTarget) return
+  event.preventDefault()
+  window.history.replaceState(window.history.state, '', returnTarget)
+  syncRoute()
 }
 
 onMounted(() => {
   window.addEventListener('popstate', syncRoute)
+  document.addEventListener('click', handleReturnLink)
 })
-
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', syncRoute)
+  document.removeEventListener('click', handleReturnLink)
 })
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="app-topbar">
-      <div class="app-topbar-brand">
-        <p class="app-topbar-kicker">Quant Research Console</p>
-        <h1 class="app-topbar-title">急速回测研究平台</h1>
-      </div>
-      <div class="app-topbar-meta">
-        <span class="app-topbar-chip">{{ currentSectionLabel }}</span>
-        <span class="app-topbar-note">策略研究 · 回测执行 · 结果复盘</span>
-      </div>
+  <div class="site-shell" :class="{ 'site-shell-detail': route.kind === 'detail' }">
+    <header v-if="route.kind !== 'detail'" class="site-header">
+      <a class="site-brand" href="/" aria-label="返回策略库首页">
+        <span class="site-brand-mark" aria-hidden="true">
+          <Zap :size="16" fill="currentColor" />
+        </span>
+        <span>急速回测</span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="/" :aria-current="route.kind === 'catalog' ? 'page' : undefined">全部策略</a>
+        <a href="/admin" :aria-current="route.kind === 'admin' ? 'page' : undefined">管理后台</a>
+      </nav>
     </header>
-    <main class="app-main">
-      <StrategyDetailModern v-if="route.kind === 'detailModern'" :name="route.name" />
-      <StrategyDetailPage v-else-if="route.kind === 'detail'" :name="route.name" />
-      <StrategyComparePage v-else-if="route.kind === 'compare'" :names="route.names" />
+
+    <main
+      class="site-main"
+      :class="{
+        'site-main-catalog': route.kind === 'catalog',
+        'site-main-detail': route.kind === 'detail',
+        'site-main-compare': route.kind === 'compare',
+        'site-main-admin': route.kind === 'admin',
+      }"
+    >
+      <StrategyDetailPage v-if="route.kind === 'detail'" :name="route.name" />
+      <StrategyComparePage
+        v-else-if="route.kind === 'compare'"
+        :names="route.names"
+        :return-to="route.returnTo"
+      />
+      <AdminPage v-else-if="route.kind === 'admin'" />
       <StrategyLibraryPage v-else />
     </main>
   </div>

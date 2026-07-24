@@ -114,6 +114,36 @@ def test_run_signal_pipeline_accepts_explicit_signal_frames_without_store():
     assert out.trade_days is not None
 
 
+def test_explicit_signal_frames_take_precedence_in_disk_output_mode():
+    cfg = _signal_cfg()
+    cfg.run.fast_pipeline = False
+    spec = get_strategy_spec(module=DummyStrategy())
+    signal_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": ["2024-01-02"],
+                "stock_code": ["AAA.SZ"],
+                "direction": ["buy"],
+                "score": [10.0],
+            }
+        )
+    }
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=[pd.Timestamp("2024-01-02")]), patch(
+        "backtest.signal.processor.read_and_concat_signal_files",
+        side_effect=AssertionError("explicit signal frames must not fall back to disk"),
+    ):
+        out = run_signal_pipeline(
+            signal_frames=signal_frames,
+            return_data=True,
+            cfg=cfg,
+            spec=spec,
+        )
+
+    assert out.topn_df is not None
+    assert out.topn_df["stock_code"].tolist() == ["AAA.SZ"]
+
+
 def test_build_all_trade_segments_accepts_explicit_price_frames_without_store():
     cfg = _segment_cfg()
     topn_df = pd.DataFrame(

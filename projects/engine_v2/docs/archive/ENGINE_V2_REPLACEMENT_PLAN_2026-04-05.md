@@ -947,7 +947,7 @@ end_date = 2025-12-31
 frequency = daily
 
 [strategy]
-module = strategies.builtin.xxx
+module = strategy_library.builtin.xxx
 interface = legacy_signal
 
 [portfolio]

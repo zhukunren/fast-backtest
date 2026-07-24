@@ -14,16 +14,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.context import create_backtest_context
-from backtest.evaluation.assess import build_assess_summary
+from backtest.evaluation.assess import build_assess_summary_from_segments
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.netvalue.positions import add_position_and_returns_cash
-from backtest.results import PortfolioStageResult
+from backtest.netvalue.positions import build_position_and_returns_cash_result
+from backtest.netvalue.result import PositionAccountingResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
-from backtest.stage_outputs import write_portfolio_stage_outputs
+from backtest.reporting.stage_outputs import write_execution_outputs
 from config import get_config
 from core.execution_policy import ExecutionPolicy
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+from tests_support.run_result_factory import ledger_execution
 
 
 pytestmark = pytest.mark.integration
@@ -97,11 +98,16 @@ def test_merge_uses_cash_accounting_for_slot_broker_engine():
     trading = {"df_1_1": _make_trading_df()}
     processed_df = _make_processed_df()
 
-    with patch("backtest.netvalue.merge.add_position_and_returns_cash", return_value=processed_df) as cash_mock, patch(
-        "backtest.netvalue.merge.add_position_and_returns_close_auto"
+    with patch(
+        "backtest.netvalue.merge.build_position_and_returns_cash_result",
+        return_value=PositionAccountingResult(frame=processed_df),
+    ) as cash_mock, patch(
+        "backtest.netvalue.merge.build_position_and_returns_close_result"
     ) as close_mock:
         result = merge_net_value_result_from_trading_dfs(
             trading,
+            accounting_mode="cash",
+            collect_ledger_artifacts=True,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             execution_policy=policy,
             cfg=cfg,
@@ -132,12 +138,11 @@ def test_assess_uses_cash_accounting_for_slot_broker_engine():
     with patch("backtest.evaluation.assess.add_position_and_returns_cash", return_value=processed_df) as cash_mock, patch(
         "backtest.evaluation.assess.add_position_and_returns_close_auto"
     ) as close_mock:
-        summary_df = build_assess_summary(
+        summary_df = build_assess_summary_from_segments(
             ctx,
-            stock_results=None,
-            trading_dfs={"df_1_1": trading_df},
-            merged_df=None,
+            {"df_1_1": trading_df},
             assess_stock_count=1,
+            accounting_mode="cash",
         )
 
     assert cash_mock.called
@@ -145,19 +150,19 @@ def test_assess_uses_cash_accounting_for_slot_broker_engine():
     assert isinstance(summary_df, pd.DataFrame)
 
 
-def test_add_position_and_returns_cash_attaches_slot_fill_events():
+def test_cash_accounting_result_exposes_slot_fill_events():
     cfg = _make_slot_broker_cfg()
     policy = get_execution_policy(cfg)
 
-    out = add_position_and_returns_cash(
+    result = build_position_and_returns_cash_result(
         _make_trading_df(),
         initial_capital=1000000.0,
         execution_policy=policy,
         cfg=cfg,
     )
 
-    fills_df = out.attrs.get("slot_fills_df")
-    orders_df = out.attrs.get("slot_orders_df")
+    fills_df = result.fills_df
+    orders_df = result.orders_df
     assert isinstance(fills_df, pd.DataFrame)
     assert isinstance(orders_df, pd.DataFrame)
     assert not fills_df.empty
@@ -169,7 +174,7 @@ def test_add_position_and_returns_cash_attaches_slot_fill_events():
     assert orders_df["filled_qty"].tolist() == fills_df["qty"].tolist()
 
 
-def test_add_position_and_returns_cash_attaches_skipped_slot_order_events():
+def test_cash_accounting_result_exposes_skipped_slot_order_events():
     base_cfg = _make_slot_broker_cfg()
     cfg = replace(
         base_cfg,
@@ -179,15 +184,15 @@ def test_add_position_and_returns_cash_attaches_skipped_slot_order_events():
     trading_df = _make_trading_df()
     trading_df.loc[2, ["open", "high", "low", "close", "volume"]] = [10.0, 10.0, 10.0, 10.0, 0.0]
 
-    out = add_position_and_returns_cash(
+    result = build_position_and_returns_cash_result(
         trading_df,
         initial_capital=1000000.0,
         execution_policy=policy,
         cfg=cfg,
     )
 
-    orders_df = out.attrs.get("slot_orders_df")
-    fills_df = out.attrs.get("slot_fills_df")
+    orders_df = result.orders_df
+    fills_df = result.fills_df
     assert isinstance(orders_df, pd.DataFrame)
     assert isinstance(fills_df, pd.DataFrame)
     assert orders_df["status"].tolist() == ["skipped"]
@@ -228,6 +233,8 @@ def test_merge_enforces_max_single_position_pct_against_slot_equity_cap():
 
     result = merge_net_value_result_from_trading_dfs(
         {"df_1_1": trading_df},
+        accounting_mode="cash",
+        collect_ledger_artifacts=True,
         trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
         execution_policy=policy,
         cfg=cfg,
@@ -279,6 +286,7 @@ def test_slot_like_merge_rolls_single_position_cap_with_slot_equity(engine: str)
 
     result = merge_net_value_result_from_trading_dfs(
         {"df_1_1": trading_df},
+        accounting_mode="cash",
         trade_days=trading_df["trade_date"],
         execution_policy=policy,
         cfg=cfg,
@@ -300,7 +308,7 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
     policy = get_execution_policy(cfg)
     trading = {"df_1_1": _make_trading_df()}
     processed_df = _make_processed_df()
-    processed_df.attrs["slot_orders_df"] = pd.DataFrame(
+    orders_df = pd.DataFrame(
         [
             {
                 "_slot_event_seq": 1,
@@ -361,7 +369,7 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
             },
         ]
     )
-    processed_df.attrs["slot_fills_df"] = pd.DataFrame(
+    fills_df = pd.DataFrame(
         [
             {
                 "_slot_event_seq": 1,
@@ -408,9 +416,19 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
         ]
     )
 
-    with patch("backtest.netvalue.merge.add_position_and_returns_cash", return_value=processed_df):
+    accounting_result = PositionAccountingResult(
+        frame=processed_df,
+        orders_df=orders_df,
+        fills_df=fills_df,
+    )
+    with patch(
+        "backtest.netvalue.merge.build_position_and_returns_cash_result",
+        return_value=accounting_result,
+    ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
+            accounting_mode="cash",
+            collect_ledger_artifacts=True,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             execution_policy=policy,
             cfg=cfg,
@@ -428,7 +446,7 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
     assert result.portfolio_fills_df["slot_id"].tolist() == ["df_1_1", "df_1_1"]
     assert result.portfolio_fills_df["side"].tolist() == ["buy", "sell"]
 
-    write_portfolio_stage_outputs(
+    write_execution_outputs(
         cfg=SimpleNamespace(
             run=SimpleNamespace(fast_pipeline=False),
             portfolio=SimpleNamespace(engine="slot_broker"),
@@ -439,10 +457,12 @@ def test_merge_builds_slot_broker_orders_and_fills_from_processed_slots(tmp_path
                 net_value_unique_date=tmp_path / "net_value_unique_date",
             ),
         ),
-        stage_result=PortfolioStageResult(
-            merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-            portfolio_orders_df=result.portfolio_orders_df,
-            portfolio_fills_df=result.portfolio_fills_df,
+        execution=ledger_execution(
+            equity_curve=pd.DataFrame(
+                {"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}
+            ),
+            orders_df=result.portfolio_orders_df,
+            fills_df=result.portfolio_fills_df,
         ),
     )
     assert (tmp_path / "net_value_unique_date" / "portfolio_orders.csv").exists()
@@ -457,7 +477,7 @@ def test_merge_keeps_rejected_slot_broker_orders_without_fills():
     policy = get_execution_policy(cfg)
     trading = {"df_1_1": _make_trading_df()}
     processed_df = _make_processed_df()
-    processed_df.attrs["slot_orders_df"] = pd.DataFrame(
+    orders_df = pd.DataFrame(
         [
             {
                 "_slot_event_seq": 1,
@@ -480,11 +500,20 @@ def test_merge_keeps_rejected_slot_broker_orders_without_fills():
             }
         ]
     )
-    processed_df.attrs["slot_fills_df"] = pd.DataFrame()
+    accounting_result = PositionAccountingResult(
+        frame=processed_df,
+        orders_df=orders_df,
+        fills_df=pd.DataFrame(),
+    )
 
-    with patch("backtest.netvalue.merge.add_position_and_returns_cash", return_value=processed_df):
+    with patch(
+        "backtest.netvalue.merge.build_position_and_returns_cash_result",
+        return_value=accounting_result,
+    ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
+            accounting_mode="cash",
+            collect_ledger_artifacts=True,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             execution_policy=policy,
             cfg=cfg,
@@ -526,7 +555,7 @@ def test_merge_attaches_slot_broker_risk_fills():
     processed_df["equity"] = [1000.0, 1050.0, 1100.0]
     processed_df["utilization_rate"] = [0.0, 1.0, 1.0]
     processed_df["trade_return"] = [float("nan"), float("nan"), float("nan")]
-    processed_df.attrs["slot_fills_df"] = pd.DataFrame(
+    strategy_fills_df = pd.DataFrame(
         [
             {
                 "_slot_event_seq": 1,
@@ -557,12 +586,22 @@ def test_merge_attaches_slot_broker_risk_fills():
     risk_processed_df["risk_state"] = ["NORMAL", "REDUCE_50", "REDUCE_50"]
     risk_processed_df["dd_state"] = ["NORMAL", "NORMAL", "NORMAL"]
 
-    with patch("backtest.netvalue.merge.add_position_and_returns_cash", return_value=processed_df), patch(
+    accounting_result = PositionAccountingResult(
+        frame=processed_df,
+        orders_df=pd.DataFrame(),
+        fills_df=strategy_fills_df,
+    )
+    with patch(
+        "backtest.netvalue.merge.build_position_and_returns_cash_result",
+        return_value=accounting_result,
+    ), patch(
         "backtest.netvalue.merge.apply_risk_control",
         return_value=risk_processed_df,
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
+            accounting_mode="cash",
+            collect_ledger_artifacts=True,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             execution_policy=policy,
             cfg=cfg,
@@ -570,8 +609,8 @@ def test_merge_attaches_slot_broker_risk_fills():
             risk_cfg=risk_cfg,
         )
 
-    risk_fills_df = result.portfolio_fills_df.attrs.get("risk_fills_df")
-    risk_orders_df = result.portfolio_orders_df.attrs.get("risk_orders_df")
+    risk_fills_df = result.risk_fills_df
+    risk_orders_df = result.risk_orders_df
     assert isinstance(risk_fills_df, pd.DataFrame)
     assert isinstance(risk_orders_df, pd.DataFrame)
     assert not risk_fills_df.empty

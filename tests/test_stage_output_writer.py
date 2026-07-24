@@ -12,10 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.artifact_outputs import write_portfolio_artifact_outputs
-from backtest.results import PortfolioStageResult
-from backtest.results import PortfolioArtifacts, SignalArtifacts, TradeSegmentsBuildResult
-from backtest.stage_outputs import write_portfolio_stage_outputs
+from backtest.reporting.artifact_outputs import write_run_result_outputs
+from backtest.reporting.stage_outputs import write_execution_outputs
+from backtest.pipeline_result import TradeSegmentsBuildResult
+from tests_support.run_result_factory import (
+    curve_result,
+    ledger_execution,
+    signal_artifacts,
+    vectorized_execution,
+)
 
 
 def _make_cfg(tmp_path: Path, *, engine: str) -> object:
@@ -33,10 +38,10 @@ def _make_cfg(tmp_path: Path, *, engine: str) -> object:
 
 def test_stage_output_writer_persists_vectorized_stage_outputs(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, engine="legacy")
-    stage_result = PortfolioStageResult(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.02]}),
-        trading_dfs={"df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})},
-        return_date_with_returns_dict={
+    execution = vectorized_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.02]}),
+        trading_frames={"df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]})},
+        processed_frames={
             "df_1_1": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "net_value": [1.01]})
         },
         trade_segments_summary_df=pd.DataFrame({"实际交易段交易笔数": [1]}),
@@ -44,7 +49,7 @@ def test_stage_output_writer_persists_vectorized_stage_outputs(tmp_path: Path) -
         risk_control_events_df=pd.DataFrame({"portfolio": ["df_1_1"], "duration_days": [1]}),
     )
 
-    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+    write_execution_outputs(cfg=cfg, execution=execution)
 
     assert (cfg.paths.return_date / "df_1_1.csv").exists()
     assert (cfg.paths.return_date_with_returns / "df_1_1_with_returns.csv").exists()
@@ -61,20 +66,20 @@ def test_stage_output_writer_overwrites_stale_ledger_fill_outputs(tmp_path: Path
     fills_path.parent.mkdir(parents=True, exist_ok=True)
     fills_path.write_text("stale,data\n1,2\n", encoding="utf-8")
 
-    stage_result = PortfolioStageResult(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-        portfolio_orders_df=pd.DataFrame(),
-        portfolio_fills_df=pd.DataFrame(),
+    execution = ledger_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        orders_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
     )
 
-    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+    write_execution_outputs(cfg=cfg, execution=execution)
 
     assert fills_path.exists()
     assert fills_path.stat().st_size <= 2
     assert (cfg.paths.net_value_unique_date / "portfolio_orders.csv").exists()
 
 
-@pytest.mark.parametrize("engine", ["legacy", "broker", "slot_broker"])
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
 def test_stage_output_writer_persists_portfolio_daily_state_csv(tmp_path: Path, engine: str) -> None:
     cfg = _make_cfg(tmp_path, engine=engine)
     daily_state_df = pd.DataFrame(
@@ -85,14 +90,14 @@ def test_stage_output_writer_persists_portfolio_daily_state_csv(tmp_path: Path, 
             "buying_power": [1000.0],
         }
     )
-    stage_result = PortfolioStageResult(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-        portfolio_orders_df=pd.DataFrame(),
-        portfolio_fills_df=pd.DataFrame(),
-        portfolio_daily_state_df=daily_state_df,
+    execution = ledger_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        orders_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
+        daily_state_df=daily_state_df,
     )
 
-    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+    write_execution_outputs(cfg=cfg, execution=execution)
 
     out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_daily_state.csv")
     assert out_df["active_position_count"].tolist() == [1]
@@ -122,7 +127,7 @@ def test_stage_output_writer_persists_risk_fills_into_portfolio_fills_csv(tmp_pa
             },
         ]
     )
-    fills_df.attrs["risk_fills_df"] = pd.DataFrame(
+    risk_fills_df = pd.DataFrame(
         [
             {
                 "order_id": "risk_1",
@@ -134,13 +139,14 @@ def test_stage_output_writer_persists_risk_fills_into_portfolio_fills_csv(tmp_pa
             }
         ]
     )
-    stage_result = PortfolioStageResult(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-        portfolio_orders_df=pd.DataFrame(),
-        portfolio_fills_df=fills_df,
+    execution = ledger_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        orders_df=pd.DataFrame(),
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
     )
 
-    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+    write_execution_outputs(cfg=cfg, execution=execution)
 
     out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_fills.csv")
     assert out_df["order_id"].tolist() == ["order_2", "order_10", "risk_1"]
@@ -175,7 +181,7 @@ def test_stage_output_writer_persists_risk_orders_into_portfolio_orders_csv(tmp_
             },
         ]
     )
-    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+    risk_orders_df = pd.DataFrame(
         [
             {
                 "order_id": "risk_1",
@@ -189,13 +195,14 @@ def test_stage_output_writer_persists_risk_orders_into_portfolio_orders_csv(tmp_
             }
         ]
     )
-    stage_result = PortfolioStageResult(
-        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
-        portfolio_orders_df=orders_df,
-        portfolio_fills_df=pd.DataFrame(),
+    execution = ledger_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        orders_df=orders_df,
+        fills_df=pd.DataFrame(),
+        risk_orders_df=risk_orders_df,
     )
 
-    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+    write_execution_outputs(cfg=cfg, execution=execution)
 
     out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_orders.csv")
     assert out_df["order_id"].tolist() == ["order_2", "order_10", "risk_1"]
@@ -205,15 +212,13 @@ def test_stage_output_writer_persists_risk_orders_into_portfolio_orders_csv(tmp_
 
 def test_artifact_output_writer_persists_signal_and_topn_outputs(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
-    artifacts = PortfolioArtifacts(
-        signals=SignalArtifacts(
-            backtest_summary_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "交易笔数": [1]}),
-            input_report_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "status": ["ok"]}),
-            topn_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
-            candidate_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
-            daily_summary_df=pd.DataFrame(
-                {"trade_date": pd.to_datetime(["2024-01-02"]), "signal_cnt": [1], "candidate_cnt": [1], "top_cnt": [1]}
-            ),
+    signals = signal_artifacts(
+        backtest_summary_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "交易笔数": [1]}),
+        input_report_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "status": ["ok"]}),
+        selected_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
+        candidate_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
+        daily_summary_df=pd.DataFrame(
+            {"trade_date": pd.to_datetime(["2024-01-02"]), "signal_cnt": [1], "candidate_cnt": [1], "top_cnt": [1]}
         ),
         topn_segments=TradeSegmentsBuildResult.from_frames(
             all_trade_dates_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["AAA.SZ"]}),
@@ -222,8 +227,9 @@ def test_artifact_output_writer_persists_signal_and_topn_outputs(tmp_path: Path)
             topn_trade_segments_summary_df=pd.DataFrame({"TopN后交易段交易笔数": [1]}),
         ),
     )
+    result = curve_result(decision_artifacts=signals)
 
-    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+    write_run_result_outputs(cfg=cfg, result=result)
 
     assert (cfg.paths.signal_data.parent / "backtest_summary.csv").exists()
     assert (cfg.paths.signal_data / "signal_input_report.csv").exists()
@@ -237,14 +243,12 @@ def test_artifact_output_writer_persists_signal_and_topn_outputs(tmp_path: Path)
 
 def test_artifact_output_writer_preserves_empty_topn_schema_from_candidates(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
-    artifacts = PortfolioArtifacts(
-        signals=SignalArtifacts(
-            candidate_df=pd.DataFrame(columns=["trade_date", "stock_code", "score"]),
-            daily_summary_df=pd.DataFrame(columns=["trade_date", "signal_cnt", "candidate_cnt", "top_cnt"]),
-        ),
+    signals = signal_artifacts(
+        candidate_df=pd.DataFrame(columns=["trade_date", "stock_code", "score"]),
+        daily_summary_df=pd.DataFrame(columns=["trade_date", "signal_cnt", "candidate_cnt", "top_cnt"]),
     )
 
-    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+    write_run_result_outputs(cfg=cfg, result=curve_result(decision_artifacts=signals))
 
     merged_signals_path = cfg.paths.signal_data / "merged_signals.csv"
     assert merged_signals_path.exists()
@@ -256,12 +260,12 @@ def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path,
     monkeypatch.setenv("RUN_QUIET", "0")
     monkeypatch.delenv("TAG_LOG_PATH", raising=False)
     monkeypatch.setattr(
-        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
         lambda payload, *, cfg=None: {},
     )
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.date_range("2024-01-02", periods=6, freq="D"),
                 "sum_net_value": [1.0, 1.04, 1.08, 1.05, 1.0, 0.96],
@@ -269,7 +273,7 @@ def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path,
         )
     )
 
-    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+    write_run_result_outputs(cfg=cfg, result=result)
 
     captured = capsys.readouterr()
     assert "[MARKET_STATE]" in captured.out
@@ -284,15 +288,15 @@ def test_artifact_output_writer_uses_benchmark_market_state_when_available(
 ) -> None:
     values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
     monkeypatch.setattr(
-        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        "backtest.reporting.artifact_outputs.build_benchmark_curves_from_net_value_payload",
         lambda payload, *, cfg=None: {
             "benchmark_label": "demo benchmark",
             "benchmark_net_value": values,
         },
     )
     cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
-    artifacts = PortfolioArtifacts(
-        merged_df=pd.DataFrame(
+    result = curve_result(
+        equity_curve=pd.DataFrame(
             {
                 "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
                 "sum_net_value": values,
@@ -300,7 +304,7 @@ def test_artifact_output_writer_uses_benchmark_market_state_when_available(
         )
     )
 
-    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+    write_run_result_outputs(cfg=cfg, result=result)
 
     payload = json.loads((cfg.paths.signal_data.parent / "market_state.json").read_text(encoding="utf-8"))
     assert payload["source"] == "benchmark"

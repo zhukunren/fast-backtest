@@ -4,11 +4,11 @@ Assess mode calculations.
 from __future__ import annotations
 
 import pandas as pd
+from typing import Literal
 
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
-from core.portfolio_engine import is_slot_like_portfolio_engine, normalize_portfolio_engine
 
 from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
@@ -46,8 +46,13 @@ def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp
     return {d: float(w) for d, w in zip(trade_dates.tolist(), weights.tolist())}
 
 
-def _build_assess_daily_df(ctx: BacktestContext, trading_df: pd.DataFrame) -> pd.DataFrame:
-    if is_slot_like_portfolio_engine(getattr(ctx.cfg.portfolio, "engine", "legacy")):
+def _build_assess_daily_df(
+    ctx: BacktestContext,
+    trading_df: pd.DataFrame,
+    *,
+    accounting_mode: Literal["close", "cash"],
+) -> pd.DataFrame:
+    if accounting_mode == "cash":
         return add_position_and_returns_cash(
             trading_df,
             initial_capital=_slot_initial_capital(ctx),
@@ -55,11 +60,13 @@ def _build_assess_daily_df(ctx: BacktestContext, trading_df: pd.DataFrame) -> pd
             execution_policy=ctx.execution_policy,
             cfg=ctx.cfg,
         )
-    return add_position_and_returns_close_auto(
-        trading_df,
-        execution_policy=ctx.execution_policy,
-        cfg=ctx.cfg,
-    )
+    if accounting_mode == "close":
+        return add_position_and_returns_close_auto(
+            trading_df,
+            execution_policy=ctx.execution_policy,
+            cfg=ctx.cfg,
+        )
+    raise DataValidationError(f"unsupported assess accounting mode: {accounting_mode!r}")
 
 
 def _apply_assess_risk_control(ctx: BacktestContext, processed_df: pd.DataFrame) -> pd.DataFrame:
@@ -271,13 +278,15 @@ def build_assess_summary_from_stock_results(
 def load_assess_broker_fills(
     *,
     fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     if fills_df is None:
         raise DataValidationError("broker assess 需要显式 fills_df。")
     if not isinstance(fills_df, pd.DataFrame):
         raise DataValidationError("broker assess fills_df 必须是 DataFrame。")
+    if risk_fills_df is not None and not isinstance(risk_fills_df, pd.DataFrame):
+        raise DataValidationError("broker assess risk_fills_df 必须是 DataFrame。")
     base_df = fills_df.copy()
-    risk_fills_df = fills_df.attrs.get("risk_fills_df") if hasattr(fills_df, "attrs") else None
     if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
         source_series = base_df["source"].astype(str).str.strip().str.lower()
         base_df = base_df.loc[~source_series.eq("risk")].copy()
@@ -289,8 +298,16 @@ def load_assess_broker_fills(
     return pd.concat(frames, ignore_index=True)
 
 
-def build_assess_trades_from_broker_fills(fills_df: pd.DataFrame, *, logger=None) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(fills_df=fills_df)
+def build_assess_trades_from_broker_fills(
+    fills_df: pd.DataFrame,
+    *,
+    risk_fills_df: pd.DataFrame | None = None,
+    logger=None,
+) -> pd.DataFrame:
+    fills_df = load_assess_broker_fills(
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
+    )
     if fills_df.empty:
         return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
 
@@ -447,9 +464,15 @@ def build_assess_summary_from_broker(
     merged_df: pd.DataFrame | None,
     assess_stock_count: int,
     fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(fills_df=fills_df)
-    trades_df = build_assess_trades_from_broker_fills(fills_df, logger=ctx.logger)
+    if fills_df is None:
+        raise DataValidationError("broker assess 需要显式 fills_df。")
+    trades_df = build_assess_trades_from_broker_fills(
+        fills_df,
+        risk_fills_df=risk_fills_df,
+        logger=ctx.logger,
+    )
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 
@@ -578,24 +601,31 @@ def build_assess_summary_from_broker(
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )
 
-
 def build_actual_trade_segments_from_broker(
     *,
     fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
     logger=None,
 ) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(fills_df=fills_df)
-    return build_assess_trades_from_broker_fills(fills_df, logger=logger)
+    if fills_df is None:
+        raise DataValidationError("broker trade segments require fills_df")
+    return build_assess_trades_from_broker_fills(
+        fills_df,
+        risk_fills_df=risk_fills_df,
+        logger=logger,
+    )
 
 
 def build_actual_trade_segments_summary_from_broker(
     *,
     prefix: str = "实际交易段",
     fills_df: pd.DataFrame | None = None,
+    risk_fills_df: pd.DataFrame | None = None,
     logger=None,
 ) -> pd.DataFrame:
     trades_df = build_actual_trade_segments_from_broker(
         fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
         logger=logger,
     )
     return build_trade_segments_summary_df(trades_df, prefix=prefix)
@@ -606,6 +636,7 @@ def build_assess_summary_from_segments(
     trading_dfs: dict[str, pd.DataFrame],
     *,
     assess_stock_count: int,
+    accounting_mode: Literal["close", "cash"],
 ) -> pd.DataFrame:
     if not trading_dfs:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
@@ -624,7 +655,11 @@ def build_assess_summary_from_segments(
     for name, trading_df in sorted(trading_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
         if trading_df is None or trading_df.empty:
             continue
-        processed_df = _build_assess_daily_df(ctx, trading_df)
+        processed_df = _build_assess_daily_df(
+            ctx,
+            trading_df,
+            accounting_mode=accounting_mode,
+        )
         trades_df = build_assess_trades_from_processed_df(processed_df)
         if trades_df is None or trades_df.empty:
             continue
@@ -672,40 +707,4 @@ def build_assess_summary_from_segments(
         trade_mul=trade_mul,
         weight_sum=weight_sum,
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
-    )
-
-
-def build_assess_summary(
-    ctx: BacktestContext,
-    *,
-    stock_results: list[object] | None = None,
-    trading_dfs: dict[str, pd.DataFrame] | None,
-    merged_df: pd.DataFrame | None,
-    assess_stock_count: int,
-    assess_stock_codes: set[str] | None = None,
-    broker_fills_df: pd.DataFrame | None = None,
-) -> pd.DataFrame:
-    if stock_results is not None:
-        return build_assess_summary_from_stock_results(
-            stock_results,
-            assess_stock_count=assess_stock_count,
-            assess_stock_codes=assess_stock_codes,
-        )
-    if trading_dfs is not None:
-        return build_assess_summary_from_segments(
-            ctx,
-            trading_dfs,
-            assess_stock_count=assess_stock_count,
-        )
-    engine = normalize_portfolio_engine(getattr(ctx.cfg.portfolio, "engine", "legacy"))
-    if engine == "broker":
-        return build_assess_summary_from_broker(
-            ctx,
-            merged_df=merged_df,
-            assess_stock_count=assess_stock_count,
-            fills_df=broker_fills_df,
-        )
-    raise DataValidationError(
-        "assess 模式要求存在可评估交易；"
-        f"当前 portfolio.engine={engine!r} 未产出可用交易流水。"
     )

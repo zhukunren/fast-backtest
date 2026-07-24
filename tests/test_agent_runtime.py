@@ -12,50 +12,45 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from integrations.agent_runtime import cli as agent_cli
-from integrations.agent_runtime import memory_store as agent_memory_store
-from integrations.agent_runtime import mcp_server as agent_mcp
 from integrations.agent_runtime import promote as agent_promote
 from integrations.agent_runtime import result_pack as agent_result_pack
 from integrations.agent_runtime import runtime as agent_runtime
+from backtest.result import CurveMetrics
 from tests_support import offline_smoke_support
+from tests_support.run_result_factory import curve_result, signal_artifacts
 
 
 pytestmark = pytest.mark.unit
 
 
-class _FakeOfflineSmokeResult:
-    mode = "offline_fixture"
-    final_net_value = 1.23
-    max_drawdown = 0.08
-    signal_stock_count = 4
-    duration_sec = 1.5
-    actual_segment_trade_count = 3
-    actual_segment_avg_trade_return = 0.02
-    actual_segment_win_rate = 0.67
-
-    def net_value_df_or_none(self):
-        return pd.DataFrame(
-            [
-                {"trade_date": "20250102", "net_value": 1.0},
-                {"trade_date": "20250331", "net_value": 1.23},
-            ]
-        )
-
-    def summary_df_or_none(self):
-        return pd.DataFrame(
-            [
-                {"metric": "final_net_value", "value": 1.23},
-                {"metric": "max_drawdown", "value": 0.08},
-            ]
-        )
-
-    def stage_timings_or_empty(self):
-        return {"load_data": 0.1, "portfolio": 0.2}
-
-
 class _FakeOfflineSmokeRun:
     def __init__(self) -> None:
-        self.result = _FakeOfflineSmokeResult()
+        self.result = curve_result(
+            equity_curve=pd.DataFrame(
+                [
+                    {"trade_date": "20250102", "sum_net_value": 1.0},
+                    {"trade_date": "20250331", "sum_net_value": 1.23},
+                ]
+            ),
+            decision_artifacts=signal_artifacts(
+                backtest_summary_df=pd.DataFrame(
+                    [
+                        {"metric": "final_net_value", "value": 1.23},
+                        {"metric": "max_drawdown", "value": 0.08},
+                    ]
+                )
+            ),
+            metrics=CurveMetrics(
+                final_net_value=1.23,
+                max_drawdown=0.08,
+                actual_segment_trade_count=3,
+                actual_segment_avg_trade_return=0.02,
+                actual_segment_win_rate=0.67,
+            ),
+            signal_stock_count=4,
+            duration_sec=1.5,
+            timings_sec={"load_data": 0.1, "portfolio": 0.2},
+        )
 
 
 def _write_run_pack(
@@ -67,9 +62,15 @@ def _write_run_pack(
     duration_sec: float,
     validation_decision: str | None = None,
     validation_summary: dict[str, object] | None = None,
-    module: str = "strategies.generated.agent_demo_alpha",
+    module: str = "strategy_library.generated.agent_demo_alpha",
     command: str = "backtest",
 ) -> dict[str, object]:
+    source_path = agent_runtime.module_to_path(module)
+    source_sha256 = ""
+    if source_path.is_file():
+        import hashlib
+
+        source_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest()
     return agent_result_pack.pack_run_result(
         backtest_result={
             "ok": True,
@@ -92,6 +93,29 @@ def _write_run_pack(
             "decision": validation_decision,
             "module": module,
             "summary": validation_summary or {},
+            "preflight": {"status": "pass", "issues": []},
+            "identity": {
+                "strategy_source": {"module": module, "path": str(source_path), "sha256": source_sha256},
+                "protocol_sha256": "a" * 64,
+                "case_config_hashes": {"base_full": "b" * 64},
+                "data": {
+                    "source": "fixture",
+                    "identity_hash": "c" * 64,
+                    "content_sha256": "e" * 64,
+                    "content_verified": True,
+                },
+                "git": {"commit": "d" * 40, "dirty": False},
+            },
+            "research_governance": {
+                "role": "sealed_holdout",
+                "sealed_holdout": True,
+                "campaign_id": "campaign-test",
+                "candidate_id": "candidate-test",
+                "campaign_status": "frozen",
+                "sealed_protocol_sha256": "a" * 64,
+                "holdout_claimed": True,
+                "multiplicity_gate": {"passed": True},
+            },
         },
         request={
             "command": command,
@@ -104,7 +128,7 @@ def _write_run_pack(
 
 
 def test_build_generated_module_name_uses_agent_prefix() -> None:
-    assert agent_runtime.build_generated_module_name("demo_alpha") == "strategies.generated.agent_demo_alpha"
+    assert agent_runtime.build_generated_module_name("demo_alpha") == "strategy_library.generated.agent_demo_alpha"
 
 
 def test_scaffold_strategy_module_creates_generated_file(tmp_path, monkeypatch) -> None:
@@ -118,7 +142,7 @@ def test_scaffold_strategy_module_creates_generated_file(tmp_path, monkeypatch) 
 
     assert result["ok"] is True
     assert result["action"] == "created"
-    assert result["module"] == "strategies.generated.agent_demo_alpha"
+    assert result["module"] == "strategy_library.generated.agent_demo_alpha"
     assert Path(result["path"]).read_text(encoding="utf-8") == "# template\n"
 
 
@@ -136,7 +160,7 @@ def test_run_validation_adds_agent_runtime_metadata(monkeypatch) -> None:
 
     monkeypatch.setattr(agent_runtime, "module_to_path", lambda module_name: basic_template)
 
-    result = agent_runtime.run_validation("strategies.generated.agent_demo")
+    result = agent_runtime.run_validation("strategy_library.generated.agent_demo")
 
     assert result["ok"] is True
     assert result["adapter"] == "agent_runtime"
@@ -260,7 +284,7 @@ def test_pack_run_result_writes_expected_files(tmp_path) -> None:
     result = agent_result_pack.pack_run_result(
         backtest_result={
             "ok": True,
-            "module": "strategies.generated.agent_demo_alpha",
+            "module": "strategy_library.generated.agent_demo_alpha",
             "run_id": "run-123",
             "status": "completed",
             "reason": "",
@@ -271,7 +295,7 @@ def test_pack_run_result_writes_expected_files(tmp_path) -> None:
             "run_meta_dir": "output/run_meta",
         },
         validation_result={"ok": True, "decision": "promote"},
-        request={"module": "strategies.generated.agent_demo_alpha"},
+        request={"module": "strategy_library.generated.agent_demo_alpha"},
         output_root=tmp_path,
     )
 
@@ -281,32 +305,6 @@ def test_pack_run_result_writes_expected_files(tmp_path) -> None:
     assert (tmp_path / "run-123" / "diagnostics.json").exists()
     assert (tmp_path / "run-123" / "validation_summary.json").exists()
     assert (tmp_path / "run-123" / "artifacts_index.json").exists()
-
-
-def test_record_experiment_writes_jsonl_and_best_candidates(tmp_path) -> None:
-    result = agent_memory_store.record_experiment(
-        backtest_result={
-            "module": "strategies.generated.agent_demo_alpha",
-            "run_id": "run-123",
-            "status": "completed",
-            "reason": "",
-            "final_net_value": 1.23,
-            "max_drawdown": 0.1,
-            "signal_stock_count": 3,
-            "duration_sec": 1.5,
-        },
-        validation_result={"ok": True, "decision": "promote"},
-        request={"module": "strategies.generated.agent_demo_alpha"},
-        pack_result={"run_dir": "output/agent_runs/run-123"},
-        memory_root=tmp_path,
-    )
-
-    assert result["ok"] is True
-    experiments_path = tmp_path / "experiments.jsonl"
-    best_candidates_path = tmp_path / "best_candidates.json"
-    assert experiments_path.exists()
-    assert best_candidates_path.exists()
-    assert "strategies.generated.agent_demo_alpha" in experiments_path.read_text(encoding="utf-8")
 
 
 def test_cli_backtest_can_pack_and_record_memory(monkeypatch, capsys) -> None:
@@ -326,7 +324,7 @@ def test_cli_backtest_can_pack_and_record_memory(monkeypatch, capsys) -> None:
         [
             "backtest",
             "--module",
-            "strategies.generated.agent_demo_alpha",
+            "strategy_library.generated.agent_demo_alpha",
             "--start-time",
             "20250102",
             "--end-time",
@@ -363,21 +361,21 @@ def test_runtime_run_backtest_can_pack_and_record_memory(monkeypatch, tmp_path) 
     monkeypatch.setattr(agent_runtime, "module_to_path", lambda module_name: basic_template)
 
     result = agent_runtime.run_backtest(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         start_time="20250102",
         end_time="20250331",
         pack=True,
         record_memory=True,
         pack_output_root=tmp_path / "agent_runs",
         memory_root=tmp_path / "agent_memory",
-        request={"module": "strategies.generated.agent_demo_alpha"},
+        request={"module": "strategy_library.generated.agent_demo_alpha"},
     )
 
     assert result["ok"] is True
     assert "pack_result" in result
     assert "memory_result" in result
     assert (tmp_path / "agent_runs" / "run-123" / "summary.json").exists()
-    assert (tmp_path / "agent_memory" / "experiments.jsonl").exists()
+    assert result["memory_result"]["status"] == "removed_use_codex_campaign_sqlite"
     assert result["precheck"]["date_range_valid"] is True
 
 
@@ -398,8 +396,8 @@ def test_runtime_run_offline_smoke_can_pack_and_record_memory(monkeypatch, tmp_p
     )
 
     assert result["ok"] is True
-    assert result["module"] == "strategies.builtin.offline_smoke"
-    assert result["mode"] == "offline_fixture"
+    assert result["module"] == "strategy_library.builtin.offline_smoke"
+    assert result["mode"] == "curve"
     assert result["trade_date_start"] == "20250102"
     assert result["trade_date_end"] == "20250331"
     assert result["stage_timings_sec"]["load_data"] == 0.1
@@ -408,7 +406,7 @@ def test_runtime_run_offline_smoke_can_pack_and_record_memory(monkeypatch, tmp_p
 
     run_dir = Path(result["pack_result"]["run_dir"])
     assert (run_dir / "summary.json").exists()
-    assert (tmp_path / "agent_memory" / "experiments.jsonl").exists()
+    assert result["memory_result"]["status"] == "removed_use_codex_campaign_sqlite"
 
 
 def test_run_validation_fast_fails_when_module_is_missing(monkeypatch) -> None:
@@ -419,7 +417,7 @@ def test_run_validation_fast_fails_when_module_is_missing(monkeypatch) -> None:
         lambda *args, **kwargs: pytest.fail("run_validation should not be called after precheck failure"),
     )
 
-    result = agent_runtime.run_validation("strategies.generated.agent_missing_demo")
+    result = agent_runtime.run_validation("strategy_library.generated.agent_missing_demo")
 
     assert result["ok"] is False
     assert result["status"] == "validation_precheck_failed"
@@ -438,7 +436,7 @@ def test_run_backtest_fast_fails_when_date_window_is_invalid(monkeypatch) -> Non
     )
 
     result = agent_runtime.run_backtest(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         start_time="20250331",
         end_time="20250102",
     )
@@ -473,7 +471,7 @@ def test_run_validation_maps_runtime_load_failure(monkeypatch) -> None:
         },
     )
 
-    result = agent_runtime.run_validation("strategies.generated.agent_demo_alpha")
+    result = agent_runtime.run_validation("strategy_library.generated.agent_demo_alpha")
 
     assert result["ok"] is False
     assert result["status"] == "validation_runtime_failed"
@@ -500,7 +498,7 @@ def test_run_validation_maps_gate_rejection(monkeypatch) -> None:
         },
     )
 
-    result = agent_runtime.run_validation("strategies.generated.agent_demo_alpha")
+    result = agent_runtime.run_validation("strategy_library.generated.agent_demo_alpha")
 
     assert result["ok"] is False
     assert result["status"] == "validation_rejected"
@@ -526,7 +524,7 @@ def test_run_backtest_maps_runtime_load_failure(monkeypatch) -> None:
     )
 
     result = agent_runtime.run_backtest(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         start_time="20250102",
         end_time="20250331",
     )
@@ -549,14 +547,14 @@ def test_run_backtest_maps_execution_failure(monkeypatch) -> None:
             "module": module_name,
             "run_id": "run-failed",
             "status": "failed",
-            "reason": "run_portfolio_backtest_result: division by zero",
+            "reason": "run_backtest: division by zero",
             "log_path": "output/logs/backtest_run-failed.log",
             "run_meta_dir": "output/run_meta",
         },
     )
 
     result = agent_runtime.run_backtest(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         start_time="20250102",
         end_time="20250331",
     )
@@ -606,29 +604,38 @@ def test_runtime_compare_runs_reports_missing_pack(tmp_path) -> None:
     assert "artifact not found" in result["reason"]
 
 
-def test_build_promotion_plan_ready_for_validated(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
+def _prepare_promotion_workspace(tmp_path: Path, monkeypatch, *, source: str = "# demo\n") -> Path:
+    source_path = tmp_path / "strategy_library" / "generated" / "agent_demo_alpha.py"
     source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
+    (tmp_path / "strategy_library" / "validated").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "strategy_library" / "builtin").mkdir(parents=True, exist_ok=True)
+    source_path.write_text(source, encoding="utf-8")
     monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
     monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    return source_path
 
-    runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
+
+def _write_validated_run_pack(runs_root: Path, *, module: str = "strategy_library.generated.agent_demo_alpha"):
+    return _write_run_pack(
         runs_root,
         run_id="run-001",
         final_net_value=1.20,
         max_drawdown=0.10,
         duration_sec=4.0,
         validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
+        validation_summary={"decision": "PASS", "promotion_target": "strategy_library.validated"},
+        module=module,
     )
 
+
+def test_build_promotion_plan_ready_for_validated(tmp_path, monkeypatch) -> None:
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
+
+    runs_root = tmp_path / "agent_runs"
+    _write_validated_run_pack(runs_root)
+
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass"},
@@ -638,32 +645,17 @@ def test_build_promotion_plan_ready_for_validated(tmp_path, monkeypatch) -> None
     assert result["status"] == "promotion_dry_run_ready"
     assert result["eligible"] is True
     assert result["source"]["scope"] == "generated"
-    assert result["destination"]["module"] == "strategies.validated.agent_demo_alpha"
+    assert result["destination"]["module"] == "strategy_library.validated.agent_demo_alpha"
     assert result["validation"]["decision"] == "PASS"
     assert result["evidence"]["smoke"]["status"] == "pass"
     assert result["evidence"]["smoke"]["required"] is True
 
 
 def test_build_promotion_plan_can_load_smoke_evidence_from_run_pack_ref(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
     _write_run_pack(
         runs_root,
         run_id="offline-smoke-001",
@@ -671,12 +663,12 @@ def test_build_promotion_plan_can_load_smoke_evidence_from_run_pack_ref(tmp_path
         max_drawdown=0.01,
         duration_sec=0.8,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence_refs={"smoke": "run:offline-smoke-001"},
@@ -689,25 +681,10 @@ def test_build_promotion_plan_can_load_smoke_evidence_from_run_pack_ref(tmp_path
 
 
 def test_build_promotion_plan_auto_discovers_default_evidence_refs(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "output" / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
     _write_run_pack(
         runs_root,
         run_id="offline_smoke_20260422_124547",
@@ -715,7 +692,7 @@ def test_build_promotion_plan_auto_discovers_default_evidence_refs(tmp_path, mon
         max_drawdown=0.01,
         duration_sec=0.8,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
 
@@ -745,7 +722,7 @@ def test_build_promotion_plan_auto_discovers_default_evidence_refs(tmp_path, mon
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         required_evidence=["topn_slice", "regression"],
@@ -771,25 +748,10 @@ def test_build_promotion_plan_auto_discovers_default_evidence_refs(tmp_path, mon
 
 
 def test_build_promotion_plan_keeps_explicit_evidence_refs_ahead_of_auto_discovery(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "output" / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
     _write_run_pack(
         runs_root,
         run_id="offline_smoke_20260422_111111",
@@ -797,7 +759,7 @@ def test_build_promotion_plan_keeps_explicit_evidence_refs_ahead_of_auto_discove
         max_drawdown=0.02,
         duration_sec=0.9,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
     _write_run_pack(
@@ -807,12 +769,12 @@ def test_build_promotion_plan_keeps_explicit_evidence_refs_ahead_of_auto_discove
         max_drawdown=0.01,
         duration_sec=0.8,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence_refs={"smoke": "run:offline_smoke_20260422_111111"},
@@ -828,25 +790,10 @@ def test_build_promotion_plan_keeps_explicit_evidence_refs_ahead_of_auto_discove
 
 
 def test_build_promotion_plan_can_disable_auto_discovery(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "output" / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
     _write_run_pack(
         runs_root,
         run_id="offline_smoke_20260422_124547",
@@ -854,7 +801,7 @@ def test_build_promotion_plan_can_disable_auto_discovery(tmp_path, monkeypatch) 
         max_drawdown=0.01,
         duration_sec=0.8,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
 
@@ -866,7 +813,7 @@ def test_build_promotion_plan_can_disable_auto_discovery(tmp_path, monkeypatch) 
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         auto_discover_evidence=False,
@@ -882,25 +829,10 @@ def test_build_promotion_plan_can_disable_auto_discovery(tmp_path, monkeypatch) 
 
 
 def test_build_promotion_plan_reports_ambiguous_auto_discovery_for_required_smoke(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "output" / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
     _write_run_pack(
         runs_root,
         run_id="offline_smoke_20260422_111111",
@@ -908,7 +840,7 @@ def test_build_promotion_plan_reports_ambiguous_auto_discovery_for_required_smok
         max_drawdown=0.02,
         duration_sec=0.9,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
     _write_run_pack(
@@ -918,12 +850,12 @@ def test_build_promotion_plan_reports_ambiguous_auto_discovery_for_required_smok
         max_drawdown=0.01,
         duration_sec=0.8,
         validation_decision=None,
-        module="strategies.builtin.offline_smoke",
+        module="strategy_library.builtin.offline_smoke",
         command="offline-smoke",
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
     )
@@ -942,28 +874,13 @@ def test_build_promotion_plan_reports_ambiguous_auto_discovery_for_required_smok
 
 
 def test_build_promotion_plan_blocks_without_required_smoke_evidence(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
     )
@@ -976,25 +893,10 @@ def test_build_promotion_plan_blocks_without_required_smoke_evidence(tmp_path, m
 
 
 def test_build_promotion_plan_can_load_file_based_evidence_refs(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
 
     topn_slice_json = tmp_path / "topn_slice.json"
     topn_slice_json.write_text(
@@ -1020,7 +922,7 @@ def test_build_promotion_plan_can_load_file_based_evidence_refs(tmp_path, monkey
     )
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass"},
@@ -1039,28 +941,13 @@ def test_build_promotion_plan_can_load_file_based_evidence_refs(tmp_path, monkey
 
 
 def test_build_promotion_plan_marks_optional_evidence_required_when_requested(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass", "topn_slice": "pass"},
@@ -1076,29 +963,13 @@ def test_build_promotion_plan_marks_optional_evidence_required_when_requested(tm
 
 
 def test_build_promotion_plan_blocks_when_run_pack_module_mismatches(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-        module="strategies.generated.agent_other_demo",
-    )
+    _write_validated_run_pack(runs_root, module="strategy_library.generated.agent_other_demo")
 
     result = agent_promote.build_promotion_plan(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass"},
@@ -1106,32 +977,108 @@ def test_build_promotion_plan_blocks_when_run_pack_module_mismatches(tmp_path, m
 
     assert result["ok"] is False
     assert "validation_module_mismatch" in result["unmet_requirements"]
-    assert result["validation"]["module"] == "strategies.generated.agent_other_demo"
+    assert result["validation"]["module"] == "strategy_library.generated.agent_other_demo"
+
+
+def test_build_promotion_plan_blocks_when_source_changed_after_validation(tmp_path, monkeypatch) -> None:
+    source_path = _prepare_promotion_workspace(tmp_path, monkeypatch, source="# validated source\n")
+
+    runs_root = tmp_path / "agent_runs"
+    _write_validated_run_pack(runs_root)
+    source_path.write_text("# modified after validation\n", encoding="utf-8")
+
+    result = agent_promote.build_promotion_plan(
+        "strategy_library.generated.agent_demo_alpha",
+        run_ref="run-001",
+        runs_root=runs_root,
+        evidence={"smoke": "pass"},
+    )
+
+    assert result["ok"] is False
+    assert "strategy_source_hash_mismatch" in result["unmet_requirements"]
+
+
+def test_build_promotion_plan_blocks_when_research_identity_is_missing(tmp_path, monkeypatch) -> None:
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
+
+    runs_root = tmp_path / "agent_runs"
+    pack = _write_validated_run_pack(runs_root)
+    validation_path = Path(pack["validation_summary_json"])
+    validation_payload = json.loads(validation_path.read_text(encoding="utf-8"))
+    bound_identity = json.loads(json.dumps(validation_payload["identity"]))
+    validation_payload["identity"] = {}
+    validation_path.write_text(json.dumps(validation_payload), encoding="utf-8")
+
+    result = agent_promote.build_promotion_plan(
+        "strategy_library.generated.agent_demo_alpha",
+        run_ref="run-001",
+        runs_root=runs_root,
+        evidence={"smoke": "pass"},
+    )
+
+    assert result["ok"] is False
+    assert {
+        "strategy_source_hash_missing",
+        "validation_protocol_hash_missing",
+        "validation_config_hashes_missing",
+        "validation_data_identity_missing",
+        "validation_git_identity_missing",
+    }.issubset(set(result["unmet_requirements"]))
+
+    bound_identity["git"]["dirty"] = True
+    validation_payload["identity"] = bound_identity
+    validation_path.write_text(json.dumps(validation_payload), encoding="utf-8")
+    dirty_result = agent_promote.build_promotion_plan(
+        "strategy_library.generated.agent_demo_alpha",
+        run_ref="run-001",
+        runs_root=runs_root,
+        evidence={"smoke": "pass"},
+    )
+    assert "validation_git_worktree_dirty" in dirty_result["unmet_requirements"]
+
+    bound_identity["git"]["dirty"] = False
+    bound_identity["data"]["content_verified"] = False
+    validation_payload["identity"] = bound_identity
+    validation_path.write_text(json.dumps(validation_payload), encoding="utf-8")
+    unverified_data_result = agent_promote.build_promotion_plan(
+        "strategy_library.generated.agent_demo_alpha",
+        run_ref="run-001",
+        runs_root=runs_root,
+        evidence={"smoke": "pass"},
+    )
+    assert "validation_data_content_unverified" in unverified_data_result["unmet_requirements"]
+
+
+def test_build_promotion_plan_requires_preregistered_holdout_claim(tmp_path, monkeypatch) -> None:
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
+    runs_root = tmp_path / "agent_runs"
+    pack = _write_validated_run_pack(runs_root)
+    validation_path = Path(pack["validation_summary_json"])
+    validation_payload = json.loads(validation_path.read_text(encoding="utf-8"))
+    validation_payload["research_governance"]["holdout_claimed"] = False
+    validation_payload["research_governance"]["sealed_protocol_sha256"] = "f" * 64
+    validation_path.write_text(json.dumps(validation_payload), encoding="utf-8")
+
+    result = agent_promote.build_promotion_plan(
+        "strategy_library.generated.agent_demo_alpha",
+        run_ref="run-001",
+        runs_root=runs_root,
+        evidence={"smoke": "pass"},
+    )
+
+    assert result["ok"] is False
+    assert "sealed_holdout_claim_missing" in result["unmet_requirements"]
+    assert "sealed_holdout_protocol_preregistration_mismatch" in result["unmet_requirements"]
 
 
 def test_promote_candidate_execute_requires_approval(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
 
     result = agent_promote.promote_candidate(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass"},
@@ -1141,32 +1088,27 @@ def test_promote_candidate_execute_requires_approval(tmp_path, monkeypatch) -> N
     assert result["ok"] is False
     assert result["status"] == "promotion_blocked"
     assert "human_approval_required" in result["unmet_requirements"]
-    assert not (tmp_path / "strategies" / "validated" / "agent_demo_alpha.py").exists()
+    assert not (tmp_path / "strategy_library" / "validated" / "agent_demo_alpha.py").exists()
 
 
 def test_promote_candidate_execute_copies_into_validated(tmp_path, monkeypatch) -> None:
-    source_path = tmp_path / "strategies" / "generated" / "agent_demo_alpha.py"
-    source_path.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "validated").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "strategies" / "builtin").mkdir(parents=True, exist_ok=True)
-    source_path.write_text("# demo\n", encoding="utf-8")
-
-    monkeypatch.setattr(agent_runtime, "ROOT", tmp_path)
-    monkeypatch.setattr(agent_promote, "ROOT", tmp_path)
+    _prepare_promotion_workspace(tmp_path, monkeypatch)
 
     runs_root = tmp_path / "agent_runs"
-    _write_run_pack(
-        runs_root,
-        run_id="run-001",
-        final_net_value=1.20,
-        max_drawdown=0.10,
-        duration_sec=4.0,
-        validation_decision="PASS",
-        validation_summary={"decision": "PASS", "promotion_target": "strategies.validated"},
-    )
+    _write_validated_run_pack(runs_root)
+    source_path = tmp_path / "strategy_library" / "generated" / "agent_demo_alpha.py"
+    original_read_bytes = Path.read_bytes
+
+    def _read_validated_bytes_once(path: Path) -> bytes:
+        payload = original_read_bytes(path)
+        if path.resolve() == source_path.resolve():
+            source_path.write_text("# changed during promotion\n", encoding="utf-8")
+        return payload
+
+    monkeypatch.setattr(Path, "read_bytes", _read_validated_bytes_once)
 
     result = agent_promote.promote_candidate(
-        "strategies.generated.agent_demo_alpha",
+        "strategy_library.generated.agent_demo_alpha",
         run_ref="run-001",
         runs_root=runs_root,
         evidence={"smoke": "pass"},
@@ -1174,226 +1116,14 @@ def test_promote_candidate_execute_copies_into_validated(tmp_path, monkeypatch) 
         execute=True,
     )
 
-    target_path = tmp_path / "strategies" / "validated" / "agent_demo_alpha.py"
+    target_path = tmp_path / "strategy_library" / "validated" / "agent_demo_alpha.py"
     assert result["ok"] is True
     assert result["status"] == "promotion_executed"
     assert result["action"] == "copied"
     assert target_path.exists()
     assert target_path.read_text(encoding="utf-8") == "# demo\n"
-
-
-def test_cli_compare_runs_prints_json(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(
-        agent_cli,
-        "compare_runs",
-        lambda baseline, candidate, runs_root=None: {
-            "ok": True,
-            "status": "compared",
-            "baseline_run_id": baseline,
-            "candidate_run_id": candidate,
-            "runs_root": runs_root,
-        },
-    )
-
-    rc = agent_cli.main(
-        [
-            "compare-runs",
-            "--run-id",
-            "run-001",
-            "--run-id",
-            "run-002",
-        ]
-    )
-    payload = json.loads(capsys.readouterr().out)
-
-    assert rc == 0
-    assert payload["status"] == "compared"
-    assert payload["baseline_run_id"] == "run-001"
-    assert payload["candidate_run_id"] == "run-002"
-
-
-def test_cli_promote_prints_json(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(
-        agent_cli,
-        "promote_candidate",
-        lambda module, run_ref=None, runs_root=None, target="validated", evidence=None, evidence_refs=None, required_evidence=None, auto_discover_evidence=True, approved=False, execute=False, overwrite=False: {
-            "ok": True,
-            "module": module,
-            "run_ref": run_ref,
-            "target": target,
-            "evidence": evidence or {},
-            "evidence_refs": evidence_refs or {},
-            "required_evidence": required_evidence or [],
-            "auto_discover_evidence": auto_discover_evidence,
-            "approved": approved,
-            "execute": execute,
-            "overwrite": overwrite,
-        },
-    )
-
-    rc = agent_cli.main(
-        [
-            "promote",
-            "--module",
-            "strategies.generated.agent_demo_alpha",
-            "--run-ref",
-            "run-001",
-            "--evidence",
-            "smoke=pass",
-            "--evidence-ref",
-            "regression=file:output/regression.json",
-            "--require-evidence",
-            "regression",
-            "--no-auto-evidence",
-            "--approved",
-            "--execute",
-        ]
-    )
-    payload = json.loads(capsys.readouterr().out)
-
-    assert rc == 0
-    assert payload["module"] == "strategies.generated.agent_demo_alpha"
-    assert payload["run_ref"] == "run-001"
-    assert payload["evidence"]["smoke"] == "pass"
-    assert payload["evidence_refs"]["regression"] == "file:output/regression.json"
-    assert payload["required_evidence"] == ["regression"]
-    assert payload["auto_discover_evidence"] is False
-    assert payload["approved"] is True
-    assert payload["execute"] is True
-
-
-def test_mcp_tool_catalog_includes_compare_runs() -> None:
-    response = agent_mcp.handle_request(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/list",
-            "params": {},
-        }
-    )
-
-    assert response["result"]["tools"]
-    tool_names = [tool["name"] for tool in response["result"]["tools"]]
-    assert "health" in tool_names
-    assert "compare_runs" in tool_names
-    assert "promote_candidate" in tool_names
-
-
-def test_mcp_handle_request_wraps_tool_result(monkeypatch) -> None:
-    monkeypatch.setattr(
-        agent_mcp,
-        "dispatch_tool_call",
-        lambda tool_name, arguments=None: {
-            "ok": True,
-            "tool_name": tool_name,
-            "arguments": arguments or {},
-        },
-    )
-
-    response = agent_mcp.handle_request(
-        {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {
-                "name": "health",
-                "arguments": {},
-            },
-        }
-    )
-
-    assert response["result"]["isError"] is False
-    assert response["result"]["structuredContent"]["tool_name"] == "health"
-    assert response["result"]["content"][0]["type"] == "text"
-
-
-def test_mcp_call_tool_prints_json(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(
-        agent_mcp,
-        "dispatch_tool_call",
-        lambda tool_name, arguments=None: {
-            "ok": True,
-            "tool_name": tool_name,
-            "arguments": arguments or {},
-        },
-    )
-
-    rc = agent_mcp.main(["call-tool", "--tool", "health", "--arguments", "{}"])
-    payload = json.loads(capsys.readouterr().out)
-
-    assert rc == 0
-    assert payload["tool_name"] == "health"
-
-
-def test_mcp_dispatch_compare_runs_delegates(monkeypatch) -> None:
-    monkeypatch.setattr(
-        agent_mcp,
-        "compare_runs",
-        lambda baseline_run_ref, candidate_run_ref, runs_root=None: {
-            "ok": True,
-            "baseline_run_ref": baseline_run_ref,
-            "candidate_run_ref": candidate_run_ref,
-            "runs_root": runs_root,
-        },
-    )
-
-    payload = agent_mcp.dispatch_tool_call(
-        "compare_runs",
-        {
-            "baseline_run_ref": "run-a",
-            "candidate_run_ref": "run-b",
-            "runs_root": "tmp_runs",
-        },
-    )
-
-    assert payload["ok"] is True
-    assert payload["baseline_run_ref"] == "run-a"
-    assert payload["candidate_run_ref"] == "run-b"
-
-
-def test_mcp_dispatch_promote_candidate_delegates(monkeypatch) -> None:
-    monkeypatch.setattr(
-        agent_mcp,
-        "promote_candidate",
-        lambda module, run_ref=None, runs_root=None, target="validated", evidence=None, evidence_refs=None, required_evidence=None, auto_discover_evidence=True, approved=False, execute=False, overwrite=False: {
-            "ok": True,
-            "module": module,
-            "run_ref": run_ref,
-            "runs_root": runs_root,
-            "target": target,
-            "evidence": evidence or {},
-            "evidence_refs": evidence_refs or {},
-            "required_evidence": required_evidence or [],
-            "auto_discover_evidence": auto_discover_evidence,
-            "approved": approved,
-            "execute": execute,
-            "overwrite": overwrite,
-        },
-    )
-
-    payload = agent_mcp.dispatch_tool_call(
-        "promote_candidate",
-        {
-            "module": "strategies.generated.agent_demo_alpha",
-            "run_ref": "run-001",
-            "runs_root": "tmp_runs",
-            "target": "validated",
-            "evidence": {"smoke": "pass"},
-            "evidence_refs": {"regression": "file:output/regression.json"},
-            "required_evidence": ["topn_slice"],
-            "auto_discover_evidence": False,
-            "approved": True,
-            "execute": True,
-        },
-    )
-
-    assert payload["ok"] is True
-    assert payload["module"] == "strategies.generated.agent_demo_alpha"
-    assert payload["run_ref"] == "run-001"
-    assert payload["runs_root"] == "tmp_runs"
-    assert payload["evidence"]["smoke"] == "pass"
-    assert payload["evidence_refs"]["regression"] == "file:output/regression.json"
-    assert payload["required_evidence"] == ["topn_slice"]
-    assert payload["auto_discover_evidence"] is False
-    assert payload["approved"] is True
-    assert payload["execute"] is True
+    assert source_path.read_text(encoding="utf-8") == "# changed during promotion\n"
+    provenance_path = Path(result["destination"]["provenance_path"])
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    assert provenance["source_sha256"] == result["source"]["validated_sha256"]
+    assert provenance["validation_identity"]["protocol_sha256"] == "a" * 64

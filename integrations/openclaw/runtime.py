@@ -18,12 +18,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 if TYPE_CHECKING:
-    from backtest.results import PortfolioRunResult
+    from backtest.result import RunResult
 
 TEMPLATE_PATHS = {
     "basic": ROOT / "strategies" / "templates" / "template.py",
 }
-GENERATED_DIR = ROOT / "strategies" / "generated"
+GENERATED_DIR = ROOT / "strategy_library" / "generated"
 DEFAULT_PROTOCOL_PATH = ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
 
 
@@ -59,7 +59,7 @@ def slugify_strategy_name(name: str) -> str:
 
 def build_generated_module_name(strategy_name: str) -> str:
     slug = slugify_strategy_name(strategy_name)
-    return f"strategies.generated.openclaw_{slug}"
+    return f"strategy_library.generated.openclaw_{slug}"
 
 
 def module_to_path(module_name: str) -> Path:
@@ -183,12 +183,22 @@ def run_validation(
         "json_report": str(output_dir / "validation_report.json") if output_dir is not None else "",
         "markdown_report": str(output_dir / "validation_report.md") if output_dir is not None else "",
         "summary": _json_safe(summary),
+        "preflight": _json_safe(report.get("preflight") or {}),
+        "identity": _json_safe(report.get("identity") or {}),
+        "research_governance": _json_safe(report.get("research_governance") or {}),
     }
 
 
-def _collect_run_artifacts(result: PortfolioRunResult) -> dict[str, Any]:
-    net_value_df = result.net_value_df_or_none()
-    summary_df = result.summary_df_or_none()
+def _collect_run_artifacts(result: RunResult) -> dict[str, Any]:
+    from backtest.decisions import SignalDecisionArtifacts
+    from backtest.result import AssessPayload, CurvePayload
+
+    payload = result.payload
+    net_value_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
+    summary_df = payload.summary_df if isinstance(payload, AssessPayload) else None
+    if isinstance(payload, CurvePayload) and isinstance(payload.decision_artifacts, SignalDecisionArtifacts):
+        summary_df = payload.decision_artifacts.backtest_summary_df
+    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
     trade_date_start = None
     trade_date_end = None
     if isinstance(net_value_df, pd.DataFrame) and not net_value_df.empty and "trade_date" in net_value_df.columns:
@@ -196,17 +206,17 @@ def _collect_run_artifacts(result: PortfolioRunResult) -> dict[str, Any]:
         trade_date_end = _json_safe(pd.to_datetime(net_value_df["trade_date"].iloc[-1]))
 
     return {
-        "mode": result.mode,
-        "final_net_value": result.final_net_value,
-        "max_drawdown": result.max_drawdown,
-        "signal_stock_count": result.signal_stock_count,
+        "mode": result.request.mode,
+        "final_net_value": metrics.final_net_value if metrics is not None else None,
+        "max_drawdown": metrics.max_drawdown if metrics is not None else None,
+        "signal_stock_count": result.request.signal_stock_count,
         "duration_sec": result.duration_sec,
         "net_value_rows": int(len(net_value_df)) if isinstance(net_value_df, pd.DataFrame) else 0,
         "trade_date_start": trade_date_start,
         "trade_date_end": trade_date_end,
         "summary_preview": dataframe_preview(summary_df),
         "net_value_preview": dataframe_preview(net_value_df),
-        "stage_timings_sec": _json_safe(result.stage_timings_or_empty()),
+        "stage_timings_sec": _json_safe(dict(result.timings_sec)),
     }
 
 

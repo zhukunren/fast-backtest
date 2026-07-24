@@ -1,0 +1,99 @@
+name: full-ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  full-workspace:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/frontend/package-lock.json
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install pip setuptools wheel -c constraints-ci.txt
+          python -m pip install -r requirements.txt -c constraints-ci.txt
+          python -m pip install -e ".[dev]" -c constraints-ci.txt
+
+      - name: Python lint
+        run: >
+          python -m ruff check
+          app backtest config core data integrations runtime_lifecycle
+          src strategies strategy_library tests tests_support tools trading web
+
+      - name: Public package type check
+        run: python -m mypy src/jshs
+
+      - name: Full release audit
+        run: python tools/audit_full_release.py
+
+      - name: Install frontend dependencies
+        working-directory: web/frontend
+        run: npm ci
+
+      - name: Full quality gate
+        run: >
+          python tools/full_quality_gate.py
+          --profile ci
+          --include-web-build
+          --json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-quality-gate-${{ github.sha }}
+          path: output/tools/full_quality_gate/
+          if-no-files-found: error
+
+  engine-v2:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Engine V2
+        working-directory: projects/engine_v2
+        run: |
+          python -m pip install pip setuptools wheel -c ../../constraints-ci.txt
+          python -m pip install -e ".[test]" -c ../../constraints-ci.txt
+
+      - name: Test standalone Engine V2
+        working-directory: projects/engine_v2
+        run: python -m pytest -q --basetemp="${{ runner.temp }}\engine_v2"
+
+  engine-v3:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Engine V3
+        working-directory: projects/engine_v3
+        run: |
+          python -m pip install pip setuptools wheel -c ../../constraints-ci.txt
+          python -m pip install -e ".[test]" -c ../../constraints-ci.txt
+
+      - name: Test standalone Engine V3
+        working-directory: projects/engine_v3
+        run: python -m pytest -q --basetemp="${{ runner.temp }}\engine_v3"

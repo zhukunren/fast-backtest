@@ -14,14 +14,22 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.merge import (
     merge_net_value_result_from_trading_dfs,
 )
+from backtest.netvalue.result import PositionAccountingResult
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from core.execution_policy import ExecutionPolicy, get_execution_policy
-from core.portfolio_engine import is_slot_like_portfolio_engine
 from config import get_config
 from core.exceptions import DataValidationError
 
 
 pytestmark = pytest.mark.integration
+
+
+def _merge_options(engine_id: object) -> dict[str, object]:
+    normalized = str(engine_id or "legacy").strip().lower()
+    return {
+        "accounting_mode": "cash" if normalized in {"slot", "slot_broker"} else "close",
+        "collect_ledger_artifacts": normalized == "slot_broker",
+    }
 
 
 def _make_trading_df(dates, with_dup=False):
@@ -64,6 +72,7 @@ def test_merge_respects_explicit_trade_days_window():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
+        **_merge_options(cfg.portfolio.engine),
         trade_days=explicit_trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -99,6 +108,7 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
+        **_merge_options(cfg.portfolio.engine),
         trade_days=trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -137,6 +147,7 @@ def test_merge_single_portfolio_retains_named_curve_column():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
+        **_merge_options(cfg.portfolio.engine),
         trade_days=trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -174,6 +185,7 @@ def test_merge_result_accepts_none_store_and_returns_explicit_artifacts():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
+        **_merge_options(cfg.portfolio.engine),
         trade_days=trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -207,6 +219,7 @@ def test_merge_requires_explicit_trade_days():
     with pytest.raises(DataValidationError, match="显式传入 trade_days"):
         merge_net_value_result_from_trading_dfs(
             trading,
+            **_merge_options(cfg.portfolio.engine),
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -237,6 +250,7 @@ def test_merge_rejects_processed_dates_outside_trade_days():
     with pytest.raises(DataValidationError, match="不在 trade_days 中的日期"):
         merge_net_value_result_from_trading_dfs(
             trading,
+            **_merge_options(cfg.portfolio.engine),
             trade_days=[pd.Timestamp("2024-01-03")],
             execution_policy=policy,
             cfg=cfg,
@@ -294,16 +308,19 @@ def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
             "trade_return": [float("nan"), float("nan"), -0.05],
         }
     )
-    processed_a.attrs["slot_fills_df"] = pd.DataFrame()
-    processed_b.attrs["slot_fills_df"] = pd.DataFrame()
-
-    patch_target = "backtest.netvalue.merge.add_position_and_returns_close_auto"
-    if is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
-        patch_target = "backtest.netvalue.merge.add_position_and_returns_cash"
-    with patch(patch_target, side_effect=[processed_a, processed_b]):
+    engine_id = str(cfg.portfolio.engine)
+    patch_target = "backtest.netvalue.merge.build_position_and_returns_close_result"
+    if engine_id in {"slot", "slot_broker"}:
+        patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
+    accounting_results = [
+        PositionAccountingResult(frame=processed_a),
+        PositionAccountingResult(frame=processed_b),
+    ]
+    with patch(patch_target, side_effect=accounting_results):
         result = merge_net_value_result_from_trading_dfs(
             trading,
-                trade_days=trade_days,
+            **_merge_options(engine_id),
+            trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -368,7 +385,6 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
             "trade_return": [float("nan"), float("nan"), 0.10],
         }
     )
-    processed_before_risk.attrs["slot_fills_df"] = pd.DataFrame()
     processed_after_risk = processed_before_risk.copy()
     processed_after_risk["trade_return"] = [float("nan"), float("nan"), -0.90]
     processed_after_risk["buy_price"] = [float("nan"), float("nan"), float("nan")]
@@ -376,16 +392,21 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
     processed_after_risk["final_position_ratio"] = [1.0, 0.5, 0.5]
     processed_after_risk["equity_final"] = [1.0, 1.02, 1.01]
 
-    patch_target = "backtest.netvalue.merge.add_position_and_returns_close_auto"
-    if is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
-        patch_target = "backtest.netvalue.merge.add_position_and_returns_cash"
-    with patch(patch_target, return_value=processed_before_risk), patch(
+    engine_id = str(cfg.portfolio.engine)
+    patch_target = "backtest.netvalue.merge.build_position_and_returns_close_result"
+    if engine_id in {"slot", "slot_broker"}:
+        patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
+    with patch(
+        patch_target,
+        return_value=PositionAccountingResult(frame=processed_before_risk),
+    ), patch(
         "backtest.netvalue.merge.apply_risk_control",
         return_value=processed_after_risk,
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
-                trade_days=trade_days,
+            **_merge_options(engine_id),
+            trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -458,18 +479,18 @@ def test_merge_rebuilds_nan_daily_return_before_risk_control():
             "daily_return": [0.0, 0.2, 12.5 / 12.0 - 1.0, float("nan")],
         }
     )
-    processed_before_risk.attrs["slot_fills_df"] = pd.DataFrame()
-
-    patch_target = "backtest.netvalue.merge.add_position_and_returns_close_auto"
-    if is_slot_like_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
-        patch_target = "backtest.netvalue.merge.add_position_and_returns_cash"
+    engine_id = str(cfg.portfolio.engine)
+    patch_target = "backtest.netvalue.merge.build_position_and_returns_close_result"
+    if engine_id in {"slot", "slot_broker"}:
+        patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
 
     with patch(
         patch_target,
-        return_value=processed_before_risk,
+        return_value=PositionAccountingResult(frame=processed_before_risk),
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
+            **_merge_options(engine_id),
             trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
@@ -543,6 +564,7 @@ def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
 
     result = merge_net_value_result_from_trading_dfs(
         {"df_1_1": active_df, "df_1_2": empty_df},
+        **_merge_options(cfg.portfolio.engine),
         trade_days=trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -578,6 +600,7 @@ def main():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
+        **_merge_options(cfg.portfolio.engine),
         trade_days=trade_days,
         execution_policy=get_execution_policy(cfg),
         cfg=cfg,

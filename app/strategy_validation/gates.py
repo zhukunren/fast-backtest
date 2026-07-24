@@ -38,6 +38,38 @@ def _relative_drop(base_value: Any, actual_value: Any) -> tuple[float | None, st
     return float(drop), ""
 
 
+def _case_items_for_gate(
+    case_results: Mapping[str, dict[str, Any]],
+    pattern: str,
+) -> list[tuple[str, dict[str, Any]]]:
+    if pattern.endswith("*"):
+        prefix = pattern[:-1]
+        return [
+            (name, payload)
+            for name, payload in sorted(case_results.items(), key=lambda item: str(item[0]).casefold())
+            if str(name).startswith(prefix)
+        ]
+    payload = case_results.get(pattern)
+    return [(pattern, payload)] if isinstance(payload, dict) else []
+
+
+def _group_threshold_passes(values: list[float], *, op: str, expected: float) -> tuple[bool, float | None, str]:
+    if not values:
+        return False, None, "no_matching_cases"
+    if op in {">=", ">"}:
+        actual = min(values)
+    elif op in {"<=", "<"}:
+        actual = max(values)
+    elif op == "==":
+        actual = values[0]
+    elif op == "!=":
+        actual = values[0]
+    else:
+        return False, None, f"unsupported_op:{op}"
+    passed, error = _threshold_passes(actual=actual, op=op, expected=expected)
+    return passed, actual, error
+
+
 def evaluate_gates(
     case_results: Mapping[str, dict[str, Any]],
     gates: tuple[StrategyValidationGate, ...],
@@ -72,6 +104,66 @@ def evaluate_gates(
             results.append(record)
             continue
 
+        if gate.kind == "min_fraction_pass":
+            matched = _case_items_for_gate(case_results, gate.case)
+            rows: list[dict[str, Any]] = []
+            pass_count = 0
+            for case_name, payload in matched:
+                value = get_nested_value(payload, gate.path)
+                passed, error = _threshold_passes(actual=value, op=gate.op, expected=gate.value)
+                rows.append(
+                    {
+                        "case": case_name,
+                        "actual": value,
+                        "passed": bool(passed),
+                        "error": error,
+                    }
+                )
+                if passed:
+                    pass_count += 1
+            matched_count = len(matched)
+            fraction = float(pass_count / matched_count) if matched_count else None
+            passed = fraction is not None and fraction >= float(gate.min_fraction)
+            record.update(
+                {
+                    "actual": fraction,
+                    "expected": float(gate.min_fraction),
+                    "threshold_value": gate.value,
+                    "matched_case_count": matched_count,
+                    "pass_count": pass_count,
+                    "case_results": rows,
+                    "error": "" if matched_count else "no_matching_cases",
+                    "passed": passed,
+                    "status": "PASS" if passed else "FAIL",
+                }
+            )
+            results.append(record)
+            continue
+
+        if gate.kind == "worst_case_threshold":
+            matched = _case_items_for_gate(case_results, gate.case)
+            rows: list[dict[str, Any]] = []
+            values: list[float] = []
+            for case_name, payload in matched:
+                value = get_nested_value(payload, gate.path)
+                value_num = to_float(value)
+                rows.append({"case": case_name, "actual": value, "numeric": value_num})
+                if value_num is not None:
+                    values.append(float(value_num))
+            passed, worst_value, error = _group_threshold_passes(values, op=gate.op, expected=gate.value)
+            record.update(
+                {
+                    "actual": worst_value,
+                    "matched_case_count": len(matched),
+                    "case_results": rows,
+                    "error": error,
+                    "passed": passed,
+                    "status": "PASS" if passed else "FAIL",
+                }
+            )
+            results.append(record)
+            continue
+
         base_payload = case_results.get(gate.base_case) or {}
         base_value = get_nested_value(base_payload, gate.path)
         relative_drop, error = _relative_drop(base_value, actual_value)
@@ -89,7 +181,14 @@ def build_verdict(
     case_results: Mapping[str, dict[str, Any]],
     gate_results: list[dict[str, Any]],
     protocol: StrategyValidationProtocol,
+    *,
+    preflight: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    preflight_failures = [
+        dict(item)
+        for item in (preflight or {}).get("issues", []) or []
+        if isinstance(item, dict) and str(item.get("severity") or "error").casefold() == "error"
+    ]
     failed_required_cases = [
         {
             "case": name,
@@ -109,7 +208,25 @@ def build_verdict(
         for item in gate_results
         if str(item.get("level") or "hard") == "warn" and not bool(item.get("passed"))
     ]
-    passed = not failed_required_cases and not failed_hard_gates
+    trust_failures: list[dict[str, Any]] = []
+    for name, case_result in case_results.items():
+        if not bool(case_result.get("gate_required", True)):
+            continue
+        meta = case_result.get("meta")
+        meta = meta if isinstance(meta, Mapping) else {}
+        audit = meta.get("audit")
+        audit = audit if isinstance(audit, Mapping) else {}
+        audit_status = str(audit.get("status") or "missing").casefold()
+        if audit_status not in {"pass", "warn"}:
+            trust_failures.append(
+                {
+                    "case": name,
+                    "kind": "research_audit",
+                    "status": audit_status or "missing",
+                    "error": "required case research audit did not pass",
+                }
+            )
+    passed = not preflight_failures and not failed_required_cases and not failed_hard_gates and not trust_failures
     return {
         "passed": passed,
         "decision": "PASS" if passed else "REJECT",
@@ -117,6 +234,8 @@ def build_verdict(
         "required_case_failures": failed_required_cases,
         "hard_gate_failures": failed_hard_gates,
         "warn_gate_failures": failed_warn_gates,
+        "preflight_failures": preflight_failures,
+        "trust_failures": trust_failures,
         "required_case_count": sum(1 for item in case_results.values() if bool(item.get("gate_required", True))),
         "hard_gate_count": sum(1 for item in gate_results if str(item.get("level") or "hard") == "hard"),
         "warn_gate_count": sum(1 for item in gate_results if str(item.get("level") or "hard") == "warn"),

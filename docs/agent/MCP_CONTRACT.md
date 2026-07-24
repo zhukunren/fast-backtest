@@ -1,10 +1,15 @@
 # Agent Runtime MCP Contract
 
+> **Deprecated compatibility contract (2026-07-14).** MCP surface 只用于旧接入和定向
+> contract smoke，不是主动 agent、推荐入口或晋级权威。Codex 是唯一主动 agent；新流程只使用
+> `tools/codex_strategy.py`、`tools/codex_campaign.py` 和
+> `docs/agent/CODEX_ONLY_WORKFLOW.md`。不得扩展新的 MCP 决策工具。
+
 本文件描述当前 `integrations/agent_runtime/mcp_server.py` 的过渡期 MCP-style contract。
 
-当前状态（2026-04-22）：
+当前状态（2026-07-14）：
 
-- 阶段：阶段 2 过渡实现
+- 阶段：deprecated compatibility
 - 形态：dependency-light stdio skeleton
 - 范围：当前仅冻结最小工具面与 line-delimited JSON-RPC 子集
 - 非目标：本轮不宣称已经接入完整外部 MCP SDK，也不重复实现 runtime 业务逻辑
@@ -16,21 +21,22 @@
 - `docs/agent/RUNBOOK.md`
 - `integrations/agent_runtime/README.md`
 
-## 1. 当前实现定位
+## 1. 兼容实现定位
 
-当前 `mcp_server.py` 的目标是：
+当前 `mcp_server.py` 只保留以下兼容目标：
 
 - 先冻结 tool names
 - 先冻结输入输出 schema
-- 先证明 MCP tool surface 与 CLI/runtime 走的是同一套业务逻辑
+- 维持旧 MCP tool surface 与旧 CLI/runtime 的 payload 对齐
 
 当前不做的事：
 
 - 不额外引入 MCP SDK 依赖
 - 不在 MCP 层复制 validation/backtest/compare 逻辑
 - 不把 MCP 当作比 CLI 更高优先级的主入口
+- 不增加主动决策、候选选择或晋级权威
 
-## 2. 当前本地 smoke 入口
+## 2. 兼容 smoke 入口
 
 ```powershell
 python -m integrations.agent_runtime.mcp_server list-tools

@@ -30,7 +30,7 @@
 - 2026-05-20 至 2026-05-21：rule DSL、sequential entry、fixed slot sizing、side-specific timing、root V2 runner 解耦与 grid rebalance 规则落地。
 - 2026-05-26：`fees_taxes.min_commission` 进入 rule DSL schema、authoring contract、compiler、broker manifest、portfolio sizing 现金预估与 execution fee model。
 - 更早的 shadow cases、execution split、test split、production IO/rollout contract 与 debt-stop 记录均已归档到 `archive/`。
-- 2026-06-02：旧生成链路与 Web UI 废弃后，`ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md`、`ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md` 归档；当前 authoring 入口以 `strategy_authoring/`、`strategies/templates/` 与 V2 acceptance tools 为准。
+- 2026-06-02：旧生成链路与 Web UI 废弃后，`ENGINE_V2_AI_RULE_DSL_DESIGN_2026-05-20.md`、`ENGINE_V2_LLM_RULE_GENERATION_IMPROVEMENT_2026-05-31.md` 归档；当前 authoring 入口以 `tools/strategy_authoring/`、`strategies/templates/` 与 V2 acceptance tools 为准。
 
 ## 当前 Gate 快照
 

@@ -11,9 +11,9 @@ import pandas as pd
 
 from app.backtest_session_service import BacktestSessionOutcome, run_backtest_session_with_overrides
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
-from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from backtest.result import CurvePayload, RunResult
 
-from .exporter import export_run, require_explicit_artifacts
+from .exporter import export_run
 from .log_service import log_event
 
 
@@ -23,12 +23,11 @@ class WebExecutionResult:
     error: str | None
     meta: dict[str, Any]
     outcome: BacktestSessionOutcome | None
-    run_result: object | None
-    artifacts: PortfolioArtifacts | None
+    run_result: RunResult | None
     merged_df: pd.DataFrame | None
 
 
-def _export_run_with_optional_cfg(run_id: str, *, run_result: PortfolioRunResult, cfg) -> None:
+def _export_run_with_optional_cfg(run_id: str, *, run_result: RunResult, cfg) -> None:
     try:
         export_run(run_id, run_result=run_result, cfg=cfg)
     except TypeError as exc:
@@ -62,22 +61,19 @@ def execute_web_backtest(
                 meta=meta,
                 outcome=outcome,
                 run_result=None,
-                artifacts=None,
                 merged_df=None,
             )
 
-        if not isinstance(run_result, PortfolioRunResult):
+        if not isinstance(run_result, RunResult):
             return WebExecutionResult(
                 status="failed",
                 error=f"unsupported run result type: {type(run_result).__name__}",
                 meta=meta,
                 outcome=outcome,
-                run_result=run_result,
-                artifacts=None,
+                run_result=None,
                 merged_df=None,
             )
 
-        artifacts = require_explicit_artifacts(run_result=run_result)
         try:
             _export_run_with_optional_cfg(
                 outcome.ctx.run_id,
@@ -95,7 +91,8 @@ def execute_web_backtest(
             )
             pass
 
-        merged_df = run_result.net_value_df_or_none()
+        payload = run_result.payload
+        merged_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
         if merged_df is not None:
             status = "completed"
             error = None
@@ -114,7 +111,6 @@ def execute_web_backtest(
             meta=meta,
             outcome=outcome,
             run_result=run_result,
-            artifacts=artifacts,
             merged_df=merged_df,
         )
     except Exception as exc:
@@ -131,7 +127,6 @@ def execute_web_backtest(
             meta={},
             outcome=None,
             run_result=None,
-            artifacts=None,
             merged_df=None,
         )
 __all__ = ["WebExecutionResult", "execute_web_backtest"]

@@ -218,7 +218,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 2026-05-19 真实数据窗口验收暴露 root V2 mapper 的生产 IO 粒度问题：
 
 - 验收窗口：`START_TIME=20250501`、`END_TIME=20250531`
-- 策略：`strategies\generated\codex_chase_dd_control_breakout.py`
+- 策略：`strategy_library\generated\codex_chase_dd_control_breakout.py`
 - V2 结果：进入 `run.engine=v2 -> root V2 request mapper` 后，在预加载股票池价格帧时因 `300001.SZ` MySQL 查询空结果失败。
 - V1 对照：同窗口 `RUN_ENGINE=v1` 完成回测，输出 `rows=19`、`final_net_value=1.03203828`、`max_drawdown=0.04281732`、`signal_stock_count=7`。
 
@@ -250,7 +250,7 @@ default_cutover_policy = default_engine_config_switched_to_v2_with_v1_rollback
 
 矩阵范围：
 
-- 策略：`strategies\generated\codex_chase_dd_control_breakout.py`
+- 策略：`strategy_library\generated\codex_chase_dd_control_breakout.py`
 - 窗口：`20250301-20250331`、`20250401-20250430`、`20250501-20250531`
 - 引擎：同一 root session entrypoint 下分别运行 `run.engine=v2` 与 `run.engine=v1`
 - 输出：独立 `DATA_ROOT`，每个 case / engine 单独目录，避免不同引擎产物互相覆盖

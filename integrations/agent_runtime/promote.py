@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -18,8 +19,8 @@ PASS_LIKE_DECISIONS = frozenset({"pass", "approved", "promote"})
 PASS_LIKE_EVIDENCE = frozenset({"pass", "passed", "ok", "done", "completed"})
 FAIL_LIKE_EVIDENCE = frozenset({"fail", "failed", "reject", "rejected"})
 TARGET_MODULES = {
-    "validated": "strategies.validated",
-    "builtin": "strategies.builtin",
+    "validated": "strategy_library.validated",
+    "builtin": "strategy_library.builtin",
 }
 EVIDENCE_SPECS = {
     "smoke": {
@@ -47,7 +48,7 @@ EVIDENCE_ALIASES = {
     "regression": "regression",
 }
 OFFLINE_SMOKE_COMMANDS = frozenset({"offline-smoke", "run_offline_smoke"})
-OFFLINE_SMOKE_MODULE = "strategies.builtin.offline_smoke"
+OFFLINE_SMOKE_MODULE = "strategy_library.builtin.offline_smoke"
 DEFAULT_EVIDENCE_FILE_MATCHERS = {
     "topn_slice": ("topn", "slice"),
     "regression": ("regression",),
@@ -56,16 +57,16 @@ DEFAULT_EVIDENCE_FILE_MATCHERS = {
 
 def _normalize_target(target: str) -> str:
     value = str(target or "validated").strip().lower()
-    if value in {"validated", "strategies.validated"}:
+    if value in {"validated", "strategy_library.validated"}:
         return "validated"
-    if value in {"builtin", "strategies.builtin"}:
+    if value in {"builtin", "strategy_library.builtin"}:
         return "builtin"
     supported = ", ".join(sorted(TARGET_MODULES))
     raise ValueError(f"unsupported promotion target: {target!r}; expected one of: {supported}")
 
 
 def _tier_dir(name: str) -> Path:
-    return ROOT / "strategies" / name
+    return ROOT / "strategy_library" / name
 
 
 def _path_is_within(path: Path, parent: Path) -> bool:
@@ -649,11 +650,24 @@ def _load_validation_evidence(
     required_case_failures = required_case_failures if isinstance(required_case_failures, list) else []
     hard_gate_failures = validation_report_summary.get("hard_gate_failures")
     hard_gate_failures = hard_gate_failures if isinstance(hard_gate_failures, list) else []
+    trust_failures = validation_report_summary.get("trust_failures")
+    trust_failures = trust_failures if isinstance(trust_failures, list) else []
+    preflight_failures = validation_report_summary.get("preflight_failures")
+    preflight_failures = preflight_failures if isinstance(preflight_failures, list) else []
+    identity = validation_summary.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    preflight = validation_summary.get("preflight")
+    preflight = preflight if isinstance(preflight, dict) else {}
+    governance = validation_summary.get("research_governance")
+    governance = governance if isinstance(governance, dict) else {}
     decision_lower = decision.lower()
     passed = bool(
         decision_lower in PASS_LIKE_DECISIONS
         and not required_case_failures
         and not hard_gate_failures
+        and not trust_failures
+        and not preflight_failures
+        and str(preflight.get("status") or "").casefold() == "pass"
     )
     return {
         "present": bool(validation_summary),
@@ -666,9 +680,98 @@ def _load_validation_evidence(
         "promotion_target": str(validation_report_summary.get("promotion_target") or "").strip(),
         "required_case_failures_count": len(required_case_failures),
         "hard_gate_failures_count": len(hard_gate_failures),
+        "trust_failures_count": len(trust_failures),
+        "preflight_failures_count": len(preflight_failures),
+        "identity": identity,
+        "preflight": preflight,
+        "research_governance": governance,
         "passed": passed,
         "error": "",
     }
+
+
+def _append_validation_identity_requirements(
+    validation: dict[str, Any],
+    *,
+    source_exists: bool,
+    source_path: Path | None,
+    unmet_requirements: list[str],
+    hints: list[str],
+) -> tuple[str, str]:
+    identity = validation.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    strategy_identity = identity.get("strategy_source")
+    strategy_identity = strategy_identity if isinstance(strategy_identity, dict) else {}
+    expected_source_hash = str(strategy_identity.get("sha256") or "").strip()
+    current_source_hash = ""
+    if source_exists and source_path is not None:
+        sha = hashlib.sha256()
+        with source_path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                sha.update(chunk)
+        current_source_hash = sha.hexdigest()
+    if not expected_source_hash:
+        unmet_requirements.append("strategy_source_hash_missing")
+        hints.append("re-run promotion-grade validation so the report binds the strategy source hash")
+    elif current_source_hash != expected_source_hash:
+        unmet_requirements.append("strategy_source_hash_mismatch")
+        hints.append("the strategy source changed after validation; validate the current source again")
+
+    if not str(identity.get("protocol_sha256") or "").strip():
+        unmet_requirements.append("validation_protocol_hash_missing")
+        hints.append("re-run validation with the current identity-aware validation service")
+    config_hashes = identity.get("case_config_hashes")
+    if not isinstance(config_hashes, dict) or not config_hashes or any(
+        not str(value or "").strip() for value in config_hashes.values()
+    ):
+        unmet_requirements.append("validation_config_hashes_missing")
+        hints.append("validation must bind every case to its resolved config hash")
+    data_identity = identity.get("data")
+    data_identity = data_identity if isinstance(data_identity, dict) else {}
+    if not str(data_identity.get("identity_hash") or "").strip():
+        unmet_requirements.append("validation_data_identity_missing")
+        hints.append("validation must bind a data identity before promotion")
+    verified_content_hash = str(
+        data_identity.get("content_sha256") or data_identity.get("snapshot_sha256") or ""
+    ).strip()
+    if not bool(data_identity.get("content_verified")) or not verified_content_hash:
+        unmet_requirements.append("validation_data_content_unverified")
+        hints.append("promotion-grade validation requires a verified immutable dataset or snapshot hash")
+    if str(data_identity.get("source") or "").casefold() == "parquet":
+        if data_identity.get("declared_matches_content") is False:
+            unmet_requirements.append("validation_data_manifest_mismatch")
+            hints.append("rebuild or repair the panel manifest before validation")
+    git_identity = identity.get("git")
+    if not isinstance(git_identity, dict) or not str(git_identity.get("commit") or "").strip():
+        unmet_requirements.append("validation_git_identity_missing")
+        hints.append("promotion-grade validation must record the engine Git commit")
+    elif git_identity.get("dirty") is not False:
+        unmet_requirements.append("validation_git_worktree_dirty")
+        hints.append("commit the validated engine and protocol state before promotion")
+
+    governance = validation.get("research_governance")
+    governance = governance if isinstance(governance, dict) else {}
+    if not bool(governance.get("sealed_holdout")) or str(governance.get("role") or "").casefold() != "sealed_holdout":
+        unmet_requirements.append("sealed_holdout_validation_required")
+        hints.append("validate a frozen campaign candidate once with a sealed_holdout protocol")
+    if not str(governance.get("campaign_id") or "").strip() or not str(governance.get("candidate_id") or "").strip():
+        unmet_requirements.append("sealed_holdout_campaign_identity_missing")
+        hints.append("sealed validation must bind campaign_id and candidate_id")
+    if str(governance.get("campaign_status") or "").casefold() != "frozen" or not bool(
+        governance.get("holdout_claimed")
+    ):
+        unmet_requirements.append("sealed_holdout_claim_missing")
+        hints.append("sealed validation must come from a claimed candidate in a frozen campaign")
+    registered_protocol_hash = str(governance.get("sealed_protocol_sha256") or "").strip()
+    if not registered_protocol_hash or registered_protocol_hash != str(identity.get("protocol_sha256") or "").strip():
+        unmet_requirements.append("sealed_holdout_protocol_preregistration_mismatch")
+        hints.append("sealed protocol must match the hash pre-registered before candidate discovery")
+    multiplicity_gate = governance.get("multiplicity_gate")
+    multiplicity_gate = multiplicity_gate if isinstance(multiplicity_gate, dict) else {}
+    if not bool(multiplicity_gate.get("passed")):
+        unmet_requirements.append("multiplicity_adjustment_not_passed")
+        hints.append("the sealed holdout must pass the pre-registered Bonferroni-adjusted gate")
+    return current_source_hash, expected_source_hash
 
 
 def build_promotion_plan(
@@ -781,6 +884,14 @@ def build_promotion_plan(
         unmet_requirements.append("validation_module_mismatch")
         hints.append("use a run pack whose validation module matches the source strategy module")
 
+    current_source_hash, expected_source_hash = _append_validation_identity_requirements(
+        validation,
+        source_exists=source_exists,
+        source_path=source_path,
+        unmet_requirements=unmet_requirements,
+        hints=hints,
+    )
+
     eligible = not unmet_requirements
     status = "promotion_dry_run_ready" if eligible else "promotion_blocked"
     reason = ""
@@ -824,6 +935,8 @@ def build_promotion_plan(
             "exists": bool(source_exists),
             "scope": source_scope,
             "error": source_error,
+            "current_sha256": current_source_hash,
+            "validated_sha256": expected_source_hash,
         },
         "destination": {
             "module": destination_module,
@@ -908,9 +1021,47 @@ def promote_candidate(
         )
         return result
 
+    validated_source_bytes = source_path.read_bytes()
+    current_sha = hashlib.sha256(validated_source_bytes).hexdigest()
+    validated_sha = str(result.get("source", {}).get("validated_sha256") or "")
+    if not validated_sha or current_sha != validated_sha:
+        result.update(
+            {
+                "ok": False,
+                "status": "promotion_blocked",
+                "reason": "strategy source changed after promotion planning",
+                "unmet_requirements": [*(result.get("unmet_requirements") or []), "strategy_source_hash_mismatch"],
+            }
+        )
+        return result
+
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     action = "overwritten" if destination_path.exists() else "copied"
-    shutil.copyfile(source_path, destination_path)
+    provenance_path = destination_path.with_suffix(destination_path.suffix + ".promotion.json")
+    temp_id = uuid4().hex
+    destination_tmp = destination_path.with_name(f".{destination_path.name}.{temp_id}.tmp")
+    provenance_tmp = provenance_path.with_name(f".{provenance_path.name}.{temp_id}.tmp")
+    provenance_text = json.dumps(
+        {
+            "source_module": result["source"]["module"],
+            "source_sha256": validated_sha,
+            "destination_module": result["destination"]["module"],
+            "run_ref": result.get("run_ref"),
+            "validation_identity": result.get("validation", {}).get("identity", {}),
+            "human_approved": True,
+        },
+        ensure_ascii=True,
+        indent=2,
+        sort_keys=True,
+    )
+    try:
+        destination_tmp.write_bytes(validated_source_bytes)
+        provenance_tmp.write_text(provenance_text, encoding="utf-8")
+        destination_tmp.replace(destination_path)
+        provenance_tmp.replace(provenance_path)
+    finally:
+        destination_tmp.unlink(missing_ok=True)
+        provenance_tmp.unlink(missing_ok=True)
     result.update(
         {
             "ok": True,
@@ -920,6 +1071,7 @@ def promote_candidate(
             "destination": {
                 **result["destination"],
                 "exists": True,
+                "provenance_path": str(provenance_path),
             },
         }
     )

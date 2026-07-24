@@ -18,6 +18,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
+from core.returns_calculator import defer_entry_day_signal_close_exits
 from backtest.trade_state_machine import apply_trade_state_machine
 
 
@@ -42,6 +43,7 @@ class ResolvedTradeWindow:
     exit_price: float
     entry_price_type: str
     exit_price_type: str
+    exit_is_forced: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,12 +293,12 @@ def build_position_transition_flags(
         exit_[:] = sell_exec
 
     if semantics.sell_timing == "signal_close" and (semantics.shift_t1_sell or (not semantics.allow_intraday)):
-        conflict_pos = np.flatnonzero(entry & exit_)
-        for pos in conflict_pos:
-            next_pos = int(pos) + 1
-            if next_pos < len(exit_):
-                exit_[pos] = False
-                exit_[next_pos] = True
+        exit_ = defer_entry_day_signal_close_exits(
+            entry,
+            exit_,
+            allow_intraday=semantics.allow_intraday,
+            shift_t1_sell=semantics.shift_t1_sell,
+        )
     return entry, exit_
 
 
@@ -323,6 +325,7 @@ def iterate_trade_windows_from_flags(
 
     last_idx = len(buy_exec) - 1
     windows: list[ResolvedTradeWindow] = []
+    semantics = resolve_execution_semantics(execution_policy)
     signal_pos: int | None = None
     entry_idx: int | None = None
     entry_date: pd.Timestamp | None = None
@@ -368,6 +371,7 @@ def iterate_trade_windows_from_flags(
                     exit_price=float(exit_price),
                     entry_price_type=entry_price_type,
                     exit_price_type=exit_price_type,
+                    exit_is_forced=bool(semantics.sell_timing == "next_open" and pos >= last_idx),
                 )
             )
             signal_pos = None
@@ -399,6 +403,7 @@ def iterate_trade_windows_from_flags(
                 exit_price=float(exit_price),
                 entry_price_type=entry_price_type,
                 exit_price_type=exit_price_type,
+                exit_is_forced=True,
             )
         )
     return windows

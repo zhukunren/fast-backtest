@@ -28,6 +28,7 @@ def _make_cfg():
             plot_net_value=False,
             build_topn_trade_segments_report=False,
             topn_candidate_factor=0.0,
+            signal_available_at="after_close",
             exec_buy_timing="next_open",
             exec_sell_timing="signal_close",
             exec_shift_t1=False,
@@ -50,6 +51,7 @@ def _make_cfg():
             diversify_group_by="none",
             max_per_group_per_day=-1,
             group_cap_fallback="bad",
+            force_close_mode="bad",
             initial_capital=0,
             cash_buffer_pct=1.5,
             max_gross_exposure=2.0,
@@ -74,6 +76,7 @@ def main():
     _assert_contains(errors, "portfolio.empty_reentry_mode invalid")
     _assert_contains(errors, "portfolio.slot_assignment_mode invalid")
     _assert_contains(errors, "portfolio.group_cap_fallback invalid")
+    _assert_contains(errors, "portfolio.force_close_mode invalid")
     _assert_contains(errors, "portfolio.max_per_group_per_day must be >= 0.")
     _assert_contains(errors, "portfolio.initial_capital must be positive")
     _assert_contains(errors, "portfolio.cash_buffer_pct must be in [0,1).")
@@ -101,6 +104,16 @@ def test_validate_config_rejects_invalid_portfolio_caps():
     errors, _warnings = validate_config(cfg)
     _assert_contains(errors, "portfolio.max_gross_exposure must be in (0,1].")
     _assert_contains(errors, "portfolio.max_single_position_pct must be in (0,1].")
+
+
+def test_validate_config_reports_portfolio_type_errors_as_errors() -> None:
+    cfg = _make_cfg()
+    cfg.portfolio.initial_capital = "bad"
+
+    errors, warnings = validate_config(cfg)
+
+    _assert_contains(errors, "portfolio config invalid")
+    assert not any("portfolio config invalid" in str(item) for item in warnings)
 
 
 def test_validate_config_rejects_invalid_group_cap_settings():
@@ -137,6 +150,7 @@ def test_validate_config_accepts_slot_broker_engine():
     cfg.portfolio.empty_reentry_mode = "fill_all"
     cfg.portfolio.slot_assignment_mode = "fixed"
     cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "mark_to_market"
     cfg.portfolio.max_per_group_per_day = 0
     cfg.portfolio.initial_capital = 1000000
     cfg.portfolio.cash_buffer_pct = 0.0
@@ -144,6 +158,111 @@ def test_validate_config_accepts_slot_broker_engine():
     cfg.portfolio.max_single_position_pct = 1.0
     errors, _warnings = validate_config(cfg)
     assert not any("portfolio.engine invalid" in str(item) for item in errors)
+
+
+def test_validate_config_accepts_fixed_rebalance_engine():
+    cfg = _make_cfg()
+    cfg.backtest.start_time = "2024-01-01"
+    cfg.backtest.end_time = "2024-01-31"
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.mysql.driver = "pymysql"
+    cfg.joblib.n_jobs = 1
+    cfg.transaction_cost.commission_rate = 0.0003
+    cfg.transaction_cost.min_commission = 0.0
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.portfolio.empty_reentry_mode = "fill_all"
+    cfg.portfolio.slot_assignment_mode = "fixed"
+    cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "mark_to_market"
+    cfg.portfolio.max_per_group_per_day = 0
+    cfg.portfolio.initial_capital = 1000000
+    cfg.portfolio.cash_buffer_pct = 0.0
+    cfg.portfolio.max_gross_exposure = 1.0
+    cfg.portfolio.max_single_position_pct = 1.0
+    cfg.trade_constraints.limit_up_pct = 0.098
+    cfg.trade_constraints.limit_down_pct = 0.098
+    cfg.trade_constraints.max_participation_rate = 0.05
+    cfg.fixed_rebalance = SimpleNamespace(
+        target_weights='{"159919.SZ": 1.0}',
+        symbol_type="etf",
+        rebalance_frequency="month_start",
+        rebalance_dates="",
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+    )
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("portfolio.engine invalid" in str(item) for item in errors)
+    assert not any("fixed_rebalance." in str(item) for item in errors)
+
+
+def test_validate_config_rejects_fixed_rebalance_without_weights():
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.fixed_rebalance = SimpleNamespace(
+        target_weights="",
+        symbol_type="etf",
+        rebalance_frequency="month_start",
+        rebalance_dates="",
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+    )
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "fixed_rebalance.target_weights is required")
+
+
+def test_validate_config_warns_on_force_close_mode_force():
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "broker"
+    cfg.portfolio.empty_reentry_mode = "fill_all"
+    cfg.portfolio.slot_assignment_mode = "fixed"
+    cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.force_close_mode = "force"
+    cfg.portfolio.max_per_group_per_day = 0
+    cfg.portfolio.initial_capital = 1000000
+    cfg.portfolio.cash_buffer_pct = 0.0
+    cfg.portfolio.max_gross_exposure = 1.0
+    cfg.portfolio.max_single_position_pct = 1.0
+
+    _errors, warnings = validate_config(cfg)
+
+    _assert_contains(warnings, "portfolio.force_close_mode=force bypasses window-end tradability checks")
+
+
+def test_validate_config_rejects_signal_close_buy_for_after_close_signal():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "signal_close"
+    cfg.run.signal_available_at = "after_close"
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "exec_buy_timing=signal_close requires run.signal_available_at=before_close")
+
+
+def test_validate_config_accepts_signal_close_buy_for_before_close_signal():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "signal_close"
+    cfg.run.signal_available_at = "before_close"
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("exec_buy_timing=signal_close requires" in str(item) for item in errors)
+
+
+def test_validate_config_rejects_invalid_signal_available_at():
+    cfg = _make_cfg()
+    cfg.run.signal_available_at = "intraday"
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "run.signal_available_at invalid")
 
 
 if __name__ == "__main__":

@@ -23,10 +23,17 @@ net_value_unique_date/
 # 缓存
 .cache/
 **/.claude/
+**/.codex/
 _pytest_tmp*/
 .pytest_cache/
+.coverage
+.coverage.*
 _compare_*/
 *.prof
+build/
+dist/
+dist_public/
+*.egg-info/
 
 # Web 临时会话数据
 web/data/
@@ -67,7 +74,6 @@ config.local.ini
 # 本地验证/运行产物
 _codex_run/
 manual_validation/
-/strategy_library/
 projects/engine_v2/.tmp*/
 projects/engine_v2/tmp*/
 projects/engine_v2/manual_pytest*/
@@ -86,6 +92,8 @@ data/panel_cache/
 # 示例数据（需要纳入版本控制）
 !data/sample/
 !data/sample/**/*.csv
+!examples/sample_data/
+!examples/sample_data/**/*.csv
 
 # 临时文件
 /.tmp_*
@@ -100,6 +108,7 @@ strategies/custom/*.py
 strategies/catalog/generated/*.py
 strategies/_probe_runtime/
 strategies/_tmp_reversal_probe/
+strategies/templates/_codex_*/
 
 # 策略模板（版本控制）
 # 模板文件应该被追踪

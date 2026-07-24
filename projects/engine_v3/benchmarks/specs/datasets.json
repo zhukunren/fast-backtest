@@ -118,12 +118,12 @@
       "name": "Validated strategy pack current",
       "status": "available_directory_snapshot",
       "source_type": "python_module_directory",
-      "root_path": "strategies/validated",
+      "root_path": "strategy_library/validated",
       "sample_modules": [
-        "strategies.validated.ai_exhaustion_rsi_reversal",
-        "strategies.validated.ai_iterative_momentum",
-        "strategies.validated.ai_volatility_confirmed_reversal",
-        "strategies.validated.gen_1006"
+        "strategy_library.validated.ai_exhaustion_rsi_reversal",
+        "strategy_library.validated.ai_iterative_momentum",
+        "strategy_library.validated.ai_volatility_confirmed_reversal",
+        "strategy_library.validated.gen_1006"
       ],
       "evidence_refs": [
         "output/tools/multi_strategy_qualified_scan/run_meta/20260316_162552_749573_49588.json",
@@ -140,9 +140,9 @@
       "name": "Custom strategy pack current",
       "status": "available_directory_snapshot",
       "source_type": "python_module_directory",
-      "root_path": "strategies/custom",
+      "root_path": "strategy_library/custom",
       "sample_modules": [
-        "strategies.custom.grid_candidate"
+        "strategy_library.custom.grid_candidate"
       ],
       "evidence_refs": [
         "output/tools/multi_strategy_custom_scan/run_meta/20260316_171939_203407_32724.json"
@@ -157,13 +157,13 @@
       "name": "Generated candidate pack current",
       "status": "available_directory_snapshot",
       "source_type": "python_module_directory",
-      "root_path": "strategies/generated",
+      "root_path": "strategy_library/generated",
       "sample_modules": [
-        "strategies.generated.openclaw_demo_alpha",
-        "strategies.generated.focus_medium_frontier_i6",
-        "strategies.generated.ai_iterative_momentum",
-        "strategies.generated.ai_exhaustion_rsi_reversal",
-        "strategies.generated.ai_volatility_confirmed_reversal"
+        "strategy_library.generated.openclaw_demo_alpha",
+        "strategy_library.generated.focus_medium_frontier_i6",
+        "strategy_library.generated.ai_iterative_momentum",
+        "strategy_library.generated.ai_exhaustion_rsi_reversal",
+        "strategy_library.generated.ai_volatility_confirmed_reversal"
       ],
       "evidence_refs": [
         "tools/validate_strategy.py",

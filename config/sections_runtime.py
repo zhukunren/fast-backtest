@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, JoblibConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
-from .parsing import parse_int, resolve_path
+from .parsing import parse_bool, parse_int, resolve_path
 
 
 def _pick_section_text(
@@ -43,6 +43,19 @@ def _pick_section_bool(
     default: bool,
 ) -> bool:
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
+
+
+def _pick_panel_signal_hook(parser: configparser.ConfigParser) -> bool:
+    if parser.has_option("panel", "use_panel_signal_hook"):
+        fallback = parser.get("panel", "use_panel_signal_hook", fallback="0")
+    else:
+        fallback = parser.get("panel", "use_signal_hook", fallback="0")
+    raw = pick_env_aliases(
+        "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK",
+        "PRICE_PANEL_USE_SIGNAL_HOOK",
+        fallback=fallback,
+    )
+    return parse_bool(raw, False)
 
 
 def _pick_section_int(
@@ -233,6 +246,14 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         signal_read_fail_ratio=_pick_section_float(
             parser, "run", "signal_read_fail_ratio", env="SIGNAL_READ_FAIL_RATIO", fallback="0.0", default=0.0
         ),
+        signal_available_at=_pick_section_text(
+            parser,
+            "run",
+            "signal_available_at",
+            env="SIGNAL_AVAILABLE_AT",
+            fallback="after_close",
+            lower=True,
+        ),
         exec_buy_timing=_pick_section_text(
             parser, "run", "exec_buy_timing", env="EXEC_BUY_TIMING", fallback="next_open", lower=True
         ),
@@ -302,6 +323,14 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
         ),
         net_value_jit=_pick_section_bool(
             parser, "performance", "net_value_jit", env="NET_VALUE_JIT", fallback="1", default=True
+        ),
+        source_off_preload=_pick_section_bool(
+            parser,
+            "performance",
+            "source_off_preload",
+            env="SOURCE_OFF_PRELOAD",
+            fallback="0",
+            default=False,
         ),
     )
 
@@ -386,6 +415,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             fallback="0",
             default=False,
         ),
+        use_signal_hook=_pick_panel_signal_hook(parser),
     )
 
 
@@ -397,7 +427,7 @@ def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
             "module",
             env="STRATEGY_MODULE",
             fallback="",
-            default="strategies.builtin.breakout_20",
+            default="strategy_library.builtin.breakout_20",
         )
     )
 

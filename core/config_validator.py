@@ -5,7 +5,17 @@ import os
 import re
 from typing import Tuple, List
 
-from core.portfolio_engine import VALID_PORTFOLIO_ENGINES, normalize_portfolio_engine
+from core.portfolio_engine import PORTFOLIO_ENGINE_IDS, normalize_portfolio_engine
+
+VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
+VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
+_FORCE_CLOSE_ALIASES = {
+    "mark": "mark_to_market",
+    "mtm": "mark_to_market",
+    "none": "mark_to_market",
+    "strict": "tradable_only",
+    "tradable": "tradable_only",
+}
 
 
 def _parse_date(value: str) -> dt.date:
@@ -21,6 +31,111 @@ def _parse_bool(value: object, *, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
+    fixed = getattr(cfg, "fixed_rebalance", None)
+    if not str(getattr(fixed, "target_weights", "") or "").strip():
+        errors.append("fixed_rebalance.target_weights is required when portfolio.engine=fixed_rebalance.")
+    symbol_type = str(getattr(fixed, "symbol_type", "stock") or "stock").strip().lower()
+    if symbol_type not in {"stock", "index", "etf"}:
+        errors.append("fixed_rebalance.symbol_type invalid: expected stock/index/etf.")
+    frequency = str(getattr(fixed, "rebalance_frequency", "month_start") or "month_start").strip().lower()
+    custom_dates = str(getattr(fixed, "rebalance_dates", "") or "").strip()
+    valid_freq = {
+        "month_start", "monthly", "month",
+        "quarter_start", "quarterly", "quarter", "q",
+        "year_start", "yearly", "annual", "year", "y",
+        "daily", "day", "every_day",
+        "custom", "fixed_dates", "dates",
+    }
+    if frequency not in valid_freq:
+        errors.append("fixed_rebalance.rebalance_frequency invalid.")
+    if frequency in {"custom", "fixed_dates", "dates"} and not custom_dates:
+        errors.append("fixed_rebalance.rebalance_dates is required for custom fixed rebalance dates.")
+    for field_name in ("buy_price_col", "sell_price_col", "mark_price_col"):
+        price_col = str(getattr(fixed, field_name, "") or "").strip().lower()
+        if price_col not in {"open", "high", "low", "close"}:
+            errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
+
+
+def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> None:
+    try:
+        engine = normalize_portfolio_engine(cfg.portfolio.engine)
+        empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
+        slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
+        enable_group_diversify = _parse_bool(getattr(cfg.portfolio, "enable_group_diversify", False), default=False)
+        diversify_group_by = str(getattr(cfg.portfolio, "diversify_group_by", "none") or "").strip()
+        diversify_group_by_norm = diversify_group_by.lower()
+        group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+        force_close_mode = (
+            str(getattr(cfg.portfolio, "force_close_mode", "mark_to_market") or "")
+            .strip()
+            .lower()
+            .replace("-", "_")
+            or "mark_to_market"
+        )
+        force_close_mode = _FORCE_CLOSE_ALIASES.get(force_close_mode, force_close_mode)
+        max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
+        if engine not in PORTFOLIO_ENGINE_IDS:
+            expected = "/".join(PORTFOLIO_ENGINE_IDS)
+            errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
+        if empty_reentry_mode not in {"fill_all", "staggered"}:
+            errors.append(
+                "portfolio.empty_reentry_mode invalid: "
+                f"{empty_reentry_mode!r} (expected fill_all/staggered)"
+            )
+        if slot_assignment_mode not in {"fixed", "round_robin"}:
+            errors.append(
+                "portfolio.slot_assignment_mode invalid: "
+                f"{slot_assignment_mode!r} (expected fixed/round_robin)"
+            )
+        if group_cap_fallback not in {"relax", "strict"}:
+            errors.append(
+                "portfolio.group_cap_fallback invalid: "
+                f"{group_cap_fallback!r} (expected relax/strict)"
+            )
+        if force_close_mode not in VALID_FORCE_CLOSE_MODES:
+            expected = "/".join(VALID_FORCE_CLOSE_MODES)
+            errors.append(f"portfolio.force_close_mode invalid: {force_close_mode!r} (expected {expected})")
+        elif force_close_mode == "force":
+            warnings.append(
+                "portfolio.force_close_mode=force bypasses window-end tradability checks; "
+                "use mark_to_market or tradable_only for strict A-share semantics."
+            )
+        if diversify_group_by_norm in {"code_prefix", "market"}:
+            errors.append(
+                "portfolio.diversify_group_by no longer supports "
+                f"{diversify_group_by!r}; use a custom signal column name such as cluster_id."
+            )
+        if max_per_group_per_day < 0:
+            errors.append("portfolio.max_per_group_per_day must be >= 0.")
+        if enable_group_diversify and max_per_group_per_day > 0 and diversify_group_by_norm == "none":
+            warnings.append(
+                "portfolio.enable_group_diversify=1 but diversify_group_by=none; daily group cap is disabled."
+            )
+        if enable_group_diversify and max_per_group_per_day == 0:
+            warnings.append(
+                "portfolio.enable_group_diversify=1 but max_per_group_per_day=0; daily group cap is disabled."
+            )
+        if (not enable_group_diversify) and (
+            diversify_group_by_norm != "none" or max_per_group_per_day > 0
+        ):
+            warnings.append(
+                "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored."
+            )
+        if cfg.portfolio.initial_capital <= 0:
+            errors.append("portfolio.initial_capital must be positive.")
+        if not (0 <= cfg.portfolio.cash_buffer_pct < 1):
+            errors.append("portfolio.cash_buffer_pct must be in [0,1).")
+        if not (0 < cfg.portfolio.max_gross_exposure <= 1.0):
+            errors.append("portfolio.max_gross_exposure must be in (0,1].")
+        if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
+            errors.append("portfolio.max_single_position_pct must be in (0,1].")
+        if engine == "fixed_rebalance":
+            _validate_fixed_rebalance_config(cfg, errors)
+    except Exception as e:
+        errors.append(f"portfolio config invalid: {e}")
 
 
 def validate_config(cfg) -> Tuple[List[str], List[str]]:
@@ -89,65 +204,7 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     except Exception as e:
         warnings.append(f"transaction_cost config invalid: {e}")
 
-    # Portfolio config validation
-    try:
-        engine = normalize_portfolio_engine(cfg.portfolio.engine)
-        empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
-        slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
-        enable_group_diversify = _parse_bool(getattr(cfg.portfolio, "enable_group_diversify", False), default=False)
-        diversify_group_by = str(getattr(cfg.portfolio, "diversify_group_by", "none") or "").strip()
-        diversify_group_by_norm = diversify_group_by.lower()
-        group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
-        max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-        if engine not in VALID_PORTFOLIO_ENGINES:
-            expected = "/".join(VALID_PORTFOLIO_ENGINES)
-            errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
-        if empty_reentry_mode not in {"fill_all", "staggered"}:
-            errors.append(
-                "portfolio.empty_reentry_mode invalid: "
-                f"{empty_reentry_mode!r} (expected fill_all/staggered)"
-            )
-        if slot_assignment_mode not in {"fixed", "round_robin"}:
-            errors.append(
-                "portfolio.slot_assignment_mode invalid: "
-                f"{slot_assignment_mode!r} (expected fixed/round_robin)"
-            )
-        if group_cap_fallback not in {"relax", "strict"}:
-            errors.append(
-                "portfolio.group_cap_fallback invalid: "
-                f"{group_cap_fallback!r} (expected relax/strict)"
-            )
-        if diversify_group_by_norm in {"code_prefix", "market"}:
-            errors.append(
-                "portfolio.diversify_group_by no longer supports "
-                f"{diversify_group_by!r}; use a custom signal column name such as cluster_id."
-            )
-        if max_per_group_per_day < 0:
-            errors.append("portfolio.max_per_group_per_day must be >= 0.")
-        if enable_group_diversify and max_per_group_per_day > 0 and diversify_group_by_norm == "none":
-            warnings.append(
-                "portfolio.enable_group_diversify=1 but diversify_group_by=none; daily group cap is disabled."
-            )
-        if enable_group_diversify and max_per_group_per_day == 0:
-            warnings.append(
-                "portfolio.enable_group_diversify=1 but max_per_group_per_day=0; daily group cap is disabled."
-            )
-        if (not enable_group_diversify) and (
-            diversify_group_by_norm != "none" or max_per_group_per_day > 0
-        ):
-            warnings.append(
-                "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored."
-            )
-        if cfg.portfolio.initial_capital <= 0:
-            errors.append("portfolio.initial_capital must be positive.")
-        if not (0 <= cfg.portfolio.cash_buffer_pct < 1):
-            errors.append("portfolio.cash_buffer_pct must be in [0,1).")
-        if not (0 < cfg.portfolio.max_gross_exposure <= 1.0):
-            errors.append("portfolio.max_gross_exposure must be in (0,1].")
-        if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
-            errors.append("portfolio.max_single_position_pct must be in (0,1].")
-    except Exception as e:
-        warnings.append(f"portfolio config invalid: {e}")
+    _validate_portfolio_config(cfg, errors, warnings)
 
     # Trade constraints validation
     try:
@@ -164,6 +221,22 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         from core.execution_policy import get_execution_policy
 
         get_execution_policy(cfg)
+        signal_available_at = (
+            str(getattr(cfg.run, "signal_available_at", "after_close") or "")
+            .strip()
+            .lower()
+            .replace("-", "_")
+            or "after_close"
+        )
+        if signal_available_at not in VALID_SIGNAL_AVAILABLE_AT:
+            expected = "/".join(VALID_SIGNAL_AVAILABLE_AT)
+            errors.append(f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})")
+        elif str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower() == "signal_close":
+            if signal_available_at != "before_close":
+                errors.append(
+                    "exec_buy_timing=signal_close requires run.signal_available_at=before_close; "
+                    "after-close signals must use exec_buy_timing=next_open to avoid lookahead."
+                )
     except Exception as e:
         errors.append(f"invalid execution policy: {e}")
 

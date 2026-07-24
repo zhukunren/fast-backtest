@@ -10,7 +10,7 @@
 
 ## 1. 目录职责
 
-### 1.1 `strategies/generated/`
+### 1.1 `strategy_library/generated/`
 
 角色：
 
@@ -36,7 +36,7 @@
 - 不能把 `generated` 视为“已经验真”
 - 不能把 `generated` 视为“默认可生产”
 
-### 1.2 `strategies/validated/`
+### 1.2 `strategy_library/validated/`
 
 角色：
 
@@ -65,8 +65,9 @@
 - 只有显式 `--approved --execute` 时，才允许把候选复制到 `validated`
 - 当前 `promote` plan 已包含 `smoke / topn_slice / regression` checklist，其中 `smoke` 默认 required
 - 当前 `promote` 已支持 `evidence_ref` 自动回连 smoke run pack 与 file-based evidence，并会默认扫描 `output/agent_runs/` 与 `output/agent_evidence/` 自动发现证据
+- 主项目默认策略入口只能指向 `validated` 或 `builtin`；`generated` 仍是候选工作区，不能作为默认配置入口。
 
-### 1.3 `strategies/builtin/`
+### 1.3 `strategy_library/builtin/`
 
 角色：
 
@@ -107,12 +108,12 @@
 当前推荐路径固定为：
 
 ```text
-strategies/generated/
+strategy_library/generated/
   -> validation + smoke + slice/regression
   -> 人工确认
-  -> strategies/validated/
+  -> strategy_library/validated/
   -> 进一步人工审查
-  -> strategies/builtin/
+  -> strategy_library/builtin/
 ```
 
 说明：
@@ -149,8 +150,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 
 当前阶段 Codex 默认：
 
-- 可以在 `strategies/generated/` 中自由工作
-- 可以读取 `strategies/validated/` 和 `strategies/builtin/` 作为参考
+- 可以在 `strategy_library/generated/` 中自由工作
+- 可以读取 `strategy_library/validated/` 和 `strategy_library/builtin/` 作为参考
 - 不能默认把结果自动推进到 `validated` 或 `builtin`
 
 如果用户明确要求 promotion，仍建议：
@@ -175,7 +176,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 
 本轮将策略生命周期治理固定为“目录职责 + evidence + 人工确认”三段式：
 
-- `strategies/generated/` 与 `web/strategy_library/` 都不能作为生产基线来源；前者是候选工作区，后者是 Web 展示/缓存空间。
+- `strategy_library/generated/` 与 `web/strategy_library/` 都不能作为生产基线来源；前者是候选工作区，后者是 Web 展示/缓存空间。
+- 默认 `config/config.ini` 不得指向 `strategy_library/generated/`；需要把候选作为默认策略时，先沉淀到 `strategy_library/validated/` 并保留验证记录。
 - 备份提交或清债提交默认排除临时生成策略，除非用户明确要求纳入某个具体策略文件。
 - promotion 证据必须能回连到结构化产物：至少包含 validation 或 smoke；涉及 TopN、排序、合并、执行语义时必须补 slice 或 curated regression 证据。
 - `validated` 只表示候选已通过最低门槛，不等于 `builtin`；进入 `builtin` 仍需要人工批准和必要文档同步。

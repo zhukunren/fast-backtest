@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import configparser
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from collections.abc import Iterator
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
 from core.exceptions import ConfigurationError
 
@@ -19,6 +20,7 @@ from .models import AppConfig, BacktestConfig
 from .sections import (
     build_backtest,
     build_diagnostics,
+    build_fixed_rebalance,
     build_joblib,
     build_mysql,
     build_panel,
@@ -31,6 +33,13 @@ from .sections import (
     build_transaction_cost,
     build_tushare,
 )
+
+
+_SESSION_CONFIG: ContextVar[AppConfig | None] = ContextVar(
+    "session_config",
+    default=None,
+)
+_SectionT = TypeVar("_SectionT")
 
 
 def _resolve_config_roots() -> tuple[Path, Path]:
@@ -72,17 +81,26 @@ def _iter_dynamic_config_env_keys(parser: configparser.ConfigParser) -> tuple[st
 def _config_env_fingerprint() -> str:
     config_dir, repo_root = _resolve_config_roots()
     parser = _build_parser(config_dir, repo_root)
-    return compute_env_fingerprint(_iter_dynamic_config_env_keys(parser))
+    return str(compute_env_fingerprint(_iter_dynamic_config_env_keys(parser)))
 
 
-def _build_section(name: str, fn, *args, **kwargs):
+def _build_section(
+    name: str,
+    fn: Callable[..., _SectionT],
+    *args: object,
+    **kwargs: object,
+) -> _SectionT:
     try:
         return fn(*args, **kwargs)
     except Exception as exc:
         raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
 
 
-def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[tuple[str, object, dict[str, object]], ...]:
+def _iter_section_specs(
+    *,
+    repo_root: Path,
+    backtest: BacktestConfig,
+) -> tuple[tuple[str, Callable[..., object], dict[str, object]], ...]:
     return (
         ("paths", build_paths, {"repo_root": repo_root}),
         ("run", build_run, {}),
@@ -95,6 +113,7 @@ def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[t
         ("diagnostics", build_diagnostics, {}),
         ("transaction_cost", build_transaction_cost, {}),
         ("portfolio", build_portfolio, {}),
+        ("fixed_rebalance", build_fixed_rebalance, {}),
         ("trade_constraints", build_trade_constraints, {}),
     )
 
@@ -136,6 +155,25 @@ def get_config(*, reload: bool = False, cache: ConfigCache | None = None) -> App
     """
     cache_state = cache if cache is not None else get_global_config_cache()
     return cache_state.get(load_config, reload=reload, fingerprint_loader=_config_env_fingerprint)
+
+
+def get_session_config() -> AppConfig:
+    """Return the config bound to the current run, falling back to the process cache."""
+    config = _SESSION_CONFIG.get()
+    return config if config is not None else get_config()
+
+
+@contextmanager
+def session_config_scope(config: AppConfig | None) -> Iterator[AppConfig | None]:
+    """Bind an immutable config to the current thread/task for strategy callbacks."""
+    if config is None:
+        yield _SESSION_CONFIG.get()
+        return
+    token = _SESSION_CONFIG.set(config)
+    try:
+        yield config
+    finally:
+        _SESSION_CONFIG.reset(token)
 
 
 def clear_config_cache(*, cache: ConfigCache | None = None) -> None:

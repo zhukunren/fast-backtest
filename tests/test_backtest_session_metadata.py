@@ -7,8 +7,6 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import pandas as pd
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -19,7 +17,7 @@ from app.session_metadata import (
     read_session_meta_status,
     write_completed_metadata,
 )
-from backtest.results import PortfolioRunResult
+from tests_support.run_result_factory import curve_result
 
 
 def test_read_session_meta_helpers_return_extra_reason_and_status() -> None:
@@ -49,10 +47,8 @@ def test_completed_metadata_includes_stage_timings(tmp_path: Path) -> None:
         start_ts=time.time() - 1.0,
         logger=logging.getLogger("test_completed_metadata_includes_stage_timings"),
     )
-    result = PortfolioRunResult(
-        mode="curve",
-        data=pd.DataFrame(),
-        stage_timings_sec={"run_signal_pipeline": 0.31, "merge_net_value": 0.22},
+    result = curve_result(
+        timings_sec={"run_signal_pipeline": 0.31, "merge_net_value": 0.22},
     )
 
     write_completed_metadata(ctx, result=result)

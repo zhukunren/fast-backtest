@@ -14,9 +14,8 @@ import warnings
 
 import pandas as pd
 
-from core.constants import DIRECTION_BUY, SIGNAL_COL_DIRECTION
+from core.constants import DIRECTION_BUY, SIGNAL_COL_BUY, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
-from core.output_utils import is_fast_pipeline
 from runtime_lifecycle.reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
 
@@ -86,12 +85,17 @@ def _compact_batch_price_payload(price_df: pd.DataFrame | None) -> pd.DataFrame 
     if not isinstance(price_df, pd.DataFrame) or price_df.empty:
         return None
     payload = price_df
-    if SIGNAL_COL_DIRECTION in payload.columns:
+    buy_mask = None
+    for col in (SIGNAL_COL_BUY, SIGNAL_COL_BUY_RAW):
+        if col in payload.columns:
+            col_mask = payload[col].fillna(False).to_numpy(dtype=bool, copy=False)
+            buy_mask = col_mask if buy_mask is None else (buy_mask | col_mask)
+    if buy_mask is None and SIGNAL_COL_DIRECTION in payload.columns:
         buy_mask = (payload[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
-        if buy_mask.any():
-            first_buy_pos = int(buy_mask.argmax())
-            if first_buy_pos > 0:
-                payload = payload.iloc[first_buy_pos - 1:]
+    if buy_mask is not None and buy_mask.any():
+        first_buy_pos = int(buy_mask.argmax())
+        if first_buy_pos > 0:
+            payload = payload.iloc[first_buy_pos - 1:]
     if not isinstance(payload.index, pd.RangeIndex):
         payload = payload.reset_index(drop=True)
     payload.attrs["_normalized_price_frame"] = True

@@ -19,12 +19,6 @@ from core.normalizers import normalize_direction_series
 from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR, _extract_sort_columns
 from core.timing_flags import coerce_timing_flag_series
 
-try:
-    from runtime_lifecycle.process_reset import register_reset_callback
-except Exception:  # pragma: no cover - defensive for unusual import environments
-    register_reset_callback = None
-
-
 _VALIDATION_HOOKS = None
 
 
@@ -42,14 +36,6 @@ def clear_dataframe_schema_cache() -> None:
     """Clear lazy validation hook imports for test/runtime isolation."""
     global _VALIDATION_HOOKS
     _VALIDATION_HOOKS = None
-
-
-if register_reset_callback is not None:
-    register_reset_callback(
-        "core.dataframe_schema.clear_dataframe_schema_cache",
-        clear_dataframe_schema_cache,
-        default=True,
-    )
 
 
 def _maybe_validate_signal_frame(df: pd.DataFrame, *, source: str) -> None:

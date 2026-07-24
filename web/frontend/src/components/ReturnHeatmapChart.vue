@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption } from '../lib/echarts'
 import type { ReturnHeatmapData, ReturnHeatmapMetricMode } from '../utils/returnHeatmap'
@@ -16,6 +16,11 @@ const props = withDefaults(defineProps<{
 })
 
 const chartRef = ref<HTMLDivElement | null>(null)
+const chartAriaLabel = computed(() => {
+  const metricLabel = props.metricMode === 'excess' ? '超额收益' : '策略收益'
+  const pointCount = props.data?.seriesData.length ?? 0
+  return `${metricLabel}热力图，共${pointCount}个时间区间；红色表示正收益，绿色表示负收益。`
+})
 
 let chart: ECharts | null = null
 
@@ -39,6 +44,9 @@ onBeforeUnmount(() => {
 
 function handleResize() {
   chart?.resize()
+  if (chart && props.data) {
+    chart.setOption(buildOption(), true)
+  }
 }
 
 function disposeChart() {
@@ -49,7 +57,8 @@ function disposeChart() {
 function buildOption(): EChartsOption {
   if (!props.data) return {}
 
-  const showDenseLabels = props.data.xAxisLabels.length <= 12
+  const isCompact = (chartRef.value?.clientWidth ?? 0) < 520
+  const showDenseLabels = !isCompact && props.data.xAxisLabels.length <= 12
   const metricLabel = props.metricMode === 'excess' ? '超额' : '收益'
   const visualMaxAbs = Math.max(1, Number(props.maxAbs ?? props.data.maxAbs ?? 1))
   const visualRangeColors = [
@@ -69,6 +78,7 @@ function buildOption(): EChartsOption {
   ]
   return {
     animation: false,
+    aria: { enabled: true, decal: { show: false } },
     tooltip: {
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
@@ -90,8 +100,8 @@ function buildOption(): EChartsOption {
       },
     },
     grid: {
-      left: 64,
-      right: 24,
+      left: isCompact ? 48 : 64,
+      right: isCompact ? 12 : 24,
       top: 30,
       bottom: 82,
     },
@@ -100,7 +110,10 @@ function buildOption(): EChartsOption {
       data: props.data.xAxisLabels,
       axisLabel: {
         color: '#8494a8',
-        interval: props.data.xAxisLabels.length > 20 ? 3 : 0,
+        interval: isCompact
+          ? (props.data.xAxisLabels.length > 12 ? 3 : 0)
+          : (props.data.xAxisLabels.length > 20 ? 3 : 0),
+        fontSize: isCompact ? 10 : 12,
       },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
       splitArea: { show: true, areaStyle: { color: ['#ffffff', '#fbfdff'] } },
@@ -108,7 +121,7 @@ function buildOption(): EChartsOption {
     yAxis: {
       type: 'category',
       data: props.data.yearLabels,
-      axisLabel: { color: '#64748b' },
+      axisLabel: { color: '#64748b', fontSize: isCompact ? 10 : 12 },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
       splitArea: { show: true, areaStyle: { color: ['#ffffff', '#fafcfe'] } },
     },
@@ -165,7 +178,7 @@ function renderChart() {
 </script>
 
 <template>
-  <div ref="chartRef" class="return-heatmap-chart" :style="{ height: `${height}px` }"></div>
+  <div ref="chartRef" class="return-heatmap-chart" role="img" :aria-label="chartAriaLabel" :style="{ height: `${height}px` }"></div>
 </template>
 
 <style scoped>

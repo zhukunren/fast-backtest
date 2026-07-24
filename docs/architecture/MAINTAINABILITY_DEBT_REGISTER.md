@@ -1,0 +1,51 @@
+# Maintainability Debt Register
+
+Status: active
+Last verified: 2026-07-24
+
+本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
+见 `CURRENT_ARCHITECTURE.md`，实施顺序见
+`V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md`。
+
+## 当前棘轮
+
+| 指标 | 当前预算 | 规则 |
+| --- | ---: | --- |
+| 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
+| 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
+| 500 行存量 | 68 个 / 53,079 行 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 41 个 / excess 216 / max 29 | 精确棘轮，只能下降 |
+| `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
+
+以上是当前已登记的合并预算，不代表 dirty worktree 的即时测量，也不是 release 证据。
+`WP-00` 必须在 clean HEAD 上重新执行审计；改善时同步下调本表和工具常量，恶化时修复代码，
+不得把预算抬到新的实测值。
+
+```powershell
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python -m pytest tests/test_runtime_import_footprint.py -q
+```
+
+指标改善后，旧预算会被视为过期，必须在同一变更中下调；普通修复不得通过提高预算变绿。
+
+## 当前优先级
+
+1. `backtest/engine_batch.py`：先修 owned shared cache 的异常清理，再拆 batch orchestration。
+2. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
+3. `web/export_holdings.py`、`web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
+4. 前端单测、分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
+
+不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
+状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。
+
+## 延期证据
+
+真实数据偏差审计、正式全引擎 A/B、配对 RSS 和券商成交校准标记为
+`deferred_external_data`。现有离线 fixture 可验证工程不变量，但不能替代这些证据或资金生产认证。
+
+## 重开规则
+
+任何预算例外必须同时给出 owner、原因、降低方案、到期时间和聚焦回归证据，并证明当前无法
+进行行为等价拆分。历史已关闭项目不因说明方便而重新进入活动文档；出现真实回归时建立新的
+工作包和可复现测试。

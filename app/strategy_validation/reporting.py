@@ -40,6 +40,15 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.append(f"- Promotion Target: `{summary.get('promotion_target')}`")
     lines.append("")
 
+    preflight = report.get("preflight") or {}
+    lines.append("## Trust Preflight")
+    lines.append("")
+    lines.append(f"- Status: `{preflight.get('status') or 'missing'}`")
+    lines.append(f"- Source: `{preflight.get('source_path') or '-'}`")
+    for item in preflight.get("issues") or []:
+        lines.append(f"- `{item.get('code')}`: {item.get('message')}")
+    lines.append("")
+
     lines.append("## Cases")
     lines.append("")
     lines.append("| Case | Status | Required | Cum Return | Max Drawdown | Trades | Win Rate | Issues |")
@@ -90,6 +99,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     hard_failures = summary.get("hard_gate_failures") or []
     case_failures = summary.get("required_case_failures") or []
     warn_failures = summary.get("warn_gate_failures") or []
+    trust_failures = summary.get("trust_failures") or []
+    preflight_failures = summary.get("preflight_failures") or []
     lines.append("## Verdict")
     lines.append("")
     if summary.get("passed"):
@@ -113,6 +124,14 @@ def render_markdown(report: dict[str, Any]) -> str:
                     f"- `{item.get('name')}`: actual={_fmt_metric(item.get('actual'))}, "
                     f"expected={_fmt_metric(item.get('expected'))}"
                 )
+        if preflight_failures:
+            lines.append("Preflight failures:")
+            for item in preflight_failures:
+                lines.append(f"- `{item.get('code')}`: {item.get('message')}")
+        if trust_failures:
+            lines.append("Trust failures:")
+            for item in trust_failures:
+                lines.append(f"- `{item.get('case')}`: {item.get('error')}")
     return "\n".join(lines).strip() + "\n"
 
 
@@ -128,6 +147,7 @@ def write_validation_report(
         "module": module,
         "generated_at": report["generated_at"],
         "output_root": str(root_dir),
+        "identity": report.get("identity", {}),
     }
     _json_write(root_dir / "protocol_resolved.json", protocol_resolved)
     _json_write(root_dir / "validation_report.json", report)

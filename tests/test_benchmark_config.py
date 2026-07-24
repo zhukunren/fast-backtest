@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
 from config.sections_runtime import build_backtest
 
 
@@ -39,9 +39,9 @@ def test_benchmark_payload_uses_configured_label_and_source_codes(monkeypatch) -
             }
         )
 
-    monkeypatch.setattr("backtest.benchmark._read_benchmark_daily", _fake_read)
+    monkeypatch.setattr("backtest.reporting.benchmark._read_benchmark_daily", _fake_read)
     monkeypatch.setattr(
-        "backtest.benchmark._read_benchmark_daily_from_tushare",
+        "backtest.reporting.benchmark._read_benchmark_daily_from_tushare",
         lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("no tushare")),
     )
     cfg = SimpleNamespace(
@@ -85,7 +85,7 @@ def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) 
 
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setattr(
-        "backtest.benchmark._read_benchmark_daily",
+        "backtest.reporting.benchmark._read_benchmark_daily",
         lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("no local")),
     )
     monkeypatch.setitem(

@@ -1,0 +1,54 @@
+name: nightly-long-window
+
+on:
+  schedule:
+    # 02:30 Asia/Shanghai, Monday through Friday. GitHub schedules use UTC.
+    - cron: "30 18 * * 0-4"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-long-window
+  cancel-in-progress: false
+
+jobs:
+  validate-real-data:
+    # This runner owns the fixed data snapshot and private local configuration.
+    runs-on: [self-hosted, windows, long-window-data]
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install pip setuptools wheel -c constraints-ci.txt
+          python -m pip install -r requirements.txt -c constraints-ci.txt
+
+      - name: Verify fixed Parquet manifest content hash
+        run: >
+          python tools/data_quality_audit.py
+          --target panel-manifest
+          --input data/panel_cache/stock_daily.parquet
+          --json-out output/tools/long_window_validation/panel_manifest_audit.json
+
+      - name: Validate fixed Parquet data window
+        run: >
+          python tools/run_long_window_validation.py
+          --case mysql_real
+          --start-date 20240101
+          --end-date 20251231
+          --stock-limit 500
+          --panel-source parquet
+          --panel-path data/panel_cache/stock_daily.parquet
+          --json-out output/tools/long_window_validation/latest.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-long-window-${{ github.run_id }}
+          path: output/tools/long_window_validation/
+          if-no-files-found: warn

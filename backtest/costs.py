@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from trading.market_rules import round_price_to_tick
+
 
 Side = Literal["buy", "sell"]
 
@@ -60,7 +62,11 @@ def apply_slippage(price: float, side: Side, slippage_bps: float) -> float:
         p = float(price)
     except Exception:
         return price
-    return p * slippage_multiplier(side, slippage_bps)
+    multiplier = slippage_multiplier(side, slippage_bps)
+    if multiplier == 1.0:
+        return p
+    mode = "up" if side == "buy" else "down"
+    return round_price_to_tick(p * multiplier, mode=mode)
 
 
 def calc_commission(notional: float, *, rate: float, min_commission: float) -> float:
