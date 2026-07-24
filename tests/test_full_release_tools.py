@@ -303,11 +303,18 @@ def test_full_quality_gate_uses_platform_npm_shim() -> None:
         skip_hotpath=True,
         include_web_build=True,
     )
+    test_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_unit_tests")
     web_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_build")
     bundle_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_bundle_audit")
     expected = "npm.cmd" if full_quality_gate.os.name == "nt" else "npm"
 
+    assert test_step["command"] == [expected, "run", "test:unit"]
+    assert test_step["cwd"] == "web/frontend"
     assert web_step["command"] == [expected, "run", "build"]
+    assert web_step["cwd"] == "web/frontend"
+    names = [step["name"] for step in payload["steps"]]
+    assert names.index("web_frontend_unit_tests") < names.index("web_frontend_build")
+    assert names.index("web_frontend_build") < names.index("web_frontend_bundle_audit")
     assert bundle_step["command"][-1] == "tools/audit_frontend_bundle.py"
 
 

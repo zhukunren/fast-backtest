@@ -130,11 +130,16 @@ function errorMessage(response: Response, payload: Record<string, unknown> | nul
   return typeof message === 'string' && message.trim() ? message.trim() : `request_failed:${response.status}`
 }
 
+function requirePayload<T>(response: Response, payload: Record<string, unknown> | null): T {
+  if (payload) return payload as T
+  throw new AdminApiError(response.status, 'invalid_response_payload', null)
+}
+
 async function getAdminJson<T>(url: string, token: string): Promise<T> {
   const response = await fetch(url, { headers: adminHeaders(token) })
   const payload = await readPayload(response)
   if (!response.ok) throw new AdminApiError(response.status, errorMessage(response, payload), payload)
-  return payload as T
+  return requirePayload<T>(response, payload)
 }
 
 async function postAdminJson<T>(url: string, payload: unknown, token: string): Promise<T> {
@@ -147,7 +152,7 @@ async function postAdminJson<T>(url: string, payload: unknown, token: string): P
   if (!response.ok) {
     throw new AdminApiError(response.status, errorMessage(response, responsePayload), responsePayload)
   }
-  return responsePayload as T
+  return requirePayload<T>(response, responsePayload)
 }
 
 async function mutateAdmin<T>(url: string, init: RequestInit, token: string): Promise<T> {
@@ -162,7 +167,7 @@ async function mutateAdmin<T>(url: string, init: RequestInit, token: string): Pr
   if (!response.ok) {
     throw new AdminApiError(response.status, errorMessage(response, responsePayload), responsePayload)
   }
-  return responsePayload as T
+  return requirePayload<T>(response, responsePayload)
 }
 
 export function fetchAdminStatus(token: string): Promise<AdminStatusResponse> {

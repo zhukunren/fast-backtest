@@ -72,6 +72,7 @@ def test_validate_full_gate_report_accepts_clean_current_evidence() -> None:
     assert result["ok"] is True
     assert result["errors"] == []
     assert "web_frontend_build" in result["required_steps"]
+    assert "web_frontend_unit_tests" in result["required_steps"]
     assert "worktree_stability" in result["required_steps"]
 
 

@@ -239,7 +239,10 @@ function readFiniteNumber(value: unknown): number | null {
 function parseTradeDate(value: unknown): Date | null {
   const text = normalizeDateText(value)
   if (!text) return null
-  const date = new Date(text)
+
+  // Date-only strings parse as UTC; local noon keeps calendar getters on the API date.
+  const parseText = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00` : text
+  const date = new Date(parseText)
   return Number.isNaN(date.getTime()) ? null : date
 }
 

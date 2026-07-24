@@ -41,6 +41,7 @@ class GateCommand:
     command: tuple[str, ...]
     required: bool = True
     env: dict[str, str] | None = None
+    cwd: str | None = None
 
     @property
     def display(self) -> str:
@@ -326,14 +327,12 @@ def build_gate_commands(
         commands.append(GateCommand("topn_slice", (sys.executable, "tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10")))
     if include_web_build:
         npm_executable = "npm.cmd" if os.name == "nt" else "npm"
-        commands.append(GateCommand("web_frontend_build", (npm_executable, "run", "build"), required=True))
-        commands.append(
-            GateCommand(
-                "web_frontend_bundle_audit",
-                (sys.executable, "tools/audit_frontend_bundle.py"),
-                required=True,
-            )
-        )
+        frontend_cwd = "web/frontend"
+        commands.extend((
+            GateCommand("web_frontend_unit_tests", (npm_executable, "run", "test:unit"), cwd=frontend_cwd),
+            GateCommand("web_frontend_build", (npm_executable, "run", "build"), cwd=frontend_cwd),
+            GateCommand("web_frontend_bundle_audit", (sys.executable, "tools/audit_frontend_bundle.py")),
+        ))
     return commands
 
 
@@ -406,10 +405,13 @@ def run_full_quality_gate(
         return payload
 
     for spec in commands:
-        cwd = ROOT / "web" / "frontend" if spec.name == "web_frontend_build" else ROOT
+        cwd = ROOT / spec.cwd if spec.cwd else ROOT
         print(f"[full-gate] {spec.name}: {spec.display}")
         if dry_run:
-            results.append({"name": spec.name, "command": list(spec.command), "returncode": None, "ok": None})
+            results.append({
+                "name": spec.name, "command": list(spec.command), "cwd": spec.cwd or ".",
+                "returncode": None, "ok": None,
+            })
             continue
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
@@ -436,6 +438,7 @@ def run_full_quality_gate(
             item = {
                 "name": spec.name,
                 "command": list(spec.command),
+                "cwd": spec.cwd or ".",
                 "returncode": None,
                 "ok": False,
                 "started_at": step_started_at,
@@ -452,6 +455,7 @@ def run_full_quality_gate(
         item = {
             "name": spec.name,
             "command": list(spec.command),
+            "cwd": spec.cwd or ".",
             "returncode": int(completed.returncode),
             "ok": completed.returncode == 0,
             "started_at": step_started_at,

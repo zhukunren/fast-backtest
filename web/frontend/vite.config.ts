@@ -1,9 +1,32 @@
-import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/__frontend/' : '/',
   plugins: [vue()],
+  test: {
+    environment: 'happy-dom',
+    setupFiles: ['./src/test/setup.ts'],
+    clearMocks: true,
+    restoreMocks: true,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      reportsDirectory: '../../output/tools/frontend_coverage',
+      include: [
+        'src/api/**/*.ts',
+        'src/utils/chart.ts',
+        'src/utils/returnHeatmap.ts',
+        'src/features/detail/holdingsAggregation.ts',
+        'src/components/EmptyState.vue',
+      ],
+      thresholds: {
+        perFile: true,
+        statements: 90,
+        branches: 80,
+      },
+    },
+  },
   build: {
     manifest: true,
     rollupOptions: {
