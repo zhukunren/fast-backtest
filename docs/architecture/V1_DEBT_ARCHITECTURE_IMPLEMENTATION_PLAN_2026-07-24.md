@@ -770,7 +770,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-00 clean HEAD 基线 | completed | `3298a3b` | `output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json` | `1534 passed`，coverage `76.59%`，clean/identity stable |
 | WP-00-FIX-01 active lint 运行时归档边界 | completed | `ef2e5f7` | `20 passed`；全量活动源码 Ruff；offline/perf smoke | `web/data` 是被忽略的运行时数据根，不扫描可恢复删除快照 |
 | WP-00-FIX-02 删除策略后的 Web 合同 | completed | `3298a3b` | Web 回归 `168 passed`；offline/perf smoke；维护性和复杂度审计 | 保留 canonical 资金流字段合同，Web 目录断言改为删除态 |
-| WP-01 full-gate 证据校验 | pending |  |  |  |
+| WP-01 full-gate 证据校验 | completed | `55dafaa` | `output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json`；validator required steps `20/20` | `1547 passed`，coverage `76.59%`，clean/identity stable |
 | WP-02 pytest 临时目录与收集 | pending |  |  |  |
 | WP-10 shared cache 生命周期 | pending |  |  | 最高优先级代码修复 |
 | WP-11 characterization tests | pending |  |  |  |
@@ -822,6 +822,27 @@ python tools/audit_complexity.py
 python -m mypy --config-file mypy-v1-contracts.ini
 python -m mypy src/jshs
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json
+```
+
+### WP-01 证据新鲜度记录
+
+- 实现 commit：`55dafaac14adccdde758b1d618ec137655024cf4`。
+- 报告：`output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json`；`profile=ci`、
+  `status=completed`、`ok=true`、起止 `dirty=false`、`identity_stable=true`。
+- 校验：`tools/validate_full_gate_report.py` 复用 full-gate 命令矩阵，验证同一 full SHA、
+  profile、起止 clean Git identity、实际 identity 相等以及 required steps `20/20` 成功。
+- 失败合同：错误 SHA、dirty、缺 step、失败 step、不稳定 identity、起止 identity 不一致和
+  `latest.json` 均由单元测试覆盖并返回非零；聚焦测试 `33 passed`。
+- CI：生成 `ci-${{ github.sha }}.json` 后以 `if: always()` 立即校验，再以 immutable SHA
+  artifact 名上传；失败或缺失报告不能成为 release evidence，但仍保留可用诊断 artifact。
+- 完整门禁：`1547 passed`，combined coverage `76.59%`，comparison `0.037s`，峰值 RSS
+  `90.5MiB`；维护性和复杂度精确棘轮均未变化。
+
+验证命令：
+
+```powershell
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp01-55dafaa.json --expected-profile ci --expected-commit 55dafaac14adccdde758b1d618ec137655024cf4 --require-web-build
 ```
 
 ---

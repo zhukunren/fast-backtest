@@ -242,9 +242,11 @@ python tools/run_curated_regression.py --group e2e
 ```powershell
 python tools/audit_ci_constraints.py
 python -m mypy --config-file mypy-v1-contracts.ini
-python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/local-ci.json
+$fullGateSha = git rev-parse HEAD
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
 ```
 
-CI/full 模式收集 `tests` 与 `web/tests` 全部用例，并对主 V1 执行 75% 的语句/分支联合覆盖率门槛。结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由 `worktree_stability` 步骤硬失败。
+CI/full 模式收集 `tests` 与 `web/tests` 全部用例，并对主 V1 执行 75% 的语句/分支联合覆盖率门槛。结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由 `worktree_stability` 步骤硬失败。只有 SHA 绑定、起止 clean、identity stable 且 required steps 完整通过的报告可通过 `validate_full_gate_report.py` 成为 release evidence；dirty 报告只用于诊断。
 
 默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。

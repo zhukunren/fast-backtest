@@ -23,6 +23,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/audit_ci_constraints.py`：验证 CI 安装闭包中的直接和传递依赖均有精确版本约束。
 - `tools/audit_frontend_bundle.py`：读取 Vite manifest，拒绝超过 500 KB 或缺失的生产 JavaScript chunk。
 - `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定报告；运行前后仓库身份不一致时硬失败。
+- `tools/validate_full_gate_report.py`：校验 full-gate 报告的 profile、full Git SHA、起止 clean identity 和 required steps；拒绝 dirty、失败、不完整及 `latest.json` 报告成为发布证据。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -31,7 +32,9 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
 python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
-python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/local-ci.json
+$fullGateSha = git rev-parse HEAD
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
