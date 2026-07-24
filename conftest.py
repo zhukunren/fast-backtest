@@ -1,131 +1,118 @@
 from __future__ import annotations
 
-import os
-import shutil
-import stat
-import subprocess
-import time
+import warnings
 import uuid
 from pathlib import Path
 
 import pytest
 
-# All test temp dirs go here (already covered by .gitignore: _pytest_tmp*/)
-_BASETEMP_ROOT_NAME = "_pytest_tmp"
-_MAX_OLD_RUNS = 5
+from tests_support.pytest_logging import close_file_handlers_under
+from tests_support.pytest_temp import (
+    ManagedPytestRun,
+    PytestTempCleanupError,
+    is_ci_environment,
+    start_managed_run,
+)
 
 
-def _repo_fallback_temp_base(rootpath: Path) -> Path:
-    return rootpath / f"{_BASETEMP_ROOT_NAME}_codex"
+_MANAGED_RUN_ATTRIBUTE = "_repository_managed_pytest_run"
 
 
-def _home_fallback_temp_base(rootpath: Path) -> Path:
-    return Path.home() / ".codex" / "memories" / _BASETEMP_ROOT_NAME / rootpath.name
+def _managed_run(config) -> ManagedPytestRun | None:
+    return getattr(config, _MANAGED_RUN_ATTRIBUTE, None)
 
 
-def _mkdir_via_cmd(path: Path) -> None:
-    try:
-        subprocess.run(
-            ["cmd", "/c", "mkdir", str(path)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if path.exists():
-            return
-    except Exception:
-        pass
-    path.mkdir(parents=True, exist_ok=True)
+def _configure_safe_dead_symlink_cleanup() -> None:
+    import _pytest.pathlib as pathlib
+    import _pytest.tmpdir as tmpdir
 
-
-def _resolve_temp_base(rootpath: Path) -> Path:
-    candidates = [
-        rootpath / _BASETEMP_ROOT_NAME,
-        _repo_fallback_temp_base(rootpath),
-        _home_fallback_temp_base(rootpath),
-    ]
-    for base in candidates:
-        try:
-            _mkdir_via_cmd(base)
-            probe = base / f".write_probe_{uuid.uuid4().hex[:8]}"
-            _mkdir_via_cmd(probe)
-            _safe_rmtree(probe)
-            return base
-        except Exception:
-            continue
-    fallback = candidates[-1]
-    _mkdir_via_cmd(fallback)
-    return fallback
-
-
-def _safe_rmtree(path: Path) -> None:
-    def _on_error(func, fpath, _exc_info):
-        try:
-            os.chmod(fpath, stat.S_IWRITE)
-            func(fpath)
-        except Exception:
-            pass
-
-    shutil.rmtree(path, onerror=_on_error)
-
-
-def _cleanup_old_runs(base: Path) -> None:
-    """Keep only the most recent _MAX_OLD_RUNS run dirs, delete older ones."""
-    if not base.exists():
+    if getattr(pathlib, "_repository_cleanup_dead_symlinks_patched", False):
         return
-    run_dirs = sorted(
-        [d for d in base.iterdir() if d.is_dir() and d.name.startswith("run_")],
-        key=lambda d: d.stat().st_mtime,
-        reverse=True,
-    )
-    for old in run_dirs[_MAX_OLD_RUNS:]:
-        _safe_rmtree(old)
+    original = pathlib.cleanup_dead_symlinks
+
+    def _safe_cleanup(root) -> None:
+        try:
+            original(root)
+        except PermissionError as exc:
+            message = (
+                f"pytest dead-symlink cleanup failed for {Path(root).absolute()}: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            if is_ci_environment():
+                raise PermissionError(message) from exc
+            warnings.warn(message, pytest.PytestWarning, stacklevel=2)
+
+    pathlib.cleanup_dead_symlinks = _safe_cleanup
+    tmpdir.cleanup_dead_symlinks = _safe_cleanup
+    pathlib._repository_cleanup_dead_symlinks_patched = True
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config) -> None:
-    """Keep basetemp unique per run; auto-clean old runs."""
-    try:
-        base = _resolve_temp_base(Path(config.rootpath))
-        _cleanup_old_runs(base)
-        suffix = f"{int(time.time())}_{os.getpid()}_{uuid.uuid4().hex[:6]}"
-        run_dir = base / f"run_{suffix}"
-        _mkdir_via_cmd(run_dir)
-        config.option.basetemp = str(run_dir)
-    except Exception:
-        pass
-
-    # Patch cleanup_dead_symlinks to avoid Windows ACL PermissionError
-    try:
-        import _pytest.pathlib as pl
-    except Exception:
+    """Give each default pytest session one repository-owned temporary root."""
+    _configure_safe_dead_symlink_cleanup()
+    if config.option.basetemp is not None:
         return
-
-    if getattr(pl, "_cleanup_dead_symlinks_patched", False):
-        return
-
-    orig = pl.cleanup_dead_symlinks
-
-    def _safe_cleanup(root):
-        try:
-            return orig(root)
-        except PermissionError:
-            return None
-
-    pl.cleanup_dead_symlinks = _safe_cleanup
     try:
-        import _pytest.tmpdir as tmpdir
-        tmpdir.cleanup_dead_symlinks = _safe_cleanup
-    except Exception:
-        pass
-    pl._cleanup_dead_symlinks_patched = True
+        managed_run = start_managed_run(Path(config.rootpath))
+    except PytestTempCleanupError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    except OSError as exc:
+        temp_root = Path(config.rootpath) / "_pytest_tmp"
+        raise pytest.UsageError(
+            f"pytest temp setup failed for {temp_root.absolute()}: {exc}"
+        ) from exc
+    setattr(config, _MANAGED_RUN_ATTRIBUTE, managed_run)
+    config.option.basetemp = str(managed_run.run_dir)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session) -> None:
+    managed_run = _managed_run(session.config)
+    if managed_run is None:
+        return
+    factory = getattr(session.config, "_tmp_path_factory", None)
+    if factory is None or not hasattr(factory, "_basetemp"):
+        raise pytest.UsageError(
+            "unsupported pytest TempPathFactory contract; use the supported pytest 8.x release"
+        )
+    expected = managed_run.run_dir.resolve()
+    given_basetemp = getattr(factory, "_given_basetemp", None)
+    if given_basetemp is None:
+        raise pytest.UsageError("pytest did not retain the managed basetemp")
+    given = Path(given_basetemp).resolve()
+    if given != expected:
+        raise pytest.UsageError(
+            f"pytest basetemp ownership mismatch: expected {expected}, got {given}"
+        )
+    # The directory already exists and is marker-protected; avoid pytest deleting
+    # and recreating it with process-local Windows ACLs on first tmp_path use.
+    factory._basetemp = expected
 
 
 @pytest.fixture
-def tmp_path(request):
-    """Provide a tmp_path that avoids pytest's basetemp scanning on Windows ACL issues."""
-    base = _resolve_temp_base(Path(request.config.rootpath))
-    path = base / f"tmp_path_{uuid.uuid4().hex[:8]}"
-    _mkdir_via_cmd(path)
+def tmp_path(request) -> Path:
+    managed_run = _managed_run(request.config)
+    base = (
+        managed_run.run_dir
+        if managed_run is not None
+        else request.config._tmp_path_factory.getbasetemp()
+    )
+    path = base / f"tmp_path_{uuid.uuid4().hex[:12]}"
+    path.mkdir()
+    return path
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config) -> None:
+    managed_run = _managed_run(config)
+    if managed_run is None:
+        return
+    close_file_handlers_under(managed_run.run_dir)
     try:
-        yield path
-    finally:
-        _safe_rmtree(path)
+        managed_run.close(
+            warning_sink=lambda message: warnings.warn(message, pytest.PytestWarning)
+        )
+    except PytestTempCleanupError as exc:
+        warnings.warn(str(exc), pytest.PytestWarning, stacklevel=2)
+        raise pytest.UsageError(str(exc)) from exc

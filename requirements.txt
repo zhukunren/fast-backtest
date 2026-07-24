@@ -14,4 +14,4 @@ tushare>=1.2.89
 PyMySQL>=1.1
 pyarrow>=16.0
 openpyxl>=3.1
-pytest>=8.0
+pytest>=8.0,<9
