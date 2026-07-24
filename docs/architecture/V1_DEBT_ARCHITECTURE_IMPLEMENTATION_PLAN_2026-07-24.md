@@ -774,7 +774,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-02 pytest 临时目录与收集 | completed | `a46b3d7`, `aaf2c2a` | `output/tools/full_quality_gate/v1-debt-wp02-aaf2c2a.json`；validator required steps `20/20` | `1577 passed`，coverage `76.59%`，下一项 `WP-10` |
 | WP-10 shared cache 生命周期 | completed | `8b05b3d` | `output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json`；validator required steps `20/20` | `1587 passed`，coverage `76.62%`，下一项 `WP-11` |
 | WP-11 characterization tests | completed | `85c4e8d` | `output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json`；validator required steps `20/20` | `1610 passed`，coverage `76.78%`，下一项 `WP-12` |
-| WP-12 离线不变量与确定性 | pending |  |  |  |
+| WP-12 离线不变量与确定性 | completed | `8cb80e3`, `9eeba2b` | `output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json`；validator required steps `20/20` | `1654 passed`，coverage `76.89%`，下一项 `WP-13` |
 | WP-13 session 隔离 | pending |  |  |  |
 | WP-14 前端测试基础 | pending |  |  |  |
 | WP-20 Web holdings | pending |  |  |  |
@@ -943,6 +943,44 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 $env:CI = "true"
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json --expected-profile ci --expected-commit 85c4e8d3e96f2cc55afe682d661666605791f507 --require-web-build
+```
+
+### WP-12 离线不变量与确定性记录
+
+- 实施期间先通过公开 `SimpleBroker` API 发现非法 held quote 会生成伪成交、清空持仓并污染
+  现金，按停止协议以独立 bugfix commit `8cb80e34db9b3102d3c80b81f85c876a6c36749b`
+  修复。broker 现在只接受有限正 raw/execution price，成本开启时拒绝缺失、不可转换、非有限或
+  负 slippage 配置，并在记录卖出订单前验证 proceeds 和更新后现金，避免异常留下悬空
+  `filled` order。专用回归覆盖 buy、sell、close-all、sub-tick、最大浮点和现金溢出边界。
+- WP-12 tests-only commit `9eeba2b9d969691c1a100bae7a7d479564348ceb` 新增三个测试文件、
+  `7` 个领域 case：逐操作验证 `cash + position market value == equity`、order/fill/position
+  守恒、非负股数和 oversell 上限；固定 metrics/allocator 重复运行和输入重排后的 normalized
+  hash；比较真实 serial/threading、parallel 初始化失败 fallback，以及 panel/逐股路径结果。
+- 路径测试直接固定公开 summaries、frame key 和 `trade_date` 顺序，hash 测试先固定 schema、
+  日期、浮点精度、slot 和行顺序，并以非空交易和买入代码防止空结果误通过。真实 threading
+  case 连续五轮稳定，透明 spy 确认 `joblib.Parallel(backend="threading", n_jobs=2)` 被调用。
+- bugfix clean SHA 报告：
+  `output/tools/full_quality_gate/v1-debt-wp12-bugfix-8cb80e3.json`；`1647 passed`、coverage
+  `76.83%`，validator required steps `20/20`。
+- WP-12 clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `20/20`。
+- 最终实现门禁：`1654 passed`，combined statement/branch coverage `76.89%`，comparison
+  `0.036s`，峰值 RSS `90.5MiB`；hotpath 四项通过。维护性保持 `68` 个 / `53,053` 行，
+  复杂度保持 `41` 个 / excess `214` / max `29`，运行时本地模块数仍为 `117`，Ruff、
+  offline smoke、固定 TopN、Mypy 和 Web build 全部通过。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_offline_accounting_invariants.py tests/test_offline_determinism_invariants.py tests/test_offline_execution_path_equivalence.py -q
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp12-bugfix-8cb80e3.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp12-bugfix-8cb80e3.json --expected-profile ci --expected-commit 8cb80e34db9b3102d3c80b81f85c876a6c36749b --require-web-build
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json --expected-profile ci --expected-commit 9eeba2b9d969691c1a100bae7a7d479564348ceb --require-web-build
 ```
 
 ---
