@@ -775,7 +775,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-10 shared cache 生命周期 | completed | `8b05b3d` | `output/tools/full_quality_gate/v1-debt-wp10-8b05b3d.json`；validator required steps `20/20` | `1587 passed`，coverage `76.62%`，下一项 `WP-11` |
 | WP-11 characterization tests | completed | `85c4e8d` | `output/tools/full_quality_gate/v1-debt-wp11-85c4e8d.json`；validator required steps `20/20` | `1610 passed`，coverage `76.78%`，下一项 `WP-12` |
 | WP-12 离线不变量与确定性 | completed | `8cb80e3`, `9eeba2b` | `output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json`；validator required steps `20/20` | `1654 passed`，coverage `76.89%`，下一项 `WP-13` |
-| WP-13 session 隔离 | pending |  |  |  |
+| WP-13 session 隔离 | completed | `c3f7a35` | `output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json`；validator required steps `20/20` | `1692 passed`，coverage `77.05%`，下一项 `WP-14` |
 | WP-14 前端测试基础 | pending |  |  |  |
 | WP-20 Web holdings | pending |  |  |  |
 | WP-21 Web insights | pending |  |  |  |
@@ -981,6 +981,46 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp12-bugfix-8cb80e3.json --expected-profile ci --expected-commit 8cb80e34db9b3102d3c80b81f85c876a6c36749b --require-web-build
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json --expected-profile ci --expected-commit 9eeba2b9d969691c1a100bae7a7d479564348ceb --require-web-build
+```
+
+### WP-13 session 配置和运行状态隔离记录
+
+- 实现 commit：`c3f7a353e5d73328e0830e6a779caedf09eebfe9`。`BacktestContext` 现在为每个
+  session 独立持有 `TradeStateRuntime`、`TradeCalendarCache` 和 `NetValueRuntime`，并经
+  single、batch、panel、metrics、merge、assess 与 engine services 显式传递；普通 session
+  不调用进程级 reset。
+- `RuntimeFlags` 默认只通过 `ContextVar` 绑定，不再回写进程环境。threading task 显式绑定并
+  恢复 flags；loky task 携带 run-id session token，复用 worker 遇到新 token 时重建状态机与
+  交易日历 runtime。第三方策略修改模块全局状态仍要求进程隔离或调用方串行化。
+- application 与 Web session 在成功、配置早退、策略加载失败和异常路径统一恢复配置并关闭
+  owned logger；broker 与 multi-strategy 入口只关闭内部创建的 logger，best-effort cleanup
+  不覆盖原结果或异常。run id 增加 128-bit nonce，固定时钟高并发下仍保持唯一。
+- Web timing callback 使用 session config scope；library curves、metadata、runtime 及其六类输出
+  路径全部从当前 session 配置派生，移除了无生产调用的 Web 环境写 helper。
+- MySQL engine cache 由组件锁保护并发 miss；probe 失败立即 dispose，primary/fallback URL alias
+  复用同一 pool，多个 primary 可共享 fallback pool，诊断 URL 隐去密码。普通 runtime reset 不清
+  进程级 pool，进程退出由显式 shutdown 统一 dispose。
+- 新增七个 lifecycle/isolation 测试文件并扩展既有 worker、panel、MySQL、reset 与 Web 回归；
+  最终手动完整回归 `1692 passed`。独立终审未发现剩余高/中严重度问题；低风险测试空白为真实
+  loky 复用子进程端到端和 MySQL `atexit` subprocess 退出测试，现有 worker/pool 单元合同已覆盖
+  所有实现分支。
+- clean 实现 SHA 报告：`output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json`；
+  `profile=ci`、`status=completed`、`ok=true`、起止 `dirty=false`、
+  `identity_stable=true`，validator required steps `20/20`，耗时 `482.40s`。
+- 完整门禁：`1692 passed`，combined statement/branch coverage `77.05%`，comparison
+  `0.035s`，峰值 RSS `90.6MiB`；hotpath 四项通过。维护性收紧至 `68` 个 / `53,049` 行，
+  复杂度保持 `41` 个 / excess `214` / max `29`，Mypy、Ruff、offline smoke、固定 TopN、
+  Web build 和 bundle audit 全部通过。
+
+验证命令：
+
+```powershell
+python -m pytest tests web/tests -q
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json
+python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json --expected-profile ci --expected-commit c3f7a353e5d73328e0830e6a779caedf09eebfe9 --require-web-build
 ```
 
 ---

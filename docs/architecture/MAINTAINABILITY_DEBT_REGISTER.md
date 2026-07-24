@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-07-24
+Last verified: 2026-07-25
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，实施顺序见
@@ -13,7 +13,7 @@ Last verified: 2026-07-24
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 68 个 / 53,053 行 | 精确棘轮，只能下降 |
+| 500 行存量 | 68 个 / 53,049 行 | 精确棘轮，只能下降 |
 | 复杂度 15 存量 | 41 个 / excess 214 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
@@ -22,9 +22,10 @@ Last verified: 2026-07-24
 `output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json`：`1534 passed`、combined
 coverage `76.59%`、`identity_stable=true`；维护性和复杂度结构化证据位于同目录的
 `v1-debt-maintainability-3298a3b.json` 与 `v1-debt-complexity-3298a3b.json`。复杂度 excess
-在 `WP-10` 将 batch shared-cache cleanup 分支收口到 owner 后降至 `214`；同 SHA 完整证据
-记录在活动实施计划。dirty worktree 的即时测量仍不属于 release evidence；改善时同步
-下调本表和工具常量，恶化时修复代码，不得把预算抬到新的实测值。
+在 `WP-10` 将 batch shared-cache cleanup 分支收口到 owner 后降至 `214`；`WP-13` 将重复的
+logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后，500 行存量总行数降至
+`53,049`。对应 clean SHA 完整证据记录在活动实施计划。dirty worktree 的即时测量仍不属于
+release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把预算抬到新的实测值。
 
 ```powershell
 python tools/audit_maintainability.py
@@ -36,10 +37,10 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `backtest/engine_batch.py`：先修 owned shared cache 的异常清理，再拆 batch orchestration。
-2. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
-3. `web/export_holdings.py`、`web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
-4. 前端单测、分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
+1. `WP-14` 前端测试基础：Vitest、Vue Test Utils、DOM environment、coverage 和首批交互合同。
+2. `web/export_holdings.py`、`web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
+3. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
+4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

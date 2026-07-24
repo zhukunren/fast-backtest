@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-24
+**更新日期**: 2026-07-25
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -69,8 +69,13 @@ main.py
 
 ### 3.1 会话状态
 
-- `config.session_config_scope()` 通过 `ContextVar` 绑定当前 session 配置。
-- run 级行情、诊断和缓存状态由 `BacktestContext`、`EngineServices` 与 `RuntimeCache` 显式传递。
+- `config.session_config_scope()` 与 `core.runtime_flags` 通过 `ContextVar` 分别绑定当前 session
+  配置和 quiet/tag-log flags，不默认回写进程环境。
+- `BacktestContext` 为每个 session 独立持有 `TradeStateRuntime`、`TradeCalendarCache`、
+  `NetValueRuntime` 与 run 级行情/诊断缓存，并通过 `EngineServices` 显式贯通 engine 主链。
+- loky worker task 携带 session token 和 flags snapshot；复用进程遇到新 token 时重建 worker
+  session runtime。第三方策略模块全局状态仍不承诺线程安全。
+- run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
 - adapter 可以按自身部署约束串行请求；同进程并发仍要求策略实现不修改模块级可变状态。
@@ -127,6 +132,8 @@ SignalDecisionPipeline
 - `FAST_PIPELINE=1` 下结果通过 dataclass 传递，不把结果镜像进缓存，也不发布 result generation。
 - mode-specific 重依赖延迟导入。
 - `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
+- MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
+  alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
 ### 6.1 可选运行时导入边界
 
