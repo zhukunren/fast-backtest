@@ -42,8 +42,21 @@ def _get_candidate_factor(cfg) -> float:
     return candidate_factor
 
 
-def get_trade_days(start_date: str, end_date: str, exchange: str = "", *, cfg=None) -> list[pd.Timestamp]:
-    return _get_trade_days_impl(start_date, end_date, exchange=exchange, cfg=cfg)
+def get_trade_days(
+    start_date: str,
+    end_date: str,
+    exchange: str = "",
+    *,
+    cfg=None,
+    calendar_cache=None,
+) -> list[pd.Timestamp]:
+    return _get_trade_days_impl(
+        start_date,
+        end_date,
+        exchange=exchange,
+        cfg=cfg,
+        calendar_cache=calendar_cache,
+    )
 
 
 def read_and_concat_signal_files(
@@ -620,6 +633,7 @@ def run_signal_pipeline(
     timing_cache = getattr(ctx, "timing_cache", None)
     board_time_cache = getattr(ctx, "board_time_cache", None)
     board_member_cache = getattr(ctx, "board_member_cache", None)
+    trade_calendar_cache = getattr(ctx, "trade_calendar_cache", None)
     if timing_cache is None and bool(getattr(spec, "use_index_timing", False)):
         from core.market_timing import create_index_timing_cache
 
@@ -637,7 +651,13 @@ def run_signal_pipeline(
     fast_pipeline = is_fast_pipeline(cfg)
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
-    trade_days = get_trade_days(cal_start, cal_end, exchange=cfg.tushare.exchange or "", cfg=cfg)
+    trade_days = get_trade_days(
+        cal_start,
+        cal_end,
+        exchange=cfg.tushare.exchange or "",
+        cfg=cfg,
+        calendar_cache=trade_calendar_cache,
+    )
     log_info(f"Tushare 返回 {len(trade_days)} 个交易日", logger)
 
     signal_dir = str(cfg.paths.signal_data)

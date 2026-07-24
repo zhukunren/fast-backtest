@@ -1035,7 +1035,11 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
                         None,
                     )
 
-        ensure_mock.assert_called_once_with("strategy_library.generated.alpha", None)
+        ensure_mock.assert_called_once_with(
+            "strategy_library.generated.alpha",
+            None,
+            session_token=None,
+        )
         assert result == {"status": "ok"}
         messages = [str(item.message) for item in captured]
         assert "strategy warning" not in messages

@@ -42,7 +42,7 @@ from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
-from core.logging import get_run_logger
+from core.logging import close_run_logger_safely, get_run_logger
 from core.caching.shared_price_cache import SharedPriceFrameCache
 from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
 from runtime_lifecycle.reset import reset_runtime_state
@@ -149,6 +149,8 @@ class _NullLogger:
 
 
 _NULL_LOGGER = _NullLogger()
+
+
 _CLEANABLE_OUTPUT_NAMES = {"summary.csv", "_work", "artifacts", "run_meta", "logs"}
 _REPO_RELATIVE_PATH_PREFIXES = {
     "config",
@@ -602,6 +604,7 @@ def run_one(
     run_meta_path: Path | None = None
     run_meta_dir = stable_output / "run_meta"
     git_snapshot = runtime_options.git_snapshot
+    owned_logger = None
 
     def _write_metadata(
         *,
@@ -693,7 +696,8 @@ def run_one(
             with _config_cache_scope(cfg):
                 logger = _NULL_LOGGER
                 if runtime_options.write_logs:
-                    logger = get_run_logger(run_id, stable_output / "logs")
+                    owned_logger = get_run_logger(run_id, stable_output / "logs")
+                    logger = owned_logger
 
                 with _suppress_strategy_module_warnings(module):
                     try:
@@ -793,9 +797,12 @@ def run_one(
                 win_rate=win_rate,
             )
     finally:
-        clear_runtime_cache(runtime_cache=runtime_cache)
-        if cleanup_output:
-            _remove_path(out_root)
+        try:
+            close_run_logger_safely(owned_logger)
+        finally:
+            clear_runtime_cache(runtime_cache=runtime_cache)
+            if cleanup_output:
+                _remove_path(out_root)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

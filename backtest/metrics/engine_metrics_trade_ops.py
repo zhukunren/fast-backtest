@@ -55,6 +55,7 @@ def build_trades_result_from_signals(
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
     cfg=None,
+    trade_state_runtime: object | None = None,
 ) -> TradeBuildResult:
     """
     从买卖信号构建交易详细记录。
@@ -111,6 +112,7 @@ def build_trades_result_from_signals(
         stock_code=stock_code,
         aggregate_t1_stats=False,
         cfg=cfg,
+        runtime=trade_state_runtime,
     )
     buy_exec = resolved_flags.buy_trade
     sell_exec = resolved_flags.sell_trade
@@ -302,6 +304,7 @@ def build_trades_from_signals(
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
     cfg=None,
+    trade_state_runtime: object | None = None,
 ) -> pd.DataFrame:
     return build_trades_result_from_signals(
         df,
@@ -313,6 +316,7 @@ def build_trades_from_signals(
         sell_trade=sell_trade,
         assume_sorted=assume_sorted,
         cfg=cfg,
+        trade_state_runtime=trade_state_runtime,
     ).trades_df
 
 
@@ -325,6 +329,7 @@ def build_daily_equity_curve(
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
     cfg=None,
+    trade_state_runtime: object | None = None,
 ) -> pd.DataFrame:
     """
     从信号数据构建日度净值曲线。
@@ -352,6 +357,7 @@ def build_daily_equity_curve(
         stock_code=None,
         aggregate_t1_stats=False,
         cfg=cfg,
+        runtime=trade_state_runtime,
     )
     semantics = resolve_execution_semantics(policy)
 

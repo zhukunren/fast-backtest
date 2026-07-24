@@ -25,7 +25,7 @@ _SENSITIVE_ENV_KEYS = {
 
 def create_run_id() -> str:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    return f"{ts}_{os.getpid()}"
+    return f"{ts}_{os.getpid()}_{os.urandom(16).hex()}"
 
 
 def _safe_env_snapshot(keys: list[str]) -> dict[str, Any]:

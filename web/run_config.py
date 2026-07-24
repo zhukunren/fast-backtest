@@ -46,6 +46,8 @@ def build_output_path_overrides(output_root: Path) -> dict[str, Any]:
     root = Path(output_root)
     return {
         "paths.signal_data": root / "signal_data",
+        "paths.stock_data": root / "stock_data",
+        "paths.trade_data": root / "trade_data",
         "paths.return_date": root / "return_date",
         "paths.return_date_with_returns": root / "return_date_with_returns",
         "paths.net_value_unique_date": root / "net_value_unique_date",

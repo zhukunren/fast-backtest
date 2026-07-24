@@ -11,6 +11,8 @@ from core.caching.runtime_cache import create_runtime_cache
 from core.run_metadata import create_run_id
 
 if TYPE_CHECKING:
+    from backtest.netvalue.positions import NetValueRuntime
+    from backtest.trade_state_machine import TradeStateRuntime
     from config.models import AppConfig
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
     from core.strategy_protocol import StrategyLike
     from core.strategy_spec import RiskControlSpec, StrategySpec
     from core.universe import UniverseResolution
+    from data.trade_calendar import TradeCalendarCache
     from backtest.signal.board_cache import BoardTimeCache
 
 
@@ -31,6 +34,9 @@ class BacktestContext:
     timing_cache: IndexTimingCache
     board_member_cache: BoardMemberCache
     board_time_cache: BoardTimeCache
+    trade_state_runtime: TradeStateRuntime
+    trade_calendar_cache: TradeCalendarCache
+    net_value_runtime: NetValueRuntime
     price_cache: object | None = None
     stock_code_list: tuple[str, ...] | None = None
     universe_resolution: UniverseResolution | None = None
@@ -54,6 +60,9 @@ def create_backtest_context(
     timing_cache: IndexTimingCache | None = None,
     board_member_cache: BoardMemberCache | None = None,
     board_time_cache: BoardTimeCache | None = None,
+    trade_state_runtime: TradeStateRuntime | None = None,
+    trade_calendar_cache: TradeCalendarCache | None = None,
+    net_value_runtime: NetValueRuntime | None = None,
     price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
     universe_resolution: UniverseResolution | None = None,
@@ -62,8 +71,11 @@ def create_backtest_context(
     run_id: str | None = None,
     defer_artifact_publish: bool = False,
 ) -> BacktestContext:
+    from backtest.netvalue.positions import create_net_value_runtime
     from backtest.signal.board_cache import create_board_time_cache
+    from backtest.trade_state_machine import create_trade_state_runtime
     from core.market_timing import create_index_timing_cache
+    from data.trade_calendar import create_trade_calendar_cache
     from data.timing_readers import create_board_member_cache
 
     resolved_runtime_cache = runtime_cache if runtime_cache is not None else create_runtime_cache()
@@ -76,6 +88,13 @@ def create_backtest_context(
         timing_cache=timing_cache if timing_cache is not None else create_index_timing_cache(),
         board_member_cache=board_member_cache if board_member_cache is not None else create_board_member_cache(),
         board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
+        trade_state_runtime=(
+            trade_state_runtime if trade_state_runtime is not None else create_trade_state_runtime()
+        ),
+        trade_calendar_cache=(
+            trade_calendar_cache if trade_calendar_cache is not None else create_trade_calendar_cache()
+        ),
+        net_value_runtime=net_value_runtime if net_value_runtime is not None else create_net_value_runtime(),
         price_cache=price_cache,
         stock_code_list=stock_code_list,
         universe_resolution=universe_resolution,

@@ -24,6 +24,7 @@ def _backtest_results_summary_only_fastpath(
     execution_policy: ExecutionPolicy,
     initial_capital: float,
     cfg=None,
+    trade_state_runtime: object | None = None,
 ) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame] | None:
     required_cols = {COL_TRADE_DATE, "open", "close"}
     if df is None or df.empty or not required_cols.issubset(df.columns):
@@ -70,6 +71,7 @@ def _backtest_results_summary_only_fastpath(
         stock_code=stock_code,
         aggregate_t1_stats=True,
         cfg=cfg,
+        runtime=trade_state_runtime,
     )
 
     trade_stats = _summarize_trades_from_exec_flags(

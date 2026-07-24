@@ -237,6 +237,7 @@ def _process_trading_frames(
     execution_policy,
     risk_cfg,
     accounting_mode: Literal["close", "cash"],
+    net_value_runtime=None,
 ) -> tuple[
     dict[str, pd.DataFrame],
     dict[str, pd.DataFrame],
@@ -265,6 +266,7 @@ def _process_trading_frames(
                 df,
                 execution_policy=execution_policy,
                 cfg=cfg,
+                runtime=net_value_runtime,
             )
         processed_df = accounting_result.frame
         accounting_results[name] = accounting_result
@@ -470,6 +472,7 @@ def merge_net_value_result_from_trading_dfs(
     cfg=None,
     spec=None,
     risk_cfg=None,
+    net_value_runtime=None,
 ) -> NetValueMergeResult:
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
@@ -490,6 +493,7 @@ def merge_net_value_result_from_trading_dfs(
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
         accounting_mode=accounting_mode,
+        net_value_runtime=net_value_runtime,
     )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")

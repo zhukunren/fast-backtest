@@ -427,6 +427,7 @@ class BacktestOrchestrator:
             market_data=decision.market_data,
             services=EngineServices(
                 runtime_cache=self.ctx.runtime_cache,
+                net_value_runtime=self.ctx.net_value_runtime,
                 logger=self.logger,
                 run_id=self.ctx.run_id,
                 output_root=self.output_root,

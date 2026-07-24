@@ -15,7 +15,6 @@ def _runtime_reset_callbacks(
     from backtest.trade_state_machine import reset_state_machine_cache, reset_t1_stats
     from core.dataframe_schema import clear_dataframe_schema_cache
     from core.validation import clear_validation_cache
-    from data.mysql_support import clear_mysql_engine_cache
     from data.trade_calendar import clear_trade_calendar_cache
 
     callbacks: list[tuple[str, ResetCallback]] = [
@@ -33,7 +32,6 @@ def _runtime_reset_callbacks(
         ),
         ("backtest.trade_state_machine.reset_t1_stats", reset_t1_stats),
         ("core.validation.clear_validation_cache", clear_validation_cache),
-        ("data.mysql_support.clear_mysql_engine_cache", clear_mysql_engine_cache),
         ("data.trade_calendar.clear_trade_calendar_cache", clear_trade_calendar_cache),
     ]
     if clear_strategy_cache:
@@ -66,8 +64,9 @@ def reset_runtime_state(
 
     ``clear_strategy_cache`` only controls the loaded strategy-module cache.
     Timing, board, state-machine, and JIT warning caches are always cleared so
-    callers can opt out of strategy re-imports without keeping other runtime
-    globals alive across runs.
+    callers can opt out of strategy re-imports without keeping other run-owned
+    globals alive across runs. Process-owned resources such as database pools
+    are intentionally excluded and have explicit shutdown hooks.
     """
     executed: list[str] = []
     for name, callback in _runtime_reset_callbacks(

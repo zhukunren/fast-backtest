@@ -62,6 +62,7 @@ class EngineSpec:
 @dataclass(frozen=True, slots=True)
 class EngineServices:
     runtime_cache: object | None
+    net_value_runtime: object | None = None
     logger: Any = None
     run_id: str | None = None
     output_root: Path | None = None

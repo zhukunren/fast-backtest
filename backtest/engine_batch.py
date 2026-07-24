@@ -14,6 +14,7 @@ import pandas as pd
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.logging import log_info, log_warn
 from core.output_utils import is_fast_pipeline, should_write_outputs
+from core.runtime_flags import get_runtime_flags
 from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
 
@@ -218,8 +219,11 @@ def _build_single_stock_run_kwargs(
     price_cache: object | None,
     stock_industry_map,
     market_rank_store: object | None,
+    trade_state_runtime=None,
+    trade_calendar_cache=None,
+    runtime_flags=None,
 ) -> dict[str, object]:
-    return {
+    kwargs: dict[str, object] = {
         "compute_metrics": compute_metrics,
         "return_payload": fast_pipeline,
         "return_status": True,
@@ -234,6 +238,13 @@ def _build_single_stock_run_kwargs(
         "stock_industry_map": stock_industry_map,
         "market_rank_store": market_rank_store,
     }
+    if trade_state_runtime is not None:
+        kwargs["trade_state_runtime"] = trade_state_runtime
+    if trade_calendar_cache is not None:
+        kwargs["trade_calendar_cache"] = trade_calendar_cache
+    if runtime_flags is not None:
+        kwargs["runtime_flags"] = runtime_flags
+    return kwargs
 
 
 def _try_preload_panel_price_cache(
@@ -470,6 +481,8 @@ def _run_parallel_batch_results(
     end_time: str,
     trade_func: callable,
     strategy_module_name: str,
+    session_token: str,
+    runtime_flags,
     worker_spec,
     compute_metrics: bool,
     fast_pipeline: bool,
@@ -508,7 +521,13 @@ def _run_parallel_batch_results(
             )
         )
         return Parallel(**parallel_kwargs)(
-            delayed(_run_batch_single_stock_worker)(code, strategy_module_name, worker_spec)
+            delayed(_run_batch_single_stock_worker)(
+                code,
+                strategy_module_name,
+                worker_spec,
+                session_token,
+                runtime_flags,
+            )
             for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
         )
     return Parallel(**parallel_kwargs)(
@@ -537,6 +556,15 @@ def _run_backtest_all_stocks_impl(
     if ctx is None:
         raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
     cfg = ctx.cfg
+    session_token = str(getattr(ctx, "run_id", "") or "").strip()
+    current_runtime_flags = get_runtime_flags()
+    worker_runtime_flags = (
+        current_runtime_flags
+        if current_runtime_flags.quiet is not None or current_runtime_flags.tag_log_path is not None
+        else None
+    )
+    trade_state_runtime = getattr(ctx, "trade_state_runtime", None)
+    trade_calendar_cache = getattr(ctx, "trade_calendar_cache", None)
     profile_timing = bool(getattr(cfg.run, "profile_timing", False))
     stage_timings: dict[str, float] = {}
     _record_stage = partial(_record_stage_timing, stage_timings, profile_timing)
@@ -559,6 +587,7 @@ def _run_backtest_all_stocks_impl(
                 allow_clamp=True,
                 stock_code="ALL",
                 offset_clamp_log=False,
+                calendar_cache=trade_calendar_cache,
             )
             start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
             end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
@@ -664,6 +693,7 @@ def _run_backtest_all_stocks_impl(
                         spec=worker_spec,
                         cfg=cfg,
                         base_stage_timings=stage_timings,
+                        trade_state_runtime=trade_state_runtime,
                     )
             adapt_start = time.perf_counter()
             price_cache = _adapt_panel_price_cache(
@@ -802,6 +832,9 @@ def _run_backtest_all_stocks_impl(
         price_cache=price_cache,
         stock_industry_map=stock_industry_map,
         market_rank_store=worker_market_rank_store,
+        trade_state_runtime=trade_state_runtime,
+        trade_calendar_cache=trade_calendar_cache,
+        runtime_flags=worker_runtime_flags,
     )
 
     accumulator = BatchResultAccumulator()
@@ -846,6 +879,8 @@ def _run_backtest_all_stocks_impl(
             end_time=end_time,
             trade_func=trade_func,
             strategy_module_name=strategy_module_name,
+            session_token=session_token,
+            runtime_flags=worker_runtime_flags,
             worker_spec=worker_spec,
             compute_metrics=compute_metrics,
             fast_pipeline=fast_pipeline,

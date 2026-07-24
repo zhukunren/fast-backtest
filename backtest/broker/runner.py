@@ -18,7 +18,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-from core.logging import get_run_logger, log_warn
+from core.logging import close_run_logger_safely, get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
 from core.caching.price_data_cache import PriceDataCache
 
@@ -929,36 +929,41 @@ def run_broker_portfolio(
         raise DataValidationError(
             "run_broker_portfolio 需要显式传入 cfg/spec/execution_policy。"
         )
+    owned_logger = None
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)
-    if signal_df is None or signal_df.empty:
-        raise DataValidationError("signal_df 为空，无法执行 broker 回测。")
-    if trade_days is None or len(trade_days) == 0:
-        raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
-    prepared = _prepare_broker_execution(
-        signal_df,
-        trade_days,
-        candidate_df=candidate_df,
-        price_frames=price_frames,
-        runtime_cache=runtime_cache,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=execution_policy,
-        risk_cfg=risk_cfg,
-        logger=logger,
-    )
-    if isinstance(prepared, BrokerPortfolioResult):
-        return prepared
-    _run_broker_days(prepared)
-    df_out, orders_df, fills_df = _build_broker_frames(prepared)
-    df_out, fills_df, risk_fills_df = _apply_risk_overlay(prepared, df_out, fills_df)
-    return BrokerPortfolioResult(
-        merged_df=df_out,
-        orders_df=orders_df,
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-        daily_position_snapshots=tuple(dict(item) for item in prepared.daily_position_snapshots),
-    )
+        owned_logger = logger
+    try:
+        if signal_df is None or signal_df.empty:
+            raise DataValidationError("signal_df 为空，无法执行 broker 回测。")
+        if trade_days is None or len(trade_days) == 0:
+            raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
+        prepared = _prepare_broker_execution(
+            signal_df,
+            trade_days,
+            candidate_df=candidate_df,
+            price_frames=price_frames,
+            runtime_cache=runtime_cache,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=execution_policy,
+            risk_cfg=risk_cfg,
+            logger=logger,
+        )
+        if isinstance(prepared, BrokerPortfolioResult):
+            return prepared
+        _run_broker_days(prepared)
+        df_out, orders_df, fills_df = _build_broker_frames(prepared)
+        df_out, fills_df, risk_fills_df = _apply_risk_overlay(prepared, df_out, fills_df)
+        return BrokerPortfolioResult(
+            merged_df=df_out,
+            orders_df=orders_df,
+            fills_df=fills_df,
+            risk_fills_df=risk_fills_df,
+            daily_position_snapshots=tuple(dict(item) for item in prepared.daily_position_snapshots),
+        )
+    finally:
+        close_run_logger_safely(owned_logger)
 
 
 __all__ = ["run_broker_portfolio"]

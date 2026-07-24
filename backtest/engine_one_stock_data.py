@@ -51,6 +51,7 @@ def _check_trade_calendar(
     start_ts: pd.Timestamp,
     end_ts: pd.Timestamp,
     cfg,
+    calendar_cache=None,
 ) -> None:
     if not bool(cfg.run.check_trade_calendar):
         return
@@ -70,6 +71,7 @@ def _check_trade_calendar(
             check_end.strftime("%Y%m%d"),
             exchange=cfg.tushare.exchange or "",
             cfg=cfg,
+            calendar_cache=calendar_cache,
         )
         if trade_days:
             actual_days = set(df_days.tolist())
@@ -142,6 +144,7 @@ def _resolve_trade_window(
     end_time: str,
     offset_days: int,
     offset_clamp_log: bool | None = None,
+    calendar_cache=None,
 ) -> tuple[str, str, pd.Timestamp | None, pd.Timestamp | None]:
     start_eval = None
     end_eval = None
@@ -163,6 +166,7 @@ def _resolve_trade_window(
             allow_clamp=True,
             stock_code=stock_code,
             offset_clamp_log=offset_clamp_log,
+            calendar_cache=calendar_cache,
         )
 
     return start_time_read, end_time_read, start_eval, end_eval

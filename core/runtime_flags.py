@@ -44,8 +44,9 @@ def runtime_flags_scope(
     *,
     quiet: bool | None = None,
     tag_log_path: str | Path | None = None,
-    sync_env: bool = True,
+    sync_env: bool = False,
 ) -> Iterator[RuntimeFlags]:
+    """Bind run flags to the current context without mutating process env by default."""
     current = get_runtime_flags()
     next_flags = RuntimeFlags(
         quiet=current.quiet if quiet is None else bool(quiet),
@@ -75,10 +76,25 @@ def runtime_flags_scope(
                     os.environ[key] = value
 
 
+@contextmanager
+def runtime_flags_snapshot_scope(flags: RuntimeFlags | None) -> Iterator[RuntimeFlags | None]:
+    """Bind a captured run snapshot while leaving an absent snapshot untouched."""
+    if flags is None:
+        yield None
+        return
+    with runtime_flags_scope(
+        quiet=flags.quiet,
+        tag_log_path=flags.tag_log_path,
+        sync_env=False,
+    ) as active_flags:
+        yield active_flags
+
+
 __all__ = [
     "RuntimeFlags",
     "get_runtime_flags",
     "get_tag_log_path",
     "is_quiet_mode",
     "runtime_flags_scope",
+    "runtime_flags_snapshot_scope",
 ]

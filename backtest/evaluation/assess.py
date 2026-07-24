@@ -65,6 +65,7 @@ def _build_assess_daily_df(
             trading_df,
             execution_policy=ctx.execution_policy,
             cfg=ctx.cfg,
+            runtime=ctx.net_value_runtime,
         )
     raise DataValidationError(f"unsupported assess accounting mode: {accounting_mode!r}")
 

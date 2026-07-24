@@ -73,6 +73,7 @@ def _resolve_single_stock_window(
     offset_days: int,
     offset_clamp_log: bool,
     resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None,
+    trade_calendar_cache=None,
 ) -> tuple[str, str, pd.Timestamp | None, pd.Timestamp | None]:
     if resolved_window is not None:
         return resolved_window
@@ -84,6 +85,7 @@ def _resolve_single_stock_window(
             end_time=end_time,
             offset_days=offset_days,
             offset_clamp_log=offset_clamp_log,
+            calendar_cache=trade_calendar_cache,
         )
     except Exception as exc:
         raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {exc}") from exc
@@ -163,6 +165,7 @@ def _build_metric_result(
     t_trade_func_sec: float,
     t_state_machine_sec: float,
     warmup_shortfall_info: Any,
+    trade_state_runtime=None,
 ) -> Dict[str, Any]:
     return_details = bool(return_payload and include_detail_outputs)
     summary, trades_df, equity_curve = backtest_results(
@@ -172,6 +175,7 @@ def _build_metric_result(
         execution_policy=execution_policy,
         return_details=return_details,
         cfg=cfg,
+        trade_state_runtime=trade_state_runtime,
     )
     summary["stock_code"] = stock_code
     _attach_run_diagnostics(
@@ -274,6 +278,8 @@ def backtest_one_stock(
     price_cache: object | None = None,
     stock_industry_map: Mapping[str, object] | None = None,
     market_rank_store: object | None = None,
+    trade_state_runtime=None,
+    trade_calendar_cache=None,
 ) -> Optional[Dict[str, Any]]:
     if cfg is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 cfg。")
@@ -311,6 +317,7 @@ def backtest_one_stock(
         offset_days=offset_days,
         offset_clamp_log=offset_clamp_log,
         resolved_window=resolved_window,
+        trade_calendar_cache=trade_calendar_cache,
     )
     try:
         df, t_read_sec = _read_price_df(
@@ -358,6 +365,7 @@ def backtest_one_stock(
             start_ts=pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize(),
             end_ts=pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize(),
             cfg=cfg,
+            calendar_cache=trade_calendar_cache,
         )
     if collect_warmup_shortfall:
         warmup_shortfall_info = _collect_warmup_shortfall(
@@ -414,6 +422,7 @@ def backtest_one_stock(
             stock_code=stock_code,
             execution_policy=execution_policy,
             cfg=cfg,
+            trade_state_runtime=trade_state_runtime,
         )
         write_single_stock_outputs(
             cfg=cfg,
@@ -439,6 +448,7 @@ def backtest_one_stock(
             fast_pipeline=fast_pipeline,
             return_payload=return_payload,
             include_detail_outputs=include_detail_outputs,
+            trade_state_runtime=trade_state_runtime,
             **diagnostics,
         )
     return _build_signal_count_result(

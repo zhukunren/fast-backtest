@@ -19,8 +19,6 @@ class TradeStateRuntime:
         self._stats = threading.local()
         self._state_machine_jit_resolved = False
         self._apply_trade_state_machine_jit = None
-        self._use_jit_cached: bool | None = None
-        self._use_jit_lock = threading.Lock()
 
     def get_stats_obj(self):
         if not hasattr(self._stats, "shift_total"):
@@ -42,17 +40,11 @@ class TradeStateRuntime:
         return out
 
     def reset_state_machine_cache(self) -> None:
-        with self._use_jit_lock:
-            self._use_jit_cached = None
         self._state_machine_jit_resolved = False
         self._apply_trade_state_machine_jit = None
 
     def should_use_jit(self, *, cfg=None) -> bool:
-        if self._use_jit_cached is None:
-            with self._use_jit_lock:
-                if self._use_jit_cached is None:
-                    self._use_jit_cached = _should_use_state_machine_jit(cfg=cfg)
-        return bool(self._use_jit_cached)
+        return _should_use_state_machine_jit(cfg=cfg)
 
     def get_state_machine_jit(self):
         if self._state_machine_jit_resolved:

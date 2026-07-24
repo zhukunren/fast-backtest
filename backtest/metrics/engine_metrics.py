@@ -33,6 +33,7 @@ def backtest_results(
     use_stop_loss: bool = False,
     return_details: bool = True,
     cfg=None,
+    trade_state_runtime: object | None = None,
 ) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
     计算回测综合指标。
@@ -47,6 +48,7 @@ def backtest_results(
             execution_policy=execution_policy,
             initial_capital=initial_capital,
             cfg=cfg,
+            trade_state_runtime=trade_state_runtime,
         )
         if fast_result is not None:
             return fast_result
@@ -86,6 +88,7 @@ def backtest_results(
         stock_code=stock_code,
         aggregate_t1_stats=True,
         cfg=cfg,
+        runtime=trade_state_runtime,
     )
     buy_trade = resolved_flags.buy_trade
     sell_trade = resolved_flags.sell_trade
@@ -102,6 +105,7 @@ def backtest_results(
             sell_trade=sell_trade,
             assume_sorted=True,
             cfg=cfg,
+            trade_state_runtime=trade_state_runtime,
         )
         trades_df = trade_result.trades_df
         df_equity = df
@@ -116,6 +120,7 @@ def backtest_results(
                     execution_policy=execution_policy,
                     aggregate_t1_stats=False,
                     cfg=cfg,
+                    runtime=trade_state_runtime,
                 )
         equity_curve = build_daily_equity_curve(
             df_equity,
@@ -126,6 +131,7 @@ def backtest_results(
             sell_trade=sell_trade,
             assume_sorted=True,
             cfg=cfg,
+            trade_state_runtime=trade_state_runtime,
         )
         trade_stats = None
         equity_stats = None

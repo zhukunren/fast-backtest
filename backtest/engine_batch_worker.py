@@ -16,6 +16,7 @@ import pandas as pd
 
 from core.constants import DIRECTION_BUY, SIGNAL_COL_BUY, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
+from core.runtime_flags import RuntimeFlags, runtime_flags_snapshot_scope
 from runtime_lifecycle.reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
 
@@ -31,6 +32,7 @@ class BatchWorkerRuntime:
     shared_proxy: object | None = None
     shared_proxy_key: tuple[tuple[str, str], ...] | None = None
     strategy_key: tuple[str | None, str, str, int] | None = None
+    session_token: str | None = None
 
 
 _WORKER_RUNTIME: BatchWorkerRuntime | None = BatchWorkerRuntime(params={})
@@ -224,8 +226,10 @@ def _build_batch_worker_params(
     price_cache: object | None,
     stock_industry_map: Mapping[str, object] | None,
     market_rank_store: object | None = None,
+    trade_state_runtime=None,
+    trade_calendar_cache=None,
 ) -> dict[str, object]:
-    return {
+    params: dict[str, object] = {
         "start_time": start_time,
         "end_time": end_time,
         "base_trade_func": trade_func,
@@ -245,6 +249,11 @@ def _build_batch_worker_params(
         "market_rank_store": market_rank_store,
         "strategy": None,
     }
+    if trade_state_runtime is not None:
+        params["trade_state_runtime"] = trade_state_runtime
+    if trade_calendar_cache is not None:
+        params["trade_calendar_cache"] = trade_calendar_cache
+    return params
 
 
 def _build_batch_worker_runtime_key(
@@ -270,7 +279,7 @@ def _require_batch_worker_params() -> dict[str, object]:
 
 
 def _build_batch_worker_run_kwargs(params: Mapping[str, object]) -> dict[str, object]:
-    return {
+    kwargs: dict[str, object] = {
         "strategy": params.get("strategy"),
         "compute_metrics": bool(params["compute_metrics"]),
         "return_payload": bool(params["return_payload"]),
@@ -286,6 +295,11 @@ def _build_batch_worker_run_kwargs(params: Mapping[str, object]) -> dict[str, ob
         "stock_industry_map": params.get("stock_industry_map"),
         "market_rank_store": params.get("market_rank_store"),
     }
+    if params.get("trade_state_runtime") is not None:
+        kwargs["trade_state_runtime"] = params["trade_state_runtime"]
+    if params.get("trade_calendar_cache") is not None:
+        kwargs["trade_calendar_cache"] = params["trade_calendar_cache"]
+    return kwargs
 
 
 def _resolve_batch_worker_strategy_state(
@@ -309,6 +323,7 @@ def _apply_batch_worker_runtime_state(
     *,
     runtime_key: tuple[str | None, str, str, int],
     strategy_module_name: str | None,
+    session_token: str | None = None,
 ) -> None:
     runtime = _get_worker_runtime()
     if runtime.strategy_key is not None:
@@ -316,6 +331,11 @@ def _apply_batch_worker_runtime_state(
             strategy=params.get("strategy"),
             clear_strategy_cache=True,
         )
+    from backtest.trade_state_machine import create_trade_state_runtime
+    from data.trade_calendar import create_trade_calendar_cache
+
+    params["trade_state_runtime"] = create_trade_state_runtime()
+    params["trade_calendar_cache"] = create_trade_calendar_cache()
     strategy, trade_func = _resolve_batch_worker_strategy_state(
         params,
         strategy_module_name=strategy_module_name,
@@ -325,9 +345,15 @@ def _apply_batch_worker_runtime_state(
     params["strategy_module_name"] = strategy_module_name
     runtime.params = params
     runtime.strategy_key = runtime_key
+    runtime.session_token = session_token
 
 
-def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
+def _ensure_batch_worker_runtime(
+    strategy_module_name: str | None,
+    spec,
+    *,
+    session_token: str | None = None,
+) -> None:
     """
     Ensure worker strategy/runtime state matches the current batch runtime key.
 
@@ -339,11 +365,13 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
     params = _require_batch_worker_params()
 
     runtime_key = _build_batch_worker_runtime_key(params, strategy_module_name)
-    if runtime.strategy_key != runtime_key:
+    normalized_session_token = str(session_token or "").strip() or None
+    if runtime.strategy_key != runtime_key or runtime.session_token != normalized_session_token:
         _apply_batch_worker_runtime_state(
             params,
             runtime_key=runtime_key,
             strategy_module_name=strategy_module_name,
+            session_token=normalized_session_token,
         )
     params["spec"] = spec
     runtime.params = params
@@ -374,6 +402,7 @@ def _init_batch_worker(
     state is reset to be re-resolved by `_ensure_batch_worker_runtime()`.
     """
     runtime = _get_worker_runtime()
+
     if hasattr(pd.options.mode, "copy_on_write"):
         pd.options.mode.copy_on_write = True
     (
@@ -432,28 +461,34 @@ def _run_batch_single_stock(
     price_cache: object | None = None,
     stock_industry_map: Mapping[str, object] | None = None,
     market_rank_store: object | None = None,
+    trade_state_runtime=None,
+    trade_calendar_cache=None,
+    runtime_flags: RuntimeFlags | None = None,
 ):
-    item = backtest_one_stock(
-        stock_code,
-        start_time,
-        end_time,
-        trade_func,
-        strategy=strategy,
-        compute_metrics=compute_metrics,
-        return_payload=return_payload,
-        return_status=return_status,
-        execution_policy=execution_policy,
-        resolved_window=resolved_window,
-        strategy_module_name=strategy_module_name,
-        aggregate_t1_stats=aggregate_t1_stats,
-        offset_clamp_log=offset_clamp_log,
-        include_detail_outputs=False,
-        cfg=cfg,
-        spec=spec,
-        price_cache=price_cache,
-        stock_industry_map=stock_industry_map,
-        market_rank_store=market_rank_store,
-    )
+    with runtime_flags_snapshot_scope(runtime_flags):
+        item = backtest_one_stock(
+            stock_code,
+            start_time,
+            end_time,
+            trade_func,
+            strategy=strategy,
+            compute_metrics=compute_metrics,
+            return_payload=return_payload,
+            return_status=return_status,
+            execution_policy=execution_policy,
+            resolved_window=resolved_window,
+            strategy_module_name=strategy_module_name,
+            aggregate_t1_stats=aggregate_t1_stats,
+            offset_clamp_log=offset_clamp_log,
+            include_detail_outputs=False,
+            cfg=cfg,
+            spec=spec,
+            price_cache=price_cache,
+            stock_industry_map=stock_industry_map,
+            market_rank_store=market_rank_store,
+            trade_state_runtime=trade_state_runtime,
+            trade_calendar_cache=trade_calendar_cache,
+        )
     if not return_payload or not isinstance(item, dict) or "summary" not in item:
         return item
     return {
@@ -465,15 +500,28 @@ def _run_batch_single_stock(
     }
 
 
-def _run_batch_single_stock_worker(stock_code: str, strategy_module_name: str | None, spec):
-    with _suppress_strategy_module_warnings(strategy_module_name):
-        _ensure_batch_worker_runtime(strategy_module_name, spec)
+def _run_batch_single_stock_worker(
+    stock_code: str,
+    strategy_module_name: str | None,
+    spec,
+    session_token: str | None = None,
+    runtime_flags: RuntimeFlags | None = None,
+):
+    with runtime_flags_snapshot_scope(runtime_flags), _suppress_strategy_module_warnings(
+        strategy_module_name
+    ):
+        _ensure_batch_worker_runtime(
+            strategy_module_name,
+            spec,
+            session_token=session_token,
+        )
         params = _require_batch_worker_params()
         return _run_batch_single_stock(
             stock_code,
             params["start_time"],
             params["end_time"],
             params["trade_func"],
+            runtime_flags=runtime_flags,
             **_build_batch_worker_run_kwargs(params),
         )
 

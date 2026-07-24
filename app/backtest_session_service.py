@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 from config import AppConfig, apply_config_overrides, session_config_scope
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
+from core.logging import close_run_logger
 from core.portfolio_engine import is_fixed_rebalance_portfolio_engine
 from core.runtime_flags import runtime_flags_scope
 from core.strategy_spec import RiskControlSpec
@@ -228,87 +229,93 @@ def run_backtest_session(
     )
     strategy = None
     result = None
-    with session_config_scope(cfg), runtime_flags_scope(
-        quiet=bool(cfg.run.quiet),
-        tag_log_path=ctx.tag_log_path,
-        sync_env=False,
-    ):
-        event_logger = getattr(ctx, "event_logger", None)
-        if event_logger is not None:
-            event_logger.emit(
-                "run_start",
-                status="starting",
-                start_time=cfg.backtest.start_time,
-                end_time=cfg.backtest.end_time,
-                fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
-                run_mode=getattr(cfg.run, "run_mode", None),
-                engine="v1",
-            )
-        execution_policy = bootstrap.log_execution_policy(ctx)
-        ctx.execution_policy = execution_policy
-        if not bootstrap.validate_and_log_config(ctx):
+    try:
+        with session_config_scope(cfg), runtime_flags_scope(
+            quiet=bool(cfg.run.quiet),
+            tag_log_path=ctx.tag_log_path,
+            sync_env=False,
+        ):
+            event_logger = getattr(ctx, "event_logger", None)
             if event_logger is not None:
-                event_logger.emit("run_failed", stage="config_validation", status="failed")
-            return _outcome(ctx)
-
-        bootstrap.log_run_start(ctx)
-        fixed_rebalance = _is_fixed_rebalance_cfg(cfg)
-        if fixed_rebalance:
-            clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
-            with clear_span:
-                bootstrap.clear_outputs_if_needed(ctx)
-            strategy = None
-            spec = None
-            risk_cfg = _disabled_risk_policy()
-            ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
-        else:
-            load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
-            with load_span:
-                strategy = bootstrap.load_strategy_or_fail(ctx)
-            if strategy is None:
+                event_logger.emit(
+                    "run_start",
+                    status="starting",
+                    start_time=cfg.backtest.start_time,
+                    end_time=cfg.backtest.end_time,
+                    fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
+                    run_mode=getattr(cfg.run, "run_mode", None),
+                    engine="v1",
+                )
+            execution_policy = bootstrap.log_execution_policy(ctx)
+            ctx.execution_policy = execution_policy
+            if not bootstrap.validate_and_log_config(ctx):
                 if event_logger is not None:
-                    event_logger.emit("run_failed", stage="load_strategy", status="failed")
+                    event_logger.emit("run_failed", stage="config_validation", status="failed")
                 return _outcome(ctx)
-            clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
-            with clear_span:
-                bootstrap.clear_outputs_if_needed(ctx)
-            contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
-            with contract_span:
-                spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
-        ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
-        resolved_stock_code_list = _bind_runtime_universe(
-            ctx,
-            stock_code_list=stock_code_list,
-            fixed_rebalance=fixed_rebalance,
-        )
 
-        backtest_stage = "run_backtest"
-        backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
-        with backtest_span:
-            result = _run_backtest_execution(
+            bootstrap.log_run_start(ctx)
+            fixed_rebalance = _is_fixed_rebalance_cfg(cfg)
+            if fixed_rebalance:
+                clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
+                with clear_span:
+                    bootstrap.clear_outputs_if_needed(ctx)
+                strategy = None
+                spec = None
+                risk_cfg = _disabled_risk_policy()
+                ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
+            else:
+                load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
+                with load_span:
+                    strategy = bootstrap.load_strategy_or_fail(ctx)
+                if strategy is None:
+                    if event_logger is not None:
+                        event_logger.emit("run_failed", stage="load_strategy", status="failed")
+                    return _outcome(ctx)
+                clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
+                with clear_span:
+                    bootstrap.clear_outputs_if_needed(ctx)
+                contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
+                with contract_span:
+                    spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
+            ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
+            resolved_stock_code_list = _bind_runtime_universe(
                 ctx,
-                strategy,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
-                stock_code_list=resolved_stock_code_list,
+                stock_code_list=stock_code_list,
+                fixed_rebalance=fixed_rebalance,
             )
-        diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
-        with diagnostics_span:
-            diagnostics.collect_and_write(
-                ctx,
-                result,
-                ensure_meta=ensure_meta,
-            )
-        if print_summary:
-            summary_span = event_logger.span("summary") if event_logger is not None else nullcontext()
-            with summary_span:
-                summary.print_final_summary(
+
+            backtest_stage = "run_backtest"
+            backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
+            with backtest_span:
+                result = _run_backtest_execution(
+                    ctx,
+                    strategy,
+                    spec=spec,
+                    execution_policy=execution_policy,
+                    risk_cfg=risk_cfg,
+                    stock_code_list=resolved_stock_code_list,
+                )
+            diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
+            with diagnostics_span:
+                diagnostics.collect_and_write(
                     ctx,
                     result,
                     ensure_meta=ensure_meta,
                 )
-        return _complete_successful_session(ctx, strategy=strategy, result=result)
+            if print_summary:
+                summary_span = event_logger.span("summary") if event_logger is not None else nullcontext()
+                with summary_span:
+                    summary.print_final_summary(
+                        ctx,
+                        result,
+                        ensure_meta=ensure_meta,
+                    )
+            return _complete_successful_session(ctx, strategy=strategy, result=result)
+    finally:
+        try:
+            close_run_logger(ctx.logger)
+        except Exception:
+            pass
 
 
 def run_backtest_session_with_overrides(

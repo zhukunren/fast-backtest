@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from config import apply_config_overrides, config_cache_scope, get_config
+from config import apply_config_overrides, get_config, session_config_scope
 from web.cache_generation import WebCacheSnapshot
 from web.library_catalog import (
     _cache_compatible_with_config,
@@ -284,7 +284,7 @@ def _call_build_time_ok_for_payload(build_time_ok: Any, date_index, strat_cfg: d
             "backtest.offset_days": 0,
         },
     )
-    with config_cache_scope(timing_cfg):
+    with session_config_scope(timing_cfg):
         return build_time_ok("")
 
 

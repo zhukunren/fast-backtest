@@ -3,9 +3,18 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from .runtime_flags import get_tag_log_path, is_quiet_mode
+
+
+_RUN_LOGGER_OWNED = "_jshs_run_logger_owned"
+_RUN_LOGGER_LOCK = RLock()
+
+
+class _RunFileHandler(logging.FileHandler):
+    """File handler owned by one framework run logger."""
 
 
 class RunLoggerFacade:
@@ -46,21 +55,64 @@ def get_run_logger(run_id: str, log_dir: Path, *, name: str = "backtest") -> log
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    logger_name = f"{name}.{run_id}"
-    logger = logging.getLogger(logger_name)
-    if logger.handlers:
+    with _RUN_LOGGER_LOCK:
+        logger = logging.getLogger(name).getChild(run_id)
+        if logger.handlers:
+            return logger
+
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+
+        log_path = log_dir / f"{name}_{run_id}.log"
+        file_handler = _RunFileHandler(log_path, encoding="utf-8")
+        formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+        setattr(logger, _RUN_LOGGER_OWNED, True)
+
         return logger
 
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
 
-    log_path = log_dir / f"{name}_{run_id}.log"
-    file_handler = logging.FileHandler(log_path, encoding="utf-8")
-    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
+def close_run_logger(logger: logging.Logger | None) -> None:
+    """Release handlers owned by ``get_run_logger`` without touching external handlers."""
+    if logger is None or not bool(getattr(logger, _RUN_LOGGER_OWNED, False)):
+        return
 
-    return logger
+    with _RUN_LOGGER_LOCK:
+        for handler in tuple(logger.handlers):
+            if not isinstance(handler, _RunFileHandler):
+                continue
+            try:
+                logger.removeHandler(handler)
+            except Exception:
+                pass
+            try:
+                handler.flush()
+            except Exception:
+                pass
+            try:
+                handler.close()
+            except Exception:
+                pass
+
+        if logger.handlers:
+            return
+        try:
+            registry = logger.manager.loggerDict
+            if registry.get(logger.name) is logger:
+                registry.pop(logger.name, None)
+        except Exception:
+            pass
+
+
+def close_run_logger_safely(logger: logging.Logger | None) -> None:
+    """Best-effort owner cleanup that never replaces a run result or exception."""
+    if logger is None:
+        return
+    try:
+        close_run_logger(logger)
+    except Exception:
+        pass
 
 
 def log_kv(logger: logging.Logger, event: str, **fields) -> None:
@@ -176,6 +228,8 @@ def log_stage(stage: str, status: str, *, logger: Any = None, duration_ms: float
 
 __all__ = [
     "RunLoggerFacade",
+    "close_run_logger",
+    "close_run_logger_safely",
     "create_run_logger_facade",
     "get_run_logger",
     "log_error",

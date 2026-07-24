@@ -19,7 +19,7 @@ from core.constants import (
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import defer_entry_day_signal_close_exits
-from backtest.trade_state_machine import apply_trade_state_machine
+from backtest.trade_state_machine import TradeStateRuntime, apply_trade_state_machine
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +103,7 @@ def resolve_trade_flags(
     stock_code: str | None,
     aggregate_t1_stats: bool,
     cfg=None,
+    runtime: TradeStateRuntime | None = None,
 ) -> ResolvedTradeFlags:
     if buy_trade is not None or sell_trade is not None:
         if buy_trade is None or sell_trade is None:
@@ -124,6 +125,7 @@ def resolve_trade_flags(
             execution_policy=execution_policy,
             aggregate_t1_stats=aggregate_t1_stats,
             cfg=cfg,
+            runtime=runtime,
         )
 
     entry_flags, exit_flags = build_position_transition_flags(
@@ -149,6 +151,7 @@ def resolve_trade_flags_from_frames(
     stock_code: str | None,
     aggregate_t1_stats: bool,
     cfg=None,
+    runtime: TradeStateRuntime | None = None,
 ) -> ResolvedTradeFlags:
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         raise DataValidationError("frame 不能为空。")
@@ -187,6 +190,7 @@ def resolve_trade_flags_from_frames(
         stock_code=stock_code,
         aggregate_t1_stats=aggregate_t1_stats,
         cfg=cfg,
+        runtime=runtime,
     )
 
 
@@ -197,6 +201,7 @@ def build_trade_flags_from_direction(
     stock_code: str | None,
     aggregate_t1_stats: bool,
     cfg=None,
+    runtime: TradeStateRuntime | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     semantics = resolve_execution_semantics(execution_policy)
     directions = normalize_direction_array(direction_series)
@@ -212,6 +217,7 @@ def build_trade_flags_from_direction(
         allow_terminal_buy=semantics.allow_terminal_buy,
         aggregate_t1_stats=aggregate_t1_stats,
         cfg=cfg,
+        runtime=runtime,
     )
     return np.asarray(buy_trade, dtype=bool), np.asarray(sell_trade, dtype=bool)
 

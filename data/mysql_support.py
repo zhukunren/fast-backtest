@@ -3,11 +3,13 @@ MySQL support helpers for data layer.
 """
 from __future__ import annotations
 
+import atexit
 import configparser
 from dataclasses import dataclass
 import logging
 import re
 from pathlib import Path
+from threading import RLock
 from typing import Any, Callable
 from urllib.parse import quote_plus
 
@@ -20,6 +22,7 @@ class TableNotFoundError(Exception):
 
 logger = logging.getLogger(__name__)
 _MYSQL_ENGINE_CACHE: dict[str, object] = {}
+_MYSQL_ENGINE_LOCK = RLock()
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
 _MYSQL_URL_PASSWORD_RE = re.compile(r"((?:mysql(?:\+[A-Za-z0-9_]+)?://)[^:\s/@]+:)([^@\s]+)(@)")
@@ -57,6 +60,16 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     raise ConfigurationError("data.mysql_support 需要显式传入 cfg。")
 
 
+def _dispose_mysql_engine(engine: object | None) -> None:
+    dispose_fn = getattr(engine, "dispose", None)
+    if not callable(dispose_fn):
+        return
+    try:
+        dispose_fn()
+    except Exception:
+        pass
+
+
 def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
     """
     Clear cached SQLAlchemy engines and return the number of removed entries.
@@ -65,26 +78,40 @@ def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
     ``engine.dispose()`` when available, which is useful for explicit shutdown
     hooks but too heavy for the common runtime-reset path.
     """
-    engines = list(_MYSQL_ENGINE_CACHE.values())
-    removed = len(_MYSQL_ENGINE_CACHE)
-    _MYSQL_ENGINE_CACHE.clear()
+    with _MYSQL_ENGINE_LOCK:
+        engines = list(_MYSQL_ENGINE_CACHE.values())
+        removed = len(_MYSQL_ENGINE_CACHE)
+        _MYSQL_ENGINE_CACHE.clear()
     if dispose:
+        seen: set[int] = set()
         for engine in engines:
-            dispose_fn = getattr(engine, "dispose", None)
-            if callable(dispose_fn):
-                try:
-                    dispose_fn()
-                except Exception:
-                    pass
+            identity = id(engine)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            _dispose_mysql_engine(engine)
     return removed
+
+
+def shutdown_mysql_engine_cache() -> int:
+    """Dispose all process-owned MySQL pools during explicit shutdown."""
+    return clear_mysql_engine_cache(dispose=True)
+
+
+atexit.register(shutdown_mysql_engine_cache)
 
 
 def mysql_engine_cache_snapshot() -> dict[str, Any]:
     """Return a diagnostic snapshot of cached MySQL engines without connecting."""
-    engines = list(_MYSQL_ENGINE_CACHE.values())
+    with _MYSQL_ENGINE_LOCK:
+        entries = list(_MYSQL_ENGINE_CACHE.items())
+    engines = [engine for _, engine in entries]
     return {
-        "size": len(_MYSQL_ENGINE_CACHE),
-        "urls": sorted((str(url) for url in _MYSQL_ENGINE_CACHE), key=str.casefold),
+        "size": len(entries),
+        "urls": sorted(
+            (_redact_mysql_url_passwords(url) for url, _ in entries),
+            key=str.casefold,
+        ),
         "pool_policy": {
             "pool_size": 1,
             "max_overflow": 0,
@@ -227,9 +254,10 @@ def _get_mysql_engine(
     url = cfg.mysql.sqlalchemy_url(db_name)
     safe_url = _redact_mysql_url_passwords(url)
 
-    engine = _MYSQL_ENGINE_CACHE.get(url)
-    if engine is not None:
-        return engine
+    with _MYSQL_ENGINE_LOCK:
+        cached_engine = _MYSQL_ENGINE_CACHE.get(url)
+    if cached_engine is not None:
+        return cached_engine
 
     try:
         from sqlalchemy import create_engine, text
@@ -249,53 +277,75 @@ def _get_mysql_engine(
         with engine_obj.connect() as conn:
             conn.execute(text("SELECT 1"))
 
-    try:
-        engine = _build_engine(cfg.mysql)
-        _probe_engine(engine)
-        _MYSQL_ENGINE_CACHE[url] = engine
-        return engine
-    except SQLAlchemyError as exc:
-        err_msg = _format_sa_error(exc)
-        if not _is_access_denied(err_msg):
-            raise DataSourceError(
-                f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={safe_url!r} err={err_msg}"
-            ) from exc
+    with _MYSQL_ENGINE_LOCK:
+        cached_engine = _MYSQL_ENGINE_CACHE.get(url)
+        if cached_engine is not None:
+            return cached_engine
 
-        if not bool(getattr(cfg.mysql, "allow_local_auth_fallback", False)):
-            raise DataSourceError(
-                "SQL 登录被拒绝，且 mysql.allow_local_auth_fallback 未启用: "
-                f"db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
-            ) from exc
-
-        fallback_cfg = _load_mysql_cfg_from_files()
-        if fallback_cfg is None:
-            raise DataSourceError(
-                f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}"
-            ) from exc
-        if _mysql_credentials_match(cfg.mysql, fallback_cfg):
-            raise DataSourceError(
-                f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
-            ) from exc
-
+        engine = None
         try:
-            fallback_engine = _build_engine(fallback_cfg)
-            _probe_engine(fallback_engine)
+            engine = _build_engine(cfg.mysql)
+            _probe_engine(engine)
+            _MYSQL_ENGINE_CACHE[url] = engine
+            return engine
+        except SQLAlchemyError as exc:
+            _dispose_mysql_engine(engine)
+            err_msg = _format_sa_error(exc)
+            if not _is_access_denied(err_msg):
+                raise DataSourceError(
+                    f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={safe_url!r} err={err_msg}"
+                ) from exc
+
+            if not bool(getattr(cfg.mysql, "allow_local_auth_fallback", False)):
+                raise DataSourceError(
+                    "SQL 登录被拒绝，且 mysql.allow_local_auth_fallback 未启用: "
+                    f"db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
+                ) from exc
+
+            fallback_cfg = _load_mysql_cfg_from_files()
+            if fallback_cfg is None:
+                raise DataSourceError(
+                    f"SQL 登录被拒绝，且无法加载本地配置进行回退: "
+                    f"db={db_name!r} user={cfg.mysql.user!r}"
+                ) from exc
+            if _mysql_credentials_match(cfg.mysql, fallback_cfg):
+                raise DataSourceError(
+                    f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
+                ) from exc
+
             fallback_url = fallback_cfg.sqlalchemy_url(db_name)
-            logger.warning(
-                "mysql_login_failed_fallback_used db=%s primary_url=%s fallback_url=%s",
-                db_name,
-                safe_url,
-                _redact_mysql_url_passwords(fallback_url),
-            )
-            _MYSQL_ENGINE_CACHE[fallback_url] = fallback_engine
-            return fallback_engine
-        except SQLAlchemyError as exc2:
-            err_msg2 = _format_sa_error(exc2)
-            raise DataSourceError(
-                "主凭据与回退凭据均认证失败: "
-                f"primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
-                f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"
-            ) from exc2
+            cached_fallback_engine = _MYSQL_ENGINE_CACHE.get(fallback_url)
+            if cached_fallback_engine is not None:
+                logger.warning(
+                    "mysql_login_failed_fallback_used db=%s primary_url=%s fallback_url=%s",
+                    db_name,
+                    safe_url,
+                    _redact_mysql_url_passwords(fallback_url),
+                )
+                _MYSQL_ENGINE_CACHE[url] = cached_fallback_engine
+                return cached_fallback_engine
+
+            fallback_engine = None
+            try:
+                fallback_engine = _build_engine(fallback_cfg)
+                _probe_engine(fallback_engine)
+                logger.warning(
+                    "mysql_login_failed_fallback_used db=%s primary_url=%s fallback_url=%s",
+                    db_name,
+                    safe_url,
+                    _redact_mysql_url_passwords(fallback_url),
+                )
+                _MYSQL_ENGINE_CACHE[url] = fallback_engine
+                _MYSQL_ENGINE_CACHE[fallback_url] = fallback_engine
+                return fallback_engine
+            except SQLAlchemyError as exc2:
+                _dispose_mysql_engine(fallback_engine)
+                err_msg2 = _format_sa_error(exc2)
+                raise DataSourceError(
+                    "主凭据与回退凭据均认证失败: "
+                    f"primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
+                    f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"
+                ) from exc2
 
 
 __all__ = [
@@ -304,6 +354,7 @@ __all__ = [
     "clear_mysql_engine_cache",
     "mysql_config_diagnostics",
     "mysql_engine_cache_snapshot",
+    "shutdown_mysql_engine_cache",
     "_get_mysql_engine",
     "_is_access_denied",
     "_load_mysql_cfg_from_files",

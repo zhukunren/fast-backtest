@@ -71,6 +71,7 @@ class VectorizedPreset:
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,
             risk_cfg=request.risk_policy,
+            net_value_runtime=request.services.net_value_runtime,
         )
         if self.engine_id == "slot_broker":
             execution = LedgerExecutionArtifacts(

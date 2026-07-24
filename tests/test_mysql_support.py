@@ -186,9 +186,16 @@ def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None
         )
     )
 
+    mysql_support._MYSQL_ENGINE_CACHE[
+        "mysql+pymysql://tester:cache_secret@db.local:3306/stock_data"
+    ] = object()
+
     diag = mysql_support.mysql_config_diagnostics(cfg=cfg)
 
-    assert "password" not in json.dumps(diag, ensure_ascii=False)
+    serialized = json.dumps(diag, ensure_ascii=False)
+    assert "password" not in serialized
+    assert "cache_secret" not in serialized
+    assert "mysql+pymysql://tester:***@db.local:3306/stock_data" in serialized
     assert diag["host"] == "db.local"
     assert diag["allow_local_auth_fallback"] is False
     assert diag["databases"]["stock_db"] == "stock_data"
@@ -261,11 +268,16 @@ def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
     monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
 
     engine = mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg))
+    cached = mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg))
 
     assert engine.url == "mysql://fallback/stock_data"
+    assert cached is engine
     assert create_calls == ["mysql://primary/stock_data", "mysql://fallback/stock_data"]
     assert seen_queries == [("mysql://fallback/stock_data", "SELECT 1")]
-    assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://fallback/stock_data": engine}
+    assert mysql_support._MYSQL_ENGINE_CACHE == {
+        "mysql://primary/stock_data": engine,
+        "mysql://fallback/stock_data": engine,
+    }
     assert "mysql_login_failed_fallback_used db=stock_data" in caplog.text
 
 

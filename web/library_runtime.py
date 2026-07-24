@@ -47,49 +47,9 @@ from web.library_metadata import (
     _parse_strategy_config,
     _resolve_effective_backtest_window,
     _resolve_library_strategy_file,
-    _save_env_override,
 )
 
 _progress_state = ProgressState(current_key="current", include_task_metadata=True)
-
-def _set_env_from_config(
-    cfg: dict[str, str],
-    saved: dict[str, str | None] | None = None,
-) -> dict[str, str | None]:
-    """根据 config.ini 设置环境变量覆盖，返回旧值用于恢复。"""
-    env_map = {
-        "strategy.module": "STRATEGY_MODULE",
-        "backtest.start_time": "START_TIME",
-        "backtest.end_time": "END_TIME",
-        "backtest.offset_days": "OFFSET_DAYS",
-        "backtest.universe_prefixes": "UNIVERSE_PREFIXES",
-        "backtest.exclude_bj": "EXCLUDE_BJ",
-        "backtest.exclude_st": "EXCLUDE_ST",
-        "run.fast_pipeline": "FAST_PIPELINE",
-        "run.compute_metrics": "COMPUTE_METRICS",
-        "run.build_trade_segments": "BUILD_TRADE_SEGMENTS",
-        "run.exec_buy_timing": "EXEC_BUY_TIMING",
-        "run.exec_sell_timing": "EXEC_SELL_TIMING",
-        "run.exec_shift_t1": "EXEC_SHIFT_T1",
-        "transaction_cost.enable": "TC_ENABLE",
-        "portfolio.engine": "PORTFOLIO_ENGINE",
-        "portfolio.initial_capital": "PORTFOLIO_INITIAL_CAPITAL",
-    }
-    saved = {} if saved is None else saved
-    for ini_key, env_key in env_map.items():
-        val = cfg.get(ini_key)
-        if val is not None:
-            _save_env_override(saved, env_key, val)
-    return saved
-
-
-def _restore_env(saved: dict[str, str | None]) -> None:
-    for key, old_val in saved.items():
-        if old_val is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = old_val
-
 
 def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)

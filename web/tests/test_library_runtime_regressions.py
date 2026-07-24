@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time
@@ -247,36 +246,6 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
     assert result["best"]["drawdown"]["name"] == "zero"
 
 
-def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):
-    monkeypatch.setenv("FAST_PIPELINE", "orig")
-
-    saved: dict[str, str | None] = {}
-    library._save_env_override(saved, "FAST_PIPELINE", "1")
-    library._set_env_from_config({"run.fast_pipeline": "0"}, saved=saved)
-    library._restore_env(saved)
-
-    assert os.environ["FAST_PIPELINE"] == "orig"
-
-
-def test_apply_web_run_env_defaults_disables_plot_window(monkeypatch):
-    monkeypatch.setenv("RUN_QUIET", "outer-quiet")
-    monkeypatch.setenv("FAST_PIPELINE", "outer-fast")
-    monkeypatch.setenv("PLOT_NET_VALUE", "1")
-
-    saved: dict[str, str | None] = {}
-    library._apply_web_run_env_defaults(saved, {})
-
-    assert os.environ["RUN_QUIET"] == "1"
-    assert os.environ["FAST_PIPELINE"] == "1"
-    assert os.environ["PLOT_NET_VALUE"] == "0"
-
-    library._restore_env(saved)
-
-    assert os.environ["RUN_QUIET"] == "outer-quiet"
-    assert os.environ["FAST_PIPELINE"] == "outer-fast"
-    assert os.environ["PLOT_NET_VALUE"] == "1"
-
-
 def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
@@ -297,33 +266,6 @@ def test_resolve_latest_backtest_end_time_falls_back_to_cached_strategy_date(mon
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
     assert end_time == "20251231"
-
-
-def test_apply_web_backtest_window_overrides_start_and_end_time(monkeypatch):
-    monkeypatch.setenv("START_TIME", "20230101")
-    monkeypatch.setenv("TRADE_CAL_START", "20230101")
-    monkeypatch.setenv("END_TIME", "20251231")
-    monkeypatch.setenv("TRADE_CAL_END", "20251231")
-
-    saved: dict[str, str | None] = {}
-    library._set_env_from_config({"backtest.end_time": "20251231"}, saved=saved)
-    effective_start, effective_end = library._apply_web_backtest_window(
-        saved,
-        {"backtest.start_time": "20240101"},
-    )
-
-    assert effective_start == "20240101"
-    assert effective_end == "20261231"
-    assert os.environ["START_TIME"] == "20240101"
-    assert os.environ["TRADE_CAL_START"] == "20240101"
-    assert os.environ["END_TIME"] == "20261231"
-    assert os.environ["TRADE_CAL_END"] == "20261231"
-
-    library._restore_env(saved)
-    assert os.environ["START_TIME"] == "20230101"
-    assert os.environ["TRADE_CAL_START"] == "20230101"
-    assert os.environ["END_TIME"] == "20251231"
-    assert os.environ["TRADE_CAL_END"] == "20251231"
 
 
 def test_latest_cached_strategy_date_scans_net_value_dates(tmp_path, monkeypatch):

@@ -281,3 +281,29 @@ def test_panel_signal_path_computes_metrics_when_requested() -> None:
     assert summary["买入信号数"] == 1
     assert "累计收益率" in summary
     assert "交易笔数" in summary
+
+
+def test_panel_metric_path_resets_default_trade_runtime_for_compatibility(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signal_panel = _price_panel()
+    signal_panel["direction"] = ["buy", "", "sell", ""]
+    reset_calls: list[str] = []
+    monkeypatch.setattr(
+        "backtest.trade_state_machine.reset_t1_stats",
+        lambda: reset_calls.append("called"),
+    )
+
+    build_panel_signal_batch_result(
+        signal_panel,
+        price_frames_by_stock={"AAA.SZ": _price_panel()},
+        stock_code_list=["AAA.SZ"],
+        stock_industry_map=None,
+        compute_metrics=True,
+        execution_policy=_policy(),
+        resolved_window=None,
+        spec=SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)]),
+        cfg=_cfg(),
+    )
+
+    assert reset_calls == ["called"]

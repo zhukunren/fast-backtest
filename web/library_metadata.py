@@ -5,7 +5,6 @@ import ast
 import configparser
 import hashlib
 import json
-import os
 import re
 import sys
 from datetime import datetime
@@ -399,36 +398,6 @@ def _resolve_effective_backtest_window(
         "start_time": start_time,
         "end_time": effective_end,
     }
-
-
-def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
-    if key not in saved:
-        saved[key] = os.environ.get(key)
-    os.environ[key] = value
-
-
-def _apply_web_run_env_defaults(
-    saved: dict[str, str | None],
-    strat_cfg: dict[str, str],
-) -> None:
-    _save_env_override(saved, "RUN_QUIET", "1")
-    _save_env_override(saved, "FAST_PIPELINE", strat_cfg.get("run.fast_pipeline", "1"))
-    # Web panel already renders net value from exported JSON; do not pop a browser plot window.
-    _save_env_override(saved, "PLOT_NET_VALUE", "0")
-
-
-def _apply_web_backtest_window(
-    saved: dict[str, str | None],
-    strat_cfg: dict[str, str],
-) -> tuple[str, str]:
-    del strat_cfg
-    start_time = _WEB_BACKTEST_START
-    end_time = _WEB_BACKTEST_END
-    _save_env_override(saved, "START_TIME", start_time)
-    _save_env_override(saved, "TRADE_CAL_START", start_time)
-    _save_env_override(saved, "END_TIME", end_time)
-    _save_env_override(saved, "TRADE_CAL_END", end_time)
-    return start_time, end_time
 
 
 def _module_basename(module: str) -> str:

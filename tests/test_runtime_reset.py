@@ -24,9 +24,22 @@ def test_runtime_reset_clears_explicit_process_globals() -> None:
 
     assert "backtest.portfolio_runner.dep_caches" not in executed
     assert "core.dataframe_schema.clear_dataframe_schema_cache" in executed
-    assert "data.mysql_support.clear_mysql_engine_cache" in executed
+    assert "data.mysql_support.clear_mysql_engine_cache" not in executed
     assert "data.trade_calendar.clear_trade_calendar_cache" in executed
     assert "core.validation.clear_validation_cache" in executed
+
+
+def test_runtime_reset_preserves_process_owned_mysql_engine_cache() -> None:
+    from data import mysql_support
+
+    engine = object()
+    mysql_support._MYSQL_ENGINE_CACHE["mysql://test/runtime"] = engine
+    try:
+        reset_runtime_state()
+
+        assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://test/runtime": engine}
+    finally:
+        mysql_support.clear_mysql_engine_cache()
 
 
 def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runtime_state() -> None:

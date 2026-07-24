@@ -316,6 +316,7 @@ def build_panel_signal_batch_result(
     spec=None,
     cfg,
     base_stage_timings: dict[str, float] | None = None,
+    trade_state_runtime=None,
 ) -> BatchBacktestResult:
     timings = dict(base_stage_timings or {})
     total_start = time.perf_counter()
@@ -411,6 +412,7 @@ def build_panel_signal_batch_result(
                 execution_policy=execution_policy,
                 return_details=False,
                 cfg=cfg,
+                trade_state_runtime=trade_state_runtime,
             )
             summary["stock_code"] = code
             if not summary.get("代码"):
@@ -442,12 +444,12 @@ def build_panel_signal_batch_result(
             stage_timings_sec=timings or None,
         )
     if compute_metrics:
-        try:
+        if trade_state_runtime is not None:
+            trade_state_runtime.reset_t1_stats()
+        else:
             from backtest.trade_state_machine import reset_t1_stats
 
             reset_t1_stats()
-        except Exception:
-            pass
     timings["batch_panel_signal_split"] = time.perf_counter() - split_start
     timings["batch_panel_signal_total"] = time.perf_counter() - total_start
     return BatchBacktestResult(

@@ -6,7 +6,7 @@ from pathlib import Path
 from config import AppConfig
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
-from core.logging import get_run_logger, log_kv
+from core.logging import close_run_logger, get_run_logger, log_kv
 from core.output_utils import clear_output_files
 from core.caching.runtime_cache import create_runtime_cache
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
@@ -115,27 +115,31 @@ class RuntimeBootstrapService:
         runtime_cache = create_runtime_cache()
         output_root, run_meta_dir, log_path = _build_runtime_layout(cfg, run_id=run_id)
         logger = get_run_logger(run_id, output_root / "logs")
-        event_logger = JsonlRunEventLogger(
-            path=default_run_events_path(run_meta_dir, run_id=run_id),
-            run_id=run_id,
-            enabled=run_events_enabled_from_env(),
-            common={"strategy_module": cfg.strategy.module},
-        )
-        warn_collector.set_logger(logger)
+        try:
+            event_logger = JsonlRunEventLogger(
+                path=default_run_events_path(run_meta_dir, run_id=run_id),
+                run_id=run_id,
+                enabled=run_events_enabled_from_env(),
+                common={"strategy_module": cfg.strategy.module},
+            )
+            warn_collector.set_logger(logger)
 
-        return RuntimeContext(
-            cfg=cfg,
-            start_ts=time.time(),
-            run_id=run_id,
-            runtime_cache=runtime_cache,
-            output_root=output_root,
-            run_meta_dir=run_meta_dir,
-            tag_log_path=log_path,
-            logger=logger,
-            raw_print=raw_print,
-            warn_collector=warn_collector,
-            event_logger=event_logger,
-        )
+            return RuntimeContext(
+                cfg=cfg,
+                start_ts=time.time(),
+                run_id=run_id,
+                runtime_cache=runtime_cache,
+                output_root=output_root,
+                run_meta_dir=run_meta_dir,
+                tag_log_path=log_path,
+                logger=logger,
+                raw_print=raw_print,
+                warn_collector=warn_collector,
+                event_logger=event_logger,
+            )
+        except Exception:
+            close_run_logger(logger)
+            raise
 
     def log_execution_policy(self, ctx: RuntimeContext):
         try:
