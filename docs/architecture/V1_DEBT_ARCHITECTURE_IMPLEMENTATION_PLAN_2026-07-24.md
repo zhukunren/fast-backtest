@@ -767,7 +767,9 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 
 | 工作包 | 状态 | Commit/PR | 关键证据 | 备注 |
 | --- | --- | --- | --- | --- |
-| WP-00 clean HEAD 基线 | pending |  |  | 新对话第一项 |
+| WP-00 clean HEAD 基线 | completed | `3298a3b` | `output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json` | `1534 passed`，coverage `76.59%`，clean/identity stable |
+| WP-00-FIX-01 active lint 运行时归档边界 | completed | `ef2e5f7` | `20 passed`；全量活动源码 Ruff；offline/perf smoke | `web/data` 是被忽略的运行时数据根，不扫描可恢复删除快照 |
+| WP-00-FIX-02 删除策略后的 Web 合同 | completed | `3298a3b` | Web 回归 `168 passed`；offline/perf smoke；维护性和复杂度审计 | 保留 canonical 资金流字段合同，Web 目录断言改为删除态 |
 | WP-01 full-gate 证据校验 | pending |  |  |  |
 | WP-02 pytest 临时目录与收集 | pending |  |  |  |
 | WP-10 shared cache 生命周期 | pending |  |  | 最高优先级代码修复 |
@@ -790,6 +792,37 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | 真实数据偏差完整审计 | deferred_external_data |  |  | 等待新增可信数据条件 |
 | 真实数据 A/B 与配对 RSS | deferred_external_data |  |  | 不阻塞离线清债 |
 | 券商成交模型校准 | deferred_external_data |  |  | 另立项目 |
+
+### WP-00 基线记录
+
+- 基线 commit：`3298a3bc7b62ea75ade5d3bd8ad1187976ff1a08`。
+- 主报告：`output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json`；`profile=ci`、
+  `status=completed`、`ok=true`、起止 `dirty=false`、`identity_stable=true`，耗时 `217.39s`。
+- 测试和覆盖率：`1534 passed`，combined statement/branch coverage `76.59%`。
+- 维护性：1200 行硬超限 `0`；500 行存量 `68` 个 / `53,054` 行。
+- 复杂度：复杂度 30 硬热点 `0`；复杂度 15 热点 `41` 个 / excess `216` / max `29`。
+- 性能：comparison `0.041s` 对 baseline `0.054s`；进程树峰值 RSS `90.6MiB` 对
+  baseline `90.1MiB`，均在既有预算内。
+- hotpath：`price_normalize=1.936ms`、`price_slice=0.098ms`、`shared_slice=0.149ms`、
+  `parquet_l2_roundtrip=2.206ms`，证据为
+  `output/tools/full_quality_gate/v1-debt-hotpath-3298a3b.json`，四项均通过 50% 回退门槛。
+- 运行时与前端：`legacy + curve` 本地模块数 `117`、可选模块命中 `0`；前端 bundle
+  `26` 个 chunk、最大 `307,194 bytes`；V1 contract Mypy `13` 文件和 `src/jshs` Mypy
+  `8` 文件均通过。
+
+执行命令：
+
+```powershell
+git status --short
+git rev-parse HEAD
+python tools/audit_full_release.py
+python tools/audit_ci_constraints.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python -m mypy --config-file mypy-v1-contracts.ini
+python -m mypy src/jshs
+python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-baseline-3298a3b.json
+```
 
 ---
 
