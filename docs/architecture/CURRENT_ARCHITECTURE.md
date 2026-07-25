@@ -155,6 +155,11 @@ payload/execution 生成净值、交易、订单、持仓和 market-state JSON�
 slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
 
+策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，
+`strategy_analysis.py` 负责策略/市场态分析和增强比较，`holding_review.py` 负责持仓交易复盘，
+`health.py` 负责源码与缓存健康状态。`web/library.py` 将四个实现模块纳入既有动态 facade，
+包入口不做 compatibility re-export。
+
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
 `web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，
