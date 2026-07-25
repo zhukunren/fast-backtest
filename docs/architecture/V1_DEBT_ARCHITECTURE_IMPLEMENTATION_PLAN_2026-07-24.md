@@ -777,7 +777,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-12 离线不变量与确定性 | completed | `8cb80e3`, `9eeba2b` | `output/tools/full_quality_gate/v1-debt-wp12-9eeba2b.json`；validator required steps `20/20` | `1654 passed`，coverage `76.89%`，下一项 `WP-13` |
 | WP-13 session 隔离 | completed | `c3f7a35` | `output/tools/full_quality_gate/v1-debt-wp13-c3f7a35.json`；validator required steps `20/20` | `1692 passed`，coverage `77.05%`，下一项 `WP-14` |
 | WP-14 前端测试基础 | completed | `97266f3` | `output/tools/full_quality_gate/v1-debt-wp14-97266f3.json`；validator required steps `21/21` | 前端 `85 passed`，稳定白名单 coverage `98.62% / 92.74%`，下一项 `WP-20` |
-| WP-20 Web holdings | pending |  |  |  |
+| WP-20 Web holdings | completed | `8fe93fa` | Web/边界 `187 passed`；offline/perf smoke；维护性和复杂度审计 | 500 行存量降至 `67` 个 / `51,948` 行，下一项 `WP-21` |
 | WP-21 Web insights | pending |  |  |  |
 | WP-22 run protocol artifacts | pending |  |  |  |
 | WP-23 market_data 内部收口 | pending |  |  |  |
@@ -1067,6 +1067,34 @@ python -m pytest tests/test_full_release_tools.py tests/test_validate_full_gate_
 python tools/perf_smoke.py
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out output/tools/full_quality_gate/v1-debt-wp14-97266f3.json
 python tools/validate_full_gate_report.py output/tools/full_quality_gate/v1-debt-wp14-97266f3.json --expected-profile ci --expected-commit 97266f3ba30e71a44f55ad8f92c9a87e44e78900 --require-web-build
+```
+
+### WP-20 Web holdings 投影拆分记录
+
+- 实现 commit：`8fe93fa1015e7fab3f856318707c545f2d7c5869`。公开
+  `web.exporter.build_daily_holdings_payload` 签名和导出保持不变，`web/export_holdings.py`
+  收口为 91 行的稳定分派入口。
+- 新增 `web/holdings/common.py`、`slot_like.py` 和 `broker.py`，分别拥有共享值规范化与账户
+  汇总、slot/legacy daily holdings 投影、ledger position snapshot/fill 投影；实现文件分别为
+  `341`、`441`、`378` 行，包入口不提供 compatibility re-export，内部依赖保持单向。
+- 新增分派 characterization 和层级合同，固定 vectorized、ledger hybrid、snapshot fallback、
+  assess/single 边界、同代码跨 slot 成本隔离、risk fill 去重、公开签名、payload schema、日期顺序
+  以及 500 行上限。clean 实现 SHA 上 Web/边界专项 `187 passed`，离线 smoke 通过。
+- 维护性审计从 `68` 个 / `53,049` 行收紧至 `67` 个 / `51,948` 行；复杂度保持
+  `41` 个 / excess `214` / max `29`。性能 smoke comparison `0.038s`、峰值 RSS
+  `90.8MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_102048_866984.json`。
+- 本工作包按用户明确的节时验收范围执行用例、offline/perf smoke 和债务门禁；它不是
+  full quality gate 或 release evidence。Phase 2 结束时仍按 7.5 节生成 clean SHA 完整报告。
+
+验证命令：
+
+```powershell
+python -m pytest web/tests tests/test_web_execution.py tests/test_web_exporter.py tests/test_web_holdings_projection_dispatch.py tests/test_layer_ownership_boundaries.py -q
+python tests/test_offline_smoke.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python tools/perf_smoke.py
 ```
 
 ---

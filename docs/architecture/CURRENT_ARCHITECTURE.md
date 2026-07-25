@@ -150,6 +150,11 @@ SignalDecisionPipeline
 payload/execution 生成净值、交易、订单、持仓和 market-state JSON。CSV 输出由
 `backtest.reporting.write_run_result_outputs()` 统一投影，并返回本次实际写入的精确路径集合。
 
+每日持仓投影由 `web/export_holdings.py` 保留稳定入口并负责 execution 分派；内部
+`web/holdings/common.py`、`slot_like.py` 和 `broker.py` 分别拥有共享规范化/账户汇总、
+slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现模块保持单向依赖，
+不通过包级 compatibility re-export 暴露内部 helper。
+
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
 `web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，

@@ -13,7 +13,7 @@ Last verified: 2026-07-25
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 68 个 / 53,049 行 | 精确棘轮，只能下降 |
+| 500 行存量 | 67 个 / 51,948 行 | 精确棘轮，只能下降 |
 | 复杂度 15 存量 | 41 个 / excess 214 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
@@ -24,8 +24,10 @@ coverage `76.59%`、`identity_stable=true`；维护性和复杂度结构化证�
 `v1-debt-maintainability-3298a3b.json` 与 `v1-debt-complexity-3298a3b.json`。复杂度 excess
 在 `WP-10` 将 batch shared-cache cleanup 分支收口到 owner 后降至 `214`；`WP-13` 将重复的
 logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后，500 行存量总行数降至
-`53,049`。对应 clean SHA 完整证据记录在活动实施计划。dirty worktree 的即时测量仍不属于
-release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把预算抬到新的实测值。
+`53,049`；`WP-20` 将 `web/export_holdings.py` 拆为三个低于 500 行的职责模块后，存量降至
+`67` 个 / `51,948` 行。对应 clean SHA 和验证证据记录在活动实施计划。dirty worktree 的
+即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把
+预算抬到新的实测值。
 
 ```powershell
 python tools/audit_maintainability.py
@@ -37,8 +39,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-20` 拆分 `web/export_holdings.py` 的共享、slot-like 和 broker 投影职责。
-2. `web/library_insights.py`、`app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
+1. `WP-21` 拆分 `web/library_insights.py` 的指标、策略分析、持仓复盘和健康状态职责。
+2. `app/run_protocol_artifacts.py` 和 `data/market_data.py` 的职责拆分。
 3. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 

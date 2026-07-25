@@ -11,7 +11,7 @@ Last verified: 2026-07-25
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
-- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；`WP-00`、`WP-01`、`WP-02`、`WP-10`、`WP-11`、`WP-12`、`WP-13`、`WP-14` 已完成，下一项为 `WP-20`。
+- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；`WP-00`、`WP-01`、`WP-02`、`WP-10`、`WP-11`、`WP-12`、`WP-13`、`WP-14`、`WP-20` 已完成，下一项为 `WP-21`。
 
 ## 运行与验证
 
