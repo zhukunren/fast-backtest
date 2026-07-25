@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from strategy_library._timing_helpers import resolve_backtest_window
+
 from data.timing_readers import (
     create_board_member_cache,
     get_all_board_codes,
@@ -23,6 +24,7 @@ from core.dataframe_utils import (
 from core.market_timing import (
     apply_timing_filter,
     align_timing_signal,
+    create_index_timing_cache,
 )
 from strategies.templates.guardrails import apply_guardrails
 
@@ -275,6 +277,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     board_codes = list(dict.fromkeys(board_codes))
 
     if not board_codes and (use_board_timing or require_board_member):
+
         board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
     if "require_board_member" not in STRATEGY_META:
         require_board_member = bool(board_codes)
@@ -285,6 +288,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         build_time_ok=build_time_ok,
         use_index_timing=use_index_timing,
         apply_filter=apply_now,
+        timing_cache=create_index_timing_cache(),
+        cache_key_scope=("trade_function", "trade_function", 0),
     )
 
     if apply_now and board_codes:
@@ -292,6 +297,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         board_time_ok = pd.Series(False, index=df.index)
         for code in board_codes:
             try:
+
                 members = get_board_members(code, cache=create_board_member_cache())
             except Exception as e:
                 raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e

@@ -205,6 +205,10 @@ def build_gate_commands(
         GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", *ACTIVE_LINT_PATHS)),
         GateCommand("offline_smoke", (sys.executable, "tests/test_offline_smoke.py")),
         GateCommand(
+            "strategy_snapshot_publication",
+            (sys.executable, "tools/publish_web_strategy_snapshots.py", "--check"),
+        ),
+        GateCommand(
             "strategy_static",
             (
                 sys.executable,
