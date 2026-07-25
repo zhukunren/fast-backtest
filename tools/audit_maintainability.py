@@ -10,8 +10,8 @@ from typing import Any, Iterable, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
 DEFAULT_LARGE_FILE_THRESHOLD = 500
-LARGE_FILE_COUNT_BUDGET = 65
-LARGE_FILE_LINES_BUDGET = 49_998
+LARGE_FILE_COUNT_BUDGET = 64
+LARGE_FILE_LINES_BUDGET = 49_035
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

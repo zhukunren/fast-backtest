@@ -5,7 +5,7 @@ import errno
 import logging
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import pandas as pd
 
@@ -16,7 +16,7 @@ from core.caching.price_l2 import (
     price_l2_cache_write_enabled_from_env,
 )
 from core.dataframe_schema import normalize_price_frame
-from core.exceptions import DataValidationError, PriceCacheError
+from core.exceptions import ConfigurationError, DataValidationError, PriceCacheError
 
 from .local_source import _coerce_trade_date_series, _read_local_daily
 from .market_data_frames import _finalize_ohlcv_frame
@@ -24,6 +24,7 @@ from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
 logger = logging.getLogger(__name__)
+ConfigLoader = Callable[[], object]
 
 _MYSQL_L2_MODE_OFF = "off"
 _MYSQL_L2_MODE_WRITE_THROUGH = "write_through"
@@ -71,6 +72,22 @@ def _default_mysql_l2_cache_dir(cfg, *, db_name: str) -> Path:
         return Path(configured).expanduser().resolve()
     base_dir = default_price_l2_cache_dir(cfg).parent
     return base_dir / "mysql_ohlcv" / _safe_l2_path_part(db_name)
+
+
+def _build_local_l2_cache_bundle(
+    cfg,
+    *,
+    config_loader: ConfigLoader | None = None,
+) -> tuple[PriceParquetL2Cache | None, bool, bool]:
+    use_l2 = price_l2_cache_enabled_from_env()
+    write_l2 = price_l2_cache_write_enabled_from_env(default=use_l2)
+    if not use_l2 and not write_l2:
+        return None, False, False
+    if cfg is None:
+        if config_loader is None:
+            raise ConfigurationError("data.market_data 需要显式传入 cfg。")
+        cfg = config_loader()
+    return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
 
 
 def _build_mysql_l2_cache_bundle(
@@ -261,6 +278,7 @@ def _write_mysql_ohlcv_to_l2(
 
 
 __all__ = [
+    "_build_local_l2_cache_bundle",
     "_build_mysql_l2_cache_bundle",
     "_try_read_local_ohlcv_from_l2",
     "_try_read_mysql_ohlcv_from_l2",

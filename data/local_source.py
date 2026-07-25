@@ -219,6 +219,32 @@ def _read_local_daily(
     return _normalize_local_trade_date_order(df)
 
 
+def _probe_local_ohlcv_availability(
+    symbol_codes: tuple[str, ...],
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> dict[str, bool]:
+    local_dir = _get_local_data_dir()
+    if local_dir is None:
+        return {symbol: False for symbol in symbol_codes}
+    out: dict[str, bool] = {}
+    for symbol in symbol_codes:
+        try:
+            frame = _read_local_daily(
+                local_dir,
+                symbol,
+                start_date=start_date,
+                end_date=end_date,
+                columns=["trade_date"],
+            )
+        except (FileNotFoundError, PriceDataError):
+            out[symbol] = False
+            continue
+        out[symbol] = not frame.empty
+    return out
+
+
 def _coerce_trade_date_series(td: pd.Series) -> pd.Series:
     """
     Fast trade_date parsing:
@@ -237,5 +263,6 @@ __all__ = [
     "_coerce_trade_date_series",
     "_format_missing_local_price_message",
     "_get_local_data_dir",
+    "_probe_local_ohlcv_availability",
     "_read_local_daily",
 ]

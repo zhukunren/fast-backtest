@@ -298,8 +298,72 @@ def _build_mysql_select_query(
     return query
 
 
+def _resolve_mysql_select_columns(
+    columns: Optional[list[str]],
+) -> tuple[list[str] | None, str]:
+    if columns is None:
+        return None, "*"
+    wanted_cols = _dedupe_requested_columns(columns)
+    return wanted_cols, _quoted_column_list_sql(wanted_cols)
+
+
+def _quoted_column_list_sql(wanted_cols: list[str]) -> str:
+    return ", ".join(_quote_sql_identifier(c, kind="column") for c in wanted_cols)
+
+
 def _normalize_symbol_table_name(symbol_code: str) -> str:
     return str(symbol_code or "").strip().replace(".", "_")
+
+
+def _build_daily_mysql_query_context(
+    symbol_code: str,
+    *,
+    columns: Optional[list[str]],
+    where: list[str],
+) -> tuple[str, list[str] | None, str]:
+    table_name = _normalize_symbol_table_name(symbol_code)
+    table_ident = _quote_sql_identifier(table_name, kind="table")
+
+    wanted_cols: list[str] | None = None
+    cols_sql = "*"
+    if columns is not None:
+        wanted_cols, cols_sql = _resolve_mysql_select_columns(
+            _normalize_daily_requested_columns(columns)
+        )
+
+    query = _build_mysql_select_query(
+        table_ident=table_ident,
+        cols_sql=cols_sql,
+        where=where,
+    )
+    return table_name, wanted_cols, query
+
+
+def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
+    candidates: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    for name_col in ["stock_name", None]:
+        for vol_col in ("volume", "vol"):
+            req_cols: list[str] = []
+            volume_requested = False
+            for base_col in base_cols:
+                if str(base_col).lower() in {"volume", "vol"}:
+                    if not volume_requested:
+                        req_cols.append(vol_col)
+                        volume_requested = True
+                    continue
+                req_cols.append(base_col)
+            if name_col and not any(str(c).lower() == "stock_name" for c in req_cols):
+                req_cols.append(name_col)
+            if not volume_requested:
+                req_cols.append(vol_col)
+            deduped_cols = _dedupe_requested_columns(req_cols)
+            key = tuple(str(c).lower() for c in deduped_cols)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(deduped_cols)
+    return candidates
 
 
 def _build_mysql_coverage_query_context(

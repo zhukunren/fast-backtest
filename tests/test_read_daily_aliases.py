@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +23,31 @@ pytestmark = pytest.mark.unit
 
 def _make_cfg():
     return SimpleNamespace(mysql=SimpleNamespace(stock_db="stock_data", index_db="index_data"))
+
+
+def _mysql_context(
+    *,
+    db_name: str = "stock_data",
+    code_label: str = "symbol_code",
+    code_value: str = "AAA.SZ",
+    start_date: str | None = "20240101",
+    end_date: str | None = "20240131",
+):
+    return market_data._MysqlReadContext(
+        db_name=db_name,
+        code_label=code_label,
+        code_value=code_value,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+def test_mysql_read_context_is_frozen_and_slotted() -> None:
+    context = _mysql_context()
+
+    assert not hasattr(context, "__dict__")
+    with pytest.raises(FrozenInstanceError):
+        context.db_name = "other"  # type: ignore[misc]
 
 
 def test_read_daily_mysql_inserts_trade_date_and_renames_ts_code_alias() -> None:
@@ -105,13 +131,12 @@ def test_read_daily_mysql_missing_engine_message_preserves_symbol_label() -> Non
 
 def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_engine() -> None:
     cfg = _make_cfg()
+    context = _mysql_context()
 
     with patch("data.market_data._get_mysql_engine", return_value=object()) as engine_mock:
         engine = market_data._require_mysql_engine(
-            "stock_data",
+            context,
             cfg=cfg,
-            code_label="symbol_code",
-            code_value="AAA.SZ",
         )
 
     assert engine is not None
@@ -120,15 +145,14 @@ def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_en
     with patch("data.market_data._get_mysql_engine", return_value=None):
         with pytest.raises(DataSourceError, match=r"MySQL engine 为空: db='stock_data' symbol_code='AAA\.SZ'"):
             market_data._require_mysql_engine(
-                "stock_data",
+                context,
                 cfg=cfg,
-                code_label="symbol_code",
-                code_value="AAA.SZ",
             )
 
 
 def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() -> None:
     cfg = _make_cfg()
+    context = _mysql_context(start_date="20240102")
     where = ["`trade_date` >= :start_date"]
     params = {"start_date": "20240102"}
 
@@ -137,22 +161,16 @@ def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() 
         return_value=(where, params),
     ) as window_mock:
         engine, resolved_where, resolved_params = market_data._build_mysql_read_runtime(
+            context,
             cfg=cfg,
-            db_name="stock_data",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
-            start_date="20240102",
-            end_date="20240131",
         )
 
     assert engine is not None
     assert resolved_where == where
     assert resolved_params == params
     engine_mock.assert_called_once_with(
-        "stock_data",
+        context,
         cfg=cfg,
-        code_label="symbol_code",
-        code_value="AAA.SZ",
     )
     window_mock.assert_called_once_with("20240102", "20240131")
 
@@ -174,30 +192,24 @@ def test_build_daily_mysql_query_context_normalizes_columns_and_preserves_query_
 
 def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> None:
     nonempty = pd.DataFrame({"trade_date": ["20240102"]})
+    context = _mysql_context()
 
     assert market_data._ensure_nonempty_mysql_result(
         nonempty,
-        db_name="stock_data",
+        context,
         table_name="AAA_SZ",
-        code_label="symbol_code",
-        code_value="AAA.SZ",
-        start_date="20240101",
-        end_date="20240131",
     ) is nonempty
 
     with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
         market_data._ensure_nonempty_mysql_result(
             pd.DataFrame(),
-            db_name="stock_data",
+            context,
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
         )
 
 
 def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normalizes_order() -> None:
+    context = _mysql_context()
     df = market_data._finalize_nonempty_mysql_trade_date_frame(
         pd.DataFrame(
             {
@@ -206,12 +218,8 @@ def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normali
             },
             index=[9, 3],
         ),
-        db_name="stock_data",
+        context,
         table_name="AAA_SZ",
-        code_label="symbol_code",
-        code_value="AAA.SZ",
-        start_date="20240101",
-        end_date="20240131",
     )
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
@@ -221,12 +229,8 @@ def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normali
     with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
         market_data._finalize_nonempty_mysql_trade_date_frame(
             pd.DataFrame(),
-            db_name="stock_data",
+            context,
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
         )
 
 
@@ -418,27 +422,29 @@ def test_missing_column_validation_error_helper_accepts_query_and_frame_messages
 
 
 def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic_failures() -> None:
+    stock_context = _mysql_context()
     missing_table_exc = SQLAlchemyError()
     missing_table_exc.orig = Exception("Table 'stock_data.AAA_SZ' doesn't exist")
     with pytest.raises(FileNotFoundError, match=r"MySQL 表不存在: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
         market_data._raise_mysql_query_error(
+            stock_context,
             exc=missing_table_exc,
-            db_name="stock_data",
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
             wanted_cols=["trade_date", "close"],
         )
 
+    ths_context = _mysql_context(
+        db_name="ths_index_daily",
+        code_label="ths_index_code",
+        code_value="883300.TI",
+    )
     missing_col_exc = SQLAlchemyError()
     missing_col_exc.orig = Exception("Unknown column 'volume' in 'field list'")
     with pytest.raises(market_data.DataValidationError, match=r"wanted_cols=\['trade_date', 'volume'\]"):
         market_data._raise_mysql_query_error(
+            ths_context,
             exc=missing_col_exc,
-            db_name="ths_index_daily",
             table_name="883300_TI",
-            code_label="ths_index_code",
-            code_value="883300.TI",
             wanted_cols=["trade_date", "volume"],
         )
 
@@ -447,11 +453,9 @@ def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic
 
     with pytest.raises(DataSourceError, match=r"MySQL 查询失败: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ' err=plain db failure"):
         market_data._raise_mysql_query_error(
+            stock_context,
             exc=_PlainSQLAlchemyError("plain db failure"),
-            db_name="stock_data",
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
             wanted_cols=None,
         )
 
@@ -469,13 +473,11 @@ def test_read_mysql_query_frame_forwards_query_engine_and_params() -> None:
 
     with patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql):
         df = market_data._read_mysql_query_frame(
+            context=_mysql_context(start_date="20240102"),
             query="SELECT `trade_date`, `close` FROM `AAA_SZ` WHERE `trade_date` >= :start_date",
             engine=engine,
             params={"start_date": "20240102"},
-            db_name="stock_data",
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
             wanted_cols=["trade_date", "close"],
         )
 
@@ -496,28 +498,22 @@ def test_raise_empty_mysql_result_preserves_context_labels_and_time_window() -> 
         ),
     ):
         market_data._raise_empty_mysql_result(
-            db_name="stock_data",
+            _mysql_context(),
             table_name="AAA_SZ",
-            code_label="symbol_code",
-            code_value="AAA.SZ",
-            start_date="20240101",
-            end_date="20240131",
         )
 
 
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
     assert market_data._missing_mysql_engine_message(
-        db_name="stock_data",
-        code_label="symbol_code",
-        code_value="AAA.SZ",
+        _mysql_context(),
     ) == "MySQL engine 为空: db='stock_data' symbol_code='AAA.SZ'"
     assert market_data._empty_mysql_result_message(
-        db_name="ths_index_daily",
+        _mysql_context(
+            db_name="ths_index_daily",
+            code_label="ths_index_code",
+            code_value="883300.TI",
+        ),
         table_name="883300_TI",
-        code_label="ths_index_code",
-        code_value="883300.TI",
-        start_date="20240101",
-        end_date="20240131",
     ) == (
         "MySQL 查询结果为空: db='ths_index_daily' table='883300_TI' "
         "ths_index_code='883300.TI' start_date='20240101' end_date='20240131'"
