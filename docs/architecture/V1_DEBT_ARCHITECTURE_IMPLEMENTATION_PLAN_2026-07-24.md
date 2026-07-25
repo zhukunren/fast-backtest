@@ -785,7 +785,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-31 slot broker | completed | `6c8ac0a` | slot/cash 回归 `46 passed`；offline/perf/hotpath/TopN；债务审计 | facade 213 行，复杂度降至 `39 / 188 / 29`，下一项 `WP-32` |
 | WP-32 batch orchestration | completed | `d0a8d90` | batch 回归 `140 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 25 行，复杂度降至 `38 / 177 / 29`，下一项 `WP-33` |
 | WP-33 allocation state machine | completed | `e25ce3e` | allocator/consumer 回归 `139 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 24 行，复杂度降至 `37 / 164 / 29`，下一项 `WP-40` |
-| WP-40 coverage/Mypy | pending |  |  |  |
+| WP-40 coverage/Mypy | completed | `7887785` | fresh `1738 passed`；overall combined `31,014/41,067 = 75.52%`；六组 0 violation；progressive Mypy 15 files；offline/perf/hotpath/TopN；债务审计 | 全局 75% 未降低，下一目标 80%；下一项 `WP-41` |
 | WP-41 策略单向发布 | pending |  |  |  |
 | WP-42 deprecated compatibility | pending |  |  |  |
 | WP-43 最终验收和文档 | pending |  |  |  |
@@ -1281,6 +1281,40 @@ python tools/audit_complexity.py
 ```powershell
 python -m pytest tests/test_allocator_empty_reentry_mode.py tests/test_allocator_group_cap.py tests/test_allocator_price_meta.py tests/test_allocator_progress.py tests/test_allocator_slot_assignment_mode.py tests/test_allocator_trade_segments_characterization.py tests/test_end_to_end_consistency.py tests/test_execution_policy_propagation.py tests/test_execution_semantics_matrix.py tests/test_import_boundaries.py tests/test_offline_determinism_invariants.py tests/test_p0_regressions.py tests/test_runtime_cache_boundaries.py tests/test_slot_cash_regressions.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_runtime_import_footprint.py -q
 python -m ruff check backtest/allocation/allocator.py backtest/allocation/state.py --select C901 --config "lint.mccabe.max-complexity=15"
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-40 分组覆盖率与渐进 Mypy 记录
+
+- 实现 commit：`7887785`。`config/coverage-groups-v1.json` 将 320 个 tracked 产品 Python
+  文件固定为 289 个六组成员和 31 个具名排除项；清单自缩、重复归组、陈旧 pattern、缺失或
+  未跟踪 coverage 文件及 floor 回退全部 fail closed。full gate 复用完整测试生成的同一 JSON，
+  原有 `--cov-fail-under=75` 未降低。
+- fresh `1738 passed` 后 overall statement/branch/combined 分别为 `79.23% / 64.97% / 75.52%`。
+  六组 combined 为 contracts `72.93%`、data/cache `77.82%`、execution/netvalue/trading
+  `79.61%`、orchestration/allocation `80.75%`、strategies runtime/static `47.86%`、Web backend
+  `75.35%`；floor 按 raw ratio 向下截断，overall 下一目标 80%，execution 与 contracts branch
+  下一目标 70%。
+- `mypy-v1-progressive.ini` 按五个阶段纳入 15 个代表文件，启用 `check_untyped_defs`，不使用
+  `ignore_errors`、`disable_error_code` 或批量 `type: ignore`。渐进 Mypy、13 文件 contract
+  Mypy 和 `src/jshs` Mypy 均通过。
+- 分组门禁聚焦合同、Ruff、offline smoke、hotpath 四项、固定 `2025-05-16` TopN 9 行和 runtime
+  footprint 通过。性能 comparison `0.037s`、峰值 RSS `90.7MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_190503_496175.json`。新增门禁模块均低于 500 行；
+  维护性保持 `63 / 48,413`，复杂度保持 `37 / 164 / 29`，runtime 模块数保持 `117`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_grouped_coverage_audit.py tests/test_mypy_progressive_contract.py tests/test_full_release_tools.py -q
+python -m mypy --config-file mypy-v1-progressive.ini
+python -m mypy --config-file mypy-v1-contracts.ini
+python -m mypy src/jshs
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py

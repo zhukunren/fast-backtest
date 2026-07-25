@@ -49,6 +49,13 @@ orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并�
 24 行；allocator 从 1,100 行降至 1,044 行，复杂度降至 `37` 个 / excess `164` / max `29`，
 Phase 3 四个目标函数全部退出 advisory 热点。
 
+`WP-40` 将 320 个 tracked 产品 Python 文件固定为 289 个六组 coverage 成员和 31 个具名
+排除项；fresh overall combined baseline 为 `31,014 / 41,067 = 75.52%`，全局 75% 门槛未降低，
+下一目标保持 80%。六组 combined baseline 分别为 contracts `72.93%`、data/cache `77.82%`、
+execution/netvalue/trading `79.61%`、orchestration/allocation `80.75%`、strategies runtime/static
+`47.86%`、Web backend `75.35%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
+的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -59,10 +66,9 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-40` 建立分组覆盖率和渐进 Mypy 门禁。
-2. `WP-41` 建立策略源码单向发布。
-3. `WP-42` 审计 deprecated compatibility，随后执行 `WP-43` 最终验收。
-4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
+1. `WP-41` 建立策略源码单向发布。
+2. `WP-42` 审计 deprecated compatibility。
+3. `WP-43` 执行 clean HEAD 最终验收和文档收口。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

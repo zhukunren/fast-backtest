@@ -241,6 +241,7 @@ python tools/run_curated_regression.py --group e2e
 
 ```powershell
 python tools/audit_ci_constraints.py
+python -m mypy --config-file mypy-v1-progressive.ini
 python -m mypy --config-file mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
@@ -258,9 +259,15 @@ statements `90%`、branches `80%` 门槛，coverage 报告写入
 默认 run 生命周期，也不会回退到用户 Home。删除失败在本地发出 warning，在 CI 中使
 session 失败。
 
-CI/full 模式对主 V1 执行 75% 的语句/分支联合覆盖率门槛。结构化报告记录运行前后 Git
-身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由 `worktree_stability`
-步骤硬失败。只有 SHA 绑定、起止 clean、identity stable 且 required steps 完整通过的报告
-可通过 `validate_full_gate_report.py` 成为 release evidence；dirty 报告只用于诊断。
+CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
+执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
+具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
+当前 overall combined baseline 为 `75.52%`，下一目标为 80%；execution/netvalue/trading 与
+config/contracts 的 branch 下一目标为 70%。类型门禁依次执行 15 文件渐进 Mypy、13 文件严格
+V1 contract Mypy 和 `src/jshs` 公共包 Mypy。
+
+结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由
+`worktree_stability` 步骤硬失败。只有 SHA 绑定、起止 clean、identity stable 且 required steps
+完整通过的报告可通过 `validate_full_gate_report.py` 成为 release evidence；dirty 报告只用于诊断。
 
 默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。
