@@ -784,7 +784,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-30 engine metrics | completed | `a71d2b1` | metrics 回归 `28 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 54 行，复杂度降至 `40 / 200 / 29`，下一项 `WP-31` |
 | WP-31 slot broker | completed | `6c8ac0a` | slot/cash 回归 `46 passed`；offline/perf/hotpath/TopN；债务审计 | facade 213 行，复杂度降至 `39 / 188 / 29`，下一项 `WP-32` |
 | WP-32 batch orchestration | completed | `d0a8d90` | batch 回归 `140 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 25 行，复杂度降至 `38 / 177 / 29`，下一项 `WP-33` |
-| WP-33 allocation state machine | pending |  |  |  |
+| WP-33 allocation state machine | completed | `e25ce3e` | allocator/consumer 回归 `139 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 24 行，复杂度降至 `37 / 164 / 29`，下一项 `WP-40` |
 | WP-40 coverage/Mypy | pending |  |  |  |
 | WP-41 策略单向发布 | pending |  |  |  |
 | WP-42 deprecated compatibility | pending |  |  |  |
@@ -1252,6 +1252,35 @@ python tools/audit_complexity.py
 python -m pytest tests/test_engine_batch_characterization.py tests/test_batch_shared_cache_lifecycle.py tests/test_batch_parallel_planning.py tests/test_batch_session_cache.py tests/test_engine_batch_support.py tests/test_batch_worker_runtime.py tests/test_runtime_import_footprint.py -q
 python -m pytest tests/test_engine_batch_panel.py tests/test_engine_batch_worker_payload.py -q
 python -m ruff check backtest/engine_batch.py --select C901 --config "lint.mccabe.max-complexity=15"
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-33 allocation state machine 拆分记录
+
+- 实现 commit：`e25ce3e00b5cc31fee723c6d31ff5db1708167dd`。新增 287 行的
+  `allocation/state.py`，以 frozen/slots `AllocationInputs`、mutable/slots `AllocationState`
+  和 `AllocationDiagnostics` 分离只读输入、候选/slot 状态及诊断计数；旧 reentry import
+  路径保留兼容 facade，默认 runtime 以新模块替换旧模块而非叠加加载。
+- `build_trade_segments` 收口为 prepare、initialize、process、finalize 共 24 行；共享
+  `sig_idx`、同日 deferred 顺序、slot ownership/reentry、round-robin 推进条件、price/meta
+  cache 复用、进度计数、validation precedence 和诊断 schema 保持不变。
+- allocator、execution、end-to-end、determinism、runtime cache、slot cash、window-end 与 import
+  boundary 联合回归 `139 passed`；offline smoke、hotpath 四项和固定 TopN 通过。
+- allocator 从 1,100 行降至 1,044 行，state 模块为 287 行；500 行存量降至 `63` 个 /
+  `48,413` 行，复杂度降至 `37` 个 / excess `164` / max `29`，runtime 模块数保持 `117`。
+  性能 smoke comparison `0.037s`、峰值 RSS `90.8MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_183041_759900.json`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_allocator_empty_reentry_mode.py tests/test_allocator_group_cap.py tests/test_allocator_price_meta.py tests/test_allocator_progress.py tests/test_allocator_slot_assignment_mode.py tests/test_allocator_trade_segments_characterization.py tests/test_end_to_end_consistency.py tests/test_execution_policy_propagation.py tests/test_execution_semantics_matrix.py tests/test_import_boundaries.py tests/test_offline_determinism_invariants.py tests/test_p0_regressions.py tests/test_runtime_cache_boundaries.py tests/test_slot_cash_regressions.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_runtime_import_footprint.py -q
+python -m ruff check backtest/allocation/allocator.py backtest/allocation/state.py --select C901 --config "lint.mccabe.max-complexity=15"
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py

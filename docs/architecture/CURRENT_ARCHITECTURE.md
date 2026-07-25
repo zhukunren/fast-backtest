@@ -144,6 +144,8 @@ SignalDecisionPipeline
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
 - batch orchestration 按 request、price source、market rank、execution、collection 分段；panel
   signal 保留显式早返回，`BatchPlan` 在最终 cache/rank 状态后只构建一次，owned cache 仍由顶层关闭。
+- rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
+  只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
   alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 

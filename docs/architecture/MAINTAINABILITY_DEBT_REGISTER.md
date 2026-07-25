@@ -13,8 +13,8 @@ Last verified: 2026-07-25
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 63 个 / 48,469 行 | 精确棘轮，只能下降 |
-| 复杂度 15 存量 | 38 个 / excess 177 / max 29 | 精确棘轮，只能下降 |
+| 500 行存量 | 63 个 / 48,413 行 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 37 个 / excess 164 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -45,6 +45,10 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并为一次，500 行存量进一步
 降至 `63` 个 / `48,469` 行，复杂度降至 `38` 个 / excess `177` / max `29`。
 
+`WP-33` 以 typed allocation inputs/state/diagnostics 取代闭包和 nonlocal 计数，目标顶层降至
+24 行；allocator 从 1,100 行降至 1,044 行，复杂度降至 `37` 个 / excess `164` / max `29`，
+Phase 3 四个目标函数全部退出 advisory 热点。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -55,9 +59,9 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-33` 拆分 allocator 状态机。
-2. `WP-40` 建立分组覆盖率和渐进 Mypy 门禁。
-3. 剩余核心函数：allocation state machine。
+1. `WP-40` 建立分组覆盖率和渐进 Mypy 门禁。
+2. `WP-41` 建立策略源码单向发布。
+3. `WP-42` 审计 deprecated compatibility，随后执行 `WP-43` 最终验收。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
