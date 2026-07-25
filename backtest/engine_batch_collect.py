@@ -9,6 +9,11 @@ import pandas as pd
 
 from core.logging import log_info, log_warn
 
+from .engine_batch_worker import (
+    _init_batch_worker,
+    _run_batch_single_stock,
+    _run_batch_single_stock_worker,
+)
 from .pipeline_result import BatchBacktestResult
 
 
@@ -71,6 +76,147 @@ class BatchSharedCacheOwner:
         primary_error: BaseException | None = None,
     ) -> None:
         self.replace(None, stage=stage, primary_error=primary_error)
+
+
+def _build_loky_parallel_kwargs(
+    *,
+    start_time: str,
+    end_time: str,
+    compute_metrics: bool,
+    fast_pipeline: bool,
+    execution_policy,
+    resolved_window,
+    worker_cfg,
+    price_cache: object | None,
+    shared_worker_df_cache_limit: int | None,
+    stock_industry_map,
+    market_rank_store: object | None,
+) -> dict[str, object]:
+    return {
+        "inner_max_num_threads": 1,
+        "initializer": _init_batch_worker,
+        "initargs": (
+            start_time,
+            end_time,
+            None,
+            compute_metrics,
+            fast_pipeline,
+            True,
+            execution_policy,
+            resolved_window,
+            True,
+            False,
+            worker_cfg,
+            price_cache,
+            shared_worker_df_cache_limit,
+            stock_industry_map,
+            market_rank_store,
+        ),
+    }
+
+
+def _iter_batch_stock_codes(stock_code_list: list[str], *, quiet_run: bool):
+    if quiet_run or len(stock_code_list) <= 1:
+        return stock_code_list
+    from tqdm import tqdm
+
+    return tqdm(stock_code_list)
+
+
+def _run_serial_batch_results(
+    *,
+    stock_code_list: list[str],
+    quiet_run: bool,
+    start_time: str,
+    end_time: str,
+    trade_func: callable,
+    serial_strategy,
+    single_stock_run_kwargs: dict,
+):
+    return (
+        _run_batch_single_stock(
+            code,
+            start_time,
+            end_time,
+            trade_func,
+            strategy=serial_strategy,
+            **single_stock_run_kwargs,
+        )
+        for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
+    )
+
+
+def _run_parallel_batch_results(
+    backend_name: str,
+    *,
+    stock_code_list: list[str],
+    quiet_run: bool,
+    n_jobs: int,
+    batch_size,
+    start_time: str,
+    end_time: str,
+    trade_func: callable,
+    strategy_module_name: str,
+    session_token: str,
+    runtime_flags,
+    worker_spec,
+    compute_metrics: bool,
+    fast_pipeline: bool,
+    execution_policy,
+    resolved_window,
+    worker_cfg,
+    price_cache,
+    shared_worker_df_cache_limit: int,
+    stock_industry_map,
+    market_rank_store,
+    single_stock_run_kwargs: dict,
+):
+    from joblib import Parallel, delayed
+
+    parallel_kwargs = {
+        "n_jobs": n_jobs,
+        "backend": backend_name,
+        "batch_size": batch_size,
+        "pre_dispatch": "2*n_jobs",
+        "return_as": "generator",
+    }
+    if backend_name == "loky":
+        parallel_kwargs.update(
+            _build_loky_parallel_kwargs(
+                start_time=start_time,
+                end_time=end_time,
+                compute_metrics=compute_metrics,
+                fast_pipeline=fast_pipeline,
+                execution_policy=execution_policy,
+                resolved_window=resolved_window,
+                worker_cfg=worker_cfg,
+                price_cache=price_cache,
+                shared_worker_df_cache_limit=shared_worker_df_cache_limit,
+                stock_industry_map=stock_industry_map,
+                market_rank_store=market_rank_store,
+            )
+        )
+        return Parallel(**parallel_kwargs)(
+            delayed(_run_batch_single_stock_worker)(
+                code,
+                strategy_module_name,
+                worker_spec,
+                session_token,
+                runtime_flags,
+            )
+            for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
+        )
+    return Parallel(**parallel_kwargs)(
+        delayed(_run_batch_single_stock)(
+            code,
+            start_time,
+            end_time,
+            trade_func,
+            strategy=None,
+            **single_stock_run_kwargs,
+        )
+        for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
+    )
 
 
 @dataclass(slots=True)
@@ -224,5 +370,9 @@ class BatchResultAccumulator:
 __all__ = [
     "BatchResultAccumulator",
     "BatchSharedCacheOwner",
+    "_build_loky_parallel_kwargs",
+    "_iter_batch_stock_codes",
+    "_run_parallel_batch_results",
+    "_run_serial_batch_results",
     "_unique_warmup_shortfalls",
 ]

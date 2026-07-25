@@ -3,7 +3,7 @@ Batch backtest orchestration.
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 import os
 import sys
@@ -36,10 +36,15 @@ from .engine_batch_worker import (
     _ensure_batch_worker_runtime,
     _init_batch_worker,
     _run_batch_single_stock,
-    _run_batch_single_stock_worker,
     _worker_df_cache_limit,
 )
-from .engine_batch_collect import BatchResultAccumulator, BatchSharedCacheOwner
+from .engine_batch_collect import (
+    BatchResultAccumulator,
+    BatchSharedCacheOwner,
+    _build_loky_parallel_kwargs,
+    _iter_batch_stock_codes,
+    _run_parallel_batch_results,
+)
 from .pipeline_result import BatchBacktestResult
 
 _PANEL_SOURCE_AUTO = "auto"
@@ -168,43 +173,6 @@ def _preload_panel_codes(panel_preload) -> list[str]:
     if panel is None or getattr(panel, "empty", True) or "stock_code" not in panel.columns:
         return []
     return _normalized_nonempty_stock_codes(panel["stock_code"].dropna().unique())
-
-
-def _build_loky_parallel_kwargs(
-    *,
-    start_time: str,
-    end_time: str,
-    compute_metrics: bool,
-    fast_pipeline: bool,
-    execution_policy,
-    resolved_window,
-    worker_cfg,
-    price_cache: object | None,
-    shared_worker_df_cache_limit: int | None,
-    stock_industry_map,
-    market_rank_store: object | None,
-) -> dict[str, object]:
-    return {
-        "inner_max_num_threads": 1,
-        "initializer": _init_batch_worker,
-        "initargs": (
-            start_time,
-            end_time,
-            None,
-            compute_metrics,
-            fast_pipeline,
-            True,
-            execution_policy,
-            resolved_window,
-            True,
-            False,
-            worker_cfg,
-            price_cache,
-            shared_worker_df_cache_limit,
-            stock_industry_map,
-            market_rank_store,
-        ),
-    }
 
 
 def _build_single_stock_run_kwargs(
@@ -439,14 +407,6 @@ def _merge_batch_stage_timings(
         stage_timings[key] = stage_timings.get(key, 0.0) + float(value)
 
 
-def _iter_batch_stock_codes(stock_code_list: list[str], *, quiet_run: bool):
-    if quiet_run or len(stock_code_list) <= 1:
-        return stock_code_list
-    from tqdm import tqdm
-
-    return tqdm(stock_code_list)
-
-
 def _run_serial_batch_results(
     *,
     stock_code_list: list[str],
@@ -470,77 +430,432 @@ def _run_serial_batch_results(
     )
 
 
-def _run_parallel_batch_results(
-    backend_name: str,
-    *,
-    stock_code_list: list[str],
-    quiet_run: bool,
-    n_jobs: int,
-    batch_size,
+@dataclass(slots=True)
+class _BatchRunState:
+    start_time: str
+    end_time: str
+    trade_func: callable
+    cfg: object
+    cache_owner: BatchSharedCacheOwner
+    execution_policy: object
+    compute_metrics: bool
+    session_token: str
+    worker_runtime_flags: object | None
+    trade_state_runtime: object | None
+    trade_calendar_cache: object | None
+    profile_timing: bool
+    stage_timings: dict[str, float]
+    fast_pipeline: bool
+    write_outputs: bool
+    offset_days: int
+    resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None
+    stock_code_list: list[str]
+    price_cache: object | None
+    serial_strategy: object | None
+    stock_industry_map: dict[str, object] | None
+    strategy_module_name: str
+    worker_spec: object
+    panel_start_read: str
+    panel_end_read: str
+    panel_feature_source: object | None = None
+    panel_preload: object | None = None
+    market_rank_store: object | None = None
+    worker_market_rank_store: object | None = None
+
+
+def _resolve_batch_window(start_time: str, end_time: str, *, cfg, trade_calendar_cache):
+    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    if offset_days <= 0:
+        return offset_days, None
+    try:
+        start_read, end_read = compute_trade_date_offset(
+            start_time,
+            end_time,
+            offset_days,
+            cfg=cfg,
+            exchange=cfg.tushare.exchange,
+            cal_start=cfg.tushare.trade_cal_start,
+            cal_end=cfg.tushare.trade_cal_end,
+            allow_clamp=True,
+            stock_code="ALL",
+            offset_clamp_log=False,
+            calendar_cache=trade_calendar_cache,
+        )
+        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
+        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+    except Exception as exc:
+        raise ConfigurationError(f"offset_days 总览计算失败: {exc}") from exc
+    return offset_days, (start_read, end_read, start_eval, end_eval)
+
+
+def _prepare_batch_request(
     start_time: str,
     end_time: str,
     trade_func: callable,
-    strategy_module_name: str,
-    session_token: str,
-    runtime_flags,
-    worker_spec,
-    compute_metrics: bool,
-    fast_pipeline: bool,
+    *,
     execution_policy,
-    resolved_window,
-    worker_cfg,
-    price_cache,
-    shared_worker_df_cache_limit: int,
-    stock_industry_map,
-    market_rank_store,
-    single_stock_run_kwargs: dict,
-):
-    from joblib import Parallel, delayed
-
-    parallel_kwargs = {
-        "n_jobs": n_jobs,
-        "backend": backend_name,
-        "batch_size": batch_size,
-        "pre_dispatch": "2*n_jobs",
-        "return_as": "generator",
-    }
-    if backend_name == "loky":
-        parallel_kwargs.update(
-            _build_loky_parallel_kwargs(
-                start_time=start_time,
-                end_time=end_time,
-                compute_metrics=compute_metrics,
-                fast_pipeline=fast_pipeline,
-                execution_policy=execution_policy,
-                resolved_window=resolved_window,
-                worker_cfg=worker_cfg,
-                price_cache=price_cache,
-                shared_worker_df_cache_limit=shared_worker_df_cache_limit,
-                stock_industry_map=stock_industry_map,
-                market_rank_store=market_rank_store,
-            )
-        )
-        return Parallel(**parallel_kwargs)(
-            delayed(_run_batch_single_stock_worker)(
-                code,
-                strategy_module_name,
-                worker_spec,
-                session_token,
-                runtime_flags,
-            )
-            for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
-        )
-    return Parallel(**parallel_kwargs)(
-        delayed(_run_batch_single_stock)(
-            code,
-            start_time,
-            end_time,
-            trade_func,
-            strategy=None,
-            **single_stock_run_kwargs,
-        )
-        for code in _iter_batch_stock_codes(stock_code_list, quiet_run=quiet_run)
+    compute_metrics_override: bool | None,
+    ctx,
+    cache_owner: BatchSharedCacheOwner,
+) -> _BatchRunState:
+    if ctx is None:
+        raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
+    cfg = ctx.cfg
+    runtime_flags = get_runtime_flags()
+    worker_runtime_flags = (
+        runtime_flags
+        if runtime_flags.quiet is not None or runtime_flags.tag_log_path is not None
+        else None
     )
+    trade_calendar_cache = getattr(ctx, "trade_calendar_cache", None)
+    offset_days, resolved_window = _resolve_batch_window(
+        start_time,
+        end_time,
+        cfg=cfg,
+        trade_calendar_cache=trade_calendar_cache,
+    )
+    universe_resolution, universe_df = _resolve_batch_universe(ctx, cfg=cfg)
+    stock_code_list = list(universe_resolution.stock_code_list)
+    stock_industry_map = None
+    if _should_attach_industry_to_signals(cfg):
+        stock_industry_map = _load_stock_industry_map(
+            cfg=cfg,
+            stock_code_list=stock_code_list,
+            universe_df=universe_df,
+        )
+    resolved_execution_policy = execution_policy if execution_policy is not None else ctx.execution_policy
+    compute_metrics = cfg.run.compute_metrics if compute_metrics_override is None else compute_metrics_override
+    panel_start_read = resolved_window[0] if resolved_window is not None else start_time
+    panel_end_read = resolved_window[1] if resolved_window is not None else end_time
+    return _BatchRunState(
+        start_time=start_time,
+        end_time=end_time,
+        trade_func=trade_func,
+        cfg=cfg,
+        cache_owner=cache_owner,
+        execution_policy=resolved_execution_policy,
+        compute_metrics=compute_metrics,
+        session_token=str(getattr(ctx, "run_id", "") or "").strip(),
+        worker_runtime_flags=worker_runtime_flags,
+        trade_state_runtime=getattr(ctx, "trade_state_runtime", None),
+        trade_calendar_cache=trade_calendar_cache,
+        profile_timing=bool(getattr(cfg.run, "profile_timing", False)),
+        stage_timings={},
+        fast_pipeline=is_fast_pipeline(cfg),
+        write_outputs=should_write_outputs(cfg),
+        offset_days=offset_days,
+        resolved_window=resolved_window,
+        stock_code_list=stock_code_list,
+        price_cache=adapt_batch_price_cache(getattr(ctx, "price_cache", None)),
+        serial_strategy=getattr(ctx, "strategy", None),
+        stock_industry_map=stock_industry_map,
+        strategy_module_name=str(cfg.strategy.module),
+        worker_spec=ctx.spec,
+        panel_start_read=panel_start_read,
+        panel_end_read=panel_end_read,
+    )
+
+
+def _record_batch_stage(state: _BatchRunState, name: str, started: float) -> None:
+    _record_stage_timing(
+        state.stage_timings,
+        state.profile_timing,
+        name,
+        time.perf_counter() - started,
+    )
+
+
+def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | None:
+    if state.price_cache is not None:
+        return None
+    panel_source = panel_source_from_env(state.cfg)
+    if panel_source not in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
+        return None
+    started = time.perf_counter()
+    panel_hook_available = _panel_signal_hook_available(state.serial_strategy)
+    panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(state.cfg)
+    if panel_hook_available and not panel_signal_hook:
+        log_info("strategy.build_panel_signals(panel) 存在，但 panel 信号快路径未启用，保留逐股 trade_function 语义")
+    state.panel_preload = _try_preload_panel_price_cache(
+        cfg=state.cfg,
+        stock_code_list=state.stock_code_list,
+        start_date=state.panel_start_read,
+        end_date=state.panel_end_read,
+        strategy=state.serial_strategy,
+        columns=getattr(state.worker_spec, "price_columns", None),
+        panel_source=panel_source,
+        split_frames=not panel_signal_hook,
+    )
+    _record_batch_stage(state, "batch_panel_preload_call", started)
+    if state.panel_preload is None:
+        return None
+    _merge_batch_stage_timings(
+        state.stage_timings,
+        state.profile_timing,
+        "",
+        getattr(state.panel_preload, "stage_timings_sec", None),
+    )
+    state.panel_feature_source = state.panel_preload.panel
+    panel_codes = _preload_panel_codes(state.panel_preload)
+    missing_codes = sorted(
+        set(_normalized_nonempty_stock_codes(state.stock_code_list)) - set(panel_codes),
+        key=str.casefold,
+    )
+    if missing_codes:
+        log_warn(
+            "panel price_cache 未覆盖全部股票，已从批量计划中过滤缺行情股票: "
+            f"missing={len(missing_codes)} sample={', '.join(missing_codes[:5])}"
+        )
+    state.stock_code_list = panel_codes
+    if state.stock_industry_map is not None:
+        state.stock_industry_map = {
+            code: state.stock_industry_map[code]
+            for code in state.stock_code_list
+            if code in state.stock_industry_map
+        }
+    if panel_signal_hook:
+        signal_started = time.perf_counter()
+        from data.market_panel import _build_panel_signals_if_available
+
+        signal_panel = _build_panel_signals_if_available(
+            state.panel_feature_source,
+            strategy=state.serial_strategy,
+        )
+        _record_batch_stage(state, "batch_panel_build_signals", signal_started)
+        if signal_panel is not None:
+            from .engine_batch_panel import build_panel_signal_batch_result
+
+            log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
+            return build_panel_signal_batch_result(
+                signal_panel,
+                price_frames_by_stock=state.panel_preload.frames_by_stock,
+                price_panel=state.panel_feature_source,
+                stock_code_list=state.stock_code_list,
+                stock_industry_map=state.stock_industry_map,
+                compute_metrics=state.compute_metrics,
+                execution_policy=state.execution_policy,
+                resolved_window=state.resolved_window,
+                spec=state.worker_spec,
+                cfg=state.cfg,
+                base_stage_timings=state.stage_timings,
+                trade_state_runtime=state.trade_state_runtime,
+            )
+    adapt_started = time.perf_counter()
+    state.price_cache = _adapt_panel_price_cache(
+        state.panel_preload.frames_by_stock,
+        start_date=state.panel_start_read,
+        end_date=state.panel_end_read,
+        n_jobs=int(state.cfg.joblib.n_jobs or 1),
+        cfg=state.cfg,
+        cache_owner=state.cache_owner,
+    )
+    _record_batch_stage(state, "batch_panel_adapt_price_cache", adapt_started)
+    return None
+
+
+def _prepare_source_off_price_cache(state: _BatchRunState) -> None:
+    if state.price_cache is not None or not _source_off_preload_enabled(state.cfg):
+        return
+    started = time.perf_counter()
+    shared_cache = _try_preload_source_off_price_cache(
+        cfg=state.cfg,
+        stock_code_list=state.stock_code_list,
+        start_date=state.panel_start_read,
+        end_date=state.panel_end_read,
+        cache_owner=state.cache_owner,
+    )
+    _record_batch_stage(state, "source_off_preload", started)
+    if shared_cache is not None:
+        state.price_cache = adapt_batch_price_cache(shared_cache)
+
+
+def _prepare_price_source(state: _BatchRunState) -> BatchBacktestResult | None:
+    panel_result = _prepare_panel_price_source(state)
+    if panel_result is not None:
+        return panel_result
+    _prepare_source_off_price_cache(state)
+    return None
+
+
+def _prepare_market_rank(state: _BatchRunState) -> None:
+    if not _market_features_enabled(state.worker_spec):
+        return
+    from .market_rank import (
+        attach_market_rank_columns_to_panel,
+        build_market_rank_store,
+        build_market_rank_store_from_feature_panel,
+    )
+
+    if state.serial_strategy is None:
+        raise ConfigurationError("use_market_features=True 时，run context 必须提供 strategy。")
+    if state.price_cache is None:
+        from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
+
+        shared_cache = build_shared_price_frame_cache_from_mysql(
+            state.stock_code_list,
+            start_date=state.panel_start_read,
+            end_date=state.panel_end_read,
+            cfg=state.cfg,
+            allow_missing=True,
+            progress_desc="MarketRank preload",
+            show_progress=not bool(state.cfg.run.quiet),
+        )
+        state.cache_owner.replace(shared_cache, stage="market_rank_cache_created")
+        state.price_cache = adapt_batch_price_cache(shared_cache)
+    if state.panel_feature_source is not None:
+        state.market_rank_store = build_market_rank_store_from_feature_panel(
+            feature_panel=state.panel_feature_source,
+            stock_code_list=state.stock_code_list,
+            spec=state.worker_spec,
+        )
+    if state.market_rank_store is None:
+        state.market_rank_store = build_market_rank_store(
+            stock_code_list=state.stock_code_list,
+            start_time_read=state.panel_start_read,
+            end_time_read=state.panel_end_read,
+            strategy=state.serial_strategy,
+            spec=state.worker_spec,
+            cfg=state.cfg,
+            price_cache=state.price_cache,
+        )
+    state.worker_market_rank_store = state.market_rank_store
+    if not (
+        _panel_rank_injection_enabled(state.cfg)
+        and state.panel_preload is not None
+        and state.panel_feature_source is not None
+        and state.market_rank_store is not None
+        and str((state.market_rank_store.diagnostics or {}).get("source") or "") == "feature_panel"
+    ):
+        return
+    panel_with_rank = attach_market_rank_columns_to_panel(
+        state.panel_feature_source,
+        rank_store=state.market_rank_store,
+    )
+    state.panel_preload.frames_by_stock.clear()
+    state.panel_preload.frames_by_stock.update(
+        {
+            code: group.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+            for code, group in panel_with_rank.groupby("stock_code", sort=False)
+        }
+    )
+    state.price_cache = _adapt_panel_price_cache(
+        state.panel_preload.frames_by_stock,
+        start_date=state.panel_start_read,
+        end_date=state.panel_end_read,
+        n_jobs=int(state.cfg.joblib.n_jobs or 1),
+        cfg=state.cfg,
+        cache_owner=state.cache_owner,
+    )
+    state.worker_market_rank_store = None
+    log_info("market_rank_precompute 已注入 panel price_cache，单股阶段跳过 rank merge")
+
+
+def _execute_batch(state: _BatchRunState):
+    batch_plan = _build_batch_plan(
+        stock_code_list=state.stock_code_list,
+        n_jobs=int(state.cfg.joblib.n_jobs or 1),
+        batch_size=state.cfg.joblib.batch_size,
+        backend_mode=os.environ.get("JOBLIB_BACKEND"),
+        price_cache=state.price_cache,
+    )
+    state.stock_code_list = list(batch_plan.stock_code_list)
+    single_stock_run_kwargs = _build_single_stock_run_kwargs(
+        compute_metrics=state.compute_metrics,
+        fast_pipeline=state.fast_pipeline,
+        execution_policy=state.execution_policy,
+        resolved_window=state.resolved_window,
+        strategy_module_name=state.strategy_module_name,
+        cfg=state.cfg,
+        worker_spec=state.worker_spec,
+        price_cache=state.price_cache,
+        stock_industry_map=state.stock_industry_map,
+        market_rank_store=state.worker_market_rank_store,
+        trade_state_runtime=state.trade_state_runtime,
+        trade_calendar_cache=state.trade_calendar_cache,
+        runtime_flags=state.worker_runtime_flags,
+    )
+    quiet_run = bool(state.cfg.run.quiet) or not sys.stdout.isatty()
+    if batch_plan.thread_guard_msg:
+        log_warn(batch_plan.thread_guard_msg)
+    log_info(
+        f"开始 Joblib 回测，共 {len(state.stock_code_list)} 支股票... "
+        f"n_jobs={batch_plan.n_jobs} backend={batch_plan.backend}"
+    )
+    run_serial_results = partial(
+        _run_serial_batch_results,
+        stock_code_list=state.stock_code_list,
+        quiet_run=quiet_run,
+        start_time=state.start_time,
+        end_time=state.end_time,
+        trade_func=state.trade_func,
+        serial_strategy=state.serial_strategy,
+        single_stock_run_kwargs=single_stock_run_kwargs,
+    )
+    run_started = time.perf_counter()
+    if batch_plan.should_run_serial:
+        return run_serial_results(), run_started
+    worker_cfg = _build_parallel_worker_cfg(
+        state.cfg,
+        fast_pipeline=state.fast_pipeline,
+        write_outputs=state.write_outputs,
+    )
+    run_parallel_results = partial(
+        _run_parallel_batch_results,
+        stock_code_list=state.stock_code_list,
+        quiet_run=quiet_run,
+        n_jobs=batch_plan.n_jobs,
+        batch_size=batch_plan.batch_size,
+        start_time=state.start_time,
+        end_time=state.end_time,
+        trade_func=state.trade_func,
+        strategy_module_name=state.strategy_module_name,
+        session_token=state.session_token,
+        runtime_flags=state.worker_runtime_flags,
+        worker_spec=state.worker_spec,
+        compute_metrics=state.compute_metrics,
+        fast_pipeline=state.fast_pipeline,
+        execution_policy=state.execution_policy,
+        resolved_window=state.resolved_window,
+        worker_cfg=worker_cfg,
+        price_cache=state.price_cache,
+        shared_worker_df_cache_limit=_worker_df_cache_limit(
+            price_cache=state.price_cache,
+            stock_count=len(state.stock_code_list),
+            n_jobs=batch_plan.n_jobs,
+        ),
+        stock_industry_map=state.stock_industry_map,
+        market_rank_store=state.market_rank_store,
+        single_stock_run_kwargs=single_stock_run_kwargs,
+    )
+    return (
+        _run_parallel_results_with_fallback(
+            batch_plan.backend_policy,
+            run_parallel_results=run_parallel_results,
+            run_serial_results=run_serial_results,
+        ),
+        run_started,
+    )
+
+
+def _collect_batch_result(state: _BatchRunState, results_iter, *, run_started: float) -> BatchBacktestResult:
+    accumulator = BatchResultAccumulator()
+    collect_started = time.perf_counter()
+    for item in results_iter:
+        accumulator.collect(item, fast_pipeline=state.fast_pipeline)
+    _record_batch_stage(state, "batch_collect_results", collect_started)
+    _record_stage_timing(
+        state.stage_timings,
+        state.profile_timing,
+        "batch_worker_run_total",
+        time.perf_counter() - run_started,
+    )
+    log_info("[OK] 批量回测完成")
+    accumulator.log_diagnostics(
+        offset_days=state.offset_days,
+        quiet=bool(state.cfg.run.quiet),
+        profile_timing=state.profile_timing,
+    )
+    return accumulator.to_batch_result(stage_timings=state.stage_timings)
 
 
 def _run_backtest_all_stocks_impl(
@@ -553,367 +868,21 @@ def _run_backtest_all_stocks_impl(
     ctx,
     cache_owner: BatchSharedCacheOwner,
 ) -> BatchBacktestResult:
-    if ctx is None:
-        raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
-    cfg = ctx.cfg
-    session_token = str(getattr(ctx, "run_id", "") or "").strip()
-    current_runtime_flags = get_runtime_flags()
-    worker_runtime_flags = (
-        current_runtime_flags
-        if current_runtime_flags.quiet is not None or current_runtime_flags.tag_log_path is not None
-        else None
-    )
-    trade_state_runtime = getattr(ctx, "trade_state_runtime", None)
-    trade_calendar_cache = getattr(ctx, "trade_calendar_cache", None)
-    profile_timing = bool(getattr(cfg.run, "profile_timing", False))
-    stage_timings: dict[str, float] = {}
-    _record_stage = partial(_record_stage_timing, stage_timings, profile_timing)
-    _merge_stage_timings = partial(_merge_batch_stage_timings, stage_timings, profile_timing)
-
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None
-    if offset_days > 0:
-        try:
-            start_time_read, end_time_read = compute_trade_date_offset(
-                start_time,
-                end_time,
-                offset_days,
-                cfg=cfg,
-                exchange=cfg.tushare.exchange,
-                cal_start=cfg.tushare.trade_cal_start,
-                cal_end=cfg.tushare.trade_cal_end,
-                allow_clamp=True,
-                stock_code="ALL",
-                offset_clamp_log=False,
-                calendar_cache=trade_calendar_cache,
-            )
-            start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
-            end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
-            resolved_window = (start_time_read, end_time_read, start_eval, end_eval)
-        except Exception as exc:
-            raise ConfigurationError(f"offset_days 总览计算失败: {exc}") from exc
-
-    universe_resolution, universe_df = _resolve_batch_universe(ctx, cfg=cfg)
-    stock_code_list = list(universe_resolution.stock_code_list)
-    price_cache = adapt_batch_price_cache(getattr(ctx, "price_cache", None))
-    serial_strategy = getattr(ctx, "strategy", None)
-    stock_industry_map = None
-    if _should_attach_industry_to_signals(cfg):
-        stock_industry_map = _load_stock_industry_map(
-            cfg=cfg,
-            stock_code_list=stock_code_list,
-            universe_df=universe_df,
-        )
-
-    compute_metrics = cfg.run.compute_metrics if compute_metrics_override is None else compute_metrics_override
-    if execution_policy is None:
-        execution_policy = ctx.execution_policy
-    batch_plan = _build_batch_plan(
-        stock_code_list=stock_code_list,
-        n_jobs=int(cfg.joblib.n_jobs or 1),
-        batch_size=cfg.joblib.batch_size,
-        backend_mode=os.environ.get("JOBLIB_BACKEND"),
-        price_cache=price_cache,
-    )
-    stock_code_list = list(batch_plan.stock_code_list)
-    n_jobs = batch_plan.n_jobs
-    batch_size = batch_plan.batch_size
-    strategy_module_name = str(cfg.strategy.module)
-    worker_spec = ctx.spec
-    market_rank_store = None
-    worker_market_rank_store = None
-    rank_precompute_cache = None
-    panel_feature_source = None
-    panel_preload = None
-    panel_start_read = resolved_window[0] if resolved_window is not None else start_time
-    panel_end_read = resolved_window[1] if resolved_window is not None else end_time
-    if price_cache is None:
-        panel_source = panel_source_from_env(cfg)
-        if panel_source in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
-            panel_start = time.perf_counter()
-            panel_hook_available = _panel_signal_hook_available(serial_strategy)
-            panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(cfg)
-            if panel_hook_available and not panel_signal_hook:
-                log_info("strategy.build_panel_signals(panel) 存在，但 panel 信号快路径未启用，保留逐股 trade_function 语义")
-            panel_preload = _try_preload_panel_price_cache(
-                cfg=cfg,
-                stock_code_list=stock_code_list,
-                start_date=panel_start_read,
-                end_date=panel_end_read,
-                strategy=serial_strategy,
-                columns=getattr(worker_spec, "price_columns", None),
-                panel_source=panel_source,
-                split_frames=not panel_signal_hook,
-            )
-            _record_stage("batch_panel_preload_call", time.perf_counter() - panel_start)
-        if panel_preload is not None:
-            _merge_stage_timings("", getattr(panel_preload, "stage_timings_sec", None))
-            panel_feature_source = panel_preload.panel
-            panel_codes = _preload_panel_codes(panel_preload)
-            missing_panel_codes = sorted(
-                set(_normalized_nonempty_stock_codes(stock_code_list)) - set(panel_codes),
-                key=str.casefold,
-            )
-            if missing_panel_codes:
-                log_warn(
-                    "panel price_cache 未覆盖全部股票，已从批量计划中过滤缺行情股票: "
-                    f"missing={len(missing_panel_codes)} sample={', '.join(missing_panel_codes[:5])}"
-                )
-            stock_code_list = panel_codes
-            if stock_industry_map is not None:
-                stock_industry_map = {
-                    code: stock_industry_map[code]
-                    for code in stock_code_list
-                    if code in stock_industry_map
-                }
-            if panel_signal_hook:
-                signal_start = time.perf_counter()
-                from data.market_panel import _build_panel_signals_if_available
-
-                signal_panel = _build_panel_signals_if_available(
-                    panel_feature_source,
-                    strategy=serial_strategy,
-                )
-                _record_stage("batch_panel_build_signals", time.perf_counter() - signal_start)
-                if signal_panel is not None:
-                    from .engine_batch_panel import build_panel_signal_batch_result
-
-                    log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
-                    return build_panel_signal_batch_result(
-                        signal_panel,
-                        price_frames_by_stock=panel_preload.frames_by_stock,
-                        price_panel=panel_feature_source,
-                        stock_code_list=stock_code_list,
-                        stock_industry_map=stock_industry_map,
-                        compute_metrics=compute_metrics,
-                        execution_policy=execution_policy,
-                        resolved_window=resolved_window,
-                        spec=worker_spec,
-                        cfg=cfg,
-                        base_stage_timings=stage_timings,
-                        trade_state_runtime=trade_state_runtime,
-                    )
-            adapt_start = time.perf_counter()
-            price_cache = _adapt_panel_price_cache(
-                panel_preload.frames_by_stock,
-                start_date=panel_start_read,
-                end_date=panel_end_read,
-                n_jobs=int(cfg.joblib.n_jobs or 1),
-                cfg=cfg,
-                cache_owner=cache_owner,
-            )
-            _record_stage("batch_panel_adapt_price_cache", time.perf_counter() - adapt_start)
-        if price_cache is not None:
-            batch_plan = _build_batch_plan(
-                stock_code_list=stock_code_list,
-                n_jobs=int(cfg.joblib.n_jobs or 1),
-                batch_size=cfg.joblib.batch_size,
-                backend_mode=os.environ.get("JOBLIB_BACKEND"),
-                price_cache=price_cache,
-            )
-            stock_code_list = list(batch_plan.stock_code_list)
-            n_jobs = batch_plan.n_jobs
-            batch_size = batch_plan.batch_size
-    if price_cache is None and _source_off_preload_enabled(cfg):
-        source_off_start = time.perf_counter()
-        preloaded_shared_cache = _try_preload_source_off_price_cache(
-            cfg=cfg,
-            stock_code_list=stock_code_list,
-            start_date=panel_start_read,
-            end_date=panel_end_read,
-            cache_owner=cache_owner,
-        )
-        _record_stage("source_off_preload", time.perf_counter() - source_off_start)
-        if preloaded_shared_cache is not None:
-            price_cache = adapt_batch_price_cache(preloaded_shared_cache)
-            batch_plan = _build_batch_plan(
-                stock_code_list=stock_code_list,
-                n_jobs=int(cfg.joblib.n_jobs or 1),
-                batch_size=cfg.joblib.batch_size,
-                backend_mode=os.environ.get("JOBLIB_BACKEND"),
-                price_cache=price_cache,
-            )
-            stock_code_list = list(batch_plan.stock_code_list)
-            n_jobs = batch_plan.n_jobs
-            batch_size = batch_plan.batch_size
-    if _market_features_enabled(worker_spec):
-        from .market_rank import (
-            attach_market_rank_columns_to_panel,
-            build_market_rank_store,
-            build_market_rank_store_from_feature_panel,
-        )
-
-        if serial_strategy is None:
-            raise ConfigurationError("use_market_features=True 时，run context 必须提供 strategy。")
-        market_rank_start_read = resolved_window[0] if resolved_window is not None else start_time
-        market_rank_end_read = resolved_window[1] if resolved_window is not None else end_time
-        if price_cache is None:
-            from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
-
-            preloaded_shared_cache = build_shared_price_frame_cache_from_mysql(
-                stock_code_list,
-                start_date=market_rank_start_read,
-                end_date=market_rank_end_read,
-                cfg=cfg,
-                allow_missing=True,
-                progress_desc="MarketRank preload",
-                show_progress=not bool(cfg.run.quiet),
-            )
-            cache_owner.replace(preloaded_shared_cache, stage="market_rank_cache_created")
-            price_cache = adapt_batch_price_cache(preloaded_shared_cache)
-            batch_plan = _build_batch_plan(
-                stock_code_list=stock_code_list,
-                n_jobs=int(cfg.joblib.n_jobs or 1),
-                batch_size=cfg.joblib.batch_size,
-                backend_mode=os.environ.get("JOBLIB_BACKEND"),
-                price_cache=price_cache,
-            )
-            stock_code_list = list(batch_plan.stock_code_list)
-            n_jobs = batch_plan.n_jobs
-            batch_size = batch_plan.batch_size
-        else:
-            rank_precompute_cache = price_cache
-        if panel_feature_source is not None:
-            market_rank_store = build_market_rank_store_from_feature_panel(
-                feature_panel=panel_feature_source,
-                stock_code_list=stock_code_list,
-                spec=worker_spec,
-            )
-        if market_rank_store is None:
-            market_rank_store = build_market_rank_store(
-                stock_code_list=stock_code_list,
-                start_time_read=market_rank_start_read,
-                end_time_read=market_rank_end_read,
-                strategy=serial_strategy,
-                spec=worker_spec,
-                cfg=cfg,
-                price_cache=rank_precompute_cache if rank_precompute_cache is not None else price_cache,
-            )
-        worker_market_rank_store = market_rank_store
-        if (
-            _panel_rank_injection_enabled(cfg)
-            and
-            panel_preload is not None
-            and panel_feature_source is not None
-            and market_rank_store is not None
-            and str((market_rank_store.diagnostics or {}).get("source") or "") == "feature_panel"
-        ):
-            panel_with_rank = attach_market_rank_columns_to_panel(
-                panel_feature_source,
-                rank_store=market_rank_store,
-            )
-            panel_preload.frames_by_stock.clear()
-            panel_preload.frames_by_stock.update(
-                {
-                    code: group.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-                    for code, group in panel_with_rank.groupby("stock_code", sort=False)
-                }
-            )
-            price_cache = _adapt_panel_price_cache(
-                panel_preload.frames_by_stock,
-                start_date=panel_start_read,
-                end_date=panel_end_read,
-                n_jobs=int(cfg.joblib.n_jobs or 1),
-                cfg=cfg,
-                cache_owner=cache_owner,
-            )
-            worker_market_rank_store = None
-            log_info("market_rank_precompute 已注入 panel price_cache，单股阶段跳过 rank merge")
-    single_stock_run_kwargs = _build_single_stock_run_kwargs(
-        compute_metrics=compute_metrics,
-        fast_pipeline=fast_pipeline,
+    state = _prepare_batch_request(
+        start_time,
+        end_time,
+        trade_func,
         execution_policy=execution_policy,
-        resolved_window=resolved_window,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-        worker_spec=worker_spec,
-        price_cache=price_cache,
-        stock_industry_map=stock_industry_map,
-        market_rank_store=worker_market_rank_store,
-        trade_state_runtime=trade_state_runtime,
-        trade_calendar_cache=trade_calendar_cache,
-        runtime_flags=worker_runtime_flags,
+        compute_metrics_override=compute_metrics_override,
+        ctx=ctx,
+        cache_owner=cache_owner,
     )
-
-    accumulator = BatchResultAccumulator()
-
-    quiet_run = bool(cfg.run.quiet) or not sys.stdout.isatty()
-
-    joblib_backend = batch_plan.backend
-    thread_guard_msg = batch_plan.thread_guard_msg
-    if thread_guard_msg:
-        log_warn(thread_guard_msg)
-
-    log_info(
-        f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
-    )
-    run_serial_results = partial(
-        _run_serial_batch_results,
-        stock_code_list=stock_code_list,
-        quiet_run=quiet_run,
-        start_time=start_time,
-        end_time=end_time,
-        trade_func=trade_func,
-        serial_strategy=serial_strategy,
-        single_stock_run_kwargs=single_stock_run_kwargs,
-    )
-    run_start = time.perf_counter()
-    if batch_plan.should_run_serial:
-        results_iter = run_serial_results()
-    else:
-        worker_cfg = _build_parallel_worker_cfg(cfg, fast_pipeline=fast_pipeline, write_outputs=write_outputs)
-        shared_worker_df_cache_limit = _worker_df_cache_limit(
-            price_cache=price_cache,
-            stock_count=len(stock_code_list),
-            n_jobs=n_jobs,
-        )
-        run_parallel_results = partial(
-            _run_parallel_batch_results,
-            stock_code_list=stock_code_list,
-            quiet_run=quiet_run,
-            n_jobs=n_jobs,
-            batch_size=batch_size,
-            start_time=start_time,
-            end_time=end_time,
-            trade_func=trade_func,
-            strategy_module_name=strategy_module_name,
-            session_token=session_token,
-            runtime_flags=worker_runtime_flags,
-            worker_spec=worker_spec,
-            compute_metrics=compute_metrics,
-            fast_pipeline=fast_pipeline,
-            execution_policy=execution_policy,
-            resolved_window=resolved_window,
-            worker_cfg=worker_cfg,
-            price_cache=price_cache,
-            shared_worker_df_cache_limit=shared_worker_df_cache_limit,
-            stock_industry_map=stock_industry_map,
-            market_rank_store=market_rank_store,
-            single_stock_run_kwargs=single_stock_run_kwargs,
-        )
-        results_iter = _run_parallel_results_with_fallback(
-            batch_plan.backend_policy,
-            run_parallel_results=run_parallel_results,
-            run_serial_results=run_serial_results,
-        )
-    collect_start = time.perf_counter()
-
-    for item in results_iter:
-        accumulator.collect(item, fast_pipeline=fast_pipeline)
-    _record_stage("batch_collect_results", time.perf_counter() - collect_start)
-    _record_stage("batch_worker_run_total", time.perf_counter() - run_start)
-
-    log_info("[OK] 批量回测完成")
-
-    accumulator.log_diagnostics(
-        offset_days=offset_days,
-        quiet=bool(cfg.run.quiet),
-        profile_timing=profile_timing,
-    )
-    return accumulator.to_batch_result(stage_timings=stage_timings)
-
+    panel_result = _prepare_price_source(state)
+    if panel_result is not None:
+        return panel_result
+    _prepare_market_rank(state)
+    results_iter, run_started = _execute_batch(state)
+    return _collect_batch_result(state, results_iter, run_started=run_started)
 
 def run_backtest_all_stocks(
     start_time: str, end_time: str, trade_func: callable, *,

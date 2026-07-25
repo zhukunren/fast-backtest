@@ -299,8 +299,7 @@ def test_run_backtest_all_stocks_filters_panel_missing_codes_before_parallel_pla
                     ctx=ctx,
                 )
 
-    assert plan_inputs[0] == ["AAA.SZ", "MISSING.SZ"]
-    assert plan_inputs[-1] == ["AAA.SZ"]
+    assert plan_inputs == [["AAA.SZ"]]
     assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
 
 
@@ -493,9 +492,9 @@ def test_run_backtest_all_stocks_source_off_can_preload_shared_cache(monkeypatch
 
     assert seen_builder == [(("AAA.SZ",), "20240102", "20240103")]
     assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
-    assert seen_plan_caches[0] is None
-    assert getattr(seen_plan_caches[-1], "worker_shared_proxy_enabled", False) is True
-    assert seen_worker_cache and seen_worker_cache[0] is seen_plan_caches[-1]
+    assert len(seen_plan_caches) == 1
+    assert getattr(seen_plan_caches[0], "worker_shared_proxy_enabled", False) is True
+    assert seen_worker_cache and seen_worker_cache[0] is seen_plan_caches[0]
 
 
 def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(monkeypatch):
