@@ -28,6 +28,8 @@ main.py
 目录职责：
 
 - `app/`：单次会话编排、配置校验、策略加载、诊断、摘要和元数据。
+- `app/run_protocol/`：compiled plan、research audit、experiment record 和 artifact manifest 的
+  协议实现；`app/run_protocol_artifacts.py` 保留稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
 - `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层。

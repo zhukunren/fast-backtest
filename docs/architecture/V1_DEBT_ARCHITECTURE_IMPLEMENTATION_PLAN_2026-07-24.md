@@ -779,7 +779,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-14 前端测试基础 | completed | `97266f3` | `output/tools/full_quality_gate/v1-debt-wp14-97266f3.json`；validator required steps `21/21` | 前端 `85 passed`，稳定白名单 coverage `98.62% / 92.74%`，下一项 `WP-20` |
 | WP-20 Web holdings | completed | `8fe93fa` | Web/边界 `187 passed`；offline/perf smoke；维护性和复杂度审计 | 500 行存量降至 `67` 个 / `51,948` 行，下一项 `WP-21` |
 | WP-21 Web insights | completed | `4f9fde1` | 相关回归 `79 passed`；边界 `66 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `66` 个 / `50,919` 行，下一项 `WP-22` |
-| WP-22 run protocol artifacts | pending |  |  |  |
+| WP-22 run protocol artifacts | completed | `fae6d83` | 协议/边界 `88 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `65` 个 / `49,998` 行，下一项 `WP-23` |
 | WP-23 market_data 内部收口 | pending |  |  |  |
 | WP-30 engine metrics | pending |  |  |  |
 | WP-31 slot broker | pending |  |  |  |
@@ -1116,6 +1116,31 @@ python tools/perf_smoke.py
 
 ```powershell
 python -m pytest web/tests/test_library_regressions.py web/tests/test_library_runtime_regressions.py web/tests/test_cache_generation.py tests/test_layer_ownership_boundaries.py tests/test_import_boundaries.py tests/test_runtime_import_footprint.py -q
+python tests/test_offline_smoke.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+python tools/perf_smoke.py
+```
+
+### WP-22 run protocol artifacts 拆分记录
+
+- 实现 commit：`fae6d83dfc738779d96dab67a3022cf40e183de3`。原入口收口为 112 行的
+  真实编排器，继续拥有 completed protocol artifact 的构建、写盘、experiment 注册和 meta
+  mutation 顺序，不是兼容 re-export。
+- 新增空 `app/run_protocol` 包及 `compiled_plan.py`、`research_audit.py`、
+  `experiment_record.py`、`artifact_manifest.py`，分别为 `173`、`499`、`247`、`194` 行；
+  子模块保持单向依赖且不反向依赖原入口、session metadata、tools 或 integrations。
+- stable hash、artifact schema、issue code、decision、manifest 路径与发布时序不变；新增写盘顺序
+  spy 和公开签名/依赖/行数合同。协议、session metadata、generation 和边界回归 `88 passed`，
+  runtime footprint/棘轮 `5 passed`，Ruff 与 offline smoke 通过。
+- 维护性审计从 `66` 个 / `50,919` 行收紧至 `65` 个 / `49,998` 行；复杂度保持
+  `41` 个 / excess `214` / max `29`。性能 smoke comparison `0.038s`、峰值 RSS
+  `90.8MiB`，证据为 `output/tools/perf_smoke/perf_smoke_20260725_130926_226566.json`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_run_protocol_artifacts.py tests/test_backtest_session_metadata.py tests/test_artifact_generation.py tests/test_layer_ownership_boundaries.py tests/test_import_boundaries.py -q
 python tests/test_offline_smoke.py
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
