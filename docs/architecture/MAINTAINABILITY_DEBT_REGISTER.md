@@ -56,6 +56,12 @@ execution/netvalue/trading `79.61%`、orchestration/allocation `80.75%`、strate
 `47.86%`、Web backend `75.35%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
 的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
 
+`WP-41` 将 7 个重叠 Web 策略的所有权固定到根 `strategy_library`，以 LF-normalized SHA-256
+manifest、只读 CI check、全条目预检、原子替换和失败逆序回滚消除人工双改。6 个 generated
+source/snapshot 保持原样，`codex_focus_medium_frontier_ge2` Web 快照同步到 builtin canonical
+source；5 个 Web-only 策略与 admin uploads 明确不受管理。发布器为 491 行，500 行、复杂度和
+运行时模块棘轮均未变化。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -66,9 +72,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-41` 建立策略源码单向发布。
-2. `WP-42` 审计 deprecated compatibility。
-3. `WP-43` 执行 clean HEAD 最终验收和文档收口。
+1. `WP-42` 审计 deprecated compatibility。
+2. `WP-43` 执行 clean HEAD 最终验收和文档收口。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

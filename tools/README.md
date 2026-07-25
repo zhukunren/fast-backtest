@@ -151,6 +151,8 @@ $env:MYSQL_PASSWORD="..."
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
 - `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
+- `tools/publish_web_strategy_snapshots.py`：按显式 manifest 从根 `strategy_library` 单向发布 7 个
+  checked-in Web 快照；`--check` 只读验证 source/snapshot/config SHA，不管理 Web-only 或后台上传策略。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
@@ -163,6 +165,7 @@ python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates
 python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --campaign-id demo_20260714 --candidate-id c001 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
+python tools/publish_web_strategy_snapshots.py --check
 python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
 python tools/codex_strategy.py validate --module strategy_library.builtin.offline_smoke
 python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json

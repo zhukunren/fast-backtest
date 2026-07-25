@@ -44,7 +44,17 @@ web/strategy_library/
           position_changes.json
 ```
 
-`strategy.py` 是策略库内的权威源码。`config.ini` 应指向本目录策略文件或明确的 V1 策略模块。
+`web/strategy_publication_manifest.json` 管理的 7 个 `strategy.py` 是根 `strategy_library` canonical
+source 的发布快照，不是独立权威源码；5 个 Web-only 策略和后台上传策略仍由 Web 侧拥有。
+`config.ini` 应指向本目录策略文件或明确的 V1 策略模块。不要手工双改 managed snapshot，使用：
+
+```powershell
+python tools/publish_web_strategy_snapshots.py
+python tools/publish_web_strategy_snapshots.py --check
+```
+
+发布器只写 manifest 声明项，预检全部 source/config/path 后再替换；失败会回滚已替换文件。
+full gate 固定执行只读 `--check`，源码、快照、配置或 manifest hash 漂移都会失败。
 缓存 reader 只接受 `current.json` 指向且通过 manifest、READY、schema、大小和 SHA-256
 校验的 generation，不回退读取旧平面 `cache/`。失败回测也会原子发布仅含失败
 `meta.json` 的 generation，从而隐藏过期成功结果。

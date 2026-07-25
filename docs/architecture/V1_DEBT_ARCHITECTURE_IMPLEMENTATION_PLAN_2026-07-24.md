@@ -786,7 +786,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-32 batch orchestration | completed | `d0a8d90` | batch 回归 `140 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 25 行，复杂度降至 `38 / 177 / 29`，下一项 `WP-33` |
 | WP-33 allocation state machine | completed | `e25ce3e` | allocator/consumer 回归 `139 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 24 行，复杂度降至 `37 / 164 / 29`，下一项 `WP-40` |
 | WP-40 coverage/Mypy | completed | `7887785` | fresh `1738 passed`；overall combined `31,014/41,067 = 75.52%`；六组 0 violation；progressive Mypy 15 files；offline/perf/hotpath/TopN；债务审计 | 全局 75% 未降低，下一目标 80%；下一项 `WP-41` |
-| WP-41 策略单向发布 | pending |  |  |  |
+| WP-41 策略单向发布 | completed | `064db19` | publication/full-gate 合同 `32 passed`；Web 注册/catalog `28 passed`；`--check`、offline/perf/hotpath/TopN；债务审计 | 7 个 managed snapshot 单向发布，5 个 Web-only 保持独立；下一项 `WP-42` |
 | WP-42 deprecated compatibility | pending |  |  |  |
 | WP-43 最终验收和文档 | pending |  |  |  |
 | 真实数据偏差完整审计 | deferred_external_data |  |  | 等待新增可信数据条件 |
@@ -1315,6 +1315,36 @@ python -m pytest tests/test_grouped_coverage_audit.py tests/test_mypy_progressiv
 python -m mypy --config-file mypy-v1-progressive.ini
 python -m mypy --config-file mypy-v1-contracts.ini
 python -m mypy src/jshs
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-41 策略单向发布记录
+
+- 实现 commit：`064db19`。`web/strategy_publication_manifest.json` 固定 7 个 canonical source、
+  Web snapshot、config 和 LF-normalized SHA-256；6 个 generated source/snapshot 原始字节不变，
+  `codex_focus_medium_frontier_ge2` 从 builtin source 单向同步缺失的 timing-cache 注入。
+- 发布器先验证 schema、唯一所有权、路径、全路径 symlink/junction、UTF-8 source/config 和 config
+  module，再暂存全部 replacement/rollback。manifest 最后替换，发布后复核仍处于回滚事务内；
+  中途 replace 或最终复核失败都会逆序恢复，故障注入验证 snapshot/manifest 逐字节恢复且无临时
+  文件残留。`--check` 全程只读并已接入所有 full-gate profile。
+- 实际 Web 目录固定为 7 个 managed + 5 个 Web-only；`web/data/admin` uploads 不属于 manifest，
+  发布器不会扫描、删除或覆盖未声明目录。该同步只消除源码漂移，不重新解释策略收益或验证状态。
+- publication/full-gate 合同 `32 passed`，Web 注册/catalog 消费者 `28 passed`；Ruff、offline、
+  hotpath 四项、固定 TopN 和 runtime footprint 通过。性能 comparison `0.036s`、峰值 RSS
+  `90.7MiB`，证据为 `output/tools/perf_smoke/perf_smoke_20260725_215813_710735.json`。
+  发布器为 491 行；维护性保持 `63 / 48,413`，复杂度保持 `37 / 164 / 29`。
+
+验证命令：
+
+```powershell
+python tools/publish_web_strategy_snapshots.py --check
+python -m pytest tests/test_strategy_snapshot_publication.py tests/test_full_release_tools.py -q
+python -m pytest tests/test_strategy_snapshot_publication.py web/tests/test_library_persistence_regressions.py::test_codex_focus_medium_frontier_ge2_is_registered_in_web_library web/tests/test_library_persistence_regressions.py::test_unique_generated_strategies_are_registered_in_web_library web/tests/test_strategy_library_catalog.py -q
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py

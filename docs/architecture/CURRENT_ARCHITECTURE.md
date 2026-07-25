@@ -32,7 +32,8 @@ main.py
   协议实现；`app/run_protocol_artifacts.py` 保留稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
-- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层。
+- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层；也是 manifest
+  管理的 Web 策略快照的 canonical source。
 - `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
 - `backtest/decisions/`：`SignalDecision`、`TargetWeightDecision` 和只读 `MarketDataView`。
 - `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset；engine 不调用策略代码。
@@ -173,6 +174,12 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 `strategy_analysis.py` 负责策略/市场态分析和增强比较，`holding_review.py` 负责持仓交易复盘，
 `health.py` 负责源码与缓存健康状态。`web/library.py` 将四个实现模块纳入既有动态 facade，
 包入口不做 compatibility re-export。
+
+`web/strategy_publication_manifest.json` 显式声明 7 个由根 `strategy_library` 单向发布的 Web
+快照；`tools/publish_web_strategy_snapshots.py` 先预检全部 source/config/path，再以逐文件原子替换和
+逆序回滚发布，SHA-256 对 UTF-8 LF 内容归一化。full gate 固定运行只读 `--check`，手工改动 managed
+snapshot 或 manifest/config hash 会失败。5 个 Web-only 策略和 admin uploads 不在该 manifest 中，
+不会被发布器覆盖。
 
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，

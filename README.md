@@ -76,6 +76,11 @@ writes. Admin APIs are loopback-only unless `WEB_ADMIN_TOKEN` is configured;
 remote clients send that value in the `X-Web-Admin-Token` header.
 Uploaded strategies are displayed from the server-side `web/strategy_library/`
 directory. A successful code update requires restarting the Web service.
+Seven checked-in Web snapshots are instead published from canonical sources in
+the root `strategy_library/` according to `web/strategy_publication_manifest.json`.
+Use `python tools/publish_web_strategy_snapshots.py` to publish them and add
+`--check` for a read-only verification; Web-only and admin-uploaded strategies
+are outside that manifest.
 
 For reproducible Web frontend verification and the production build, use Node
 `^20.19.0 || ^22.12.0 || >=24.0.0` (the current workspace is verified with

@@ -188,6 +188,17 @@ Web 的主产品面仍是策略库：
 
 Web 不包含生成终端、替代引擎接口或研究脚本入口。
 
+其中 7 个 checked-in Web 策略由 `web/strategy_publication_manifest.json` 管理，根
+`strategy_library` 是 canonical source；不要手工双改其 Web `strategy.py`。发布或只读核对：
+
+```powershell
+python tools/publish_web_strategy_snapshots.py
+python tools/publish_web_strategy_snapshots.py --check
+```
+
+发布器只管理 manifest 声明项。5 个 Web-only 策略和 `/admin` 安装的策略保持 Web 侧所有权，
+不会被上述命令覆盖。full gate 会执行 `--check` 并拒绝 source/snapshot/config hash 漂移。
+
 Web cache 检查、回切、重建和严格健康检查：
 
 ```powershell
