@@ -118,6 +118,87 @@ def test_web_holdings_implementation_files_stay_below_500_lines() -> None:
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
 
 
+def test_web_insights_modules_keep_one_way_dependencies() -> None:
+    module_paths = {
+        "metrics": ROOT / "web" / "insights" / "metrics.py",
+        "strategy_analysis": ROOT / "web" / "insights" / "strategy_analysis.py",
+        "holding_review": ROOT / "web" / "insights" / "holding_review.py",
+        "health": ROOT / "web" / "insights" / "health.py",
+    }
+    peer_modules = {f"web.insights.{name}" for name in module_paths}
+    imports = {
+        name: _imported_modules(path) & peer_modules
+        for name, path in module_paths.items()
+    }
+
+    assert imports == {
+        "metrics": set(),
+        "strategy_analysis": {"web.insights.metrics"},
+        "holding_review": set(),
+        "health": set(),
+    }
+
+
+def test_web_insights_package_has_no_compatibility_reexports() -> None:
+    package_path = ROOT / "web" / "insights" / "__init__.py"
+    tree = ast.parse(package_path.read_text(encoding="utf-8"))
+
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    assigned_names = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (
+            node.targets if isinstance(node, ast.Assign) else (node.target,)
+        )
+        if isinstance(target, ast.Name)
+    }
+
+    assert imports == []
+    assert "__all__" not in assigned_names
+
+
+def test_web_insights_implementation_files_stay_below_500_lines() -> None:
+    relative_paths = (
+        Path("web/insights/metrics.py"),
+        Path("web/insights/strategy_analysis.py"),
+        Path("web/insights/holding_review.py"),
+        Path("web/insights/health.py"),
+    )
+
+    assert not (ROOT / "web" / "library_insights.py").exists()
+    line_counts = {
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
+        for path in relative_paths
+    }
+    assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
+
+
+def test_web_library_keeps_insights_public_entrypoints_stable() -> None:
+    from web import library
+
+    expected_parameters = {
+        "compute_derived_metrics": ("name", "snapshot"),
+        "compute_library_strategy_analysis": ("name", "snapshot"),
+        "compute_library_market_state_analysis": ("name",),
+        "compute_library_holding_trade_review": ("name",),
+        "compute_enhanced_compare": ("names",),
+        "get_library_health": (),
+    }
+    for name, parameter_names in expected_parameters.items():
+        signature = inspect.signature(getattr(library, name))
+        assert tuple(signature.parameters) == parameter_names
+
+    for name in ("compute_derived_metrics", "compute_library_strategy_analysis"):
+        snapshot = inspect.signature(getattr(library, name)).parameters["snapshot"]
+        assert snapshot.kind is inspect.Parameter.KEYWORD_ONLY
+        assert snapshot.default is None
+
+
 def test_web_exporter_keeps_daily_holdings_public_entrypoint_stable() -> None:
     from web import exporter
 

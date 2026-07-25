@@ -17,7 +17,8 @@ from web.cache_generation import (
     resolve_current_web_cache,
     web_cache_current_pointer_path,
 )
-from web import library_catalog, library_curves, library_insights
+from web import library_catalog, library_curves
+from web.insights import metrics as library_metrics
 from web.tools.manage_cache_generations import (
     activate_cache_generation,
     archive_flat_caches,
@@ -228,7 +229,7 @@ def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:
     observed: list[object] = []
 
     monkeypatch.setattr(
-        library_insights,
+        library_metrics,
         "_resolve_library_cache_snapshot",
         lambda name: marker,
     )
@@ -244,10 +245,10 @@ def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:
         observed.append(snapshot)
         return {"records": []}
 
-    monkeypatch.setattr(library_insights, "get_library_net_value", _net_value)
-    monkeypatch.setattr(library_insights, "get_library_trades", _trades)
+    monkeypatch.setattr(library_metrics, "get_library_net_value", _net_value)
+    monkeypatch.setattr(library_metrics, "get_library_trades", _trades)
 
-    assert library_insights.compute_derived_metrics("demo") is not None
+    assert library_metrics.compute_derived_metrics("demo") is not None
     assert observed == [marker, marker]
 
 

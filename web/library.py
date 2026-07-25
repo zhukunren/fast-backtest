@@ -36,9 +36,12 @@ from web.exporter import (
 from web.library_analysis import _coerce_finite_float
 from web.progress_state import ProgressState
 from web.run_config import build_library_run_overrides
+from web.insights import health as _insights_health_module
+from web.insights import holding_review as _insights_holding_review_module
+from web.insights import metrics as _insights_metrics_module
+from web.insights import strategy_analysis as _insights_strategy_analysis_module
 from web import library_catalog as _library_catalog_module
 from web import library_curves as _library_curves_module
-from web import library_insights as _library_insights_module
 from web import library_metadata as _library_metadata_module
 from web import library_runtime as _library_runtime_module
 
@@ -73,7 +76,10 @@ _FORWARD_MODULES = (
     _library_catalog_module,
     _library_curves_module,
     _library_runtime_module,
-    _library_insights_module,
+    _insights_metrics_module,
+    _insights_strategy_analysis_module,
+    _insights_holding_review_module,
+    _insights_health_module,
 )
 
 _progress_state = ProgressState(current_key="current", include_task_metadata=True)
