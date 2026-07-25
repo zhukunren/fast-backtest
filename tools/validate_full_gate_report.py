@@ -13,12 +13,17 @@ from full_quality_gate import build_gate_commands
 _FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
-def required_step_names(*, profile: str, require_web_build: bool) -> tuple[str, ...]:
+def required_step_names(
+    *,
+    profile: str,
+    require_web_build: bool,
+    require_topn_slice: bool = False,
+) -> tuple[str, ...]:
     commands = build_gate_commands(
         profile=profile,
         skip_perf=False,
         skip_hotpath=False,
-        include_topn_slice=False,
+        include_topn_slice=require_topn_slice,
         include_web_build=require_web_build,
     )
     names = [command.name for command in commands if command.required]
@@ -157,6 +162,7 @@ def validate_full_gate_report(
     expected_profile: str,
     expected_commit: str,
     require_web_build: bool,
+    require_topn_slice: bool = False,
 ) -> dict[str, Any]:
     errors: list[dict[str, str]] = []
     normalized_commit = str(expected_commit).strip().casefold()
@@ -171,6 +177,7 @@ def validate_full_gate_report(
     required_steps = required_step_names(
         profile=expected_profile,
         require_web_build=require_web_build,
+        require_topn_slice=require_topn_slice,
     )
     observed = _index_steps(report.get("steps"), errors=errors)
     missing_steps, failed_steps = _validate_steps(
@@ -199,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-profile", choices=("ci", "full"), required=True)
     parser.add_argument("--expected-commit", required=True)
     parser.add_argument("--require-web-build", action="store_true")
+    parser.add_argument("--require-topn-slice", action="store_true")
     args = parser.parse_args(argv)
 
     if args.report.name.casefold() == "latest.json":
@@ -218,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         expected_profile=args.expected_profile,
         expected_commit=args.expected_commit,
         require_web_build=args.require_web_build,
+        require_topn_slice=args.require_topn_slice,
     )
     if not result["ok"]:
         for error in result["errors"]:

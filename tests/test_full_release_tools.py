@@ -157,6 +157,36 @@ def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() ->
     assert grouped.command[grouped.command.index("--manifest") + 1] == "config/coverage-groups-v1.json"
 
 
+def test_full_quality_gate_topn_slice_is_opt_in_with_fixed_command() -> None:
+    without_topn = full_quality_gate.build_gate_commands(
+        profile="ci",
+        skip_perf=True,
+        skip_hotpath=True,
+    )
+    assert "topn_slice" not in {command.name for command in without_topn}
+
+    payload = full_quality_gate.run_full_quality_gate(
+        profile="ci",
+        dry_run=True,
+        skip_perf=True,
+        skip_hotpath=True,
+        include_topn_slice=True,
+        include_web_build=True,
+    )
+    names = [step["name"] for step in payload["steps"]]
+    topn = next(step for step in payload["steps"] if step["name"] == "topn_slice")
+
+    assert topn["command"][1:] == [
+        "tools/check_topn_slice.py",
+        "--date",
+        "2025-05-16",
+        "--top",
+        "10",
+    ]
+    assert names.index("public_type_check") < names.index("topn_slice")
+    assert names.index("topn_slice") < names.index("web_frontend_unit_tests")
+
+
 def test_full_quality_gate_runs_microbenchmarks_before_test_suites() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="ci",

@@ -27,7 +27,7 @@ _load_tool("full_quality_gate")
 validator = _load_tool("validate_full_gate_report")
 
 
-def _valid_report() -> dict:
+def _valid_report(*, require_topn_slice: bool = False) -> dict:
     git_identity = {
         "commit": EXPECTED_COMMIT,
         "branch": "main",
@@ -38,6 +38,7 @@ def _valid_report() -> dict:
     required_steps = validator.required_step_names(
         profile="ci",
         require_web_build=True,
+        require_topn_slice=require_topn_slice,
     )
     return {
         "ok": True,
@@ -57,12 +58,13 @@ def _error_codes(result: dict) -> set[str]:
     return {str(error["code"]) for error in result["errors"]}
 
 
-def _validate(report: dict) -> dict:
+def _validate(report: dict, *, require_topn_slice: bool = False) -> dict:
     return validator.validate_full_gate_report(
         report,
         expected_profile="ci",
         expected_commit=EXPECTED_COMMIT,
         require_web_build=True,
+        require_topn_slice=require_topn_slice,
     )
 
 
@@ -74,6 +76,11 @@ def test_validate_full_gate_report_accepts_clean_current_evidence() -> None:
     assert "web_frontend_build" in result["required_steps"]
     assert "web_frontend_unit_tests" in result["required_steps"]
     assert "worktree_stability" in result["required_steps"]
+    assert {
+        "grouped_coverage_audit",
+        "strategy_snapshot_publication",
+        "v1_progressive_type_check",
+    }.issubset(result["required_steps"])
 
 
 def test_validate_full_gate_report_rejects_wrong_profile() -> None:
@@ -120,6 +127,13 @@ def test_validate_full_gate_report_rejects_missing_required_step() -> None:
     assert "full_v1_tests" in result["missing_steps"]
 
 
+def test_validate_full_gate_report_rejects_missing_required_topn_slice() -> None:
+    result = _validate(_valid_report(), require_topn_slice=True)
+
+    assert "missing_required_step" in _error_codes(result)
+    assert "topn_slice" in result["missing_steps"]
+
+
 def test_validate_full_gate_report_rejects_failed_step() -> None:
     report = _valid_report()
     failed = next(step for step in report["steps"] if step["name"] == "full_v1_tests")
@@ -162,6 +176,53 @@ def test_validate_full_gate_report_cli_accepts_valid_report(tmp_path: Path) -> N
     )
 
     assert rc == 0
+
+
+def test_validate_full_gate_report_cli_accepts_required_topn_slice(tmp_path: Path) -> None:
+    report_path = tmp_path / "ci-topn.json"
+    report_path.write_text(
+        json.dumps(_valid_report(require_topn_slice=True)),
+        encoding="utf-8",
+    )
+
+    rc = validator.main(
+        [
+            str(report_path),
+            "--expected-profile",
+            "ci",
+            "--expected-commit",
+            EXPECTED_COMMIT,
+            "--require-web-build",
+            "--require-topn-slice",
+        ]
+    )
+
+    assert rc == 0
+
+
+def test_validate_full_gate_report_cli_rejects_missing_required_topn_slice(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    report_path = tmp_path / "ci-missing-topn.json"
+    report_path.write_text(json.dumps(_valid_report()), encoding="utf-8")
+
+    rc = validator.main(
+        [
+            str(report_path),
+            "--expected-profile",
+            "ci",
+            "--expected-commit",
+            EXPECTED_COMMIT,
+            "--require-web-build",
+            "--require-topn-slice",
+        ]
+    )
+    output = capsys.readouterr().out
+
+    assert rc == 1
+    assert "missing_required_step" in output
+    assert "topn_slice" in output
 
 
 def test_validate_full_gate_report_cli_rejects_wrong_sha(tmp_path: Path) -> None:
