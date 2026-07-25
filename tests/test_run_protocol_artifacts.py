@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app import run_protocol_artifacts as run_protocol_artifacts_module
 from app.run_protocol_artifacts import build_compiled_plan, build_research_audit
 from app.session_metadata import write_completed_metadata
 from backtest.artifacts import (
@@ -236,6 +237,96 @@ def test_build_research_audit_warns_on_universe_assumption_mismatch(tmp_path: Pa
     assert "universe_prefixes_mismatch" in codes
     assert "universe_filter_exclude_st_mismatch" in codes
     assert audit["strategy_universe_check"]["status"] == "warn"
+
+
+def test_completed_protocol_artifact_write_order_is_stable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _ctx(tmp_path)
+    events: list[str] = []
+    compiled_plan = {"compiled_plan_hash": "plan-hash"}
+    audit_report = {
+        "status": "warn",
+        "issue_count": 1,
+        "warning_count": 1,
+        "error_count": 0,
+        "section_summary": [],
+    }
+    robustness_report = {
+        "status": "not_run",
+        "multi_start_enabled": False,
+        "multi_start": None,
+    }
+
+    def _build_compiled_plan(ctx, meta):
+        events.append("build_compiled_plan")
+        return compiled_plan
+
+    def _build_research_audit(ctx, meta, result):
+        events.append("build_research_audit")
+        return audit_report
+
+    def _build_robustness_report(ctx, result):
+        events.append("build_robustness_report")
+        return robustness_report
+
+    def _write_json(path, payload):
+        events.append(f"write:{path.name}")
+        return path
+
+    def _record_run_experiment(ctx, result, audit, **kwargs):
+        events.append("record_run_experiment")
+        assert audit is audit_report
+        assert kwargs == {
+            "compiled_plan": compiled_plan,
+            "robustness_report": robustness_report,
+        }
+        return None
+
+    monkeypatch.setattr(
+        run_protocol_artifacts_module,
+        "build_compiled_plan",
+        _build_compiled_plan,
+    )
+    monkeypatch.setattr(
+        run_protocol_artifacts_module,
+        "build_research_audit",
+        _build_research_audit,
+    )
+    monkeypatch.setattr(
+        run_protocol_artifacts_module,
+        "build_robustness_report",
+        _build_robustness_report,
+    )
+    monkeypatch.setattr(run_protocol_artifacts_module, "_write_json", _write_json)
+    monkeypatch.setattr(
+        run_protocol_artifacts_module,
+        "record_run_experiment",
+        _record_run_experiment,
+    )
+
+    paths = run_protocol_artifacts_module.write_completed_run_protocol_artifacts(
+        ctx,
+        meta={},
+        result=None,
+    )
+
+    assert events == [
+        "build_compiled_plan",
+        "build_research_audit",
+        "build_robustness_report",
+        "write:run_protocol_test_compiled_plan.json",
+        "write:run_protocol_test_audit_research.json",
+        "write:run_protocol_test_robustness.json",
+        "record_run_experiment",
+    ]
+    assert list(paths) == [
+        "compiled_plan",
+        "audit_research",
+        "robustness",
+        "artifact_manifest",
+    ]
 
 
 def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

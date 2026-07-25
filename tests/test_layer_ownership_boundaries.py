@@ -199,6 +199,94 @@ def test_web_library_keeps_insights_public_entrypoints_stable() -> None:
         assert snapshot.default is None
 
 
+def test_run_protocol_modules_keep_one_way_dependencies() -> None:
+    module_paths = {
+        "compiled_plan": ROOT / "app" / "run_protocol" / "compiled_plan.py",
+        "research_audit": ROOT / "app" / "run_protocol" / "research_audit.py",
+        "experiment_record": ROOT / "app" / "run_protocol" / "experiment_record.py",
+        "artifact_manifest": ROOT / "app" / "run_protocol" / "artifact_manifest.py",
+    }
+    peer_modules = set(module_paths)
+    imports = {
+        name: _imported_modules(path) & peer_modules
+        for name, path in module_paths.items()
+    }
+
+    assert imports == {
+        "compiled_plan": set(),
+        "research_audit": {"experiment_record"},
+        "experiment_record": {"compiled_plan"},
+        "artifact_manifest": {"compiled_plan"},
+    }
+    orchestrator_imports = _imported_modules(ROOT / "app" / "run_protocol_artifacts.py")
+    assert orchestrator_imports & {
+        f"run_protocol.{name}" for name in module_paths
+    } == {f"run_protocol.{name}" for name in module_paths}
+
+
+def test_run_protocol_package_has_no_compatibility_reexports() -> None:
+    package_path = ROOT / "app" / "run_protocol" / "__init__.py"
+    tree = ast.parse(package_path.read_text(encoding="utf-8"))
+
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    assigned_names = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (
+            node.targets if isinstance(node, ast.Assign) else (node.target,)
+        )
+        if isinstance(target, ast.Name)
+    }
+
+    assert imports == []
+    assert "__all__" not in assigned_names
+
+
+def test_run_protocol_implementation_files_stay_below_500_lines() -> None:
+    relative_paths = (
+        Path("app/run_protocol_artifacts.py"),
+        Path("app/run_protocol/compiled_plan.py"),
+        Path("app/run_protocol/research_audit.py"),
+        Path("app/run_protocol/experiment_record.py"),
+        Path("app/run_protocol/artifact_manifest.py"),
+    )
+    line_counts = {
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
+        for path in relative_paths
+    }
+
+    assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
+
+
+def test_run_protocol_public_entrypoints_stay_stable() -> None:
+    from app import run_protocol_artifacts
+
+    expected_parameters = {
+        "build_compiled_plan": ("ctx", "meta"),
+        "build_research_audit": ("ctx", "meta", "result"),
+        "build_robustness_report": ("ctx", "result"),
+        "write_artifact_manifest": ("ctx", "paths"),
+        "write_completed_run_protocol_artifacts": ("ctx", "meta", "result"),
+    }
+    for name, parameter_names in expected_parameters.items():
+        signature = inspect.signature(getattr(run_protocol_artifacts, name))
+        assert tuple(signature.parameters) == parameter_names
+
+    assert run_protocol_artifacts.__all__ == [
+        "RUN_PROTOCOL_SCHEMA_VERSION",
+        "build_compiled_plan",
+        "build_research_audit",
+        "build_robustness_report",
+        "write_artifact_manifest",
+        "write_completed_run_protocol_artifacts",
+    ]
+
+
 def test_web_exporter_keeps_daily_holdings_public_entrypoint_stable() -> None:
     from web import exporter
 
