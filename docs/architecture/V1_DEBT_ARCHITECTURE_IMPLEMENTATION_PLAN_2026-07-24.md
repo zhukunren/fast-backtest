@@ -783,7 +783,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-23 market_data 内部收口 | completed | `f6d3cc3` | data 回归 `184 passed`；runtime footprint；offline/perf/hotpath；债务审计 | Phase 2 累计减少 4 个大文件，下一项 `WP-30` |
 | WP-30 engine metrics | completed | `a71d2b1` | metrics 回归 `28 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 54 行，复杂度降至 `40 / 200 / 29`，下一项 `WP-31` |
 | WP-31 slot broker | completed | `6c8ac0a` | slot/cash 回归 `46 passed`；offline/perf/hotpath/TopN；债务审计 | facade 213 行，复杂度降至 `39 / 188 / 29`，下一项 `WP-32` |
-| WP-32 batch orchestration | pending |  |  |  |
+| WP-32 batch orchestration | completed | `d0a8d90` | batch 回归 `140 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 25 行，复杂度降至 `38 / 177 / 29`，下一项 `WP-33` |
 | WP-33 allocation state machine | pending |  |  |  |
 | WP-40 coverage/Mypy | pending |  |  |  |
 | WP-41 策略单向发布 | pending |  |  |  |
@@ -1223,6 +1223,35 @@ python tools/audit_complexity.py
 ```powershell
 python -m pytest tests/test_slot_broker_characterization.py tests/test_slot_broker_engine.py tests/test_slot_cash_regressions.py tests/test_broker_edge_regressions.py tests/test_runtime_import_footprint.py -q
 python -m ruff check backtest/slot_broker_risk_fills.py --select C901 --config "lint.mccabe.max-complexity=12"
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-32 batch orchestration 拆分记录
+
+- 实现 commit：`d0a8d90981ca282ebcaab7139da66b89317ef840`。`_BatchRunState` 集中
+  resolved window、runtime flags、price/rank source 与执行上下文，主编排收口为 request、
+  price source、market rank、execute、collect 五段共 25 行。
+- panel signal 继续显式早返回；serial generator 和 Joblib `return_as=generator` 保持惰性。
+  BatchPlan 从多处分散重算改为最终 cache/rank 状态后的单次构建；loky 继续传完整
+  `market_rank_store`，direct/threading 继续传 `worker_market_rank_store`。
+- characterization、cache lifecycle、parallel planning、session、support、worker、panel、payload
+  与 runtime footprint 回归共 `140 passed`；offline smoke、hotpath 四项和固定 TopN 通过。
+- `engine_batch.py` 从 948 行降至 917 行，execution helper 合并进已加载且仅 378 行的
+  collect 模块；500 行存量降至 `63` 个 / `48,469` 行，复杂度降至 `38` 个 / excess
+  `177` / max `29`，运行时预算保持 `117`。性能 smoke comparison `0.045s`、峰值 RSS
+  `90.5MiB`，证据为 `output/tools/perf_smoke/perf_smoke_20260725_180954_186094.json`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_engine_batch_characterization.py tests/test_batch_shared_cache_lifecycle.py tests/test_batch_parallel_planning.py tests/test_batch_session_cache.py tests/test_engine_batch_support.py tests/test_batch_worker_runtime.py tests/test_runtime_import_footprint.py -q
+python -m pytest tests/test_engine_batch_panel.py tests/test_engine_batch_worker_payload.py -q
+python -m ruff check backtest/engine_batch.py --select C901 --config "lint.mccabe.max-complexity=15"
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py

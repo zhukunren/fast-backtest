@@ -13,8 +13,8 @@ Last verified: 2026-07-25
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 63 个 / 48,501 行 | 精确棘轮，只能下降 |
-| 复杂度 15 存量 | 39 个 / excess 188 / max 29 | 精确棘轮，只能下降 |
+| 500 行存量 | 63 个 / 48,469 行 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 38 个 / excess 177 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -41,6 +41,10 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 原 facade 降至 213 行、实现模块保持 498 行；500 行存量降至 `63` 个 / `48,501` 行，
 复杂度存量降至 `39` 个 / excess `188` / max `29`，默认运行时模块数仍为 `117`。
 
+`WP-32` 将 batch request、price source、market rank、execution 和 collection 收口为 typed
+orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并为一次，500 行存量进一步
+降至 `63` 个 / `48,469` 行，复杂度降至 `38` 个 / excess `177` / max `29`。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -51,9 +55,9 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-32` 拆分 batch orchestration。
-2. `WP-33` 拆分 allocator 状态机。
-3. 剩余两个核心函数：batch orchestration、allocation state machine。
+1. `WP-33` 拆分 allocator 状态机。
+2. `WP-40` 建立分组覆盖率和渐进 Mypy 门禁。
+3. 剩余核心函数：allocation state machine。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
