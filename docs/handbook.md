@@ -289,7 +289,7 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-当前 overall combined baseline 为 `75.52%`，下一目标为 80%；execution/netvalue/trading 与
+当前 overall combined ratchet 为 `75.55%`，下一目标为 80%；execution/netvalue/trading 与
 config/contracts 的 branch 下一目标为 70%。类型门禁依次执行 15 文件渐进 Mypy、13 文件严格
 V1 contract Mypy 和 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
 snapshot publication；CI/full 报告把分组 coverage 和渐进 Mypy 作为 required steps。

@@ -49,8 +49,8 @@ orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并�
 Phase 3 四个目标函数全部退出 advisory 热点。
 
 `WP-40` 建立六组 coverage 清单；当前 321 个 tracked 产品 Python 文件归为 290 个六组成员和
-31 个具名排除项；fresh overall combined baseline 为 `31,014 / 41,067 = 75.52%`，全局 75% 门槛未降低，
-下一目标保持 80%。六组 combined baseline 分别为 contracts `72.93%`、data/cache `77.82%`、
+31 个具名排除项；fresh overall combined ratchet 为 `31,050 / 41,101 = 75.55%`，全局 75% 门槛未降低，
+下一目标保持 80%。六组 combined baseline 分别为 contracts `73.07%`、data/cache `77.82%`、
 execution/netvalue/trading `79.61%`、orchestration/allocation `80.75%`、strategies runtime/static
 `47.86%`、Web backend `75.35%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
 的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
@@ -70,6 +70,10 @@ HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得�
 `topn_slice` 的报告不能成为证据。`grouped_coverage_audit`、`v1_progressive_type_check` 和
 `strategy_snapshot_publication` 已属于 required steps，不重复执行第二套门禁。最终候选仍必须满足
 同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。
+
+最终门禁首次执行暴露 `core/run_metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
+确定性覆盖 `??`、staged、unstaged 和 `MM` 后，overall statement/branch/combined floor 收紧至
+`79.25 / 64.99 / 75.54`，contracts 收紧至 `77.00 / 61.33 / 73.07`，未降低任何门槛。
 
 ```powershell
 python tools/audit_maintainability.py
