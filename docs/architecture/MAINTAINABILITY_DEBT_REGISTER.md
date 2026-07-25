@@ -62,6 +62,11 @@ source/snapshot 保持原样，`codex_focus_medium_frontier_ge2` Web 快照同�
 source；5 个 Web-only 策略与 admin uploads 明确不受管理。发布器为 491 行，500 行、复杂度和
 运行时模块棘轮均未变化。
 
+`WP-42` 保留 callable 的 Agent/OpenClaw/MCP 兼容入口，并以不可变中央元数据记录 owner、since、
+复核/到期日期和 canonical replacements；既有 `status` / `phase` 不变。CLI、tool、workflow 与
+HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得新增静态或 literal dynamic
+兼容导入。该包未增加兼容能力，500 行、复杂度和运行时模块棘轮均未变化。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -72,8 +77,7 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-42` 审计 deprecated compatibility。
-2. `WP-43` 执行 clean HEAD 最终验收和文档收口。
+1. `WP-43` 执行 clean HEAD 最终验收和文档收口。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

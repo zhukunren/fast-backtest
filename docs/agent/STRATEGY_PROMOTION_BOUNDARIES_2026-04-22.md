@@ -5,7 +5,7 @@
 当前 source of truth 关联文档：
 
 - `docs/agent/README.md`
-- `docs/agent/RUNBOOK.md`
+- `docs/agent/CODEX_ONLY_WORKFLOW.md`
 - `docs/validation/strategy_validation.md`
 
 ## 1. 目录职责
@@ -61,10 +61,8 @@
 
 当前阶段补充：
 
-- `python -m integrations.agent_runtime.cli promote` 现可做 guarded dry run；
-- 只有显式 `--approved --execute` 时，才允许把候选复制到 `validated`
-- 当前 `promote` plan 已包含 `smoke / topn_slice / regression` checklist，其中 `smoke` 默认 required
-- 当前 `promote` 已支持 `evidence_ref` 自动回连 smoke run pack 与 file-based evidence，并会默认扫描 `output/agent_runs/` 与 `output/agent_evidence/` 自动发现证据
+- 历史 `integrations.agent_runtime.cli promote` 仅保留兼容，不是晋级权威或推荐入口
+- 写入 `validated` 必须由用户明确授权，并保留 validation、smoke、slice/regression 证据
 - 主项目默认策略入口只能指向 `validated` 或 `builtin`；`generated` 仍是候选工作区，不能作为默认配置入口。
 
 ### 1.3 `strategy_library/builtin/`
@@ -90,7 +88,7 @@
 
 当前阶段补充：
 
-- `python -m integrations.agent_runtime.cli promote --target builtin` 仅用于 assessment，不执行自动写入
+- deprecated compatibility payload 中的 builtin assessment 不授权任何自动写入
 
 ## 2. 当前阶段默认动作矩阵
 
@@ -158,7 +156,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 
 1. 先跑 validation
 2. 先跑 smoke / slice / 必要回归
-3. 先跑 `python -m integrations.agent_runtime.cli promote --module ... --run-ref ...` 做 guarded dry run
+3. 按 `docs/agent/CODEX_ONLY_WORKFLOW.md` 汇总身份、validation 与 smoke/slice/regression 证据
 4. 输出结果摘要
 5. 再等待人工确认
 
@@ -198,9 +196,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 
 - 阶段：阶段 1 `Codex-native`
 - 本文件定位：R2 边界清单 + 生命周期治理补充
-- 当前已下沉到：
-  - `docs/agent/CLI_CONTRACT.md`
-  - `docs/agent/MCP_CONTRACT.md`
-  - `integrations/agent_runtime/promote.py`
-- 后续阶段 2 仍需继续补：
-  - 更细的证据选择优先级与 client/MCP 消费约定
+- 当前主动合同：`docs/agent/CODEX_ONLY_WORKFLOW.md`
+- `docs/agent/CLI_CONTRACT.md`、`docs/agent/MCP_CONTRACT.md` 与
+  `integrations/agent_runtime/promote.py` 仅保留 deprecated compatibility
+- 活动树不再安排把晋级治理迁入 deprecated CLI/MCP 的路线图

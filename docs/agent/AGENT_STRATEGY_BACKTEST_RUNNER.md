@@ -135,4 +135,6 @@ CLI exit code：
 
 `main.py` 仍是人工直接运行完整项目的主入口。agent runner 的价值是把 `main.py` 背后的同一条 session 主链包成机器可读、目录隔离、默认安全的接口。
 
-未来 agent 演化时，优先把这个 runner 的语义迁移进 `integrations/agent_runtime` 或 MCP tool surface，而不是让 agent 自己拼环境变量、改临时 ini 或直接写长期配置。
+本 runner 继续作为 `tools/codex_strategy.py` 的底层 worker。不得把活动工作流迁入已弃用的
+`integrations/agent_runtime`、`integrations/openclaw` 或 MCP surface，也不得让调用方自行拼接
+环境变量、临时 ini 或长期配置来绕过该入口。

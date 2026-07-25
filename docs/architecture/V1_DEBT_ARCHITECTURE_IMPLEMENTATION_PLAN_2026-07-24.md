@@ -787,7 +787,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-33 allocation state machine | completed | `e25ce3e` | allocator/consumer 回归 `139 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 24 行，复杂度降至 `37 / 164 / 29`，下一项 `WP-40` |
 | WP-40 coverage/Mypy | completed | `7887785` | fresh `1738 passed`；overall combined `31,014/41,067 = 75.52%`；六组 0 violation；progressive Mypy 15 files；offline/perf/hotpath/TopN；债务审计 | 全局 75% 未降低，下一目标 80%；下一项 `WP-41` |
 | WP-41 策略单向发布 | completed | `064db19` | publication/full-gate 合同 `32 passed`；Web 注册/catalog `28 passed`；`--check`、offline/perf/hotpath/TopN；债务审计 | 7 个 managed snapshot 单向发布，5 个 Web-only 保持独立；下一项 `WP-42` |
-| WP-42 deprecated compatibility | pending |  |  |  |
+| WP-42 deprecated compatibility | completed | `6efcaa9` | 兼容回归 `69 passed`；静默导入/产品 import gate；offline/perf；runtime footprint；债务审计 | callable surface 冻结并追加统一退役元数据；下一项 `WP-43` |
 | WP-43 最终验收和文档 | pending |  |  |  |
 | 真实数据偏差完整审计 | deferred_external_data |  |  | 等待新增可信数据条件 |
 | 真实数据 A/B 与配对 RSS | deferred_external_data |  |  | 不阻塞离线清债 |
@@ -1349,6 +1349,34 @@ python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-42 deprecated compatibility 审计记录
+
+- 实现 commit：`6efcaa99e03959c7bc3978108effeeb86ebd2fa5`。保留
+  `integrations/agent_runtime`、`integrations/openclaw` 及 MCP/HTTP callable surface，不因仓库内
+  无调用者推断外部消费者不存在；中央不可变元数据固定 owner `V1 architecture maintainers`、
+  since `2026-07-14`、review/expiry `2027-01-14` 和三项 canonical replacements。
+- Agent CLI、MCP CLI/tool、OpenClaw CLI/workflow/HTTP route 集合按原有值精确冻结。所有兼容
+  JSON 路径只追加 `deprecation`，原 `status` / `phase`、HTTP code 和错误语义不变；导入中央模块
+  及两个兼容包的全部 13 个 Python 模块无 warning、stdout 或 stderr。
+- 产品 import gate 扫描所有受 Git 跟踪的非测试 Python，不依赖已知顶层根清单，并覆盖普通、
+  `from`、相对和可静态解析的 literal dynamic import，包括 importlib alias、关键字参数、字符串
+  literal 拼接及 `__package__` / `__name__` 相对解析。兼容实现自身保留内部调用豁免。
+- 聚焦兼容回归 `69 passed`，Ruff、`py_compile`、offline smoke 和 runtime footprint 通过。
+  性能 comparison `0.039s`、峰值 RSS `90.6MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_221651_747454.json`；维护性保持
+  `63 / 48,413`，复杂度保持 `37 / 164 / 29`，runtime 模块数保持 `117`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_deprecated_compatibility_contract.py tests/test_agent_runtime.py tests/test_agent_runtime_protocols.py tests/test_openclaw_adapters.py tests/test_openclaw_runtime.py tests/test_experiment_registry_tools.py -q
+python -m pytest tests/test_runtime_import_footprint.py -q
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```

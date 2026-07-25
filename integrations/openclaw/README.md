@@ -6,6 +6,9 @@
 > `docs/agent/CODEX_ONLY_WORKFLOW.md`。本目录只保留旧脚本、示例和 payload 兼容，不再扩展
 > workflow、HTTP 或 MCP 能力。
 
+Deprecation owner 是 `V1 architecture maintainers`；since 是 `2026-07-14`，复核与到期日期
+均为 `2027-01-14`。
+
 This folder keeps a standalone integration surface for OpenClaw. It does not change the default V1 CLI, and it does not mix the still-incubating V2 CLI into the main entrypoint.
 
 Everything below is retained for compatibility and historical reference. It is
@@ -71,7 +74,8 @@ python integrations/openclaw/strategy_workflow.py full `
   --end-time 20240131
 ```
 
-The generated file lands in `strategy_library/generated/openclaw_<name>.py`, so OpenClaw can edit the file in place and rerun the workflow later.
+兼容调用生成的文件仍落在 `strategy_library/generated/openclaw_<name>.py`；该行为仅为旧脚本
+保留，不构成当前策略研究建议。
 
 ## Local HTTP bridge
 
@@ -118,6 +122,10 @@ All adapters return JSON to stdout or over HTTP. The contract is intentionally s
 - `module` - strategy module that was executed
 - `run_id` - V1 session run id for backtests
 - `summary_preview` / `net_value_preview` - small previews for agent reasoning without dumping full CSVs
+- CLI、workflow 和 HTTP JSON 响应顶层均包含统一 `deprecation` 对象；既有
+  `status` / `phase` 字段不变
+
+兼容命令和 HTTP route 已由自动化合同冻结；只修复兼容缺陷，不新增命令、route 或工作流。
 
 ## Notes
 

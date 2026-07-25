@@ -5,14 +5,14 @@
 > `tools/codex_strategy.py`、`tools/codex_campaign.py` 和
 > `docs/agent/CODEX_ONLY_WORKFLOW.md`。不得扩展新的 MCP 决策工具。
 
-本文件描述当前 `integrations/agent_runtime/mcp_server.py` 的过渡期 MCP-style contract。
+本文件描述已冻结的 `integrations/agent_runtime/mcp_server.py` MCP-style compatibility contract。
 
 当前状态（2026-07-14）：
 
 - 阶段：deprecated compatibility
 - 形态：dependency-light stdio skeleton
 - 范围：当前仅冻结最小工具面与 line-delimited JSON-RPC 子集
-- 非目标：本轮不宣称已经接入完整外部 MCP SDK，也不重复实现 runtime 业务逻辑
+- 非目标：不接入外部 MCP SDK，也不重复实现 runtime 业务逻辑
 
 相关入口：
 
@@ -25,8 +25,8 @@
 
 当前 `mcp_server.py` 只保留以下兼容目标：
 
-- 先冻结 tool names
-- 先冻结输入输出 schema
+- 冻结 tool names
+- 冻结输入输出 schema
 - 维持旧 MCP tool surface 与旧 CLI/runtime 的 payload 对齐
 
 当前不做的事：
@@ -48,7 +48,7 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 - `list-tools`：打印当前工具目录与 input schema
 - `call-tool`：直接调用一个工具，便于本地 smoke 或脚本调试
-- `stdio`：运行 line-delimited JSON-RPC 子集，便于后续 agent/sidecar 适配
+- `stdio`：运行 line-delimited JSON-RPC 子集，供旧客户端定向兼容
 
 ## 3. 当前协议子集
 
@@ -70,8 +70,8 @@ python -m integrations.agent_runtime.mcp_server stdio
 
 说明：
 
-- 这是当前仓库内部冻结用的过渡版本标识；
-- 目的是先稳定 tool surface，而不是提前承诺完整外部协议兼容。
+- 这是当前仓库内部冻结的兼容版本标识；
+- 协议范围以本文列出的固定 tool surface 为限。
 
 ## 4. 方法说明
 
@@ -396,16 +396,18 @@ python -m integrations.agent_runtime.mcp_server stdio
 ## 8. 已知边界
 
 - 当前只是 repo-local MCP-style skeleton，不是完整 SDK server
-- 当前只冻结最小 tool surface，不保证后续字段完全不扩展
+- 当前最小 tool surface 已冻结，不再扩展新的 tool name 或决策能力
 - 当前 `stdio` 使用 line-delimited JSON，适合本地桥接，不代表已经覆盖所有外部 client 期望
-- 当前仍坚持 `CLI first, MCP second`
+- 新流程只使用 `tools/codex_strategy.py`、`tools/codex_campaign.py` 与
+  `docs/agent/CODEX_ONLY_WORKFLOW.md`
 
-## 9. 下一步
+## 9. 退役元数据与冻结集合
 
-后续优先补：
+每个 CLI 输出、JSON-RPC 顶层响应及 `tools/call` 的 `structuredContent` 都附加统一
+`deprecation` 对象；旧 `status` / `phase` 值保持不变。owner 是
+`V1 architecture maintainers`，since 是 `2026-07-14`，复核与到期日期均为
+`2027-01-14`。
 
-1. 扩展 MCP tool surface 与 CLI 一一对应文档
-2. 细化 `promote_candidate` 的默认证据选择优先级与 client 消费约定
-3. 细化 `run_backtest` / `run_validation` 错误语义
-4. 评估是否需要接入真正的 MCP SDK transport
-5. 在工具面稳定后再考虑 sidecar/service 编排
+MCP tool name 精确冻结为：`health`、`preflight`、`init_strategy`、`run_validation`、
+`run_backtest`、`run_offline_smoke`、`compare_runs`、`promote_candidate`。集合由自动化
+合同测试校验，不再安排 MCP SDK、sidecar 或新增 tool surface 路线图。

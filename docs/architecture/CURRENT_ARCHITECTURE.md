@@ -181,6 +181,21 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 snapshot 或 manifest/config hash 会失败。5 个 Web-only 策略和 admin uploads 不在该 manifest 中，
 不会被发布器覆盖。
 
+### 7.1 Deprecated agent compatibility
+
+`integrations/agent_runtime`、`integrations/openclaw` 及其 CLI/MCP/HTTP 入口仍保持 callable，
+但只承担冻结兼容，不再接收新工作流、决策能力或晋级权威。所有兼容 JSON 响应在不改变既有
+`status` / `phase` 的前提下追加中央 `deprecation` 对象；owner 为
+`V1 architecture maintainers`，since 为 `2026-07-14`，复核和到期日期均为
+`2027-01-14`，canonical replacements 是 `tools/codex_strategy.py`、
+`tools/codex_campaign.py` 与 `docs/agent/CODEX_ONLY_WORKFLOW.md`。到期只触发外部消费者复核，
+不会自动删除兼容模块。
+
+Agent CLI、MCP CLI/tool、OpenClaw CLI/workflow/HTTP route 集合由合同测试精确冻结；导入全部
+兼容模块不得产生 warning、stdout 或 stderr。仓库内所有受 Git 跟踪的非测试 Python，包括
+`examples`、独立 `projects` 和未来新增顶层产品根，都不得静态或以可静态解析的 literal dynamic
+import 调用这些兼容包；兼容实现自身是唯一豁免。
+
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
 `web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，

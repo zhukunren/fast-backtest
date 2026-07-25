@@ -5,7 +5,7 @@
 > `tools/codex_campaign.py`，规范见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。本文仅用于旧脚本和
 > 旧 JSON payload 兼容，不接受新的工作流或决策能力。
 
-本文件描述当前过渡期 `agent_runtime` CLI 的机器友好命令面与 JSON 约定。
+本文件描述已冻结的 `agent_runtime` CLI 机器友好命令面与 JSON 约定。
 
 当前状态（2026-07-14）：
 
@@ -36,7 +36,8 @@ python -m integrations.agent_runtime.cli promote --module strategy_library.gener
 
 - 所有命令默认输出 JSON 到 stdout；
 - 成功返回码为 `0`；
-- 当前已实现的失败路径会尽量返回结构化 `ok/status/reason`，但整体 CLI 仍处于过渡期，不承诺所有异常都已完全结构化。
+- 当前已实现的失败路径会尽量返回结构化 `ok/status/reason`；冻结兼容合同不承诺所有
+  历史异常都已完全结构化。
 
 ## 2. 通用 JSON 字段
 
@@ -50,6 +51,18 @@ python -m integrations.agent_runtime.cli promote --module strategy_library.gener
 - `error_code`：机器友好的失败分类，例如 `module_not_found`、`protocol_not_found`、`invalid_date_window`
 - `precheck`：validation/backtest 当前会附带结构化前置检查结果
 - `hints`：失败后的下一步建议
+- `deprecation`：兼容入口统一退役元数据；这是唯一新增的顶层对象，不改变既有
+  `status` / `phase` 值
+
+`deprecation` 固定包含：
+
+- `status=deprecated_compatibility`
+- `owner=V1 architecture maintainers`
+- `since=2026-07-14`
+- `review_on=2027-01-14`
+- `expires_on=2027-01-14`
+- `canonical_replacements`：`tools/codex_strategy.py`、`tools/codex_campaign.py`、
+  `docs/agent/CODEX_ONLY_WORKFLOW.md`
 
 若命令返回回测或对比结果，再按各自 payload 读取更细字段。
 
@@ -429,22 +442,23 @@ python -m integrations.agent_runtime.cli promote `
 
 当前 `reasons` 只记录 candidate 相对 baseline 的胜出理由，便于 agent 直接生成“是否采用本轮结果”的简短判断。
 
-## 5. 当前推荐调用顺序
+## 5. 冻结命令集合
 
-当前推荐优先顺序：
+兼容命令集合固定为：
 
 ```text
-health -> preflight -> offline-smoke -> validate/backtest -> compare-runs -> promote
+health
+preflight
+init-strategy
+validate
+backtest
+offline-smoke
+compare-runs
+promote
 ```
 
-说明：
-
-- 若只是确认 runtime 是否可工作，优先 `preflight + offline-smoke`
-- 若已经得到多个 run pack，再用 `compare-runs` 做结构化筛选
-- 若候选满足条件，再用 `promote` 先做 dry run，确认通过后才显式执行复制
-- 若 promotion 需要额外证明，优先把 `smoke/topn_slice/regression` 用 `--evidence-ref` / `--evidence` / `--require-evidence` 显式写进 plan payload
-- 若默认自动发现已选中合适产物，可直接复用；若要固定证据来源，再显式补 `--evidence-ref`
-- 若默认自动发现提示同类候选过多，优先显式补 `--evidence-ref`，不要依赖隐式选择
+集合由自动化合同测试精确冻结。兼容缺陷可以修复，但不得增加子命令、主动决策、候选
+记忆或晋级权威；新调用直接使用 `canonical_replacements`。
 
 ## 6. 已知边界
 
@@ -455,12 +469,8 @@ health -> preflight -> offline-smoke -> validate/backtest -> compare-runs -> pro
 - 从 `generated` 晋级到 `validated`，仍必须遵守：
   - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
 
-## 7. 下一步
+## 7. 退役治理
 
-本契约后续优先补：
-
-1. `compare-runs` 的更细指标与更强 comparability 规则
-2. `promote` 的自动发现优先级、筛选策略与证据消费约定
-3. CLI/runtime 更细的 runtime-level 错误语义
-4. `docs/agent/MCP_CONTRACT.md` 与 CLI 契约的映射约束
-5. `integrations/agent_runtime/mcp_server.py` 的更完整 tool surface
+维护 owner 是 `V1 architecture maintainers`。`2027-01-14` 是复核与到期日期，不代表在
+未知外部消费者仍存在时自动删除；届时必须重新审计消费者后决定保留或独立删除。活动树
+不再为本 CLI 安排功能路线图。

@@ -222,7 +222,12 @@ Codex 是仓库内唯一主动策略研究 agent：
 - `python tools/codex_strategy.py validate ...`：在可信本地独立进程中执行 diagnostic 或 sealed validation。
 - `python tools/codex_campaign.py protocol-hash/init/status/freeze ...`：预注册 sealed protocol，登记候选预算、查询状态和冻结 shortlist。
 
-`integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 deprecated compatibility，不能作为新工作流或决策权来源。完整操作顺序、一次 sealed holdout 与 Bonferroni 规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。
+`integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 frozen deprecated
+compatibility，不能作为新工作流或决策权来源。兼容 JSON 会追加统一 `deprecation` 对象，既有
+`status` / `phase` 不变；owner 为 `V1 architecture maintainers`，since 为 `2026-07-14`，复核和
+到期日期均为 `2027-01-14`。日期到达后先审计外部消费者，不自动删除 callable 模块。新调用只使用
+`tools/codex_strategy.py`、`tools/codex_campaign.py` 和 `docs/agent/CODEX_ONLY_WORKFLOW.md`；完整
+操作顺序、一次 sealed holdout 与 Bonferroni 规则见该文档。
 
 ## 11. 验证
 

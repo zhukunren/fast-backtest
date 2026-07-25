@@ -51,6 +51,8 @@ python tools/codex_campaign.py status --campaign-id demo_20260714
 
 这些 surface 不得新增主动决策、候选记忆或晋级权威。历史设计由 Git 保存；活动树中的
 “未来 canonical path”“CLI first”或 OpenClaw 操作建议均已由 `CODEX_ONLY_WORKFLOW.md` 取代。
+退役 owner 是 `V1 architecture maintainers`，since 是 `2026-07-14`，复核与到期日期均为
+`2027-01-14`；日期到达后先复核外部消费者，不自动删除 callable compatibility 模块。
 
 ## 兼容合同
 
