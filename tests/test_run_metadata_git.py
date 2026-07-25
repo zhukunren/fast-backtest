@@ -7,7 +7,37 @@ from pathlib import Path
 from unittest.mock import patch
 
 from config import get_config
-from core.run_metadata import _build_data_manifest, build_run_metadata
+from core.run_metadata import _build_data_manifest, _git_snapshot, build_run_metadata
+
+
+def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
+    responses = {
+        ("rev-parse", "HEAD"): "abc123",
+        ("rev-parse", "--abbrev-ref", "HEAD"): "main",
+        ("describe", "--tags", "--always", "--dirty"): "abc123-dirty",
+        ("status", "--porcelain"): "\n".join(
+            (
+                "?? untracked.py",
+                "M  staged.py",
+                " M unstaged.py",
+                "MM staged-and-unstaged.py",
+            )
+        ),
+    }
+
+    with patch(
+        "core.run_metadata._run_git",
+        side_effect=lambda repo_root, args: responses[tuple(args)],
+    ):
+        snapshot = _git_snapshot(tmp_path)
+
+    assert snapshot == {
+        "commit": "abc123",
+        "branch": "main",
+        "describe": "abc123-dirty",
+        "dirty": True,
+        "status": {"staged": 2, "unstaged": 2, "untracked": 1},
+    }
 
 
 def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():

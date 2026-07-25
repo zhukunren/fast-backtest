@@ -46,9 +46,9 @@
   },
   "overall": {
     "floors": {
-      "branch": 64.96,
-      "combined": 75.52,
-      "statement": 79.23
+      "branch": 64.99,
+      "combined": 75.54,
+      "statement": 79.25
     },
     "next_targets": {
       "branch": 70.0,
@@ -67,9 +67,9 @@
         "src/**"
       ],
       "floors": {
-        "branch": 61.18,
-        "combined": 72.92,
-        "statement": 76.87
+        "branch": 61.33,
+        "combined": 73.07,
+        "statement": 77.0
       },
       "next_targets": {
         "branch": 70.0,
