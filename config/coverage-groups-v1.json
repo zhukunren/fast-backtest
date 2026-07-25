@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "inventory": {
+    "coverage_sources": [
+      "app",
+      "backtest",
+      "config",
+      "core",
+      "data",
+      "integrations",
+      "runtime_lifecycle",
+      "src/jshs",
+      "strategies",
+      "strategy_library",
+      "trading",
+      "web"
+    ],
+    "product_roots": [
+      "app",
+      "backtest",
+      "config",
+      "core",
+      "data",
+      "integrations",
+      "runtime_lifecycle",
+      "src",
+      "strategies",
+      "strategy_library",
+      "trading",
+      "web"
+    ],
+    "exclusions": [
+      {
+        "pattern": "strategy_library/generated/**",
+        "reason": "Generated strategy outputs are audited by publication/static checks, not product coverage."
+      },
+      {
+        "pattern": "web/strategy_library/**",
+        "reason": "Published Web strategy snapshots are audited against their canonical source."
+      },
+      {
+        "pattern": "web/tests/**",
+        "reason": "The Web test tree is an input to coverage and is not product source."
+      }
+    ]
+  },
+  "overall": {
+    "floors": {
+      "branch": 64.96,
+      "combined": 75.52,
+      "statement": 79.23
+    },
+    "next_targets": {
+      "branch": 70.0,
+      "combined": 80.0,
+      "statement": 80.0
+    }
+  },
+  "groups": [
+    {
+      "name": "config_contracts",
+      "patterns": [
+        "config/**",
+        "core/*.py",
+        "integrations/**",
+        "runtime_lifecycle/**",
+        "src/**"
+      ],
+      "floors": {
+        "branch": 61.18,
+        "combined": 72.92,
+        "statement": 76.87
+      },
+      "next_targets": {
+        "branch": 70.0,
+        "combined": 75.0,
+        "statement": 80.0
+      }
+    },
+    {
+      "name": "data_cache",
+      "patterns": [
+        "core/caching/**",
+        "data/**"
+      ],
+      "floors": {
+        "branch": 68.64,
+        "combined": 77.82,
+        "statement": 81.09
+      },
+      "next_targets": {
+        "branch": 70.0,
+        "combined": 80.0,
+        "statement": 82.0
+      }
+    },
+    {
+      "name": "execution_netvalue_trading",
+      "patterns": [
+        "backtest/__init__.py",
+        "backtest/broker/**",
+        "backtest/constraints.py",
+        "backtest/costs.py",
+        "backtest/decisions/**",
+        "backtest/engines/**",
+        "backtest/execution_semantics.py",
+        "backtest/fixed_rebalance_runner.py",
+        "backtest/force_close.py",
+        "backtest/market_rank.py",
+        "backtest/metrics/**",
+        "backtest/netvalue/**",
+        "backtest/pipeline_result.py",
+        "backtest/portfolio_signals.py",
+        "backtest/raw_signal_events.py",
+        "backtest/result/**",
+        "backtest/risk_control.py",
+        "backtest/signal/**",
+        "backtest/slot_broker.py",
+        "backtest/slot_broker_risk_fills.py",
+        "backtest/static_allocation.py",
+        "backtest/topn_trade_segments.py",
+        "backtest/trade_calendar.py",
+        "backtest/trade_state_machine.py",
+        "trading/**"
+      ],
+      "floors": {
+        "branch": 65.69,
+        "combined": 79.6,
+        "statement": 84.53
+      },
+      "next_targets": {
+        "branch": 70.0,
+        "combined": 80.0,
+        "statement": 85.0
+      }
+    },
+    {
+      "name": "orchestration_allocation",
+      "patterns": [
+        "app/**",
+        "backtest/allocation/**",
+        "backtest/artifacts/**",
+        "backtest/context.py",
+        "backtest/engine_batch*.py",
+        "backtest/engine_one_stock*.py",
+        "backtest/evaluation/**",
+        "backtest/joblib_backend.py",
+        "backtest/orchestration/**",
+        "backtest/reporting/**",
+        "backtest/single_runner.py"
+      ],
+      "floors": {
+        "branch": 68.28,
+        "combined": 80.74,
+        "statement": 85.11
+      },
+      "next_targets": {
+        "branch": 70.0,
+        "combined": 82.0,
+        "statement": 86.0
+      }
+    },
+    {
+      "name": "strategies_runtime_static_checks",
+      "patterns": [
+        "strategies/**",
+        "strategy_library/**"
+      ],
+      "floors": {
+        "branch": 54.76,
+        "combined": 47.86,
+        "statement": 45.66
+      },
+      "next_targets": {
+        "branch": 60.0,
+        "combined": 52.0,
+        "statement": 50.0
+      }
+    },
+    {
+      "name": "web_backend",
+      "patterns": [
+        "web/**"
+      ],
+      "floors": {
+        "branch": 65.1,
+        "combined": 75.35,
+        "statement": 79.18
+      },
+      "next_targets": {
+        "branch": 67.0,
+        "combined": 77.0,
+        "statement": 80.0
+      }
+    }
+  ]
+}

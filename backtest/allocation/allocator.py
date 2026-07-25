@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 from functools import partial
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional, cast
 
 import numpy as np
 import pandas as pd
@@ -40,7 +40,7 @@ class _NullProgressBar:
     def __enter__(self) -> _NullProgressBar:
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(self, exc_type, exc, tb) -> Literal[False]:
         return False
 
     def update(self, _n: int = 1) -> None:
@@ -960,7 +960,7 @@ def _process_one_trade_day(
             state,
             diagnostics,
             slot_idx=slot_idx,
-            date_np=inputs.trade_days_np[day_idx],
+            date_np=cast(np.datetime64, inputs.trade_days_np[day_idx]),
             signals=signals,
             next_date=next_date,
             eligible_open_slots=eligible_open_slots,

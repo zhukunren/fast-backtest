@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from typing import NoReturn
 
 import pandas as pd
 
@@ -143,7 +144,7 @@ def _raise_mysql_query_error(
     exc: Exception,
     table_name: str,
     wanted_cols: Sequence[str] | None,
-) -> None:
+) -> NoReturn:
     err_msg = _format_sa_error(exc)
     if _is_mysql_table_missing_error(err_msg):
         raise FileNotFoundError(

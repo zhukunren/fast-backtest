@@ -4,7 +4,7 @@ Trade/equity helpers for backtest metrics.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -186,16 +186,17 @@ def _build_stop_loss_rows(
     skipped_last_buy = 0
     orphan_sell = 0
     holding = False
-    entry_idx = entry_price = None
+    entry_idx: int | None = None
+    entry_price: float | None = None
     for i in range(n):
         if not holding and buy_exec[i]:
             if prepared.semantics.buy_timing == "signal_close":
                 entry_idx = i
-                entry_price = closes[entry_idx]
+                entry_price = cast(float, closes[entry_idx])
                 holding = True
             elif i < n - 1:
                 entry_idx = i + 1
-                entry_price = opens[entry_idx]
+                entry_price = cast(float, opens[entry_idx])
                 holding = True
             else:
                 skipped_last_buy += 1
@@ -208,12 +209,14 @@ def _build_stop_loss_rows(
         if not holding:
             continue
 
+        active_entry_idx = cast(int, entry_idx)
+        active_entry_price = cast(float, entry_price)
         current_price = closes[i]
-        drawdown = current_price / entry_price - 1
+        drawdown = current_price / active_entry_price - 1
         if drawdown <= STOP_LOSS_THRESHOLD:
             exit_idx, exit_date, exit_price, _exit_price_type = resolve_exit_execution(
                 sell_pos=i,
-                entry_idx=int(entry_idx),
+                entry_idx=active_entry_idx,
                 last_idx=n - 1,
                 dates=date_series,
                 opens=opens,
@@ -222,11 +225,11 @@ def _build_stop_loss_rows(
             )
             rows.append(
                 _build_trade_row(
-                    entry_date=dates[entry_idx],
-                    entry_price=entry_price,
+                    entry_date=dates[active_entry_idx],
+                    entry_price=active_entry_price,
                     exit_date=exit_date,
                     exit_price=exit_price,
-                    hold_days=exit_idx - entry_idx,
+                    hold_days=exit_idx - active_entry_idx,
                     sell_reason="stop_loss",
                 )
             )
@@ -242,7 +245,7 @@ def _build_stop_loss_rows(
         sell_reason = "signal"
         exit_idx, exit_date, exit_price, _exit_price_type = resolve_exit_execution(
             sell_pos=i,
-            entry_idx=int(entry_idx),
+            entry_idx=active_entry_idx,
             last_idx=n - 1,
             dates=date_series,
             opens=opens,
@@ -253,11 +256,11 @@ def _build_stop_loss_rows(
             sell_reason = "forced_final_exit"
         rows.append(
             _build_trade_row(
-                entry_date=dates[entry_idx],
-                entry_price=entry_price,
+                entry_date=dates[active_entry_idx],
+                entry_price=active_entry_price,
                 exit_date=exit_date,
                 exit_price=exit_price,
-                hold_days=exit_idx - entry_idx,
+                hold_days=exit_idx - active_entry_idx,
                 sell_reason=sell_reason,
             )
         )
@@ -265,16 +268,18 @@ def _build_stop_loss_rows(
         entry_idx = entry_price = None
 
     if holding:
+        active_entry_idx = cast(int, entry_idx)
+        active_entry_price = cast(float, entry_price)
         exit_idx = n - 1
         exit_price = closes[exit_idx]
         sell_reason = "forced_final_exit" if prepared.semantics.sell_timing == "next_open" else "final_exit"
         rows.append(
             _build_trade_row(
-                entry_date=dates[entry_idx],
-                entry_price=entry_price,
+                entry_date=dates[active_entry_idx],
+                entry_price=active_entry_price,
                 exit_date=dates[exit_idx],
                 exit_price=exit_price,
-                hold_days=exit_idx - entry_idx,
+                hold_days=exit_idx - active_entry_idx,
                 sell_reason=sell_reason,
             )
         )

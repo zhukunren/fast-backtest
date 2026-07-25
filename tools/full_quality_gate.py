@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -14,6 +13,13 @@ from uuid import uuid4
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+try:
+    from coverage_grouping import coverage_sources_from_manifest
+    from quality_gate_output import ANSI_ESCAPE_RE, summarize_command_output
+except ModuleNotFoundError:
+    from tools.coverage_grouping import coverage_sources_from_manifest
+    from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_command_output
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE_LINT_PATHS = (
@@ -46,30 +52,6 @@ class GateCommand:
     @property
     def display(self) -> str:
         return " ".join(self.command)
-
-
-_PYTEST_SUMMARY_RE = re.compile(
-    r"(?P<count>\d+)\s+(?P<status>passed|failed|skipped|xfailed|xpassed|errors?)\b",
-    flags=re.IGNORECASE,
-)
-_COVERAGE_TOTAL_RE = re.compile(
-    r"^TOTAL(?:\s+\d+){2,5}\s+(?P<percent>\d+(?:\.\d+)?)%",
-    flags=re.MULTILINE,
-)
-_PERF_SMOKE_RE = re.compile(
-    r"\bperf_smoke\s+elapsed=(?P<elapsed>\d+(?:\.\d+)?)s\s+"
-    r"compare=(?P<comparison>\d+(?:\.\d+)?)s\s+"
-    r"rss=(?P<rss>\d+(?:\.\d+)?)MiB\b"
-)
-_PERF_TIME_BUDGET_RE = re.compile(
-    r"\bwithin tolerance:\s+compare=\d+(?:\.\d+)?s\s+"
-    r"baseline=(?P<baseline>\d+(?:\.\d+)?)s\s+tol=(?P<tolerance>\d+(?:\.\d+)?)%"
-)
-_PERF_RSS_BUDGET_RE = re.compile(
-    r"\bRSS within tolerance:\s+compare=\d+(?:\.\d+)?MiB\s+"
-    r"baseline=(?P<baseline>\d+(?:\.\d+)?)MiB\s+tol=(?P<tolerance>\d+(?:\.\d+)?)%"
-)
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def _utc_now() -> str:
@@ -145,39 +127,6 @@ def collect_run_identity() -> dict[str, Any]:
     }
 
 
-def summarize_command_output(stdout: str, stderr: str = "") -> dict[str, Any]:
-    text = _ANSI_ESCAPE_RE.sub("", "\n".join(part for part in (stdout, stderr) if part))
-    pytest_counts: dict[str, int] = {}
-    for match in _PYTEST_SUMMARY_RE.finditer(text):
-        pytest_counts[match.group("status").casefold()] = int(match.group("count"))
-    summary: dict[str, Any] = {}
-    if pytest_counts:
-        summary["pytest"] = pytest_counts
-    coverage_matches = list(_COVERAGE_TOTAL_RE.finditer(text))
-    if coverage_matches:
-        summary["coverage_percent"] = float(coverage_matches[-1].group("percent"))
-    perf_matches = list(_PERF_SMOKE_RE.finditer(text))
-    if perf_matches:
-        perf_match = perf_matches[-1]
-        performance = {
-            "elapsed_sec": float(perf_match.group("elapsed")),
-            "comparison_elapsed_sec": float(perf_match.group("comparison")),
-            "peak_rss_mib": float(perf_match.group("rss")),
-        }
-        time_budget_matches = list(_PERF_TIME_BUDGET_RE.finditer(text))
-        if time_budget_matches:
-            time_budget = time_budget_matches[-1]
-            performance["elapsed_baseline_sec"] = float(time_budget.group("baseline"))
-            performance["elapsed_tolerance_pct"] = float(time_budget.group("tolerance"))
-        rss_budget_matches = list(_PERF_RSS_BUDGET_RE.finditer(text))
-        if rss_budget_matches:
-            rss_budget = rss_budget_matches[-1]
-            performance["rss_baseline_mib"] = float(rss_budget.group("baseline"))
-            performance["rss_tolerance_pct"] = float(rss_budget.group("tolerance"))
-        summary["performance"] = performance
-    return summary
-
-
 def _emit_process_output(stdout: str, stderr: str) -> None:
     for value in (stdout, stderr):
         if not value:
@@ -199,6 +148,10 @@ def build_gate_commands(
     include_web_build: bool = False,
 ) -> list[GateCommand]:
     gate_tmp_root = ROOT / "_pytest_tmp" / "full_quality_gate" / uuid4().hex
+    coverage_root = gate_tmp_root / "coverage"
+    coverage_data = coverage_root / ".coverage"
+    coverage_json = coverage_root / "coverage.json"
+    grouped_coverage_json = coverage_root / "grouped-coverage.json"
     commands = [
         GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
@@ -290,6 +243,7 @@ def build_gate_commands(
             )
         )
     if profile in {"ci", "full"}:
+        coverage_args = tuple(f"--cov={source}" for source in coverage_sources_from_manifest())
         commands.extend(
             [
                 GateCommand(
@@ -302,19 +256,29 @@ def build_gate_commands(
                         "web/tests",
                         "-q",
                         "--cov-config=config/coverage-v1.ini",
-                        "--cov=app",
-                        "--cov=backtest",
-                        "--cov=config",
-                        "--cov=core",
-                        "--cov=data",
-                        "--cov=integrations",
-                        "--cov=runtime_lifecycle",
-                        "--cov=trading",
-                        "--cov=web",
+                        *coverage_args,
                         "--cov-report=term:skip-covered",
+                        f"--cov-report=json:{coverage_json}",
                         "--cov-fail-under=75",
                     ),
-                    env={"COVERAGE_FILE": str(gate_tmp_root / "coverage" / ".coverage")},
+                    env={"COVERAGE_FILE": str(coverage_data)},
+                ),
+                GateCommand(
+                    "grouped_coverage_audit",
+                    (
+                        sys.executable,
+                        "tools/audit_grouped_coverage.py",
+                        "--manifest",
+                        "config/coverage-groups-v1.json",
+                        "--coverage-json",
+                        str(coverage_json),
+                        "--json-out",
+                        str(grouped_coverage_json),
+                    ),
+                ),
+                GateCommand(
+                    "v1_progressive_type_check",
+                    (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-progressive.ini"),
                 ),
                 GateCommand(
                     "v1_contract_type_check",
@@ -463,7 +427,7 @@ def run_full_quality_gate(
             "summary": summarize_command_output(stdout, stderr),
         }
         if completed.returncode != 0:
-            item["output_tail"] = _ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
+            item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
         results.append(item)
         if completed.returncode != 0 and spec.required:
             return finish(ok=False, status="failed", failed_step=spec.name)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -142,7 +142,8 @@ def _normalize_strategy_slot_fills(
     normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip()
     normalized["side"] = normalized["side"].astype(str).str.strip().str.lower()
     normalized["qty"] = pd.to_numeric(normalized["qty"], errors="coerce").fillna(0).astype(int)
-    normalized["cash_delta"] = pd.to_numeric(normalized.get("cash_delta"), errors="coerce")
+    cash_delta_series = normalized.get("cash_delta")
+    normalized["cash_delta"] = pd.to_numeric(cash_delta_series, errors="coerce") if cash_delta_series is not None else None
     if "_slot_event_seq" not in normalized.columns:
         normalized["_slot_event_seq"] = pd.Series(
             range(1, len(normalized) + 1),
@@ -161,7 +162,7 @@ def _normalize_strategy_slot_fills(
         trade_date = row.get("trade_date")
         if pd.isna(trade_date):
             continue
-        grouped[pd.Timestamp(trade_date).normalize()].append(row.to_dict())
+        grouped[pd.Timestamp(trade_date).normalize()].append(cast(dict[str, object], row.to_dict()))
     return grouped
 
 
@@ -190,11 +191,12 @@ def _advance_shadow_from_fill(
     emitted: bool,
 ) -> None:
     code = str(fill.get("stock_code", "")).strip()
-    qty = int(fill.get("qty", 0) or 0)
+    qty = int(cast(Any, fill.get("qty", 0)) or 0)
     if not code or qty <= 0:
         return
     side = str(fill.get("side", "")).strip().lower()
-    cash_delta = float(fill.get("cash_delta")) if pd.notna(fill.get("cash_delta")) else 0.0
+    raw_cash_delta = fill.get("cash_delta")
+    cash_delta = float(cast(Any, raw_cash_delta)) if pd.notna(cast(Any, raw_cash_delta)) else 0.0
     current_qty = int(state.quantities.get(code, 0) or 0)
     applied_qty = qty
     if side == "buy":
@@ -211,7 +213,7 @@ def _advance_shadow_from_fill(
     else:
         return
     if emitted:
-        state.cash = float(fill["cash_after"])
+        state.cash = float(cast(Any, fill["cash_after"]))
         state.rows.append(fill)
         state.next_order_idx += 1
     else:
@@ -345,7 +347,7 @@ def _affordable_risk_buy_qty(
         raw_price=price,
         cost_cfg=cost_cfg,
     )
-    if probe is None or float(probe["cash_delta"]) * -1 > float(state.cash) + 1e-9:
+    if probe is None or float(cast(Any, probe["cash_delta"])) * -1 > float(state.cash) + 1e-9:
         return 0
     return qty
 

@@ -140,7 +140,7 @@ def _build_ths_index_mysql_column_candidates(
     candidates: list[list[str]] = [raw_cols, *_build_ths_index_volume_fallback_candidates(raw_cols)]
 
     seen_candidates: set[tuple[str, ...]] = set()
-    out: list[list[str]] = []
+    out: list[list[str] | None] = []
     for cols in candidates:
         deduped_cols = _dedupe_requested_columns(cols)
         key = tuple(str(c).lower() for c in deduped_cols)

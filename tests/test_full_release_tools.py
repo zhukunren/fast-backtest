@@ -109,15 +109,46 @@ def test_full_quality_gate_ci_includes_complete_v1_and_type_check() -> None:
     full_v1 = next(step for step in payload["steps"] if step["name"] == "full_v1_tests")
 
     assert "full_v1_tests" in names
+    assert "grouped_coverage_audit" in names
+    assert "v1_progressive_type_check" in names
     assert "v1_contract_type_check" in names
     assert "public_type_check" in names
     assert "tests" in full_v1["command"]
     assert "web/tests" in full_v1["command"]
     assert "--cov-config=config/coverage-v1.ini" in full_v1["command"]
+    assert "--cov=src/jshs" in full_v1["command"]
+    assert "--cov=strategies" in full_v1["command"]
+    assert "--cov=strategy_library" in full_v1["command"]
     assert "--cov-fail-under=75" in full_v1["command"]
+    assert any(arg.startswith("--cov-report=json:") for arg in full_v1["command"])
     assert "web_backend_regressions" not in names
+    assert names.index("full_v1_tests") < names.index("grouped_coverage_audit")
+    assert names.index("grouped_coverage_audit") < names.index("v1_progressive_type_check")
+    assert names.index("v1_progressive_type_check") < names.index("v1_contract_type_check")
+    progressive_type = next(
+        step for step in payload["steps"] if step["name"] == "v1_progressive_type_check"
+    )
+    assert progressive_type["command"][-2:] == ["--config-file", "mypy-v1-progressive.ini"]
     v1_type = next(step for step in payload["steps"] if step["name"] == "v1_contract_type_check")
     assert v1_type["command"][-2:] == ["--config-file", "mypy-v1-contracts.ini"]
+
+
+def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() -> None:
+    commands = full_quality_gate.build_gate_commands(
+        profile="ci",
+        skip_perf=True,
+        skip_hotpath=True,
+    )
+    full_v1 = next(command for command in commands if command.name == "full_v1_tests")
+    grouped = next(command for command in commands if command.name == "grouped_coverage_audit")
+    report_arg = next(arg for arg in full_v1.command if arg.startswith("--cov-report=json:"))
+    coverage_json = report_arg.removeprefix("--cov-report=json:")
+    grouped_coverage_arg = grouped.command[grouped.command.index("--coverage-json") + 1]
+
+    assert grouped_coverage_arg == coverage_json
+    assert full_v1.env is not None
+    assert Path(full_v1.env["COVERAGE_FILE"]).parent == Path(coverage_json).parent
+    assert grouped.command[grouped.command.index("--manifest") + 1] == "config/coverage-groups-v1.json"
 
 
 def test_full_quality_gate_runs_microbenchmarks_before_test_suites() -> None:
@@ -262,6 +293,32 @@ def test_full_quality_gate_summary_extracts_coverage_and_multiple_pytest_states(
     assert summary == {
         "pytest": {"failed": 2, "passed": 1373, "skipped": 4},
         "coverage_percent": 80.0,
+    }
+
+
+def test_full_quality_gate_summary_extracts_grouped_raw_coverage_counts() -> None:
+    summary = full_quality_gate.summarize_command_output(
+        "\n".join(
+            [
+                "[OK] grouped coverage: group=overall files=10 statement=80/100 (80.00%) branch=35/50 (70.00%) combined=115/150 (76.67%)",
+                "[OK] grouped coverage: group=data_cache files=2 statement=18/20 (90.00%) branch=7/10 (70.00%) combined=25/30 (83.33%)",
+            ]
+        )
+    )
+
+    assert summary["grouped_coverage"] == {
+        "overall": {
+            "file_count": 10,
+            "statement": {"covered": 80, "total": 100, "percent": 80.0},
+            "branch": {"covered": 35, "total": 50, "percent": 70.0},
+            "combined": {"covered": 115, "total": 150, "percent": 76.67},
+        },
+        "data_cache": {
+            "file_count": 2,
+            "statement": {"covered": 18, "total": 20, "percent": 90.0},
+            "branch": {"covered": 7, "total": 10, "percent": 70.0},
+            "combined": {"covered": 25, "total": 30, "percent": 83.33},
+        },
     }
 
 

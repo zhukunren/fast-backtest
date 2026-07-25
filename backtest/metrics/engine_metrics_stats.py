@@ -199,7 +199,7 @@ def _compute_benchmark_return(close_arr: np.ndarray) -> float:
 
 
 def _build_benchmark_daily_from_close(close_arr: np.ndarray) -> np.ndarray:
-    benchmark_daily_arr = np.zeros(len(close_arr), dtype="float64")
+    benchmark_daily_arr: np.ndarray = np.zeros(len(close_arr), dtype="float64")
     if len(close_arr) > 1:
         prev_close = close_arr[:-1]
         valid = prev_close != 0

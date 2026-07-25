@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Protocol, cast
 
 import pandas as pd
 
@@ -17,7 +18,7 @@ from .engine_batch_worker import (
 from .pipeline_result import BatchBacktestResult
 
 
-def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
+def _unique_warmup_shortfalls(*groups: Sequence[object]) -> list[dict]:
     uniq: dict[str, dict] = {}
     for group in groups:
         for item in group:
@@ -129,7 +130,7 @@ def _run_serial_batch_results(
     quiet_run: bool,
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: Callable[..., object],
     serial_strategy,
     single_stock_run_kwargs: dict,
 ):
@@ -155,7 +156,7 @@ def _run_parallel_batch_results(
     batch_size,
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: Callable[..., object],
     strategy_module_name: str,
     session_token: str,
     runtime_flags,
@@ -242,11 +243,11 @@ class BatchResultAccumulator:
             self.all_results.append(summary)
             sig = item.get("signal_df")
             if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                signal_code = item.get("stock_code") or sig["stock_code"].iloc[0]
+                signal_code = cast(str, item.get("stock_code") or sig["stock_code"].iloc[0])
                 self.signal_frames[signal_code] = sig
             price_df = item.get("price_df")
             if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                price_code = item.get("stock_code")
+                price_code = cast(str, item.get("stock_code"))
                 self.price_frames[price_code] = price_df
             return
 
