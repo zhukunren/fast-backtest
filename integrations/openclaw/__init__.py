@@ -1,4 +1,4 @@
-"""OpenClaw integration adapters."""
+"""Deprecated OpenClaw compatibility adapters."""
 
 from .runtime import (
     build_health_report,

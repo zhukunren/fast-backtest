@@ -22,6 +22,10 @@ from integrations.openclaw.runtime import (
     run_validation,
     scaffold_strategy_module,
 )
+from integrations.deprecated_compatibility import (
+    OPENCLAW_HTTP_ROUTES,
+    with_deprecation_metadata,
+)
 
 
 _EXECUTION_PATHS = frozenset({"/validate", "/backtest", "/workflow/full"})
@@ -45,6 +49,12 @@ def _require_text(payload: dict[str, Any], name: str) -> str:
 
 
 def _dispatch_request(method: str, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    if (method, path) not in OPENCLAW_HTTP_ROUTES:
+        return HTTPStatus.NOT_FOUND, {
+            "ok": False,
+            "error": f"unsupported route: {method} {path}",
+        }
+
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, build_health_report()
 
@@ -86,10 +96,12 @@ def _dispatch_request(method: str, path: str, payload: dict[str, Any]) -> tuple[
         )
         return (HTTPStatus.OK if result.get("ok") else HTTPStatus.BAD_REQUEST), result
 
-    return HTTPStatus.NOT_FOUND, {
-        "ok": False,
-        "error": f"unsupported route: {method} {path}",
-    }
+    raise AssertionError(f"declared compatibility route is not dispatched: {method} {path}")
+
+
+def _finalize_response(response: tuple[int, dict[str, Any]]) -> tuple[int, dict[str, Any]]:
+    status_code, payload = response
+    return status_code, with_deprecation_metadata(payload)
 
 
 def dispatch_request(method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
@@ -97,18 +109,23 @@ def dispatch_request(method: str, path: str, payload: dict[str, Any] | None = No
     normalized_payload = payload or {}
     requires_execution_slot = normalized_method == "POST" and path in _EXECUTION_PATHS
     if not requires_execution_slot:
-        return _dispatch_request(normalized_method, path, normalized_payload)
+        return _finalize_response(_dispatch_request(normalized_method, path, normalized_payload))
 
     if not _EXECUTION_SLOT.acquire(blocking=False):
-        return HTTPStatus.CONFLICT, {
-            "ok": False,
-            "status": "busy",
-            "error_code": "session_busy",
-            "error": "another validation or backtest session is already running",
-            "retryable": True,
-        }
+        return _finalize_response(
+            (
+                HTTPStatus.CONFLICT,
+                {
+                    "ok": False,
+                    "status": "busy",
+                    "error_code": "session_busy",
+                    "error": "another validation or backtest session is already running",
+                    "retryable": True,
+                },
+            )
+        )
     try:
-        return _dispatch_request(normalized_method, path, normalized_payload)
+        return _finalize_response(_dispatch_request(normalized_method, path, normalized_payload))
     finally:
         _EXECUTION_SLOT.release()
 
@@ -117,7 +134,8 @@ class OpenClawRequestHandler(BaseHTTPRequestHandler):
     server_version = "OpenClawLocalAdapter/1.0"
 
     def _write_json(self, status_code: int, payload: dict[str, Any]) -> None:
-        body = json.dumps(payload, ensure_ascii=True, sort_keys=True).encode("utf-8")
+        response = with_deprecation_metadata(payload)
+        body = json.dumps(response, ensure_ascii=True, sort_keys=True).encode("utf-8")
         self.send_response(int(status_code))
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

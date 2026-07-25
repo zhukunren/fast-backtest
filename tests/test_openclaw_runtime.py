@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from integrations.openclaw import runtime as openclaw_runtime
+from integrations.deprecated_compatibility import build_deprecation_metadata
 from tests_support.run_result_factory import curve_result, signal_artifacts
 
 
@@ -186,4 +187,8 @@ def test_emit_json_prints_ascii_json(capsys) -> None:
     openclaw_runtime.emit_json({"ok": True, "value": 1})
     payload = json.loads(capsys.readouterr().out)
 
-    assert payload == {"ok": True, "value": 1}
+    assert payload == {
+        "ok": True,
+        "value": 1,
+        "deprecation": build_deprecation_metadata(),
+    }

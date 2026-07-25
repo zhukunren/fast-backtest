@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from integrations.deprecated_compatibility import with_deprecation_metadata
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -347,7 +349,8 @@ def parse_override_items(items: list[str]) -> dict[str, Any]:
 
 
 def emit_json(payload: dict[str, Any]) -> None:
-    print(json.dumps(_json_safe(payload), ensure_ascii=True, indent=2, sort_keys=True))
+    enriched = with_deprecation_metadata(payload)
+    print(json.dumps(_json_safe(enriched), ensure_ascii=True, indent=2, sort_keys=True))
 
 
 __all__ = [

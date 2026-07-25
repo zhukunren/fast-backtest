@@ -26,6 +26,7 @@ from integrations.agent_runtime.promote import (
     parse_evidence_ref_items,
     promote_candidate,
 )
+from integrations.deprecated_compatibility import with_deprecation_metadata
 
 
 SERVER_NAME = "agent_runtime_mcp"
@@ -296,22 +297,22 @@ def _text_content(payload: dict[str, Any]) -> str:
 
 
 def _success_response(request_id: Any, result: dict[str, Any]) -> dict[str, Any]:
-    return {
+    return with_deprecation_metadata({
         "jsonrpc": "2.0",
         "id": request_id,
         "result": result,
-    }
+    })
 
 
 def _error_response(request_id: Any, code: int, message: str) -> dict[str, Any]:
-    return {
+    return with_deprecation_metadata({
         "jsonrpc": "2.0",
         "id": request_id,
         "error": {
             "code": int(code),
             "message": str(message),
         },
-    }
+    })
 
 
 def handle_request(request: dict[str, Any]) -> dict[str, Any]:
@@ -353,7 +354,7 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             return _error_response(request_id, -32602, "tool arguments must be a JSON object")
         try:
-            payload = dispatch_tool_call(tool_name, arguments)
+            payload = with_deprecation_metadata(dispatch_tool_call(tool_name, arguments))
         except ValueError as exc:
             return _error_response(request_id, -32602, str(exc))
         except Exception as exc:  # pragma: no cover - defensive runtime path

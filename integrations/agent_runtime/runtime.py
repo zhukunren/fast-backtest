@@ -876,7 +876,7 @@ def parse_override_items(items: list[str]) -> dict[str, Any]:
 
 
 def emit_json(payload: dict[str, Any]) -> None:
-    print(json.dumps(openclaw_runtime._json_safe(payload), ensure_ascii=True, indent=2, sort_keys=True))
+    openclaw_runtime.emit_json(payload)
 
 
 __all__ = [
