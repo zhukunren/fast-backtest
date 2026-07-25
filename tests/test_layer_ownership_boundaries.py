@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import ast
+import inspect
 from pathlib import Path
 
-from tests.test_import_boundaries import _assert_no_forbidden_import_prefixes
+from tests.test_import_boundaries import (
+    _assert_no_forbidden_import_prefixes,
+    _imported_modules,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,3 +62,71 @@ def test_low_level_netvalue_and_evaluation_do_not_dispatch_on_engine_names() -> 
                 violations.append(f"{path.relative_to(ROOT)} -> {found}")
 
     assert violations == []
+
+
+def test_web_holdings_projection_modules_keep_one_way_dependencies() -> None:
+    common_imports = _imported_modules(ROOT / "web" / "holdings" / "common.py")
+    broker_imports = _imported_modules(ROOT / "web" / "holdings" / "broker.py")
+    slot_like_imports = _imported_modules(ROOT / "web" / "holdings" / "slot_like.py")
+
+    assert common_imports.isdisjoint(
+        {
+            "web.holdings.broker",
+            "web.holdings.slot_like",
+        }
+    )
+    assert "web.holdings.slot_like" not in broker_imports
+    assert "web.holdings.broker" not in slot_like_imports
+
+
+def test_web_holdings_package_has_no_compatibility_reexports() -> None:
+    package_path = ROOT / "web" / "holdings" / "__init__.py"
+    tree = ast.parse(package_path.read_text(encoding="utf-8"))
+
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    assigned_names = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (
+            node.targets if isinstance(node, ast.Assign) else (node.target,)
+        )
+        if isinstance(target, ast.Name)
+    }
+
+    assert imports == []
+    assert "__all__" not in assigned_names
+
+
+def test_web_holdings_implementation_files_stay_below_500_lines() -> None:
+    relative_paths = (
+        Path("web/export_holdings.py"),
+        Path("web/holdings/broker.py"),
+        Path("web/holdings/common.py"),
+        Path("web/holdings/slot_like.py"),
+    )
+
+    line_counts = {
+        path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines())
+        for path in relative_paths
+    }
+
+    assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
+
+
+def test_web_exporter_keeps_daily_holdings_public_entrypoint_stable() -> None:
+    from web import exporter
+
+    signature = inspect.signature(exporter.build_daily_holdings_payload)
+    parameters = signature.parameters
+
+    assert list(parameters) == ["artifacts", "initial_asset_hint"]
+    assert parameters["artifacts"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    assert parameters["artifacts"].default is inspect.Parameter.empty
+    assert parameters["initial_asset_hint"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["initial_asset_hint"].default is None
+    assert "build_daily_holdings_payload" in exporter.__all__
