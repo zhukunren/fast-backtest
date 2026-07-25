@@ -781,7 +781,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-21 Web insights | completed | `4f9fde1` | 相关回归 `79 passed`；边界 `66 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `66` 个 / `50,919` 行，下一项 `WP-22` |
 | WP-22 run protocol artifacts | completed | `fae6d83` | 协议/边界 `88 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `65` 个 / `49,998` 行，下一项 `WP-23` |
 | WP-23 market_data 内部收口 | completed | `f6d3cc3` | data 回归 `184 passed`；runtime footprint；offline/perf/hotpath；债务审计 | Phase 2 累计减少 4 个大文件，下一项 `WP-30` |
-| WP-30 engine metrics | pending |  |  |  |
+| WP-30 engine metrics | completed | `a71d2b1` | metrics 回归 `28 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 54 行，复杂度降至 `40 / 200 / 29`，下一项 `WP-31` |
 | WP-31 slot broker | pending |  |  |  |
 | WP-32 batch orchestration | pending |  |  |  |
 | WP-33 allocation state machine | pending |  |  |  |
@@ -1172,6 +1172,34 @@ python -m pytest tests/test_read_daily_aliases.py tests/test_read_thsindex_fallb
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-30 engine metrics trade ops 拆分记录
+
+- 实现 commit：`a71d2b1a6515de265ac422fa7a36cbcdf3a9d3f0`。summary 纯函数迁入既有
+  `engine_metrics_stats.py`，trade ops 通过 `_PreparedTradeInputs` 和 `_StopLossBuildResult`
+  明确只读输入、状态机结果与诊断计数。
+- `build_trades_result_from_signals` 收口为 prepare、regular/stop-loss branch、project 三段的
+  54 行编排；单文件 Ruff C901 `<=12`。普通交易窗、止损优先级/阈值、末仓结算、原因文本、
+  schema、警告顺序及 `direction_override` index/name/触发位置保持不变。
+- metrics characterization、execution semantics、summary、stop-loss equity 和 runtime footprint
+  回归 `28 passed`；offline smoke、hotpath 四项和固定 `2025-05-16` TopN 通过。
+- 复杂度审计从 `41` 个 / excess `214` / max `29` 收紧为 `40` 个 / excess `200` /
+  max `29`。trade ops 为 492 行，维护性保持 `64` 个 / `49,035` 行。性能 smoke comparison
+  `0.037s`、峰值 RSS `90.7MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_153911_029739.json`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_engine_metrics_trade_ops_characterization.py tests/test_execution_semantics.py tests/test_engine_metrics_summary_only.py tests/test_stop_loss_equity_curve.py tests/test_runtime_import_footprint.py -q
+python -m ruff check backtest/metrics/engine_metrics_trade_ops.py --select C901 --config "lint.mccabe.max-complexity=12"
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```

@@ -14,7 +14,7 @@ Last verified: 2026-07-25
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
 | 500 行存量 | 64 个 / 49,035 行 | 精确棘轮，只能下降 |
-| 复杂度 15 存量 | 41 个 / excess 214 / max 29 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 40 个 / excess 200 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -33,6 +33,10 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把
 预算抬到新的实测值。
 
+`WP-30` 将 `build_trades_result_from_signals` 从 C901 `29` 收口为 54 行的四阶段编排，
+复杂度存量同步降至 `40` 个 / excess `200` / max `29`；trade-ops 文件保持低于 500 行，
+未以复杂度改善换取文件债务回升。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -43,8 +47,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-30` 拆分 engine metrics trade ops 与止损状态机。
-2. `WP-31` 至 `WP-33` 拆分 slot-broker、batch 和 allocator 核心状态机。
+1. `WP-31` 拆分 slot-broker risk fills 状态机。
+2. `WP-32`、`WP-33` 拆分 batch orchestration 和 allocator 状态机。
 3. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 

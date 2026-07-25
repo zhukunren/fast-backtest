@@ -138,6 +138,8 @@ SignalDecisionPipeline
 - `FAST_PIPELINE=1` 下结果通过 dataclass 传递，不把结果镜像进缓存，也不发布 result generation。
 - mode-specific 重依赖延迟导入。
 - `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
+- metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
+  summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
   alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
