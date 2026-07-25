@@ -38,6 +38,7 @@ OPTIONAL_MODULES = {
     "backtest.netvalue.cash_quotes",
     "backtest.single_runner",
     "backtest.slot_broker",
+    "backtest.slot_broker_risk_fills",
     "backtest.static_allocation",
 }
 LEGACY_RUNTIME_MODULE_BUDGET = 117
