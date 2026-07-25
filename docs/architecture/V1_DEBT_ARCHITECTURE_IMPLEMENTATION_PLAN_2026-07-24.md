@@ -782,7 +782,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-22 run protocol artifacts | completed | `fae6d83` | 协议/边界 `88 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `65` 个 / `49,998` 行，下一项 `WP-23` |
 | WP-23 market_data 内部收口 | completed | `f6d3cc3` | data 回归 `184 passed`；runtime footprint；offline/perf/hotpath；债务审计 | Phase 2 累计减少 4 个大文件，下一项 `WP-30` |
 | WP-30 engine metrics | completed | `a71d2b1` | metrics 回归 `28 passed`；offline/perf/hotpath/TopN；债务审计 | 顶层 54 行，复杂度降至 `40 / 200 / 29`，下一项 `WP-31` |
-| WP-31 slot broker | pending |  |  |  |
+| WP-31 slot broker | completed | `6c8ac0a` | slot/cash 回归 `46 passed`；offline/perf/hotpath/TopN；债务审计 | facade 213 行，复杂度降至 `39 / 188 / 29`，下一项 `WP-32` |
 | WP-32 batch orchestration | pending |  |  |  |
 | WP-33 allocation state machine | pending |  |  |  |
 | WP-40 coverage/Mypy | pending |  |  |  |
@@ -1196,6 +1196,33 @@ python tools/audit_complexity.py
 ```powershell
 python -m pytest tests/test_engine_metrics_trade_ops_characterization.py tests/test_execution_semantics.py tests/test_engine_metrics_summary_only.py tests/test_stop_loss_equity_curve.py tests/test_runtime_import_footprint.py -q
 python -m ruff check backtest/metrics/engine_metrics_trade_ops.py --select C901 --config "lint.mccabe.max-complexity=12"
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
+```
+
+### WP-31 slot broker risk fills 拆分记录
+
+- 实现 commit：`6c8ac0a4b137702db700f3e0d4e03532abd2f0ac`。公开模块保留延迟 facade，
+  专用 `slot_broker_risk_fills.py` 引入 `_RiskDayContext` 与 `_SlotShadowState`，默认
+  legacy 路径仍不加载 slot-broker 可选模块。
+- strategy fills 规范化/replay、每日 desired quantities、risk note、affordable buy 和单笔
+  risk delta 已分离；已发生成交统一推进 shadow cash/shares 与 order id，跳过成交不推进状态。
+- characterization、slot engine、cash regression、broker edge 与 runtime footprint 联合回归
+  `46 passed`；offline smoke、hotpath 四项和固定 `2025-05-16` TopN 通过。
+- facade 从 534 行降至 213 行，专用实现为 498 行；500 行存量降至 `63` 个 / `48,501`
+  行，复杂度降至 `39` 个 / excess `188` / max `29`，运行时模块预算保持 `117`。
+  性能 smoke comparison `0.038s`、峰值 RSS `90.3MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_155123_372241.json`。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_slot_broker_characterization.py tests/test_slot_broker_engine.py tests/test_slot_cash_regressions.py tests/test_broker_edge_regressions.py tests/test_runtime_import_footprint.py -q
+python -m ruff check backtest/slot_broker_risk_fills.py --select C901 --config "lint.mccabe.max-complexity=12"
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py

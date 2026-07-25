@@ -140,6 +140,8 @@ SignalDecisionPipeline
 - `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
 - metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
+- slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
+  风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
   alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
