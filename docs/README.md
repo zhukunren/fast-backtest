@@ -11,7 +11,6 @@ Last verified: 2026-07-25
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
-- `docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md` - 当前唯一活动清债计划；`WP-00` 至 `WP-42` 已完成，下一项为最终验收 `WP-43`。
 
 ## 运行与验证
 
@@ -34,7 +33,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ## 分类索引
 
-- `docs/architecture/README.md` - 当前架构、维护性债务和活动实施计划。
+- `docs/architecture/README.md` - 当前架构、维护性债务和长期约束。
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
 - `docs/agent/README.md` - Codex-only 策略工作流及兼容入口边界。
 - `docs/public/README.md` - `jshs` 公开包文档。

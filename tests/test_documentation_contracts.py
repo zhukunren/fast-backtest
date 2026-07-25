@@ -45,7 +45,6 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
-    ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
     ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
     ROOT / "web" / "README.md",
@@ -61,6 +60,7 @@ RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
     ROOT / "docs" / "architecture" / "REPOSITORY_SLIM_BOUNDARY_2026-05-26.md",
+    ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
     ROOT / "web" / "docs" / "WEB_CACHE_GENERATION_PLAN_2026-07-16.md",
 )
 ACTIVE_AGENT_DOC_NAMES = {
@@ -118,7 +118,6 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         "`docs/PRODUCT_BOUNDARY.md`",
         "`docs/handbook.md`",
         "`docs/architecture/CURRENT_ARCHITECTURE.md`",
-        "`docs/architecture/V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md`",
         "`tools/README.md`",
         "`web/README.md`",
     ):
@@ -128,6 +127,8 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+    assert "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md" not in docs_index
+    assert "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md" not in architecture_index
 
 
 def test_active_agent_doc_surface_stays_bounded() -> None:
@@ -211,7 +212,6 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
         ROOT / "docs" / "handbook.md",
         ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
         ROOT / "docs" / "architecture" / "README.md",
-        ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
         ROOT / "docs" / "validation" / "pydantic.md",
     )
     for path in allowed_files:

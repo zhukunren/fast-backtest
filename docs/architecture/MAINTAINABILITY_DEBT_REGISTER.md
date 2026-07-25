@@ -4,8 +4,7 @@ Status: active
 Last verified: 2026-07-25
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
-见 `CURRENT_ARCHITECTURE.md`，实施顺序见
-`V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md`。
+见 `CURRENT_ARCHITECTURE.md`。
 
 ## 当前棘轮
 
@@ -26,10 +25,10 @@ coverage `76.59%`、`identity_stable=true`；维护性和复杂度结构化证�
 logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后，500 行存量总行数降至
 `53,049`；`WP-20` 将 `web/export_holdings.py` 拆为三个低于 500 行的职责模块后，存量降至
 `67` 个 / `51,948` 行；`WP-21` 将 `web/library_insights.py` 拆为四个低于 500 行的职责
-模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据记录在活动实施计划。
+模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据由 Git 历史保存。
 `WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
 `65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
-存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据记录在活动实施计划。dirty worktree 的
+存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。dirty worktree 的
 即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把
 预算抬到新的实测值。
 
@@ -49,8 +48,8 @@ orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并�
 24 行；allocator 从 1,100 行降至 1,044 行，复杂度降至 `37` 个 / excess `164` / max `29`，
 Phase 3 四个目标函数全部退出 advisory 热点。
 
-`WP-40` 将 320 个 tracked 产品 Python 文件固定为 289 个六组 coverage 成员和 31 个具名
-排除项；fresh overall combined baseline 为 `31,014 / 41,067 = 75.52%`，全局 75% 门槛未降低，
+`WP-40` 建立六组 coverage 清单；当前 321 个 tracked 产品 Python 文件归为 290 个六组成员和
+31 个具名排除项；fresh overall combined baseline 为 `31,014 / 41,067 = 75.52%`，全局 75% 门槛未降低，
 下一目标保持 80%。六组 combined baseline 分别为 contracts `72.93%`、data/cache `77.82%`、
 execution/netvalue/trading `79.61%`、orchestration/allocation `80.75%`、strategies runtime/static
 `47.86%`、Web backend `75.35%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
@@ -67,6 +66,11 @@ source；5 个 Web-only 策略与 admin uploads 明确不受管理。发布器�
 HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得新增静态或 literal dynamic
 兼容导入。该包未增加兼容能力，500 行、复杂度和运行时模块棘轮均未变化。
 
+`WP-43` 为 immutable full-gate 报告增加 opt-in `--require-topn-slice` 校验；启用后缺失
+`topn_slice` 的报告不能成为证据。`grouped_coverage_audit`、`v1_progressive_type_check` 和
+`strategy_snapshot_publication` 已属于 required steps，不重复执行第二套门禁。最终候选仍必须满足
+同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。
+
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
@@ -77,7 +81,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-43` 执行 clean HEAD 最终验收和文档收口。
+本轮 V1 架构清债无 pending 工作包。继续保持当前精确棘轮；新债务或回归按下述规则重开，
+不恢复已完成计划。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

@@ -264,6 +264,17 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out "o
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
 ```
 
+需要把固定 `2025-05-16` TopN 纳入同 SHA 本地证据时，两端开关必须成对启用：
+
+```powershell
+$fullGateSha = git rev-parse HEAD
+python tools/full_quality_gate.py --profile ci --include-web-build --include-topn-slice --json-out "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build --require-topn-slice
+```
+
+TopN 输入来自本地运行时数据且不写入报告 hash，因此只属于 offline engineering smoke；它不替代
+真实数据 A/B、配对 RSS 或资金生产认证。clean checkout 缺少该输入时不在 CI 强制启用。
+
 `--include-web-build` 会在 `web/frontend` 依次运行 `npm run test:unit`、`npm run build`，再从
 仓库根执行 bundle audit；三项均为 required step。前端单测对首批稳定白名单启用逐文件
 statements `90%`、branches `80%` 门槛，coverage 报告写入
@@ -280,7 +291,8 @@ CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖�
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
 当前 overall combined baseline 为 `75.52%`，下一目标为 80%；execution/netvalue/trading 与
 config/contracts 的 branch 下一目标为 70%。类型门禁依次执行 15 文件渐进 Mypy、13 文件严格
-V1 contract Mypy 和 `src/jshs` 公共包 Mypy。
+V1 contract Mypy 和 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
+snapshot publication；CI/full 报告把分组 coverage 和渐进 Mypy 作为 required steps。
 
 结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由
 `worktree_stability` 步骤硬失败。只有 SHA 绑定、起止 clean、identity stable 且 required steps
