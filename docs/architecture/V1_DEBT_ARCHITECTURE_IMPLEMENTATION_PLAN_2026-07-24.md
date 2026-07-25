@@ -780,7 +780,7 @@ python tools/full_quality_gate.py --profile ci --include-web-build --json-out ou
 | WP-20 Web holdings | completed | `8fe93fa` | Web/边界 `187 passed`；offline/perf smoke；维护性和复杂度审计 | 500 行存量降至 `67` 个 / `51,948` 行，下一项 `WP-21` |
 | WP-21 Web insights | completed | `4f9fde1` | 相关回归 `79 passed`；边界 `66 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `66` 个 / `50,919` 行，下一项 `WP-22` |
 | WP-22 run protocol artifacts | completed | `fae6d83` | 协议/边界 `88 passed`；offline/perf smoke；债务审计 | 500 行存量降至 `65` 个 / `49,998` 行，下一项 `WP-23` |
-| WP-23 market_data 内部收口 | pending |  |  |  |
+| WP-23 market_data 内部收口 | completed | `f6d3cc3` | data 回归 `184 passed`；runtime footprint；offline/perf/hotpath；债务审计 | Phase 2 累计减少 4 个大文件，下一项 `WP-30` |
 | WP-30 engine metrics | pending |  |  |  |
 | WP-31 slot broker | pending |  |  |  |
 | WP-32 batch orchestration | pending |  |  |  |
@@ -1145,6 +1145,35 @@ python tests/test_offline_smoke.py
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 python tools/perf_smoke.py
+```
+
+### WP-23 market_data 内部收口记录
+
+- 实现 commit：`f6d3cc37ee268d0901dc9a36f89a99c0c00d2525`。`data/market_data.py`
+  从 959 行收口至 479 行，并保持六个公开 reader 的参数顺序、默认值及 keyword-only `cfg`
+  合同不变。
+- 新增 414 行的 `market_data_mysql.py`，以 frozen/slots `_MysqlReadContext` 统一数据库、代码
+  标签/值和日期窗口；纯列/query helper 迁入 `market_data_frames.py`，local availability 与
+  local L2 bundle 分别归入既有 local/L2 模块。所有实现文件均低于 500 行。
+- 删除仅被 facade eager import 的 `preload_support.py` 并内联 iterator，再 eager import 新 MySQL
+  模块，运行时模块一出一进，legacy footprint 保持 `117`。MySQL/THS/OHLCV fallback、异常文本/
+  分类、候选顺序、trade_date 排序及 facade private patch seam 保持不变。
+- data 扩展回归 `184 passed`，根线程 facade/边界复核 `138 passed`，runtime footprint、Ruff、
+  offline smoke 和 hotpath 四项通过。维护性审计从 `65` 个 / `49,998` 行收紧至
+  `64` 个 / `49,035` 行；复杂度保持 `41` 个 / excess `214` / max `29`。
+- 性能 smoke comparison `0.037s`、峰值 RSS `90.0MiB`，证据为
+  `output/tools/perf_smoke/perf_smoke_20260725_132845_090075.json`。Phase 2 已相对 WP-00
+  累计减少四个 500 行产品文件；按用户节时范围未在此处重复 full gate，最终由 WP-43 收口。
+
+验证命令：
+
+```powershell
+python -m pytest tests/test_read_daily_aliases.py tests/test_read_thsindex_fallback.py tests/test_read_ohlcv_fallback.py tests/test_thsindex_member_contract.py tests/test_thsindex_local_source.py tests/test_preload_ohlcv_frames.py tests/test_import_boundaries.py tests/test_runtime_import_footprint.py tests/test_layer_ownership_boundaries.py -q
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+python tools/hotpath_smoke.py
+python tools/audit_maintainability.py
+python tools/audit_complexity.py
 ```
 
 ---

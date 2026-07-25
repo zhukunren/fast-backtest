@@ -13,7 +13,7 @@ Last verified: 2026-07-25
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 65 个 / 49,998 行 | 精确棘轮，只能下降 |
+| 500 行存量 | 64 个 / 49,035 行 | 精确棘轮，只能下降 |
 | 复杂度 15 存量 | 41 个 / excess 214 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
@@ -28,7 +28,8 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 `67` 个 / `51,948` 行；`WP-21` 将 `web/library_insights.py` 拆为四个低于 500 行的职责
 模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据记录在活动实施计划。
 `WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
-`65` 个 / `49,998` 行。对应 clean SHA 和验证证据记录在活动实施计划。dirty worktree 的
+`65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
+存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据记录在活动实施计划。dirty worktree 的
 即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把
 预算抬到新的实测值。
 
@@ -42,8 +43,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-1. `WP-23` 收口 `data/market_data.py` 的 MySQL 读取上下文和内部职责。
-2. `WP-30` 至 `WP-33` 拆分四个核心交易与编排函数。
+1. `WP-30` 拆分 engine metrics trade ops 与止损状态机。
+2. `WP-31` 至 `WP-33` 拆分 slot-broker、batch 和 allocator 核心状态机。
 3. 四个核心函数：engine metrics、slot-broker risk fills、batch orchestration、allocation state machine。
 4. 分组覆盖率、渐进 Mypy、策略源码单向发布和 deprecated compatibility 审计。
 

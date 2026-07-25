@@ -40,7 +40,11 @@ main.py
 - `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
 - `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
 - `backtest/artifacts/`：活动 artifact catalog、release 隔离的 generation staging/publish、完整性 reader 和 current 指针回切。
-- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留 reader facade/MySQL 编排，`market_data_l2.py` 独立拥有 Parquet L2 policy、窗口校验与缓存 IO。
+- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
+  `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
+  `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
+  policy、窗口校验与缓存 IO。原 `preload_support` iterator 已内联 facade，以一出一进保持运行时
+  模块预算不变。
 - `core/`：通用基础设施，不反向依赖 app/backtest/web/data。
 - `trading/`：市场规则和信号 guardrails。
 - `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
