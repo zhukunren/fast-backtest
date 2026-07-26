@@ -7,6 +7,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 
+from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.runner import run_broker_portfolio
 from backtest.decisions import SignalDecision
 from backtest.evaluation.assess import (
@@ -58,6 +59,14 @@ class BrokerPreset:
             logger=request.services.logger,
         )
         risk_orders_df = build_slot_broker_risk_orders(broker_result.risk_fills_df)
+        runtime_config = request.engine_spec.runtime_config
+        cost_summary_df = build_broker_cost_summary(
+            merged_df=broker_result.merged_df,
+            fills_df=broker_result.fills_df,
+            risk_fills_df=broker_result.risk_fills_df,
+            initial_capital=float(runtime_config.portfolio.initial_capital),
+            cost_cfg=runtime_config.transaction_cost,
+        )
         execution = LedgerExecutionArtifacts(
             equity_curve=broker_result.merged_df,
             orders_df=broker_result.orders_df,
@@ -69,6 +78,7 @@ class BrokerPreset:
             daily_position_snapshots=broker_result.daily_position_snapshots,
             trade_segments_df=trade_segments_df,
             trade_segments_summary_df=trade_segments_summary_df,
+            cost_summary_df=cost_summary_df,
         )
         return EngineResult(
             engine_id=self.engine_id,

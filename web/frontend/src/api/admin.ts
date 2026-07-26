@@ -1,3 +1,5 @@
+import { withAdminToken } from './admin-auth'
+
 export interface MaintenanceTaskResult {
   task?: string
   label?: string
@@ -109,11 +111,10 @@ export class AdminApiError extends Error {
 }
 
 function adminHeaders(token: string, includeContentType = false): HeadersInit {
-  return {
+  return withAdminToken({
     Accept: 'application/json',
     ...(includeContentType ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { 'X-Web-Admin-Token': token } : {}),
-  }
+  }, token)
 }
 
 async function readPayload(response: Response): Promise<Record<string, unknown> | null> {

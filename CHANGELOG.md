@@ -7,6 +7,8 @@ once it leaves alpha.
 
 ## [Unreleased]
 
+## [0.1.0a1] - 2026-07-26
+
 ### Added
 
 - Initial `src/jshs` public package alpha with `Strategy`, `Backtest`, `Broker`,
@@ -62,6 +64,13 @@ once it leaves alpha.
   and PyPI publishing explicit.
 - Public data and strategy validation now reject ambiguous invalid inputs with
   `DataError` or `StrategyError`.
+- Public package metadata and exported repositories now use a standalone package
+  README, while wheel and sdist audits enforce explicit member allowlists.
+- Release version checks now reject reuse of an existing `v<version>` tag when
+  its peeled commit differs from the candidate `HEAD`.
+- Full-gate evidence now uses portable schema v2 with Python executable
+  fingerprints, portable temporary and TopN references, and recursive host-path
+  rejection before a report can be promoted.
 
 ### Fixed
 
@@ -72,6 +81,9 @@ once it leaves alpha.
   the baseline or regression tolerance.
 - Public backtests retain a position when a pending sell cannot execute because
   the next daily bar is absent, instead of dropping the holding without a fill.
+- Public strategies can reorder rows but cannot mutate input keys or OHLCV data;
+  missing current bars are valued from the latest known close.
+- Public broker configuration rejects non-numeric and non-finite values.
 
 ## [0.1.0a0] - 2026-06-19
 

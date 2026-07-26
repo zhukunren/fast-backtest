@@ -45,6 +45,7 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
+    ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md",
     ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
     ROOT / "web" / "README.md",
@@ -127,8 +128,47 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+    assert "`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`" in docs_index
+    assert "`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`" in architecture_index
     assert "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md" not in docs_index
     assert "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md" not in architecture_index
+
+
+def test_v1_debt_closeout_has_persistent_evidence_contract() -> None:
+    _require_full_workspace()
+    closeout = _read(
+        ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md"
+    )
+
+    assert "v1-debt-architecture-closeout-2026-07-25" in closeout
+    assert "annotated Git tag" in closeout
+    assert "git for-each-ref" in closeout
+    for classification in (
+        "completed_offline_engineering_evidence",
+        "deferred_external_data",
+        "not_production_capital_certification",
+    ):
+        assert classification in closeout
+
+
+def test_full_release_candidate_requires_commit_bound_structured_evidence() -> None:
+    _require_full_workspace()
+    release_candidate = _read(ROOT / "docs" / "full" / "release_candidate.md")
+
+    for token in (
+        "git status --short",
+        "$fullGateSha = git rev-parse HEAD",
+        "--profile full",
+        "--include-web-build",
+        "--include-topn-slice",
+        "--json-out $fullGateReport",
+        "validate_full_gate_report.py",
+        "--expected-commit $fullGateSha",
+        "--require-web-build",
+        "--require-topn-slice",
+        "identity change",
+    ):
+        assert token in release_candidate
 
 
 def test_active_agent_doc_surface_stays_bounded() -> None:
@@ -231,7 +271,12 @@ def test_web_docs_stay_within_product_boundary() -> None:
     assert "WEB_ADMIN_TOKEN" in readme
     assert "POST /api/admin/strategies/upload" in readme
     assert "可恢复删除" in readme
-    assert "不开放任意命令或未校验文件写入" in readme
+    assert "静态源码风险筛查" in readme
+    assert "不是沙箱" in readme
+    assert "代码执行凭据" in readme
+    assert "明文 HTTP" in readme
+    assert "WEB_SERVE_MODE" in readme
+    assert "Waitress" in readme
     assert "AI 终端" not in readme
     assert "V2 API" not in readme
     assert "CODEX_TERMINAL_BRIDGE" not in docs_index

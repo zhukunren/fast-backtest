@@ -1,0 +1,465 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON_SHA256 = "1" * 64
+PYTHON_SIZE_BYTES = 123
+PYTHON_TOKEN = f"python-sha256:{PYTHON_SHA256}:{PYTHON_SIZE_BYTES}"
+
+
+def _python_identity() -> dict[str, object]:
+    return {
+        "executable": PYTHON_TOKEN,
+        "executable_sha256": PYTHON_SHA256,
+        "executable_size_bytes": PYTHON_SIZE_BYTES,
+        "implementation": "CPython",
+        "version": "3.12.0",
+    }
+
+
+def _load_tool(name: str):
+    path = ROOT / "tools" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+audit_full_release = _load_tool("audit_full_release")
+quality_gate_runtime = _load_tool("quality_gate_runtime")
+full_quality_gate = _load_tool("full_quality_gate")
+
+
+def test_full_quality_gate_runs_microbenchmarks_before_test_suites() -> None:
+    payload = full_quality_gate.run_full_quality_gate(
+        profile="ci",
+        dry_run=True,
+    )
+    names = [step["name"] for step in payload["steps"]]
+
+    assert names.index("perf_smoke") < names.index("boundary_tests")
+    assert names.index("hotpath_smoke") < names.index("boundary_tests")
+    assert names.index("perf_smoke") < names.index("full_v1_tests")
+
+
+def test_full_quality_gate_quick_collects_complete_web_suite() -> None:
+    payload = full_quality_gate.run_full_quality_gate(
+        profile="quick",
+        dry_run=True,
+        skip_perf=True,
+        skip_hotpath=True,
+    )
+    web_step = next(step for step in payload["steps"] if step["name"] == "web_backend_regressions")
+
+    assert web_step["command"][-2:] == ["web/tests", "-q"]
+
+
+def test_full_quality_gate_worktree_hash_disables_git_textconv(monkeypatch) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def _fake_git_bytes(*args: str) -> bytes:
+        calls.append(args)
+        return b""
+
+    monkeypatch.setattr(quality_gate_runtime, "_git_bytes", _fake_git_bytes)
+
+    quality_gate_runtime._dirty_worktree_sha256()
+
+    assert calls[0] == (
+        "diff",
+        "--binary",
+        "--no-ext-diff",
+        "--no-textconv",
+        "HEAD",
+        "--",
+    )
+
+
+def test_full_quality_gate_records_identity_duration_and_test_summary(monkeypatch) -> None:
+    class _Completed:
+        returncode = 0
+        stdout = "86 passed in 1.23s\n"
+        stderr = ""
+
+    monkeypatch.setattr(
+        full_quality_gate,
+        "collect_run_identity",
+        lambda: {
+            "git": {
+                "collection_ok": True,
+                "commit": "abc",
+                "branch": "main",
+                "dirty": False,
+                "status_sha256": "",
+                "worktree_sha256": "",
+            },
+            "python": _python_identity(),
+        },
+    )
+    monkeypatch.setattr(
+        full_quality_gate,
+        "build_gate_commands",
+        lambda **kwargs: [full_quality_gate.GateCommand("tests", ("python", "-m", "pytest"))],
+    )
+    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+
+    payload = full_quality_gate.run_full_quality_gate(profile="quick")
+
+    assert payload["ok"] is True
+    assert payload["identity"]["git"]["commit"] == "abc"
+    assert payload["identity_end"]["git"]["commit"] == "abc"
+    assert payload["identity_stable"] is True
+    assert payload["started_at"]
+    assert payload["finished_at"]
+    assert payload["duration_sec"] >= 0
+    assert payload["steps"][0]["duration_sec"] >= 0
+    assert payload["steps"][0]["summary"] == {"pytest": {"passed": 86}}
+    assert payload["steps"][-1]["name"] == "worktree_stability"
+    assert payload["steps"][-1]["ok"] is True
+
+
+def test_full_quality_gate_fails_when_worktree_changes_during_run(monkeypatch) -> None:
+    class _Completed:
+        returncode = 0
+        stdout = "1 passed in 0.01s\n"
+        stderr = ""
+
+    identities = iter(
+        [
+            {
+                "git": {
+                    "collection_ok": True,
+                    "commit": "abc",
+                    "branch": "main",
+                    "dirty": True,
+                    "status_sha256": "status-a",
+                    "worktree_sha256": "worktree-a",
+                },
+                "python": _python_identity(),
+            },
+            {
+                "git": {
+                    "collection_ok": True,
+                    "commit": "abc",
+                    "branch": "main",
+                    "dirty": True,
+                    "status_sha256": "status-a",
+                    "worktree_sha256": "worktree-b",
+                },
+                "python": _python_identity(),
+            },
+        ]
+    )
+    monkeypatch.setattr(full_quality_gate, "collect_run_identity", lambda: next(identities))
+    monkeypatch.setattr(
+        full_quality_gate,
+        "build_gate_commands",
+        lambda **kwargs: [full_quality_gate.GateCommand("tests", ("python", "-m", "pytest"))],
+    )
+    monkeypatch.setattr(full_quality_gate.subprocess, "run", lambda *args, **kwargs: _Completed())
+
+    payload = full_quality_gate.run_full_quality_gate(profile="quick")
+
+    assert payload["ok"] is False
+    assert payload["status"] == "failed"
+    assert payload["failed_step"] == "worktree_stability"
+    assert payload["identity_stable"] is False
+    stability = payload["steps"][-1]
+    assert stability["name"] == "worktree_stability"
+    assert stability["returncode"] == 1
+    assert stability["summary"]["start_worktree_sha256"] == "worktree-a"
+    assert stability["summary"]["end_worktree_sha256"] == "worktree-b"
+
+
+@pytest.mark.parametrize(
+    "executable",
+    (r"C:\runtime\pypy3.exe", "/opt/runtime/custom-interpreter"),
+)
+def test_portable_command_replaces_current_python_with_nonstandard_basename(
+    executable: str,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(quality_gate_runtime.sys, "executable", executable)
+
+    command = quality_gate_runtime.portable_command(
+        (executable, "-m", "pytest"),
+        python_token=PYTHON_TOKEN,
+    )
+
+    assert command == [PYTHON_TOKEN, "-m", "pytest"]
+
+
+@pytest.mark.parametrize("missing_part", ("collection_ok", "python"))
+def test_identity_collection_requires_explicit_git_and_python_success(missing_part: str) -> None:
+    identity = {
+        "git": {
+            "collection_ok": True,
+            "commit": "a" * 40,
+            "branch": "main",
+            "dirty": False,
+            "status_sha256": "",
+            "worktree_sha256": "",
+        },
+        "python": _python_identity(),
+    }
+    if missing_part == "collection_ok":
+        identity["git"].pop("collection_ok")
+    else:
+        identity.pop("python")
+
+    assert quality_gate_runtime.identity_collection_ok(identity) is False
+
+
+def test_full_quality_gate_summary_extracts_coverage_and_multiple_pytest_states() -> None:
+    summary = full_quality_gate.summarize_command_output(
+        "2 failed, 1373 passed, 4 skipped in 10.0s\nTOTAL 100 20 80%\n"
+    )
+
+    assert summary == {
+        "pytest": {"failed": 2, "passed": 1373, "skipped": 4},
+        "coverage_percent": 80.0,
+    }
+
+
+def test_full_quality_gate_summary_extracts_grouped_raw_coverage_counts() -> None:
+    summary = full_quality_gate.summarize_command_output(
+        "\n".join(
+            [
+                "[OK] grouped coverage: group=overall files=10 statement=80/100 (80.00%) branch=35/50 (70.00%) combined=115/150 (76.67%)",
+                "[OK] grouped coverage: group=data_cache files=2 statement=18/20 (90.00%) branch=7/10 (70.00%) combined=25/30 (83.33%)",
+            ]
+        )
+    )
+
+    assert summary["grouped_coverage"] == {
+        "overall": {
+            "file_count": 10,
+            "statement": {"covered": 80, "total": 100, "percent": 80.0},
+            "branch": {"covered": 35, "total": 50, "percent": 70.0},
+            "combined": {"covered": 115, "total": 150, "percent": 76.67},
+        },
+        "data_cache": {
+            "file_count": 2,
+            "statement": {"covered": 18, "total": 20, "percent": 90.0},
+            "branch": {"covered": 7, "total": 10, "percent": 70.0},
+            "combined": {"covered": 25, "total": 30, "percent": 83.33},
+        },
+    }
+
+
+def test_full_quality_gate_summary_extracts_elapsed_and_process_tree_rss() -> None:
+    summary = full_quality_gate.summarize_command_output(
+        "\n".join(
+            [
+                "[OK] perf_smoke elapsed=1.419s compare=0.051s rss=90.1MiB source=median_sample",
+                "[OK] within tolerance: compare=0.051s baseline=0.054s tol=20.0%",
+                "[OK] RSS within tolerance: compare=90.1MiB baseline=90.1MiB tol=5.0%",
+            ]
+        )
+    )
+
+    assert summary == {
+        "performance": {
+            "elapsed_sec": 1.419,
+            "comparison_elapsed_sec": 0.051,
+            "peak_rss_mib": 90.1,
+            "elapsed_baseline_sec": 0.054,
+            "elapsed_tolerance_pct": 20.0,
+            "rss_baseline_mib": 90.1,
+            "rss_tolerance_pct": 5.0,
+        }
+    }
+
+
+def test_full_quality_gate_emits_non_console_characters_safely(capsys) -> None:
+    full_quality_gate._emit_process_output("replacement: \ufffd", "")
+
+    assert "replacement:" in capsys.readouterr().out
+
+
+def test_full_quality_gate_uses_platform_npm_shim() -> None:
+    payload = full_quality_gate.run_full_quality_gate(
+        profile="quick",
+        dry_run=True,
+        skip_perf=True,
+        skip_hotpath=True,
+        include_web_build=True,
+    )
+    test_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_unit_tests")
+    dependency_step = next(
+        step for step in payload["steps"] if step["name"] == "web_frontend_dependency_audit"
+    )
+    all_source_step = next(
+        step for step in payload["steps"] if step["name"] == "web_frontend_all_source_coverage"
+    )
+    web_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_build")
+    bundle_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_bundle_audit")
+    expected = "npm.cmd" if full_quality_gate.os.name == "nt" else "npm"
+
+    assert test_step["command"] == [expected, "run", "test:unit"]
+    assert test_step["cwd"] == "web/frontend"
+    assert all_source_step["command"] == [expected, "run", "test:coverage:all"]
+    assert all_source_step["cwd"] == "web/frontend"
+    assert web_step["command"] == [expected, "run", "build"]
+    assert web_step["cwd"] == "web/frontend"
+    names = [step["name"] for step in payload["steps"]]
+    assert dependency_step["command"][1:3] == [
+        "tools/audit_frontend_dependencies.py",
+        "--json-out",
+    ]
+    assert names.index("web_frontend_dependency_audit") < names.index("web_frontend_unit_tests")
+    assert names.index("web_frontend_unit_tests") < names.index("web_frontend_all_source_coverage")
+    assert names.index("web_frontend_all_source_coverage") < names.index("web_frontend_build")
+    assert names.index("web_frontend_build") < names.index("web_frontend_bundle_audit")
+    assert bundle_step["command"][-1] == "tools/audit_frontend_bundle.py"
+
+
+def test_full_quality_gate_reports_missing_executable(monkeypatch) -> None:
+    monkeypatch.setattr(
+        full_quality_gate,
+        "build_gate_commands",
+        lambda **kwargs: [full_quality_gate.GateCommand("missing", ("missing-command",))],
+    )
+    monkeypatch.setattr(
+        full_quality_gate.subprocess,
+        "run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("missing-command")),
+    )
+
+    payload = full_quality_gate.run_full_quality_gate(profile="quick")
+
+    assert payload["ok"] is False
+    assert payload["failed_step"] == "missing"
+    assert payload["steps"][0]["returncode"] is None
+    assert "FileNotFoundError" in payload["steps"][0]["error"]
+
+
+def test_full_quality_gate_dry_run_serializes_portable_python_and_temp_paths() -> None:
+    payload = full_quality_gate.run_full_quality_gate(
+        profile="ci",
+        dry_run=True,
+        skip_perf=True,
+        skip_hotpath=True,
+    )
+    python_token = payload["identity"]["python"]["executable"]
+    commands = [step["command"] for step in payload["steps"]]
+
+    assert payload["schema_version"] == 2
+    assert quality_gate_runtime.python_executable_identity(python_token) == python_token
+    assert all(command[0] == python_token for command in commands if command and command[0] != "npm.cmd")
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert str(ROOT) not in serialized
+    assert sys.executable not in serialized
+    assert "gate-tmp://" in serialized
+
+
+def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "full-ci.yml").read_text(encoding="utf-8")
+
+    assert 'python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt' in workflow
+    assert "python -m ruff check" in workflow
+    assert "strategy_library" in workflow
+    assert "python -m mypy src/jshs" in workflow
+    assert "npm ci" in workflow
+    assert "--include-web-build" in workflow
+    assert "--json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json" in workflow
+    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    assert "engine-v2" in workflow
+    assert "engine-v3" in workflow
+    assert workflow.count('python-version: ["3.11", "3.12"]') == 2
+    assert workflow.count("python-version: ${{ matrix.python-version }}") == 2
+
+
+def test_dependabot_covers_all_dependency_surfaces() -> None:
+    config = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+
+    for directory in ("/", "/projects/engine_v2", "/projects/engine_v3"):
+        assert f'directory: "{directory}"' in config
+    assert 'package-ecosystem: "npm"' in config
+    assert 'directory: "/web/frontend"' in config
+
+
+def test_frontend_all_source_coverage_gate_is_fail_closed() -> None:
+    package = json.loads((ROOT / "web" / "frontend" / "package.json").read_text(encoding="utf-8"))
+    config = (ROOT / "web" / "frontend" / "vitest.all.config.ts").read_text(encoding="utf-8")
+
+    assert package["scripts"]["test:coverage:all"] == (
+        "vitest run --config vitest.all.config.ts --coverage"
+    )
+    assert "include: ['src/**/*.{ts,vue}']" in config
+    assert "statements: 60" in config
+    assert "branches: 50" in config
+    assert "functions: 55" in config
+    assert "lines: 60" in config
+    for product_root in ("src/api/**", "src/components/**", "src/features/**", "src/utils/**"):
+        assert product_root not in config
+
+
+def test_all_dependency_install_workflows_use_ci_constraints() -> None:
+    workflow_paths = (
+        ROOT / ".github" / "workflows" / "full-ci.yml",
+        ROOT / ".github" / "workflows" / "public-ci.yml",
+        ROOT / ".github" / "workflows" / "release-artifacts.yml",
+        ROOT / ".github" / "workflows" / "nightly-long-window.yml",
+    )
+
+    for path in workflow_paths:
+        workflow = path.read_text(encoding="utf-8")
+        install_lines = [
+            line.strip() for line in workflow.splitlines() if "pip install" in line and "--upgrade" not in line
+        ]
+        assert install_lines, path
+        assert all("constraints-ci.txt" in line for line in install_lines), (path, install_lines)
+
+
+def test_workflow_actions_are_immutable_and_token_permissions_are_minimal() -> None:
+    workflow_paths = tuple(sorted((ROOT / ".github" / "workflows").glob("*.yml")))
+
+    for path in workflow_paths:
+        workflow = path.read_text(encoding="utf-8")
+        assert "permissions:\n  contents: read" in workflow, path
+        action_lines = [line.strip() for line in workflow.splitlines() if "uses: actions/" in line]
+        assert action_lines, path
+        for line in action_lines:
+            ref = line.split("@", 1)[1].split()[0]
+            assert len(ref) == 40 and all(char in "0123456789abcdef" for char in ref), (
+                path,
+                line,
+            )
+        assert workflow.count("persist-credentials: false") == workflow.count(
+            "uses: actions/checkout@"
+        ), path
+
+
+def test_public_release_workflows_fetch_tags_for_version_collision_checks() -> None:
+    for name in ("public-ci.yml", "release-artifacts.yml"):
+        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        checkout = workflow.index("uses: actions/checkout@")
+        setup_python = workflow.index("uses: actions/setup-python@", checkout)
+        checkout_block = workflow[checkout:setup_python]
+        assert "fetch-depth: 0" in checkout_block, name
+
+
+def test_public_release_workflows_run_zero_budget_python_dependency_audit() -> None:
+    for name in ("public-ci.yml", "release-artifacts.yml"):
+        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        assert "python tools/audit_python_dependencies.py --json-out" in workflow, name
+
+
+def test_nightly_verifies_panel_content_before_long_window() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "nightly-long-window.yml").read_text(encoding="utf-8")
+    manifest_step = workflow.index("--target panel-manifest")
+    long_window_step = workflow.index("python tools/run_long_window_validation.py")
+
+    assert "--input data/panel_cache/stock_daily.parquet" in workflow
+    assert "panel_manifest_audit.json" in workflow
+    assert manifest_step < long_window_step

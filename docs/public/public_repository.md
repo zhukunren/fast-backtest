@@ -20,7 +20,8 @@ The exported repository must contain only these top-level areas:
 - `tools`
 - root governance and packaging files such as `README.md`, `LICENSE`,
   `pyproject.toml`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
-  `ROADMAP.md`, and `MANIFEST.in`
+  `ROADMAP.md`, `MANIFEST.in`, `constraints-ci.txt`, and the machine-readable
+  Python dependency-audit policy
 
 It must not contain internal roots such as `app`, `backtest`, `config`, `core`,
 `data`, `integrations`, `projects`, `strategies`, `strategy_library`,
@@ -35,5 +36,9 @@ Before pushing that repository or branch, run the snapshot smoke command above.
 It verifies linting, type checking, public tests, coverage, hygiene audits,
 sample-data audits, nested export, examples, package build, artifact checks, and
 installed-wheel behavior from the exported tree.
+
+The copied workflows are part of this contract. Their referenced constraints,
+audit policy, audit helpers, and public documentation tests must also be present
+in the exported tree; a source-only export with broken CI is not valid.
 
 Do not push the full internal workspace as the public repository.

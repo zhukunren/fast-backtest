@@ -2,10 +2,29 @@ from __future__ import annotations
 
 import argparse
 import glob
+import stat
 import tarfile
 import zipfile
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
+
+try:
+    from release_artifact_metadata import (
+        EXPECTED_DIST_INFO_ROOT,
+        EXPECTED_SDIST_ROOT,
+        check_artifact_filename,
+        check_wheel_metadata,
+        check_wheel_record,
+    )
+except ModuleNotFoundError:
+    from tools.release_artifact_metadata import (
+        EXPECTED_DIST_INFO_ROOT,
+        EXPECTED_SDIST_ROOT,
+        check_artifact_filename,
+        check_wheel_metadata,
+        check_wheel_record,
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +63,7 @@ REQUIRED_WHEEL_MEMBERS = {
 REQUIRED_SDIST_MEMBERS = {
     "LICENSE",
     "MANIFEST.in",
-    "README.md",
+    "docs/public/package_readme.md",
     "pyproject.toml",
     "examples/quickstart.py",
     "examples/custom_strategy.py",
@@ -61,17 +80,28 @@ REQUIRED_SDIST_MEMBERS = {
     "src/jshs/strategy.py",
     "src/jshs/py.typed",
 }
+ALLOWED_SDIST_INTERNAL_MEMBERS = {"docs/public/package_readme.md"}
 
-BASE_DEPENDENCY_DENYLIST = {
-    "flask",
-    "flask-cors",
-    "matplotlib",
-    "plotly",
-    "pymysql",
-    "sqlalchemy",
-    "tushare",
+ALLOWED_SDIST_BUILD_MEMBERS = {
+    "PKG-INFO",
+    "setup.cfg",
+    "examples/sample_data/README.md",
+    "src/jshs.egg-info/PKG-INFO",
+    "src/jshs.egg-info/SOURCES.txt",
+    "src/jshs.egg-info/dependency_links.txt",
+    "src/jshs.egg-info/entry_points.txt",
+    "src/jshs.egg-info/requires.txt",
+    "src/jshs.egg-info/top_level.txt",
 }
 
+ALLOWED_WHEEL_METADATA_SUFFIXES = {
+    "METADATA",
+    "RECORD",
+    "WHEEL",
+    "entry_points.txt",
+    "licenses/LICENSE",
+    "top_level.txt",
+}
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect built jshs wheel and sdist contents.")
@@ -117,6 +147,7 @@ def resolve_artifacts(raw_paths: Iterable[str]) -> tuple[list[Path], list[str]]:
                 discovered = _artifacts_in_directory(path)
                 if not discovered and not default_scan:
                     failures.append(f"directory contains no jshs artifacts: {path}")
+                failures.extend(_check_directory_artifact_set(path, discovered))
                 artifacts.extend(discovered)
             elif _is_supported_artifact(path):
                 artifacts.append(path)
@@ -130,27 +161,59 @@ def resolve_artifacts(raw_paths: Iterable[str]) -> tuple[list[Path], list[str]]:
 
 
 def inspect_artifact(path: Path) -> list[str]:
+    failures = check_artifact_filename(path)
     if path.name.endswith(".whl"):
-        return inspect_wheel(path)
+        failures.extend(inspect_wheel(path))
+        return failures
     if path.name.endswith(".tar.gz"):
-        return inspect_sdist(path)
-    return [f"unsupported artifact type: {path}"]
+        failures.extend(inspect_sdist(path))
+        return failures
+    failures.append(f"unsupported artifact type: {path}")
+    return failures
 
 
 def inspect_wheel(path: Path) -> list[str]:
     with zipfile.ZipFile(path) as archive:
-        members = archive.namelist()
+        entries = archive.infolist()
+        members = [entry.filename for entry in entries]
         failures = check_wheel_members(members)
+        _check_raw_archive_paths(members, "wheel", failures)
+        symlinks = sorted(
+            {
+                entry.filename
+                for entry in entries
+                if stat.S_IFMT(entry.external_attr >> 16) == stat.S_IFLNK
+            },
+            key=str.casefold,
+        )
+        if symlinks:
+            failures.append(f"wheel contains symbolic links: {symlinks}")
         metadata_members = [name for name in members if name.endswith(".dist-info/METADATA")]
         if len(metadata_members) == 1:
-            metadata = archive.read(metadata_members[0]).decode("utf-8", errors="replace")
-            failures.extend(check_wheel_metadata(metadata))
+            try:
+                metadata = archive.read(metadata_members[0]).decode("utf-8", errors="strict")
+            except UnicodeDecodeError as exc:
+                failures.append(f"wheel METADATA is not valid UTF-8: {exc}")
+            else:
+                failures.extend(check_wheel_metadata(metadata))
+        record_members = [name for name in members if name.endswith(".dist-info/RECORD")]
+        if len(record_members) == 1:
+            failures.extend(check_wheel_record(archive, record_members[0]))
     return failures
 
 
 def inspect_sdist(path: Path) -> list[str]:
     with tarfile.open(path, mode="r:gz") as archive:
-        return check_sdist_members(member.name for member in archive.getmembers())
+        entries = archive.getmembers()
+        failures = check_sdist_members(member.name for member in entries if member.isfile())
+        _check_raw_archive_paths([member.name for member in entries], "sdist", failures)
+        unsupported = sorted(
+            {member.name for member in entries if not member.isfile() and not member.isdir()},
+            key=str.casefold,
+        )
+        if unsupported:
+            failures.append(f"sdist contains links or special members: {unsupported}")
+        return failures
 
 
 def check_wheel_members(raw_members: Iterable[str]) -> list[str]:
@@ -158,8 +221,20 @@ def check_wheel_members(raw_members: Iterable[str]) -> list[str]:
     member_set = set(members)
     failures: list[str] = []
 
+    _check_duplicate_members(members, "wheel", failures)
+    _check_unsafe_archive_paths(members, "wheel", failures)
     _check_internal_roots(members, failures)
     _check_missing_members(REQUIRED_WHEEL_MEMBERS, member_set, "wheel", failures)
+    unexpected = sorted(
+        (
+            member
+            for member in member_set
+            if member not in REQUIRED_WHEEL_MEMBERS and not _is_allowed_wheel_metadata(member)
+        ),
+        key=str.casefold,
+    )
+    if unexpected:
+        failures.append(f"wheel contains unexpected members: {unexpected}")
 
     metadata_members = [name for name in members if name.endswith(".dist-info/METADATA")]
     if len(metadata_members) != 1:
@@ -171,23 +246,31 @@ def check_wheel_members(raw_members: Iterable[str]) -> list[str]:
 
 
 def check_sdist_members(raw_members: Iterable[str]) -> list[str]:
-    members = _strip_sdist_root(_normalize_members(raw_members))
+    archive_members = _normalize_members(raw_members)
+    failures: list[str] = []
+    _check_duplicate_members(archive_members, "sdist", failures)
+    _check_unsafe_archive_paths(archive_members, "sdist", failures)
+    _check_sdist_root(archive_members, failures)
+    members = _strip_sdist_root(archive_members)
     member_set = set(members)
-    failures: list[str] = []
 
-    _check_internal_roots(members, failures)
+    internal_candidates = [member for member in members if member not in ALLOWED_SDIST_INTERNAL_MEMBERS]
+    _check_internal_roots(internal_candidates, failures)
     _check_missing_members(REQUIRED_SDIST_MEMBERS, member_set, "sdist", failures)
+    allowed = REQUIRED_SDIST_MEMBERS | ALLOWED_SDIST_BUILD_MEMBERS
+    unexpected = sorted(member_set - allowed, key=str.casefold)
+    if unexpected:
+        failures.append(f"sdist contains unexpected members: {unexpected}")
     return failures
 
 
-def check_wheel_metadata(metadata: str) -> list[str]:
-    failures: list[str] = []
-    requires_dist = [line.partition(":")[2].strip() for line in metadata.splitlines() if line.startswith("Requires-Dist:")]
-    base_dependencies = [_dependency_name(spec) for spec in requires_dist if ";" not in spec]
-    leaked = sorted({name for name in base_dependencies if name in BASE_DEPENDENCY_DENYLIST})
-    if leaked:
-        failures.append(f"wheel base metadata includes optional dependencies: {leaked}")
-    return failures
+def _is_allowed_wheel_metadata(member: str) -> bool:
+    marker = ".dist-info/"
+    if marker not in member:
+        return False
+    prefix, suffix = member.split(marker, maxsplit=1)
+    expected_prefix = EXPECTED_DIST_INFO_ROOT.removesuffix(".dist-info")
+    return prefix == expected_prefix and suffix in ALLOWED_WHEEL_METADATA_SUFFIXES
 
 
 def _expand_raw_path(raw: str) -> list[Path]:
@@ -201,7 +284,40 @@ def _expand_raw_path(raw: str) -> list[Path]:
 
 
 def _artifacts_in_directory(directory: Path) -> list[Path]:
-    return _dedupe_sorted([*directory.glob("jshs-*.whl"), *directory.glob("jshs-*.tar.gz")])
+    artifacts = [*directory.glob("jshs-*.whl"), *directory.glob("jshs-*.tar.gz")]
+    return sorted(
+        (path for path in artifacts if path.is_file() and not path.is_symlink()),
+        key=lambda path: str(path).casefold(),
+    )
+
+
+def _check_directory_artifact_set(directory: Path, artifacts: list[Path]) -> list[str]:
+    wheels = [path for path in artifacts if path.name.endswith(".whl")]
+    sdists = [path for path in artifacts if path.name.endswith(".tar.gz")]
+    failures: list[str] = []
+    if len(wheels) != 1:
+        failures.append(f"directory must contain exactly one jshs wheel, found {len(wheels)}: {directory}")
+    if len(sdists) != 1:
+        failures.append(f"directory must contain exactly one jshs sdist, found {len(sdists)}: {directory}")
+    allowed_names = {path.name for path in artifacts}
+    try:
+        entries = sorted(directory.iterdir(), key=lambda path: path.name.casefold())
+    except OSError as exc:
+        failures.append(f"could not inspect artifact directory {directory}: {type(exc).__name__}: {exc}")
+        return failures
+    unexpected: list[str] = []
+    for entry in entries:
+        if entry.is_symlink():
+            unexpected.append(f"{entry.name} (symlink)")
+        elif entry.is_dir():
+            unexpected.append(f"{entry.name}/")
+        elif not entry.is_file():
+            unexpected.append(f"{entry.name} (special)")
+        elif entry.name not in allowed_names:
+            unexpected.append(entry.name)
+    if unexpected:
+        failures.append(f"artifact directory contains unexpected entries: {unexpected}")
+    return failures
 
 
 def _dedupe_sorted(paths: Iterable[Path]) -> list[Path]:
@@ -225,8 +341,61 @@ def _normalize_members(raw_members: Iterable[str]) -> list[str]:
     return sorted(members, key=str.casefold)
 
 
+def _check_duplicate_members(members: list[str], label: str, failures: list[str]) -> None:
+    duplicates = sorted(
+        (member for member, count in Counter(members).items() if count > 1),
+        key=str.casefold,
+    )
+    if duplicates:
+        failures.append(f"{label} contains duplicate members: {duplicates}")
+
+
+def _check_unsafe_archive_paths(members: list[str], label: str, failures: list[str]) -> None:
+    unsafe = sorted(
+        {
+            member
+            for member in members
+            if member.startswith("/")
+            or (len(member) >= 3 and member[1:3] == ":/")
+            or any(part in {"", ".", ".."} for part in member.split("/"))
+        },
+        key=str.casefold,
+    )
+    if unsafe:
+        failures.append(f"{label} contains unsafe member paths: {unsafe}")
+
+
+def _check_raw_archive_paths(
+    raw_members: Iterable[str],
+    label: str,
+    failures: list[str],
+) -> None:
+    members: list[str] = []
+    for raw_member in raw_members:
+        member = str(raw_member).replace("\\", "/").strip().rstrip("/")
+        while member.startswith("./"):
+            member = member[2:]
+        if member:
+            members.append(member)
+    _check_unsafe_archive_paths(members, label, failures)
+
+
+def _check_sdist_root(members: list[str], failures: list[str]) -> None:
+    expected_prefix = f"{EXPECTED_SDIST_ROOT}/"
+    invalid = sorted(
+        {member for member in members if not member.startswith(expected_prefix)},
+        key=str.casefold,
+    )
+    if invalid:
+        failures.append(
+            f"sdist members must use root {EXPECTED_SDIST_ROOT!r}: {invalid}"
+        )
+
+
 def _strip_sdist_root(members: list[str]) -> list[str]:
-    first_parts = {member.split("/", 1)[0] for member in members if "/" in member}
+    if any("/" not in member for member in members):
+        return members
+    first_parts = {member.split("/", 1)[0] for member in members}
     if len(first_parts) != 1:
         return members
     root = next(iter(first_parts))
@@ -247,13 +416,6 @@ def _check_missing_members(required: set[str], actual: set[str], label: str, fai
     missing = sorted(required - actual, key=str.casefold)
     if missing:
         failures.append(f"{label} is missing required members: {missing}")
-
-
-def _dependency_name(requirement: str) -> str:
-    requirement = requirement.strip().lower()
-    for separator in ("<", ">", "=", "!", "~", "[", " "):
-        requirement = requirement.split(separator, 1)[0]
-    return requirement
 
 
 if __name__ == "__main__":

@@ -46,9 +46,9 @@
   },
   "overall": {
     "floors": {
-      "branch": 64.99,
-      "combined": 75.54,
-      "statement": 79.25
+      "branch": 65.75,
+      "combined": 76.21,
+      "statement": 79.88
     },
     "next_targets": {
       "branch": 70.0,
@@ -67,9 +67,9 @@
         "src/**"
       ],
       "floors": {
-        "branch": 61.33,
-        "combined": 73.07,
-        "statement": 77.0
+        "branch": 61.93,
+        "combined": 73.46,
+        "statement": 77.33
       },
       "next_targets": {
         "branch": 70.0,
@@ -84,9 +84,9 @@
         "data/**"
       ],
       "floors": {
-        "branch": 68.64,
-        "combined": 77.82,
-        "statement": 81.09
+        "branch": 68.71,
+        "combined": 77.86,
+        "statement": 81.12
       },
       "next_targets": {
         "branch": 70.0,
@@ -114,6 +114,8 @@
         "backtest/raw_signal_events.py",
         "backtest/result/**",
         "backtest/risk_control.py",
+        "backtest/risk_fill_metadata.py",
+        "backtest/risk_lot_rules.py",
         "backtest/signal/**",
         "backtest/slot_broker.py",
         "backtest/slot_broker_risk_fills.py",
@@ -124,14 +126,14 @@
         "trading/**"
       ],
       "floors": {
-        "branch": 65.69,
-        "combined": 79.6,
-        "statement": 84.53
+        "branch": 67.36,
+        "combined": 80.98,
+        "statement": 85.74
       },
       "next_targets": {
         "branch": 70.0,
-        "combined": 80.0,
-        "statement": 85.0
+        "combined": 82.0,
+        "statement": 86.0
       }
     },
     {
@@ -151,7 +153,7 @@
       ],
       "floors": {
         "branch": 68.28,
-        "combined": 80.74,
+        "combined": 80.75,
         "statement": 85.11
       },
       "next_targets": {
@@ -183,14 +185,14 @@
         "web/**"
       ],
       "floors": {
-        "branch": 65.1,
-        "combined": 75.35,
-        "statement": 79.18
+        "branch": 66.25,
+        "combined": 76.28,
+        "statement": 80.01
       },
       "next_targets": {
         "branch": 67.0,
         "combined": 77.0,
-        "statement": 80.0
+        "statement": 81.0
       }
     }
   ]

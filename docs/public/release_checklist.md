@@ -19,8 +19,12 @@ The version must match in:
 For tag releases, the tag must be exactly `v<version>`, for example:
 
 ```powershell
-python tools\check_release_version.py --tag v0.1.0a0
+python tools\check_release_version.py --tag v0.1.0a1
 ```
+
+If `refs/tags/v<version>` already exists locally, its peeled commit must equal
+the candidate `HEAD`. A tag at any other commit is an immutable version
+collision: do not move or replace the tag; increment the package version.
 
 ## Local Gates
 
@@ -51,12 +55,15 @@ filesystem issue, not a package metadata issue.
 
 ## GitHub Release Artifact Workflow
 
-Tag pushes matching `v*` and manual workflow dispatches run
+Version-shaped tag pushes matching `v[0-9]*.[0-9]*.[0-9]*` and manual workflow dispatches run
 `.github/workflows/release-artifacts.yml`.
+
+For a manual dispatch, select the release tag as the workflow ref. Branch-based
+dispatches fail closed and do not produce promotable artifacts.
 
 Before using a workflow artifact as a release candidate, confirm:
 
-- `check_release_version.py --tag-from-env` passed for tag builds.
+- `check_release_version.py --tag-from-env --require-tag-env` passed.
 - Public lint, type, coverage, hygiene, sample-data, snapshot, build, artifact,
   benchmark, and installed-wheel gates passed.
 - The uploaded `jshs-dist` artifact contains both wheel and sdist files.
@@ -78,14 +85,14 @@ After TestPyPI upload, verify installation in a fresh environment:
 python -m venv .venv-testpypi
 .\.venv-testpypi\Scripts\activate
 python -m pip install --upgrade pip
-python -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ jshs==0.1.0a0
+python -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ jshs==0.1.0a1
 python -m jshs.doctor
 ```
 
 The same check can be run from this repository with:
 
 ```powershell
-python tools\smoke_remote_install.py --version 0.1.0a0
+python tools\smoke_remote_install.py --version 0.1.0a1
 ```
 
 Run the copied example directory checks against the installed package before

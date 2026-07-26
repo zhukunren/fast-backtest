@@ -59,7 +59,9 @@ def _run_git(repo_root: Path, args: list[str]) -> str | None:
         return None
     if result.returncode != 0:
         return None
-    return result.stdout.strip()
+    # Porcelain status uses the first two columns for staged/unstaged state.
+    # Preserve leading spaces while removing only Git's line terminator.
+    return result.stdout.rstrip("\r\n")
 
 
 def _git_snapshot(repo_root: Path) -> dict[str, Any] | None:
@@ -71,6 +73,8 @@ def _git_snapshot(repo_root: Path) -> dict[str, Any] | None:
     branch = _run_git(repo_root, ["rev-parse", "--abbrev-ref", "HEAD"])
     describe = _run_git(repo_root, ["describe", "--tags", "--always", "--dirty"])
     status = _run_git(repo_root, ["status", "--porcelain"])
+    if status is None:
+        return None
     dirty = bool(status)
     staged = 0
     unstaged = 0

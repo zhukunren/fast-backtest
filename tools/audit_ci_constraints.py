@@ -12,7 +12,17 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONSTRAINTS = ROOT / "constraints-ci.txt"
 DEFAULT_REQUIREMENTS = ROOT / "requirements.txt"
-QUALITY_ROOTS = ("build", "mypy", "pip", "pytest", "pytest-cov", "ruff", "setuptools", "wheel")
+QUALITY_ROOTS = (
+    "build",
+    "mypy",
+    "pip",
+    "pip-audit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "setuptools",
+    "wheel",
+)
 
 
 def parse_exact_pins(path: Path) -> tuple[dict[str, str], list[dict[str, str]]]:

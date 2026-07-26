@@ -1,10 +1,6 @@
 """Authenticated Flask routes for the bounded Web maintenance console."""
 from __future__ import annotations
 
-import hmac
-import ipaddress
-import os
-
 from flask import Blueprint, jsonify, request
 
 from web.log_service import log_event
@@ -15,6 +11,7 @@ from web.maintenance_service import (
     start_data_update,
     start_version_update,
 )
+from web.request_security import authorize_sensitive_request
 from web.strategy_admin_service import delete_strategy, install_uploaded_strategy
 from web.task_gate import reject_maintenance_submission_if_busy
 
@@ -22,27 +19,9 @@ from web.task_gate import reject_maintenance_submission_if_busy
 admin_api = Blueprint("admin_api", __name__, url_prefix="/api/admin")
 
 
-def _is_loopback_request() -> bool:
-    try:
-        return ipaddress.ip_address(str(request.remote_addr or "").strip()).is_loopback
-    except ValueError:
-        return False
-
-
 @admin_api.before_request
 def _authorize_admin_request():
-    configured_token = str(os.environ.get("WEB_ADMIN_TOKEN") or "")
-    if configured_token:
-        supplied_token = str(request.headers.get("X-Web-Admin-Token") or "")
-        if hmac.compare_digest(supplied_token, configured_token):
-            return None
-        return jsonify({"error": "admin_auth_required"}), 401
-    if _is_loopback_request():
-        return None
-    return jsonify({
-        "error": "admin_local_only",
-        "message": "远程管理需要配置 WEB_ADMIN_TOKEN",
-    }), 403
+    return authorize_sensitive_request()
 
 
 def _maintenance_error_response(exc: MaintenanceRequestError):

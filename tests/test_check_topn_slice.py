@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pandas as pd
@@ -110,6 +111,12 @@ def test_build_slice_report_returns_structured_payload(tmp_path):
 
     assert payload["ok"] is True
     assert payload["status"] == "topn_slice_ok"
+    assert payload["schema_version"] == 1
+    assert payload["trade_date"] == "2025-05-16"
+    assert payload["top"] == 1
+    assert payload["input_path"] == str(path.resolve())
+    assert payload["input_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert payload["input_size_bytes"] == path.stat().st_size
     assert payload["rows"] == 2
     assert payload["preview"][0]["stock_code"] == "300001.SZ"
 
@@ -171,3 +178,14 @@ def test_main_can_write_json_report(tmp_path, monkeypatch):
     assert rc == 0
     assert payload["ok"] is True
     assert payload["status"] == "topn_slice_ok"
+    assert payload["top"] == 10
+    assert payload["input_path"] == str(path.resolve())
+    assert payload["input_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_build_slice_report_rejects_non_positive_top(tmp_path):
+    path = tmp_path / "merged_signals.csv"
+    path.write_text("trade_date,stock_code\n2025-05-16,300001.SZ\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="positive integer"):
+        build_slice_report(path, "2025-05-16", top=0)

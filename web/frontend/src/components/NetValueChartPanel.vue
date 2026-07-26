@@ -354,7 +354,7 @@ function buildOption(): EChartsOption {
       : undefined,
     tooltip: {
       trigger: 'axis',
-      triggerOn: 'mousemove|click',
+      triggerOn: 'mousemove|click|mousewheel',
       alwaysShowContent: !isWorkbench,
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',

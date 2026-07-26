@@ -1,10 +1,11 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-07-25
+Last verified: 2026-07-26
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
-见 `CURRENT_ARCHITECTURE.md`。
+见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
+`V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`。
 
 ## 当前棘轮
 
@@ -12,8 +13,8 @@ Last verified: 2026-07-25
 | --- | ---: | --- |
 | 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
 | 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 63 个 / 48,413 行 | 精确棘轮，只能下降 |
-| 复杂度 15 存量 | 37 个 / excess 164 / max 29 | 精确棘轮，只能下降 |
+| 500 行存量 | 61 个 / 47,205 行 | 精确棘轮，只能下降 |
+| 复杂度 15 存量 | 36 个 / excess 161 / max 29 | 精确棘轮，只能下降 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -48,12 +49,17 @@ orchestration state，目标顶层降至 25 行；重复 BatchPlan 构建合并�
 24 行；allocator 从 1,100 行降至 1,044 行，复杂度降至 `37` 个 / excess `164` / max `29`，
 Phase 3 四个目标函数全部退出 advisory 热点。
 
-`WP-40` 建立六组 coverage 清单；当前 321 个 tracked 产品 Python 文件归为 290 个六组成员和
-31 个具名排除项；fresh overall combined ratchet 为 `31,050 / 41,101 = 75.55%`，全局 75% 门槛未降低，
-下一目标保持 80%。六组 combined baseline 分别为 contracts `73.07%`、data/cache `77.82%`、
-execution/netvalue/trading `79.61%`、orchestration/allocation `80.75%`、strategies runtime/static
-`47.86%`、Web backend `75.35%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
+`WP-40` 建立六组 coverage 清单；当前 330 个 tracked 或未忽略 untracked 产品 Python 文件归为
+298 个六组成员和 32 个具名排除项；最终 fresh overall combined 实测为
+`32,257 / 42,323 = 76.22%`，活动 floor 按原始计数向下截断为 `76.21%`，
+下一目标保持 80%。六组 combined floor 分别为 contracts `73.46%`、data/cache `77.86%`、
+execution/netvalue/trading `80.98%`、orchestration/allocation `80.75%`、strategies runtime/static
+`47.86%`、Web backend `76.28%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
 的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
+
+manifest 中的 overall/六组 statement、branch、combined floor 还必须与
+`tools/coverage_grouping.py` 的独立 V1 精确合同逐项一致。单独降低 JSON、提高后遗留旧合同或把
+floor 置零都会 fail closed；有意改善时必须同步收紧两处并保留聚焦证据。
 
 `WP-41` 将 7 个重叠 Web 策略的所有权固定到根 `strategy_library`，以 LF-normalized SHA-256
 manifest、只读 CI check、全条目预检、原子替换和失败逆序回滚消除人工双改。6 个 generated
@@ -69,11 +75,21 @@ HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得�
 `WP-43` 为 immutable full-gate 报告增加 opt-in `--require-topn-slice` 校验；启用后缺失
 `topn_slice` 的报告不能成为证据。`grouped_coverage_audit`、`v1_progressive_type_check` 和
 `strategy_snapshot_publication` 已属于 required steps，不重复执行第二套门禁。最终候选仍必须满足
-同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。
+同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。validator
+还会严格核对 canonical step 顺序、command、cwd 和整数返回码；portable schema-v2 报告以
+Python 可执行文件摘要、`gate-tmp://` 和 `repo://` 消除宿主路径，TopN summary 必须绑定固定日期、
+top、输入引用、SHA-256、字节数、行数和 preview，只有名称相同的伪 step 会失败。
+
+full-gate 的运行时身份与工作树哈希、TopN summary 输出职责下沉到专用模块后，编排入口退出
+500 行集合；当前工作树的 500 行存量同步收紧至 `61` 个 / `47,205` 行。复杂度当前实测为
+`36` 个 / excess `161` / max `29`，工具与本表保持同一精确棘轮。
 
 最终门禁首次执行暴露 `core/run_metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
-确定性覆盖 `??`、staged、unstaged 和 `MM` 后，overall statement/branch/combined floor 收紧至
-`79.25 / 64.99 / 75.54`，contracts 收紧至 `77.00 / 61.33 / 73.07`，未降低任何门槛。
+确定性覆盖 `??`、staged、unstaged 和 `MM` 后，本轮 fresh coverage 将精确 floor 收紧为：
+overall `79.88 / 65.75 / 76.21`，contracts `77.33 / 61.93 / 73.46`，data/cache
+`81.12 / 68.71 / 77.86`，execution/netvalue/trading `85.74 / 67.36 / 80.98`，
+orchestration/allocation `85.11 / 68.28 / 80.75`，strategies runtime/static
+`45.66 / 54.76 / 47.86`，Web backend `80.01 / 66.25 / 76.28`；未降低任何门槛。
 
 ```powershell
 python tools/audit_maintainability.py
@@ -85,7 +101,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-本轮 V1 架构清债无 pending 工作包。继续保持当前精确棘轮；新债务或回归按下述规则重开，
+2026-07-24 V1 架构清债计划无 pending 工作包；该结论不包含 2026-07-26 单独批准、尚未实施的
+Artifact Schema / Engine Registry 活动计划。继续保持当前精确棘轮；新债务或回归按下述规则重开，
 不恢复已完成计划。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局

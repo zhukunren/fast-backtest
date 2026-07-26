@@ -45,6 +45,27 @@ ALLOWED_EXCLUSION_PATTERNS = frozenset(
         "web/tests/**",
     }
 )
+COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
+    "overall": {"statement": 79.88, "branch": 65.75, "combined": 76.21},
+    "config_contracts": {"statement": 77.33, "branch": 61.93, "combined": 73.46},
+    "data_cache": {"statement": 81.12, "branch": 68.71, "combined": 77.86},
+    "execution_netvalue_trading": {
+        "statement": 85.74,
+        "branch": 67.36,
+        "combined": 80.98,
+    },
+    "orchestration_allocation": {
+        "statement": 85.11,
+        "branch": 68.28,
+        "combined": 80.75,
+    },
+    "strategies_runtime_static_checks": {
+        "statement": 45.66,
+        "branch": 54.76,
+        "combined": 47.86,
+    },
+    "web_backend": {"statement": 80.01, "branch": 66.25, "combined": 76.28},
+}
 
 
 def _normalized_relative_path(raw: str) -> str:
@@ -128,6 +149,33 @@ def _validate_metric_policy(raw: Any, *, field: str, errors: list[str]) -> dict[
             continue
         policy[metric] = numeric
     return policy
+
+
+def _validate_floor_ratchets(manifest: Mapping[str, Any], errors: list[str]) -> None:
+    scopes: dict[str, Any] = {"overall": manifest.get("overall")}
+    raw_groups = manifest.get("groups")
+    if isinstance(raw_groups, list):
+        for raw_group in raw_groups:
+            if isinstance(raw_group, Mapping) and isinstance(raw_group.get("name"), str):
+                scopes[str(raw_group["name"]).casefold()] = raw_group
+
+    for scope, expected in COVERAGE_FLOOR_RATCHETS.items():
+        raw_scope = scopes.get(scope)
+        if not isinstance(raw_scope, Mapping):
+            continue
+        floors = raw_scope.get("floors")
+        if not isinstance(floors, Mapping):
+            continue
+        field = "overall.floors" if scope == "overall" else f"group {scope!r} floors"
+        for metric, expected_value in expected.items():
+            actual = floors.get(metric)
+            if isinstance(actual, bool) or not isinstance(actual, (int, float)):
+                continue
+            if float(actual) != expected_value:
+                errors.append(
+                    f"{field}.{metric} must equal the V1 ratchet "
+                    f"{expected_value}, got {float(actual)}"
+                )
 
 
 def _validate_inventory_paths(inventory: Mapping[str, Any], field: str, errors: list[str]) -> None:
@@ -234,12 +282,20 @@ def _validate_groups(groups: Any, errors: list[str]) -> None:
     folded_names = [name.casefold() for name in names]
     if len(set(folded_names)) != len(folded_names):
         errors.append("group names must be unique case-insensitively")
-    missing_groups = _sorted_strings(REQUIRED_GROUPS - set(folded_names))
+    observed_groups = set(folded_names)
+    missing_groups = _sorted_strings(REQUIRED_GROUPS - observed_groups)
     if missing_groups:
         errors.append("missing required groups: " + ", ".join(missing_groups))
+    unexpected_groups = _sorted_strings(observed_groups - REQUIRED_GROUPS)
+    if unexpected_groups:
+        errors.append("unexpected groups: " + ", ".join(unexpected_groups))
 
 
-def validate_manifest(manifest: Mapping[str, Any]) -> list[str]:
+def validate_manifest(
+    manifest: Mapping[str, Any],
+    *,
+    enforce_floor_ratchets: bool = True,
+) -> list[str]:
     errors: list[str] = []
     if manifest.get("schema_version") != 1:
         errors.append("schema_version must equal 1")
@@ -259,6 +315,8 @@ def validate_manifest(manifest: Mapping[str, Any]) -> list[str]:
         for metric in METRIC_NAMES:
             if metric in floors and metric in targets and targets[metric] < floors[metric]:
                 errors.append(f"overall.next_targets.{metric} is below its floor")
+    if enforce_floor_ratchets:
+        _validate_floor_ratchets(manifest, errors)
     return errors
 
 
@@ -276,24 +334,33 @@ def collect_tracked_product_files(
     root: Path,
     product_roots: Sequence[str],
 ) -> list[str]:
-    completed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.py"],
-        cwd=str(root),
-        capture_output=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        stderr = completed.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(stderr or f"git ls-files failed: rc={completed.returncode}")
     roots = {value.casefold() for value in product_roots}
     paths: list[str] = []
-    for raw in completed.stdout.split(b"\0"):
-        if not raw:
-            continue
-        path = _normalized_relative_path(raw.decode("utf-8", errors="surrogateescape"))
-        if path.split("/", 1)[0].casefold() in roots:
-            paths.append(path)
-    return _sorted_strings(paths)
+    commands = (
+        ("tracked", ["git", "ls-files", "-z", "--", "*.py"]),
+        (
+            "untracked",
+            ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py"],
+        ),
+    )
+    for inventory_kind, command in commands:
+        completed = subprocess.run(
+            command,
+            cwd=str(root),
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            stderr = completed.stderr.decode("utf-8", errors="replace").strip()
+            detail = stderr or f"rc={completed.returncode}"
+            raise RuntimeError(f"git ls-files {inventory_kind} inventory failed: {detail}")
+        for raw in completed.stdout.split(b"\0"):
+            if not raw:
+                continue
+            path = _normalized_relative_path(raw.decode("utf-8", errors="surrogateescape"))
+            if path.split("/", 1)[0].casefold() in roots:
+                paths.append(path)
+    return sorted(set(paths), key=lambda value: (value.casefold(), value))
 
 
 def _record_exclusion(

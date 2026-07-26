@@ -5,11 +5,28 @@ from pathlib import Path
 
 import pytest
 
+import web.admin_routes as admin_routes
 import web.library as library
+import web.server as server
+from web.request_security import (
+    LEGACY_ECHARTS_INTEGRITY,
+    LEGACY_ECHARTS_URL,
+    redact_ini_secrets,
+)
 from web.server import app
 
 
 ROOT = Path(__file__).resolve().parents[2]
+MODERN_CSP = (
+    "default-src 'self'; base-uri 'self'; connect-src 'self'; "
+    "font-src 'self' data:; form-action 'self'; frame-ancestors 'none'; "
+    "img-src 'self' data: blob:; object-src 'none'; script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; worker-src 'self' blob:"
+)
+LEGACY_CSP = MODERN_CSP.replace(
+    "script-src 'self'",
+    f"script-src 'self' 'unsafe-inline' {LEGACY_ECHARTS_URL}",
+)
 
 
 @pytest.mark.integration
@@ -66,3 +83,394 @@ def test_admin_api_requires_configured_token(monkeypatch):
 
     assert unauthorized.status_code == 401
     assert unauthorized.get_json()["error"] == "admin_auth_required"
+
+
+def test_web_responses_deny_cross_site_framing_and_sensitive_caching(monkeypatch):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+    monkeypatch.delenv("WEB_VUE_DEV_SERVER", raising=False)
+    monkeypatch.setattr(
+        server,
+        "_resolve_vue_entry",
+        lambda: {
+            "mode": "prod",
+            "css_urls": [],
+            "favicon_url": "/__frontend/favicon.svg",
+            "js_url": "/__frontend/main.js",
+        },
+    )
+
+    with app.test_client() as client:
+        page_response = client.get("/admin")
+        sensitive_response = client.get("/api/logs")
+
+    assert page_response.headers["Content-Security-Policy"] == MODERN_CSP
+    assert page_response.headers["X-Frame-Options"] == "DENY"
+    assert page_response.headers["X-Content-Type-Options"] == "nosniff"
+    assert page_response.headers["Referrer-Policy"] == "no-referrer"
+    assert sensitive_response.headers["Cache-Control"] == "no-store"
+    assert sensitive_response.headers["Pragma"] == "no-cache"
+
+
+def test_vue_dev_server_csp_binds_https_and_websocket_to_explicit_origin(monkeypatch):
+    dev_origin = "https://[::1]:5173"
+    monkeypatch.setenv("WEB_VUE_DEV_SERVER", dev_origin)
+    monkeypatch.delenv("WEB_FORCE_LEGACY_FRONTEND", raising=False)
+
+    with app.test_client() as client:
+        response = client.get("/")
+
+    csp = response.headers["Content-Security-Policy"]
+    assert response.status_code == 200
+    assert f"script-src 'self' {dev_origin}" in csp
+    assert f"connect-src 'self' {dev_origin} wss://[::1]:5173" in csp
+    assert f"font-src 'self' data: {dev_origin}" in csp
+    assert f"img-src 'self' data: blob: {dev_origin}" in csp
+
+
+def test_legacy_frontend_pins_echarts_sri_and_uses_matching_csp(monkeypatch):
+    monkeypatch.delenv("WEB_VUE_DEV_SERVER", raising=False)
+
+    with app.test_client() as client:
+        response = client.get("/?legacy=1")
+
+    html = response.get_data(as_text=True)
+    assert response.headers["Content-Security-Policy"] == LEGACY_CSP
+    assert f'src="{LEGACY_ECHARTS_URL}"' in html
+    assert f'integrity="{LEGACY_ECHARTS_INTEGRITY}"' in html
+    assert 'crossorigin="anonymous"' in html
+    assert 'referrerpolicy="no-referrer"' in html
+    assert "echarts@5/" not in html
+
+
+def test_legacy_frontend_uses_shared_session_token_only_for_sensitive_calls():
+    auth_source = (ROOT / "web" / "static" / "legacy-auth.js").read_text(encoding="utf-8")
+    library_source = (ROOT / "web" / "static" / "library.js").read_text(encoding="utf-8")
+
+    assert "strategy-library:admin-token" in auth_source
+    assert "'X-Web-Admin-Token': token" in auth_source
+    assert "legacySensitiveJson('/api/backtest/status')" in library_source
+    assert "api('/api/backtest/status')" not in library_source
+
+
+@pytest.mark.parametrize(
+    "key",
+    (
+        "aws_secret_access_key",
+        "market-data-access-key",
+        "database_dsn",
+        "flask_secret_key",
+        "mysql.pwd",
+        "provider_api_key_name",
+        "signing_private_key_path",
+    ),
+)
+def test_ini_redaction_matches_sensitive_markers_at_key_boundaries(key):
+    content = redact_ini_secrets(f"[provider]\n{key} = unit-secret\n")
+
+    assert "unit-secret" not in content
+    assert f"{key} = <redacted>" in content
+
+
+@pytest.mark.parametrize("key", ("tokenizer", "passwordless", "secretary", "apikeyboard"))
+def test_ini_redaction_does_not_match_sensitive_marker_substrings(key):
+    source = f"[provider]\n{key} = visible\n"
+
+    assert redact_ini_secrets(source) == source
+
+
+def test_public_strategy_config_redacts_sensitive_continuation_lines(monkeypatch, tmp_path):
+    library_root = tmp_path / "strategy_library"
+    strategy_root = library_root / "redaction_probe"
+    strategy_root.mkdir(parents=True)
+    (strategy_root / "config.ini").write_text(
+        "[provider]\n"
+        "aws_secret_access_key = first-secret-fragment\n"
+        "    second-secret-fragment\n"
+        "database_dsn = dsn-secret-fragment\n"
+        "provider_pwd: password-fragment\n"
+        "flask_secret_key = third-secret-fragment\n"
+        "tokenizer = visible-tokenizer-setting\n"
+        "safe_setting = visible\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server, "LIBRARY_ROOT", library_root)
+
+    with app.test_client() as client:
+        response = client.get("/api/library/redaction_probe/config")
+
+    assert response.status_code == 200
+    content = response.get_json()["content"]
+    assert "first-secret-fragment" not in content
+    assert "second-secret-fragment" not in content
+    assert "third-secret-fragment" not in content
+    assert "dsn-secret" not in content
+    assert "password-fragment" not in content
+    assert "tokenizer = visible-tokenizer-setting" in content
+    assert "safe_setting = visible" in content
+
+
+SENSITIVE_REQUESTS = (
+    ("GET", "/api/logs", None),
+    ("GET", "/api/logs/tail", None),
+    ("POST", "/api/logs/client", {"message": "boundary probe"}),
+    ("GET", "/api/run_events", None),
+    ("GET", "/api/run_events/missing-run", None),
+    ("DELETE", "/api/library/bad$name/cache", None),
+    ("GET", "/api/library/bad$name/config", None),
+    ("POST", "/api/backtest/run", {}),
+    ("GET", "/api/backtest/status", None),
+)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ("/api/library/bad$name/config", "/api/backtest/status"),
+)
+def test_config_and_backtest_status_share_auth_and_no_store(monkeypatch, path):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+
+    with app.test_client() as client:
+        unauthorized = client.get(path)
+        authorized = client.get(path, headers={"X-Web-Admin-Token": "test-secret"})
+
+    assert unauthorized.status_code == 401
+    assert unauthorized.headers["Cache-Control"] == "no-store"
+    assert unauthorized.headers["Pragma"] == "no-cache"
+    assert authorized.status_code not in {401, 403, 503}
+    assert authorized.headers["Cache-Control"] == "no-store"
+    assert authorized.headers["Pragma"] == "no-cache"
+
+
+@pytest.mark.parametrize(("method", "path", "payload"), SENSITIVE_REQUESTS)
+def test_sensitive_api_keeps_local_default_compatibility(monkeypatch, method, path, payload):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+    monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+
+    with app.test_client() as client:
+        response = client.open(path, method=method, json=payload)
+
+    assert response.status_code not in {401, 403, 503}
+
+
+@pytest.mark.parametrize(("method", "path", "payload"), SENSITIVE_REQUESTS)
+def test_sensitive_api_fails_closed_for_remote_bind_without_token(monkeypatch, method, path, payload):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("WEB_HOST", "0.0.0.0")
+
+    with app.test_client() as client:
+        response = client.open(path, method=method, json=payload)
+
+    assert response.status_code == 503
+    assert response.get_json()["error"] == "sensitive_auth_not_configured"
+
+
+@pytest.mark.parametrize(("method", "path", "payload"), SENSITIVE_REQUESTS)
+def test_sensitive_api_uses_shared_configured_token(monkeypatch, method, path, payload):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    monkeypatch.delenv("WEB_HOST", raising=False)
+
+    with app.test_client() as client:
+        unauthorized = client.open(path, method=method, json=payload)
+        authorized = client.open(
+            path,
+            method=method,
+            json=payload,
+            headers={"X-Web-Admin-Token": "test-secret"},
+        )
+
+    assert unauthorized.status_code == 401
+    assert unauthorized.get_json()["error"] == "admin_auth_required"
+    assert authorized.status_code not in {401, 403, 503}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    SENSITIVE_REQUESTS
+    + (
+        ("GET", "/api/admin/status", None),
+        ("POST", "/api/admin/version-update/run", {}),
+    ),
+)
+def test_sensitive_api_rejects_cross_site_browser_requests(monkeypatch, method, path, payload):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+    monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+
+    with app.test_client() as client:
+        response = client.open(
+            path,
+            method=method,
+            json=payload,
+            headers={"Origin": "https://attacker.example"},
+        )
+
+    assert response.status_code == 403
+    assert response.get_json()["error"] == "cross_site_request_rejected"
+
+
+def test_loopback_admin_rejects_dns_rebinding_origin(monkeypatch):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+    monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+
+    with app.test_client() as client:
+        response = client.post(
+            "/api/admin/version-update/run",
+            headers={
+                "Host": "attacker.example",
+                "Origin": "http://attacker.example",
+            },
+        )
+
+    assert response.status_code == 403
+    assert response.get_json()["error"] == "cross_site_request_rejected"
+
+
+def test_loopback_proxy_cannot_authorize_external_host_without_token(monkeypatch):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+
+    with app.test_client() as client:
+        response = client.get(
+            "/api/logs",
+            headers={"Host": "public.example"},
+            environ_overrides={"REMOTE_ADDR": "127.0.0.1"},
+        )
+
+    assert response.status_code == 403
+    assert response.get_json()["error"] == "sensitive_local_only"
+
+
+@pytest.mark.parametrize("host", ["localhost:5000", "127.0.0.1:5000", "[::1]:5000"])
+def test_sensitive_api_accepts_loopback_request_hosts_without_token(monkeypatch, host):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+
+    with app.test_client() as client:
+        response = client.get(
+            "/api/logs",
+            headers={"Host": host},
+            environ_overrides={"REMOTE_ADDR": "127.0.0.1"},
+        )
+
+    assert response.status_code not in {401, 403, 503}
+
+
+def test_remote_admin_accepts_valid_token_and_explicit_browser_origin(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    monkeypatch.setenv("WEB_HOST", "0.0.0.0")
+    monkeypatch.setenv("WEB_CORS_ORIGINS", "https://console.example")
+    monkeypatch.setattr(admin_routes, "reject_maintenance_submission_if_busy", lambda: None)
+    monkeypatch.setattr(admin_routes, "start_version_update", lambda: True)
+
+    with app.test_client() as client:
+        response = client.post(
+            "/api/admin/version-update/run",
+            headers={
+                "Origin": "https://console.example",
+                "X-Web-Admin-Token": "test-secret",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "started"
+
+
+def test_tls_proxy_same_origin_uses_only_explicit_public_origin(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    monkeypatch.setenv("WEB_HOST", "127.0.0.1")
+    monkeypatch.setenv("WEB_SERVE_MODE", "production")
+    monkeypatch.setenv("WEB_PUBLIC_ORIGIN", "https://console.example")
+    monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+
+    with app.test_client() as client:
+        response = client.get(
+            "/api/backtest/status",
+            headers={
+                "Host": "127.0.0.1:5000",
+                "Origin": "https://console.example",
+                "X-Forwarded-Host": "attacker.example",
+                "X-Forwarded-Proto": "http",
+                "X-Web-Admin-Token": "test-secret",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_forwarded_headers_do_not_create_an_allowed_browser_origin(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    monkeypatch.setenv("WEB_HOST", "127.0.0.1")
+    monkeypatch.delenv("WEB_PUBLIC_ORIGIN", raising=False)
+    monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+
+    with app.test_client() as client:
+        response = client.get(
+            "/api/backtest/status",
+            headers={
+                "Host": "127.0.0.1:5000",
+                "Origin": "https://console.example",
+                "X-Forwarded-Host": "console.example",
+                "X-Forwarded-Proto": "https",
+                "X-Web-Admin-Token": "test-secret",
+            },
+        )
+
+    assert response.status_code == 403
+    assert response.get_json()["error"] == "cross_site_request_rejected"
+
+
+def test_forwarded_for_does_not_turn_remote_request_into_loopback(monkeypatch):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("WEB_HOST", "127.0.0.1")
+
+    with app.test_client() as client:
+        response = client.get(
+            "/api/backtest/status",
+            headers={
+                "Host": "127.0.0.1:5000",
+                "X-Forwarded-For": "127.0.0.1",
+            },
+            environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
+        )
+
+    assert response.status_code == 403
+    assert response.get_json()["error"] == "sensitive_local_only"
+
+
+def test_loopback_admin_accepts_same_origin_and_cli_requests(monkeypatch):
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("WEB_HOST", raising=False)
+    monkeypatch.setattr(admin_routes, "reject_maintenance_submission_if_busy", lambda: None)
+    monkeypatch.setattr(admin_routes, "start_version_update", lambda: True)
+
+    with app.test_client() as client:
+        same_origin = client.post(
+            "/api/admin/version-update/run",
+            headers={"Origin": "http://localhost"},
+        )
+        cli_request = client.post("/api/admin/version-update/run")
+
+    assert same_origin.status_code == 200
+    assert cli_request.status_code == 200
+
+
+def test_builtin_server_disables_reloader_for_process_local_task_state(monkeypatch):
+    observed = {}
+    monkeypatch.setenv("WEB_HOST", "127.0.0.1")
+    monkeypatch.setenv("WEB_PORT", "5100")
+    monkeypatch.setenv("WEB_DEBUG", "1")
+    monkeypatch.setattr(server, "log_event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(server.app, "run", lambda **kwargs: observed.update(kwargs))
+
+    server.main()
+
+    assert observed == {
+        "host": "127.0.0.1",
+        "port": 5100,
+        "debug": True,
+        "use_reloader": False,
+    }

@@ -171,22 +171,36 @@ python -m web
 
 Web 的主产品面仍是策略库：
 
-- 前端主信息架构为策略首页和回测详情页。
+- 前端主信息架构为策略首页、回测详情、策略对比和受限维护台。
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
 - 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
-- 对比、日志和治理接口仅保留后端兼容，不作为主前端路由。
+- `/compare?names=a,b` 是主前端路由，展示 2-4 个策略的净值、超额、热力图、相关性和核心指标。
 - 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 
 `/admin` 提供受限维护台，可安装经过校验的 `.py/.zip` 策略、执行可恢复删除，以及触发固定的
-行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、安全与合同校验；覆盖和
-删除会先移入 `web/data/admin/deleted_strategies/`。维护任务与回测互斥，不提供任意命令或文件
-写入入口。未配置 `WEB_ADMIN_TOKEN` 时管理 API 只接受 loopback；远程调用必须通过
+行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、静态风险筛查与合同校验；覆盖和
+删除会先移入 `web/data/admin/deleted_strategies/`。静态筛查不是沙箱，上传代码必须来自可信管理员，
+运行时拥有 Web 服务进程的文件、网络和凭据权限；`WEB_ADMIN_TOKEN` 等价于代码执行凭据。维护面不
+提供通用命令或任意文件 API。未配置 `WEB_ADMIN_TOKEN` 时管理 API 只接受 loopback 绑定、调用方与请求 Host；本机
+反向代理若对外服务也必须配置 token。策略 config、cache、日志、run-event、回测启动与状态都使用同一
+鉴权并返回 `no-store`。远程调用必须通过
 `X-Web-Admin-Token` 提供已配置 token。
 
+TLS 反代必须显式配置 `WEB_PUBLIC_ORIGIN=https://...`；授权不读取 `Forwarded`/`X-Forwarded-*` 推断
+客户端或公开源。远程维护只支持经 TLS 或受控 VPN/可信反向代理的部署，必须使用高熵 token、请求限速和受保护审计
+日志，禁止通过明文 HTTP 发送 token。不可信策略需要独立进程/容器级文件系统、网络、凭据与资源
+隔离，当前 Web 不提供该执行模式。Flask development 模式只允许 loopback；远程部署必须设置
+`WEB_SERVE_MODE=production`、关闭 debug、配置至少 32 字符 token，并使用单线程 Waitress。
+
 Web 不包含生成终端、替代引擎接口或研究脚本入口。
+
+内置 Web 启动器是单进程服务：development 模式使用 Flask 且固定 `use_reloader=False`，production
+模式使用 Waitress 且固定 `threads=1`。回测/维护进度和互斥锁均为进程内状态；当前不支持多 WSGI
+worker。横向扩展前必须将任务状态与互斥锁迁移到共享协调器，否则不同 worker 会重复接受任务并
+返回不一致进度。
 
 其中 7 个 checked-in Web 策略由 `web/strategy_publication_manifest.json` 管理，根
 `strategy_library` 是 canonical source；不要手工双改其 Web `strategy.py`。发布或只读核对：
@@ -257,6 +271,7 @@ python tools/run_curated_regression.py --group e2e
 
 ```powershell
 python tools/audit_ci_constraints.py
+python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python -m mypy --config-file mypy-v1-progressive.ini
 python -m mypy --config-file mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
@@ -272,13 +287,17 @@ python tools/full_quality_gate.py --profile ci --include-web-build --include-top
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
-TopN 输入来自本地运行时数据且不写入报告 hash，因此只属于 offline engineering smoke；它不替代
-真实数据 A/B、配对 RSS 或资金生产认证。clean checkout 缺少该输入时不在 CI 强制启用。
+TopN 输入来自本地运行时数据，因此只属于 offline engineering smoke；它不替代真实数据 A/B、
+配对 RSS 或资金生产认证。启用后，full-gate 父进程先对 resolved 输入执行 SHA256、大小和 canonical
+结果复算，再在 step summary 中绑定目标日期/TopN、`repo://` 仓库相对引用、输入 SHA256/大小、
+行数和 preview。clean checkout 缺少该输入时不在 CI 强制启用。
 
-`--include-web-build` 会在 `web/frontend` 依次运行 `npm run test:unit`、`npm run build`，再从
-仓库根执行 bundle audit；三项均为 required step。前端单测对首批稳定白名单启用逐文件
-statements `90%`、branches `80%` 门槛，coverage 报告写入
-`output/tools/frontend_coverage/`，不写入受版本控制的源码目录。
+`--include-web-build` 会在 `web/frontend` 依次运行 `npm run test:unit`、
+`npm run test:coverage:all`、`npm run build`，再从仓库根执行 bundle audit；四项均为 required
+step。稳定白名单启用逐文件 statements `90%`、branches `80%` 门槛；全源门禁纳入全部可执行
+TypeScript/Vue 源码并要求 statements `60%`、branches `50%`、functions `55%`、lines `60%`。
+两份 coverage 报告分别写入 `output/tools/frontend_coverage/` 和
+`output/tools/frontend_coverage_all/`，不写入受版本控制的源码目录。
 
 裸 `python -m pytest` 的默认收集范围就是 `tests` 与 `web/tests`，与显式传入两棵测试树
 等价。未传 `--basetemp` 时，每个 session 使用仓库 `_pytest_tmp/run_<id>` 下的唯一临时根，
@@ -289,13 +308,16 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-当前 overall combined ratchet 为 `75.55%`，下一目标为 80%；execution/netvalue/trading 与
+当前 overall combined 精确 floor 为 `76.21%`，下一目标为 80%；execution/netvalue/trading 与
 config/contracts 的 branch 下一目标为 70%。类型门禁依次执行 15 文件渐进 Mypy、13 文件严格
 V1 contract Mypy 和 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
 snapshot publication；CI/full 报告把分组 coverage 和渐进 Mypy 作为 required steps。
 
-结构化报告记录运行前后 Git 身份；工作树未提交时还会记录 dirty 内容 hash，前后身份不一致会由
-`worktree_stability` 步骤硬失败。只有 SHA 绑定、起止 clean、identity stable 且 required steps
-完整通过的报告可通过 `validate_full_gate_report.py` 成为 release evidence；dirty 报告只用于诊断。
+portable schema-v2 报告记录运行前后 Git 身份，以 Python 可执行文件 SHA256/大小 token 绑定解释器，
+并把 gate 临时路径和 TopN 输入分别序列化为 `gate-tmp://` 与 `repo://`。工作树未提交时仍记录 dirty
+内容 hash，前后身份不一致会由 `worktree_stability` 步骤硬失败。validator 直接核对 canonical step
+顺序、命令参数、cwd 和严格整数返回码，不信任报告自报的命令 fingerprint，并递归拒绝宿主绝对路径。
+只有 SHA 绑定、起止 clean、identity stable 且 required steps 完整通过的报告可成为 release evidence；
+dirty 报告只用于诊断。
 
 默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。

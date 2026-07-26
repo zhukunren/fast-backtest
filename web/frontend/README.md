@@ -5,7 +5,7 @@
 当前定位：
 
 - 作为 `web` 策略库的默认 Vue 3 前端
-- 主信息架构为策略首页和回测详情页
+- 主信息架构为策略首页、回测详情、策略对比和受限管理台
 - 生产入口通过 Vite manifest 加载构建产物
 - 保留 `?legacy=1` 旧版页面作为显式页面级回退路径
 
@@ -60,7 +60,9 @@ $env:WEB_VUE_DEV_SERVER='http://127.0.0.1:5173'
 ```powershell
 cd web/frontend
 npm ci
+npm run audit:dependencies
 npm run test:unit
+npm run test:coverage:all
 npm run typecheck
 npm run build
 ```
@@ -75,18 +77,22 @@ npm run build
 - `src/components/EmptyState.vue`
 
 白名单对每个文件分别要求 statements `>=90%`、branches `>=80%`；当前
-聚合报告为 statements `98.62%`、branches `92.74%`。另行测量的全量可
-执行源码基线只有 statements `40.22%`、branches `32.44%`，因此尚未启用
-前端整体 statements `60%`、branches `50%` 门槛。主要缺口位于 `App.vue`、
-管理页面、`DataTable` 和 ECharts 图表组件；稳定白名单门槛不能表述为前端
-整体覆盖率。
+聚合报告为 statements `98.64%`、branches `92.74%`。独立的
+`npm run test:coverage:all` 会纳入全部可执行 TypeScript/Vue 源码，只排除
+测试夹具和纯类型声明，并硬性要求 statements `>=60%`、branches `>=50%`、
+functions `>=55%`、lines `>=60%`。当前全源结果依次为 `62.75%`、`53.13%`、
+`58.55%`、`65.03%`；白名单成绩不会被表述成整体覆盖率。
 
 仓库级 full quality gate 使用 `--include-web-build` 时，会先执行 required
-的 `npm run test:unit`，通过后再执行 `npm run build`，最后审计前端 bundle。
+的 `npm run test:unit` 和 `npm run test:coverage:all`，通过后再执行
+`npm run build`，最后审计前端 bundle。
 
-当前 lockfile 的 `npm audit` 无 critical 漏洞；Vite、PostCSS 和 ECharts
-公告当前没有可用的兼容修复。依赖升级应保留现有 Node、Vite、Vitest 与
-coverage provider 的兼容约束，不得使用 `npm audit fix --force` 强制跨越这些约束。
+`npm run audit:dependencies` 会分别审计完整依赖树和仅生产依赖树，并按
+`dependency-audit-policy.json` 的零漏洞预算 fail-closed。当前 lockfile 的两个
+scope 都是 `0` 项。Vite、PostCSS、Vue 和 ECharts 已升级到公告修复版；
+`@vue/test-utils` 的旧 `js-beautify` 依赖由精确 override 升级，并固定其仅供
+CLI 使用的 `nopt` 到兼容当前 Node 范围的版本。不得使用
+`npm audit fix --force` 绕过这些兼容约束。
 
 ## 当前能力
 
@@ -106,4 +112,4 @@ coverage provider 的兼容约束，不得使用 `npm audit fix --force` 强制�
   - Vite 构建会拆分 `vendor-vue` 与 `vendor-echarts`
 - `api/`、`components/`、`features/`、`utils/` 按职责组织
 
-对比、日志和治理接口可继续由后端兼容，但不属于当前主导航与首页流程。
+对比页和管理台由主前端直接使用；日志接口仍作为运行诊断能力由后端提供。

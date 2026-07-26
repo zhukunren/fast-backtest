@@ -259,6 +259,17 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     if out["trade_date"].isna().any():
         bad = out.loc[out["trade_date"].isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"panel 行情 trade_date 存在 NaT: {bad}")
+    duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
+    if bool(duplicate_mask.any()):
+        duplicates = (
+            out.loc[duplicate_mask, ["stock_code", "trade_date"]]
+            .drop_duplicates()
+            .head(5)
+            .to_dict(orient="records")
+        )
+        raise DataValidationError(
+            f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}"
+        )
 
     if "volume" not in out.columns and "vol" in out.columns:
         out["volume"] = out["vol"]

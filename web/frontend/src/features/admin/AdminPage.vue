@@ -25,16 +25,15 @@ import {
   type MaintenanceTaskResult,
   type RepositoryStatus,
 } from '../../api/admin'
+import { readStoredAdminToken, storeAdminToken } from '../../api/admin-auth'
 import StrategyManagementPanel from './StrategyManagementPanel.vue'
-
-const TOKEN_KEY = 'strategy-library:admin-token'
 
 const loading = ref(true)
 const submitting = ref(false)
 const pageError = ref('')
 const actionMessage = ref('')
 const authRequired = ref(false)
-const adminToken = ref(readStoredToken())
+const adminToken = ref(readStoredAdminToken())
 const tokenInput = ref('')
 const repository = ref<RepositoryStatus | null>(null)
 const maintenance = ref<MaintenanceProgress>({ running: false, results: [] })
@@ -128,28 +127,14 @@ function shortRevision(value?: string): string {
   return String(value || '').slice(0, 12) || '-'
 }
 
-function readStoredToken(): string {
-  try {
-    return window.sessionStorage.getItem(TOKEN_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-function storeToken(value: string) {
-  try {
-    if (value) window.sessionStorage.setItem(TOKEN_KEY, value)
-    else window.sessionStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // Session persistence is optional in restricted browser contexts.
-  }
-}
-
 function friendlyError(reason: unknown): string {
   const message = reason instanceof Error ? reason.message : String(reason || '')
   const labels: Record<string, string> = {
     admin_auth_required: '管理令牌无效或未提供。',
     admin_local_only: '当前管理接口仅允许本机访问。',
+    cross_site_request_rejected: '请求来源未获授权。',
+    sensitive_auth_not_configured: 'Web 对外绑定前必须配置管理令牌。',
+    sensitive_local_only: '当前敏感接口仅允许本机访问。',
     backtest_running: '回测正在运行，请等待回测结束。',
     maintenance_running: '已有维护任务正在运行。',
   }
@@ -194,7 +179,7 @@ async function loadStatus() {
 
 async function connectWithToken() {
   adminToken.value = tokenInput.value.trim()
-  storeToken(adminToken.value)
+  storeAdminToken(adminToken.value)
   await loadStatus()
   if (!authRequired.value) tokenInput.value = ''
 }

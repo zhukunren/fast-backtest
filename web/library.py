@@ -5,7 +5,8 @@
   strategy_name/
     config.ini    — 策略模块 + 回测参数覆盖
     strategy.py   — 策略源码
-    cache/        — 回测缓存（meta.json, net_value.json, market_state.json, trades.json, daily_holdings.json）
+    web_cache/artifact_generations/v1-schema-v2/
+                  — immutable generation 回测缓存（current/manifest/READY + cache payloads）
 
 对外接口:
   list_library()              → 全部策略条目（供运行器 / 内部逻辑使用）

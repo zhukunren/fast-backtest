@@ -21,9 +21,11 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 - `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
 - `tools/audit_ci_constraints.py`：验证 CI 安装闭包中的直接和传递依赖均有精确版本约束。
+- `tools/audit_python_dependencies.py`：用 `pip-audit` 审计精确 CI 依赖闭包，并按零漏洞策略 fail closed。
 - `tools/audit_frontend_bundle.py`：读取 Vite manifest，拒绝超过 500 KB 或缺失的生产 JavaScript chunk。
-- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定报告；运行前后仓库身份不一致时硬失败。
-- `tools/validate_full_gate_report.py`：校验 full-gate 报告的 profile、full Git SHA、起止 clean identity 和 required steps；拒绝 dirty、失败、不完整及 `latest.json` 报告成为发布证据；需要固定 TopN 时以 `--require-topn-slice` 拒绝缺少对应 step 的报告。
+- `tools/audit_frontend_dependencies.py`：对完整及生产前端依赖树执行结构化 `npm audit`，并按机器可读策略拒绝新增漏洞。
+- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定的 portable schema-v2 报告；Python 由可执行文件 SHA256/大小绑定，临时路径使用 `gate-tmp://`。运行前后仓库身份不一致时硬失败。启用 TopN 后，父进程还会读取结构化产物并独立复算输入 SHA256，再写入 `repo://` 引用。
+- `tools/validate_full_gate_report.py`：校验 full-gate 报告的 profile、full Git SHA、起止 clean identity，以及 canonical step 顺序、命令语义、cwd 和严格整数返回码；拒绝 dirty、失败、不完整、包含宿主绝对路径及 `latest.json` 报告成为发布证据。`--require-topn-slice` 还要求报告绑定目标日期/TopN、`repo://` 输入引用、输入 SHA256、行数和 preview。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -31,6 +33,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```powershell
 python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
+python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
+python tools/audit_frontend_dependencies.py --json-out output/tools/frontend_dependency_audit.json
 python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
 $fullGateSha = git rev-parse HEAD
 python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
@@ -73,8 +77,8 @@ immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作
 - `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
 - `tools/audit_sample_data.py`：检查公开 sample data 的字段、排序、OHLCV 关系和 synthetic 声明。
 - `tools/benchmark_public_api.py`：运行公开 API 的可复现本地 benchmark，输出 JSON。
-- `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性。
-- `tools/check_release_artifacts.py`：检查构建后的 wheel/sdist 内容边界。
+- `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性；若同名本地 tag 已存在，必须剥离到当前 `HEAD`，否则要求提升版本。
+- `tools/check_release_artifacts.py`：检查 wheel/sdist 必须成对且版本一致，拒绝重复、链接、特殊成员、路径穿越、伪 dist-info/metadata 及 RECORD 哈希不一致。
 - `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
 - `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
 - `tools/smoke_public_snapshot.py`：导出公开 snapshot 后在 snapshot 内独立安装、测试、构建和运行示例。
@@ -91,7 +95,7 @@ python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
-python tools/smoke_remote_install.py --version 0.1.0a0
+python tools/smoke_remote_install.py --version 0.1.0a1
 ```
 
 ## 性能
@@ -165,7 +169,7 @@ $env:MYSQL_PASSWORD="..."
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
-- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片。
+- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
 $sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256

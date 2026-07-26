@@ -29,20 +29,14 @@ from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
-from .risk_fills import build_synthetic_risk_fills_df as _build_synthetic_risk_fills_df
+from .risk_fills import build_synthetic_risk_fill_result as _build_synthetic_risk_fill_result
+from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
+from .risk_overlay import risk_execution_flags as _risk_execution_flags
 from .result import BrokerPortfolioResult
+from .snapshots import build_current_quote_validity as _build_current_quote_validity, snapshot_positions as _snapshot_positions
 from trading.lot_rules import normalize_buy_qty
 
 logger = logging.getLogger(__name__)
-
-
-def _daily_return_from_net_value(net_value: pd.Series) -> pd.Series:
-    nv = pd.to_numeric(net_value, errors="coerce")
-    daily_return = nv.pct_change().replace([np.inf, -np.inf], np.nan)
-    if len(daily_return) > 0:
-        first_value = float(nv.iloc[0]) if pd.notna(nv.iloc[0]) else np.nan
-        daily_return.iloc[0] = first_value - 1.0 if np.isfinite(first_value) else 0.0
-    return daily_return.fillna(0.0)
 
 
 def _require_fraction(value: object, *, name: str) -> float:
@@ -155,31 +149,6 @@ def _assert_sorted_with_direction(
     if not np.array_equal(expected_index, df.index.to_numpy()):
         sample = df.loc[:, sort_cols].head(5).to_dict(orient="records")
         raise AssertionError(f"{name} 未按 {list(zip(sort_cols, sort_asc))} 排序，sample={sample}")
-
-
-def _snapshot_positions(
-    broker: SimpleBroker,
-    *,
-    close_map: dict[str, float],
-) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for code, pos in sorted(broker.positions.items(), key=lambda item: str(item[0]).casefold()):
-        qty = int(getattr(pos, "qty", 0) or 0)
-        if qty <= 0:
-            continue
-        price = close_map.get(code)
-        if price is None:
-            price = getattr(pos, "last_price", None)
-        if price is None:
-            continue
-        rows.append(
-            {
-                "stock_code": str(code),
-                "qty": qty,
-                "close": float(price),
-            }
-        )
-    return rows
 
 
 @dataclass(slots=True)
@@ -790,7 +759,15 @@ def _run_broker_days(run: _BrokerExecution) -> None:
         run.daily_position_snapshots.append(
             {
                 "trade_date": str(date.date()),
-                "positions": _snapshot_positions(broker, close_map=close_map_after),
+                "positions": _snapshot_positions(
+                    broker,
+                    close_map=close_map_after,
+                    current_quote_validity=_build_current_quote_validity(
+                        price_meta,
+                        codes=tuple(broker.positions),
+                        date_np=date_np,
+                    ),
+                ),
             }
         )
 
@@ -808,44 +785,21 @@ def _build_broker_frames(run: _BrokerExecution) -> tuple[pd.DataFrame, pd.DataFr
     return df_out, orders_df, fills_df
 
 
-def _risk_execution_flags(
-    df_out: pd.DataFrame,
-    fills_df: pd.DataFrame,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    position = (
-        pd.to_numeric(df_out["position_value"], errors="coerce")
-        .fillna(0.0)
-        .to_numpy(dtype="float64", copy=False)
-        > 1e-12
-    ).astype(int)
-    buy_exec = np.zeros(len(df_out), dtype=bool)
-    sell_exec = np.zeros(len(df_out), dtype=bool)
-    if fills_df.empty or not {"trade_date", "side"}.issubset(fills_df.columns):
-        return position, buy_exec, sell_exec
-    fill_dates = pd.to_datetime(fills_df["trade_date"], errors="coerce").dt.normalize()
-    fill_side = fills_df["side"].astype(str).str.strip().str.lower()
-    buy_dates = set(fill_dates.loc[fill_side.eq("buy")].dropna().tolist())
-    sell_dates = set(fill_dates.loc[fill_side.eq("sell")].dropna().tolist())
-    previous_position = np.roll(position, 1)
-    if len(previous_position) > 0:
-        previous_position[0] = 0
-    trade_dates = df_out[COL_TRADE_DATE]
-    if buy_dates:
-        buy_exec = trade_dates.isin(buy_dates).to_numpy(dtype=bool) & (previous_position == 0)
-    if sell_dates:
-        sell_exec = trade_dates.isin(sell_dates).to_numpy(dtype=bool) & (position == 0)
-    return position, buy_exec, sell_exec
-
-
 def _apply_risk_overlay(
     run: _BrokerExecution,
     df_out: pd.DataFrame,
     fills_df: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, tuple[dict[str, Any], ...]]:
     risk_cfg = run.risk_cfg
     if risk_cfg is None or not bool(getattr(risk_cfg, "enabled", False)):
-        return df_out, fills_df, pd.DataFrame()
+        snapshots = tuple(dict(item) for item in run.daily_position_snapshots)
+        return df_out, fills_df, pd.DataFrame(), snapshots
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
+    raw_position_ratio = (
+        pd.to_numeric(df_out["utilization_rate"], errors="coerce")
+        .fillna(0.0)
+        .to_numpy(dtype="float64", copy=False)
+    )
     daily_returns = pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(
         dtype="float64",
         copy=False,
@@ -865,6 +819,8 @@ def _apply_risk_overlay(
         nv_clear=float(getattr(risk_cfg, "nv_clear", 0.5)),
         nv_ratios=tuple(float(value) for value in getattr(risk_cfg, "nv_ratios", (1.0, 0.8, 0.5, 0.3))),
         dd_ratios=tuple(float(value) for value in getattr(risk_cfg, "dd_ratios", (1.0, 0.8, 0.5, 0.3))),
+        daily_return_scope="portfolio",
+        portfolio_position_ratio=raw_position_ratio,
     )
     for key, value in risk_cols.items():
         df_out[key] = value
@@ -886,19 +842,13 @@ def _apply_risk_overlay(
         raw_ratio=df_out["utilization_rate_raw"],
         final_ratio=df_out["final_position_ratio"],
     )
-    risk_equity = (
+    risk_equity_model = (
         pd.to_numeric(df_out["equity_final"], errors="coerce").fillna(0.0)
         * float(run.cfg.portfolio.initial_capital)
     )
     df_out["effective_position_ratio"] = effective_ratio
-    df_out["equity"] = risk_equity
-    df_out["net_value"] = df_out["equity_final"]
-    df_out["sum_net_value"] = df_out["net_value"]
-    df_out["daily_return"] = _daily_return_from_net_value(df_out["net_value"])
-    df_out["position_value"] = risk_equity * effective_ratio
-    df_out["cash"] = risk_equity - df_out["position_value"]
-    df_out["utilization_rate"] = effective_ratio
-    risk_fills_df = _build_synthetic_risk_fills_df(
+    df_out["equity_risk_model"] = risk_equity_model
+    risk_fill_result = _build_synthetic_risk_fill_result(
         df_out=df_out,
         fills_df=fills_df,
         daily_position_snapshots=run.daily_position_snapshots,
@@ -907,7 +857,56 @@ def _apply_risk_overlay(
         allow_partial_fill=bool(run.cfg.portfolio.allow_partial_fill),
         cost_cfg=run.cfg.transaction_cost,
     )
-    return df_out, fills_df, risk_fills_df
+    risk_fills_df = risk_fill_result.fills_df
+    accounting_df = risk_fill_result.daily_accounting_df
+    if accounting_df.empty or len(accounting_df) != len(df_out):
+        raise DataValidationError("broker 风控影子账本缺失，无法闭合 cash + position_value = equity。")
+    accounting_df = ensure_trade_date_normalized(accounting_df, col=COL_TRADE_DATE)
+    accounting_df = accounting_df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    output_dates = pd.to_datetime(df_out[COL_TRADE_DATE], errors="coerce").dt.normalize()
+    accounting_dates = pd.to_datetime(accounting_df[COL_TRADE_DATE], errors="coerce").dt.normalize()
+    if not output_dates.reset_index(drop=True).equals(accounting_dates.reset_index(drop=True)):
+        raise DataValidationError("broker 风控影子账本日期与净值日期不一致。")
+
+    accounting_columns = (
+        "cash",
+        "position_value",
+        "equity",
+        "utilization_rate",
+        "risk_fill_count",
+        "risk_buy_count",
+        "risk_sell_count",
+        "risk_commission",
+        "risk_stamp_tax",
+        "risk_slippage_cost",
+        "risk_fee_cost",
+        "risk_total_cost",
+        "strategy_fill_count",
+        "strategy_buy_count",
+        "strategy_sell_count",
+        "strategy_commission",
+        "strategy_stamp_tax",
+        "strategy_slippage_cost",
+        "strategy_fee_cost",
+        "strategy_total_cost",
+    )
+    for column in accounting_columns:
+        df_out[column] = pd.to_numeric(accounting_df[column], errors="raise").to_numpy(copy=False)
+    initial_capital = float(run.cfg.portfolio.initial_capital)
+    df_out["net_value"] = df_out["equity"] / initial_capital
+    df_out["equity_final"] = df_out["net_value"]
+    df_out["sum_net_value"] = df_out["net_value"]
+    df_out["daily_return"] = _daily_return_from_net_value(df_out["net_value"])
+    df_out["cash_equity"] = df_out["cash"] / initial_capital
+    df_out["invested_equity"] = df_out["position_value"] / initial_capital
+    peak = df_out["net_value"].cummax()
+    df_out["drawdown"] = df_out["net_value"] / peak - 1.0
+    return (
+        df_out,
+        risk_fill_result.strategy_fills_df,
+        risk_fills_df,
+        risk_fill_result.daily_position_snapshots,
+    )
 
 
 def run_broker_portfolio(
@@ -954,13 +953,17 @@ def run_broker_portfolio(
             return prepared
         _run_broker_days(prepared)
         df_out, orders_df, fills_df = _build_broker_frames(prepared)
-        df_out, fills_df, risk_fills_df = _apply_risk_overlay(prepared, df_out, fills_df)
+        df_out, fills_df, risk_fills_df, daily_position_snapshots = _apply_risk_overlay(
+            prepared,
+            df_out,
+            fills_df,
+        )
         return BrokerPortfolioResult(
             merged_df=df_out,
             orders_df=orders_df,
             fills_df=fills_df,
             risk_fills_df=risk_fills_df,
-            daily_position_snapshots=tuple(dict(item) for item in prepared.daily_position_snapshots),
+            daily_position_snapshots=daily_position_snapshots,
         )
     finally:
         close_run_logger_safely(owned_logger)

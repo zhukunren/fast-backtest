@@ -5,8 +5,11 @@ import configparser
 import fnmatch
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +25,7 @@ def _load_tool(name: str):
     return module
 
 
+grouping = _load_tool("coverage_grouping")
 audit = _load_tool("audit_grouped_coverage")
 
 GROUP_NAMES = (
@@ -32,6 +36,27 @@ GROUP_NAMES = (
     "strategies_runtime_static_checks",
     "web_backend",
 )
+EXPECTED_FLOOR_RATCHETS = {
+    "overall": {"statement": 79.88, "branch": 65.75, "combined": 76.21},
+    "config_contracts": {"statement": 77.33, "branch": 61.93, "combined": 73.46},
+    "data_cache": {"statement": 81.12, "branch": 68.71, "combined": 77.86},
+    "execution_netvalue_trading": {
+        "statement": 85.74,
+        "branch": 67.36,
+        "combined": 80.98,
+    },
+    "orchestration_allocation": {
+        "statement": 85.11,
+        "branch": 68.28,
+        "combined": 80.75,
+    },
+    "strategies_runtime_static_checks": {
+        "statement": 45.66,
+        "branch": 54.76,
+        "combined": 47.86,
+    },
+    "web_backend": {"statement": 80.01, "branch": 66.25, "combined": 76.28},
+}
 TEST_PATHS = (
     "config/0.py",
     "data/1.py",
@@ -122,6 +147,7 @@ def test_grouped_coverage_aggregates_original_counts_and_sorts_groups(tmp_path: 
         manifest=_manifest(),
         coverage_payload=_coverage_payload(paths),
         tracked_paths=paths,
+        enforce_floor_ratchets=False,
     )
 
     assert payload["ok"] is True
@@ -144,6 +170,7 @@ def test_grouped_coverage_fails_closed_for_missing_coverage_file(tmp_path: Path)
         manifest=_manifest(),
         coverage_payload=coverage,
         tracked_paths=paths,
+        enforce_floor_ratchets=False,
     )
 
     assert payload["ok"] is False
@@ -161,6 +188,7 @@ def test_grouped_coverage_fails_for_floor_regression(tmp_path: Path) -> None:
         manifest=manifest,
         coverage_payload=_coverage_payload(paths),
         tracked_paths=paths,
+        enforce_floor_ratchets=False,
     )
 
     failure = next(item for item in payload["violations"] if item["kind"] == "coverage_floor_not_met")
@@ -183,6 +211,7 @@ def test_grouped_coverage_rejects_ungrouped_and_multiply_grouped_files(tmp_path:
         manifest=manifest,
         coverage_payload=_coverage_payload(paths),
         tracked_paths=paths,
+        enforce_floor_ratchets=False,
     )
 
     assert {"ungrouped_product_file", "multiply_grouped_product_file"} <= _kinds(payload)
@@ -199,6 +228,7 @@ def test_grouped_coverage_rejects_framework_strategy_exclusion(tmp_path: Path) -
         manifest=manifest,
         coverage_payload=_coverage_payload(list(TEST_PATHS)),
         tracked_paths=TEST_PATHS,
+        enforce_floor_ratchets=False,
     )
 
     assert "invalid_manifest" in _kinds(payload)
@@ -215,9 +245,94 @@ def test_grouped_coverage_requires_branch_data(tmp_path: Path) -> None:
         manifest=_manifest(),
         coverage_payload=coverage,
         tracked_paths=paths,
+        enforce_floor_ratchets=False,
     )
 
     assert "branch_coverage_not_enabled" in _kinds(payload)
+
+
+def test_product_inventory_includes_untracked_files_and_deduplicates(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    commands: list[tuple[str, ...]] = []
+    outputs = iter(
+        (
+            b"web/z.py\0backtest/a.py\0",
+            b"backtest/a.py\0app/B.py\0tests/ignored.py\0",
+        )
+    )
+
+    def fake_run(command, **_kwargs):
+        commands.append(tuple(command))
+        return subprocess.CompletedProcess(command, 0, stdout=next(outputs), stderr=b"")
+
+    monkeypatch.setattr(grouping.subprocess, "run", fake_run)
+
+    paths = audit.collect_tracked_product_files(
+        root=tmp_path,
+        product_roots=("app", "backtest", "web"),
+    )
+
+    assert paths == ["app/B.py", "backtest/a.py", "web/z.py"]
+    assert commands == [
+        ("git", "ls-files", "-z", "--", "*.py"),
+        ("git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py"),
+    ]
+
+
+def test_untracked_product_file_cannot_bypass_group_classification(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    outputs = iter((b"config/0.py\0", b"backtest/unclassified.py\0"))
+
+    def fake_run(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 0, stdout=next(outputs), stderr=b"")
+
+    monkeypatch.setattr(grouping.subprocess, "run", fake_run)
+
+    payload = audit.audit_grouped_coverage(
+        root=tmp_path,
+        manifest=_manifest(),
+        coverage_payload=_coverage_payload(["config/0.py"]),
+        enforce_floor_ratchets=False,
+    )
+
+    assert "ungrouped_product_file" in _kinds(payload)
+    assert {item.get("path") for item in payload["violations"]} >= {
+        "backtest/unclassified.py"
+    }
+
+
+@pytest.mark.parametrize("failing_call", (0, 1), ids=("tracked", "untracked"))
+def test_product_inventory_fails_closed_when_either_git_command_fails(
+    tmp_path: Path,
+    monkeypatch,
+    failing_call: int,
+) -> None:
+    call_count = 0
+
+    def fake_run(command, **_kwargs):
+        nonlocal call_count
+        current_call = call_count
+        call_count += 1
+        if current_call == failing_call:
+            return subprocess.CompletedProcess(command, 2, stdout=b"", stderr=b"git failed")
+        return subprocess.CompletedProcess(command, 0, stdout=b"config/0.py\0", stderr=b"")
+
+    monkeypatch.setattr(grouping.subprocess, "run", fake_run)
+
+    payload = audit.audit_grouped_coverage(
+        root=tmp_path,
+        manifest=_manifest(),
+        coverage_payload=_coverage_payload(["config/0.py"]),
+        enforce_floor_ratchets=False,
+    )
+
+    assert _kinds(payload) == {"inventory_collection_failed"}
+    assert "git failed" in payload["violations"][0]["detail"]
+    assert call_count == failing_call + 1
 
 
 def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None:
@@ -234,6 +349,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert audit.validate_manifest(manifest) == []
     assert violations == []
     assert set(grouped) == set(GROUP_NAMES)
+    assert len(paths) == 330
+    assert sum(map(len, grouped.values())) == 298
+    assert len(exclusions) == 32
     assert sum(map(len, grouped.values())) + len(exclusions) == len(paths)
     assert grouped["strategies_runtime_static_checks"]
     assert all(item["reason"] for item in exclusions)
@@ -252,6 +370,44 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     )
     assert payload["ok"] is True
     assert payload["violations"] == []
+    assert payload["inventory"]["tracked_product_file_count"] == 330
+    assert payload["inventory"]["grouped_file_count"] == 298
+    assert payload["inventory"]["excluded_file_count"] == 32
+
+
+def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
+    manifest = json.loads(
+        (ROOT / "config" / "coverage-groups-v1.json").read_text(encoding="utf-8")
+    )
+
+    assert grouping.COVERAGE_FLOOR_RATCHETS == EXPECTED_FLOOR_RATCHETS
+    assert audit.validate_manifest(manifest) == []
+
+    regressed = copy.deepcopy(manifest)
+    regressed["overall"]["floors"]["combined"] = 0.0
+    for group in regressed["groups"]:
+        group["floors"] = _policy()
+
+    errors = audit.validate_manifest(regressed)
+
+    assert "overall.floors.combined must equal the V1 ratchet 76.21, got 0.0" in errors
+    assert any("config_contracts" in error and "must equal the V1 ratchet" in error for error in errors)
+
+
+def test_manifest_validation_rejects_extra_zero_floor_group() -> None:
+    manifest = _manifest()
+    manifest["groups"].append(
+        {
+            "name": "debt_escape",
+            "patterns": ["future_product/**"],
+            "floors": _policy(),
+            "next_targets": _policy(),
+        }
+    )
+
+    errors = audit.validate_manifest(manifest, enforce_floor_ratchets=False)
+
+    assert "unexpected groups: debt_escape" in errors
 
 
 def test_coverage_config_omits_only_named_generated_and_web_snapshots() -> None:
@@ -293,7 +449,7 @@ def test_manifest_validation_rejects_target_below_floor() -> None:
     manifest["overall"]["floors"]["combined"] = 80.0
     manifest["overall"]["next_targets"]["combined"] = 79.9
 
-    errors = audit.validate_manifest(manifest)
+    errors = audit.validate_manifest(manifest, enforce_floor_ratchets=False)
 
     assert "overall.next_targets.combined is below its floor" in errors
 
@@ -303,7 +459,7 @@ def test_manifest_validation_rejects_shrunk_product_inventory() -> None:
     manifest["inventory"]["product_roots"].remove("data")
     manifest["inventory"]["coverage_sources"].remove("data")
 
-    errors = audit.validate_manifest(manifest)
+    errors = audit.validate_manifest(manifest, enforce_floor_ratchets=False)
 
     assert "inventory.product_roots must equal the fixed active V1 source set" in errors
     assert "inventory.coverage_sources must equal the fixed active V1 source set" in errors

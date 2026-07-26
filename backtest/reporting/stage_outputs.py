@@ -63,6 +63,7 @@ def _merge_ledger_frames(
     merged["_seq"] = pd.Series(range(len(merged)), index=merged.index, dtype="int64")
     sort_columns = ["_seq"]
     if "trade_date" in merged.columns:
+        merged["trade_date"] = pd.to_datetime(merged["trade_date"], errors="coerce").dt.normalize()
         sort_columns.insert(0, "trade_date")
     if "order_id" in merged.columns:
         order_number = merged["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)

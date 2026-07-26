@@ -9,7 +9,7 @@ from .errors import BacktestError, DataError, StrategyError
 from .result import BacktestResult
 from .strategy import Strategy
 
-__version__ = "0.1.0a0"
+__version__ = "0.1.0a1"
 
 __all__ = [
     "Backtest",

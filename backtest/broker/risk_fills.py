@@ -3,35 +3,23 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any
+import math
+from typing import Any, cast
 
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from trading.lot_rules import normalize_sell_qty
+from core.exceptions import DataValidationError
+from trading.lot_rules import buy_qty_step, normalize_buy_qty
 
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
+from ..risk_lot_rules import feasible_risk_target_quantity as _feasible_target_quantity
+from ..risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .engine import _max_affordable_buy_qty
-
-
-def _resolve_risk_reason(
-    *,
-    before_ratio: float,
-    after_ratio: float,
-    risk_state: str,
-    dd_state: str,
-) -> str:
-    risk_state = str(risk_state or "").strip().upper()
-    dd_state = str(dd_state or "").strip().upper()
-    if after_ratio > before_ratio + 1e-12:
-        return "风控恢复"
-    if risk_state and risk_state != "NORMAL" and dd_state and dd_state != "NORMAL":
-        return "净值/回撤风控触发"
-    if dd_state and dd_state != "NORMAL":
-        return "回撤风控触发"
-    if risk_state and risk_state != "NORMAL":
-        return "净值风控触发"
-    return "风控调仓"
+from .shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
+from .shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
+from .shadow_costs import starting_risk_order_index as _starting_risk_order_index
 
 
 def _build_risk_fill_row(
@@ -50,11 +38,12 @@ def _build_risk_fill_row(
     dd_state: str,
     order_idx: int,
 ) -> dict[str, Any] | None:
-    if qty <= 0 or raw_price <= 0:
+    if qty <= 0 or not math.isfinite(raw_price) or raw_price <= 0:
         return None
+    cost_enabled = is_cost_enabled(cost_cfg)
     slippage_bps = (
         float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0)
-        if is_cost_enabled(cost_cfg)
+        if cost_enabled
         else 0.0
     )
     exec_price = float(apply_slippage(raw_price, side, slippage_bps))
@@ -63,7 +52,12 @@ def _build_risk_fill_row(
         slippage_cost = max(exec_price - float(raw_price), 0.0) * qty
     else:
         slippage_cost = max(float(raw_price) - exec_price, 0.0) * qty
-    breakdown = cost_from_config(cost_cfg, side=side, notional=notional, slippage_cost=0.0)
+    breakdown = cost_from_config(
+        cost_cfg if cost_enabled else None,
+        side=side,
+        notional=notional,
+        slippage_cost=0.0,
+    )
     total_cost = float(breakdown.total)
     cash_delta = -(notional + total_cost) if side == "buy" else (notional - total_cost)
     return {
@@ -96,7 +90,7 @@ def _normalize_strategy_fills(fills_df: pd.DataFrame) -> pd.DataFrame:
     normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip()
     normalized["side"] = normalized["side"].astype(str).str.strip().str.lower()
     normalized["qty"] = pd.to_numeric(normalized["qty"], errors="coerce").fillna(0).astype(int)
-    normalized["cash_delta"] = pd.to_numeric(normalized.get("cash_delta"), errors="coerce")
+    normalized["cash_delta"] = pd.to_numeric(normalized["cash_delta"], errors="coerce")
     normalized["_seq"] = pd.Series(range(len(normalized)), index=normalized.index, dtype="int64")
     if "order_id" in normalized.columns:
         order_num = normalized["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
@@ -118,7 +112,7 @@ def _group_fills_by_date(fills_df: pd.DataFrame) -> dict[pd.Timestamp, list[dict
         trade_date = row.get("trade_date")
         if pd.isna(trade_date):
             continue
-        grouped[pd.Timestamp(trade_date).normalize()].append(row.to_dict())
+        grouped[pd.Timestamp(trade_date).normalize()].append(cast(dict[str, Any], row.to_dict()))
     return grouped
 
 
@@ -127,16 +121,25 @@ def _positions_by_date(
 ) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
     by_date: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
     for snapshot in snapshots:
-        trade_date = pd.to_datetime(snapshot.get("trade_date"), errors="coerce")
+        trade_date = pd.to_datetime(cast(Any, snapshot.get("trade_date")), errors="coerce")
         if pd.isna(trade_date):
             continue
         positions: dict[str, dict[str, Any]] = {}
         for item in snapshot.get("positions", []) or []:
             code = str(item.get("stock_code", "")).strip()
             qty = int(item.get("qty", 0) or 0)
-            price = item.get("close")
-            if code and qty > 0 and price is not None:
-                positions[code] = {"qty": qty, "close": float(price)}
+            price_value = pd.to_numeric(item.get("close"), errors="coerce")
+            price = float(price_value) if pd.notna(price_value) else 0.0
+            if not code or qty <= 0:
+                continue
+            current_quote_valid = item.get("current_quote_valid")
+            if current_quote_valid is None:
+                current_quote_valid = math.isfinite(price) and price > 0
+            positions[code] = {
+                "qty": qty,
+                "close": price if math.isfinite(price) and price > 0 else 0.0,
+                "trade_price": price if bool(current_quote_valid) else 0.0,
+            }
         by_date[pd.Timestamp(trade_date).normalize()] = positions
     return by_date
 
@@ -145,7 +148,11 @@ def _positions_by_date(
 class _RiskLedger:
     cash: float
     qty: dict[str, int] = field(default_factory=dict)
+    last_prices: dict[str, float] = field(default_factory=dict)
     rows: list[dict[str, Any]] = field(default_factory=list)
+    strategy_rows: list[dict[str, Any]] = field(default_factory=list)
+    daily_rows: list[dict[str, Any]] = field(default_factory=list)
+    daily_snapshots: list[dict[str, Any]] = field(default_factory=list)
     next_order_idx: int = 1
 
     def append(self, row: dict[str, Any]) -> None:
@@ -167,30 +174,12 @@ class _RiskDay:
     note: str
 
 
-def _apply_strategy_fills(ledger: _RiskLedger, fills: list[dict[str, Any]]) -> None:
-    for fill in fills:
-        code = str(fill.get("stock_code", "")).strip()
-        qty = int(fill.get("qty", 0) or 0)
-        if not code or qty <= 0:
-            continue
-        side = str(fill.get("side", "")).strip().lower()
-        cash_delta = float(fill.get("cash_delta")) if pd.notna(fill.get("cash_delta")) else 0.0
-        current_qty = int(ledger.qty.get(code, 0) or 0)
-        if side == "buy":
-            ledger.qty[code] = current_qty + qty
-            ledger.cash += cash_delta
-            continue
-        if side != "sell":
-            continue
-        sell_qty = min(current_qty, qty)
-        if sell_qty <= 0:
-            continue
-        remaining_qty = current_qty - sell_qty
-        if remaining_qty > 0:
-            ledger.qty[code] = remaining_qty
-        else:
-            ledger.qty.pop(code, None)
-        ledger.cash += cash_delta * (sell_qty / qty)
+@dataclass(frozen=True, slots=True)
+class SyntheticRiskFillResult:
+    fills_df: pd.DataFrame
+    strategy_fills_df: pd.DataFrame
+    daily_accounting_df: pd.DataFrame
+    daily_position_snapshots: tuple[dict[str, Any], ...]
 
 
 def _float_value(value: Any, *, default: float = 0.0) -> float:
@@ -242,23 +231,191 @@ def _build_risk_day(
     )
 
 
-def _desired_quantities(day: _RiskDay, *, lot_size: int) -> dict[str, int]:
-    scale = 0.0
-    if day.raw_ratio > 1e-12 and day.effective_ratio > 0:
-        scale = min(max(day.effective_ratio / day.raw_ratio, 0.0), 1.0)
-    desired: dict[str, int] = {}
-    for code, item in day.raw_positions.items():
-        qty = int(item["qty"])
-        target_qty = normalize_sell_qty(
+def _valuation_price(ledger: _RiskLedger, day: _RiskDay, code: str) -> float:
+    price = _float_value(day.raw_positions.get(code, {}).get("close", 0.0))
+    if not math.isfinite(price) or price <= 0:
+        price = _float_value(ledger.last_prices.get(code, 0.0))
+    return price if math.isfinite(price) and price > 0 else 0.0
+
+
+def _trade_price(day: _RiskDay, code: str) -> float:
+    item = day.raw_positions.get(code, {})
+    price = _float_value(item.get("trade_price", item.get("close", 0.0)))
+    return price if math.isfinite(price) and price > 0 else 0.0
+
+
+def _project_post_sell_account(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    desired: dict[str, int],
+    *,
+    cost_cfg: Any,
+) -> tuple[float, float, float]:
+    cash = float(ledger.cash)
+    position_value = 0.0
+    for code, current_qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold()):
+        target_qty = min(int(desired.get(code, 0) or 0), int(current_qty))
+        sell_qty = int(current_qty) - target_qty
+        valuation_price = _valuation_price(ledger, day, code)
+        if sell_qty > 0:
+            price = _trade_price(day, code)
+            if price <= 0:
+                return math.nan, math.nan, math.nan
+            projected = _build_risk_fill_row(
+                trade_date=day.trade_date_text,
+                stock_code=code,
+                side="sell",
+                qty=sell_qty,
+                raw_price=price,
+                cost_cfg=cost_cfg,
+                note=day.note,
+                before_ratio=day.raw_ratio,
+                after_ratio=day.effective_ratio,
+                risk_reason=day.risk_reason,
+                risk_state=day.risk_state,
+                dd_state=day.dd_state,
+                order_idx=ledger.next_order_idx,
+            )
+            if projected is None:
+                return math.nan, math.nan, math.nan
+            cash += float(projected["cash_delta"])
+        position_value += target_qty * valuation_price
+    equity = cash + position_value
+    return cash, position_value, equity
+
+
+def _position_ratio_tolerance(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    quantities: dict[str, int],
+    *,
+    lot_size: int,
+    equity: float,
+) -> float:
+    if equity <= 0:
+        return 0.0
+    step_values = [
+        buy_qty_step(code, lot_size=lot_size) * _valuation_price(ledger, day, code)
+        for code, qty in quantities.items()
+        if int(qty) > 0 and _valuation_price(ledger, day, code) > 0
+    ]
+    return min(step_values) / equity if step_values else 0.0
+
+
+def _adjust_targets_for_sell_costs(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    desired: dict[str, int],
+    *,
+    lot_size: int,
+    cost_cfg: Any,
+) -> dict[str, int]:
+    adjusted = dict(desired)
+    max_iterations = sum(max(int(qty), 0) for qty in ledger.qty.values()) + 1
+    for _ in range(max_iterations):
+        cash, position_value, equity = _project_post_sell_account(
+            ledger,
+            day,
+            adjusted,
+            cost_cfg=cost_cfg,
+        )
+        if not all(math.isfinite(value) for value in (cash, position_value, equity)):
+            return adjusted
+        tolerance = _position_ratio_tolerance(
+            ledger,
+            day,
+            adjusted,
+            lot_size=lot_size,
+            equity=equity,
+        )
+        utilization = position_value / equity if equity > 0 else math.inf
+        cap = max(float(day.effective_ratio), 0.0)
+        if cash >= -1e-9 and utilization <= cap + tolerance + 1e-12:
+            return adjusted
+        candidates = sorted(
+            (
+                code
+                for code, current_qty in ledger.qty.items()
+                if min(int(adjusted.get(code, 0) or 0), int(current_qty)) > 0
+            ),
+            key=lambda code: (
+                -min(int(adjusted.get(code, 0) or 0), int(ledger.qty.get(code, 0) or 0))
+                * _valuation_price(ledger, day, code),
+                code.casefold(),
+            ),
+        )
+        if not candidates:
+            break
+        code = candidates[0]
+        current_target = min(
+            int(adjusted.get(code, 0) or 0),
+            int(ledger.qty.get(code, 0) or 0),
+        )
+        position_qty = int(ledger.qty.get(code, 0) or 0)
+        sell_qty = _normalize_risk_sell_qty(
             code,
-            int(qty * scale),
-            position_qty=qty,
+            position_qty - current_target + 1,
+            position_qty=position_qty,
+            lot_size=lot_size,
+        )
+        next_target = position_qty - sell_qty
+        if next_target > 0:
+            adjusted[code] = next_target
+        else:
+            adjusted.pop(code, None)
+    raise DataValidationError(
+        f"broker {day.trade_date_text}: 风控目标无法同时满足非负现金与仓位上限。"
+    )
+
+
+def _desired_quantities(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    *,
+    lot_size: int,
+    cost_cfg: Any,
+) -> dict[str, int]:
+    current_position_value = sum(
+        int(qty) * _valuation_price(ledger, day, code)
+        for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
+    )
+    equity = float(ledger.cash + current_position_value)
+    target_position_value = max(equity, 0.0) * max(float(day.effective_ratio), 0.0)
+    raw_values = {
+        code: int(item["qty"]) * _valuation_price(ledger, day, code)
+        for code, item in sorted(day.raw_positions.items(), key=lambda item: item[0].casefold())
+    }
+    raw_total_value = float(sum(raw_values.values()))
+    desired: dict[str, int] = {}
+    if raw_total_value <= 0 or target_position_value <= 0:
+        return _adjust_targets_for_sell_costs(
+            ledger,
+            day,
+            desired,
+            lot_size=lot_size,
+            cost_cfg=cost_cfg,
+        )
+    for code, item in sorted(day.raw_positions.items(), key=lambda item: item[0].casefold()):
+        qty = int(item["qty"])
+        price = _valuation_price(ledger, day, code)
+        allocated_value = target_position_value * raw_values[code] / raw_total_value
+        qty_by_value = int((allocated_value + 1e-9) / price) if price > 0 else 0
+        target_qty = _feasible_target_quantity(
+            code,
+            current_qty=int(ledger.qty.get(code, 0) or 0),
+            target_limit=min(qty, qty_by_value),
             lot_size=lot_size,
         )
         target_qty = min(target_qty, qty)
         if target_qty > 0:
             desired[code] = target_qty
-    return desired
+    return _adjust_targets_for_sell_costs(
+        ledger,
+        day,
+        desired,
+        lot_size=lot_size,
+        cost_cfg=cost_cfg,
+    )
 
 
 def _new_risk_row(
@@ -271,7 +428,7 @@ def _new_risk_row(
     price: float,
     cost_cfg: Any,
 ) -> dict[str, Any] | None:
-    return _build_risk_fill_row(
+    row = _build_risk_fill_row(
         trade_date=day.trade_date_text,
         stock_code=code,
         side=side,
@@ -286,6 +443,28 @@ def _new_risk_row(
         dd_state=day.dd_state,
         order_idx=ledger.next_order_idx,
     )
+    if row is None:
+        return None
+    is_recovery_buy = side == "buy" and any(
+        str(previous.get("stock_code", "")).strip() == code
+        and str(previous.get("side", "")).strip().lower() == "sell"
+        for previous in ledger.rows
+    )
+    if is_recovery_buy:
+        _, separator, suffix = str(row.get("note", "") or "").partition("；")
+        row["risk_reason"] = "风控恢复"
+        row["note"] = f"风控恢复{separator}{suffix}" if separator else "风控恢复"
+    shares_before = int(ledger.qty.get(code, 0) or 0)
+    shares_after = shares_before + qty if side == "buy" else max(shares_before - qty, 0)
+    row.update(
+        {
+            "cash_before": float(ledger.cash),
+            "cash_after": float(ledger.cash + float(row["cash_delta"])),
+            "shares_before": shares_before,
+            "shares_after": shares_after,
+        }
+    )
+    return row
 
 
 def _apply_risk_sell(
@@ -296,9 +475,15 @@ def _apply_risk_sell(
     current_qty: int,
     target_qty: int,
     price: float,
+    lot_size: int,
     cost_cfg: Any,
 ) -> None:
-    sell_qty = min(current_qty - target_qty, current_qty)
+    sell_qty = _normalize_risk_sell_qty(
+        code,
+        current_qty - target_qty,
+        position_qty=current_qty,
+        lot_size=lot_size,
+    )
     row = _new_risk_row(
         ledger,
         day,
@@ -318,6 +503,40 @@ def _apply_risk_sell(
     ledger.append(row)
 
 
+def _buy_preserves_account_constraints(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    *,
+    code: str,
+    qty: int,
+    lot_size: int,
+    cost_cfg: Any,
+) -> bool:
+    row = _new_risk_row(
+        ledger,
+        day,
+        code=code,
+        side="buy",
+        qty=qty,
+        price=_trade_price(day, code),
+        cost_cfg=cost_cfg,
+    )
+    if row is None:
+        return False
+    cash = float(ledger.cash + float(row["cash_delta"]))
+    position_value = sum(
+        int(current_qty) * _valuation_price(ledger, day, current_code)
+        for current_code, current_qty in ledger.qty.items()
+    ) + qty * _valuation_price(ledger, day, code)
+    equity = cash + position_value
+    if cash < -1e-9 or equity <= 0:
+        return False
+    tolerance = (
+        buy_qty_step(code, lot_size=lot_size) * _valuation_price(ledger, day, code) / equity
+    )
+    return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
+
+
 def _affordable_risk_buy_qty(
     ledger: _RiskLedger,
     *,
@@ -329,8 +548,12 @@ def _affordable_risk_buy_qty(
     cost_cfg: Any,
     day: _RiskDay,
 ) -> int:
-    if price <= 0:
+    if not math.isfinite(price) or price <= 0:
         return 0
+    normalized_qty = normalize_buy_qty(code, qty, lot_size=lot_size)
+    if normalized_qty <= 0 or (not allow_partial_fill and normalized_qty != qty):
+        return 0
+    qty = normalized_qty
     if allow_partial_fill:
         slippage_bps = (
             float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0)
@@ -346,19 +569,34 @@ def _affordable_risk_buy_qty(
             cost_cfg=cost_cfg,
             stock_code=code,
         )
-        return affordable_qty
-    probe = _new_risk_row(
-        ledger,
-        day,
-        code=code,
-        side="buy",
-        qty=qty,
-        price=price,
-        cost_cfg=cost_cfg,
-    )
-    if probe is None or float(probe["cash_delta"]) * -1 > ledger.cash + 1e-9:
+        while affordable_qty > 0:
+            if _buy_preserves_account_constraints(
+                ledger,
+                day,
+                code=code,
+                qty=affordable_qty,
+                lot_size=lot_size,
+                cost_cfg=cost_cfg,
+            ):
+                return affordable_qty
+            affordable_qty = normalize_buy_qty(
+                code,
+                affordable_qty - 1,
+                lot_size=lot_size,
+            )
         return 0
-    return qty
+    return (
+        qty
+        if _buy_preserves_account_constraints(
+            ledger,
+            day,
+            code=code,
+            qty=qty,
+            lot_size=lot_size,
+            cost_cfg=cost_cfg,
+        )
+        else 0
+    )
 
 
 def _apply_risk_buy(
@@ -408,11 +646,26 @@ def _reconcile_risk_positions(
     allow_partial_fill: bool,
     cost_cfg: Any,
 ) -> None:
-    desired = _desired_quantities(day, lot_size=lot_size)
-    for code in sorted(set(ledger.qty) | set(desired), key=str.casefold):
+    desired = _desired_quantities(
+        ledger,
+        day,
+        lot_size=lot_size,
+        cost_cfg=cost_cfg,
+    )
+    codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
+    for code in codes:
         current_qty = int(ledger.qty.get(code, 0) or 0)
         target_qty = int(desired.get(code, 0) or 0)
-        price = float(day.raw_positions.get(code, {}).get("close", 0.0) or 0.0)
+        price = _float_value(
+            day.raw_positions.get(code, {}).get(
+                "trade_price",
+                day.raw_positions.get(code, {}).get("close", 0.0),
+            )
+        )
+        if target_qty != current_qty and (not math.isfinite(price) or price <= 0):
+            raise DataValidationError(
+                f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。"
+            )
         if target_qty < current_qty:
             _apply_risk_sell(
                 ledger,
@@ -421,9 +674,23 @@ def _reconcile_risk_positions(
                 current_qty=current_qty,
                 target_qty=target_qty,
                 price=price,
+                lot_size=lot_size,
                 cost_cfg=cost_cfg,
             )
-        elif target_qty > current_qty:
+    for code in codes:
+        current_qty = int(ledger.qty.get(code, 0) or 0)
+        target_qty = int(desired.get(code, 0) or 0)
+        if target_qty > current_qty:
+            price = _float_value(
+                day.raw_positions.get(code, {}).get(
+                    "trade_price",
+                    day.raw_positions.get(code, {}).get("close", 0.0),
+                )
+            )
+            if not math.isfinite(price) or price <= 0:
+                raise DataValidationError(
+                    f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。"
+                )
             _apply_risk_buy(
                 ledger,
                 day,
@@ -437,6 +704,156 @@ def _reconcile_risk_positions(
             )
 
 
+def _record_daily_accounting(
+    ledger: _RiskLedger,
+    day: _RiskDay,
+    *,
+    emitted_rows: list[dict[str, Any]],
+    strategy_rows: list[dict[str, Any]],
+) -> None:
+    for code, item in day.raw_positions.items():
+        price = _float_value(item.get("trade_price", item.get("close", 0.0)))
+        if math.isfinite(price) and price > 0:
+            ledger.last_prices[code] = price
+    position_value = sum(
+        int(qty) * float(ledger.last_prices.get(code, 0.0) or 0.0)
+        for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
+    )
+    equity = float(ledger.cash + position_value)
+    commission = sum(float(row.get("commission", 0.0) or 0.0) for row in emitted_rows)
+    stamp_tax = sum(float(row.get("stamp_tax", 0.0) or 0.0) for row in emitted_rows)
+    slippage_cost = sum(float(row.get("slippage_cost", 0.0) or 0.0) for row in emitted_rows)
+    fee_cost = sum(float(row.get("total_cost", 0.0) or 0.0) for row in emitted_rows)
+    risk_buy_count = sum(str(row.get("side", "")).strip().lower() == "buy" for row in emitted_rows)
+    risk_sell_count = sum(str(row.get("side", "")).strip().lower() == "sell" for row in emitted_rows)
+    strategy_commission = sum(
+        float(row.get("commission", 0.0) or 0.0) for row in strategy_rows
+    )
+    strategy_stamp_tax = sum(
+        float(row.get("stamp_tax", 0.0) or 0.0) for row in strategy_rows
+    )
+    strategy_slippage_cost = sum(
+        float(row.get("slippage_cost", 0.0) or 0.0) for row in strategy_rows
+    )
+    strategy_fee_cost = sum(
+        float(row.get("total_cost", 0.0) or 0.0) for row in strategy_rows
+    )
+    strategy_buy_count = sum(
+        str(row.get("side", "")).strip().lower() == "buy" for row in strategy_rows
+    )
+    strategy_sell_count = sum(
+        str(row.get("side", "")).strip().lower() == "sell" for row in strategy_rows
+    )
+    ledger.daily_rows.append(
+        {
+            COL_TRADE_DATE: day.trade_date,
+            "cash": float(ledger.cash),
+            "position_value": float(position_value),
+            "equity": equity,
+            "utilization_rate": float(position_value / equity) if equity else 0.0,
+            "risk_fill_count": len(emitted_rows),
+            "risk_buy_count": int(risk_buy_count),
+            "risk_sell_count": int(risk_sell_count),
+            "risk_commission": float(commission),
+            "risk_stamp_tax": float(stamp_tax),
+            "risk_slippage_cost": float(slippage_cost),
+            "risk_fee_cost": float(fee_cost),
+            "risk_total_cost": float(fee_cost + slippage_cost),
+            "strategy_fill_count": len(strategy_rows),
+            "strategy_buy_count": int(strategy_buy_count),
+            "strategy_sell_count": int(strategy_sell_count),
+            "strategy_commission": float(strategy_commission),
+            "strategy_stamp_tax": float(strategy_stamp_tax),
+            "strategy_slippage_cost": float(strategy_slippage_cost),
+            "strategy_fee_cost": float(strategy_fee_cost),
+            "strategy_total_cost": float(strategy_fee_cost + strategy_slippage_cost),
+        }
+    )
+    snapshot_positions = [
+        {
+            "stock_code": code,
+            "qty": int(qty),
+            "close": float(ledger.last_prices.get(code, 0.0) or 0.0),
+            "current_quote_valid": _trade_price(day, code) > 0,
+        }
+        for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
+        if int(qty) > 0
+    ]
+    ledger.daily_snapshots.append(
+        {
+            "trade_date": day.trade_date_text,
+            "positions": snapshot_positions,
+        }
+    )
+
+
+def build_synthetic_risk_fill_result(
+    *,
+    df_out: pd.DataFrame,
+    fills_df: pd.DataFrame,
+    daily_position_snapshots: list[dict[str, Any]],
+    initial_cash: float,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cost_cfg: Any,
+) -> SyntheticRiskFillResult:
+    if not math.isfinite(initial_cash):
+        raise DataValidationError("broker 风控影子账本 initial_cash 必须为有限数值。")
+    if not daily_position_snapshots or "effective_position_ratio" not in df_out.columns:
+        return SyntheticRiskFillResult(
+            fills_df=pd.DataFrame(),
+            strategy_fills_df=pd.DataFrame(),
+            daily_accounting_df=pd.DataFrame(),
+            daily_position_snapshots=(),
+        )
+    normalized_fills = _normalize_strategy_fills(fills_df)
+    fills_by_date = _group_fills_by_date(normalized_fills)
+    snapshots_by_date = _positions_by_date(daily_position_snapshots)
+    ledger = _RiskLedger(
+        cash=float(initial_cash),
+        next_order_idx=_starting_risk_order_index(normalized_fills),
+    )
+    work = df_out.copy()
+    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
+    if work[COL_TRADE_DATE].isna().any():
+        raise DataValidationError("broker 风控净值 trade_date 存在 NaT。")
+    work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
+    for _, row in work.iterrows():
+        trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
+        strategy_rows = _apply_strategy_fills(
+            ledger,
+            fills_by_date.get(trade_date, []),
+            cost_cfg=cost_cfg,
+        )
+        ledger.strategy_rows.extend(strategy_rows)
+        day = _build_risk_day(
+            row,
+            raw_positions=snapshots_by_date.get(trade_date, {}),
+            raw_util_col=raw_util_col,
+        )
+        emitted_start = len(ledger.rows)
+        _reconcile_risk_positions(
+            ledger,
+            day,
+            lot_size=lot_size,
+            allow_partial_fill=allow_partial_fill,
+            cost_cfg=cost_cfg,
+        )
+        _record_daily_accounting(
+            ledger,
+            day,
+            emitted_rows=ledger.rows[emitted_start:],
+            strategy_rows=strategy_rows,
+        )
+    return SyntheticRiskFillResult(
+        fills_df=pd.DataFrame(ledger.rows) if ledger.rows else pd.DataFrame(),
+        strategy_fills_df=_strategy_fills_frame(ledger.strategy_rows),
+        daily_accounting_df=pd.DataFrame(ledger.daily_rows) if ledger.daily_rows else pd.DataFrame(),
+        daily_position_snapshots=tuple(ledger.daily_snapshots),
+    )
+
+
 def build_synthetic_risk_fills_df(
     *,
     df_out: pd.DataFrame,
@@ -447,30 +864,15 @@ def build_synthetic_risk_fills_df(
     allow_partial_fill: bool,
     cost_cfg: Any,
 ) -> pd.DataFrame:
-    if not daily_position_snapshots or "effective_position_ratio" not in df_out.columns:
-        return pd.DataFrame()
-    fills_by_date = _group_fills_by_date(_normalize_strategy_fills(fills_df))
-    snapshots_by_date = _positions_by_date(daily_position_snapshots)
-    ledger = _RiskLedger(cash=float(initial_cash))
-    work = df_out.copy()
-    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
-    raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
-    for _, row in work.iterrows():
-        trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
-        _apply_strategy_fills(ledger, fills_by_date.get(trade_date, []))
-        day = _build_risk_day(
-            row,
-            raw_positions=snapshots_by_date.get(trade_date, {}),
-            raw_util_col=raw_util_col,
-        )
-        _reconcile_risk_positions(
-            ledger,
-            day,
-            lot_size=lot_size,
-            allow_partial_fill=allow_partial_fill,
-            cost_cfg=cost_cfg,
-        )
-    return pd.DataFrame(ledger.rows) if ledger.rows else pd.DataFrame()
+    return build_synthetic_risk_fill_result(
+        df_out=df_out,
+        fills_df=fills_df,
+        daily_position_snapshots=daily_position_snapshots,
+        initial_cash=initial_cash,
+        lot_size=lot_size,
+        allow_partial_fill=allow_partial_fill,
+        cost_cfg=cost_cfg,
+    ).fills_df
 
 
-__all__ = ["build_synthetic_risk_fills_df"]
+__all__ = ["SyntheticRiskFillResult", "build_synthetic_risk_fill_result", "build_synthetic_risk_fills_df"]

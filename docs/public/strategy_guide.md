@@ -4,7 +4,7 @@ A public strategy subclasses `jshs.Strategy` and implements `trade_function`.
 
 The input is a pandas DataFrame with daily rows. The returned DataFrame must
 preserve row count, preserve the input `trade_date` and `stock_code` row set,
-and contain:
+preserve the input OHLCV values, and contain:
 
 - `buy_signal`: boolean-compatible buy intent.
 - `sell_signal`: boolean-compatible sell intent.
@@ -21,7 +21,7 @@ Rules:
 
 - Sort by `stock_code` and `trade_date` before rolling, shifting, or ranking.
 - Do not use future data such as `shift(-1)` to create signals.
-- Keep required OHLCV columns in the returned DataFrame.
+- Keep required OHLCV columns and their values unchanged. Row order may change.
 - Keep examples offline; database and vendor data adapters belong in optional
   extras.
 
@@ -33,6 +33,8 @@ Execution rules:
 - Sell signals without an open position are ignored.
 - Duplicate buy signals for an existing position are ignored.
 - Buy orders that cannot fill at least one configured lot are ignored.
+- Positions without a bar on a given day use their most recent known close for
+  valuation.
 
 See:
 

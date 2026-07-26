@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-The public package is currently `0.1.0a0`. Security fixes are applied to the
+The public package is currently `0.1.0a1`. Security fixes are applied to the
 latest alpha branch only until a stable release line exists.
 
 ## Reporting A Vulnerability
@@ -28,6 +28,11 @@ In scope:
 - The `src/jshs/` public package.
 - Public examples and sample data.
 - Release packaging metadata.
+- Full-workspace Web authentication, sensitive maintenance endpoints, strategy
+  upload boundaries, and dependency compromise reports. Uploaded strategies
+  are trusted administrator code, not sandboxed content; reports that cross
+  this documented trust boundary are still in scope when they bypass auth or
+  affect other tenants/data unexpectedly.
 
 Before promoting a public release candidate, run:
 
@@ -40,5 +45,5 @@ Out of scope for public security support:
 
 - Local private configs such as `config/config.local.ini`.
 - Ignored output directories.
-- Internal research, Web, or experimental engine directories that are not part
-  of a public release artifact.
+- Internal research or experimental engine directories that are not part of a
+  public release artifact.

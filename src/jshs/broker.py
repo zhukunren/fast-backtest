@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 
 @dataclass(slots=True)
@@ -21,6 +22,14 @@ class Broker:
     max_positions: int = 10
 
     def __post_init__(self) -> None:
+        for name in ("cash", "commission_rate", "stamp_duty_rate", "slippage_bps"):
+            value = getattr(self, name)
+            try:
+                finite = math.isfinite(value)
+            except TypeError as exc:
+                raise ValueError(f"{name} must be finite") from exc
+            if not finite:
+                raise ValueError(f"{name} must be finite")
         if self.cash <= 0:
             raise ValueError("cash must be positive")
         if self.commission_rate < 0 or self.stamp_duty_rate < 0:

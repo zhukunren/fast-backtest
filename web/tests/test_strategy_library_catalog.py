@@ -464,6 +464,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
     redesign_source = (root / "frontend" / "src" / "frontend-redesign.css").read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
+    server_runtime_source = (root / "server_runtime.py").read_text(encoding="utf-8")
 
     assert "BarChart" in echarts_source
     assert "HeatmapChart" in echarts_source
@@ -539,7 +540,10 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "收益与风险" in detail_source
     assert 'grid-template-areas: "chart insight"' in redesign_source
     assert ".research-performance-grid .performance-stat-panel" in redesign_source
-    assert 'WEB_DEBUG", "0"' in server_source
+    assert 'WEB_DEBUG", "0"' in server_runtime_source
+    assert "WEB_SERVE_MODE" in server_runtime_source
+    assert "from waitress import serve" in server_runtime_source
+    assert "threads=1" in server_runtime_source
     assert "WEB_CORS_ORIGINS" in server_source
     assert "/api/logs/tail" in server_source
     assert "MarkAreaComponent" in echarts_source

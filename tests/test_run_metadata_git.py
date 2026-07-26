@@ -4,10 +4,11 @@ import builtins
 from dataclasses import replace
 import os
 from pathlib import Path
+import subprocess
 from unittest.mock import patch
 
 from config import get_config
-from core.run_metadata import _build_data_manifest, _git_snapshot, build_run_metadata
+from core.run_metadata import _build_data_manifest, _git_snapshot, _run_git, build_run_metadata
 
 
 def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
@@ -17,9 +18,9 @@ def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
         ("describe", "--tags", "--always", "--dirty"): "abc123-dirty",
         ("status", "--porcelain"): "\n".join(
             (
+                " M unstaged.py",
                 "?? untracked.py",
                 "M  staged.py",
-                " M unstaged.py",
                 "MM staged-and-unstaged.py",
             )
         ),
@@ -38,6 +39,54 @@ def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:
         "dirty": True,
         "status": {"staged": 2, "unstaged": 2, "untracked": 1},
     }
+
+
+def test_run_git_preserves_porcelain_leading_space(tmp_path: Path) -> None:
+    completed = subprocess.CompletedProcess(
+        args=["git", "status", "--porcelain"],
+        returncode=0,
+        stdout=" M unstaged.py\r\n",
+        stderr="",
+    )
+
+    with patch("core.run_metadata.subprocess.run", return_value=completed):
+        status = _run_git(tmp_path, ["status", "--porcelain"])
+
+    assert status == " M unstaged.py"
+
+
+def test_git_snapshot_fails_closed_when_status_command_fails(tmp_path: Path) -> None:
+    completed_calls = (
+        subprocess.CompletedProcess(
+            args=["git", "rev-parse", "HEAD"],
+            returncode=0,
+            stdout="abc123\n",
+            stderr="",
+        ),
+        subprocess.CompletedProcess(
+            args=["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            returncode=0,
+            stdout="main\n",
+            stderr="",
+        ),
+        subprocess.CompletedProcess(
+            args=["git", "describe", "--tags", "--always", "--dirty"],
+            returncode=0,
+            stdout="abc123\n",
+            stderr="",
+        ),
+        subprocess.CompletedProcess(
+            args=["git", "status", "--porcelain"],
+            returncode=128,
+            stdout="",
+            stderr="fatal: status unavailable\n",
+        ),
+    )
+
+    with patch("core.run_metadata.subprocess.run", side_effect=completed_calls):
+        snapshot = _git_snapshot(tmp_path)
+
+    assert snapshot is None
 
 
 def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():

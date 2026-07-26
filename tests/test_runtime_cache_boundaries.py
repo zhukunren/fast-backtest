@@ -70,7 +70,7 @@ FORBIDDEN_STORE_PATTERNS = {
     "global_store": re.compile(r"\bglobal_store\b"),
     "create_store": re.compile(r"\bcreate_store\b"),
     "clear_memory_outputs": re.compile(r"\bclear_memory_outputs\b"),
-    "store": re.compile(r"\bstore\b"),
+    "store": re.compile(r"(?<!-)\bstore\b"),
 }
 FORBIDDEN_LEGACY_RESULT_PATTERNS = {
     name: re.compile(rf"\b{re.escape(name)}\b")

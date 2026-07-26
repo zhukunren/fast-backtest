@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -11,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.risk_control import apply_risk_fsm
 from backtest.risk_control import apply_risk_control
+from core.exceptions import DataValidationError
 import pandas as pd
 from types import SimpleNamespace
 
@@ -78,6 +80,138 @@ def test_pending_reduce() -> None:
 
     _assert_close(res["final_position_ratio"][0], 1.0, "reduce should be delayed on buy day")
     _assert_close(res["final_position_ratio"][1], 0.5, "reduce should apply on next day if still needed")
+
+
+def test_portfolio_return_scope_does_not_dilute_cash_twice() -> None:
+    daily_returns = np.array([-0.10, 0.0, 0.10], dtype="float64")
+    buy_exec = np.array([True, False, False])
+    sell_exec = np.array([False, False, False])
+    position = np.array([1, 1, 1], dtype=np.int8)
+    raw_position_ratio = np.array([0.5, 0.5, 0.5], dtype="float64")
+    kwargs = {
+        "enable_nv": False,
+        "enable_dd": True,
+        "warn_dd": -0.05,
+        "danger_dd": -0.20,
+        "lock_dd": -0.30,
+        "dd_ratios": (1.0, 0.5, 0.5, 0.5),
+    }
+
+    portfolio_result = apply_risk_fsm(
+        daily_returns,
+        buy_exec,
+        sell_exec,
+        position,
+        daily_return_scope="portfolio",
+        portfolio_position_ratio=raw_position_ratio,
+        **kwargs,
+    )
+    invested_result = apply_risk_fsm(
+        daily_returns,
+        buy_exec,
+        sell_exec,
+        position,
+        **kwargs,
+    )
+
+    _assert_close(portfolio_result["final_position_ratio"][1], 0.5, "risk cap should be active")
+    _assert_close(
+        portfolio_result["equity_final"][2],
+        0.99,
+        "portfolio return already includes its 50% cash allocation",
+    )
+    _assert_close(
+        invested_result["equity_final"][2],
+        0.945,
+        "single-asset return scope should retain invested-only behavior",
+    )
+
+
+def test_apply_risk_control_derives_portfolio_exposure_for_cash_returns() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            "open": [10.0, 9.0, 9.9],
+            "close": [9.0, 9.0, 9.9],
+            "direction": ["buy", "", ""],
+            "position": [1, 1, 1],
+            "buy_price": [10.0, np.nan, np.nan],
+            "sell_price": [np.nan, np.nan, np.nan],
+            "daily_return": [-0.10, 0.0, 0.10],
+            "net_value": [0.90, 0.90, 0.99],
+            "utilization_rate": [0.5, 0.5, 0.5],
+        }
+    )
+
+    out = apply_risk_control(
+        df,
+        enable_nv=False,
+        enable_dd=True,
+        warn_dd=-0.05,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        dd_ratios=(1.0, 0.5, 0.5, 0.5),
+        daily_return_scope="portfolio",
+    )
+
+    _assert_close(float(out["final_position_ratio"].iloc[1]), 0.5, "risk cap should be active")
+    _assert_close(
+        float(out["net_value"].iloc[-1]),
+        0.99,
+        "cash-accounting return should not be multiplied by its 50% exposure twice",
+    )
+
+
+def test_apply_risk_control_keeps_explicit_portfolio_ratio_aligned_when_sorting() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-01"]),
+            "open": [11.0, 10.0],
+            "close": [11.0, 9.0],
+            "direction": ["", ""],
+            "position": [1, 1],
+            "daily_return": [0.10, -0.10],
+            "net_value": [0.99, 0.90],
+        }
+    )
+
+    out = apply_risk_control(
+        df,
+        enable_nv=False,
+        enable_dd=True,
+        warn_dd=-0.05,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        dd_ratios=(1.0, 0.5, 0.5, 0.5),
+        daily_return_scope="portfolio",
+        portfolio_position_ratio=np.array([0.2, 0.8], dtype="float64"),
+    )
+
+    assert out["trade_date"].tolist() == pd.to_datetime(["2024-01-01", "2024-01-02"]).tolist()
+    _assert_close(float(out["net_value"].iloc[-1]), 0.99, "explicit ratios should follow sorted rows")
+
+
+def test_apply_risk_control_rejects_infinite_daily_return() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01"]),
+            "open": [10.0],
+            "close": [10.0],
+            "direction": [""],
+            "position": [1],
+            "daily_return": [float("inf")],
+        }
+    )
+
+    with pytest.raises(DataValidationError, match="daily_return 存在非有限数值"):
+        apply_risk_control(
+            df,
+            enable_nv=False,
+            enable_dd=False,
+            warn_dd=-0.10,
+            danger_dd=-0.20,
+            lock_dd=-0.30,
+        )
 
 
 def test_apply_risk_control_uses_trade_prices_for_signal_close_entry() -> None:
@@ -157,6 +291,11 @@ def main() -> int:
     tests = [
         ("state_alignment", test_state_alignment_and_clear_lock),
         ("pending_reduce", test_pending_reduce),
+        ("portfolio_return_scope", test_portfolio_return_scope_does_not_dilute_cash_twice),
+        (
+            "risk_control_portfolio_exposure",
+            test_apply_risk_control_derives_portfolio_exposure_for_cash_returns,
+        ),
         ("risk_signal_close_entry", test_apply_risk_control_uses_trade_prices_for_signal_close_entry),
         ("risk_delayed_sell", test_apply_risk_control_recognizes_delayed_non_intraday_sell),
     ]

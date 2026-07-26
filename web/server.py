@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 
-from flask import Flask, Response, jsonify, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, g, jsonify, render_template, request, send_from_directory, url_for
 from flask_cors import CORS
 
 _project_root = Path(__file__).resolve().parent.parent
@@ -50,6 +50,15 @@ from web.library import (
     start_library_backtest,
 )
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
+from web.request_security import (
+    LEGACY_ECHARTS_INTEGRITY,
+    LEGACY_ECHARTS_URL,
+    SENSITIVE_API_ENDPOINTS,
+    apply_security_response_headers,
+    authorize_sensitive_request,
+    redact_ini_secrets,
+)
+from web.server_runtime import serve_web_app
 from web.run_event_service import list_run_event_files, read_run_events_for_web
 from web.task_gate import reject_backtest_submission_if_busy
 
@@ -59,6 +68,7 @@ app = Flask(
 )
 app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
 app.register_blueprint(admin_api)
+app.after_request(apply_security_response_headers)
 
 
 def _configure_cors() -> None:
@@ -73,18 +83,6 @@ def _configure_cors() -> None:
 _configure_cors()
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
-_SENSITIVE_CONFIG_TOKENS = frozenset({
-    "api_key",
-    "apikey",
-    "credential",
-    "password",
-    "passwd",
-    "private_key",
-    "secret",
-    "token",
-})
-
-
 def _valid_name(name: object) -> bool:
     return isinstance(name, str) and bool(_SAFE_NAME.fullmatch(name))
 
@@ -104,6 +102,13 @@ def _library_name_set() -> set[str]:
 @app.before_request
 def _track_request_start() -> None:
     request.environ["web.request_start"] = perf_counter()
+
+
+@app.before_request
+def _authorize_sensitive_api_request():
+    if request.endpoint in SENSITIVE_API_ENDPOINTS:
+        return authorize_sensitive_request()
+    return None
 
 
 @app.after_request
@@ -154,26 +159,6 @@ def _normalize_backtest_date(value: object) -> str:
 
 def _strategy_dir(name: str) -> Path:
     return LIBRARY_ROOT / name
-
-
-def _redact_ini_secrets(text: str) -> str:
-    lines: list[str] = []
-    assignment = re.compile(r"^(\s*)([^#;][^=:]*?)(\s*[=:]\s*)(.*)$")
-    for line in str(text).splitlines(keepends=True):
-        ending = "\n" if line.endswith("\n") else ""
-        body = line[:-1] if ending else line
-        match = assignment.match(body)
-        if match is None:
-            lines.append(line)
-            continue
-        key = re.sub(r"[^a-z0-9]+", "_", match.group(2).strip().lower()).strip("_")
-        if key in _SENSITIVE_CONFIG_TOKENS or any(
-            key.endswith(f"_{token}") for token in _SENSITIVE_CONFIG_TOKENS
-        ):
-            lines.append(f"{match.group(1)}{match.group(2)}{match.group(3)}<redacted>{ending}")
-        else:
-            lines.append(line)
-    return "".join(lines)
 
 
 def _force_legacy_frontend() -> bool:
@@ -247,11 +232,22 @@ def _resolve_vue_entry() -> dict[str, object] | None:
 
 def _render_frontend_entry():
     if _force_legacy_frontend():
-        return render_template("legacy.html")
+        g.web_frontend_mode = "legacy"
+        return render_template(
+            "legacy.html",
+            legacy_echarts_integrity=LEGACY_ECHARTS_INTEGRITY,
+            legacy_echarts_url=LEGACY_ECHARTS_URL,
+        )
 
     bundle = _resolve_vue_entry()
     if bundle is None:
-        return render_template("legacy.html")
+        g.web_frontend_mode = "legacy"
+        return render_template(
+            "legacy.html",
+            legacy_echarts_integrity=LEGACY_ECHARTS_INTEGRITY,
+            legacy_echarts_url=LEGACY_ECHARTS_URL,
+        )
+    g.web_frontend_mode = str(bundle.get("mode") or "prod")
     return render_template("index.html", frontend_bundle=bundle)
 
 
@@ -449,7 +445,7 @@ def api_library_config_ini(name: str):
     if not cfg_path.is_file():
         return jsonify({"error": "not found"}), 404
     try:
-        text = _redact_ini_secrets(cfg_path.read_text(encoding="utf-8"))
+        text = redact_ini_secrets(cfg_path.read_text(encoding="utf-8"))
         return jsonify({"content": text})
     except Exception:
         return jsonify({"error": "read error"}), 500
@@ -676,19 +672,7 @@ def api_compare_enhanced():
 
 
 def main():
-    port = int(os.environ.get("WEB_PORT", "5000"))
-    host = os.environ.get("WEB_HOST", "127.0.0.1")
-    debug = os.environ.get("WEB_DEBUG", "0").strip().lower() in ("1", "true")
-    print(f"Strategy Library: http://{host}:{port}")
-    log_event(
-        "INFO",
-        "server",
-        "Strategy Library server starting",
-        host=host,
-        port=port,
-        debug=debug,
-    )
-    app.run(host=host, port=port, debug=debug)
+    serve_web_app(app, event_logger=log_event)
 
 
 if __name__ == "__main__":

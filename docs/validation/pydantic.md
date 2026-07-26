@@ -46,7 +46,8 @@ python tools/run_curated_regression.py --group gate
 - `config/coverage-groups-v1.json` 的六组 statement/branch/combined 棘轮和
   `mypy-v1-progressive.ini` 的渐进类型检查属于工程门禁，不受 `PYDANTIC_VALIDATE` 开关影响。
   coverage inventory 必须对 tracked 产品 Python 文件唯一归组或具名排除；全局 combined 下一目标
-  保持 80%，不能用降低现有 75% 门槛替代分组改善。
+  保持 80%，不能用降低现有 75% 门槛替代分组改善。manifest floor 必须与
+  `tools/coverage_grouping.py` 的独立 V1 精确合同一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于研究治理，不属于 Pydantic 行级校验。Codex 是
   唯一主动 agent；`tools/codex_strategy.py` / `tools/codex_campaign.py` 是治理入口。

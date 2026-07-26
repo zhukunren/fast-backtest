@@ -76,11 +76,15 @@ http://127.0.0.1:5000
 
 ## Validation
 
-Run the full gate before publishing or handing the workspace to users:
+Run the commit-bound full gate before publishing or handing the workspace to
+users. The worktree must be clean and the fixed TopN input must be available:
 
 ```powershell
 python tools\audit_full_release.py
-python tools\full_quality_gate.py --profile full
+$fullGateSha = git rev-parse HEAD
+$fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
+python tools\full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
+python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
 For a faster CI or pre-commit check:

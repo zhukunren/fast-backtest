@@ -1,4 +1,8 @@
-"""Static security checks for locally authored strategy modules."""
+"""Static misuse screening for trusted locally authored strategy modules.
+
+This denylist is defense in depth for authoring mistakes, not an execution
+sandbox or a boundary for hostile Python code.
+"""
 
 from __future__ import annotations
 
@@ -78,6 +82,7 @@ def _get_attr_chain(node: ast.AST) -> str:
 
 
 def validate_strategy_code_security(code: str, *, source: str = "<strategy>") -> None:
+    """Reject common dangerous constructs in trusted code without claiming isolation."""
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { deleteJson, getJson, HttpError, postForm, postJson } from './http'
+import { storeAdminToken } from './admin-auth'
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -137,6 +138,21 @@ describe('HTTP helpers', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/items/7', {
       method: 'DELETE',
       headers: { Accept: 'application/json' },
+    })
+  })
+
+  it('attaches the stored admin token only when a sensitive request opts in', async () => {
+    storeAdminToken('session-secret')
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await getJson('/api/logs', undefined, true)
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/logs', {
+      headers: {
+        Accept: 'application/json',
+        'X-Web-Admin-Token': 'session-secret',
+      },
+      signal: undefined,
     })
   })
 })

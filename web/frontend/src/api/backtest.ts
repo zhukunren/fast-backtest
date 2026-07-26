@@ -7,9 +7,9 @@ export interface BacktestRunPayload {
 }
 
 export function fetchBacktestStatus(): Promise<BacktestProgress> {
-  return getJson<BacktestProgress>('/api/backtest/status')
+  return getJson<BacktestProgress>('/api/backtest/status', undefined, true)
 }
 
 export function startBacktestRun(payload: BacktestRunPayload) {
-  return postJson<BacktestRunResponse>('/api/backtest/run', payload)
+  return postJson<BacktestRunResponse>('/api/backtest/run', payload, true)
 }

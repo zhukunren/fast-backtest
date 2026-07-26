@@ -11,6 +11,7 @@ from core.exceptions import DataValidationError, StrategyError
 from data.market_panel import (
     _build_panel_features_if_available,
     _build_panel_signals_if_available,
+    _normalize_panel_frame,
     _panel_manifest_path,
     _read_parquet_with_pyarrow_dataset,
     panel_batch_codes_from_env,
@@ -295,6 +296,23 @@ def test_split_panel_by_stock_normalizes_and_sorts() -> None:
     assert sorted(out) == ["AAA.SZ", "BBB.SZ"]
     assert out["BBB.SZ"]["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
     assert out["BBB.SZ"]["volume"].tolist() == [30, 20]
+
+
+def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240102"],
+            "stock_code": ["aaa.sz", "AAA.SZ"],
+            "open": [1.0, 1.0],
+            "high": [1.1, 1.1],
+            "low": [0.9, 0.9],
+            "close": [1.0, 1.0],
+            "volume": [10.0, 10.0],
+        }
+    )
+
+    with pytest.raises(DataValidationError, match="重复主键.*stock_code.*trade_date"):
+        _normalize_panel_frame(panel)
 
 
 def test_build_panel_features_hook_runs_before_split() -> None:

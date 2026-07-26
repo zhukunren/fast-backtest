@@ -69,7 +69,7 @@ ACLs. Build into a writable repository output directory or fix local file
 permissions, then rerun:
 
 ```powershell
-python tools\smoke_installed_wheel.py path\to\jshs-0.1.0a0-py3-none-any.whl
+python tools\smoke_installed_wheel.py path\to\jshs-0.1.0a1-py3-none-any.whl
 ```
 
 This is a local filesystem issue, not a package metadata issue.

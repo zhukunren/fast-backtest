@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import argparse
-import ast
-import importlib.util
 import json
 import operator
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -35,218 +33,72 @@ from integrations.openclaw import strategy_workflow as openclaw_workflow
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEPRECATED_IMPORT_PREFIXES = (
-    "integrations.agent_runtime",
-    "integrations.openclaw",
+from tests_support.deprecated_compatibility_contracts import (
+    FROZEN_AGENT_RUNTIME_CLI_COMMANDS,
+    FROZEN_AGENT_RUNTIME_CLI_CONTRACT,
+    FROZEN_AGENT_RUNTIME_MCP_CLI_CONTRACT,
+    FROZEN_AGENT_RUNTIME_MCP_COMMANDS,
+    FROZEN_AGENT_RUNTIME_MCP_INPUT_SCHEMAS,
+    FROZEN_AGENT_RUNTIME_MCP_TOOLS,
+    FROZEN_COMPATIBILITY_MODULES,
+    FROZEN_OPENCLAW_CLI_COMMANDS,
+    FROZEN_OPENCLAW_CLI_CONTRACT,
+    FROZEN_OPENCLAW_HTTP_CLI_CONTRACT,
+    FROZEN_OPENCLAW_HTTP_REQUEST_CONTRACT,
+    FROZEN_OPENCLAW_HTTP_ROUTES,
+    FROZEN_OPENCLAW_WORKFLOW_CLI_CONTRACT,
+    FROZEN_OPENCLAW_WORKFLOW_COMMANDS,
+    ObservedPayload as _ObservedPayload,
+    _FUTURE_HTTP_FIELD_SENTINEL,
+    normalized_parser_options as _normalized_parser_options,
+    normalized_subcommand_contract as _normalized_subcommand_contract,
+    subcommand_names as _subcommand_names,
 )
-COMPATIBILITY_SOURCE_PREFIXES = {
-    ("integrations", "agent_runtime"),
-    ("integrations", "openclaw"),
-}
-NON_PRODUCT_PATH_PARTS = frozenset({"tests", "tests_support"})
+from tests_support.deprecated_import_scanner import (
+    compatibility_module_names as _compatibility_module_names,
+    imported_modules as _imported_modules,
+    is_product_python_path as _is_product_python_path,
+    matches_deprecated_prefix as _matches_deprecated_prefix,
+    tracked_product_python_files as _tracked_product_python_files,
+)
 
 
-pytestmark = pytest.mark.unit
+def _valid_http_payload(method: str, path: str) -> dict[str, Any]:
+    values = {
+        "module": "strategy_library.generated.openclaw_demo",
+        "protocol_path": "protocol.json",
+        "output_root": "output/validation",
+        "start_time": "20240101",
+        "end_time": "20240131",
+        "overrides": [],
+        "strategy_name": "openclaw_demo",
+        "template": "basic",
+        "overwrite": False,
+        "validation_output_root": "output/validation",
+    }
+    contract = FROZEN_OPENCLAW_HTTP_REQUEST_CONTRACT[(method, path)]
+    fields = contract["required"] | contract["optional"]
+    return {field: values[field] for field in fields}
 
 
-def _subcommand_names(parser: argparse.ArgumentParser) -> tuple[str, ...]:
-    action = next(item for item in parser._actions if isinstance(item, argparse._SubParsersAction))
-    return tuple(action.choices)
-
-
-def _matches_deprecated_prefix(module: str) -> bool:
-    return any(module == prefix or module.startswith(f"{prefix}.") for prefix in DEPRECATED_IMPORT_PREFIXES)
-
-
-def _literal_string(node: ast.AST | None) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left = _literal_string(node.left)
-        right = _literal_string(node.right)
-        if left is not None and right is not None:
-            return left + right
-    if isinstance(node, ast.JoinedStr):
-        values = [_literal_string(value) for value in node.values]
-        if all(value is not None for value in values):
-            return "".join(value for value in values if value is not None)
-    return None
-
-
-def _call_string_argument(
-    node: ast.Call,
-    *,
-    position: int,
-    keyword: str,
-) -> str | None:
-    if len(node.args) > position:
-        return _literal_string(node.args[position])
-    for item in node.keywords:
-        if item.arg == keyword:
-            return _literal_string(item.value)
-    return None
-
-
-def _call_argument(node: ast.Call, *, position: int, keyword: str) -> ast.AST | None:
-    if len(node.args) > position:
-        return node.args[position]
-    for item in node.keywords:
-        if item.arg == keyword:
-            return item.value
-    return None
-
-
-def _dynamic_import_aliases(tree: ast.AST) -> tuple[set[str], set[str]]:
-    module_aliases: set[str] = set()
-    function_aliases: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == "importlib":
-                    module_aliases.add(alias.asname or alias.name)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "importlib":
-            for alias in node.names:
-                if alias.name == "import_module":
-                    function_aliases.add(alias.asname or alias.name)
-    return module_aliases, function_aliases
-
-
-def _dynamic_import_kind(
-    node: ast.Call,
-    *,
-    module_aliases: set[str],
-    function_aliases: set[str],
-) -> str | None:
-    if isinstance(node.func, ast.Name):
-        if node.func.id == "__import__":
-            return "builtin"
-        if node.func.id in function_aliases:
-            return "import_module"
-    if (
-        isinstance(node.func, ast.Attribute)
-        and node.func.attr == "import_module"
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id in module_aliases
-    ):
-        return "import_module"
-    return None
-
-
-def _resolve_dynamic_import(module: str, package: str | None) -> str:
-    if not module.startswith("."):
-        return module
-    if not package:
-        return module
-    try:
-        return importlib.util.resolve_name(module, package)
-    except (ImportError, ValueError):
-        return module
-
-
-def _source_module_names(path: Path, *, root: Path) -> tuple[str, str]:
-    relative = path.relative_to(root).with_suffix("")
-    parts = list(relative.parts)
-    is_package = bool(parts and parts[-1] == "__init__")
-    if is_package:
-        parts.pop()
-    module = ".".join(parts)
-    package_parts = parts if is_package else parts[:-1]
-    return module, ".".join(package_parts)
-
-
-def _dynamic_package_argument(node: ast.Call, *, path: Path, root: Path) -> str | None:
-    argument = _call_argument(node, position=1, keyword="package")
-    literal = _literal_string(argument)
-    if literal is not None:
-        return literal
-    module_name, package_name = _source_module_names(path, root=root)
-    if isinstance(argument, ast.Name) and argument.id == "__package__":
-        return package_name
-    if isinstance(argument, ast.Name) and argument.id == "__name__":
-        return module_name
-    return None
-
-
-def _imported_modules(path: Path, *, root: Path = ROOT) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    module_aliases, function_aliases = _dynamic_import_aliases(tree)
-    modules: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                package_parts = list(path.relative_to(root).parent.parts)
-                keep_parts = max(0, len(package_parts) - node.level + 1)
-                base_parts = package_parts[:keep_parts]
-                if node.module:
-                    base_parts.extend(node.module.split("."))
-                base_module = ".".join(base_parts)
-            else:
-                base_module = node.module or ""
-            if base_module:
-                modules.add(base_module)
-            modules.update(
-                f"{base_module}.{alias.name}" if base_module else alias.name
-                for alias in node.names
-                if alias.name != "*"
-            )
-        elif isinstance(node, ast.Call):
-            import_kind = _dynamic_import_kind(
-                node,
-                module_aliases=module_aliases,
-                function_aliases=function_aliases,
-            )
-            if import_kind is None:
-                continue
-            module = _call_string_argument(node, position=0, keyword="name")
-            if module is None:
-                continue
-            package = None
-            if import_kind == "import_module":
-                package = _dynamic_package_argument(node, path=path, root=root)
-            modules.add(_resolve_dynamic_import(module, package))
-    return modules
-
-
-def _is_product_python_path(path: Path) -> bool:
-    folded_parts = tuple(part.casefold() for part in path.parts)
-    if path.suffix.casefold() != ".py":
+def _stub_openclaw_http_operations(monkeypatch: pytest.MonkeyPatch) -> None:
+    def contains_future_field(value: Any) -> bool:
+        if value is _FUTURE_HTTP_FIELD_SENTINEL:
+            return True
+        if isinstance(value, dict):
+            return any(contains_future_field(item) for item in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(contains_future_field(item) for item in value)
         return False
-    if path.name.casefold() == "conftest.py":
-        return False
-    if any(part in NON_PRODUCT_PATH_PARTS for part in folded_parts):
-        return False
-    return tuple(folded_parts[:2]) not in COMPATIBILITY_SOURCE_PREFIXES
 
+    def result(*args: Any, **kwargs: Any) -> dict[str, bool]:
+        assert not contains_future_field((*args, kwargs))
+        return {"ok": True}
 
-def _tracked_product_python_files() -> list[Path]:
-    completed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.py"],
-        cwd=str(ROOT),
-        capture_output=True,
-        check=True,
-    )
-    relative_paths = [
-        Path(item.decode("utf-8", errors="surrogateescape"))
-        for item in completed.stdout.split(b"\0")
-        if item
-    ]
-    product_paths = [path for path in relative_paths if _is_product_python_path(path)]
-    return [ROOT / path for path in sorted(product_paths, key=lambda item: str(item).casefold())]
-
-
-def _compatibility_module_names() -> tuple[str, ...]:
-    paths = [ROOT / "integrations" / "deprecated_compatibility.py"]
-    for dirname in ("agent_runtime", "openclaw"):
-        paths.extend((ROOT / "integrations" / dirname).glob("*.py"))
-    modules: set[str] = set()
-    for path in paths:
-        parts = list(path.relative_to(ROOT).with_suffix("").parts)
-        if parts[-1] == "__init__":
-            parts.pop()
-        modules.add(".".join(parts))
-    return tuple(sorted(modules, key=str.casefold))
+    monkeypatch.setattr(openclaw_http, "run_validation", result)
+    monkeypatch.setattr(openclaw_http, "run_backtest", result)
+    monkeypatch.setattr(openclaw_http, "scaffold_strategy_module", result)
+    monkeypatch.setattr(openclaw_http, "run_full_workflow", result)
 
 
 def test_deprecation_metadata_is_central_and_additive() -> None:
@@ -282,24 +134,115 @@ def test_deprecation_metadata_has_no_shared_mutable_state() -> None:
 
 
 def test_agent_runtime_cli_command_set_is_frozen() -> None:
-    assert _subcommand_names(agent_cli.build_parser()) == AGENT_RUNTIME_CLI_COMMANDS
+    assert AGENT_RUNTIME_CLI_COMMANDS == FROZEN_AGENT_RUNTIME_CLI_COMMANDS
+    assert _subcommand_names(agent_cli.build_parser()) == FROZEN_AGENT_RUNTIME_CLI_COMMANDS
+    assert _normalized_subcommand_contract(agent_cli.build_parser()) == FROZEN_AGENT_RUNTIME_CLI_CONTRACT
 
 
 def test_other_compatibility_command_and_route_sets_are_frozen() -> None:
-    assert _subcommand_names(agent_mcp.build_parser()) == AGENT_RUNTIME_MCP_COMMANDS
-    assert _subcommand_names(openclaw_cli.build_parser()) == OPENCLAW_CLI_COMMANDS
-    assert _subcommand_names(openclaw_workflow.build_parser()) == OPENCLAW_WORKFLOW_COMMANDS
-    assert OPENCLAW_HTTP_ROUTES == (
-        ("GET", "/health"),
-        ("POST", "/validate"),
-        ("POST", "/backtest"),
-        ("POST", "/workflow/init"),
-        ("POST", "/workflow/full"),
+    assert AGENT_RUNTIME_MCP_COMMANDS == FROZEN_AGENT_RUNTIME_MCP_COMMANDS
+    assert OPENCLAW_CLI_COMMANDS == FROZEN_OPENCLAW_CLI_COMMANDS
+    assert OPENCLAW_WORKFLOW_COMMANDS == FROZEN_OPENCLAW_WORKFLOW_COMMANDS
+    assert OPENCLAW_HTTP_ROUTES == FROZEN_OPENCLAW_HTTP_ROUTES
+
+    assert _normalized_subcommand_contract(agent_mcp.build_parser()) == FROZEN_AGENT_RUNTIME_MCP_CLI_CONTRACT
+    assert _normalized_subcommand_contract(openclaw_cli.build_parser()) == FROZEN_OPENCLAW_CLI_CONTRACT
+    assert (
+        _normalized_subcommand_contract(openclaw_workflow.build_parser())
+        == FROZEN_OPENCLAW_WORKFLOW_CLI_CONTRACT
     )
+    assert _normalized_parser_options(openclaw_http.build_parser()) == FROZEN_OPENCLAW_HTTP_CLI_CONTRACT
 
 
-def test_agent_runtime_mcp_tool_set_is_frozen() -> None:
-    assert tuple(tool["name"] for tool in agent_mcp._tool_catalog()) == AGENT_RUNTIME_MCP_TOOLS
+def test_agent_runtime_mcp_tool_names_and_complete_input_schemas_are_frozen() -> None:
+    catalog = agent_mcp._tool_catalog()
+
+    assert AGENT_RUNTIME_MCP_TOOLS == FROZEN_AGENT_RUNTIME_MCP_TOOLS
+    assert tuple(tool["name"] for tool in catalog) == FROZEN_AGENT_RUNTIME_MCP_TOOLS
+    assert {tool["name"]: tool["inputSchema"] for tool in catalog} == FROZEN_AGENT_RUNTIME_MCP_INPUT_SCHEMAS
+
+
+def test_openclaw_http_routes_only_consume_frozen_request_fields(monkeypatch) -> None:
+    _stub_openclaw_http_operations(monkeypatch)
+
+    for method, path in FROZEN_OPENCLAW_HTTP_ROUTES:
+        contract = FROZEN_OPENCLAW_HTTP_REQUEST_CONTRACT[(method, path)]
+        allowed_fields = contract["required"] | contract["optional"]
+        payload = _ObservedPayload(
+            _valid_http_payload(method, path)
+            | {"future_capability_must_remain_unused": _FUTURE_HTTP_FIELD_SENTINEL}
+        )
+
+        status_code, result = openclaw_http.dispatch_request(method, path, payload)
+
+        assert int(status_code) == 200
+        assert result["ok"] is True
+        assert payload.accessed == allowed_fields
+
+
+@pytest.mark.parametrize("operation", ("pop", "setdefault", "delitem", "popitem", "clear"))
+def test_observed_http_payload_records_destructive_field_consumption(operation: str) -> None:
+    field = "future_capability_must_remain_unused"
+    payload = _ObservedPayload({field: _FUTURE_HTTP_FIELD_SENTINEL})
+
+    if operation == "pop":
+        payload.pop(field)
+    elif operation == "setdefault":
+        payload.setdefault(field)
+    elif operation == "delitem":
+        del payload[field]
+    elif operation == "popitem":
+        payload.popitem()
+    else:
+        payload.clear()
+
+    assert field in payload.accessed
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "required_field"),
+    [
+        (method, path, field)
+        for (method, path), contract in FROZEN_OPENCLAW_HTTP_REQUEST_CONTRACT.items()
+        for field in sorted(contract["required"])
+    ],
+)
+def test_openclaw_http_required_request_fields_are_frozen(
+    monkeypatch,
+    method: str,
+    path: str,
+    required_field: str,
+) -> None:
+    _stub_openclaw_http_operations(monkeypatch)
+    payload = _valid_http_payload(method, path)
+    del payload[required_field]
+
+    with pytest.raises(ValueError, match=f"missing required field: {required_field}"):
+        openclaw_http.dispatch_request(method, path, payload)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "optional_field"),
+    [
+        (method, path, field)
+        for (method, path), contract in FROZEN_OPENCLAW_HTTP_REQUEST_CONTRACT.items()
+        for field in sorted(contract["optional"])
+    ],
+)
+def test_openclaw_http_optional_request_fields_remain_optional(
+    monkeypatch,
+    method: str,
+    path: str,
+    optional_field: str,
+) -> None:
+    _stub_openclaw_http_operations(monkeypatch)
+    payload = _valid_http_payload(method, path)
+    del payload[optional_field]
+
+    status_code, result = openclaw_http.dispatch_request(method, path, payload)
+
+    assert int(status_code) == 200
+    assert result["ok"] is True
 
 
 def test_agent_runtime_cli_preserves_health_status_and_phase(capsys) -> None:
@@ -372,8 +315,13 @@ def test_mcp_json_rpc_and_structured_payload_include_deprecation(monkeypatch) ->
     assert json.loads(response["result"]["content"][0]["text"]) == structured
 
 
+def test_deprecated_compatibility_module_inventory_is_frozen() -> None:
+    assert len(FROZEN_COMPATIBILITY_MODULES) == 13
+    assert _compatibility_module_names() == FROZEN_COMPATIBILITY_MODULES
+
+
 def test_deprecated_compatibility_imports_emit_no_output_or_warnings() -> None:
-    imports = "; ".join(f"import {module}" for module in _compatibility_module_names())
+    imports = "; ".join(f"import {module}" for module in FROZEN_COMPATIBILITY_MODULES)
     completed = subprocess.run(
         [
             sys.executable,
@@ -419,11 +367,31 @@ def test_import_scanner_resolves_dynamic_aliases_keywords_and_literals(tmp_path)
     source_path.write_text(
         "\n".join(
             (
+                'DEPRECATED_ROOT = "integrations."',
+                'AGENT_PROMOTE = DEPRECATED_ROOT + "agent_runtime.promote"',
+                'AGENT_RESULT_PACK = DEPRECATED_ROOT + "agent_runtime.result_pack"',
+                'OPENCLAW_WORKFLOW = f"{DEPRECATED_ROOT}openclaw.strategy_workflow"',
+                "import builtins",
+                "import builtins as runtime_builtins",
                 "import importlib as loader",
+                "import importlib.util",
+                "from builtins import __import__ as load_builtin",
                 "from importlib import import_module as load_module",
+                "assigned_loader = loader.import_module",
+                "chained_loader = assigned_loader",
+                "assigned_builtin = runtime_builtins.__import__",
                 'loader.import_module(name="integrations." + "agent_runtime")',
                 'load_module(".openclaw", package="integrations")',
                 '__import__(name=f"integrations.openclaw")',
+                'builtins.__import__("integrations.agent_runtime.runtime")',
+                'runtime_builtins.__import__(name="integrations.openclaw.runtime")',
+                'load_builtin("integrations.agent_runtime.cli")',
+                'importlib.import_module("integrations.openclaw.cli_adapter")',
+                "chained_loader(AGENT_PROMOTE)",
+                "assigned_builtin(OPENCLAW_WORKFLOW)",
+                "def scoped_import():",
+                "    scoped_loader = loader.import_module",
+                "    scoped_loader(AGENT_RESULT_PACK)",
             )
         ),
         encoding="utf-8",
@@ -431,8 +399,49 @@ def test_import_scanner_resolves_dynamic_aliases_keywords_and_literals(tmp_path)
 
     assert {
         "integrations.agent_runtime",
+        "integrations.agent_runtime.cli",
+        "integrations.agent_runtime.promote",
+        "integrations.agent_runtime.result_pack",
+        "integrations.agent_runtime.runtime",
         "integrations.openclaw",
+        "integrations.openclaw.cli_adapter",
+        "integrations.openclaw.runtime",
+        "integrations.openclaw.strategy_workflow",
     }.issubset(_imported_modules(source_path, root=tmp_path))
+
+
+def test_import_scanner_respects_reassignment_order_and_local_shadowing(tmp_path) -> None:
+    source_path = tmp_path / "active_adapter.py"
+    source_path.write_text(
+        "\n".join(
+            (
+                "import importlib",
+                'MODULE_NAME = "integrations.openclaw.runtime"',
+                "load = importlib.import_module",
+                "load(MODULE_NAME)",
+                "def parameter_shadow(load):",
+                '    load("integrations.openclaw.cli_adapter")',
+                "def local_shadow():",
+                "    load = lambda name: name",
+                '    load("integrations.openclaw.strategy_workflow")',
+                "safe_loaders = [lambda name: name]",
+                '[load("integrations.agent_runtime.cli") for load in safe_loaders]',
+                "try:",
+                "    raise RuntimeError()",
+                "except RuntimeError as load:",
+                '    load("integrations.agent_runtime.promote")',
+                "load = lambda name: name",
+                'load("integrations.agent_runtime")',
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    forbidden = {
+        module for module in _imported_modules(source_path, root=tmp_path) if _matches_deprecated_prefix(module)
+    }
+
+    assert forbidden == {"integrations.openclaw.runtime"}
 
 
 def test_product_inventory_covers_present_and_future_top_level_roots() -> None:

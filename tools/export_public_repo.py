@@ -4,10 +4,25 @@ import argparse
 import shutil
 from pathlib import Path
 
-from audit_public_hygiene import PUBLIC_FILES, PUBLIC_ROOTS
+try:
+    from audit_public_hygiene import PUBLIC_FILES, PUBLIC_ROOTS
+except ModuleNotFoundError:
+    from tools.audit_public_hygiene import PUBLIC_FILES, PUBLIC_ROOTS
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TARGET = ROOT / "output" / "public_repo_snapshot"
+PUBLIC_DEPENDABOT_PATH = Path(".github/dependabot.yml")
+PUBLIC_DEPENDABOT_CONFIG = """version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+"""
 
 FORBIDDEN_TOP_LEVEL = {
     "ai",
@@ -69,11 +84,20 @@ def export_public_repo(*, target: Path, clean: bool = False) -> list[str]:
         if not source.exists():
             failures.append(f"missing source: {relative}")
             continue
-        if source.is_dir():
+        if relative == PUBLIC_DEPENDABOT_PATH:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(PUBLIC_DEPENDABOT_CONFIG, encoding="utf-8", newline="\n")
+        elif source.is_dir():
             shutil.copytree(source, destination, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
+
+    package_readme = target / "docs" / "public" / "package_readme.md"
+    if package_readme.is_file():
+        shutil.copy2(package_readme, target / "README.md")
+    else:
+        failures.append("missing standalone public package README")
 
     failures.extend(check_exported_snapshot(target))
     return failures
@@ -89,9 +113,24 @@ def check_exported_snapshot(target: Path) -> list[str]:
     leaked = sorted(top_level & FORBIDDEN_TOP_LEVEL)
     if leaked:
         failures.append(f"snapshot contains forbidden top-level entries: {leaked}")
-    for required in ("README.md", "LICENSE", "pyproject.toml", "src/jshs/__init__.py", "examples/quickstart.py"):
+    for required in (
+        "README.md",
+        "LICENSE",
+        ".github/dependabot.yml",
+        "constraints-ci.txt",
+        "python-dependency-audit-policy.json",
+        "pyproject.toml",
+        "src/jshs/__init__.py",
+        "examples/quickstart.py",
+        "tools/audit_ci_constraints.py",
+        "tools/audit_python_dependencies.py",
+        "tools/release_artifact_metadata.py",
+    ):
         if not (target / required).is_file():
             failures.append(f"snapshot missing required file: {required}")
+    dependabot_path = target / PUBLIC_DEPENDABOT_PATH
+    if dependabot_path.is_file() and dependabot_path.read_text(encoding="utf-8") != PUBLIC_DEPENDABOT_CONFIG:
+        failures.append("snapshot Dependabot configuration does not match the public dependency surface")
     return failures
 
 

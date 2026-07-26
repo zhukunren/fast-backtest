@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum, auto
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -38,6 +39,9 @@ class DrawdownState(Enum):
 _NV_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _DD_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _NV_THRESH_DEFAULT = (0.9, 0.8, 0.5)
+
+DailyReturnScope = Literal["invested", "portfolio"]
+_PORTFOLIO_RATIO_INPUT_COL = "__risk_portfolio_position_ratio_input__"
 
 
 def _nv_state_from_equity(
@@ -240,6 +244,77 @@ def _infer_full_exec_flags_from_trade_prices(
     return buy_exec, sell_exec
 
 
+def _normalize_portfolio_position_ratio(
+    daily_returns: np.ndarray,
+    *,
+    daily_return_scope: DailyReturnScope,
+    portfolio_position_ratio: np.ndarray | None,
+) -> np.ndarray | None:
+    if daily_return_scope not in {"invested", "portfolio"}:
+        raise DataValidationError(
+            f"daily_return_scope={daily_return_scope!r} 非法，仅支持 invested/portfolio。"
+        )
+    if daily_return_scope == "invested":
+        return None
+    if portfolio_position_ratio is None:
+        raise DataValidationError(
+            "daily_return_scope='portfolio' 时必须提供 portfolio_position_ratio。"
+        )
+    ratio = np.asarray(portfolio_position_ratio, dtype="float64")
+    if len(ratio) != len(daily_returns):
+        raise DataValidationError("portfolio_position_ratio 长度必须与 daily_returns 一致。")
+    if not np.isfinite(ratio).all():
+        raise DataValidationError("portfolio_position_ratio 必须全部为有限数值。")
+    return np.clip(ratio, 0.0, None)
+
+
+def _mark_risk_equity_for_day(
+    *,
+    daily_return: float,
+    bought: bool,
+    position_active: bool,
+    current_ratio: float,
+    raw_portfolio_ratio: float | None,
+    equity: float,
+    cash: float,
+    invested: float,
+) -> tuple[float, float, float]:
+    if raw_portfolio_ratio is not None:
+        effective_ratio = min(raw_portfolio_ratio, current_ratio) if position_active else 0.0
+        exposure_scale = (
+            effective_ratio / raw_portfolio_ratio
+            if raw_portfolio_ratio > RATIO_TOLERANCE
+            else 1.0
+        )
+        equity *= 1 + daily_return * exposure_scale
+        if not position_active:
+            return equity, equity, 0.0
+        cash = equity * (1 - effective_ratio)
+        return equity, cash, equity - cash
+
+    if bought:
+        cash = equity * (1 - current_ratio)
+        invested = equity - cash
+    invested *= 1 + daily_return
+    return cash + invested, cash, invested
+
+
+def _allocate_risk_equity(
+    *,
+    equity: float,
+    position_active: bool,
+    current_ratio: float,
+    raw_portfolio_ratio: float | None,
+) -> tuple[float, float]:
+    if not position_active:
+        return equity, 0.0
+    allocation_ratio = current_ratio
+    if raw_portfolio_ratio is not None:
+        allocation_ratio = min(raw_portfolio_ratio, current_ratio)
+    cash = equity * (1 - allocation_ratio)
+    return cash, equity - cash
+
+
 def apply_risk_fsm(
     daily_returns: np.ndarray,
     buy_exec: np.ndarray,
@@ -256,8 +331,16 @@ def apply_risk_fsm(
     nv_clear: float | None = None,
     nv_ratios: tuple[float, float, float, float] | None = None,
     dd_ratios: tuple[float, float, float, float] | None = None,
+    daily_return_scope: DailyReturnScope = "invested",
+    portfolio_position_ratio: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
-    """基于净值/回撤阈值的风控 FSM（收盘更新，收盘换仓）。"""
+    """基于净值/回撤阈值的风控 FSM（收盘更新，收盘换仓）。
+
+    ``invested`` 表示 ``daily_returns`` 是风险资产本身的收益，收益只作用于
+    ``invested``；这是单股路径的默认口径。``portfolio`` 表示收益已经包含现金
+    仓位，必须同时传入原组合的 ``portfolio_position_ratio``。此时仅在风控上限
+    低于原组合仓位时按相对敞口缩放，避免把组合收益再次乘以原仓位率。
+    """
     if nv_ratios is None:
         nv_ratios = _NV_RATIO_DEFAULT
     if dd_ratios is None:
@@ -268,6 +351,11 @@ def apply_risk_fsm(
         nv_danger = _NV_THRESH_DEFAULT[1]
     if nv_clear is None:
         nv_clear = _NV_THRESH_DEFAULT[2]
+    raw_portfolio_ratio = _normalize_portfolio_position_ratio(
+        daily_returns,
+        daily_return_scope=daily_return_scope,
+        portfolio_position_ratio=portfolio_position_ratio,
+    )
 
     nv_state = RiskState.NORMAL
     dd_state = DrawdownState.NORMAL
@@ -294,12 +382,17 @@ def apply_risk_fsm(
     drawdown = np.zeros(n, dtype="float64")
 
     for i in range(n):
-        if buy_exec[i]:
-            cash = equity * (1 - current_ratio)
-            invested = equity - cash
-
-        invested = invested * (1 + daily_returns[i])
-        equity = cash + invested
+        raw_ratio = float(raw_portfolio_ratio[i]) if raw_portfolio_ratio is not None else None
+        equity, cash, invested = _mark_risk_equity_for_day(
+            daily_return=float(daily_returns[i]),
+            bought=bool(buy_exec[i]),
+            position_active=bool(position[i] == 1),
+            current_ratio=current_ratio,
+            raw_portfolio_ratio=raw_ratio,
+            equity=equity,
+            cash=cash,
+            invested=invested,
+        )
 
         if sell_exec[i]:
             cash = equity
@@ -328,12 +421,12 @@ def apply_risk_fsm(
         if pending_reduce:
             if next_ratio < current_ratio:
                 current_ratio = next_ratio
-                if position[i] == 1:
-                    cash = equity * (1 - current_ratio)
-                    invested = equity - cash
-                else:
-                    cash = equity
-                    invested = 0.0
+                cash, invested = _allocate_risk_equity(
+                    equity=equity,
+                    position_active=bool(position[i] == 1),
+                    current_ratio=current_ratio,
+                    raw_portfolio_ratio=raw_ratio,
+                )
             pending_reduce = False
 
         if abs(next_ratio - current_ratio) > ratio_tol:
@@ -342,12 +435,12 @@ def apply_risk_fsm(
                 pending_reduce = True
             else:
                 current_ratio = next_ratio
-                if position[i] == 1:
-                    cash = equity * (1 - current_ratio)
-                    invested = equity - cash
-                else:
-                    cash = equity
-                    invested = 0.0
+                cash, invested = _allocate_risk_equity(
+                    equity=equity,
+                    position_active=bool(position[i] == 1),
+                    current_ratio=current_ratio,
+                    raw_portfolio_ratio=raw_ratio,
+                )
 
         risk_state[i] = nv_state.name
         nv_position_ratio[i] = nv_ratio
@@ -385,6 +478,48 @@ def _resolve_effective_position_ratio(
     return np.minimum(raw_arr, final_arr)
 
 
+def _resolve_portfolio_ratio_input(
+    out: pd.DataFrame,
+    *,
+    daily_return_scope: DailyReturnScope,
+    portfolio_position_ratio: pd.Series | np.ndarray | None,
+) -> np.ndarray | None:
+    resolved = portfolio_position_ratio
+    if resolved is None:
+        if daily_return_scope != "portfolio":
+            return None
+        if "utilization_rate" not in out.columns:
+            raise DataValidationError(
+                "portfolio 收益口径的 risk_control 缺少 utilization_rate。"
+            )
+        resolved = pd.to_numeric(
+            out["utilization_rate"],
+            errors="raise",
+        ).to_numpy(dtype="float64", copy=False)
+    return np.asarray(resolved, dtype="float64")
+
+
+def _attach_portfolio_ratio_input(
+    df: pd.DataFrame,
+    portfolio_position_ratio: pd.Series | np.ndarray | None,
+) -> pd.DataFrame:
+    if portfolio_position_ratio is None:
+        return df
+    ratio_input = np.asarray(portfolio_position_ratio, dtype="float64")
+    if len(ratio_input) != len(df):
+        raise DataValidationError("portfolio_position_ratio 长度必须与输入 DataFrame 一致。")
+    if _PORTFOLIO_RATIO_INPUT_COL in df.columns:
+        raise DataValidationError(f"输入 DataFrame 不得包含保留列 {_PORTFOLIO_RATIO_INPUT_COL}。")
+    df[_PORTFOLIO_RATIO_INPUT_COL] = ratio_input
+    return df
+
+
+def _pop_sorted_portfolio_ratio_input(out: pd.DataFrame) -> np.ndarray | None:
+    if _PORTFOLIO_RATIO_INPUT_COL not in out.columns:
+        return None
+    return out.pop(_PORTFOLIO_RATIO_INPUT_COL).to_numpy(dtype="float64", copy=False)
+
+
 def apply_risk_control(
     df: pd.DataFrame,
     *,
@@ -401,11 +536,13 @@ def apply_risk_control(
     keep_raw_net_value: bool = True,
     allow_intraday: bool | None = None,
     execution_policy=None,
+    daily_return_scope: DailyReturnScope = "invested",
+    portfolio_position_ratio: pd.Series | np.ndarray | None = None,
 ) -> pd.DataFrame:
     """
     对净值序列应用风控，输出 risk_* 相关字段，并用风控后净值覆盖 net_value。
     """
-    out = df.copy()
+    out = _attach_portfolio_ratio_input(df.copy(), portfolio_position_ratio)
 
     if COL_TRADE_DATE in out.columns:
         out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
@@ -470,12 +607,18 @@ def apply_risk_control(
             buy_timing=buy_timing,
             sell_timing=sell_timing,
         )
-    if np.isnan(daily_returns).any():
+    if not np.isfinite(daily_returns).all():
         bad_cols = [COL_TRADE_DATE, "open", "close", SIGNAL_COL_DIRECTION, "position", "daily_return", "cost_rate"]
-        sample = out.loc[np.isnan(daily_returns), [c for c in bad_cols if c in out.columns]].head(5).to_dict(orient="records")
-        raise DataValidationError(f"daily_return 存在 NaN，且无法根据价格重建（示例：{sample}）。")
+        invalid_mask = ~np.isfinite(daily_returns)
+        sample = out.loc[invalid_mask, [c for c in bad_cols if c in out.columns]].head(5).to_dict(orient="records")
+        raise DataValidationError(f"daily_return 存在非有限数值，且无法根据价格重建（示例：{sample}）。")
     out["daily_return"] = daily_returns
 
+    resolved_portfolio_ratio = _resolve_portfolio_ratio_input(
+        out,
+        daily_return_scope=daily_return_scope,
+        portfolio_position_ratio=_pop_sorted_portfolio_ratio_input(out),
+    )
     risk_cols = apply_risk_fsm(
         daily_returns,
         buy_exec,
@@ -491,6 +634,8 @@ def apply_risk_control(
         nv_clear=nv_clear,
         nv_ratios=nv_ratios,
         dd_ratios=dd_ratios,
+        daily_return_scope=daily_return_scope,
+        portfolio_position_ratio=resolved_portfolio_ratio,
     )
     for key, val in risk_cols.items():
         out[key] = val

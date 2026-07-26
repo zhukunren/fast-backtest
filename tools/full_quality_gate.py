@@ -1,25 +1,38 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import platform
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 try:
     from coverage_grouping import coverage_sources_from_manifest
-    from quality_gate_output import ANSI_ESCAPE_RE, summarize_command_output
+    from quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
+    from quality_gate_output import summarize_command_output as summarize_command_output
+    from quality_gate_runtime import (
+        GateCommand,
+        collect_run_identity,
+        identity_collection_ok,
+        json_out_preflight_error,
+        portable_command,
+    )
 except ModuleNotFoundError:
     from tools.coverage_grouping import coverage_sources_from_manifest
-    from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_command_output
+    from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
+    from tools.quality_gate_output import summarize_command_output as summarize_command_output
+    from tools.quality_gate_runtime import (
+        GateCommand,
+        collect_run_identity,
+        identity_collection_ok,
+        json_out_preflight_error,
+        portable_command,
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE_LINT_PATHS = (
@@ -41,90 +54,8 @@ ACTIVE_LINT_PATHS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class GateCommand:
-    name: str
-    command: tuple[str, ...]
-    required: bool = True
-    env: dict[str, str] | None = None
-    cwd: str | None = None
-
-    @property
-    def display(self) -> str:
-        return " ".join(self.command)
-
-
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _git_output(*args: str) -> str:
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except OSError:
-        return ""
-    return completed.stdout.strip() if completed.returncode == 0 else ""
-
-
-def _git_bytes(*args: str) -> bytes:
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=str(ROOT),
-            capture_output=True,
-            check=False,
-        )
-    except OSError:
-        return b""
-    return bytes(completed.stdout) if completed.returncode == 0 else b""
-
-
-def _dirty_worktree_sha256() -> str:
-    digest = hashlib.sha256()
-    digest.update(
-        _git_bytes("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--")
-    )
-    raw_untracked = _git_bytes("ls-files", "--others", "--exclude-standard", "-z")
-    untracked = sorted(
-        (item.decode("utf-8", errors="surrogateescape") for item in raw_untracked.split(b"\0") if item),
-        key=str.casefold,
-    )
-    for relative in untracked:
-        digest.update(b"\0untracked\0")
-        digest.update(relative.encode("utf-8", errors="surrogateescape"))
-        try:
-            digest.update((ROOT / relative).read_bytes())
-        except OSError as exc:
-            digest.update(f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace"))
-    return digest.hexdigest()
-
-
-def collect_run_identity() -> dict[str, Any]:
-    status = _git_output("status", "--porcelain=v1", "--untracked-files=all")
-    dirty = bool(status)
-    return {
-        "git": {
-            "commit": _git_output("rev-parse", "HEAD"),
-            "branch": _git_output("rev-parse", "--abbrev-ref", "HEAD"),
-            "dirty": dirty,
-            "status_sha256": hashlib.sha256(status.encode("utf-8")).hexdigest() if status else "",
-            "worktree_sha256": _dirty_worktree_sha256() if dirty else "",
-        },
-        "python": {
-            "executable": sys.executable,
-            "implementation": platform.python_implementation(),
-            "version": platform.python_version(),
-        },
-        "platform": platform.platform(),
-    }
 
 
 def _emit_process_output(stdout: str, stderr: str) -> None:
@@ -152,9 +83,21 @@ def build_gate_commands(
     coverage_data = coverage_root / ".coverage"
     coverage_json = coverage_root / "coverage.json"
     grouped_coverage_json = coverage_root / "grouped-coverage.json"
+    python_dependency_json = gate_tmp_root / "python-dependency-audit.json"
+    frontend_dependency_json = gate_tmp_root / "frontend-dependency-audit.json"
+    topn_json = gate_tmp_root / "topn-slice.json"
     commands = [
         GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
+        GateCommand(
+            "python_dependency_audit",
+            (
+                sys.executable,
+                "tools/audit_python_dependencies.py",
+                "--json-out",
+                str(python_dependency_json),
+            ),
+        ),
         GateCommand(
             "syntax_check",
             (
@@ -192,7 +135,20 @@ def build_gate_commands(
                 "-q",
             ),
         ),
-        GateCommand("public_contract_tests", (sys.executable, "-m", "pytest", "tests/test_public_api.py", "tests/test_public_benchmark_tool.py", "tests/test_public_contracts.py", "tests/test_public_release_surface.py", "-q")),
+        GateCommand(
+            "public_contract_tests",
+            (
+                sys.executable,
+                "-m",
+                "pytest",
+                "tests/test_public_api.py",
+                "tests/test_public_benchmark_tool.py",
+                "tests/test_public_contracts.py",
+                "tests/test_public_documentation_contracts.py",
+                "tests/test_public_release_surface.py",
+                "-q",
+            ),
+        ),
         GateCommand(
             "research_trust_tests",
             (
@@ -217,7 +173,10 @@ def build_gate_commands(
                 "strategy_library/builtin/offline_smoke.py",
             ),
         ),
-        GateCommand("data_quality_audit", (sys.executable, "tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200")),
+        GateCommand(
+            "data_quality_audit",
+            (sys.executable, "tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200"),
+        ),
         GateCommand("maintainability_audit", (sys.executable, "tools/audit_maintainability.py")),
         GateCommand("complexity_audit", (sys.executable, "tools/audit_complexity.py")),
     ]
@@ -235,9 +194,7 @@ def build_gate_commands(
             )
         )
     if not skip_hotpath:
-        performance_commands.append(
-            GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py"))
-        )
+        performance_commands.append(GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py")))
     commands[3:3] = performance_commands
     if profile == "quick":
         commands.append(
@@ -292,15 +249,45 @@ def build_gate_commands(
             ]
         )
     if include_topn_slice:
-        commands.append(GateCommand("topn_slice", (sys.executable, "tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10")))
+        commands.append(
+            GateCommand(
+                "topn_slice",
+                (
+                    sys.executable,
+                    "tools/check_topn_slice.py",
+                    "--date",
+                    "2025-05-16",
+                    "--top",
+                    "10",
+                    "--json-out",
+                    str(topn_json),
+                ),
+            )
+        )
     if include_web_build:
         npm_executable = "npm.cmd" if os.name == "nt" else "npm"
         frontend_cwd = "web/frontend"
-        commands.extend((
-            GateCommand("web_frontend_unit_tests", (npm_executable, "run", "test:unit"), cwd=frontend_cwd),
-            GateCommand("web_frontend_build", (npm_executable, "run", "build"), cwd=frontend_cwd),
-            GateCommand("web_frontend_bundle_audit", (sys.executable, "tools/audit_frontend_bundle.py")),
-        ))
+        commands.extend(
+            (
+                GateCommand(
+                    "web_frontend_dependency_audit",
+                    (
+                        sys.executable,
+                        "tools/audit_frontend_dependencies.py",
+                        "--json-out",
+                        str(frontend_dependency_json),
+                    ),
+                ),
+                GateCommand("web_frontend_unit_tests", (npm_executable, "run", "test:unit"), cwd=frontend_cwd),
+                GateCommand(
+                    "web_frontend_all_source_coverage",
+                    (npm_executable, "run", "test:coverage:all"),
+                    cwd=frontend_cwd,
+                ),
+                GateCommand("web_frontend_build", (npm_executable, "run", "build"), cwd=frontend_cwd),
+                GateCommand("web_frontend_bundle_audit", (sys.executable, "tools/audit_frontend_bundle.py")),
+            )
+        )
     return commands
 
 
@@ -329,7 +316,14 @@ def run_full_quality_gate(
         identity_check_started_at = _utc_now()
         identity_check_started = perf_counter()
         identity_end = collect_run_identity()
-        identity_stable = identity.get("git", {}) == identity_end.get("git", {})
+        start_identity_ok = identity_collection_ok(identity)
+        end_identity_ok = identity_collection_ok(identity_end)
+        identity_stable = (
+            start_identity_ok
+            and end_identity_ok
+            and identity.get("git", {}) == identity_end.get("git", {})
+            and identity.get("python", {}) == identity_end.get("python", {})
+        )
         if not dry_run:
             start_git = identity.get("git", {})
             end_git = identity_end.get("git", {})
@@ -337,6 +331,7 @@ def run_full_quality_gate(
                 {
                     "name": "worktree_stability",
                     "command": [],
+                    "cwd": ".",
                     "returncode": 0 if identity_stable else 1,
                     "ok": identity_stable,
                     "started_at": identity_check_started_at,
@@ -346,6 +341,10 @@ def run_full_quality_gate(
                         "end_status_sha256": end_git.get("status_sha256", ""),
                         "start_worktree_sha256": start_git.get("worktree_sha256", ""),
                         "end_worktree_sha256": end_git.get("worktree_sha256", ""),
+                        "start_collection_ok": start_identity_ok,
+                        "end_collection_ok": end_identity_ok,
+                        "start_error": start_git.get("error", ""),
+                        "end_error": end_git.get("error", ""),
                     },
                 }
             )
@@ -357,6 +356,7 @@ def run_full_quality_gate(
             effective_status = "failed"
             effective_failed_step = "worktree_stability"
         payload: dict[str, Any] = {
+            "schema_version": 2,
             "ok": effective_ok,
             "status": effective_status,
             "profile": profile,
@@ -372,14 +372,28 @@ def run_full_quality_gate(
             payload["failed_step"] = effective_failed_step
         return payload
 
+    if not identity_collection_ok(identity):
+        return finish(
+            ok=False,
+            status="failed",
+            failed_step="worktree_stability",
+        )
+    python_identity = identity.get("python")
+    python_token = str(python_identity.get("executable") or "") if isinstance(python_identity, dict) else ""
+
     for spec in commands:
         cwd = ROOT / spec.cwd if spec.cwd else ROOT
         print(f"[full-gate] {spec.name}: {spec.display}")
         if dry_run:
-            results.append({
-                "name": spec.name, "command": list(spec.command), "cwd": spec.cwd or ".",
-                "returncode": None, "ok": None,
-            })
+            results.append(
+                {
+                    "name": spec.name,
+                    "command": portable_command(spec.command, python_token=python_token),
+                    "cwd": spec.cwd or ".",
+                    "returncode": None,
+                    "ok": None,
+                }
+            )
             continue
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
@@ -405,7 +419,7 @@ def run_full_quality_gate(
         except OSError as exc:
             item = {
                 "name": spec.name,
-                "command": list(spec.command),
+                "command": portable_command(spec.command, python_token=python_token),
                 "cwd": spec.cwd or ".",
                 "returncode": None,
                 "ok": False,
@@ -420,20 +434,29 @@ def run_full_quality_gate(
         stdout = str(completed.stdout or "")
         stderr = str(completed.stderr or "")
         _emit_process_output(stdout, stderr)
+        summary, evidence_error = summarize_gate_step(
+            spec,
+            returncode=int(completed.returncode),
+            stdout=stdout,
+            stderr=stderr,
+        )
+        step_ok = completed.returncode == 0 and not evidence_error
         item = {
             "name": spec.name,
-            "command": list(spec.command),
+            "command": portable_command(spec.command, python_token=python_token),
             "cwd": spec.cwd or ".",
             "returncode": int(completed.returncode),
-            "ok": completed.returncode == 0,
+            "ok": step_ok,
             "started_at": step_started_at,
             "duration_sec": round(perf_counter() - step_started, 6),
-            "summary": summarize_command_output(stdout, stderr),
+            "summary": summary,
         }
-        if completed.returncode != 0:
+        if evidence_error:
+            item["error"] = evidence_error
+        if not step_ok:
             item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
         results.append(item)
-        if completed.returncode != 0 and spec.required:
+        if not step_ok and spec.required:
             return finish(ok=False, status="failed", failed_step=spec.name)
     return finish(ok=True, status="dry_run" if dry_run else "completed")
 
@@ -448,6 +471,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-web-build", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
+
+    if args.json_out is not None:
+        preflight_error = json_out_preflight_error(args.json_out)
+        if preflight_error:
+            print(f"[FAIL] unsafe_json_out: {preflight_error}")
+            return 2
 
     payload = run_full_quality_gate(
         profile=args.profile,

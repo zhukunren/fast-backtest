@@ -259,6 +259,34 @@ def test_backtest_rejects_strategy_that_changes_input_rows() -> None:
         Backtest(strategy=MutatesKeyStrategy(), data=_single_stock_prices()).run()
 
 
+@pytest.mark.parametrize("column", ["open", "high", "low", "close", "volume"])
+def test_backtest_rejects_strategy_that_changes_input_ohlcv(column: str) -> None:
+    class MutatesPriceStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:
+            df = data.iloc[::-1].copy()
+            df.loc[df.index[0], column] += 1.0
+            df["buy_signal"] = False
+            df["sell_signal"] = False
+            return df
+
+    with pytest.raises(StrategyError, match=rf"preserve input OHLCV.*{column}"):
+        Backtest(strategy=MutatesPriceStrategy(), data=_single_stock_prices()).run()
+
+
+def test_backtest_allows_strategy_to_reorder_preserved_price_rows() -> None:
+    class ReordersRowsStrategy(Strategy):
+        def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:
+            df = data.iloc[::-1].copy()
+            df["buy_signal"] = False
+            df["sell_signal"] = False
+            return df
+
+    result = Backtest(strategy=ReordersRowsStrategy(), data=_single_stock_prices()).run()
+
+    assert result.trades.empty
+    assert result.equity_curve["trade_date"].is_monotonic_increasing
+
+
 def test_backtest_rejects_strategy_with_non_boolean_signal_values() -> None:
     class BadSignalStrategy(Strategy):
         def trade_function(self, data: pd.DataFrame) -> pd.DataFrame:

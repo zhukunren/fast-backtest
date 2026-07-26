@@ -18,13 +18,16 @@ RUFF_TARGETS = (
     "tests/test_public_benchmark_tool.py",
     "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
-    "tests/test_documentation_contracts.py",
+    "tests/test_public_documentation_contracts.py",
+    "tools/audit_ci_constraints.py",
+    "tools/audit_python_dependencies.py",
     "tools/audit_open_source.py",
     "tools/audit_public_hygiene.py",
     "tools/audit_sample_data.py",
     "tools/benchmark_public_api.py",
     "tools/check_release_version.py",
     "tools/check_release_artifacts.py",
+    "tools/release_artifact_metadata.py",
     "tools/export_public_repo.py",
     "tools/smoke_installed_wheel.py",
     "tools/smoke_public_snapshot.py",
@@ -36,7 +39,7 @@ PUBLIC_TESTS = (
     "tests/test_public_benchmark_tool.py",
     "tests/test_public_contracts.py",
     "tests/test_public_release_surface.py",
-    "tests/test_documentation_contracts.py",
+    "tests/test_public_documentation_contracts.py",
 )
 
 EXAMPLES = (

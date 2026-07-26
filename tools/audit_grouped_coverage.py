@@ -182,8 +182,12 @@ def audit_grouped_coverage(
     manifest: Mapping[str, Any],
     coverage_payload: Mapping[str, Any],
     tracked_paths: Sequence[str] | None = None,
+    enforce_floor_ratchets: bool = True,
 ) -> dict[str, Any]:
-    manifest_errors = validate_manifest(manifest)
+    manifest_errors = validate_manifest(
+        manifest,
+        enforce_floor_ratchets=enforce_floor_ratchets,
+    )
     if manifest_errors:
         return {
             "ok": False,
@@ -304,7 +308,10 @@ def _print_scope(scope: Mapping[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Audit manifest-grouped statement and branch coverage for tracked V1 product source."
+        description=(
+            "Audit manifest-grouped statement and branch coverage for tracked and "
+            "non-ignored untracked V1 product source."
+        )
     )
     parser.add_argument("--coverage-json", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)

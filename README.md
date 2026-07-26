@@ -37,6 +37,7 @@ python -m pip install pip setuptools wheel -c constraints-ci.txt
 python -m pip install -r requirements.txt -c constraints-ci.txt
 python -m pip install -e ".[dev]" -c constraints-ci.txt
 python tools/audit_ci_constraints.py
+python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 ```
 
 Normal workspace setup intentionally keeps compatible dependency lower bounds.
@@ -69,11 +70,30 @@ inspect its metrics, equity curve, return analysis, holdings, and execution
 records; rerun and export actions also remain available on the detail page.
 Select two to four strategies in the catalog to open the comparison workspace.
 
-The `/admin` route exposes a bounded maintenance console for validated strategy
+The `/admin` route exposes a bounded maintenance console for strategy
 installation/recoverable deletion, fixed market-data and panel tasks, and
-fast-forward version updates. It does not expose arbitrary commands or file
-writes. Admin APIs are loopback-only unless `WEB_ADMIN_TOKEN` is configured;
-remote clients send that value in the `X-Web-Admin-Token` header.
+fast-forward version updates. It has no general shell or arbitrary-file API.
+Uploaded Python is nevertheless trusted administrator code: the static source
+screen catches common mistakes, but it is not a sandbox. When an uploaded
+strategy runs, it has the Web service process's filesystem, network, and
+credential privileges. Treat `WEB_ADMIN_TOKEN` as a code-execution credential
+and never upload untrusted or third-party code.
+
+Admin APIs and sensitive config, cache, log, run-event, backtest-start, and
+backtest-status APIs are local-only by default and return `Cache-Control:
+no-store`. Without a token, configured bind address, caller
+address, and request `Host` must all be loopback. A non-loopback `WEB_HOST`
+fails closed unless `WEB_ADMIN_TOKEN` is configured; remote clients send that
+value in the `X-Web-Admin-Token` header. For a TLS reverse proxy, set
+`WEB_PUBLIC_ORIGIN` to its exact public HTTPS origin. Authorization never derives
+that origin or the caller address from `Forwarded` or `X-Forwarded-*` headers.
+Sensitive browser requests must also be same-origin or come from an explicit
+`WEB_CORS_ORIGINS` entry. CLI requests
+without `Origin` remain supported. Remote maintenance must be placed behind
+TLS or a trusted VPN/reverse proxy, use a high-entropy token, rate limiting,
+and protected audit logs; never send the token over plaintext HTTP. The modern
+and legacy UIs share the session token; the legacy ECharts dependency is pinned
+to an exact version with SHA-384 SRI and a matching CSP source.
 Uploaded strategies are displayed from the server-side `web/strategy_library/`
 directory. A successful code update requires restarting the Web service.
 Seven checked-in Web snapshots are instead published from canonical sources in
@@ -81,6 +101,15 @@ the root `strategy_library/` according to `web/strategy_publication_manifest.jso
 Use `python tools/publish_web_strategy_snapshots.py` to publish them and add
 `--check` for a read-only verification; Web-only and admin-uploaded strategies
 are outside that manifest.
+
+The bundled Web launcher is intentionally single-process: backtest progress,
+maintenance progress, and mutual-exclusion locks are process-local. It disables
+the Flask debug reloader even when `WEB_DEBUG=1`. Development mode is restricted
+to loopback. A remote deployment must set `WEB_SERVE_MODE=production`, disable
+debug, configure a token of at least 32 characters, and run the single-thread
+Waitress server behind the trusted TLS proxy described above. Do not deploy this
+app with multiple WSGI workers unless those task states and locks are first
+moved to a shared coordinator.
 
 For reproducible Web frontend verification and the production build, use Node
 `^20.19.0 || ^22.12.0 || >=24.0.0` (the current workspace is verified with
@@ -90,24 +119,25 @@ Node `24.6.0`):
 cd web\frontend
 npm ci
 npm run test:unit
+npm run test:coverage:all
 npm run typecheck
 npm run build
 ```
 
-`test:unit` runs the non-interactive Vitest suite with coverage. The stable
-frontend whitelist enforces per-file statement coverage of at least `90%` and
-branch coverage of at least `80%`; the current aggregate report is `98.62%`
-statements and `92.74%` branches. A separate measurement of all executable
-frontend sources is `40.22%` statements and `32.44%` branches, so the planned
-overall `60%`/`50%` gate is not enabled yet. The main remaining areas are
-`App.vue`, the admin pages, `DataTable`, and ECharts components.
+`test:unit` keeps the stable source whitelist at per-file statements `>=90%`
+and branches `>=80%`; its current aggregate is `98.64%` / `92.74%`.
+`test:coverage:all` independently includes every executable TypeScript/Vue
+source and fails below `60%` statements, `50%` branches, `55%` functions, or
+`60%` lines. The current all-source result is `62.75%` / `53.13%` / `58.55%` /
+`65.03%` across those four metrics.
 
 When `--include-web-build` is enabled, the full quality gate runs the required
-frontend unit-test step before the frontend build, then audits the generated
-bundle. At the current lockfile, `npm audit` reports no critical
-vulnerabilities. Compatible fixes are not currently available for the Vite,
-PostCSS, or ECharts advisories; do not use `npm audit fix --force` to bypass
-their compatibility constraints.
+whitelist and all-source coverage steps before the frontend build, then audits
+the generated bundle. `python tools/audit_frontend_dependencies.py` separately
+checks the complete and production-only lockfile scopes against a zero-vulnerability
+policy and fails closed on registry, JSON, count, or exit-status errors. Both
+scopes are currently at zero after upgrading Vite, PostCSS, Vue, and ECharts;
+do not use `npm audit fix --force` to bypass compatibility constraints.
 
 The maintained product boundary is in `docs/PRODUCT_BOUNDARY.md`; full-edition
 docs are in `docs/full/README.md`.
@@ -302,9 +332,9 @@ See `docs/public/limitations.md` for details.
 Before promoting a public candidate, run:
 
 ```powershell
-python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/benchmark_public_api.py tools/check_release_version.py tools/check_release_artifacts.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
+python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_public_documentation_contracts.py tools/audit_ci_constraints.py tools/audit_python_dependencies.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/benchmark_public_api.py tools/check_release_version.py tools/check_release_artifacts.py tools/release_artifact_metadata.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
 python -m mypy src/jshs
-python -m pytest tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
+python -m pytest tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_public_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
 python tools/audit_open_source.py
 python tools/audit_public_hygiene.py
 python tools/audit_sample_data.py
@@ -315,13 +345,17 @@ python tools/smoke_public_snapshot.py --target output/public_repo_smoke
 python -m build --outdir dist_public
 python tools/check_release_artifacts.py dist_public
 python tools/smoke_installed_wheel.py
-python tools/smoke_remote_install.py --version 0.1.0a0
+python tools/smoke_remote_install.py --version 0.1.0a1
 python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
+python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 python -m mypy --config-file mypy-v1-contracts.ini
-python tools/full_quality_gate.py --profile full --include-web-build --json-out output/tools/full_quality_gate/local-full.json
+$fullGateSha = git rev-parse HEAD
+$fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
+python tools/full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
+python tools/validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
 Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
@@ -335,7 +369,7 @@ are refreshed only by the explicit maintenance command
 
 ## Project Status
 
-Version `0.1.0a0` is an alpha skeleton for public API hardening. APIs may change
+Version `0.1.0a1` is an alpha package for public API hardening. APIs may change
 before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
 
 Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`

@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-07-25
+**更新日期**: 2026-07-26
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -191,17 +191,31 @@ snapshot 或 manifest/config hash 会失败。5 个 Web-only 策略和 admin upl
 `tools/codex_campaign.py` 与 `docs/agent/CODEX_ONLY_WORKFLOW.md`。到期只触发外部消费者复核，
 不会自动删除兼容模块。
 
-Agent CLI、MCP CLI/tool、OpenClaw CLI/workflow/HTTP route 集合由合同测试精确冻结；导入全部
-兼容模块不得产生 warning、stdout 或 stderr。仓库内所有受 Git 跟踪的非测试 Python，包括
-`examples`、独立 `projects` 和未来新增顶层产品根，都不得静态或以可静态解析的 literal dynamic
-import 调用这些兼容包；兼容实现自身是唯一豁免。
+合同测试以独立 literal golden 精确冻结 Agent CLI、MCP CLI/tool、OpenClaw CLI/workflow/HTTP
+surface：argparse action、option、default 与 choices，完整 MCP tool input schema，以及每条旧 HTTP
+route 可读取的 required/optional request 字段都属于合同，不能在旧名称下扩展能力。兼容模块库存递归
+扫描且固定为 13 项，新增或缺失均失败；逐项导入不得产生 warning、stdout 或 stderr。仓库内所有受
+Git 跟踪的非测试 Python，包括 `examples`、独立 `projects` 和未来新增顶层产品根，都不得静态或以
+可静态解析的 literal dynamic import 调用这些兼容包；扫描覆盖 `importlib.import_module`、
+`builtins.__import__` 及其常见 alias，兼容实现自身是唯一豁免。
 
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
 `web/strategy_admin_service.py` 负责校验、安装、覆盖归档和可恢复删除策略，
-`web/maintenance_common.py` 保存共享任务原语。`web/server.py` 对 `/api/admin/` 统一执行
-loopback 或 `WEB_ADMIN_TOKEN` 鉴权，并保证维护任务与回测互斥；该边界不提供任意命令或
-未校验文件写入。
+`web/maintenance_common.py` 保存共享任务原语。`web/request_security.py` 为 admin、策略 config、cache 删除、
+日志、run-event、回测启动和状态 API 提供同一授权并禁止缓存
+边界：默认要求 loopback 绑定、loopback 调用与 loopback 请求 Host，对外绑定或经反向代理对外服务
+必须配置 `WEB_ADMIN_TOKEN`。TLS 反代用 `WEB_PUBLIC_ORIGIN` 显式声明公开同源，授权不信任代理转发头；
+浏览器敏感请求还可来自 `WEB_CORS_ORIGINS` 显式 allowlist。Vue/legacy 共用会话 token，legacy ECharts
+以精确版本、SRI 和 CSP 合同锁定。该边界不提供通用命令或任意文件 API。
+策略上传的 AST/合同检查只是可信管理员代码的静态风险筛查，不是沙箱；上传策略执行时继承 Web
+服务进程的文件、网络和凭据权限，因此 token 等价于代码执行凭据。远程维护要求 TLS 或受控 VPN/
+可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
+
+回测/维护进度和互斥锁当前由进程内 `ProgressState`/锁持有，因此内置启动器固定
+为单进程服务。development 模式限制 loopback 并固定 `use_reloader=False`；production 模式拒绝
+debug 和短 token，使用 Waitress `threads=1` 并清除不可信代理头。多 WSGI worker 不在当前合同内；
+横向扩展前必须先迁移到共享任务状态与锁协调器。
 
 V1 后端写盘产物使用 `v1-schema-v2` release 隔离目录：先写
 `.staging/<run_id>`，校验 catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
@@ -231,8 +245,9 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 - 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py` 和 `test_run_protocol_artifacts.py`。
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
-  `config/coverage-groups-v1.json` 另将 290 个 tracked 产品文件唯一归入六组，31 个生成物、
-  Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行分组精确棘轮。
+  `config/coverage-groups-v1.json` 另审计 330 个 tracked 或未忽略 untracked 产品文件，其中 298 个唯一归入
+  六组，32 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
+  分组精确棘轮。
 - 类型：严格 V1 contract Mypy（当前 13 个合同文件）、按 contracts/result、metrics/slot broker、
   batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 15 个文件），以及独立公共包 Mypy。
 - 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
@@ -241,6 +256,9 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
   固定先运行单测，再构建和审计 bundle。固定 TopN 作为报告证据时，执行端
   `--include-topn-slice` 与校验端 `--require-topn-slice` 必须成对启用。
+- 证据报告：full gate 输出 portable schema v2；Python 使用可执行文件 SHA256/大小 token，临时
+  产物使用 `gate-tmp://`，已复算的 TopN 来源使用 `repo://`。validator 递归拒绝宿主绝对路径，
+  但本地 JSON 仍不是签名或第三方 attestation。
 
 主命令：
 

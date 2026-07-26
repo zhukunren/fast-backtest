@@ -15,11 +15,17 @@ python -m web
 http://127.0.0.1:5000
 ```
 
+内置启动器只支持单进程运行：回测/维护进度和互斥锁都是进程内状态，即使
+`WEB_DEBUG=1` 也会禁用 Flask reloader。默认 development 模式只允许 loopback。远程部署必须显式
+设置 `WEB_SERVE_MODE=production`，关闭 debug，并由 Waitress 以单线程运行在可信 TLS 反向代理之后。
+不要直接配置多 WSGI worker；若要横向扩展，必须先把任务状态与互斥锁迁移到共享协调器。
+
 ## 边界
 
 - 主产品面只服务策略库；维护台只执行受限策略管理和固定本地运维任务。
 - 只调用主项目 V1 session facade。
-- 不提供任意命令/文件写入、生成终端、生成服务、替代引擎接口或研究脚本入口。
+- 不提供通用命令/任意文件 API、生成终端、生成服务、替代引擎接口或研究脚本入口；可信管理员上传
+  的策略代码属于“维护台”章节单独披露的高权限执行边界。
 
 ## 策略目录
 
@@ -105,20 +111,43 @@ python -m web
 
 ## 维护台
 
-策略上传只接受 `.py` 或 `.zip`，并执行路径、文件数/大小、源码安全和策略合同校验；覆盖与
-删除会把旧目录移到 `web/data/admin/deleted_strategies/`。其他维护 API 与回测任务互斥，只调用
-服务端固定白名单中的脚本和 Git 命令。未配置 token 时仅接受 loopback 请求；需要远程访问时设置：
+策略上传只接受 `.py` 或 `.zip`，并执行路径、文件数/大小、静态源码风险筛查和策略合同校验；覆盖与
+删除会把旧目录移到 `web/data/admin/deleted_strategies/`。该筛查不是沙箱：上传的 Python 必须来自
+可信管理员，策略运行时拥有 Web 服务进程可访问的文件、网络和凭据权限。`WEB_ADMIN_TOKEN` 因而等价
+于代码执行凭据，不得用于接收或试跑不可信第三方代码。需要不可信代码支持时，必须在独立进程或容器
+中隔离文件系统、网络、凭据和资源，本项目当前不提供该能力。
 
+其他维护 API 与回测任务互斥，只调用服务端固定白名单中的脚本和 Git 命令。除可信策略安装这一明确
+边界外，维护面不提供通用 shell 或任意文件 API。管理 API，以及策略 config 读取、cache 删除、日志读写、
+run-event 读取、回测启动和回测状态 API，共用同一授权边界且响应 `Cache-Control: no-store`：默认只允许
+loopback 绑定和 loopback 调用；只要配置了 token，
+这些敏感接口都必须提供该 token。未配置 token 时，绑定地址、调用方地址和请求 `Host` 必须同时为
+loopback；因此本机反向代理若要对外服务也必须配置 token。`WEB_HOST` 对外绑定但未配置 token 时，
+敏感接口会 fail closed。
 单个 `.py` 会在服务器端生成对应 `config.ini`；安装成功后立即出现在 `/` 的策略目录和
-`/admin` 的服务器策略列表中。
+`/admin` 的服务器策略列表中。远程维护必须通过 TLS 终止的可信反向代理或受控 VPN 访问，并使用
+密码学随机生成的高熵 token；推荐让内置单进程服务继续只监听 loopback：
 
 ```powershell
 $env:WEB_ADMIN_TOKEN="<secret>"
+$env:WEB_HOST="127.0.0.1"
+$env:WEB_SERVE_MODE="production"
+$env:WEB_PUBLIC_ORIGIN="https://backtest.example.com"
 python -m web
 ```
 
-远程客户端在 `X-Web-Admin-Token` 请求头中提供该值。版本更新要求 GitHub remote、clean
+反向代理必须只把 HTTPS 请求转发到该 loopback 监听端，限制请求速率/上传大小，保护访问日志，并且
+不得信任来自公网客户端的转发头。`WEB_PUBLIC_ORIGIN` 必须是反向代理对浏览器公开的单一 HTTPS origin；
+服务只使用该显式值校验同源请求，不使用 `Forwarded` 或 `X-Forwarded-*` 推导授权来源。production 模式会
+拒绝 `WEB_DEBUG=1`、非 HTTPS 的公开 origin 和少于 32 字符的 token，
+并让 Waitress 清除不可信代理头；绝不能通过明文 HTTP 发送 token。远程客户端在
+`X-Web-Admin-Token` 请求头中提供该值；主前端会复用 `/admin` 当前会话保存的 token。浏览器敏感请求
+只接受同源 `Origin`，或 `WEB_CORS_ORIGINS` 中逐项列出的可信来源；通配符不授予敏感接口权限。无
+`Origin` 的 CLI 和 Flask test client 保持兼容。版本更新要求 GitHub remote、clean
 worktree、非 detached branch、无分叉，并且只执行 fast-forward；更新完成后可能需要重启服务。
+
+Vue 与 legacy 页面使用同一个 session token key。legacy 图表依赖固定为 ECharts `6.1.0`，CDN 标签
+同时绑定 SHA-384 SRI、`crossorigin=anonymous` 和固定 CSP；禁止改回浮动版本或无 SRI 的第三方脚本。
 
 ## API
 
@@ -142,7 +171,8 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 - `POST /api/admin/data-update/run`
 - `POST /api/admin/version-update/run`
 
-对比、运行状态和维护接口由主前端直接使用。维护面不开放任意命令或未校验文件写入。
+对比、运行状态和维护接口由主前端直接使用。维护面不开放通用命令或任意文件 API；可信管理员上传的
+策略代码属于上文明确披露的代码执行边界。
 
 ## 本地数据
 

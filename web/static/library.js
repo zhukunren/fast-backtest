@@ -22,6 +22,7 @@
   let compareToken = 0;
   let backtestState = null;
   let backtestPollTimer = null;
+  let backtestAuthStatus = 0;
   const COMPARE_STORAGE_KEY = 'strategy-library-compare-selection';
   const BACKTEST_WINDOW_STORAGE_KEY = 'strategy-library-backtest-window';
   let backtestWindowByName = new Map();
@@ -68,6 +69,8 @@
   }
 
   function backtestSummaryText() {
+    if (backtestAuthStatus === 401) return '需要管理令牌';
+    if (backtestAuthStatus === 403 || backtestAuthStatus === 503) return '敏感接口不可用';
     if (!isBacktestRunning()) return '回测空闲';
     const total = Number(backtestState?.total || 0);
     const completed = Number(backtestState?.completed || 0);
@@ -116,22 +119,11 @@
   }
 
   async function postJson(url, payload) {
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload ?? {}),
-      });
-      let data = null;
-      try {
-        data = await response.json();
-      } catch (error) {
-        data = null;
-      }
-      return { ok: response.ok, status: response.status, data };
-    } catch (error) {
-      return { ok: false, status: 0, data: null };
-    }
+    return globalThis.legacySensitiveJson(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    });
   }
 
   function normalizeDateInputValue(value) {
@@ -428,8 +420,14 @@
   }
 
   async function refreshBacktestStatus() {
-    const payload = await api('/api/backtest/status');
-    if (!payload) return backtestState;
+    const response = await globalThis.legacySensitiveJson('/api/backtest/status');
+    if (!response.ok || !response.data) {
+      backtestAuthStatus = response.status;
+      renderBacktestToolbar();
+      return backtestState;
+    }
+    backtestAuthStatus = 0;
+    const payload = response.data;
 
     const wasRunning = isBacktestRunning();
     backtestState = payload;
@@ -478,10 +476,18 @@
       date_overrides,
     });
     if (response.ok) {
+      backtestAuthStatus = 0;
       backtestState = response.data?.progress || { running: true, total: normalized.length, completed: 0, current: '' };
       renderCards();
       ensureBacktestPolling();
       await refreshBacktestStatus();
+      return;
+    }
+
+    if (response.status === 401) {
+      backtestAuthStatus = 401;
+      renderBacktestToolbar();
+      window.alert('启动回测失败：需要管理令牌。');
       return;
     }
 

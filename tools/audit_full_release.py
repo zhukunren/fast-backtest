@@ -88,7 +88,7 @@ BINARY_SUFFIXES = {
 }
 
 TEXT_SCAN_ALLOWLIST = {
-    "tests/test_full_release_tools.py",
+    "tests/test_full_release_audit.py",
     "tests/test_mysql_support.py",
     "tests/test_run_metadata_git.py",
 }
@@ -108,7 +108,30 @@ SECRET_PATTERNS = (
     ),
 )
 
-REPOSITORY_ABSOLUTE_PATH = "D:" + "\\项目" + "\\急速回测_重构版"
+CONFIG_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)^\s*(?:api[_-]?key|access[_-]?token|secret|token|password|passwd|pwd)"
+    r"\s*[:=]\s*(?P<value>.*)$"
+)
+
+SECRET_PLACEHOLDER_PREFIXES = (
+    "<",
+    "$",
+    "%",
+    "...",
+    "changeme",
+    "example",
+    "fake-",
+    "loader-",
+    "your_",
+    "your-",
+    "xxx",
+    "none",
+    "null",
+    "set",
+    "missing",
+)
+
+REPOSITORY_ABSOLUTE_PATH = str(ROOT.resolve())
 
 PRIVATE_PATH_PATTERNS = (
     ("windows user path", re.compile(r"\b[A-Z]:\\Users\\[^\\\s'\"]+")),
@@ -174,8 +197,8 @@ def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
             capture_output=True,
             check=True,
         )
-    except Exception:
-        return []
+    except Exception as exc:
+        return [f"could not inspect tracked build artifacts: {type(exc).__name__}: {exc}"]
     tracked = [
         Path(item.decode("utf-8", errors="surrogateescape"))
         for item in completed.stdout.split(b"\0")
@@ -243,7 +266,21 @@ def check_text(text: str, label: str) -> list[str]:
     for pattern_label, pattern in (*SECRET_PATTERNS, *PRIVATE_PATH_PATTERNS, *CONNECTION_PATTERNS):
         for line_no, line in _matching_lines(text, pattern):
             failures.append(f"{label}:{line_no}: possible {pattern_label}")
+    if Path(label).suffix.lower() in {".cfg", ".ini"}:
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            match = CONFIG_SECRET_ASSIGNMENT.match(line)
+            if match is None or not _is_unquoted_secret_value(match.group("value")):
+                continue
+            failures.append(f"{label}:{line_no}: possible generic secret assignment")
     return failures
+
+
+def _is_unquoted_secret_value(raw_value: str) -> bool:
+    value = re.sub(r"\s+[;#].*$", "", raw_value).strip()
+    if not value or value.startswith(("'", '"')) or len(value) < 12:
+        return False
+    normalized = value.casefold()
+    return not normalized.startswith(SECRET_PLACEHOLDER_PREFIXES)
 
 
 def _git_candidate_paths(root: Path) -> list[Path] | None:

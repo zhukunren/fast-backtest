@@ -1,3 +1,5 @@
+import { withAdminToken } from './admin-auth'
+
 export class HttpError extends Error {
   readonly status: number
   readonly data: unknown
@@ -32,11 +34,10 @@ function responseErrorMessage(status: number, payload: unknown): string {
   return `request_failed:${status}`
 }
 
-export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth = false): Promise<T> {
+  const headers = { Accept: 'application/json' }
   const response = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-    },
+    headers: adminAuth ? withAdminToken(headers) : headers,
     signal,
   })
 
@@ -54,13 +55,14 @@ export interface JsonResult<T> {
   data: T | null
 }
 
-export async function postJson<T>(url: string, payload: unknown): Promise<JsonResult<T>> {
+export async function postJson<T>(url: string, payload: unknown, adminAuth = false): Promise<JsonResult<T>> {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  }
   const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    headers: adminAuth ? withAdminToken(headers) : headers,
     body: JSON.stringify(payload ?? {}),
   })
 
@@ -104,12 +106,11 @@ export async function postForm<T>(url: string, payload: FormData): Promise<JsonR
   return responseJsonResult<T>(response)
 }
 
-export async function deleteJson<T>(url: string): Promise<JsonResult<T>> {
+export async function deleteJson<T>(url: string, adminAuth = false): Promise<JsonResult<T>> {
+  const headers = { Accept: 'application/json' }
   const response = await fetch(url, {
     method: 'DELETE',
-    headers: {
-      Accept: 'application/json',
-    },
+    headers: adminAuth ? withAdminToken(headers) : headers,
   })
   return responseJsonResult<T>(response)
 }

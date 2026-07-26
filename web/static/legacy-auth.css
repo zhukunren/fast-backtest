@@ -1,0 +1,22 @@
+.legacy-auth {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.legacy-auth input {
+  width: min(240px, 64vw);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  padding: 9px 11px;
+  font: inherit;
+}
+
+.legacy-auth-status {
+  color: var(--text-faint);
+  font-size: 12px;
+}

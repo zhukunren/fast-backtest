@@ -5,9 +5,12 @@
 用法:
 - 自动定位输入文件：`python tools/check_topn_slice.py --date 2025-05-16 --top 10`
 - 指定输入文件：`python tools/check_topn_slice.py --date 2025-05-16 --path output/pipeline/signal_data/merged_signals.csv`"""
+
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,7 +70,10 @@ def _resolve_input_path(path_arg: str | None) -> Path:
 
 def _write_json(path: Path, payload: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+    path.write_text(
+        json.dumps(payload, allow_nan=False, ensure_ascii=True, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
     return path
 
 
@@ -95,11 +101,7 @@ def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 
     pd = _load_pandas()
     if df.empty:
         return pd.DataFrame(columns=["trade_date", "rows"])
-    grouped = (
-        df.groupby("trade_date", sort=True)
-        .size()
-        .reset_index(name="rows")
-    )
+    grouped = df.groupby("trade_date", sort=True).size().reset_index(name="rows")
     grouped["distance_days"] = (grouped["trade_date"] - target_date).abs().dt.days
     grouped = grouped.sort_values(
         ["distance_days", "trade_date"],
@@ -110,9 +112,9 @@ def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 
     return grouped.loc[:, ["trade_date", "rows"]].reset_index(drop=True)
 
 
-def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _build_slice_from_bytes(content: bytes, trade_date: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     pd = _load_pandas()
-    df = pd.read_csv(path)
+    df = pd.read_csv(io.BytesIO(content))
     if "trade_date" not in df.columns or "stock_code" not in df.columns:
         raise KeyError("merged_signals.csv missing trade_date/stock_code columns")
 
@@ -126,21 +128,31 @@ def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFram
     return slice_df, nearest_df
 
 
+def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return _build_slice_from_bytes(path.read_bytes(), trade_date)
+
+
 def build_slice_report(path: Path, trade_date: str, *, top: int = 10) -> dict[str, Any]:
-    slice_df, nearest_df = _build_slice(path, trade_date)
+    if type(top) is not int or top <= 0:
+        raise ValueError("top must be a positive integer")
+    pd = _load_pandas()
+    normalized_trade_date = pd.Timestamp(trade_date).normalize().strftime("%Y-%m-%d")
+    resolved_path = path.resolve(strict=True)
+    content = resolved_path.read_bytes()
+    slice_df, nearest_df = _build_slice_from_bytes(content, normalized_trade_date)
     preview_cols = ["trade_date", "stock_code"]
     if not slice_df.empty and "score" in slice_df.columns and "score" not in preview_cols:
         preview_cols.append("score")
-    preview = (
-        slice_df.loc[:, preview_cols].head(max(1, int(top))).to_dict(orient="records")
-        if not slice_df.empty
-        else []
-    )
+    preview = slice_df.loc[:, preview_cols].head(top).to_dict(orient="records") if not slice_df.empty else []
     return {
+        "schema_version": 1,
         "ok": not slice_df.empty,
         "status": "topn_slice_ok" if not slice_df.empty else "topn_slice_missing",
-        "trade_date": str(trade_date),
-        "input_path": str(path),
+        "trade_date": normalized_trade_date,
+        "top": top,
+        "input_path": str(resolved_path),
+        "input_sha256": hashlib.sha256(content).hexdigest(),
+        "input_size_bytes": len(content),
         "rows": int(len(slice_df)),
         "preview": preview,
         "nearest_dates": nearest_df.to_dict(orient="records"),
@@ -170,6 +182,8 @@ def main() -> int:
         help="可选：把结构化切片结果写到一个 JSON 文件。",
     )
     args = parser.parse_args()
+    if args.top <= 0:
+        parser.error("--top must be a positive integer")
 
     path = _resolve_input_path(args.path)
     if args.path and not path.exists():
@@ -179,19 +193,16 @@ def main() -> int:
     if args.json_out:
         _write_json(Path(args.json_out), report)
 
-    slice_df, nearest_df = _build_slice(path, args.date)
-    if slice_df.empty:
-        print(f"No rows found for {args.date}")
-        if not nearest_df.empty:
+    if not report["ok"]:
+        print(f"No rows found for {report['trade_date']}")
+        nearest_dates = report["nearest_dates"]
+        if nearest_dates:
             print("Nearest populated dates:")
-            print(nearest_df.to_string(index=False))
+            print(_load_pandas().DataFrame(nearest_dates).to_string(index=False))
         return 1
 
-    cols = ["trade_date", "stock_code"]
-    if "score" in slice_df.columns and "score" not in cols:
-        cols.append("score")
-    print(f"Rows for {args.date}: {len(slice_df)}")
-    print(slice_df.loc[:, cols].head(args.top))
+    print(f"Rows for {report['trade_date']}: {report['rows']}")
+    print(_load_pandas().DataFrame(report["preview"]))
     return 0
 
 

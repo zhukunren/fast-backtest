@@ -65,7 +65,7 @@ def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
     monkeypatch.setattr(
         runner,
         "_apply_risk_overlay",
-        lambda value, df_out, fills_df: (df_out, fills_df, pd.DataFrame()),
+        lambda value, df_out, fills_df: (df_out, fills_df, pd.DataFrame(), ()),
     )
 
     result = runner.run_broker_portfolio(**_run_kwargs(tmp_path))

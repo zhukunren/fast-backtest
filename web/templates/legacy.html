@@ -4,7 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>策略卡片</title>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='legacy-auth.css') }}">
+<script
+  src="{{ legacy_echarts_url }}"
+  integrity="{{ legacy_echarts_integrity }}"
+  crossorigin="anonymous"
+  referrerpolicy="no-referrer"
+></script>
 <style>
 :root {
   --bg: #f4f7fb;
@@ -1594,6 +1600,11 @@ tbody tr:hover td {
         </div>
         <div class="page-side">
           <div class="page-count" id="page-count">正在加载...</div>
+          <div class="legacy-auth">
+            <input id="legacy-admin-token" type="password" autocomplete="current-password" aria-label="管理令牌" placeholder="WEB_ADMIN_TOKEN" />
+            <button class="ghost-btn" id="legacy-admin-token-apply" type="button">应用</button>
+            <span class="legacy-auth-status" id="legacy-admin-token-status" aria-live="polite"></span>
+          </div>
         </div>
       </header>
 
@@ -1828,6 +1839,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 });
 </script>
+<script src="{{ url_for('static', filename='legacy-auth.js') }}"></script>
 <script src="{{ url_for('static', filename='library.js') }}"></script>
 </body>
 </html>

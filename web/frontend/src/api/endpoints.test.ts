@@ -89,28 +89,32 @@ describe('API endpoint adapters', () => {
     expect(libraryExportUrl('csv')).toBe('/api/library/export?format=csv')
 
     fetchLogFiles(25)
-    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs?limit=25')
+    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs?limit=25', undefined, true)
 
     fetchLogTail(80, 'run 01.jsonl')
-    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs/tail?lines=80&file=run+01.jsonl')
+    expect(getJsonMock).toHaveBeenLastCalledWith(
+      '/api/logs/tail?lines=80&file=run+01.jsonl',
+      undefined,
+      true,
+    )
 
     fetchLogTail()
-    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs/tail?lines=120')
+    expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs/tail?lines=120', undefined, true)
   })
 
   it('uses the shared transports for backtest and client-log mutations', () => {
     fetchBacktestStatus()
-    expect(getJsonMock).toHaveBeenCalledWith('/api/backtest/status')
+    expect(getJsonMock).toHaveBeenCalledWith('/api/backtest/status', undefined, true)
 
     const runPayload = {
       names: ['alpha'],
       date_overrides: { alpha: { start_time: '2025-01-01', end_time: '2025-01-31' } },
     }
     startBacktestRun(runPayload)
-    expect(postJsonMock).toHaveBeenCalledWith('/api/backtest/run', runPayload)
+    expect(postJsonMock).toHaveBeenCalledWith('/api/backtest/run', runPayload, true)
 
     const logPayload = { level: 'warn', event: 'render', message: 'slow chart' }
     sendClientLog(logPayload)
-    expect(postJsonMock).toHaveBeenCalledWith('/api/logs/client', logPayload)
+    expect(postJsonMock).toHaveBeenCalledWith('/api/logs/client', logPayload, true)
   })
 })

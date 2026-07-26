@@ -21,6 +21,7 @@ class _Position:
     stock_code: str
     quantity: int
     avg_price: float
+    last_close: float
 
 
 class Backtest:
@@ -99,7 +100,7 @@ class Backtest:
         if output["stock_code"].isna().any() or output["stock_code"].astype(str).str.strip().eq("").any():
             raise StrategyError("strategy output contains empty stock_code values")
         output["stock_code"] = output["stock_code"].astype(str).str.strip()
-        self._check_preserved_price_keys(output)
+        self._check_preserved_price_rows(output)
         output[self.strategy.buy_column] = self._coerce_signal(output[self.strategy.buy_column], self.strategy.buy_column)
         output[self.strategy.sell_column] = self._coerce_signal(output[self.strategy.sell_column], self.strategy.sell_column)
         if self.strategy.score_column not in output.columns:
@@ -109,12 +110,21 @@ class Backtest:
         output[self.strategy.score_column] = output[self.strategy.score_column].fillna(-1e12)
         return output.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
 
-    def _check_preserved_price_keys(self, output: pd.DataFrame) -> None:
-        expected = self.data[["trade_date", "stock_code"]].reset_index(drop=True)
-        actual = output[["trade_date", "stock_code"]].sort_values(["trade_date", "stock_code"], kind="mergesort")
-        actual = actual.reset_index(drop=True)
-        if not actual.equals(expected):
+    def _check_preserved_price_rows(self, output: pd.DataFrame) -> None:
+        price_columns = list(REQUIRED_PRICE_COLUMNS)
+        sort_columns = ["trade_date", "stock_code"]
+        expected = self.data[price_columns].sort_values(sort_columns, kind="mergesort").reset_index(drop=True)
+        actual = output[price_columns].sort_values(sort_columns, kind="mergesort").reset_index(drop=True)
+        if not actual[sort_columns].equals(expected[sort_columns]):
             raise StrategyError("trade_function() must preserve input trade_date/stock_code rows")
+
+        changed = []
+        for column in price_columns[2:]:
+            equal = actual[column].eq(expected[column]).fillna(False)
+            if not bool(equal.all()):
+                changed.append(column)
+        if changed:
+            raise StrategyError(f"trade_function() must preserve input OHLCV values: changed {changed}")
 
     @staticmethod
     def _coerce_signal(series: pd.Series, column: str) -> pd.Series:
@@ -205,7 +215,12 @@ class Backtest:
             if total_cost > cash:
                 continue
             cash -= total_cost
-            positions[stock_code] = _Position(stock_code=stock_code, quantity=quantity, avg_price=price)
+            positions[stock_code] = _Position(
+                stock_code=stock_code,
+                quantity=quantity,
+                avg_price=price,
+                last_close=price,
+            )
             trades.append(self._trade_row(trade_date, stock_code, "buy", price, quantity, fee))
         return cash
 
@@ -237,9 +252,10 @@ class Backtest:
     ) -> dict[str, Any]:
         positions_value = 0.0
         for stock_code, position in positions.items():
-            close_price = position.avg_price
+            close_price = position.last_close
             if stock_code in today_by_stock.index:
                 close_price = Backtest._frame_float(today_by_stock, stock_code, "close")
+                position.last_close = close_price
             positions_value += close_price * position.quantity
         return {
             "trade_date": trade_date,
