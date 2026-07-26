@@ -21,7 +21,7 @@ main.py
       -> backtest/decisions/    immutable decision contracts
       -> backtest/engines/      five statically composed presets
       -> backtest/result/       schema-v2 run result contracts
-      -> backtest/reporting/    artifact projection and output paths
+      -> backtest/reporting/    artifact projection and explicit sources
       -> backtest/artifacts/    immutable generation publication and reading
 ```
 
@@ -36,11 +36,13 @@ main.py
   管理的 Web 策略快照的 canonical source。
 - `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
 - `backtest/decisions/`：`SignalDecision`、`TargetWeightDecision` 和只读 `MarketDataView`。
-- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset；engine 不调用策略代码。
+- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset 与不可变内置
+  registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
 - `backtest/result/`：schema-v2 `RunResult`、discriminated payload 和显式 execution artifacts。
 - `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
 - `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
-- `backtest/artifacts/`：活动 artifact catalog、release 隔离的 generation staging/publish、完整性 reader 和 current 指针回切。
+- `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
+  generation staging/publish、完整性 reader 和 current 指针回切。
 - `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
   `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
@@ -98,13 +100,17 @@ main.py
 - 只读 market-data view；
 - run-scoped services。
 
-`compose_engine()` 只允许五个已登记 id。`fixed_rebalance` 只接受 `curve`；非法 mode/engine
-组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，`broker` 使用账本
-preset，`fixed_rebalance` 使用目标权重 preset。
+`backtest.engines.registry.ENGINE_REGISTRY` 是五个 engine id、惰性 factory、supported modes、
+requires-strategy、decision kind 和 execution kind 的唯一事实源；registry 由代码内固定声明构建为
+`MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
+把同一只读 view 传给 `core.config_validator`，D4 工具和编排层不维护第二份 ID 白名单。
 
-engine id 元组由 `core.portfolio_engine.PORTFOLIO_ENGINE_IDS` 唯一拥有，catalog 只负责 id 到 preset
-的静态映射。preset 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式声明评估输入；
-evaluation 不读取配置中的 engine 名称。close/cash 记账与是否收集账本同样由 preset 传入净值原语。
+`compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
+只接受 `curve`；非法 mode/engine 组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，
+`broker` 使用账本 preset，`fixed_rebalance` 使用目标权重 preset。factory 内部才导入具体 preset，
+registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource` 或
+`LedgerAssessmentSource` 显式声明评估输入；evaluation 不读取配置中的 engine 名称。目标权重解析、
+行情装载和 decision 构建仍是 `fixed_rebalance` 的显式领域逻辑。
 
 ## 5. 结果合同
 
@@ -217,10 +223,16 @@ Git 跟踪的非测试 Python，包括 `examples`、独立 `projects` 和未来�
 debug 和短 token，使用 Waitress `threads=1` 并清除不可信代理头。多 WSGI worker 不在当前合同内；
 横向扩展前必须先迁移到共享任务状态与锁协调器。
 
-V1 后端写盘产物使用 `v1-schema-v2` release 隔离目录：先写
-`.staging/<run_id>`，校验 catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
+V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
+`ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、
+受限 exact/template path rule 和 cardinality；路径只正向验证显式 key，不再决定语义。生产
+`app/`、reporting/runtime 和 Web 主链不调用路径反推 adapter，兼容 adapter 只保留给过渡测试。
+
+写盘产物继续使用 `v1-schema-v2` release 隔离目录：先写 `.staging/<run_id>`，校验
+key/path/cardinality/catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
 为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证
 manifest/READY/current 身份、协议版本和文件 hash；旧 READY generation 可用显式管理命令回切。
+本轮没有改变 manifest shape、`GENERATION_PROTOCOL_VERSION=1` 或 `RELEASE_ID=v1-schema-v2`。
 
 direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
 run metadata、compiled plan、research audit、robustness 和 artifact manifest 全部完成，再发布
@@ -242,15 +254,19 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 
 ## 8. 验证边界
 
-- 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py` 和 `test_run_protocol_artifacts.py`。
+- 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py`、`test_engine_registry.py` 和 `test_run_protocol_artifacts.py`。
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
-  `config/coverage-groups-v1.json` 另审计 330 个 tracked 或未忽略 untracked 产品文件，其中 298 个唯一归入
-  六组，32 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
-  分组精确棘轮。
-- 类型：严格 V1 contract Mypy（当前 13 个合同文件）、按 contracts/result、metrics/slot broker、
+  `config/coverage-groups-v1.json` 另审计 339 个 tracked 或未忽略 untracked 产品文件，其中 306 个唯一归入
+  六组，33 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
+  分组精确棘轮。2026-07-27 fresh 结果为 `2266 passed`，overall statement/branch/combined 原始计数
+  `26739/31711`、`7728/10996`、`34467/42707`，活动 floor 为 `84.32 / 70.28 / 80.70`。
+- 类型：严格 V1 contract Mypy（当前 14 个合同文件）、按 contracts/result、metrics/slot broker、
   batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 15 个文件），以及独立公共包 Mypy。
-- 维护性：1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
+- 维护性：框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮；
+  `strategy_library/{builtin,custom,generated,validated}/**` 及 Web 发布 `strategy.py` 快照属于具体
+  策略实现，不受行数、圈复杂度、函数/指标复杂度或公共 helper 提取要求限制。该豁免不影响
+  `strategies/` 框架、模板、源码安全、未来数据/因果性、schema、信号、运行时合同和 coverage 门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
 - 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
   strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时

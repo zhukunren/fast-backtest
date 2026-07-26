@@ -40,6 +40,8 @@ python tools/run_curated_regression.py --group gate
 - `core.dataframe_schema.normalize_price_frame()` -> `PriceRecord`
 - 交易记录 -> `TradeRecord`
 - 回测指标 -> `BacktestMetrics`
+- 未来外部验证报告 -> `core.external_validation.ExternalValidationReport`；该模型始终严格校验，
+  不受 `PYDANTIC_VALIDATE` 抽样开关影响。
 
 ## 边界
 
@@ -55,6 +57,14 @@ python tools/run_curated_regression.py --group gate
   `PYDANTIC_VALIDATE` 开关影响。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
+  application 和批量工具会把 `backtest.engines.ENGINE_REGISTRY` 的只读 catalog view 显式传入
+  config validator；`core/` 不反向 import `backtest/`，也不保存第二份 engine ID 白名单。
+- Artifact schema/generation 校验同样不依赖 Pydantic 开关。frozen `ArtifactSpec` 在 staging/reader
+  边界校验显式 catalog key、正向 path rule、cardinality、owner/schema、size 和 SHA-256；这不新增
+  行级 Pydantic 模型，也不改变 `v1-schema-v2` manifest 协议。
+- 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
+  五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
+  `deferred_external_data` 或 `not_production_capital_certification`。
 - 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
   `use_market_features`、`market_rank_specs`、`market_aggregate_specs`、`market_feature_passthrough_cols`，
   并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`

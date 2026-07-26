@@ -2196,8 +2196,13 @@ body:has(.strategy-workbench-v2) {
 }
 
 @media (max-width: 1040px) {
+  html:has(.strategy-workbench-v2) {
+    scroll-padding-top: 72px;
+  }
+
   body:has(.strategy-workbench-v2) {
     padding-bottom: 0;
+    scroll-padding-top: 72px;
     scroll-padding-bottom: 0;
   }
 

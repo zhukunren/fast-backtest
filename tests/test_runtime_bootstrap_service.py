@@ -70,7 +70,11 @@ def test_validate_and_log_config_marks_failed_once(monkeypatch) -> None:
     ctx.raw_print = lambda msg: emitted.append(msg)
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
-    monkeypatch.setattr(bootstrap_module, "validate_config", lambda cfg: (["bad config"], ["warn config"]))
+    monkeypatch.setattr(
+        bootstrap_module,
+        "validate_config",
+        lambda cfg, *, engine_catalog: (["bad config"], ["warn config"]),
+    )
     monkeypatch.setattr(
         bootstrap_module,
         "write_failed_metadata",

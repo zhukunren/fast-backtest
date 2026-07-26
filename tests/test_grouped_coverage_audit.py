@@ -37,25 +37,25 @@ GROUP_NAMES = (
     "web_backend",
 )
 EXPECTED_FLOOR_RATCHETS = {
-    "overall": {"statement": 79.88, "branch": 65.75, "combined": 76.21},
-    "config_contracts": {"statement": 77.33, "branch": 61.93, "combined": 73.46},
-    "data_cache": {"statement": 81.12, "branch": 68.71, "combined": 77.86},
+    "overall": {"statement": 84.32, "branch": 70.28, "combined": 80.70},
+    "config_contracts": {"statement": 84.91, "branch": 72.26, "combined": 81.76},
+    "data_cache": {"statement": 86.18, "branch": 75.90, "combined": 83.51},
     "execution_netvalue_trading": {
-        "statement": 85.74,
-        "branch": 67.36,
-        "combined": 80.98,
+        "statement": 87.33,
+        "branch": 70.00,
+        "combined": 82.84,
     },
     "orchestration_allocation": {
-        "statement": 85.11,
-        "branch": 68.28,
-        "combined": 80.75,
+        "statement": 86.84,
+        "branch": 70.59,
+        "combined": 82.63,
     },
     "strategies_runtime_static_checks": {
-        "statement": 45.66,
-        "branch": 54.76,
-        "combined": 47.86,
+        "statement": 68.33,
+        "branch": 61.35,
+        "combined": 66.67,
     },
-    "web_backend": {"statement": 80.01, "branch": 66.25, "combined": 76.28},
+    "web_backend": {"statement": 81.71, "branch": 68.71, "combined": 78.24},
 }
 TEST_PATHS = (
     "config/0.py",
@@ -349,9 +349,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert audit.validate_manifest(manifest) == []
     assert violations == []
     assert set(grouped) == set(GROUP_NAMES)
-    assert len(paths) == 330
-    assert sum(map(len, grouped.values())) == 298
-    assert len(exclusions) == 32
+    assert len(paths) == 339
+    assert sum(map(len, grouped.values())) == 306
+    assert len(exclusions) == 33
     assert sum(map(len, grouped.values())) + len(exclusions) == len(paths)
     assert grouped["strategies_runtime_static_checks"]
     assert all(item["reason"] for item in exclusions)
@@ -370,9 +370,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     )
     assert payload["ok"] is True
     assert payload["violations"] == []
-    assert payload["inventory"]["tracked_product_file_count"] == 330
-    assert payload["inventory"]["grouped_file_count"] == 298
-    assert payload["inventory"]["excluded_file_count"] == 32
+    assert payload["inventory"]["tracked_product_file_count"] == 339
+    assert payload["inventory"]["grouped_file_count"] == 306
+    assert payload["inventory"]["excluded_file_count"] == 33
 
 
 def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
@@ -390,7 +390,7 @@ def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
 
     errors = audit.validate_manifest(regressed)
 
-    assert "overall.floors.combined must equal the V1 ratchet 76.21, got 0.0" in errors
+    assert "overall.floors.combined must equal the V1 ratchet 80.7, got 0.0" in errors
     assert any("config_contracts" in error and "must equal the V1 ratchet" in error for error in errors)
 
 

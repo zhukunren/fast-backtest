@@ -454,6 +454,17 @@ def test_completed_metadata_atomically_publishes_pending_run_generation(
         "robustness_report",
         "run_metadata",
     }.issubset(catalog_keys)
+    assert [
+        tuple(item[key] for key in ("relative_path", "catalog_key", "owner", "schema_version", "required"))
+        for item in snapshot.manifest["artifacts"]
+    ] == [
+        ("run_meta/run_protocol_test.json", "run_metadata", "app.session_metadata", 2, True),
+        ("run_meta/run_protocol_test_artifact_manifest.json", "artifact_manifest", "app.session_metadata", 2, True),
+        ("run_meta/run_protocol_test_audit_research.json", "research_audit", "app.session_metadata", 2, True),
+        ("run_meta/run_protocol_test_compiled_plan.json", "compiled_plan", "app.session_metadata", 2, True),
+        ("run_meta/run_protocol_test_robustness.json", "robustness_report", "app.diagnostics_service", 2, True),
+        ("signal_data/merged_signals.csv", "decision_artifacts", "backtest.decisions", 2, True),
+    ]
     assert meta["artifact_generation"]["generation_id"] == ctx.run_id
     assert Path(meta["artifact_generation"]["current_pointer_path"]) == current_pointer_path(ctx.output_root)
     assert not has_pending_generation(ctx.output_root, ctx.run_id)

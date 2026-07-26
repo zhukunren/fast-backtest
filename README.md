@@ -172,6 +172,10 @@ protocol, resolved config, data identity, and date window are the same. The
 default protocol's `broker_replay_full` case is an optional cross-engine
 observation, not a parity requirement.
 
+The five IDs, lazy factories, supported modes, strategy requirements, and
+decision kinds come from one immutable built-in registry. V1 does not scan for
+engines or expose runtime, config-driven, entry-point, or Web registration.
+
 ## Atomic V1 Artifacts
 
 Disk-writing V1 runs publish backend outputs as immutable, release-isolated
@@ -181,10 +185,13 @@ outputs are complete. The application session defers publication until run
 metadata, compiled plan, research audit, robustness, and artifact manifest are
 also complete, then publishes a `session_complete` generation.
 
-Writers stage and verify catalog ownership, schema, size, and SHA-256 before
+Writers emit an explicit catalog key with each source path. Frozen artifact
+specs verify the key's allowed exact/template path and cardinality as well as
+catalog ownership, schema, size, and SHA-256 before
 creating `manifest.json` and `READY.json`, renaming into `generations/<run_id>`,
 and atomically replacing `current.json`. Readers reject invalid versions,
-identities, paths, catalog keys, sizes, and hashes. `run_log` and `run_events`
+identities, paths, catalog keys, key/path mismatches, cardinality, sizes, and
+hashes. Paths no longer infer semantic keys in the production chain. `run_log` and `run_events`
 remain `external_append_only` because they can grow after completion. The
 in-memory `FAST_PIPELINE=1` path does not publish a result generation.
 

@@ -1,5 +1,4 @@
 """Static V1 portfolio-engine composition surface."""
-from .catalog import ENGINE_IDS, compose_engine
 from .contracts import (
     AssessmentSource,
     EngineRequest,
@@ -11,6 +10,13 @@ from .contracts import (
     RunSpec,
     SegmentAssessmentSource,
 )
+from .registry import (
+    ENGINE_IDS,
+    ENGINE_REGISTRY,
+    EngineRegistration,
+    compose_engine,
+    engine_registration,
+)
 
 __all__ = [
     "AssessmentSource",
@@ -20,8 +26,11 @@ __all__ = [
     "EngineServices",
     "EngineSpec",
     "ENGINE_IDS",
+    "ENGINE_REGISTRY",
+    "EngineRegistration",
     "LedgerAssessmentSource",
     "RunSpec",
     "SegmentAssessmentSource",
     "compose_engine",
+    "engine_registration",
 ]

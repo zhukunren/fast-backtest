@@ -14,12 +14,54 @@ import tools.audit_complexity as audit_complexity  # noqa: E402
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
 import tools.build_validation_protocol as build_validation_protocol  # noqa: E402
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
+import tools.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
 import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
 import tools.smoke_remote_install as smoke_remote_install  # noqa: E402
 
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "strategy_library/builtin/large_strategy.py",
+        "strategy_library/custom/nested/large_strategy.py",
+        "strategy_library/generated/large_strategy.py",
+        "strategy_library/validated/large_strategy.py",
+        "web/strategy_library/published/strategy.py",
+    ],
+)
+def test_strategy_implementations_are_exempt_from_maintainability_gates(path: str) -> None:
+    assert maintainability_scope.is_strategy_implementation_path(path) is True
+    assert (
+        maintainability_scope.is_gated_python_path(
+            path,
+            active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "strategies/static_check.py",
+        "strategies/templates/template.py",
+        "strategies/templates/runtime.py",
+        "strategy_library/_timing_helpers.py",
+        "web/strategy_library/published/runtime_support.py",
+        "core/strategy_library/generated/not_a_strategy.py",
+        "tools/generated/strategy.py",
+    ],
+)
+def test_framework_and_arbitrary_paths_remain_in_maintainability_gates(path: str) -> None:
+    assert maintainability_scope.is_strategy_implementation_path(path) is False
+    assert maintainability_scope.is_gated_python_path(
+        path,
+        active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
+    ) is True
 
 
 def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:

@@ -39,6 +39,7 @@ from config import get_config
 from data import compute_trade_date_offset
 from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 from backtest.engine_batch import resolve_backtest_stock_codes
+from backtest.engines import ENGINE_REGISTRY
 from core.config_validator import validate_config
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
@@ -678,7 +679,7 @@ def run_one(
                 except Exception:
                     policy = None
 
-                errors, _warnings = validate_config(cfg)
+                errors, _warnings = validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
                 if errors:
                     meta = _write_metadata(
                         extra={"status": "config_failed", "reason": "config_validation"},
@@ -895,7 +896,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     os.environ.pop("LOCAL_DATA_DIR", None)
     os.environ.pop("SAMPLE_DATA_DIR", None)
     base_cfg = get_config(reload=True)
-    base_errors, _warnings = validate_config(base_cfg)
+    base_errors, _warnings = validate_config(base_cfg, engine_catalog=ENGINE_REGISTRY)
     base_execution_policy = None
     if not base_errors:
         try:

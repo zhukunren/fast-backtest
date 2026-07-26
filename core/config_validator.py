@@ -3,9 +3,9 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
-from typing import Tuple, List
+from typing import List, Mapping, Tuple
 
-from core.portfolio_engine import PORTFOLIO_ENGINE_IDS, normalize_portfolio_engine
+from core.portfolio_engine import normalize_portfolio_engine
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
@@ -59,7 +59,13 @@ def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
             errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
 
 
-def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> None:
+def _validate_portfolio_config(
+    cfg,
+    errors: List[str],
+    warnings: List[str],
+    *,
+    engine_catalog: Mapping[str, object],
+) -> None:
     try:
         engine = normalize_portfolio_engine(cfg.portfolio.engine)
         empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
@@ -77,8 +83,8 @@ def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> N
         )
         force_close_mode = _FORCE_CLOSE_ALIASES.get(force_close_mode, force_close_mode)
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-        if engine not in PORTFOLIO_ENGINE_IDS:
-            expected = "/".join(PORTFOLIO_ENGINE_IDS)
+        if engine not in engine_catalog:
+            expected = "/".join(engine_catalog)
             errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(
@@ -138,31 +144,28 @@ def _validate_portfolio_config(cfg, errors: List[str], warnings: List[str]) -> N
         errors.append(f"portfolio config invalid: {e}")
 
 
-def validate_config(cfg) -> Tuple[List[str], List[str]]:
-    errors: List[str] = []
-    warnings: List[str] = []
-
-    # Date range sanity
+def _validate_backtest_dates(cfg, errors: List[str]) -> None:
     try:
         start = _parse_date(cfg.backtest.start_time)
         end = _parse_date(cfg.backtest.end_time)
         if start > end:
-            errors.append(f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})")
+            errors.append(
+                f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})"
+            )
     except Exception as e:
         errors.append(f"invalid backtest date range: {e}")
 
-    # Tushare availability
+
+def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> None:
     if not cfg.tushare.token:
         warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
 
-    # Plotly dependency
     if cfg.run.plot_net_value:
         try:
             import plotly  # noqa: F401
         except Exception:
             warnings.append("plot_net_value=1 but plotly is not installed; plotting will fail.")
 
-    # Driver sanity
     driver = str(cfg.mysql.driver or "").strip()
     if any(ch in driver for ch in ("#", ";")) or (" " in driver):
         warnings.append(
@@ -170,16 +173,15 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             "ensure it is a clean value like 'pymysql' or 'mysqldb'."
         )
 
-    # Joblib sanity
     cpu_cnt = os.cpu_count() or 1
     if cfg.joblib.n_jobs <= 0:
         warnings.append(f"n_jobs={cfg.joblib.n_jobs} is non-positive; joblib may fail to start.")
     elif cfg.joblib.n_jobs > cpu_cnt * 2:
         warnings.append(
-            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); may slow down due to contention."
+            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); "
+            "may slow down due to contention."
         )
 
-    # Extra-cost switches
     if cfg.run.build_topn_trade_segments_report:
         warnings.append(
             "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
@@ -191,7 +193,8 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     except Exception as e:
         errors.append(f"run.topn_candidate_factor invalid: {e}")
 
-    # Transaction cost validation
+
+def _validate_transaction_cost(cfg, warnings: List[str], errors: List[str]) -> None:
     try:
         tc = cfg.transaction_cost
         if tc.commission_rate < 0 or tc.stamp_duty_rate < 0 or tc.slippage_bps < 0:
@@ -200,23 +203,25 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             errors.append("transaction_cost min_commission must be non-negative.")
         engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
         if tc.enable and engine == "legacy" and tc.min_commission > 0:
-            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
+            warnings.append(
+                "transaction_cost enabled with engine=legacy; min_commission will be approximated."
+            )
     except Exception as e:
         warnings.append(f"transaction_cost config invalid: {e}")
 
-    _validate_portfolio_config(cfg, errors, warnings)
 
-    # Trade constraints validation
+def _validate_trade_constraints(cfg, warnings: List[str], errors: List[str]) -> None:
     try:
-        tc = cfg.trade_constraints
-        if tc.limit_up_pct < 0 or tc.limit_down_pct < 0:
+        constraints = cfg.trade_constraints
+        if constraints.limit_up_pct < 0 or constraints.limit_down_pct < 0:
             errors.append("trade_constraints limit pct must be non-negative.")
-        if tc.max_participation_rate < 0 or tc.max_participation_rate > 1:
+        if not 0 <= constraints.max_participation_rate <= 1:
             warnings.append("trade_constraints max_participation_rate should be in [0,1].")
     except Exception as e:
         warnings.append(f"trade_constraints config invalid: {e}")
 
-    # Execution policy validation
+
+def _validate_execution_policy(cfg, errors: List[str]) -> None:
     try:
         from core.execution_policy import get_execution_policy
 
@@ -230,14 +235,37 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         )
         if signal_available_at not in VALID_SIGNAL_AVAILABLE_AT:
             expected = "/".join(VALID_SIGNAL_AVAILABLE_AT)
-            errors.append(f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})")
-        elif str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower() == "signal_close":
-            if signal_available_at != "before_close":
-                errors.append(
-                    "exec_buy_timing=signal_close requires run.signal_available_at=before_close; "
-                    "after-close signals must use exec_buy_timing=next_open to avoid lookahead."
-                )
+            errors.append(
+                f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})"
+            )
+        elif (
+            str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower() == "signal_close"
+            and signal_available_at != "before_close"
+        ):
+            errors.append(
+                "exec_buy_timing=signal_close requires run.signal_available_at=before_close; "
+                "after-close signals must use exec_buy_timing=next_open to avoid lookahead."
+            )
     except Exception as e:
         errors.append(f"invalid execution policy: {e}")
 
+
+def validate_config(
+    cfg,
+    *,
+    engine_catalog: Mapping[str, object],
+) -> Tuple[List[str], List[str]]:
+    errors: List[str] = []
+    warnings: List[str] = []
+    _validate_backtest_dates(cfg, errors)
+    _append_runtime_warnings(cfg, errors, warnings)
+    _validate_transaction_cost(cfg, warnings, errors)
+    _validate_portfolio_config(
+        cfg,
+        errors,
+        warnings,
+        engine_catalog=engine_catalog,
+    )
+    _validate_trade_constraints(cfg, warnings, errors)
+    _validate_execution_policy(cfg, errors)
     return errors, warnings

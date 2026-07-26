@@ -25,6 +25,7 @@ from backtest.engines import (
     RunSpec,
     SegmentAssessmentSource,
     compose_engine,
+    engine_registration,
 )
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import (
@@ -111,18 +112,24 @@ class BacktestOrchestrator:
         self.output_root = Path(self.cfg.paths.signal_data).parent
         self.write_outputs = should_write_outputs(self.cfg)
         self.timer = StageTimer(enabled=bool(self.cfg.run.profile_timing))
+        self._engine_registration = None
         self._validate_route()
 
     def _validate_route(self) -> None:
         if self.mode not in {"single", "curve", "assess"}:
             raise DataValidationError(f"unsupported run mode: {self.mode!r}")
-        if self.engine_id == "fixed_rebalance" and self.mode != "curve":
-            raise DataValidationError("fixed_rebalance only supports curve mode")
+        if self.mode == "single":
+            return
+        registration = engine_registration(self.engine_id)
+        self._engine_registration = registration
+        if self.mode not in registration.supported_modes:
+            expected = "/".join(sorted(registration.supported_modes, key=str.casefold))
+            raise DataValidationError(f"{self.engine_id} only supports {expected} mode")
         if self.mode != "single" and self.ctx.risk_cfg is None:
             raise DataValidationError("portfolio engine requires explicit risk policy")
-        if self.engine_id != "fixed_rebalance" and self.ctx.spec is None:
+        if registration.requires_strategy and self.ctx.spec is None:
             raise DataValidationError("signal portfolio engine requires explicit strategy spec")
-        if self.engine_id != "fixed_rebalance" and self.trade_func is None:
+        if registration.requires_strategy and self.trade_func is None:
             raise DataValidationError("signal run requires explicit trade function")
 
     def run(self) -> RunResult:
@@ -131,7 +138,7 @@ class BacktestOrchestrator:
         self._write_strategy_spec()
         if self.mode == "single":
             result = self._run_single()
-        elif self.engine_id == "fixed_rebalance":
+        elif self._engine_registration.decision_kind == "target_weight":
             result = self._run_fixed_rebalance()
         elif self.mode == "assess":
             result = self._run_assess()
@@ -476,7 +483,10 @@ class BacktestOrchestrator:
         )
 
     def _log_run_header(self) -> None:
-        if self.engine_id == "fixed_rebalance":
+        if (
+            self._engine_registration is not None
+            and self._engine_registration.decision_kind == "target_weight"
+        ):
             fixed_cfg = self.cfg.fixed_rebalance
             log_info(
                 "[STRATEGY] fixed_rebalance "

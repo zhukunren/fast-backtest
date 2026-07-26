@@ -46,14 +46,14 @@
   },
   "overall": {
     "floors": {
-      "branch": 65.75,
-      "combined": 76.21,
-      "statement": 79.88
+      "branch": 70.28,
+      "combined": 80.7,
+      "statement": 84.32
     },
     "next_targets": {
-      "branch": 70.0,
-      "combined": 80.0,
-      "statement": 80.0
+      "branch": 72.0,
+      "combined": 82.0,
+      "statement": 85.0
     }
   },
   "groups": [
@@ -67,14 +67,14 @@
         "src/**"
       ],
       "floors": {
-        "branch": 61.93,
-        "combined": 73.46,
-        "statement": 77.33
+        "branch": 72.26,
+        "combined": 81.76,
+        "statement": 84.91
       },
       "next_targets": {
-        "branch": 70.0,
-        "combined": 75.0,
-        "statement": 80.0
+        "branch": 74.0,
+        "combined": 83.0,
+        "statement": 86.0
       }
     },
     {
@@ -84,14 +84,14 @@
         "data/**"
       ],
       "floors": {
-        "branch": 68.71,
-        "combined": 77.86,
-        "statement": 81.12
+        "branch": 75.9,
+        "combined": 83.51,
+        "statement": 86.18
       },
       "next_targets": {
-        "branch": 70.0,
-        "combined": 80.0,
-        "statement": 82.0
+        "branch": 77.0,
+        "combined": 85.0,
+        "statement": 87.0
       }
     },
     {
@@ -120,20 +120,21 @@
         "backtest/slot_broker.py",
         "backtest/slot_broker_risk_fills.py",
         "backtest/static_allocation.py",
+        "backtest/static_allocation_contracts.py",
         "backtest/topn_trade_segments.py",
         "backtest/trade_calendar.py",
         "backtest/trade_state_machine.py",
         "trading/**"
       ],
       "floors": {
-        "branch": 67.36,
-        "combined": 80.98,
-        "statement": 85.74
+        "branch": 70.0,
+        "combined": 82.84,
+        "statement": 87.33
       },
       "next_targets": {
-        "branch": 70.0,
-        "combined": 82.0,
-        "statement": 86.0
+        "branch": 72.0,
+        "combined": 84.0,
+        "statement": 88.0
       }
     },
     {
@@ -152,14 +153,14 @@
         "backtest/single_runner.py"
       ],
       "floors": {
-        "branch": 68.28,
-        "combined": 80.75,
-        "statement": 85.11
+        "branch": 70.59,
+        "combined": 82.63,
+        "statement": 86.84
       },
       "next_targets": {
-        "branch": 70.0,
-        "combined": 82.0,
-        "statement": 86.0
+        "branch": 72.0,
+        "combined": 84.0,
+        "statement": 88.0
       }
     },
     {
@@ -169,14 +170,14 @@
         "strategy_library/**"
       ],
       "floors": {
-        "branch": 54.76,
-        "combined": 47.86,
-        "statement": 45.66
+        "branch": 61.35,
+        "combined": 66.67,
+        "statement": 68.33
       },
       "next_targets": {
-        "branch": 60.0,
-        "combined": 52.0,
-        "statement": 50.0
+        "branch": 63.0,
+        "combined": 68.0,
+        "statement": 70.0
       }
     },
     {
@@ -185,14 +186,14 @@
         "web/**"
       ],
       "floors": {
-        "branch": 66.25,
-        "combined": 76.28,
-        "statement": 80.01
+        "branch": 68.71,
+        "combined": 78.24,
+        "statement": 81.71
       },
       "next_targets": {
-        "branch": 67.0,
-        "combined": 77.0,
-        "statement": 81.0
+        "branch": 70.0,
+        "combined": 80.0,
+        "statement": 83.0
       }
     }
   ]

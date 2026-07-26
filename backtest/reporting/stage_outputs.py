@@ -9,6 +9,7 @@ import pandas as pd
 from core.logging import log_info
 from core.output_utils import should_write_outputs
 
+from backtest.artifacts.generation import ArtifactSource
 from backtest.result import (
     ExecutionArtifacts,
     LedgerExecutionArtifacts,
@@ -35,16 +36,26 @@ def _write_named_frames(
     frames: Mapping[str, pd.DataFrame] | None,
     *,
     output_dir: Path,
+    relative_dir: str,
+    catalog_key: str,
     suffix: str = "",
-) -> tuple[Path, ...]:
+) -> tuple[ArtifactSource, ...]:
     if not isinstance(frames, Mapping):
         return ()
     output_dir.mkdir(parents=True, exist_ok=True)
-    written: list[Path] = []
+    written: list[ArtifactSource] = []
     for name, frame in sorted(frames.items(), key=lambda item: str(item[0]).casefold()):
         if not isinstance(frame, pd.DataFrame):
             continue
-        written.append(_write_csv(frame, output_dir / f"{name}{suffix}.csv"))
+        filename = f"{name}{suffix}.csv"
+        path = _write_csv(frame, output_dir / filename)
+        written.append(
+            ArtifactSource(
+                path=path,
+                relative_path=f"{relative_dir}/{filename}",
+                catalog_key=catalog_key,
+            )
+        )
     return tuple(written)
 
 
@@ -95,11 +106,19 @@ def _common_execution_frames(
     return None, None, execution.equity_curve, None, None, None
 
 
-def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tuple[Path, ...]:
+def _fixed_source(path: Path, *, catalog_key: str) -> ArtifactSource:
+    return ArtifactSource(
+        path=path,
+        relative_path=f"net_value_unique_date/{path.name}",
+        catalog_key=catalog_key,
+    )
+
+
+def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tuple[ArtifactSource, ...]:
     if not should_write_outputs(cfg) or execution is None:
         return ()
 
-    written: list[Path] = []
+    written: list[ArtifactSource] = []
 
     trading_frames, processed_frames, equity_curve, segments_summary, risk_summary, risk_events = (
         _common_execution_frames(execution)
@@ -107,6 +126,8 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
     trading_paths = _write_named_frames(
         trading_frames,
         output_dir=Path(cfg.paths.return_date),
+        relative_dir="return_date",
+        catalog_key="trading_frames",
     )
     written.extend(trading_paths)
     if trading_paths:
@@ -114,6 +135,8 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
     processed_paths = _write_named_frames(
         processed_frames,
         output_dir=Path(cfg.paths.return_date_with_returns),
+        relative_dir="return_date_with_returns",
+        catalog_key="processed_frames",
         suffix="_with_returns",
     )
     written.extend(processed_paths)
@@ -122,35 +145,83 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
 
     output_dir = Path(cfg.paths.net_value_unique_date)
     if isinstance(equity_curve, pd.DataFrame):
-        written.append(_write_csv(equity_curve, output_dir / "merged_net_value_with_sum.csv"))
+        written.append(
+            _fixed_source(
+                _write_csv(equity_curve, output_dir / "merged_net_value_with_sum.csv"),
+                catalog_key="net_value",
+            )
+        )
     if isinstance(segments_summary, pd.DataFrame) and not segments_summary.empty:
         written.append(
-            _write_csv(segments_summary, output_dir / "trade_segments_summary.csv", encoding="utf-8-sig")
+            _fixed_source(
+                _write_csv(
+                    segments_summary,
+                    output_dir / "trade_segments_summary.csv",
+                    encoding="utf-8-sig",
+                ),
+                catalog_key="execution_summary",
+            )
         )
     if isinstance(risk_summary, pd.DataFrame) and not risk_summary.empty:
-        written.append(_write_csv(risk_summary, output_dir / "risk_control_summary.csv"))
+        written.append(
+            _fixed_source(
+                _write_csv(risk_summary, output_dir / "risk_control_summary.csv"),
+                catalog_key="execution_summary",
+            )
+        )
     if isinstance(risk_events, pd.DataFrame) and not risk_events.empty:
-        written.append(_write_csv(risk_events, output_dir / "risk_control_events.csv"))
+        written.append(
+            _fixed_source(
+                _write_csv(risk_events, output_dir / "risk_control_events.csv"),
+                catalog_key="execution_summary",
+            )
+        )
 
     if isinstance(execution, LedgerExecutionArtifacts):
         if isinstance(execution.daily_state_df, pd.DataFrame):
-            written.append(_write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"))
+            written.append(
+                _fixed_source(
+                    _write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"),
+                    catalog_key="execution_ledger",
+                )
+            )
         written.append(
-            _write_csv(
-                _merge_ledger_frames(execution.orders_df, execution.risk_orders_df),
-                output_dir / "portfolio_orders.csv",
+            _fixed_source(
+                _write_csv(
+                    _merge_ledger_frames(execution.orders_df, execution.risk_orders_df),
+                    output_dir / "portfolio_orders.csv",
+                ),
+                catalog_key="execution_ledger",
             )
         )
         written.append(
-            _write_csv(
-                _merge_ledger_frames(execution.fills_df, execution.risk_fills_df),
-                output_dir / "portfolio_fills.csv",
+            _fixed_source(
+                _write_csv(
+                    _merge_ledger_frames(execution.fills_df, execution.risk_fills_df),
+                    output_dir / "portfolio_fills.csv",
+                ),
+                catalog_key="execution_ledger",
             )
         )
     elif isinstance(execution, RebalanceExecutionArtifacts):
-        written.append(_write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"))
-        written.append(_write_csv(execution.orders_df, output_dir / "portfolio_orders.csv"))
-        written.append(_write_csv(execution.fills_df, output_dir / "portfolio_fills.csv"))
+        written.append(
+            _fixed_source(
+                _write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"),
+                catalog_key="execution_ledger",
+            )
+        )
+        written.append(
+            _fixed_source(
+                _write_csv(execution.orders_df, output_dir / "portfolio_orders.csv"),
+                catalog_key="execution_ledger",
+            )
+        )
+        written.append(
+            _fixed_source(
+                _write_csv(execution.fills_df, output_dir / "portfolio_fills.csv"),
+                catalog_key="execution_ledger",
+            )
+        )
     return tuple(written)
 
 

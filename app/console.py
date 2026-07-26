@@ -52,11 +52,12 @@ class WarningCollector:
         log_path = get_tag_log_path()
         if log_path:
             try:
-                total = 0
+                log_total = 0
                 with open(log_path, "r", encoding="utf-8") as f:
                     for line in f:
                         if " print_tag " in line:
-                            total += 1
+                            log_total += 1
+                total = log_total
             except Exception as e:
                 try:
                     sys.stderr.write(f"[WARN] read tag log failed: {e}\n")

@@ -71,6 +71,18 @@ def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path
         "cache/meta.json",
         "cache/net_value.json",
     ]
+    assert [
+        (
+            item["catalog_key"],
+            item["owner"],
+            item["schema_version"],
+            item["required"],
+        )
+        for item in snapshot.manifest["artifacts"]
+    ] == [
+        ("web_cache_meta", "web.strategy_library", 2, True),
+        ("web_cache_net_value", "web.strategy_library", 2, False),
+    ]
 
 
 def test_web_cache_generation_rejects_wrong_schema_without_replacing_current(tmp_path: Path) -> None:

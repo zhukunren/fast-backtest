@@ -64,7 +64,9 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-ENGINE_IDS = ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance")
+from backtest.engines import ENGINE_IDS
+
+
 DEFAULT_STRATEGY = "strategy_library/generated/codex_2024_now_ret400_win55_2x2.py"
 DEFAULT_STOCK_CODES = tuple(f"300{number:03d}.SZ" for number in range(1, 21))
 DEFAULT_BASELINE_COMMIT = "c2c98c0667d89b2b0da27b4fc2830a23728709ae"

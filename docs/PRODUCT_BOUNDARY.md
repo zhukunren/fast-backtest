@@ -20,6 +20,8 @@ Last verified: 2026-07-24
 - 通用任意文件写入/命令执行 API 或非 fast-forward 版本切换；可信管理员上传并运行策略代码是下文
   单独披露的高权限边界，不属于不可信代码执行能力。
 - 未经 loopback 限制或 `WEB_ADMIN_TOKEN` 鉴权的远程维护调用。
+- 外部 engine 注册、目录扫描、普通配置任意 import、package entry point 自动发现或 Web engine
+  注册接口；五个 V1 engine 只来自代码内冻结的 built-in registry。
 - 生成缓存、日志、构建产物和本地凭据的 Git 跟踪。
 
 ## 变更规则
@@ -40,8 +42,25 @@ Last verified: 2026-07-24
   debug、配置至少 32 字符的 token，并由单线程 Waitress 在可信 TLS 代理后运行。
 - 不新增包装单一调用点的通用 facade、manager、plugin 或平行 cache 入口。
 - 不恢复已删除运行面，不把独立 V2/V3 接回 V1 CLI、Web、配置或策略加载链。
+- 不为 engine registry 增加运行期 mutation、第三方 discovery 或任意 artifact writer；外部扩展必须
+  先有具名消费者、API/Artifact ownership、安全隔离和供应链方案，再单独批准产品边界变更。
 - 不按文件数量硬砍仓库；只有明确职责、测试边界和债务指标时才拆分。
 - 活动文档只描述当前事实或当前计划，完成记录交给 Git 历史。
+
+## 外部 Engine 重开缺口
+
+当前没有具名真实消费者或可运行的自定义 engine 原型，因此不重开外部注册。未来评审前还必须同时
+补齐以下缺口：
+
+- 自定义 artifact 的命名空间、schema owner 和 generation path/cardinality 方案。
+- engine API version、兼容周期、弃用责任和故障隔离合同。
+- 对“自定义 engine 等价于受信任 Python 代码”的明确披露，不得宣称当前进程内执行是沙箱。
+- 安装包 allowlist、依赖锁定、供应链审计和部署权限边界。
+- 进程隔离、超时、CPU/RSS 预算以及数据库和凭据访问评估。
+- 独立批准的产品边界变更，并继续保持 V2/V3 与 V1 隔离。
+
+即使完成重开评审，也禁止目录扫描和普通配置任意 import；package entry point 只能作为另案评估的
+显式 allowlist 候选，不属于当前已批准能力。
 
 ## 验证
 

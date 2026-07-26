@@ -171,6 +171,20 @@ def trade_function(df):
     assert any(issue["code"] == "future_data_centered_rolling" for issue in report["issues"])
 
 
+def test_strategy_static_check_accepts_indirect_call_nodes() -> None:
+    source = """
+def trade_function(df):
+    df = df.sort_values("trade_date").copy()
+    buy_cond = (lambda value: value)(df["close"] > 0).fillna(False)
+    sell_cond = (lambda value: value)(df["close"] <= 0).fillna(False)
+    return df
+"""
+
+    report = strategy_static_check.check_strategy_source(source)
+
+    assert report["ok"] is True
+
+
 def test_strategy_static_check_rejects_board_timing_without_explicit_board_codes() -> None:
     source = """
 STRATEGY_META = {

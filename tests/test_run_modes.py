@@ -21,11 +21,9 @@ from backtest.decisions import (
     TargetWeightDecisionArtifacts,
 )
 from backtest.engines import (
-    ENGINE_IDS,
     EngineResult,
     LedgerAssessmentSource,
     SegmentAssessmentSource,
-    compose_engine,
 )
 from backtest.orchestration import BacktestOrchestrator, run_backtest
 from backtest.pipeline_result import SignalPipelineResult
@@ -36,7 +34,6 @@ from backtest.result import (
     SinglePayload,
 )
 from core.exceptions import DataValidationError
-from core.portfolio_engine import PORTFOLIO_ENGINE_IDS
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
 
 
@@ -160,15 +157,6 @@ class _RecordingEngine:
             diagnostics={"engine": self.engine_id},
             assessment_source=self.assessment_source,
         )
-
-
-def test_engine_catalog_is_static_and_rejects_unknown_ids() -> None:
-    assert ENGINE_IDS is PORTFOLIO_ENGINE_IDS
-    assert ENGINE_IDS == ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance")
-    assert [compose_engine(engine_id).engine_id for engine_id in ENGINE_IDS] == list(ENGINE_IDS)
-
-    with pytest.raises(DataValidationError, match="unsupported portfolio engine"):
-        compose_engine("dynamic_plugin")
 
 
 def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> None:

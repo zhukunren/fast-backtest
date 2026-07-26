@@ -9,11 +9,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+try:
+    from maintainability_scope import collect_gated_python_files, scope_policy
+except ModuleNotFoundError:
+    from tools.maintainability_scope import collect_gated_python_files, scope_policy
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_THRESHOLD = 30
 DEFAULT_ADVISORY_THRESHOLD = 15
-ADVISORY_HOTSPOT_COUNT_BUDGET = 36
-ADVISORY_EXCESS_BUDGET = 161
+ADVISORY_HOTSPOT_COUNT_BUDGET = 32
+ADVISORY_EXCESS_BUDGET = 137
 ADVISORY_MAX_COMPLEXITY_BUDGET = 29
 ACTIVE_SOURCE_PATHS = (
     "app",
@@ -148,6 +153,7 @@ def evaluate_complexity(
             )
     return {
         "ok": not violations,
+        "scope_policy": scope_policy(),
         "threshold": int(threshold),
         "hotspots": [asdict(record) for record in hotspots],
         "budgets": effective_budgets,
@@ -165,12 +171,15 @@ def evaluate_complexity(
 
 
 def collect_complexity(*, root: Path = ROOT, threshold: int = DEFAULT_THRESHOLD) -> list[ComplexityRecord]:
+    paths = collect_gated_python_files(root, active_roots=ACTIVE_SOURCE_PATHS)
+    if not paths:
+        return []
     command = [
         sys.executable,
         "-m",
         "ruff",
         "check",
-        *ACTIVE_SOURCE_PATHS,
+        *(path.resolve().relative_to(root.resolve()).as_posix() for path in paths),
         "--select",
         "C901",
         "--config",

@@ -105,7 +105,7 @@ def _normalize_evidence_name(name: str) -> str:
 
 
 def _normalize_evidence_status(value: Any) -> str:
-    status = str(value or "").strip().lower().replace("-", "_")
+    status = str(value or "").strip().lower().replace("-", "_").replace("/", "_")
     if not status:
         return "not_provided"
     if status in PASS_LIKE_EVIDENCE:

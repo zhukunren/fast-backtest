@@ -87,6 +87,12 @@ class Strategy(BaseStrategy):
 
 模板入口：`strategies/templates/template.py`，模板说明和 AI 自检清单见 `strategies/templates/README.md`。具体策略模块放在 `strategy_library/`，例如 `strategy_library.builtin.offline_smoke`。
 
+具体策略实现允许由 AI 在单个模块内完整表达，不受仓库 Python 行数、圈复杂度、函数/指标复杂度
+门禁约束，也没有把策略函数提取为公共 helper 的要求。豁免范围仅为
+`strategy_library/{builtin,custom,generated,validated}/**` 和 Web 发布快照
+`web/strategy_library/**/strategy.py`；策略源码安全、静态检查、未来数据/因果性、schema、信号、
+运行时合同和 coverage 仍是强制门禁，`strategies/` 框架与模板继续受维护性门禁约束。
+
 ## 5. 缓存和生命周期
 
 - `RuntimeCache`：单 run、单进程价格帧与诊断容器，生命周期跟随 `BacktestContext`。
@@ -107,7 +113,9 @@ class Strategy(BaseStrategy):
 
 ## 7. A 股交易语义
 
-- V1 静态支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 五个 engine id；`single` 不进入组合 engine，`fixed_rebalance` 只支持 `curve`。
+- V1 静态支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 五个 engine id；不可变
+  built-in registry 统一拥有 ID、惰性 factory 和通用 capability，`single` 不进入组合 engine，
+  `fixed_rebalance` 只支持 `curve`。
 - `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费目标权重 Decision。
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
 - 各引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
@@ -145,9 +153,16 @@ output/artifact_generations/v1-schema-v2/
 
 - direct `run_backtest()` 在 reporting 文件全部完成后立即发布 `run_result_only` generation。
 - application session 先暂存结果，等 run metadata、compiled plan、research audit、robustness 和 artifact manifest 完成后再发布 `session_complete` generation。
-- writer 先校验 catalog/schema/size/hash，再写 `manifest.json` 和 `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；失败时旧 current 保持不变。
-- reader 拒绝路径穿越、非法 generation id、未登记 catalog key、版本/身份不一致及 size/hash 篡改。
+- reporting 和 protocol writer 在写入点返回显式 `ArtifactSource`；semantic `catalog_key` 不再从目录、
+  文件名或后缀反推。仍需裸路径的调用方从同一结果投影 `.path`，不会二次执行 writer。
+- frozen `ArtifactSpec` 固定 owner/schema/writer/reader、media type、exact/template path rule 和
+  cardinality。staging 先校验 key/path/cardinality/catalog/schema/size/hash，再写 `manifest.json` 和
+  `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；失败时旧 current 保持不变。
+- reader 拒绝路径穿越、非法 generation id、未登记或 key/path 不匹配的 catalog、错误 cardinality、
+  版本/身份不一致及 size/hash 篡改。
 - `run_log` 与 `run_events` 完成后仍可能追加，catalog 将其标为 `external_append_only`，不纳入 immutable hash generation。
+- manifest shape、generation protocol 1 和 `v1-schema-v2` release id 保持兼容；旧 READY generation
+  继续可读和可回切。
 
 只读检查和显式回切：
 

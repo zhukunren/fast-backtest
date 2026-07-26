@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+try:
+    from maintainability_scope import collect_gated_python_files, is_gated_python_path, scope_policy
+except ModuleNotFoundError:
+    from tools.maintainability_scope import collect_gated_python_files, is_gated_python_path, scope_policy
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
 DEFAULT_LARGE_FILE_THRESHOLD = 500
-LARGE_FILE_COUNT_BUDGET = 61
-LARGE_FILE_LINES_BUDGET = 47_205
+LARGE_FILE_COUNT_BUDGET = 55
+LARGE_FILE_LINES_BUDGET = 43_602
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",
@@ -40,25 +44,7 @@ class FileSizeRecord:
 
 
 def collect_python_files(root: Path = ROOT) -> list[Path]:
-    try:
-        commands = (
-            ["git", "ls-files", "*.py"],
-            ["git", "ls-files", "--others", "--exclude-standard", "*.py"],
-        )
-        raw_paths: set[str] = set()
-        for command in commands:
-            completed = subprocess.run(
-                command,
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            raw_paths.update(line.strip() for line in completed.stdout.splitlines() if line.strip())
-        paths = [root / raw for raw in raw_paths]
-    except Exception:
-        paths = list(root.rglob("*.py"))
-    return sorted((path for path in paths if _is_active_source_path(root, path)), key=lambda path: _relative(root, path).casefold())
+    return collect_gated_python_files(root, active_roots=ACTIVE_SOURCE_ROOTS)
 
 
 def measure_files(paths: Iterable[Path], *, root: Path = ROOT) -> list[FileSizeRecord]:
@@ -156,6 +142,7 @@ def evaluate_file_sizes(
             )
     return {
         "ok": not violations,
+        "scope_policy": scope_policy(),
         "line_limit": int(line_limit),
         "oversize": [{"path": record.path, "lines": record.lines} for record in oversize],
         "budgets": budgets,
@@ -210,15 +197,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _is_active_source_path(root: Path, path: Path) -> bool:
-    relative = Path(_relative(root, path))
-    if not relative.parts:
-        return False
-    if relative.parts[0] not in ACTIVE_SOURCE_ROOTS:
-        return False
-    lowered = tuple(part.casefold() for part in relative.parts)
-    if "__pycache__" in lowered or "node_modules" in lowered:
-        return False
-    return True
+    return is_gated_python_path(_relative(root, path), active_roots=ACTIVE_SOURCE_ROOTS)
 
 
 def _relative(root: Path, path: Path) -> str:

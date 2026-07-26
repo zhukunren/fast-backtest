@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-26
+Last verified: 2026-07-27
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -11,7 +11,7 @@ Last verified: 2026-07-26
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
-- `docs/architecture/ARTIFACT_SCHEMA_ENGINE_REGISTRY_IMPLEMENTATION_PLAN_2026-07-26.md` - 已批准的活动实施方案：先显式 Artifact Schema，再收敛内置 Engine Registry；外部插件暂缓。
+- `docs/architecture/DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md` - 当前活动质量改进计划；不依赖新增外部数据源。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证
@@ -37,6 +37,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 - `docs/architecture/README.md` - 当前架构、维护性债务和长期约束。
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
+- `docs/validation/external_validation.md` - 未来外部行情、全引擎配对、券商对账与资源报告的严格状态协议。
 - `docs/agent/README.md` - Codex-only 策略工作流及兼容入口边界。
 - `docs/public/README.md` - `jshs` 公开包文档；发行首页为 `docs/public/package_readme.md`，导出仓库同时保留可运行 CI 的约束与依赖审计文件。
 - `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义。

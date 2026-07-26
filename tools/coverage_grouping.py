@@ -46,25 +46,25 @@ ALLOWED_EXCLUSION_PATTERNS = frozenset(
     }
 )
 COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
-    "overall": {"statement": 79.88, "branch": 65.75, "combined": 76.21},
-    "config_contracts": {"statement": 77.33, "branch": 61.93, "combined": 73.46},
-    "data_cache": {"statement": 81.12, "branch": 68.71, "combined": 77.86},
+    "overall": {"statement": 84.32, "branch": 70.28, "combined": 80.70},
+    "config_contracts": {"statement": 84.91, "branch": 72.26, "combined": 81.76},
+    "data_cache": {"statement": 86.18, "branch": 75.90, "combined": 83.51},
     "execution_netvalue_trading": {
-        "statement": 85.74,
-        "branch": 67.36,
-        "combined": 80.98,
+        "statement": 87.33,
+        "branch": 70.00,
+        "combined": 82.84,
     },
     "orchestration_allocation": {
-        "statement": 85.11,
-        "branch": 68.28,
-        "combined": 80.75,
+        "statement": 86.84,
+        "branch": 70.59,
+        "combined": 82.63,
     },
     "strategies_runtime_static_checks": {
-        "statement": 45.66,
-        "branch": 54.76,
-        "combined": 47.86,
+        "statement": 68.33,
+        "branch": 61.35,
+        "combined": 66.67,
     },
-    "web_backend": {"statement": 80.01, "branch": 66.25, "combined": 76.28},
+    "web_backend": {"statement": 81.71, "branch": 68.71, "combined": 78.24},
 }
 
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.exceptions import DataValidationError
 
@@ -51,11 +51,11 @@ class SignalRecord(BaseModel):
             raise DataValidationError("stock_code 不能为空")
         return v.strip()
 
-    @field_validator("direction")
+    @field_validator("direction", mode="before")
     @classmethod
-    def validate_direction(cls, v: str) -> str:
+    def validate_direction(cls, v: object) -> str:
         """方向值必须是 buy/sell/空字符串"""
-        v_lower = v.lower().strip() if v else ""
+        v_lower = str(v).lower().strip() if v else ""
         if v_lower not in ("", "buy", "sell"):
             raise DataValidationError(f"direction 只能是 'buy', 'sell' 或空字符串，got '{v}'")
         return v_lower
@@ -96,27 +96,20 @@ class PriceRecord(BaseModel):
             raise DataValidationError("stock_code 不能为空")
         return v.strip()
 
-    @field_validator("high")
-    @classmethod
-    def validate_high_low(cls, v: float, info) -> float:
-        """最高价必须 >= 最低价"""
-        if "low" in info.data and v < info.data["low"]:
-            raise DataValidationError(f"high({v}) 必须 >= low({info.data['low']})")
-        return v
-
-    @field_validator("close")
-    @classmethod
-    def validate_close(cls, v: float, info) -> float:
-        """收盘价必须在 (low, high] 区间"""
-        if "low" in info.data and v < info.data["low"]:
+    @model_validator(mode="after")
+    def validate_price_range(self) -> PriceRecord:
+        """最高价、最低价和收盘价必须形成一致的 K 线。"""
+        if self.high < self.low:
+            raise DataValidationError(f"high({self.high}) 必须 >= low({self.low})")
+        if self.close < self.low:
             raise DataValidationError(
-                f"close({v}) 必须 >= low({info.data['low']})"
+                f"close({self.close}) 必须 >= low({self.low})"
             )
-        if "high" in info.data and v > info.data["high"]:
+        if self.close > self.high:
             raise DataValidationError(
-                f"close({v}) 必须 <= high({info.data['high']})"
+                f"close({self.close}) 必须 <= high({self.high})"
             )
-        return v
+        return self
 
     model_config = {
         "title": "价格记录",

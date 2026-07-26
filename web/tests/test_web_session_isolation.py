@@ -60,7 +60,7 @@ def _write_fixed_outputs(cfg) -> tuple[Path, ...]:
             processed_frames={"position_1": frame},
         ),
     )
-    return single_paths + execution_paths
+    return single_paths + tuple(source.path for source in execution_paths)
 
 
 def test_timing_sessions_interleave_without_config_leakage(monkeypatch) -> None:

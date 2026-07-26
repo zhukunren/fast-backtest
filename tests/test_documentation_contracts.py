@@ -43,6 +43,7 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "full" / "engine_boundary.md",
     ROOT / "docs" / "full" / "release_candidate.md",
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
+    ROOT / "docs" / "architecture" / "DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md",
@@ -59,6 +60,7 @@ RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "internal_workspace.md",
     ROOT / "docs" / "agent" / "archive" / "README.md",
     ROOT / "docs" / "architecture" / "COMPOSABLE_BACKTEST_ENGINE_REFACTOR_2026-07-14.md",
+    ROOT / "docs" / "architecture" / "ARTIFACT_SCHEMA_ENGINE_REGISTRY_IMPLEMENTATION_PLAN_2026-07-26.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
     ROOT / "docs" / "architecture" / "REPOSITORY_SLIM_BOUNDARY_2026-05-26.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
@@ -128,6 +130,8 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+    assert "`docs/architecture/DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md`" in docs_index
+    assert "`docs/architecture/DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md`" in architecture_index
     assert "`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`" in docs_index
     assert "`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`" in architecture_index
     assert "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md" not in docs_index

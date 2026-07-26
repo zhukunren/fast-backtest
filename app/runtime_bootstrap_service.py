@@ -11,6 +11,7 @@ from core.output_utils import clear_output_files
 from core.caching.runtime_cache import create_runtime_cache
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
+from backtest.engines import ENGINE_REGISTRY
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
 
@@ -158,7 +159,7 @@ class RuntimeBootstrapService:
             return None
 
     def validate_and_log_config(self, ctx: RuntimeContext) -> bool:
-        errors, warnings = validate_config(ctx.cfg)
+        errors, warnings = validate_config(ctx.cfg, engine_catalog=ENGINE_REGISTRY)
         _emit_config_validation_messages(ctx, warnings=warnings, errors=errors)
         if not errors:
             return True

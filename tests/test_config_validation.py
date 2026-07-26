@@ -9,10 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.config_validator import validate_config
+from backtest.engines import ENGINE_REGISTRY
+from core.config_validator import validate_config as _validate_config
 
 
 pytestmark = pytest.mark.unit
+
+
+def validate_config(cfg):
+    return _validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
 
 
 def _assert_contains(items, keyword: str) -> None:
@@ -133,6 +138,27 @@ def test_validate_config_warns_when_group_diversify_switch_is_off_but_suboptions
         warnings,
         "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored.",
     )
+
+
+@pytest.mark.parametrize(
+    ("max_per_group_per_day", "message"),
+    [
+        (1, "diversify_group_by=none"),
+        (0, "max_per_group_per_day=0"),
+    ],
+)
+def test_validate_config_warns_when_enabled_group_cap_is_disabled(
+    max_per_group_per_day: int,
+    message: str,
+) -> None:
+    cfg = _make_cfg()
+    cfg.portfolio.enable_group_diversify = True
+    cfg.portfolio.diversify_group_by = "none"
+    cfg.portfolio.max_per_group_per_day = max_per_group_per_day
+
+    _errors, warnings = validate_config(cfg)
+
+    _assert_contains(warnings, message)
 
 
 def test_validate_config_rejects_removed_builtin_group_modes():

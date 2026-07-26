@@ -16,6 +16,7 @@ from backtest.decisions import (
     SignalDecisionArtifacts,
 )
 from backtest.engines.broker import BrokerPreset
+from core.exceptions import DataValidationError
 
 
 pytestmark = pytest.mark.integration
@@ -200,3 +201,74 @@ def test_direct_broker_cost_summary_is_absent_when_costs_are_disabled() -> None:
     )
 
     assert summary is None
+
+
+def test_direct_broker_cost_summary_falls_back_to_fill_ledgers() -> None:
+    merged_df = pd.DataFrame({"net_value": [0.99]})
+    fills_df = pd.DataFrame(
+        {
+            "side": [" BUY ", "sell"],
+            "commission": [1.0, 2.0],
+            "slippage_cost": [0.5, 0.5],
+            "total_cost": [1.0, 2.0],
+        }
+    )
+    risk_fills_df = pd.DataFrame(
+        {
+            "side": ["SELL"],
+            "commission": [3.0],
+            "stamp_tax": [1.0],
+            "slippage_cost": [0.25],
+            "total_cost": [4.0],
+        }
+    )
+
+    summary = build_broker_cost_summary(
+        merged_df=merged_df,
+        fills_df=fills_df,
+        risk_fills_df=risk_fills_df,
+        initial_capital=1000.0,
+        cost_cfg=_cost_config(),
+    )
+
+    assert summary is not None
+    row = summary.iloc[0]
+    assert row["strategy_buy_cnt"] == 1
+    assert row["strategy_sell_cnt"] == 1
+    assert row["risk_buy_cnt"] == 0
+    assert row["risk_sell_cnt"] == 1
+    assert row["commission"] == pytest.approx(6.0)
+    assert row["stamp_tax"] == pytest.approx(1.0)
+    assert row["slippage_cost"] == pytest.approx(1.25)
+    assert row["total_cost"] == pytest.approx(8.25)
+
+
+def test_direct_broker_cost_summary_handles_empty_ledgers_and_missing_nav() -> None:
+    summary = build_broker_cost_summary(
+        merged_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
+        risk_fills_df=pd.DataFrame(),
+        initial_capital=1000.0,
+        cost_cfg=_cost_config(),
+    )
+
+    assert summary is not None
+    row = summary.iloc[0]
+    assert row["buy_cnt"] == 0
+    assert row["sell_cnt"] == 0
+    assert pd.isna(row["net_value_post_cost"])
+    assert pd.isna(row["cost_drag_pct"])
+
+
+@pytest.mark.parametrize("initial_capital", [0.0, float("nan"), float("inf")])
+def test_direct_broker_cost_summary_rejects_nonpositive_or_nonfinite_capital(
+    initial_capital: float,
+) -> None:
+    with pytest.raises(DataValidationError, match="initial_capital"):
+        build_broker_cost_summary(
+            merged_df=pd.DataFrame({"net_value": [1.0]}),
+            fills_df=pd.DataFrame(),
+            risk_fills_df=pd.DataFrame(),
+            initial_capital=initial_capital,
+            cost_cfg=_cost_config(),
+        )

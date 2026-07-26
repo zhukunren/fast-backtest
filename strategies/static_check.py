@@ -154,6 +154,59 @@ def _function_scope_by_node(tree: ast.AST) -> dict[ast.AST, str]:
     return scope
 
 
+def _period_argument(node: ast.Call) -> ast.AST | None:
+    period_node: ast.AST | None = node.args[0] if node.args else None
+    for keyword in node.keywords:
+        if keyword.arg == "periods":
+            return keyword.value
+    return period_node
+
+
+def _future_period_issue(
+    node: ast.Call,
+    *,
+    call_name: str,
+    severity: str,
+    path: str,
+) -> dict[str, str] | None:
+    if call_name not in {"shift", "pct_change"}:
+        return None
+    period_node = _period_argument(node)
+    value = _literal_number(period_node) if period_node is not None else None
+    if value is None or value >= 0:
+        return None
+    code = "future_data_shift" if call_name == "shift" else "future_data_pct_change"
+    return {
+        "severity": severity,
+        "code": code,
+        "message": f"{path}:{getattr(node, 'lineno', '?')} uses {call_name}({value})",
+    }
+
+
+def _centered_rolling_issue(
+    node: ast.Call,
+    *,
+    call_name: str,
+    severity: str,
+    path: str,
+) -> dict[str, str] | None:
+    if call_name != "rolling":
+        return None
+    centered = any(
+        keyword.arg == "center"
+        and isinstance(keyword.value, ast.Constant)
+        and keyword.value.value is True
+        for keyword in node.keywords
+    )
+    if not centered:
+        return None
+    return {
+        "severity": severity,
+        "code": "future_data_centered_rolling",
+        "message": f"{path}:{getattr(node, 'lineno', '?')} uses rolling(center=True)",
+    }
+
+
 def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     scopes = _function_scope_by_node(tree)
@@ -162,62 +215,23 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
             continue
         legacy_writer = scopes.get(node, "") in LEGACY_SIGNAL_WRITER_FUNCTIONS
         severity = "warning" if legacy_writer else "error"
-        name = _call_name(node)
-        if name == "shift" and node.args:
-            period_node = node.args[0]
-            for keyword in node.keywords:
-                if keyword.arg == "periods":
-                    period_node = keyword.value
-                    break
-            value = _literal_number(period_node)
-            if value is not None and value < 0:
-                issues.append(
-                    {
-                        "severity": severity,
-                        "code": "future_data_shift",
-                        "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
-                    }
-                )
-        elif name == "shift":
-            for keyword in node.keywords:
-                if keyword.arg != "periods":
-                    continue
-                value = _literal_number(keyword.value)
-                if value is not None and value < 0:
-                    issues.append(
-                        {
-                            "severity": severity,
-                            "code": "future_data_shift",
-                            "message": f"{path}:{getattr(node, 'lineno', '?')} uses shift({value})",
-                        }
-                    )
-        if name == "pct_change":
-            pct_period_node: ast.expr | None = node.args[0] if node.args else None
-            for keyword in node.keywords:
-                if keyword.arg == "periods":
-                    pct_period_node = keyword.value
-                    break
-            if pct_period_node is None:
-                continue
-            value = _literal_number(pct_period_node)
-            if value is not None and value < 0:
-                issues.append(
-                    {
-                        "severity": severity,
-                        "code": "future_data_pct_change",
-                        "message": f"{path}:{getattr(node, 'lineno', '?')} uses pct_change({value})",
-                    }
-                )
-        if name == "rolling":
-            for keyword in node.keywords:
-                if keyword.arg == "center" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True:
-                    issues.append(
-                        {
-                            "severity": severity,
-                            "code": "future_data_centered_rolling",
-                            "message": f"{path}:{getattr(node, 'lineno', '?')} uses rolling(center=True)",
-                        }
-                    )
+        call_name = _call_name(node)
+        for issue in (
+            _future_period_issue(
+                node,
+                call_name=call_name,
+                severity=severity,
+                path=path,
+            ),
+            _centered_rolling_issue(
+                node,
+                call_name=call_name,
+                severity=severity,
+                path=path,
+            ),
+        ):
+            if issue is not None:
+                issues.append(issue)
     return issues
 
 

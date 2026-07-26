@@ -26,9 +26,10 @@ const processedData = computed(() => {
 
   const data = props.holdings
     .map(item => {
+      const date = parseDateText(item.trade_date)
       const ratio = Number(item.position_ratio)
-      if (!item.trade_date || !Number.isFinite(ratio)) return null
-      return [item.trade_date, Number((ratio * 100).toFixed(2))] as DailyRatioPoint
+      if (!date || !Number.isFinite(ratio)) return null
+      return [formatDateKey(date), Number((ratio * 100).toFixed(2))] as DailyRatioPoint
     })
     .filter((item): item is DailyRatioPoint => Array.isArray(item))
     .sort((a, b) => a[0].localeCompare(b[0]))

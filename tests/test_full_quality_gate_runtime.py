@@ -396,10 +396,10 @@ def test_frontend_all_source_coverage_gate_is_fail_closed() -> None:
         "vitest run --config vitest.all.config.ts --coverage"
     )
     assert "include: ['src/**/*.{ts,vue}']" in config
-    assert "statements: 60" in config
-    assert "branches: 50" in config
-    assert "functions: 55" in config
-    assert "lines: 60" in config
+    assert "statements: 70" in config
+    assert "branches: 60" in config
+    assert "functions: 65" in config
+    assert "lines: 70" in config
     for product_root in ("src/api/**", "src/components/**", "src/features/**", "src/utils/**"):
         assert product_root not in config
 

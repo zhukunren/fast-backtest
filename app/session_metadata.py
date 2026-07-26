@@ -6,11 +6,12 @@ from typing import Any
 from backtest.artifacts import (
     RELEASE_ID,
     ArtifactGenerationError,
+    ArtifactSource,
     abort_pending_generation,
+    artifact_source_from_output_path,
     current_pointer_path,
     has_pending_generation,
     publish_artifact_generation,
-    sources_from_output_paths,
 )
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
@@ -84,29 +85,45 @@ def _log_metadata_warning(ctx: RuntimeContext, message: str, *args: Any) -> None
         warning(message, *args)
 
 
-def _generation_extra_paths(
+def _generation_extra_sources(
     ctx: RuntimeContext,
-    protocol_paths: dict[str, Any],
-) -> tuple[Path, ...]:
-    paths = [Path(value) for value in protocol_paths.values()]
-    paths.append(Path(ctx.run_meta_dir) / f"{ctx.run_id}.json")
-    for optional in (getattr(ctx, "diagnostic_path", None),):
-        if optional:
-            paths.append(Path(optional))
-    by_path = {str(path.resolve()): path for path in paths if path.is_file()}
+    protocol_sources: dict[str, ArtifactSource],
+) -> tuple[ArtifactSource, ...]:
+    sources = list(protocol_sources.values())
+    sources.append(
+        artifact_source_from_output_path(
+            ctx.cfg,
+            Path(ctx.run_meta_dir) / f"{ctx.run_id}.json",
+            catalog_key="run_metadata",
+        )
+    )
+    diagnostic_path = getattr(ctx, "diagnostic_path", None)
+    if diagnostic_path:
+        sources.append(
+            artifact_source_from_output_path(
+                ctx.cfg,
+                Path(diagnostic_path),
+                catalog_key="diagnostics",
+            )
+        )
+    by_path = {
+        source.relative_path: source
+        for source in sources
+        if source.path.is_file()
+    }
     return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
 
 
 def _publish_completed_generation(
     ctx: RuntimeContext,
     *,
-    protocol_paths: dict[str, Any],
+    protocol_sources: dict[str, ArtifactSource],
 ) -> None:
     output_root = Path(ctx.output_root)
     missing = [
         name
         for name in _REQUIRED_GENERATION_PROTOCOL_PATHS
-        if name not in protocol_paths or not Path(protocol_paths[name]).is_file()
+        if name not in protocol_sources or not protocol_sources[name].path.is_file()
     ]
     run_meta_path = Path(ctx.run_meta_dir) / f"{ctx.run_id}.json"
     if not run_meta_path.is_file():
@@ -116,7 +133,7 @@ def _publish_completed_generation(
             "completed artifact generation is missing required protocol files: "
             + ", ".join(sorted(missing, key=str.casefold))
         )
-    sources = sources_from_output_paths(ctx.cfg, _generation_extra_paths(ctx, protocol_paths))
+    sources = _generation_extra_sources(ctx, protocol_sources)
     publish_artifact_generation(
         output_root,
         ctx.run_id,
@@ -244,11 +261,11 @@ def write_completed_metadata(
             "current_pointer_path": str(current_pointer_path(output_root)),
             "publication_protocol": "manifest_ready_current",
         }
-    protocol_paths: dict[str, Any] = {}
+    protocol_sources: dict[str, ArtifactSource] = {}
     protocol_error: Exception | None = None
     if getattr(ctx, "cfg", None) is not None:
         try:
-            protocol_paths = write_completed_run_protocol_artifacts(
+            protocol_sources = write_completed_run_protocol_artifacts(
                 ctx,
                 meta=meta,
                 result=result,
@@ -257,9 +274,12 @@ def write_completed_metadata(
             protocol_error = exc
             _log_metadata_warning(ctx, "run_protocol_artifacts_failed run_id=%s error=%s", ctx.run_id, exc)
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
-    if protocol_paths:
+    if protocol_sources:
         try:
-            write_artifact_manifest(ctx, paths=protocol_paths)
+            write_artifact_manifest(
+                ctx,
+                paths={name: source.path for name, source in protocol_sources.items()},
+            )
         except Exception as exc:
             protocol_error = exc
             _log_metadata_warning(ctx, "artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)
@@ -270,7 +290,7 @@ def write_completed_metadata(
                 f"required protocol artifacts failed before generation publication: {protocol_error}"
             ) from protocol_error
         try:
-            _publish_completed_generation(ctx, protocol_paths=protocol_paths)
+            _publish_completed_generation(ctx, protocol_sources=protocol_sources)
         except Exception:
             abort_pending_generation(output_root, ctx.run_id)
             raise

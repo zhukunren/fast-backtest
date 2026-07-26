@@ -307,7 +307,13 @@ def _apply_cash_accounting(
         valid = prev != 0
         daily_return[1:][valid] = curr[valid] / prev[valid] - 1.0
     net_value = equity_arr / init_cap
-    utilization_rate = np.where(equity_arr != 0, position_value_arr / equity_arr, 0.0)
+    utilization_rate = np.zeros(len(equity_arr), dtype="float64")
+    np.divide(
+        position_value_arr,
+        equity_arr,
+        out=utilization_rate,
+        where=equity_arr != 0,
+    )
     position = (shares_arr > 0).astype(int)
     return {
         "position_value_abs": position_value_arr,

@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 from uuid import uuid4
 
-from .catalog import catalog_entry
+from .catalog import ArtifactSpec, validate_catalog_path
 
 
 GENERATION_PROTOCOL_VERSION = 1
@@ -171,6 +171,33 @@ def _validate_pending(payload: dict[str, Any], generation_id: str) -> list[dict[
     return [dict(item) for item in artifacts if isinstance(item, dict)]
 
 
+def _artifact_spec(catalog_key: str, relative_path: str) -> ArtifactSpec:
+    try:
+        return validate_catalog_path(catalog_key, relative_path)
+    except ValueError as exc:
+        raise ArtifactGenerationError(str(exc)) from exc
+
+
+def _validate_catalog_entries(artifacts: list[dict[str, Any]]) -> None:
+    counts: dict[str, int] = {}
+    paths: set[str] = set()
+    for item in artifacts:
+        relative_path = _validate_relative_path(str(item.get("relative_path") or ""))
+        if relative_path in paths:
+            raise ArtifactGenerationError(
+                f"artifact generation contains a duplicate path: {relative_path}"
+            )
+        paths.add(relative_path)
+        catalog_key = str(item.get("catalog_key") or "")
+        spec = _artifact_spec(catalog_key, relative_path)
+        counts[catalog_key] = counts.get(catalog_key, 0) + 1
+        if spec.cardinality != "many" and counts[catalog_key] > 1:
+            raise ArtifactGenerationError(
+                f"artifact catalog cardinality exceeded for {catalog_key!r}: "
+                f"expected {spec.cardinality}"
+            )
+
+
 def stage_artifact_generation(
     output_root: Path,
     generation_id: str,
@@ -192,10 +219,15 @@ def stage_artifact_generation(
         elif allow_existing and any(staging_dir.iterdir()):
             raise ArtifactGenerationError(f"staging directory has no valid pending manifest: {staging_dir}")
 
+        _validate_catalog_entries(existing)
         by_path = {str(item.get("relative_path")): item for item in existing}
         for source in sorted(artifacts, key=lambda item: item.relative_path.casefold()):
             relative_path = _validate_relative_path(source.relative_path)
-            entry = catalog_entry(source.catalog_key)
+            entry = _artifact_spec(source.catalog_key, relative_path)
+            if relative_path in by_path:
+                raise ArtifactGenerationError(
+                    f"artifact relative path is staged more than once: {relative_path}"
+                )
             source_path = Path(source.path)
             if not source_path.is_file():
                 if source.required:
@@ -213,12 +245,10 @@ def stage_artifact_generation(
                 "size_bytes": int(destination.stat().st_size),
                 "sha256": _hash_file(destination),
             }
-            previous = by_path.get(relative_path)
-            if previous is not None and previous != next_entry:
-                raise ArtifactGenerationError(f"artifact relative path is staged more than once: {relative_path}")
             by_path[relative_path] = next_entry
 
         ordered = [by_path[key] for key in sorted(by_path, key=str.casefold)]
+        _validate_catalog_entries(ordered)
         _write_json_atomic(pending_path, _pending_payload(generation_id, ordered))
         return staging_dir
     except Exception:
@@ -235,13 +265,10 @@ def abort_pending_generation(output_root: Path, generation_id: str) -> None:
 
 
 def _verify_artifact_entries(generation_dir: Path, artifacts: list[dict[str, Any]]) -> None:
-    names: set[str] = set()
+    _validate_catalog_entries(artifacts)
     for item in artifacts:
         relative_path = _validate_relative_path(str(item.get("relative_path") or ""))
-        if relative_path in names:
-            raise ArtifactGenerationError(f"artifact generation contains a duplicate path: {relative_path}")
-        names.add(relative_path)
-        entry = catalog_entry(str(item.get("catalog_key") or ""))
+        entry = _artifact_spec(str(item.get("catalog_key") or ""), relative_path)
         if item.get("owner") != entry.owner or item.get("schema_version") != entry.schema_version:
             raise ArtifactGenerationError(f"artifact catalog contract mismatch: {relative_path}")
         path = generation_dir / Path(*PurePosixPath(relative_path).parts)

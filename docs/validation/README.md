@@ -3,6 +3,7 @@
 本目录包含数据校验与数据契约相关文档。
 
 - `pydantic.md`：Pydantic 模型与运行时校验说明
+- `external_validation.md`：外部行情身份、五引擎配对、券商对账、资源报告与 deferred 状态协议
 - `long_window.md`：真实数据长窗口 profile、预算和夜间验证说明
 - `performance_budget.example.json`：`tools/performance_budget.py` 的示例预算
 - `strategy_validation.md`：统一策略验真入口、协议结构与报告输出说明

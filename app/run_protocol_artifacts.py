@@ -4,6 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from backtest.artifacts import ArtifactSource, artifact_source_from_output_path
+
 from .run_protocol.artifact_manifest import _write_json, write_artifact_manifest
 from .run_protocol.compiled_plan import build_compiled_plan
 from .run_protocol.experiment_record import (
@@ -22,9 +24,9 @@ def write_completed_run_protocol_artifacts(
     *,
     meta: dict[str, Any],
     result: object | None,
-) -> dict[str, Path]:
+) -> dict[str, ArtifactSource]:
     run_meta_dir = Path(ctx.run_meta_dir)
-    paths = {
+    output_paths = {
         "compiled_plan": run_meta_dir / f"{ctx.run_id}_compiled_plan.json",
         "audit_research": run_meta_dir / f"{ctx.run_id}_audit_research.json",
         "robustness": run_meta_dir / f"{ctx.run_id}_robustness.json",
@@ -35,9 +37,9 @@ def write_completed_run_protocol_artifacts(
     audit_report = build_research_audit(ctx, meta, result)
     robustness_report = build_robustness_report(ctx, result)
 
-    _write_json(paths["compiled_plan"], compiled_plan)
-    _write_json(paths["audit_research"], audit_report)
-    _write_json(paths["robustness"], robustness_report)
+    _write_json(output_paths["compiled_plan"], compiled_plan)
+    _write_json(output_paths["audit_research"], audit_report)
+    _write_json(output_paths["robustness"], robustness_report)
 
     experiment_result = record_run_experiment(
         ctx,
@@ -50,19 +52,36 @@ def write_completed_run_protocol_artifacts(
         experiments_jsonl = experiment_result.get("experiments_jsonl")
         best_candidates_json = experiment_result.get("best_candidates_json")
         if experiments_jsonl:
-            paths["experiments_jsonl"] = Path(str(experiments_jsonl))
+            output_paths["experiments_jsonl"] = Path(str(experiments_jsonl))
         if best_candidates_json:
-            paths["best_candidates"] = Path(str(best_candidates_json))
+            output_paths["best_candidates"] = Path(str(best_candidates_json))
+
+    catalog_keys = {
+        "compiled_plan": "compiled_plan",
+        "audit_research": "research_audit",
+        "robustness": "robustness_report",
+        "artifact_manifest": "artifact_manifest",
+        "experiments_jsonl": "experiments",
+        "best_candidates": "experiments",
+    }
+    sources = {
+        name: artifact_source_from_output_path(
+            ctx.cfg,
+            path,
+            catalog_key=catalog_keys[name],
+        )
+        for name, path in output_paths.items()
+    }
 
     artifacts = meta.setdefault("artifacts", {})
-    artifacts["compiled_plan_path"] = str(paths["compiled_plan"])
-    artifacts["audit_research_path"] = str(paths["audit_research"])
-    artifacts["robustness_path"] = str(paths["robustness"])
-    artifacts["artifact_manifest_path"] = str(paths["artifact_manifest"])
-    if "experiments_jsonl" in paths:
-        artifacts["experiments_jsonl"] = str(paths["experiments_jsonl"])
-    if "best_candidates" in paths:
-        artifacts["best_candidates_json"] = str(paths["best_candidates"])
+    artifacts["compiled_plan_path"] = str(sources["compiled_plan"].path)
+    artifacts["audit_research_path"] = str(sources["audit_research"].path)
+    artifacts["robustness_path"] = str(sources["robustness"].path)
+    artifacts["artifact_manifest_path"] = str(sources["artifact_manifest"].path)
+    if "experiments_jsonl" in sources:
+        artifacts["experiments_jsonl"] = str(sources["experiments_jsonl"].path)
+    if "best_candidates" in sources:
+        artifacts["best_candidates_json"] = str(sources["best_candidates"].path)
 
     meta["audit"] = {
         "status": audit_report.get("status"),
@@ -99,7 +118,7 @@ def write_completed_run_protocol_artifacts(
             ),
             "error": experiment_result.get("error", ""),
         }
-    return paths
+    return sources
 
 
 __all__ = [

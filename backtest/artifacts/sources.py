@@ -38,13 +38,29 @@ def sources_from_output_paths(cfg, paths: Iterable[Path]) -> tuple[ArtifactSourc
         if not path.is_file():
             continue
         relative_path = _relative_output_path(cfg, path)
-        source = ArtifactSource(
-            path=path,
-            relative_path=relative_path,
+        source = artifact_source_from_output_path(
+            cfg,
+            path,
             catalog_key=infer_catalog_key(relative_path),
         )
         by_path[relative_path] = source
     return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
 
 
-__all__ = ["sources_from_output_paths"]
+def artifact_source_from_output_path(
+    cfg,
+    path: Path,
+    *,
+    catalog_key: str,
+    required: bool = True,
+) -> ArtifactSource:
+    artifact_path = Path(path)
+    return ArtifactSource(
+        path=artifact_path,
+        relative_path=_relative_output_path(cfg, artifact_path),
+        catalog_key=str(catalog_key),
+        required=bool(required),
+    )
+
+
+__all__ = ["artifact_source_from_output_path", "sources_from_output_paths"]

@@ -6,10 +6,10 @@ from collections.abc import Sequence
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides, session_config_scope
+from backtest.engines import engine_registration
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
 from core.logging import close_run_logger
-from core.portfolio_engine import is_fixed_rebalance_portfolio_engine
 from core.runtime_flags import runtime_flags_scope
 from core.strategy_spec import RiskControlSpec
 from core.universe import build_fixed_rebalance_universe_resolution
@@ -108,10 +108,6 @@ def _bind_runtime_universe(
     ctx.universe_resolution = resolution
     _attach_universe_to_meta(ctx)
     return tuple(resolution.stock_code_list)
-
-
-def _is_fixed_rebalance_cfg(cfg: AppConfig) -> bool:
-    return is_fixed_rebalance_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
 
 
 def _disabled_risk_policy() -> RiskControlSpec:
@@ -254,8 +250,11 @@ def run_backtest_session(
                 return _outcome(ctx)
 
             bootstrap.log_run_start(ctx)
-            fixed_rebalance = _is_fixed_rebalance_cfg(cfg)
-            if fixed_rebalance:
+            registration = engine_registration(
+                getattr(getattr(cfg, "portfolio", None), "engine", "legacy")
+            )
+            fixed_rebalance = registration.decision_kind == "target_weight"
+            if not registration.requires_strategy:
                 clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
                 with clear_span:
                     bootstrap.clear_outputs_if_needed(ctx)
