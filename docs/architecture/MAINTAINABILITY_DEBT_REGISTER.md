@@ -118,11 +118,9 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-2026-07-24 V1 架构清债和 2026-07-26 Artifact Schema / Engine Registry 计划均已完成，历史由 Git
-保存，不恢复已完成计划。当前活动计划为
-`docs/architecture/DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md`，在没有新增可信外部
-数据源的条件下，依次推进前端全源覆盖、合成交易语义、后端 coverage 余量、维护性清债、
-Artifact/Engine 离线一致性和外部验证就绪协议；现有精确棘轮在改善时只能同步收紧。
+2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划和无新增数据源质量
+改进计划均已完成，历史由 Git 保存，不恢复已完成计划。当前没有活动架构实施计划；在获得新的
+可信外部数据源前，维持现有合同、验证协议和精确棘轮，指标改善时只能同步收紧。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。
