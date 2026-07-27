@@ -23,7 +23,7 @@ requests==2.33.0
 ruff==0.12.7
 SQLAlchemy==2.0.41
 tqdm==4.67.3
-tushare==1.4.13
+tushare==1.4.29
 
 # Build frontend for PEP 517 isolation.
 pip==26.1.2
