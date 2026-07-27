@@ -1,6 +1,6 @@
 """Minimal OHLCV-only example for AI strategy authors.
 
-Copy `strategies/templates/template.py` for real strategies. This compact
+Use `tools/codex_strategy.py scaffold` for real strategies. This compact
 example only demonstrates the signal contract.
 """
 from __future__ import annotations

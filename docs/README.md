@@ -37,13 +37,14 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/architecture/README.md` - 当前架构、维护性债务和长期约束。
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
 - `docs/validation/external_validation.md` - 未来外部行情、全引擎配对、券商对账与资源报告的严格状态协议。
-- `docs/agent/README.md` - Codex-only 策略工作流及兼容入口边界。
+- `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引。
+- `docs/strategy_field_dictionary.md` - V1 日线策略字段、单位、加载声明和保留列口径。
 - `docs/public/README.md` - `jshs` 公开包文档；发行首页为 `docs/public/package_readme.md`，导出仓库同时保留可运行 CI 的约束与依赖审计文件。
 - `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义。
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
-- `strategies/templates/README.md` - 策略模板与自检合同。
+- `strategies/templates/README.md` - 单策略接口、按需能力、模板角色和 A/B 口径。
 
 ## 历史与独立项目
 

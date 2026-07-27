@@ -106,12 +106,12 @@ def evaluate_gates(
 
         if gate.kind == "min_fraction_pass":
             matched = _case_items_for_gate(case_results, gate.case)
-            rows: list[dict[str, Any]] = []
+            fraction_rows: list[dict[str, Any]] = []
             pass_count = 0
             for case_name, payload in matched:
                 value = get_nested_value(payload, gate.path)
                 passed, error = _threshold_passes(actual=value, op=gate.op, expected=gate.value)
-                rows.append(
+                fraction_rows.append(
                     {
                         "case": case_name,
                         "actual": value,
@@ -131,7 +131,7 @@ def evaluate_gates(
                     "threshold_value": gate.value,
                     "matched_case_count": matched_count,
                     "pass_count": pass_count,
-                    "case_results": rows,
+                    "case_results": fraction_rows,
                     "error": "" if matched_count else "no_matching_cases",
                     "passed": passed,
                     "status": "PASS" if passed else "FAIL",
@@ -142,12 +142,12 @@ def evaluate_gates(
 
         if gate.kind == "worst_case_threshold":
             matched = _case_items_for_gate(case_results, gate.case)
-            rows: list[dict[str, Any]] = []
+            worst_case_rows: list[dict[str, Any]] = []
             values: list[float] = []
             for case_name, payload in matched:
                 value = get_nested_value(payload, gate.path)
                 value_num = to_float(value)
-                rows.append({"case": case_name, "actual": value, "numeric": value_num})
+                worst_case_rows.append({"case": case_name, "actual": value, "numeric": value_num})
                 if value_num is not None:
                     values.append(float(value_num))
             passed, worst_value, error = _group_threshold_passes(values, op=gate.op, expected=gate.value)
@@ -155,7 +155,7 @@ def evaluate_gates(
                 {
                     "actual": worst_value,
                     "matched_case_count": len(matched),
-                    "case_results": rows,
+                    "case_results": worst_case_rows,
                     "error": error,
                     "passed": passed,
                     "status": "PASS" if passed else "FAIL",
@@ -183,6 +183,7 @@ def build_verdict(
     protocol: StrategyValidationProtocol,
     *,
     preflight: Mapping[str, Any] | None = None,
+    require_strict_contract: bool = False,
 ) -> dict[str, Any]:
     preflight_failures = [
         dict(item)
@@ -208,6 +209,39 @@ def build_verdict(
         for item in gate_results
         if str(item.get("level") or "hard") == "warn" and not bool(item.get("passed"))
     ]
+    runtime_contract_failures: list[dict[str, Any]] = []
+    if require_strict_contract:
+        for name, case_result in case_results.items():
+            contract_check = case_result.get("contract_check")
+            contract_check = contract_check if isinstance(contract_check, Mapping) else {}
+            evaluated = contract_check.get("evaluated") is True
+            completed = str(case_result.get("status") or "").casefold() == "completed"
+            if not evaluated and not completed:
+                continue
+            if (
+                evaluated
+                and contract_check.get("strict") is True
+                and contract_check.get("ok") is True
+            ):
+                continue
+            issues = [
+                dict(item)
+                for item in contract_check.get("issues", []) or []
+                if isinstance(item, Mapping)
+            ]
+            runtime_contract_failures.append(
+                {
+                    "case": name,
+                    "kind": "runtime_contract",
+                    "status": str(contract_check.get("status") or "not_evaluated"),
+                    "error": (
+                        str(issues[0].get("message") or "")
+                        if issues
+                        else "promotion case did not produce a strict runtime contract pass"
+                    ),
+                    "issues": issues,
+                }
+            )
     trust_failures: list[dict[str, Any]] = []
     for name, case_result in case_results.items():
         if not bool(case_result.get("gate_required", True)):
@@ -226,7 +260,13 @@ def build_verdict(
                     "error": "required case research audit did not pass",
                 }
             )
-    passed = not preflight_failures and not failed_required_cases and not failed_hard_gates and not trust_failures
+    passed = (
+        not preflight_failures
+        and not failed_required_cases
+        and not failed_hard_gates
+        and not runtime_contract_failures
+        and not trust_failures
+    )
     return {
         "passed": passed,
         "decision": "PASS" if passed else "REJECT",
@@ -235,6 +275,7 @@ def build_verdict(
         "hard_gate_failures": failed_hard_gates,
         "warn_gate_failures": failed_warn_gates,
         "preflight_failures": preflight_failures,
+        "runtime_contract_failures": runtime_contract_failures,
         "trust_failures": trust_failures,
         "required_case_count": sum(1 for item in case_results.values() if bool(item.get("gate_required", True))),
         "hard_gate_count": sum(1 for item in gate_results if str(item.get("level") or "hard") == "hard"),

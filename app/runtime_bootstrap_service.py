@@ -14,6 +14,7 @@ from core.run_metadata import create_run_id
 from backtest.engines import ENGINE_REGISTRY
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
+from strategies.strategy_loader import import_strategy_module
 
 from .console import WarningCollector
 from .runtime import RuntimeContext
@@ -79,11 +80,20 @@ def _universe_prefix_summary(cfg: AppConfig) -> str:
     return ",".join(cfg.backtest.universe_prefixes) or "ALL"
 
 
-def _emit_strategy_load_failure(ctx: RuntimeContext, exc: Exception) -> None:
-    ctx.logger.exception("strategy_load_failed module=%s", ctx.cfg.strategy.module)
+def _emit_strategy_load_failure(
+    ctx: RuntimeContext,
+    exc: Exception,
+    *,
+    stage: str,
+) -> None:
+    ctx.logger.exception(
+        "strategy_load_failed module=%s stage=%s",
+        ctx.cfg.strategy.module,
+        stage,
+    )
     ctx.raw_print(f"[ERROR] 无法加载策略: {exc}")
     ctx.raw_print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
-    _mark_bootstrap_failed(ctx, reason=f"load_strategy: {exc}")
+    _mark_bootstrap_failed(ctx, reason=f"load_strategy.{stage}: {exc}")
 
 
 def _warn_risk_threshold_order(ctx: RuntimeContext, risk_cfg) -> None:
@@ -191,15 +201,24 @@ class RuntimeBootstrapService:
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
+            import_strategy_module(
+                ctx.cfg.strategy.module,
+                reload_module=True,
+            )
+        except Exception as exc:
+            _emit_strategy_load_failure(ctx, exc, stage="import")
+            return None
+
+        try:
             strategy = load_strategy(
                 ctx.cfg.strategy.module,
                 engine="v1",
-                reload_module=True,
+                reload_module=False,
             )
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as exc:
-            _emit_strategy_load_failure(ctx, exc)
+            _emit_strategy_load_failure(ctx, exc, stage="loader")
             return None
 
     def log_strategy_contract(self, ctx: RuntimeContext, strategy):

@@ -208,6 +208,74 @@ def test_market_aggregate_specs_are_parsed() -> None:
     assert spec.market_feature_passthrough_cols == ("industry_strength",)
 
 
+@pytest.mark.parametrize(
+    ("field", "reserved_column"),
+    (
+        ("rank_feature", "CLOSE"),
+        ("rank_rank", "trade_date"),
+        ("rank_pct", "buy_signal_raw"),
+        ("rank_count", "__market_rank_row_order__"),
+        ("aggregate_source", "volume"),
+        ("aggregate_output", "direction"),
+        ("passthrough", "stock_code"),
+        ("passthrough", "next_up_limit_ok"),
+        ("passthrough", "__risk_portfolio_position_ratio_input__"),
+    ),
+)
+def test_market_feature_declarations_reject_framework_reserved_columns(
+    field: str,
+    reserved_column: str,
+) -> None:
+    rank_specs = [dict(_rank_specs()[0])]
+    aggregate_specs: list[dict[str, object]] = []
+    passthrough_cols: list[str] = []
+    if field.startswith("rank_"):
+        rank_field = {
+            "rank_feature": "feature_col",
+            "rank_rank": "rank_col",
+            "rank_pct": "pct_col",
+            "rank_count": "count_col",
+        }[field]
+        rank_specs[0][rank_field] = reserved_column
+    elif field.startswith("aggregate_"):
+        aggregate_specs = [dict(_aggregate_specs()[0])]
+        aggregate_field = {
+            "aggregate_source": "source_col",
+            "aggregate_output": "output_col",
+        }[field]
+        aggregate_specs[0][aggregate_field] = reserved_column
+    else:
+        passthrough_cols = [reserved_column]
+
+    strategy = SimpleNamespace(
+        STRATEGY_META=_base_meta(
+            use_market_features=True,
+            market_rank_specs=rank_specs,
+            market_aggregate_specs=aggregate_specs,
+            market_feature_passthrough_cols=passthrough_cols,
+        )
+    )
+
+    with pytest.raises(ConfigurationError, match="框架保留列"):
+        get_strategy_spec(module=strategy)
+
+
+def test_strategy_loader_rejects_market_price_column_before_feature_attachment() -> None:
+    rank_specs = [dict(_rank_specs()[0])]
+    rank_specs[0]["feature_col"] = "close"
+    strategy_cls = create_strategy_class(
+        trade_function=_identity_frame,
+        strategy_meta=_base_meta(
+            use_market_features=True,
+            market_rank_specs=rank_specs,
+        ),
+        build_market_features=_identity_frame,
+    )
+
+    with pytest.raises(ValueError, match="框架保留列"):
+        validate_strategy(strategy_cls())
+
+
 def test_use_market_features_accepts_aggregate_specs_without_rank_specs() -> None:
     strategy_cls = create_strategy_class(
         trade_function=_identity_frame,

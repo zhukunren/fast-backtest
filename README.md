@@ -141,11 +141,13 @@ do not use `npm audit fix --force` to bypass compatibility constraints.
 
 The maintained product boundary is in `docs/PRODUCT_BOUNDARY.md`; full-edition
 docs are in `docs/full/README.md`.
-For generated-strategy research, Codex is the only active agent. Use
-`tools/codex_strategy.py` for trusted-local backtest/validation workers with
-`--n-jobs auto` to use all available CPU cores, and use
-`tools/codex_campaign.py` for sealed-protocol pre-registration, candidate budgets, and shortlist freeze. The
-canonical workflow is `docs/agent/CODEX_ONLY_WORKFLOW.md`.
+For generated-strategy production, Codex is the only active agent. The default
+contract is `.agents/skills/strategy-research/SKILL.md`: keep the measurement
+conditions fixed, revise one module under `strategy_library/generated/`, run
+`tools/codex_strategy.py backtest ... --n-jobs auto`, and stop when every target
+passes. Capabilities, scaffold, and a separate draft check are optional.
+Campaign, promotion, and sealed validation are explicit formal workflows
+documented in `docs/agent/CODEX_ONLY_WORKFLOW.md`.
 Generated trade hooks and full-panel feature hooks must preserve input keys,
 row order, and original OHLCV. Key-preserving feature/signal projections may
 omit price columns but cannot filter rows or rewrite returned prices. Strategies

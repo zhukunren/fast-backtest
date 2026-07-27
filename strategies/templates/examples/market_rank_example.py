@@ -61,12 +61,9 @@ STRATEGY_DESCRIPTION = {
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
-STRATEGY_LIMITS = {
-    "max_indicators": 25,
-    "max_conditions": 8,
-    "max_rolling_window": 250,
-    "max_rolling_calls": 30,
-}
+# Optional research notes only. Codex-authored strategies have no default
+# indicator, condition, rolling-call, code-size, or complexity ceiling.
+STRATEGY_LIMITS = {}
 
 
 def _add_features(df: pd.DataFrame) -> pd.DataFrame:

@@ -1,0 +1,9 @@
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    out = panel.copy()
+    # <editable id="panel_signals">
+    raise NotImplementedError(
+        "__REQUIRED__: define aligned buy_cond, sell_cond, and candidate_priority"
+    )
+    # </editable>
+    out["candidate_priority"] = pd.to_numeric(candidate_priority, errors="coerce")
+    return finalize_signals(out, buy_cond, sell_cond)

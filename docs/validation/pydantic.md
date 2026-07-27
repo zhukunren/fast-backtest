@@ -51,8 +51,9 @@ python tools/run_curated_regression.py --group gate
   保持 80%，不能用降低现有 75% 门槛替代分组改善。manifest floor 必须与
   `tools/coverage_grouping.py` 的独立 V1 精确合同一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
-  Bonferroni 和 engine/protocol 可比性同样属于研究治理，不属于 Pydantic 行级校验。Codex 是
-  唯一主动 agent；`tools/codex_strategy.py` / `tools/codex_campaign.py` 是治理入口。
+  Bonferroni 和 engine/protocol 可比性同样属于显式正式研究治理，不属于普通策略生产或 Pydantic
+  行级校验。Codex 是唯一主动 agent；默认生产只调用 `tools/codex_strategy.py backtest`，
+  `tools/codex_campaign.py` 仅在用户明确要求正式验证时进入。
   sealed protocol 语义 hash 必须在候选 discovery 前预注册，这一门禁也不受
   `PYDANTIC_VALIDATE` 开关影响。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
@@ -75,6 +76,9 @@ python tools/run_curated_regression.py --group gate
   策略可选研究契约字段包括 `name`、`hypothesis`、`required_fields`、`universe_assumption`、
   `validation` 和 `expected_market_regime(s)`；缺失这些字段默认只生成 warning，使用
   `python tools/validate_strategy_spec.py --module <module> --strict` 可将缺失项作为失败处理。
+  普通策略生产不要求创建或维护研究合同；现有 scaffold 也允许 hypothesis、universe、validation
+  和 regimes 保持空值。用户明确要求晋级时才补齐对应字段，首次及后续目标窗口回测都不以此为
+  前置条件。
   `required_fields` 只记录研究审计依赖；基础 OHLCV 之外的运行时加载列由 `price_columns`
   声明。TemplateRuntime、V1 单票入口和 panel 入口会校验完整行情结果保持
   `trade_date/stock_code` 行、顺序和原始 OHLCV；键保持的特征/信号投影可省略价格列，
@@ -87,8 +91,22 @@ python tools/run_curated_regression.py --group gate
   Universe 并写入 run metadata / compiled plan，research audit 会对可验证的 symbols、prefixes、
   `exclude_bj`、`exclude_st` 不一致生成 warning，声明 `universe_locked` 时不一致会升级为 error。
   `STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION`、`STRATEGY_LIMITS` 只允许作为 dict 静态声明，不驱动回测执行。
-- `tools/strategy_static_check.py` 会读取 `STRATEGY_LIMITS` 并对超预算的 rolling 窗口、rolling 次数、
-  df 列赋值数量和 buy/sell 条件复杂度生成 warning；这些 warning 不会把策略判为失败。
+- `STRATEGY_LIMITS` 默认可以为空。显式声明时，`tools/strategy_static_check.py` 对超预算的 rolling
+  窗口/次数、df 列赋值数量和 buy/sell 条件复杂度只生成 warning；文件体积、圈复杂度和这些
+  advisory warning 都不会阻断 Codex 策略生产。
+- `python tools/codex_strategy.py check --module strategy_library.generated.<name>` 默认使用 `draft`
+  profile：authoring 发现属于诊断，不会单独阻断真实回测。普通循环无需先独立运行该命令，因为
+  backtest 已包含检查并把 security、compile、import、loader、config 和运行结果分阶段落盘。
+  draft 中报告的未来数据、标准信号归属、schema、保留列或行情不变量 error 仍会使该轮绩效无效，
+  即使回测命令继续执行或指标达标也不能保存为合格策略。
+- `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
+  研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy
+  和 skipped 报告都不是 promotion 证据。`--skip-static-check` 只省略 AST 诊断，仍执行 compile 与
+  源码安全检查。
+- `research_governance.campaign_db` 只允许解析到仓库 `output/codex_campaigns/`；显式
+  `--campaign-db` 优先于 protocol 值，但受同一目录边界约束。
+- 源码安全、敏感配置拒绝和输出目录隔离不受 profile 或 `PYDANTIC_VALIDATE` 开关影响。静态检查
+  只保留有限、确定性的源码检查；导入、loader、factory 和运行期 schema 问题由真实框架报告。
 - `core.schema` 保持轻量，只保留 attrs、sort helper 和 `SignalSchema`。
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。

@@ -43,7 +43,19 @@ def main() -> int:
     )
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex research campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id bound to immutable source content.")
-    parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
+    parser.add_argument(
+        "--campaign-db",
+        default="",
+        help=(
+            "Optional campaign SQLite path below output/codex_campaigns; "
+            "overrides research_governance.campaign_db."
+        ),
+    )
+    parser.add_argument(
+        "--promotion",
+        action="store_true",
+        help="Require promotion-grade authoring and research-contract checks.",
+    )
     parser.add_argument(
         "--protocol",
         default=str(ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"),
@@ -66,6 +78,7 @@ def main() -> int:
         campaign_id=str(args.campaign_id or "").strip(),
         candidate_id=str(args.candidate_id or "").strip(),
         campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
+        promotion=bool(args.promotion),
     )
     summary = report.get("summary") or {}
     print(f"module={report.get('module')}")

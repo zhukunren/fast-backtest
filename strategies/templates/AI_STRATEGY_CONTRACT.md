@@ -1,6 +1,10 @@
 # AI Strategy Contract
 
-本文件是 AI 策略作者生成 V1 日线 TopN 策略时的外置契约。默认模板是 `template.py`，采用 rule-first hook；`template_original_full.py` 仅保留历史模块名并复用默认模板。
+Status: optional deep reference
+
+本文件保留 V1 日线 TopN 策略的详细框架契约，供 Codex 在需要具体能力时按需读取，不是普通策略
+迭代的默认上下文。默认操作流程见 `.agents/skills/strategy-research/SKILL.md`；新模板 A/B 使用
+`iterative_template.py`，旧模板 A/B 使用 `template_legacy_1268.py`。
 
 ## Scope
 
@@ -8,6 +12,18 @@
 - 策略文件只输出特征列、买入候选、卖出意图和排序列。
 - 实际成交、A 股 T+1、涨跌停/停牌/无量过滤、交易成本、TopN 分配、风控和净值由回测引擎处理。
 - Codex 可以阅读完整源码、策略模板、运行日志、CSV 明细、run metadata 和回测结果；JSON 契约和中间产物只是稳定索引，不是能力边界。
+
+## Capability Discovery
+
+- `python tools/codex_strategy.py capabilities [--json]` 是开关、依赖、hook、factory wiring、
+  运行前提和按需 recipe 的机器可读入口。
+- capability registry 不是白名单。它描述框架组合方式；Codex 仍可实现任意因果、可复现且符合
+  输入/输出协议的特征、规则、统计方法或模型。
+- `market_passthrough` 只能修饰 `market_rank` / `market_breadth`；panel signal 与 panel feature
+  可以独立选择，但必须满足 registry 报告的 panel 数据源和 fast-path 前提。
+- `nav_risk` / `drawdown_risk` 暴露完整阈值和仓位比例字段，策略只声明配置，不复制风控状态机。
+- `research_contract` 是按需能力，不属于默认 scaffold。选择它会生成完整研究合同占位符；不选择时
+  保持中性空字段，Codex 可以先获取框架反馈。
 
 ## Execution Map
 
@@ -20,7 +36,7 @@
 
 ## Editable Model
 
-默认模板核心只改这些区域：
+`rule` scaffold 与 rule-first 参考策略使用这些区域：
 
 - `feature_engine`：生成单票时序指标和中间列，例如均线、动量、波动率、量能、资金流。
 - `market_feature_sources`：可选市场特征源，只生成 `mf_*` rank/aggregate source 或 passthrough 列。
@@ -31,7 +47,7 @@
 
 ## Expert Extensions
 
-- 默认 editable 布局是高频策略研发起点，不是 Codex 的能力上限。
+- scaffold profile 是高频策略研发起点，不是 Codex 的能力上限。
 - `TemplateRuntime.create_strategy_class()` 和 `strategies.factory.create_strategy_class()` 支持可选 `build_panel_features/build_panel_signals`，用于全市场向量化、跨股票特征和 panel 信号快路径。
 - `build_panel_signals()` 可以调用公共 `trading.signal_guardrails.finalize_signals(panel, buy_cond, sell_cond)` 输出 raw intent；不要在策略中复制 direction、涨跌停或 next-open 逻辑。
 - 专家 hooks 必须保持 `stock_code/trade_date` 稳定排序、时间因果性和标准信号合同；成交、现金、持仓、成本与 NAV 仍归引擎所有。
@@ -39,7 +55,7 @@
 
 ## Research Contract
 
-每个候选策略的 `STRATEGY_META` 必须声明：
+draft 候选可以暂时保留空研究字段；准备 promotion / sealed 证据时，`STRATEGY_META` 必须声明：
 
 - `name`：稳定策略名，建议和文件名或候选编号一致。
 - `hypothesis`：本策略试图验证的可审计假设。
@@ -49,7 +65,9 @@
 - `validation`：训练/样本内窗口和测试/样本外窗口。
 - `expected_market_regimes`：策略预期适用的市场状态。
 
-缺失这些字段时，`tools/codex_strategy.py backtest` 调用的底层 runner 会在 `contract_check.json` 和 `summary.json` 中给出 contract warning。探索阶段 warning 是审计提示，不限制 Codex 继续阅读源码、日志和明细产物；使用 `--strict-contract` 时才会把 warning 视为不可晋级，适合晋级、报告或发布前复核。
+默认 scaffold 只提供中性运行结构，第一次 draft 回测不要求填完上述字段。缺失或不一致会写入
+诊断产物，Codex 可先处理 compile、import、loader、signal 或回测反馈；promotion 时再由严格
+authoring 与运行期合同硬阻断。sealed holdout 始终强制同一 promotion profile。
 
 ## Column Roles
 
@@ -66,6 +84,9 @@
 - 不要在单票 df 内 `groupby("trade_date").rank()` 做横截面排名；横截面 rank 由框架拼接全市场后统一生成。
 - `market_rank_specs[].feature_col` 建议使用 `mf_*`，不要使用最终排序列 `score`。
 - `market_aggregate_specs[].source_col` 建议使用 `mf_*`，`output_col` 建议使用 `market_*`；支持 `mean/sum/median/count/min/max/std`。
+- 每个 rank/aggregate source、output 和 passthrough 都必须使用策略派生列名。键、OHLCV、标准信号、
+  `next_up_limit_ok` 与框架内部 `__...__` 列是硬保留列；需要使用原始字段时先复制到 `mf_*` 列。
+- 聚合源会先转为数值，聚合时忽略 `NaN`，`count` 统计非空行。若宽度比例的分母应包含当日每个可用股票行，源列必须显式返回 `0/1`，不能用 `NaN` 代替 False。
 - 市场宽度示例：`market_feature_sources()` 生成 `mf_is_up=(ret_1>0)`，`market_aggregate_specs=[{"source_col":"mf_is_up","output_col":"market_pos_ratio","agg":"mean"}]`，框架按日得到上涨占比。
 - `source=off` 逐股路径同样支持市场宽度：框架先收集每只股票的 `build_market_features(df)` 结果，再拼接全市场按 `trade_date` 聚合。
 - `market_feature_sources()` 只生成声明的 source/passthrough 列，不生成最终 `score/buy_cond/sell_cond`。
@@ -86,26 +107,33 @@
 ## Agent Runner Boundary
 
 - AI 生成的候选策略默认只写入 `strategy_library/generated/`。
+- 候选由 `codex_strategy.py scaffold` 创建；不要复制带默认公式的参考策略。实现到足以获取有用反馈
+  后先运行默认 draft `check` 与 backtest，不要求第一次执行前消除全部 authoring 或研究合同问题。
 - `strategy_library/validated/` 和 `strategy_library/builtin/` 需要人工确认或晋级流程，不作为默认写入目录。
 - 策略文件不读取 MySQL 密码、环境变量密码或项目配置；它只输出信号、排序列和策略元信息。
 - AI 不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini` 来完成一次搜索回测。
 - 目标窗口回测使用 `tools/codex_strategy.py backtest`；可信本地入口保留独立进程和超时，透传 `--n-jobs auto` 到现有 Joblib 全核并行，并调用底层 runner 进入主项目 V1 session。
 - runner 默认 `panel.source=parquet`，避免策略搜索依赖 MySQL 密码；不要通过 override 传 `password/token/secret/api_key`。
+- 源码安全、敏感 override 拒绝和输出目录隔离在所有 profile 下硬阻断；`--skip-static-check` 只跳过
+  AST 诊断，不能跳过 security 或 compile。
+- draft、legacy、skipped 产物不能作为晋级证据；promotion 前运行 `check --profile promotion`、
+  `backtest --promotion` 和 `validate --promotion`。
 - `main.py` 是人工直接运行完整项目的入口；`tools/multi_strategy_backtest.py` 是批量工具，不是 AI 单候选迭代的默认入口。
 - `tools/codex_campaign.py` 管理可选 campaign 状态；`tools/benchmark_panel_fastpath.py`、`tools/inspect_run_artifacts.py`、`tools/perf_smoke.py` 和 `tools/hotpath_smoke.py` 分别提供高级性能与产物诊断。
 
-## Hard Rules
+## Framework And Promotion Contracts
 
-- rolling / shift / pct_change 前必须按 `trade_date` 升序。
-- 禁止未来数据：`shift(-1)`、负周期 `pct_change`、`rolling(center=True)`、未来窗口、t+1 价格参与 t 日信号。
-- 禁止直接调用 `get_config()`。
-- 禁止手写 `direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok`；单票和 panel 策略均调用公共 guardrail。
-- 禁止从信号/交易 hook 或完整 panel 特征结果中删除、重排行情行或改写 `open/high/low/close/volume`；仅框架的键保持特征/信号投影可省略价格列。
-- 禁止自建交易状态机、持仓循环、资金曲线、手续费和涨跌停成交过滤。
+这些是框架最终要求，不是“第一次 draft 必须静态证明全部正确”的清单。draft 运行会在最接近问题的
+compile、import、loader、signal、schema 或 backtest 阶段报告；promotion 才把相应 authoring 诊断升级为门禁。
+
+- 时序计算按 `trade_date` 升序并保持因果性；不得让未来价格参与当前信号。
+- 策略输出对齐的布尔 raw intent 与排序列，保留输入键、行序和 OHLCV；标准信号由公共 guardrail 写入。
+- 策略不直接读取项目配置或凭据，也不通过 override 传敏感值。
+- 成交、持仓、现金、费用、可交易性、风控状态和 NAV 归框架所有，策略不复制这些状态机。
 
 ## Self Check
 
-- `STRATEGY_META` 的研究契约字段是否和当前候选逻辑、数据依赖、股票池假设、训练/测试窗口一致？
+- 准备 promotion 时，`STRATEGY_META` 的研究契约字段是否和当前候选逻辑、数据依赖、股票池假设、训练/测试窗口一致？
 - `sort_spec` 引用列是否在策略返回 df 中存在？
 - `buy_cond/sell_cond` 是否直接表达规则，并与 `df.index` 对齐、`fillna(False)`？
 - 单票信号与 panel 特征 hook 是否完整保留输入行情行和原始 OHLCV？特征/信号投影是否保留全部键行和顺序？
@@ -118,10 +146,9 @@
 ## Validation
 
 ```powershell
-python tools/strategy_static_check.py strategies/templates/template.py --expected-editables feature_engine,market_feature_sources,entry_exit_rules,priority_score,index_timing,board_timing
-python tools/validate_strategy_spec.py --module strategies.templates.template --strict --skip-static
-python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
-python tools/strategy_backtest_smoke.py strategy_library.generated.my_strategy --no-web
+python tools/codex_strategy.py capabilities --id <capability> --json
+python tools/codex_strategy.py scaffold --name my_strategy --profile rule --capability market_rank
+python tools/codex_strategy.py check --module strategy_library.generated.my_strategy
 python tools/codex_strategy.py backtest `
   --module strategy_library.generated.my_strategy `
   --start-time 20240101 `
@@ -132,5 +159,8 @@ python tools/codex_strategy.py backtest `
   --max-drawdown 0.35 `
   --min-win-rate 0.55 `
   --min-slots 2x2
+python tools/codex_strategy.py check --module strategy_library.generated.my_strategy --profile promotion
+python tools/codex_strategy.py backtest --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --promotion
+python tools/codex_strategy.py validate --module strategy_library.generated.my_strategy --protocol <protocol.json> --promotion
 python tools/perf_smoke.py
 ```

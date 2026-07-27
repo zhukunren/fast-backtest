@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -20,6 +21,16 @@ _VALIDATION_MODULE_PREFIXES = (
     "strategy_library.generated.",
     "strategy_library.validated.",
 )
+_COMMANDS = ("backtest", "validate", "capabilities", "scaffold", "check")
+_COMMAND_HELP = {
+    "backtest": "Run one generated strategy through the protected backtest worker.",
+    "validate": "Run one strategy through the protected validation worker.",
+    "capabilities": "Inspect authoring profiles and framework capabilities.",
+    "scaffold": "Create a neutral generated-strategy scaffold.",
+    "check": "Inspect a draft or run promotion checks against repository source.",
+}
+_BACKTEST_ARTIFACT_NAMES = ("summary.json", "static_check.json", "execution_stages.json")
+_ArtifactState = tuple[bool, int | None, bytes | None]
 
 
 def _git_output(*args: str) -> str | None:
@@ -77,10 +88,15 @@ def _trusted_local_env(output_root: Path) -> dict[str, str]:
 
 def _option_value(items: list[str], name: str) -> str:
     for index, item in enumerate(items):
-        if item == name and index + 1 < len(items):
+        if item == name:
+            if index + 1 >= len(items) or str(items[index + 1]).startswith("--"):
+                raise ValueError(f"Codex worker option {name} requires a value")
             return str(items[index + 1])
         if item.startswith(f"{name}="):
-            return item.split("=", 1)[1]
+            value = item.split("=", 1)[1]
+            if not value:
+                raise ValueError(f"Codex worker option {name} requires a value")
+            return value
     return ""
 
 
@@ -116,6 +132,13 @@ def _reject_ambiguous_options(items: list[str]) -> None:
         raise ValueError(f"Codex worker rejects duplicate options: {duplicates}")
 
 
+def _worker_timeout(raw: str) -> int:
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError(f"Codex worker --worker-timeout must be an integer: {raw!r}") from None
+
+
 def _require_run_output_root(path: Path) -> Path:
     resolved = path.resolve()
     allowed = (ROOT / "output").resolve()
@@ -125,6 +148,19 @@ def _require_run_output_root(path: Path) -> Path:
         raise ValueError(f"Codex worker output must be inside {allowed}: {resolved}") from None
     if not relative.parts:
         raise ValueError("Codex worker output must use a dedicated directory below output/")
+    return resolved
+
+
+def _require_backtest_json_output(path: Path, output_root: Path) -> Path:
+    resolved_root = output_root.resolve()
+    candidate = path if path.is_absolute() else resolved_root / path
+    resolved = candidate.resolve()
+    try:
+        relative = resolved.relative_to(resolved_root)
+    except ValueError:
+        raise ValueError(f"Codex backtest --json-out must be inside {resolved_root}: {resolved}") from None
+    if not relative.parts:
+        raise ValueError("Codex backtest --json-out must name a file below the output directory")
     return resolved
 
 
@@ -142,18 +178,13 @@ def _require_module_reference(
 
 
 def _campaign_db_write_paths(args: list[str]) -> list[Path]:
-    if not _option_value(args, "--campaign-id"):
-        return []
+    campaign_id = _option_value(args, "--campaign-id")
     raw = _option_value(args, "--campaign-db")
-    db_path = Path(raw) if raw else ROOT / "output" / "codex_campaigns" / "campaigns.sqlite3"
-    if not db_path.is_absolute():
-        db_path = ROOT / db_path
-    db_path = db_path.resolve()
-    allowed = (ROOT / "output" / "codex_campaigns").resolve()
-    try:
-        db_path.relative_to(allowed)
-    except ValueError:
-        raise ValueError(f"campaign DB must be inside {allowed}: {db_path}") from None
+    if not campaign_id and not raw:
+        return []
+    from core.research_campaign import resolve_campaign_db_path
+
+    db_path = resolve_campaign_db_path(raw or None, repo_root=ROOT)
     return [
         db_path,
         Path(f"{db_path}-journal"),
@@ -162,9 +193,101 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
     ]
 
 
+def _write_json_artifact(path: Path, payload: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(str(tmp), str(path))
+
+
+def _artifact_state(path: Path) -> _ArtifactState:
+    try:
+        content = path.read_bytes()
+        mtime_ns = path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return False, None, None
+    except OSError:
+        try:
+            mtime_ns = path.stat().st_mtime_ns
+        except OSError:
+            mtime_ns = None
+        return path.exists(), mtime_ns, None
+    return True, mtime_ns, content
+
+
+def _snapshot_backtest_artifacts(output_root: Path) -> dict[str, _ArtifactState]:
+    return {name: _artifact_state(output_root / name) for name in _BACKTEST_ARTIFACT_NAMES}
+
+
+def _artifact_updated(
+    output_root: Path,
+    name: str,
+    before: dict[str, _ArtifactState],
+) -> bool:
+    return _artifact_state(output_root / name) != before[name]
+
+
+def _ensure_backtest_worker_failure_artifacts(
+    output_root: Path,
+    *,
+    artifacts_before: dict[str, _ArtifactState],
+    status: str,
+    reason: str,
+    exit_code: int,
+    timed_out: bool = False,
+    preserve_updated_summary: bool = False,
+) -> None:
+    summary_path = output_root / "summary.json"
+    static_path = output_root / "static_check.json"
+    summary_updated = _artifact_updated(output_root, "summary.json", artifacts_before)
+    static_updated = _artifact_updated(output_root, "static_check.json", artifacts_before)
+    stages_updated = _artifact_updated(output_root, "execution_stages.json", artifacts_before)
+    if not static_updated:
+        _write_json_artifact(
+            static_path,
+            {
+                "ok": False,
+                "status": "not_completed",
+                "profile": "unknown",
+                "reports": [],
+                "promotion_ready": False,
+            },
+        )
+    stages: dict[str, object] = {
+        "worker_process": {
+            "status": "fail",
+            "failure_code": status,
+            "exit_code": int(exit_code),
+            "timed_out": bool(timed_out),
+        }
+    }
+    if not preserve_updated_summary or not stages_updated:
+        _write_json_artifact(output_root / "execution_stages.json", stages)
+    if preserve_updated_summary and summary_updated:
+        return
+    _write_json_artifact(
+        summary_path,
+        {
+            "ok": False,
+            "status": status,
+            "reason": reason,
+            "failure_stage": "worker_process",
+            "failure_code": status,
+            "error_type": "",
+            "exit_code": int(exit_code),
+            "timed_out": bool(timed_out),
+            "output_dir": str(output_root),
+            "promotion_ready": False,
+            "stages": stages,
+        },
+    )
+
+
 def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_sec: int) -> int:
     output_root.mkdir(parents=True, exist_ok=True)
     _campaign_db_write_paths(args)
+    artifacts_before = _snapshot_backtest_artifacts(output_root) if entrypoint == "backtest" else {}
     entrypoint_path = {
         "backtest": ROOT / "tools" / "agent_strategy_backtest.py",
         "validate": ROOT / "tools" / "validate_strategy.py",
@@ -195,7 +318,349 @@ def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_
         if exc.stderr:
             print(exc.stderr, end="" if str(exc.stderr).endswith("\n") else "\n", file=sys.stderr)
         print(f"Codex worker timed out after {max(1, int(timeout_sec))} seconds", file=sys.stderr)
+        if entrypoint == "backtest":
+            _ensure_backtest_worker_failure_artifacts(
+                output_root,
+                artifacts_before=artifacts_before,
+                status="worker_timeout",
+                reason=f"worker timed out after {max(1, int(timeout_sec))} seconds",
+                exit_code=124,
+                timed_out=True,
+            )
         return 124
+    except OSError as exc:
+        print(f"Unable to start Codex {entrypoint} worker: {exc}", file=sys.stderr)
+        if entrypoint == "backtest":
+            _ensure_backtest_worker_failure_artifacts(
+                output_root,
+                artifacts_before=artifacts_before,
+                status="worker_launch_failed",
+                reason=str(exc),
+                exit_code=1,
+            )
+        return 1
+    if completed.stdout:
+        print(completed.stdout, end="")
+    if completed.stderr:
+        print(completed.stderr, end="", file=sys.stderr)
+    return_code = int(completed.returncode)
+    if entrypoint == "backtest":
+        summary_updated = _artifact_updated(output_root, "summary.json", artifacts_before)
+        missing_after_success = return_code == 0 and not summary_updated
+        failed_without_summary = return_code != 0 and not summary_updated
+        child_reported_failure = return_code != 0 and summary_updated
+        if not (missing_after_success or failed_without_summary or child_reported_failure):
+            return return_code
+        _ensure_backtest_worker_failure_artifacts(
+            output_root,
+            artifacts_before=artifacts_before,
+            status="worker_artifact_missing" if missing_after_success else "worker_process_failed",
+            reason=(
+                "worker returned success without a current summary.json"
+                if missing_after_success
+                else f"worker exited with code {return_code} before writing a current summary.json"
+            ),
+            exit_code=return_code if return_code else 1,
+            preserve_updated_summary=child_reported_failure,
+        )
+        if missing_after_success:
+            return 1
+    return return_code
+
+
+def _build_top_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py",
+        description="Author, check, backtest, and validate repository strategies.",
+        allow_abbrev=False,
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="{" + ",".join(_COMMANDS) + "}")
+    for command in _COMMANDS:
+        subparsers.add_parser(command, add_help=False, help=_COMMAND_HELP[command])
+    return parser
+
+
+def _build_capabilities_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py capabilities",
+        description="Inspect the strategy-authoring capability registry.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--id", default="", help="Show one capability by id.")
+    parser.add_argument("--json", action="store_true", help="Print the complete machine-readable payload.")
+    return parser
+
+
+def _build_scaffold_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py scaffold",
+        description="Create a neutral strategy module under strategy_library/generated/.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--name", required=True, help="Generated module name without the .py suffix.")
+    parser.add_argument("--profile", choices=("rule", "factor", "panel"), default="rule")
+    parser.add_argument(
+        "--capability",
+        action="append",
+        default=[],
+        help="Optional capability id; repeat the option to select more than one.",
+    )
+    parser.add_argument(
+        "--without-capability",
+        action="append",
+        default=[],
+        help="Exclude an optional profile-default capability; repeat as needed.",
+    )
+    parser.add_argument("--output", default="", help="Optional explicit output path inside strategy_library/generated/.")
+    parser.add_argument("--json", action="store_true", help="Print the scaffold result as JSON.")
+    return parser
+
+
+def _build_check_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py check",
+        description=(
+            "Inspect draft diagnostics without blocking iteration, or run explicit "
+            "promotion checks without importing the strategy."
+        ),
+        allow_abbrev=False,
+    )
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--module", default="", help="Repository Python import path.")
+    target.add_argument("--path", default="", help="Repository-relative or absolute .py source path.")
+    parser.add_argument(
+        "--profile",
+        choices=("draft", "promotion", "legacy"),
+        default="draft",
+        help="Check profile; draft reports authoring issues without making them a hard gate.",
+    )
+    parser.add_argument("--json", action="store_true", help="Print the complete static-check report.")
+    return parser
+
+
+def _help_requested(args: Sequence[str]) -> bool:
+    return any(item in {"-h", "--help"} for item in args)
+
+
+def _json_text(value: object, *, indent: int | None = 2) -> str:
+    return json.dumps(value, ensure_ascii=True, indent=indent, sort_keys=True, default=str)
+
+
+def _authoring_api() -> Any:
+    from strategies import authoring
+
+    return authoring
+
+
+def _human_value(value: object) -> str:
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(str(item) for item in value) or "(none)"
+    if isinstance(value, dict):
+        return _json_text(value, indent=None)
+    if value in (None, ""):
+        return "(none)"
+    return str(value)
+
+
+def _print_capability_record(record: dict[str, object], *, prefix: str = "") -> None:
+    capability_id = str(record.get("id") or record.get("capability_id") or "<unknown>")
+    print(f"{prefix}id={capability_id}")
+    for key in sorted((key for key in record if key not in {"id", "capability_id"}), key=str.casefold):
+        print(f"{prefix}{key}={_human_value(record[key])}")
+
+
+def _print_capability_summary(record: dict[str, object], *, prefix: str = "") -> None:
+    capability_id = str(record.get("id") or record.get("capability_id") or "<unknown>")
+    profiles = _human_value(record.get("profiles"))
+    defaults = _human_value(record.get("default_profiles"))
+    summary = str(record.get("summary") or record.get("description") or "").strip()
+    print(
+        f"{prefix}id={capability_id} profiles={profiles} "
+        f"defaults={defaults} summary={summary}"
+    )
+
+
+def _capabilities_command(args: list[str]) -> int:
+    parser = _build_capabilities_parser()
+    if _help_requested(args):
+        print(parser.format_help(), end="")
+        return 0
+    parsed = parser.parse_args(args)
+    api = _authoring_api()
+    capability_id = str(parsed.id or "").strip()
+    try:
+        payload = api.capability_payload(capability_id or None)
+        capability_ids = tuple(api.list_capabilities()) if not capability_id else ()
+    except (KeyError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+
+    if parsed.json:
+        print(_json_text(payload))
+        return 0
+    if capability_id:
+        _print_capability_record(dict(payload))
+        return 0
+
+    print(f"schema_version={_human_value(payload.get('schema_version'))}")
+    print(f"registry_version={_human_value(payload.get('registry_version'))}")
+    print(f"profiles={_human_value(payload.get('profiles'))}")
+    records = {
+        str(record.get("id") or record.get("capability_id") or ""): record
+        for record in payload.get("capabilities", [])
+        if isinstance(record, dict)
+    }
+    print(f"capability_count={len(capability_ids)}")
+    for capability_id in capability_ids:
+        record = records.get(capability_id)
+        if record is None:
+            try:
+                record = api.capability_payload(capability_id)
+            except (KeyError, TypeError, ValueError) as exc:
+                parser.error(str(exc))
+        _print_capability_summary(dict(record), prefix="  ")
+    return 0
+
+
+def _scaffold_command(args: list[str]) -> int:
+    parser = _build_scaffold_parser()
+    if _help_requested(args):
+        print(parser.format_help(), end="")
+        return 0
+    parsed = parser.parse_args(args)
+    api = _authoring_api()
+    try:
+        result = api.scaffold_strategy(
+            name=str(parsed.name).strip(),
+            profile=str(parsed.profile),
+            capabilities=tuple(parsed.capability),
+            excluded_capabilities=tuple(parsed.without_capability),
+            output_path=(Path(parsed.output) if str(parsed.output).strip() else None),
+            force=False,
+        )
+    except (FileExistsError, KeyError, OSError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+
+    manifest = result.get("manifest") if isinstance(result.get("manifest"), dict) else {}
+    resolved = manifest.get("capabilities", ())
+    excluded = manifest.get("excluded_capabilities", ())
+    if parsed.json:
+        output = dict(result)
+        output["resolved_capabilities"] = (
+            list(resolved) if isinstance(resolved, (list, tuple, set)) else resolved
+        )
+        print(_json_text(output))
+        return 0
+    print(f"status={_human_value(result.get('status'))}")
+    print(f"path={_human_value(result.get('path'))}")
+    print(f"module={_human_value(result.get('module'))}")
+    print(f"profile={_human_value(manifest.get('profile', parsed.profile))}")
+    print(f"resolved_capabilities={_human_value(resolved)}")
+    print(f"excluded_capabilities={_human_value(excluded)}")
+    return 0
+
+
+def _resolve_repo_source(*, module: str = "", path: str = "") -> Path:
+    root = ROOT.resolve()
+    module_text = str(module or "").strip()
+    if module_text:
+        parts = module_text.split(".")
+        if not parts or any(not part.isidentifier() for part in parts):
+            raise ValueError(f"invalid Python module path: {module_text}")
+        candidate = root.joinpath(*parts).with_suffix(".py")
+    else:
+        path_text = str(path or "").strip()
+        if not path_text:
+            raise ValueError("one of --module or --path is required")
+        candidate = Path(path_text)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError:
+        raise ValueError(f"strategy source must be inside repository: {resolved}") from None
+    if resolved.suffix.casefold() != ".py":
+        raise ValueError(f"strategy source must be a .py file: {resolved}")
+    if not resolved.is_file():
+        raise ValueError(f"strategy source does not exist: {resolved}")
+    return resolved
+
+
+def _profiled_authoring_check(path: Path, *, profile: str = "draft") -> dict[str, Any]:
+    from strategies.authoring.checks import check_strategy_path
+
+    return check_strategy_path(path, profile=profile)
+
+
+def _strict_authoring_check(path: Path) -> dict[str, Any]:
+    """Compatibility adapter for callers that explicitly request the old strict gate."""
+    return _profiled_authoring_check(path, profile="promotion")
+
+
+def _check_command(args: list[str]) -> int:
+    parser = _build_check_parser()
+    if _help_requested(args):
+        print(parser.format_help(), end="")
+        return 0
+    parsed = parser.parse_args(args)
+    try:
+        path = _resolve_repo_source(module=parsed.module, path=parsed.path)
+        payload = _profiled_authoring_check(path, profile=str(parsed.profile))
+    except (OSError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+
+    if parsed.json:
+        print(_json_text(payload))
+    else:
+        print(f"ok={str(bool(payload.get('ok'))).lower()}")
+        print(f"profile={payload.get('profile', parsed.profile)}")
+        print(f"diagnostics_ok={str(bool(payload.get('diagnostics_ok'))).lower()}")
+        print(f"promotion_ready={str(bool(payload.get('promotion_ready'))).lower()}")
+        print(f"path={path}")
+        for report in payload.get("reports", []):
+            if not isinstance(report, dict):
+                continue
+            for issue in report.get("issues", []):
+                if not isinstance(issue, dict):
+                    continue
+                print(
+                    f"{issue.get('severity', 'unknown')} "
+                    f"{issue.get('code', 'unknown')}: {issue.get('message', '')}"
+                )
+    return 0 if bool(payload.get("ok")) else 1
+
+
+def _run_entrypoint_help(entrypoint: str) -> int:
+    entrypoint_path = {
+        "backtest": ROOT / "tools" / "agent_strategy_backtest.py",
+        "validate": ROOT / "tools" / "validate_strategy.py",
+    }.get(entrypoint)
+    if entrypoint_path is None:
+        raise ValueError(f"Unsupported Codex strategy entrypoint: {entrypoint}")
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key.casefold() not in {"pythonhome", "pythonpath"}
+    }
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    creationflags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-I", str(entrypoint_path), "--help"],
+            cwd=str(ROOT),
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+            creationflags=creationflags,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"Codex {entrypoint} help timed out", file=sys.stderr)
+        return 124
+    except OSError as exc:
+        print(f"Unable to load Codex {entrypoint} help: {exc}", file=sys.stderr)
+        return 2
     if completed.stdout:
         print(completed.stdout, end="")
     if completed.stderr:
@@ -203,15 +668,46 @@ def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_
     return int(completed.returncode)
 
 
+def _print_worker_wrapper_help(entrypoint: str) -> None:
+    print("\nCodex wrapper options:")
+    if entrypoint == "validate":
+        print("  --module MODULE          Required by the Codex wrapper; config fallback is disabled.")
+        print(
+            "  --output-root PATH       Must be a dedicated directory below output/; "
+            "the wrapper creates one when omitted."
+        )
+    elif entrypoint == "backtest":
+        print("  --output-dir PATH        Must be a dedicated directory below output/.")
+    print(
+        "  --worker-timeout SECONDS  Maximum wall-clock time for the isolated worker "
+        "(default: 3600)."
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(argv) if argv is not None else list(sys.argv[1:])
-    if not args or args[0] not in {"backtest", "validate"}:
-        print(
-            "usage: python tools/codex_strategy.py {backtest|validate} [underlying arguments]",
-            file=sys.stderr,
-        )
+    top_parser = _build_top_parser()
+    if not args:
+        top_parser.print_help(sys.stderr)
         return 2
+    if args[0] in {"-h", "--help"}:
+        print(top_parser.format_help(), end="")
+        return 0
+    if args[0] not in _COMMANDS:
+        top_parser.error(f"argument command: invalid choice: {args[0]!r} (choose from {', '.join(_COMMANDS)})")
     command = args.pop(0)
+    if command == "capabilities":
+        return _capabilities_command(args)
+    if command == "scaffold":
+        return _scaffold_command(args)
+    if command == "check":
+        return _check_command(args)
+    if _help_requested(args):
+        return_code = _run_entrypoint_help(command)
+        if return_code == 0:
+            _print_worker_wrapper_help(command)
+        return return_code
+
     _reject_ambiguous_options(args)
     timeout_text = _option_value(args, "--worker-timeout") or "3600"
     args = _without_options(args, {"--worker-timeout"})
@@ -230,9 +726,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_root = _require_run_output_root(
             Path(output_text) if output_text else default_output_dir(module),
         )
-        args = _without_options(args, {"--output-dir"})
+        json_output_text = _option_value(args, "--json-out")
+        args = _without_options(args, {"--output-dir", "--json-out"})
         args.extend(["--output-dir", str(output_root)])
-        return _run_worker(entrypoint="backtest", args=args, output_root=output_root, timeout_sec=int(timeout_text))
+        if json_output_text:
+            json_output = _require_backtest_json_output(Path(json_output_text), output_root)
+            args.extend(["--json-out", str(json_output)])
+        return _run_worker(
+            entrypoint="backtest",
+            args=args,
+            output_root=output_root,
+            timeout_sec=_worker_timeout(timeout_text),
+        )
 
     _require_module_reference(args, prefixes=_VALIDATION_MODULE_PREFIXES)
     output_text = _option_value(args, "--output-root")
@@ -245,8 +750,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             ROOT / "output" / "tools" / "strategy_validation" / f"codex_{create_run_id()}"
         )
         args.extend(["--output-root", str(output_root)])
-    return _run_worker(entrypoint="validate", args=args, output_root=output_root, timeout_sec=int(timeout_text))
+    return _run_worker(
+        entrypoint="validate",
+        args=args,
+        output_root=output_root,
+        timeout_sec=_worker_timeout(timeout_text),
+    )
+
+
+def _script_main(argv: Sequence[str] | None = None) -> int:
+    try:
+        return main(argv)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_script_main())

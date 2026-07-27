@@ -158,23 +158,33 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
-- `tools/codex_strategy.py`：Codex 唯一主动 backtest / validate 入口；面向可信本地环境，使用独立 `python -I` 进程和超时，保留本地环境与高级调试能力，并透传 `--n-jobs auto` 到现有 Joblib 全核并行。
+- `tools/codex_strategy.py`：Codex 的能力查询、中性 scaffold、默认 draft 诊断、backtest / validate
+  主入口；promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时，并透传
+  `--n-jobs auto` 到现有 Joblib 全核并行。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
-- `tools/strategy_static_check.py`：策略源码静态检查；读取 `STRATEGY_LIMITS` 并对复杂度超预算生成 warning。
+- `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
+  生成 advisory warning，不直接代表 draft 能否进入回测。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/publish_web_strategy_snapshots.py`：按显式 manifest 从根 `strategy_library` 单向发布 7 个
   checked-in Web 快照；`--check` 只读验证 source/snapshot/config SHA，不管理 Web-only 或后台上传策略。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
-- `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具。
+- `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
+  `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
+python tools/codex_strategy.py capabilities
+python tools/codex_strategy.py scaffold --name codex_demo_alpha --profile rule --capability market_rank
+python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha
 $sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
 python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
 python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --campaign-id demo_20260714 --candidate-id c001 --panel-source parquet --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
+python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha --profile promotion
+python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --promotion
+python tools/codex_strategy.py validate --module strategy_library.generated.codex_demo_alpha --protocol <protocol.json> --promotion
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/publish_web_strategy_snapshots.py --check
@@ -184,3 +194,10 @@ python tools/build_validation_protocol.py --start 20240102 --end 20260630 --trai
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
+
+默认 `check` 和 `backtest` 都使用 draft profile。AST authoring 发现不阻断回测；Codex 从
+`static_check.json`、`execution_stages.json`、`summary.json` 以及日志、成交和持仓产物迭代。
+`research_contract` 是 scaffold 的按需能力，晋级前再补齐。draft / legacy / skipped 不是晋级证据；
+源码安全、敏感 override 拒绝和输出目录隔离始终硬阻断，skip 也不会跳过 security 或 compile。
+`--campaign-db` 及 protocol 中的 `research_governance.campaign_db` 均只能写入
+`output/codex_campaigns/`。

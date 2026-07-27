@@ -23,7 +23,12 @@ def _is_within(path: Path, root: Path) -> bool:
     return True
 
 
-def build_validation_preflight(module: str, *, repo_root: Path) -> dict[str, Any]:
+def build_validation_preflight(
+    module: str,
+    *,
+    repo_root: Path,
+    profile: str = "draft",
+) -> dict[str, Any]:
     source_path = resolve_strategy_source(module, repo_root=repo_root)
     issues: list[dict[str, str]] = []
     static_check: dict[str, Any] = {}
@@ -38,17 +43,20 @@ def build_validation_preflight(module: str, *, repo_root: Path) -> dict[str, Any
             }
         )
     else:
-        source = source_path.read_text(encoding="utf-8")
-        from strategies.static_check import check_strategy_source
-
-        static_check = check_strategy_source(source, path=str(source_path))
-        for item in static_check.get("issues", []) or []:
-            if isinstance(item, dict) and str(item.get("severity") or "").casefold() == "error":
-                issues.append(dict(item))
+        from strategies.authoring.checks import check_strategy_path
 
         in_repo = _is_within(source_path, repo_root)
         in_generated = _is_generated_source(source_path, repo_root=repo_root)
         declared_generated = str(module or "").strip().startswith("strategy_library.generated.")
+        static_check = check_strategy_path(source_path, profile=profile)
+        security_check = {
+            "required": True,
+            **dict(static_check.get("security") or {}),
+        }
+        for item in static_check.get("blocking_issues", []) or []:
+            if isinstance(item, dict):
+                issues.append(dict(item))
+
         if not in_repo:
             issues.append(
                 {
@@ -66,31 +74,11 @@ def build_validation_preflight(module: str, *, repo_root: Path) -> dict[str, Any
                 }
             )
 
-        if in_generated:
-            security_check = {"required": True, "ok": True, "status": "pass"}
-            try:
-                from strategies.code_security import validate_strategy_code_security
-
-                validate_strategy_code_security(source, source=str(source_path))
-            except Exception as exc:
-                security_check = {
-                    "required": True,
-                    "ok": False,
-                    "status": "fail",
-                    "error": str(exc),
-                }
-                issues.append(
-                    {
-                        "severity": "error",
-                        "code": "strategy_security_failed",
-                        "message": str(exc),
-                    }
-                )
-
     return {
         "ok": not issues,
         "status": "pass" if not issues else "fail",
         "module": str(module or "").strip(),
+        "profile": str(static_check.get("profile") or profile),
         "source_path": str(source_path) if source_path is not None else "",
         "static_check": static_check,
         "security_check": security_check,

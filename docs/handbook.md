@@ -78,20 +78,26 @@ class Strategy(BaseStrategy):
         return df
 ```
 
-要求：
+框架最终合同（draft 可在实际运行中发现并修正）：
 
 - `trade_function(df)` 输出 `buy_signal_raw` / `sell_signal_raw` 或可由模板生成的等价列。
 - rolling / shift 前必须按 `trade_date` 排序。
 - `sort_spec` 所需列必须存在且可排序。
 - 交易状态机在引擎内执行，策略只发原始信号。
 
-模板入口：`strategies/templates/template.py`，模板说明和 AI 自检清单见 `strategies/templates/README.md`。具体策略模块放在 `strategy_library/`，例如 `strategy_library.builtin.offline_smoke`。
+Codex 不直接复制带公式的示例模板。默认操作合同见 `.agents/skills/strategy-research/SKILL.md`，模板
+角色、策略接口和按需能力见 `strategies/templates/README.md`；普通 OHLCV 策略不要求先查询
+capabilities、运行 scaffold 或独立 draft check。命令入口见本手册“Codex 策略生产”。
 
-具体策略实现允许由 AI 在单个模块内完整表达，不受仓库 Python 行数、圈复杂度、函数/指标复杂度
-门禁约束，也没有把策略函数提取为公共 helper 的要求。豁免范围仅为
-`strategy_library/{builtin,custom,generated,validated}/**` 和 Web 发布快照
-`web/strategy_library/**/strategy.py`；策略源码安全、静态检查、未来数据/因果性、schema、信号、
-运行时合同和 coverage 仍是强制门禁，`strategies/` 框架与模板继续受维护性门禁约束。
+Codex 是项目策略生产核心。具体策略、`strategies/authoring/**`、`strategies/templates/**`、
+`strategies/static_check.py`、策略 schema/protocol、canonical 策略工具和专项测试可以完整表达，
+不受 Python 文件行数、圈复杂度、
+函数/指标/条件数量棘轮约束，也不要求为通过维护性门禁而拆散一个连贯策略。该豁免只移除
+size/complexity 约束。源码安全、敏感配置拒绝和输出目录隔离在所有 profile 下始终硬阻断；
+编译、导入、loader、未来数据、schema、标准信号归属、行情行与 OHLCV 不变量等问题由静态诊断和
+真实框架分阶段反馈，并使对应轮次不能作为达标结果。研究合同只在用户明确要求 promotion / sealed
+validation 时进入任务；coverage、性能、回测可复现性和研究治理继续按各自阶段执行。精确路径由
+`tools/maintainability_scope.py` 统一定义。
 
 ## 5. 缓存和生命周期
 
@@ -243,20 +249,24 @@ generation 重建；耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`�
 RSS `8,317,964,288 bytes`。这只完成 D4 的 Web cache 子项，不替代固定真实数据 A/B、
 配对 RSS 或完整旧 release rollback drill。
 
-## 10. Codex 策略工厂
+## 10. Codex 策略生产
 
 Codex 是仓库内唯一主动策略研究 agent：
 
-- `python tools/codex_strategy.py backtest ... --n-jobs auto`：在可信本地独立进程中使用全部可用 CPU 核心执行单候选 discovery 回测。
-- `python tools/codex_strategy.py validate ...`：在可信本地独立进程中执行 diagnostic 或 sealed validation。
-- `python tools/codex_campaign.py protocol-hash/init/status/freeze ...`：预注册 sealed protocol，登记候选预算、查询状态和冻结 shortlist。
+- `.agents/skills/strategy-research/SKILL.md`：一个策略文件反复修改、回测和停止的默认操作合同。
+- `python tools/codex_strategy.py backtest ... --n-jobs auto`：在可信本地独立进程中使用全部可用 CPU
+  核心执行目标窗口回测，并把 compile、import、loader、config 和 backtest 阶段结果结构化落盘。
+- `python tools/codex_strategy.py capabilities --id ...`：只在策略需要可选市场、择时、板块、额外字段、
+  风控或 panel 路径时查询；scaffold 和独立 draft check 仍可用于定向辅助，但不是普通循环前置步骤。
+- `python tools/codex_strategy.py backtest ... --promotion`、`validate ... --promotion` 和
+  `python tools/codex_campaign.py ...`：仅在用户明确要求正式验证时进入。
 
 `integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP 入口只保留 frozen deprecated
 compatibility，不能作为新工作流或决策权来源。兼容 JSON 会追加统一 `deprecation` 对象，既有
 `status` / `phase` 不变；owner 为 `V1 architecture maintainers`，since 为 `2026-07-14`，复核和
-到期日期均为 `2027-01-14`。日期到达后先审计外部消费者，不自动删除 callable 模块。新调用只使用
-`tools/codex_strategy.py`、`tools/codex_campaign.py` 和 `docs/agent/CODEX_ONLY_WORKFLOW.md`；完整
-操作顺序、一次 sealed holdout 与 Bonferroni 规则见该文档。
+到期日期均为 `2027-01-14`。日期到达后先审计外部消费者，不自动删除 callable 模块。普通策略生产
+只使用 skill 和 `tools/codex_strategy.py backtest`；正式验证的一次 sealed holdout 与 Bonferroni
+规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。
 
 ## 11. 验证
 

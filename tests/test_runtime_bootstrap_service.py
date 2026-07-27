@@ -103,8 +103,14 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
     ctx.raw_print = lambda msg: emitted.append(msg)
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
+    monkeypatch.setattr(
+        bootstrap_module,
+        "import_strategy_module",
+        lambda module_name, **kwargs: None,
+    )
+
     def _raise_load(module_name: str, **kwargs):
-        assert kwargs == {"engine": "v1", "reload_module": True}
+        assert kwargs == {"engine": "v1", "reload_module": False}
         raise RuntimeError(f"boom:{module_name}")
 
     monkeypatch.setattr(bootstrap_module, "load_strategy", _raise_load)
@@ -121,11 +127,45 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
 
     assert strategy is None
     assert ctx.meta == {"extra": {"status": "failed"}}
-    assert failed_reasons == ["load_strategy: boom:strategy_library.builtin.offline_smoke"]
+    assert failed_reasons == [
+        "load_strategy.loader: boom:strategy_library.builtin.offline_smoke"
+    ]
     assert warn_summary_calls == [1]
     assert emitted == [
         "[ERROR] 无法加载策略: boom:strategy_library.builtin.offline_smoke",
         "请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量",
+    ]
+
+
+def test_load_strategy_or_fail_records_import_stage(monkeypatch) -> None:
+    service = bootstrap_module.RuntimeBootstrapService()
+    ctx = _make_ctx()
+    failed_reasons: list[str] = []
+    ctx.raw_print = lambda _msg: None
+    ctx.warn_collector = SimpleNamespace(emit_summary=lambda _raw_print: None)
+
+    def _raise_import(module_name: str, **kwargs):
+        assert kwargs == {"reload_module": True}
+        raise SyntaxError(f"bad source:{module_name}")
+
+    monkeypatch.setattr(bootstrap_module, "import_strategy_module", _raise_import)
+    monkeypatch.setattr(
+        bootstrap_module,
+        "load_strategy",
+        lambda *args, **kwargs: pytest.fail("loader must not run after import failure"),
+    )
+    monkeypatch.setattr(
+        bootstrap_module,
+        "write_failed_metadata",
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: (
+            failed_reasons.append(reason),
+            {"extra": {"status": "failed", "reason": reason}},
+        )[-1],
+    )
+
+    assert service.load_strategy_or_fail(ctx) is None
+    assert failed_reasons == [
+        "load_strategy.import: bad source:strategy_library.builtin.offline_smoke"
     ]
 
 

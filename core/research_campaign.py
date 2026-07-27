@@ -11,6 +11,25 @@ from typing import Any, Iterator
 DEFAULT_CAMPAIGN_DB = Path("output/codex_campaigns/campaigns.sqlite3")
 
 
+def resolve_campaign_db_path(
+    path: str | Path | None,
+    *,
+    repo_root: str | Path,
+) -> Path:
+    """Resolve a strategy-research DB without allowing protocol-controlled writes elsewhere."""
+    root = Path(repo_root).resolve()
+    allowed = (root / "output" / "codex_campaigns").resolve()
+    raw = Path(path) if path is not None and str(path).strip() else DEFAULT_CAMPAIGN_DB
+    resolved = (raw if raw.is_absolute() else root / raw).resolve()
+    try:
+        relative = resolved.relative_to(allowed)
+    except ValueError:
+        raise ValueError(f"campaign DB must be inside {allowed}: {resolved}") from None
+    if not relative.parts:
+        raise ValueError("campaign DB must name a file below output/codex_campaigns/")
+    return resolved
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -366,4 +385,5 @@ __all__ = [
     "initialize_campaign",
     "record_attempt",
     "register_candidate",
+    "resolve_campaign_db_path",
 ]

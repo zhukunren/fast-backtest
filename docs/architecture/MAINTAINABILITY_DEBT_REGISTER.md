@@ -11,10 +11,10 @@ Last verified: 2026-07-27
 
 | 指标 | 当前预算 | 规则 |
 | --- | ---: | --- |
-| 超过 1200 行的 Python 文件 | 0 | 硬红线，不允许例外 |
-| 圈复杂度超过 30 的函数 | 0 | 硬红线，不允许例外 |
-| 500 行存量 | 55 个 / 43,602 行 | 精确棘轮，只能下降；不含具体策略实现 |
-| 复杂度 15 存量 | 32 个 / excess 137 / max 29 | 精确棘轮，只能下降；不含具体策略实现 |
+| 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
+| 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
+| 500 行存量 | 49 个 / 38,406 行 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 31 个 / excess 135 / max 29 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -93,12 +93,18 @@ orchestration/allocation `85.11 / 68.28 / 80.75`，strategies runtime/static
 
 2026-07-27 的 QI-40 将 Web 请求/路由职责、固定调仓合同、配置校验和行情 panel 过滤解析器
 收口到各自 owner，并采用 `tools/maintainability_scope.py` 统一两个审计器的范围。当前受控存量为
-`55` 个 / `43,602` 行，复杂度为 `32` 个 / excess `137` / max `29`，硬热点仍为 `0 / 0`。
+`49` 个 / `38,406` 行，复杂度为 `31` 个 / excess `135` / max `29`，硬热点仍为 `0 / 0`。
+本轮按 `tools/maintainability_scope.py` 将 Codex 策略生产面从 size/complexity 棘轮中显式移除；
+豁免只覆盖模板、authoring、策略静态检查、具体策略、canonical Codex 策略工具及其专项测试，
+不覆盖普通策略运行框架或共享 helper。该范围仍接受源码安全、因果性、schema、信号、coverage、
+性能和研究治理门禁。
 
 具体策略实现明确不属于体积债务：`strategy_library/{builtin,custom,generated,validated}/**` 和
 `web/strategy_library/**/strategy.py` 不受行数、圈复杂度、函数/指标复杂度或公共 helper 提取要求
-限制。`strategies/` 框架、loader、模板、静态/安全检查和 `strategy_library/_timing_helpers.py`
-继续受本棘轮约束；策略源码安全、因果性、schema、信号、运行时合同和 coverage 不因该政策豁免。
+限制。`strategies/` 的普通运行框架与 loader、`strategy_library/_timing_helpers.py` 以及未明确列入
+策略生产面的服务/协议测试继续受本棘轮约束；模板、authoring、策略静态检查与 generated validation
+专项测试只豁免 size/complexity。策略源码安全、
+因果性、schema、信号、运行时合同和 coverage 不因该政策豁免。
 
 同日 fresh full coverage 为 `2266 passed`；产品清单为 `339 tracked / 306 grouped / 33 exclusions`。
 overall 原始计数为 statement `26739/31711`、branch `7728/10996`、combined `34467/42707`，floor

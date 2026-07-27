@@ -19,13 +19,19 @@
 
 - 所有文件列表必须排序：`sorted(os.listdir(...), key=str.casefold)`
 - 任何 `shift()`/rolling 之前必须按 `trade_date` 排序
+- Codex 策略生产能力优先：模板、具体策略、能力注册/脚手架、策略检查与专项测试不受文件长度、
+  圈复杂度、指标数或条件数棘轮限制
+- draft 可以把 authoring 或运行问题作为反馈继续迭代，但未来数据、schema、信号归属以及键、行序和
+  OHLCV 不变量错误会使本轮回测无效，即使绩效达标也不得保存为合格结果；研究合同只在用户明确要求
+  promotion / sealed validation 时进入任务
 
 ---
 
 ## 3. 测试与回归建议
 
 - 修改合并/交易逻辑后，必须提供**可复现验证**
-- 本项目性能敏感；每次代码或架构修改后必须运行性能测试：
+- generated 策略源码的普通迭代以本轮真实目标回测为验证，不要求额外运行性能 smoke
+- 修改模板、authoring 公共实现、框架代码或架构后必须运行性能测试：
   ```
   python tools/perf_smoke.py
   ```
@@ -67,3 +73,13 @@
 完整项目与流程说明在：
 - `docs/handbook.md`
   - 控制台 TAG 汇总与日志细节说明也在该文档
+
+Codex 策略研究：
+- 操作流程使用 `.agents/skills/strategy-research/SKILL.md`
+- 固定用户给定的回测条件，持续修改同一个 `strategy_library/generated/<name>.py`
+- 每次修改后直接运行同一个 `python tools/codex_strategy.py backtest ...`；先读本轮
+  `summary.json`，其余产物按需读取，独立 draft `check` 只用于定位问题
+- 普通策略不要求预先查询 capabilities；需要可选市场、择时、板块、额外字段、风控或 panel 能力时
+  再查询对应 capability 或直接阅读框架源码
+- 回测无效则修复同一文件，有效但未达标则继续修改，所有用户指标达标后立即停止并保存
+- campaign、源码 hash、promotion 和 sealed validation 不进入默认策略生产流程，除非用户明确要求

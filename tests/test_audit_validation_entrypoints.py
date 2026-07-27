@@ -47,21 +47,57 @@ def test_strategy_implementations_are_exempt_from_maintainability_gates(path: st
 @pytest.mark.parametrize(
     "path",
     [
+        "app/strategy_validation/runner.py",
+        "app/strategy_validation_service.py",
         "strategies/static_check.py",
         "strategies/templates/template.py",
         "strategies/templates/runtime.py",
-        "strategy_library/_timing_helpers.py",
+        "strategies/authoring/scaffold.py",
+        "core/strategy_spec.py",
+        "tools/strategy_authoring/security.py",
+        "tools/codex_strategy.py",
+        "tools/agent_strategy_backtest.py",
+        "tests/test_strategy_authoring.py",
+        "tests/test_codex_strategy_runtime.py",
+        "tests/test_strategy_validation_service.py",
+    ],
+)
+def test_codex_strategy_production_surfaces_are_exempt_from_maintainability_gates(path: str) -> None:
+    assert maintainability_scope.is_codex_strategy_production_path(path) is True
+    assert maintainability_scope.is_gated_python_path(
+        path,
+        active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
+    ) is False
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "web/strategy_library/published/runtime_support.py",
         "core/strategy_library/generated/not_a_strategy.py",
         "tools/generated/strategy.py",
+        "strategies/base.py",
+        "strategies/strategy_loader.py",
+        "strategy_library/_timing_helpers.py",
+        "strategy_library/internal/deep/helper.py",
+        "tests/test_strategy_protocol.py",
     ],
 )
 def test_framework_and_arbitrary_paths_remain_in_maintainability_gates(path: str) -> None:
     assert maintainability_scope.is_strategy_implementation_path(path) is False
+    assert maintainability_scope.is_codex_strategy_production_path(path) is False
     assert maintainability_scope.is_gated_python_path(
         path,
         active_roots=audit_maintainability.ACTIVE_SOURCE_ROOTS,
     ) is True
+
+
+def test_maintainability_scope_policy_keeps_legacy_reason_alias() -> None:
+    policy = maintainability_scope.scope_policy()
+
+    assert policy["reason"] == policy["strategy_implementation_reason"]
+    assert policy["codex_strategy_production_exemptions"]
+    assert policy["codex_strategy_production_reason"]
 
 
 def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:

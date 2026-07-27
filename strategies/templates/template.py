@@ -1,6 +1,12 @@
 """AI_STRATEGY_CONTRACT
 
-Rule-first AI strategy template for V1 daily TopN backtests.
+Runnable rule-first reference strategy for V1 daily TopN backtests.
+
+AUTHORING_ENTRYPOINT:
+- Generate real candidates with `python tools/codex_strategy.py scaffold` after
+  querying `python tools/codex_strategy.py capabilities`.
+- This module deliberately contains a complete example for runtime regression;
+  its indicators, hypothesis, and dates are reference values, not defaults to copy.
 
 AI_EDITABLE_LAYOUT: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing
 
@@ -58,6 +64,7 @@ CAPABILITY_MAP:
   the standard hooks remain the simpler default.
 
 TOOL_MAP (common entry points, not a whitelist):
+- codex_strategy.py capabilities/scaffold/check: discover, generate, and gate candidates.
 - codex_strategy.py backtest/validate: canonical trusted-local execution entry.
 - codex_campaign.py: optional candidate/campaign state and shortlist tooling.
 - strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
@@ -114,7 +121,9 @@ from strategies.templates.runtime import create_template_runtime
 #   candidates to board members; use_board_timing filters new buys by board date.
 # - risk_control:
 #   Engine-level new-position scaling. Do not implement cash, holdings, or NAV
-#   state inside this strategy template.
+#   state inside this strategy template. Query nav_risk/drawdown_risk with
+#   `codex_strategy.py capabilities --id ...` for all thresholds and ratios;
+#   parsing truth remains in core/strategy_spec.py.
 STRATEGY_META = {
     "name": "template_rule_first_topn",
     "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
@@ -180,14 +189,10 @@ STRATEGY_DESCRIPTION = {
 }
 
 
-# Advisory authoring budgets used for static-check warnings, not runtime limits.
-# Codex may adjust or exceed them when the strategy rationale justifies it.
-STRATEGY_LIMITS = {
-    "max_indicators": 40,
-    "max_conditions": 12,
-    "max_rolling_window": 250,
-    "max_rolling_calls": 40,
-}
+# Optional advisory research notes, not runtime limits, intentionally empty in the reference.
+# Codex strategy production is not constrained by indicator count, code size,
+# rolling-call count, condition count, or cyclomatic complexity budgets.
+STRATEGY_LIMITS = {}
 
 
 def _declared_market_feature_columns() -> list[str]:

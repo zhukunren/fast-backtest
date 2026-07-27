@@ -2,44 +2,34 @@
 
 Status: active
 
-Last verified: 2026-07-14
+Last verified: 2026-07-27
 
-本目录只保留一个当前主动 agent 合同：Codex 直接读取完整仓库并负责候选生成、结果解释和迭代决策。
-确定性工具可以执行回测和记录研究状态，但不拥有决策权。
+Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检查、回测和落盘。默认策略生产、正式
+验证与 deprecated compatibility 是三条独立路径。
 
-## 当前唯一入口
+## 默认策略生产
 
-- `docs/agent/CODEX_ONLY_WORKFLOW.md` - canonical Codex-only 工作流；定义主命令、引擎可比性、campaign、冻结 shortlist、一次 sealed holdout 与 Bonferroni 门槛。
-- `tools/codex_strategy.py` - Codex 发起单候选 `backtest` / `validate` 的可信本地高性能入口；独立进程运行并支持 Joblib 全核并行。
-- `tools/codex_campaign.py` - Codex campaign `protocol-hash` / `init` / `status` / `freeze` 研究治理入口。
-- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md` - 底层单候选 runner 产物合同；不是主动 agent 入口。
-- `docs/validation/strategy_validation.md` - diagnostic validation 与 sealed holdout 的统计语义。
-- `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - `generated / validated / builtin` 写入与审批边界。
+- `.agents/skills/strategy-research/SKILL.md`：默认操作合同和停止条件。
+- `tools/codex_strategy.py backtest`：可信本地回测入口。
+- `strategies/templates/README.md`：策略接口、模板角色、按需能力和 A/B 口径。
+- `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`：底层 runner 的参数、阶段和产物合同。
 
-最短命令：
+普通循环不预加载正式研究治理。源码安全、敏感配置和输出隔离始终硬阻断；其它失败语义以 runner
+产物合同为准。
 
-```powershell
-$sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
-python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
-python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo --start-time 20240102 --end-time 20251231 --n-jobs auto --campaign-id demo_20260714 --candidate-id c001 --override portfolio.engine=legacy
-python tools/codex_campaign.py status --campaign-id demo_20260714
-```
+## 显式正式验证
 
-完整顺序、sealed protocol 示例和停止规则见 `CODEX_ONLY_WORKFLOW.md`。
+用户明确要求验证、晋级或 sealed holdout 时再读取：
 
-## 不可变合同
-
-- Codex 是唯一主动 agent；runner、CLI adapter、MCP server 和 campaign store 都是被动工具。
-- `legacy` 与 `broker` 是独立、受支持的引擎，结果不要求相等。
-- 候选比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
-- `broker_replay_full` 只作可选跨引擎观察，不是 parity gate。
-- 默认协议的 `diagnostic_first_half` / `diagnostic_second_half` 是可重复诊断窗口，不是 OOS。
-- 真正 sealed holdout 只能在 shortlist 冻结、候选源码冻结后运行一次。
-- sealed 统计门槛使用 `familywise_alpha / max_candidates`，不能按最终 shortlist 数量事后放宽。
+- `docs/agent/CODEX_ONLY_WORKFLOW.md`：正式研究治理、引擎可比性、campaign 和 sealed holdout。
+- `tools/codex_campaign.py`：protocol hash、候选预算、状态和 shortlist freeze。
+- `docs/validation/strategy_validation.md`：diagnostic 与 sealed holdout 的统计语义。
+- `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`：`generated / validated / builtin`
+  写入与审批边界。
 
 ## Deprecated Compatibility
 
-以下短索引、合同和实现保留给旧脚本、旧产物读取和定向兼容测试，不再是推荐入口：
+以下入口只用于旧脚本、旧产物读取和定向兼容测试：
 
 - `docs/agent/RUNBOOK.md`
 - `docs/agent/CLI_CONTRACT.md`
@@ -49,32 +39,19 @@ python tools/codex_campaign.py status --campaign-id demo_20260714
 - `python -m integrations.agent_runtime.cli ...`
 - `python -m integrations.agent_runtime.mcp_server ...`
 
-这些 surface 不得新增主动决策、候选记忆或晋级权威。历史设计由 Git 保存；活动树中的
-“未来 canonical path”“CLI first”或 OpenClaw 操作建议均已由 `CODEX_ONLY_WORKFLOW.md` 取代。
-退役 owner 是 `V1 architecture maintainers`，since 是 `2026-07-14`，复核与到期日期均为
-`2027-01-14`；日期到达后先复核外部消费者，不自动删除 callable compatibility 模块。
-
-## 兼容合同
-
-- `docs/agent/CLI_CONTRACT.md` - deprecated `agent_runtime` CLI payload 合同。
-- `docs/agent/MCP_CONTRACT.md` - deprecated MCP-style payload 合同。
+这些 surface 不得新增主动决策、候选记忆或晋级权威。兼容 owner 是
+`V1 architecture maintainers`，复核日期为 `2027-01-14`；到期先复核外部消费者，不自动删除模块。
 
 ## 推荐阅读顺序
 
 1. `AGENTS.md`
-2. `docs/handbook.md`
-3. `docs/agent/CODEX_ONLY_WORKFLOW.md`
-4. `strategies/templates/README.md`
-5. `docs/validation/strategy_validation.md`
-6. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+2. `.agents/skills/strategy-research/SKILL.md`
+3. 目标策略模块
+4. 按需读取 `strategies/templates/README.md`、框架源码或运行产物
+
+正式验证再读取 `docs/agent/CODEX_ONLY_WORKFLOW.md` 和 `docs/validation/strategy_validation.md`。
 
 ## 文档同步规则
 
-当 Codex 主入口、campaign 状态机、验证统计语义、engine 比较规则或晋级边界变化时，必须在同一轮同步：
-
-- `docs/agent/CODEX_ONLY_WORKFLOW.md`
-- `docs/agent/README.md`
-- `docs/validation/strategy_validation.md`
-- `docs/validation/README.md`
-- `docs/README.md`
-- `docs/handbook.md` 或 `README.md`（如果用户入口变化）
+默认策略循环变化时同步 `AGENTS.md`、skill、handbook、主 README 和模板索引。正式验证、campaign、
+engine 比较或晋级边界变化时，再同步 validation 与 promotion 文档；一次性计划不进入活动文档树。

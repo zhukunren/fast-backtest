@@ -14,6 +14,7 @@ from core.research_campaign import (
     complete_holdout,
     record_attempt,
     register_candidate,
+    resolve_campaign_db_path,
 )
 from core.research_identity import panel_data_identity, stable_hash, strategy_source_identity
 
@@ -49,6 +50,7 @@ class StrategyValidationService:
         campaign_id: str = "",
         candidate_id: str = "",
         campaign_db: str | Path | None = None,
+        promotion: bool = False,
     ) -> dict[str, object]:
         run_id = create_run_id()
         root_dir = (
@@ -60,17 +62,32 @@ class StrategyValidationService:
                 module=module,
             )
         )
-        root_dir.mkdir(parents=True, exist_ok=True)
-
-        preflight = build_validation_preflight(
-            module,
-            repo_root=Path(base_cfg.paths.repo_root),
-        )
         protocol_payload = protocol_to_dict(protocol)
         protocol_sha256 = stable_hash(protocol_payload)
-        source_identity = strategy_source_identity(module, repo_root=Path(base_cfg.paths.repo_root))
+        repo_root = Path(base_cfg.paths.repo_root)
         governance_spec = dict(protocol.research_governance)
+        explicit_campaign_db = str(campaign_db).strip() if campaign_db is not None else ""
+        protocol_campaign_db = str(governance_spec.get("campaign_db") or "").strip()
+        if explicit_campaign_db:
+            selected_campaign_db: str | Path | None = campaign_db
+            campaign_db_source = "argument"
+        elif protocol_campaign_db:
+            selected_campaign_db = protocol_campaign_db
+            campaign_db_source = "protocol"
+        else:
+            selected_campaign_db = DEFAULT_CAMPAIGN_DB
+            campaign_db_source = "default"
+        db_path = resolve_campaign_db_path(selected_campaign_db, repo_root=repo_root)
+        root_dir.mkdir(parents=True, exist_ok=True)
+
+        source_identity = strategy_source_identity(module, repo_root=repo_root)
         role = str(governance_spec.get("role") or "diagnostic").strip().casefold()
+        validation_profile = "promotion" if bool(promotion) or role == "sealed_holdout" else "draft"
+        preflight = build_validation_preflight(
+            module,
+            repo_root=repo_root,
+            profile=validation_profile,
+        )
         effective_campaign_id = str(campaign_id or governance_spec.get("campaign_id") or "").strip()
         effective_candidate_id = str(candidate_id or governance_spec.get("candidate_id") or "").strip()
         governance_issues: list[dict[str, str]] = []
@@ -102,9 +119,6 @@ class StrategyValidationService:
             preflight["issues"] = [*(preflight.get("issues") or []), *governance_issues]
             preflight["ok"] = False
             preflight["status"] = "fail"
-        db_path = Path(campaign_db or governance_spec.get("campaign_db") or DEFAULT_CAMPAIGN_DB)
-        if not db_path.is_absolute():
-            db_path = Path(base_cfg.paths.repo_root) / db_path
         campaign_snapshot: dict[str, object] = {}
         holdout_claimed = False
         if preflight.get("ok") and effective_campaign_id and effective_candidate_id:
@@ -137,6 +151,7 @@ class StrategyValidationService:
                     protocol=protocol,
                     case=case,
                     root_dir=root_dir,
+                    strict_contract=validation_profile == "promotion",
                 )
                 for case in protocol.cases
             }
@@ -152,6 +167,13 @@ class StrategyValidationService:
                     "overrides": {},
                     "stock_code_list": list(case.stock_code_list or ()),
                     "result": {},
+                    "contract_check": {
+                        "ok": None,
+                        "status": "not_evaluated",
+                        "strict": validation_profile == "promotion",
+                        "evaluated": False,
+                        "issues": [],
+                    },
                     "diagnostics": {},
                     "diagnostics_snapshot": {},
                     "artifacts": {"case_root": str(root_dir / "cases" / case.name)},
@@ -193,7 +215,17 @@ class StrategyValidationService:
                 if bool(payload.get("gate_required", True)) and isinstance(payload.get("result"), dict)
             ]
             numeric_p_values = [float(value) for value in p_values if value is not None]
-            corrected_alpha = float(campaign_snapshot["familywise_alpha"]) / int(campaign_snapshot["max_candidates"])
+            familywise_alpha = campaign_snapshot.get("familywise_alpha")
+            max_candidates = campaign_snapshot.get("max_candidates")
+            if (
+                not isinstance(familywise_alpha, (int, float))
+                or isinstance(familywise_alpha, bool)
+                or not isinstance(max_candidates, int)
+                or isinstance(max_candidates, bool)
+                or max_candidates < 1
+            ):
+                raise ValueError("campaign multiplicity settings are invalid")
+            corrected_alpha = float(familywise_alpha) / max_candidates
             worst_p_value = max(numeric_p_values) if numeric_p_values else None
             multiplicity_gate = {
                 "name": "sealed_holdout_bonferroni",
@@ -214,13 +246,20 @@ class StrategyValidationService:
                 "error": "" if worst_p_value is not None else "insufficient_daily_returns",
             }
             gate_results.append(multiplicity_gate)
-        verdict = build_verdict(case_results, gate_results, protocol, preflight=preflight)
+        verdict = build_verdict(
+            case_results,
+            gate_results,
+            protocol,
+            preflight=preflight,
+            require_strict_contract=validation_profile == "promotion",
+        )
         research_governance = {
             "role": role,
             "sealed_holdout": role == "sealed_holdout",
             "campaign_id": effective_campaign_id,
             "candidate_id": effective_candidate_id,
             "campaign_db": str(db_path),
+            "campaign_db_source": campaign_db_source,
             "campaign_status": campaign_snapshot.get("status") if campaign_snapshot else "",
             "sealed_protocol_sha256": (campaign_snapshot.get("sealed_protocol_sha256") if campaign_snapshot else ""),
             "protocol_sha256": protocol_sha256,
@@ -228,6 +267,7 @@ class StrategyValidationService:
             "familywise_alpha": campaign_snapshot.get("familywise_alpha") if campaign_snapshot else None,
             "multiplicity_gate": multiplicity_gate or {},
             "holdout_claimed": holdout_claimed,
+            "validation_profile": validation_profile,
         }
         if campaign_snapshot and effective_campaign_id and effective_candidate_id:
             record_attempt(

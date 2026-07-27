@@ -18,6 +18,8 @@ pytestmark = pytest.mark.unit
 
 
 GOOD_STRATEGY_SOURCE = '''
+from strategies.factory import create_strategy_class
+
 STRATEGY_META = {
     "name": "agent_demo",
     "hypothesis": "Positive close-open momentum can rank short-term continuation.",
@@ -39,7 +41,17 @@ def trade_function(df):
     buy_cond = (df["close"] > df["open"]).fillna(False)
     sell_cond = (df["close"] < df["open"]).fillna(False)
     return df
+
+Strategy = create_strategy_class(
+    trade_function=trade_function,
+    strategy_meta=STRATEGY_META,
+)
 '''
+
+MISSING_STRATEGY_EXPORT_SOURCE = GOOD_STRATEGY_SOURCE.split(
+    "\nStrategy = create_strategy_class(",
+    maxsplit=1,
+)[0]
 
 
 def _patch_roots(monkeypatch, tmp_path: Path) -> None:
@@ -70,7 +82,7 @@ def test_agent_strategy_backtest_rejects_non_generated_strategy_by_default(tmp_p
     assert result["codex_override_allowed"] is True
 
 
-def test_agent_strategy_backtest_static_failure_skips_runtime(tmp_path, monkeypatch) -> None:
+def test_draft_static_diagnostics_do_not_block_framework(tmp_path, monkeypatch) -> None:
     _patch_roots(monkeypatch, tmp_path)
     strategy_path = tmp_path / "strategy_library" / "generated" / "bad.py"
     strategy_path.parent.mkdir(parents=True)
@@ -82,7 +94,7 @@ def test_agent_strategy_backtest_static_failure_skips_runtime(tmp_path, monkeypa
     monkeypatch.setattr(
         agent_strategy_backtest,
         "_load_runtime_deps",
-        lambda: pytest.fail("runtime should not run after static check failure"),
+        lambda: (_ for _ in ()).throw(RuntimeError("draft reached framework")),
     )
 
     result = agent_strategy_backtest.run_agent_strategy_backtest(
@@ -93,13 +105,270 @@ def test_agent_strategy_backtest_static_failure_skips_runtime(tmp_path, monkeypa
     )
 
     assert result["ok"] is False
-    assert result["status"] == "static_check_failed"
+    assert result["status"] == "framework_import_failed"
+    assert result["request"]["static_check_profile"] == "draft"
+    assert result["static_check"]["ok"] is True
+    assert result["static_check"]["diagnostics_ok"] is False
     assert any(
         issue["code"] == "forbidden_global_config"
         for report in result["static_check"]["reports"]
         for issue in report["issues"]
     )
     assert (tmp_path / "run" / "summary.json").exists()
+
+
+def test_incomplete_candidate_reaches_draft_framework_but_promotion_blocks(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "missing_export.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
+
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_ for _ in ()).throw(RuntimeError("draft reached framework")),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.missing_export",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+
+    assert result["ok"] is False
+    assert result["status"] == "framework_import_failed"
+    assert result["request"]["static_check_profile"] == "draft"
+    assert result["static_check"]["profile"] == "draft"
+    assert result["static_check"]["strict_authoring"] is False
+
+    promotion_result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.missing_export",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "promotion_run",
+        promotion_check=True,
+    )
+
+    request = json.loads(
+        (tmp_path / "promotion_run" / "request.json").read_text(encoding="utf-8")
+    )
+    static_artifact = json.loads(
+        (tmp_path / "promotion_run" / "static_check.json").read_text(encoding="utf-8")
+    )
+    assert promotion_result["status"] == "promotion_check_failed"
+    assert promotion_result["failure_stage"] == "promotion_check"
+    assert any(
+        issue["code"] == "missing_strategy_export"
+        for report in promotion_result["static_check"]["reports"]
+        for issue in report["issues"]
+    )
+    assert request["static_check_profile"] == "promotion"
+    assert request["legacy_static_check"] is False
+    assert static_artifact["profile"] == "promotion"
+    assert static_artifact["skipped"] is False
+
+
+def test_allow_outside_generated_keeps_draft_profile(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "custom" / "outside_candidate.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
+
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_ for _ in ()).throw(RuntimeError("outside draft reached framework")),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.custom.outside_candidate",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        allow_outside_generated=True,
+    )
+
+    assert result["status"] == "framework_import_failed"
+    assert result["precheck"]["allow_outside_generated"] is True
+    assert result["request"]["static_check_profile"] == "draft"
+    assert result["static_check"]["profile"] == "draft"
+
+
+def test_explicit_legacy_static_profile_is_recorded_and_reaches_runtime(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "custom" / "legacy_candidate.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
+
+    def _fake_get_config(*, reload=False):
+        return SimpleNamespace(reload=reload)
+
+    def _fake_run(*args, **kwargs):
+        raise RuntimeError("legacy profile reached runtime")
+
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_fake_get_config, _fake_run),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.custom.legacy_candidate",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        allow_outside_generated=True,
+        legacy_static_check=True,
+    )
+
+    assert result["status"] == "runtime_exception"
+    assert result["reason"] == "legacy profile reached runtime"
+    assert result["request"]["legacy_static_check"] is True
+    assert result["request"]["static_check_profile"] == "legacy"
+    assert result["static_check"]["ok"] is True
+    assert result["static_check"]["profile"] == "legacy"
+    assert result["static_check"]["strict_authoring"] is False
+
+
+def test_skip_static_check_is_a_distinct_recorded_debug_profile(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "debug_candidate.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
+
+    def _fake_get_config(*, reload=False):
+        return SimpleNamespace(reload=reload)
+
+    def _fake_run(*args, **kwargs):
+        raise RuntimeError("debug profile reached runtime")
+
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_fake_get_config, _fake_run),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.debug_candidate",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        skip_static_check=True,
+    )
+
+    static_artifact = json.loads((tmp_path / "run" / "static_check.json").read_text(encoding="utf-8"))
+    assert result["status"] == "runtime_exception"
+    assert result["request"]["static_check_profile"] == "skipped"
+    assert result["static_check"] == static_artifact
+    assert static_artifact["profile"] == "skipped"
+    assert static_artifact["skipped"] is True
+
+
+def test_skip_static_check_cannot_bypass_source_security(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "unsafe_debug.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text("import pathlib\n", encoding="utf-8")
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: pytest.fail("unsafe source must not reach framework"),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.unsafe_debug",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        skip_static_check=True,
+    )
+
+    assert result["status"] == "security_check_failed"
+    assert result["failure_stage"] == "security"
+    assert result["static_check"]["profile"] == "skipped"
+    assert result["static_check"]["security"]["status"] == "fail"
+
+
+def test_compile_failure_is_recorded_before_framework(tmp_path, monkeypatch) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "compile_bad.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        "def trade_function(df):\n    return dict(value=1, value=2)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: pytest.fail("compile failure must not reach framework"),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.compile_bad",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+
+    assert result["status"] == "compile_failed"
+    assert result["failure_stage"] == "compile"
+    assert result["error_type"] == "SyntaxError"
+    assert (tmp_path / "run" / "summary.json").is_file()
+    assert (tmp_path / "run" / "static_check.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected_status", "expected_stage"),
+    [
+        ("load_strategy.import: top-level boom", "import_failed", "import"),
+        ("load_strategy.loader: Strategy is invalid", "loader_failed", "loader"),
+    ],
+)
+def test_framework_load_failures_preserve_stage(
+    reason,
+    expected_status,
+    expected_stage,
+    tmp_path,
+    monkeypatch,
+) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "load_bad.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
+
+    def _fake_get_config(*, reload=False):
+        return SimpleNamespace(reload=reload)
+
+    def _fake_run(*args, **kwargs):
+        return SimpleNamespace(
+            ctx=SimpleNamespace(
+                run_id="load-failed",
+                tag_log_path="",
+                run_meta_dir=tmp_path / "run" / "runtime" / "run_meta",
+                meta={"extra": {"status": "failed", "reason": reason}},
+            ),
+            strategy=None,
+            result=None,
+        )
+
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_fake_get_config, _fake_run),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.load_bad",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+
+    assert result["status"] == expected_status
+    assert result["failure_stage"] == expected_stage
+    assert result["reason"] == reason
+    assert result["stages"]["framework"]["status"] == "fail"
 
 
 def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objective(tmp_path, monkeypatch) -> None:
@@ -246,6 +515,10 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
 
     assert result["ok"] is True
     assert result["run_id"] == "run-001"
+    assert result["request"]["static_check_profile"] == "draft"
+    assert result["static_check"]["profile"] == "draft"
+    assert result["static_check"]["strict_authoring"] is False
+    assert result["promotion_ready"] is False
     assert result["metrics"]["cum_return"] == pytest.approx(4.25)
     assert result["objective"]["passed"] is True
     assert result["contract_check"]["status"] == "pass"
@@ -275,6 +548,128 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert (tmp_path / "run" / "contract_check.json").exists()
     assert (tmp_path / "run" / "protocol.json").exists()
     assert (tmp_path / "run" / "objective.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("contract_ok", "expected_status", "expected_promotion_ready"),
+    [
+        (True, "completed", True),
+        (False, "promotion_contract_failed", False),
+    ],
+)
+def test_promotion_runtime_contract_controls_result_and_artifacts(
+    contract_ok,
+    expected_status,
+    expected_promotion_ready,
+    tmp_path,
+    monkeypatch,
+) -> None:
+    _patch_roots(monkeypatch, tmp_path)
+    strategy_path = tmp_path / "strategy_library" / "generated" / "promotion_demo.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text("Strategy = object()\n", encoding="utf-8")
+
+    def _promotion_static_check(path, *, profile):
+        assert Path(path) == strategy_path
+        assert profile == "promotion"
+        return {
+            "ok": True,
+            "blocking_ok": True,
+            "diagnostics_ok": True,
+            "profile": "promotion",
+            "strict_authoring": True,
+            "static_diagnostics_blocking": True,
+            "skipped": False,
+            "reports": [],
+            "compile": {"ok": True, "status": "pass"},
+            "security": {"ok": True, "status": "pass"},
+            "blocking_issues": [],
+            "promotion_ready": True,
+        }
+
+    def _contract_check(strategy, *, strict):
+        assert strict is True
+        return {
+            "ok": contract_ok,
+            "status": "pass" if contract_ok else "fail",
+            "strict": True,
+            "issues": (
+                []
+                if contract_ok
+                else [
+                    {
+                        "severity": "error",
+                        "code": "missing_hypothesis",
+                        "message": "promotion hypothesis is required",
+                    }
+                ]
+            ),
+        }
+
+    result_payload = SimpleNamespace(
+        mode="curve",
+        final_net_value=1.25,
+        max_drawdown=0.10,
+        signal_stock_count=3,
+        duration_sec=0.1,
+        actual_segment_trade_count=4,
+        actual_segment_avg_trade_return=0.02,
+        actual_segment_win_rate=0.5,
+        stage_timings_or_empty=lambda: {},
+    )
+
+    def _fake_get_config(*, reload=False):
+        return SimpleNamespace(reload=reload)
+
+    def _fake_run(*args, **kwargs):
+        return SimpleNamespace(
+            ctx=SimpleNamespace(
+                run_id="promotion-run",
+                tag_log_path="",
+                run_meta_dir=tmp_path / "run" / "runtime" / "run_meta",
+                meta={
+                    "audit": {"status": "pass"},
+                    "robustness": {"status": "pass"},
+                },
+            ),
+            strategy=object(),
+            result=result_payload,
+        )
+
+    monkeypatch.setattr(agent_strategy_backtest, "run_static_check", _promotion_static_check)
+    monkeypatch.setattr(agent_strategy_backtest, "_contract_check_from_strategy", _contract_check)
+    monkeypatch.setattr(
+        agent_strategy_backtest,
+        "_load_runtime_deps",
+        lambda: (_fake_get_config, _fake_run),
+    )
+
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.promotion_demo",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+        promotion_check=True,
+        min_return=0.0,
+    )
+
+    summary = json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))
+    stages = json.loads(
+        (tmp_path / "run" / "execution_stages.json").read_text(encoding="utf-8")
+    )
+    assert result["status"] == expected_status
+    assert result["ok"] is contract_ok
+    assert result["promotion_ready"] is expected_promotion_ready
+    assert result["contract_check"]["ok"] is contract_ok
+    assert stages["promotion_contract"]["status"] == ("pass" if contract_ok else "fail")
+    assert summary["status"] == expected_status
+    assert summary["promotion_ready"] is expected_promotion_ready
+    if contract_ok:
+        assert result["failure_stage"] == ""
+        assert result["failure_code"] == ""
+    else:
+        assert result["failure_stage"] == "promotion_contract"
+        assert result["failure_code"] == "promotion_contract_failed"
 
 
 def test_agent_strategy_backtest_suggestion_iterates_when_objective_fails() -> None:
@@ -316,6 +711,31 @@ def test_agent_strategy_backtest_strict_contract_rejects_legacy_meta() -> None:
     assert suggestion["suggested_next_action"] == "fix_contract"
     assert "decision" not in suggestion
     assert "next_action" not in suggestion
+
+
+def test_agent_strategy_backtest_cli_exposes_one_explicit_static_profile() -> None:
+    parser = agent_strategy_backtest.build_arg_parser()
+    required = [
+        "--module",
+        "strategy_library.generated.legacy_candidate",
+        "--start-time",
+        "20240101",
+        "--end-time",
+        "20240131",
+    ]
+
+    args = parser.parse_args([*required, "--legacy-static-check"])
+
+    assert args.legacy_static_check is True
+    assert args.skip_static_check is False
+    assert args.promotion is False
+    promotion_args = parser.parse_args([*required, "--promotion"])
+    assert promotion_args.promotion is True
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args([*required, "--legacy-static-check", "--skip-static-check"])
+    assert exc_info.value.code == 2
+    with pytest.raises(SystemExit):
+        parser.parse_args([*required, "--promotion", "--legacy-static-check"])
 
 
 def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsys) -> None:

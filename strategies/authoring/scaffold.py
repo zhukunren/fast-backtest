@@ -1,0 +1,431 @@
+"""Compose neutral strategy scaffolds from profile and capability contracts."""
+from __future__ import annotations
+
+import ast
+import hashlib
+import keyword
+import pprint
+import re
+from pathlib import Path
+from typing import Any, Iterable
+
+from .capabilities import (
+    REGISTRY_VERSION,
+    SUPPORTED_PROFILES,
+    capability_payload,
+    resolve_capabilities,
+)
+
+
+SCAFFOLD_SCHEMA_VERSION = "1.0"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+GENERATED_STRATEGY_DIR = PROJECT_ROOT / "strategy_library" / "generated"
+SKELETON_DIR = Path(__file__).resolve().parent / "skeletons"
+
+_SAFE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+_BASE_FIELDS = ["trade_date", "stock_code", "open", "high", "low", "close", "volume"]
+
+
+def _validate_strategy_name(name: str) -> str:
+    normalized = str(name or "").strip()
+    if not _SAFE_NAME_RE.fullmatch(normalized) or keyword.iskeyword(normalized):
+        raise ValueError(
+            "Strategy name must be a lowercase Python module identifier, start with a letter, "
+            "and contain at most 80 letters, digits, or underscores"
+        )
+    return normalized
+
+
+def _resolve_output_path(name: str, output_path: str | Path | None) -> Path:
+    root = Path(GENERATED_STRATEGY_DIR).resolve()
+    if output_path is None:
+        target = root / f"{name}.py"
+    else:
+        requested = Path(output_path)
+        target = requested if requested.is_absolute() else root / requested
+        target = target.resolve()
+
+    if target.suffix.casefold() != ".py":
+        raise ValueError("Strategy scaffold output must be a .py file")
+    if target.name != f"{name}.py":
+        raise ValueError(f"Output filename must match the strategy name: {name}.py")
+    try:
+        relative = target.relative_to(root)
+    except ValueError:
+        raise ValueError(f"Strategy scaffold output must stay inside {root}") from None
+    if len(relative.parts) != 1:
+        raise ValueError("Strategy scaffold output must be a direct child of strategy_library/generated")
+    return target
+
+
+def _profile_name(profile: str) -> str:
+    normalized = str(profile or "").strip().casefold()
+    if normalized not in SUPPORTED_PROFILES:
+        raise ValueError(f"Unknown strategy profile {profile!r}; expected {list(SUPPORTED_PROFILES)}")
+    return normalized
+
+
+def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any]:
+    sort_column = "factor_value" if profile == "factor" else "candidate_priority"
+    required_fields = list(_BASE_FIELDS)
+    meta: dict[str, Any] = {
+        "name": name,
+        "hypothesis": "",
+        "required_fields": required_fields,
+        "universe_assumption": {},
+        "validation": {},
+        "expected_market_regimes": [],
+        "sort_spec": [f"-{sort_column}"],
+        "portfolio_num_j": 1,
+        "portfolio_num_i": 1,
+    }
+
+    if "research_contract" in selected:
+        meta.update(
+            {
+                "hypothesis": "__REQUIRED__",
+                "universe_assumption": {
+                    "source": "__REQUIRED__",
+                    "locked": "__REQUIRED__",
+                    "notes": "__REQUIRED__",
+                },
+                "validation": {
+                    "train_period": ["__REQUIRED__", "__REQUIRED__"],
+                    "test_period": ["__REQUIRED__", "__REQUIRED__"],
+                },
+                "expected_market_regimes": ["__REQUIRED__"],
+            }
+        )
+
+    if "extra_price_columns" in selected:
+        meta["price_columns"] = ["__REQUIRED__"]
+        required_fields.append("__REQUIRED__")
+
+    use_market_features = bool(selected.intersection({"market_rank", "market_breadth"}))
+    meta["use_market_features"] = use_market_features
+    meta["market_rank_specs"] = (
+        [
+            {
+                "feature_col": "__REQUIRED__",
+                "rank_col": "__REQUIRED__",
+                "pct_col": "__REQUIRED__",
+                "count_col": "__REQUIRED__",
+                "ascending": "__REQUIRED__",
+            }
+        ]
+        if "market_rank" in selected
+        else []
+    )
+    meta["market_aggregate_specs"] = (
+        [
+            {
+                "source_col": "__REQUIRED__",
+                "output_col": "__REQUIRED__",
+                "agg": "__REQUIRED__",
+            }
+        ]
+        if "market_breadth" in selected
+        else []
+    )
+    meta["market_feature_passthrough_cols"] = (
+        ["__REQUIRED__"] if "market_passthrough" in selected else []
+    )
+
+    meta["use_index_timing"] = "index_timing" in selected
+    if "index_timing" in selected:
+        meta["index_code"] = "__REQUIRED__"
+        meta["index_timing_columns"] = [
+            "trade_date",
+            "close",
+            "volume",
+            "amount",
+            "high",
+            "low",
+            "open",
+        ]
+
+    board_enabled = bool(selected.intersection({"board_membership", "board_timing"}))
+    meta["use_board_timing"] = "board_timing" in selected
+    meta["require_board_member"] = "board_membership" in selected
+    meta["board_index_codes"] = ["__REQUIRED__"] if board_enabled else []
+    if "board_timing" in selected:
+        meta["board_timing_columns"] = [
+            "trade_date",
+            "close",
+            "volume",
+            "open",
+            "high",
+            "low",
+        ]
+
+    risk: dict[str, Any] = {
+        "enable_nv": "nav_risk" in selected,
+        "enable_dd": "drawdown_risk" in selected,
+    }
+    if "nav_risk" in selected:
+        risk.update(
+            {
+                "nv_warn": "__REQUIRED__",
+                "nv_danger": "__REQUIRED__",
+                "nv_clear": "__REQUIRED__",
+                "nv_ratios": ["__REQUIRED__", "__REQUIRED__", "__REQUIRED__", "__REQUIRED__"],
+            }
+        )
+    if "drawdown_risk" in selected:
+        risk.update(
+            {
+                "warn_dd": "__REQUIRED__",
+                "danger_dd": "__REQUIRED__",
+                "lock_dd": "__REQUIRED__",
+                "dd_ratios": ["__REQUIRED__", "__REQUIRED__", "__REQUIRED__", "__REQUIRED__"],
+            }
+        )
+    meta["risk_control"] = risk
+    return meta
+
+
+def _strategy_semantics(profile: str, selected: set[str]) -> dict[str, Any]:
+    semantics: dict[str, Any] = {
+        "strategy_type": profile,
+        "market": "A_share",
+        "timeframe": "daily",
+    }
+    if "research_contract" in selected:
+        semantics.update(
+            {
+                "holding_period": "__REQUIRED__",
+                "primary_signals": ["__REQUIRED__"],
+                "risk_profile": "__REQUIRED__",
+            }
+        )
+    return semantics
+
+
+def _strategy_description(selected: set[str]) -> dict[str, str]:
+    if "research_contract" not in selected:
+        return {}
+    return {
+        "entry": "__REQUIRED__",
+        "exit": "__REQUIRED__",
+        "ranking": "__REQUIRED__",
+        "market_features": "__REQUIRED__",
+        "risk": "__REQUIRED__",
+        "data_assumptions": "__REQUIRED__",
+    }
+
+
+def _strategy_limits() -> dict[str, int]:
+    # Complexity budgets are opt-in research notes, not an authoring ceiling.
+    return {}
+
+
+def _market_hooks(selected: set[str], profile: str) -> str:
+    market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
+    if not market_enabled:
+        return '''def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+    return df.loc[:, ["trade_date", "stock_code"]].copy()'''
+
+    profile_enricher = {
+        "rule": "feature_engine",
+        "factor": "factor_engine",
+        "panel": "stock_feature_engine",
+    }[profile]
+    panel_note = (
+        "    # The framework calls this market-feature hook once per stock, even for a panel profile.\n"
+        if profile == "panel"
+        else ""
+    )
+    return f'''def _declared_market_source_columns() -> list[str]:
+    columns: list[str] = []
+    for item in STRATEGY_META.get("market_rank_specs", []) or []:
+        column = str(item.get("feature_col", "")).strip()
+        if column:
+            columns.append(column)
+    for item in STRATEGY_META.get("market_aggregate_specs", []) or []:
+        column = str(item.get("source_col", "")).strip()
+        if column:
+            columns.append(column)
+    columns.extend(STRATEGY_META.get("market_feature_passthrough_cols", []) or [])
+    return list(dict.fromkeys(str(column).strip() for column in columns if str(column).strip()))
+
+
+def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+    # <editable id="market_feature_sources">
+    raise NotImplementedError(
+        "__REQUIRED__: produce every declared rank, aggregate, and passthrough source column"
+    )
+    # </editable>
+
+
+def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+{panel_note}    out = {profile_enricher}(df)
+    out = market_feature_sources(out)
+    columns = ["trade_date", "stock_code", *_declared_market_source_columns()]
+    missing = sorted(set(columns) - set(out.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"market_feature_sources() missing declared columns: {{missing}}")
+    return out.loc[:, columns].copy()'''
+
+
+def _timing_hooks(selected: set[str]) -> str:
+    if "index_timing" in selected:
+        index_hook = '''def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+    # <editable id="index_timing">
+    raise NotImplementedError("__REQUIRED__: implement a causal aligned index timing signal")
+    # </editable>'''
+    else:
+        index_hook = '''def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+    return pd.Series(True, index=index_df.index, dtype=bool)'''
+
+    if "board_timing" in selected:
+        board_hook = '''def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+    # <editable id="board_timing">
+    raise NotImplementedError("__REQUIRED__: implement a causal aligned board timing signal")
+    # </editable>'''
+    else:
+        board_hook = '''def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+    return pd.Series(True, index=board_df.index, dtype=bool)'''
+    return f"{index_hook}\n\n\n{board_hook}"
+
+
+def _literal(value: Any) -> str:
+    return pprint.pformat(value, width=100, sort_dicts=False)
+
+
+def _read_skeleton(name: str) -> str:
+    path = SKELETON_DIR / name
+    return path.read_text(encoding="utf-8").rstrip()
+
+
+def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> str:
+    selected = set(capabilities)
+    base = _read_skeleton("base.py.tmpl")
+    profile_hooks = _read_skeleton(f"{profile}.py.tmpl")
+    panel_profile = profile == "panel"
+    panel_features_enabled = "panel_features" in selected
+    panel_signals_enabled = "panel_signals" in selected
+    panel_wiring = []
+    if panel_features_enabled:
+        panel_wiring.append("    build_panel_features=build_panel_features,")
+    if panel_signals_enabled:
+        panel_wiring.append("    build_panel_signals=build_panel_signals,")
+    replacements = {
+        "{{PROFILE}}": profile,
+        "{{REGISTRY_VERSION}}": REGISTRY_VERSION,
+        "{{CAPABILITY_LIST}}": ", ".join(capabilities),
+        "{{EXTRA_IMPORTS}}": (
+            "from trading.signal_guardrails import finalize_signals"
+            if panel_signals_enabled
+            else ""
+        ),
+        "{{STRATEGY_META}}": _literal(_strategy_meta(name, profile, selected)),
+        "{{STRATEGY_SEMANTICS}}": _literal(_strategy_semantics(profile, selected)),
+        "{{STRATEGY_DESCRIPTION}}": _literal(_strategy_description(selected)),
+        "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
+        "{{PROFILE_HOOKS}}": profile_hooks,
+        "{{PANEL_FEATURE_HOOK}}": (
+            _read_skeleton("panel_features.py.tmpl") if panel_features_enabled else ""
+        ),
+        "{{PANEL_SIGNAL_HOOK}}": (
+            _read_skeleton("panel_signals.py.tmpl") if panel_signals_enabled else ""
+        ),
+        "{{MARKET_HOOKS}}": _market_hooks(selected, profile),
+        "{{TIMING_HOOKS}}": _timing_hooks(selected),
+        "{{PANEL_WIRING}}": "\n".join(panel_wiring) if panel_profile else "",
+    }
+    rendered = base
+    for token, value in replacements.items():
+        rendered = rendered.replace(token, value)
+    unresolved = sorted(set(re.findall(r"\{\{[A-Z_]+\}\}", rendered)), key=str.casefold)
+    if unresolved:
+        raise RuntimeError(f"Unresolved scaffold template tokens: {unresolved}")
+    rendered = rendered.rstrip() + "\n"
+    ast.parse(rendered, filename=f"{name}.py")
+    return rendered
+
+
+def _recipe_paths(capabilities: tuple[str, ...]) -> list[str]:
+    recipes: set[str] = set()
+    for capability_id in capabilities:
+        record = capability_payload(capability_id)
+        raw_recipes = record.get("recipes") or [record.get("recipe", "")]
+        if isinstance(raw_recipes, str):
+            raw_recipes = [raw_recipes]
+        if isinstance(raw_recipes, (list, tuple, set)):
+            recipes.update(
+                str(recipe).strip()
+                for recipe in raw_recipes
+                if str(recipe).strip()
+            )
+    return sorted(recipes, key=str.casefold)
+
+
+def scaffold_strategy(
+    name: str,
+    profile: str = "rule",
+    capabilities: Iterable[str] | str | None = (),
+    excluded_capabilities: Iterable[str] | str | None = (),
+    output_path: str | Path | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Generate one neutral strategy module and return its reproducible manifest."""
+    strategy_name = _validate_strategy_name(name)
+    normalized_profile = _profile_name(profile)
+    resolved_capabilities = resolve_capabilities(
+        normalized_profile,
+        capabilities,
+        excluded_capabilities,
+    )
+    target = _resolve_output_path(strategy_name, output_path)
+    source = _render_strategy(strategy_name, normalized_profile, resolved_capabilities)
+
+    if not isinstance(force, bool):
+        raise TypeError("force must be a bool")
+    existed = target.exists()
+    if existed and not force:
+        raise FileExistsError(f"Strategy scaffold already exists: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode = "w" if force else "x"
+    with target.open(mode, encoding="utf-8", newline="\n") as handle:
+        handle.write(source)
+
+    module_name = f"strategy_library.generated.{strategy_name}"
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    manifest = {
+        "schema_version": SCAFFOLD_SCHEMA_VERSION,
+        "registry_version": REGISTRY_VERSION,
+        "name": strategy_name,
+        "profile": normalized_profile,
+        "module": module_name,
+        "capabilities": list(resolved_capabilities),
+        "excluded_capabilities": list(
+            sorted(
+                {
+                    str(item).strip().casefold()
+                    for item in (
+                        excluded_capabilities.split(",")
+                        if isinstance(excluded_capabilities, str)
+                        else excluded_capabilities or ()
+                    )
+                    if str(item).strip()
+                },
+                key=str.casefold,
+            )
+        ),
+        "recipes": _recipe_paths(resolved_capabilities),
+        "placeholders": ["__REQUIRED__", "NotImplementedError"],
+        "generated_file": target.name,
+        "sha256": digest,
+    }
+    return {
+        "schema_version": SCAFFOLD_SCHEMA_VERSION,
+        "status": "overwritten" if existed else "created",
+        "created": not existed,
+        "overwritten": existed,
+        "path": str(target),
+        "module": module_name,
+        "manifest": manifest,
+    }
+
+
+__all__ = ["GENERATED_STRATEGY_DIR", "SCAFFOLD_SCHEMA_VERSION", "scaffold_strategy"]

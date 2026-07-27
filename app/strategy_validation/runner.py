@@ -94,6 +94,38 @@ def _serialize_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _strategy_contract_check(strategy: Any, *, strict: bool) -> dict[str, Any]:
+    if strategy is None:
+        return {
+            "ok": None,
+            "status": "not_evaluated",
+            "strict": bool(strict),
+            "evaluated": False,
+            "issues": [],
+        }
+    try:
+        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+
+        strategy_spec, _risk_cfg = get_strategy_runtime_specs(module=strategy)
+        report = dict(validate_strategy_contract(strategy_spec, strict=bool(strict)))
+        report["evaluated"] = True
+        return report
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "fail",
+            "strict": bool(strict),
+            "evaluated": True,
+            "issues": [
+                {
+                    "severity": "error",
+                    "code": "strategy_contract_validation_failed",
+                    "message": f"{type(exc).__name__}: {exc}",
+                }
+            ],
+        }
+
+
 def run_validation_case(
     *,
     session: ValidationSession,
@@ -102,6 +134,7 @@ def run_validation_case(
     protocol: StrategyValidationProtocol,
     case: StrategyValidationCase,
     root_dir: Path,
+    strict_contract: bool = False,
 ) -> dict[str, Any]:
     case_root = root_dir / "cases" / case.name
     defaults_overrides = ensure_dict(protocol.defaults.get("overrides"), label="protocol.defaults.overrides")
@@ -136,6 +169,10 @@ def run_validation_case(
     error_reason = ""
     if outcome.result is None:
         error_reason = read_session_meta_reason(meta, default="backtest_session_failed")
+    contract_check = _strategy_contract_check(
+        getattr(outcome, "strategy", None),
+        strict=bool(strict_contract),
+    )
 
     return {
         "name": case.name,
@@ -150,6 +187,7 @@ def run_validation_case(
         "overrides": _serialize_mapping(merged_overrides),
         "stock_code_list": list(case.stock_code_list or ()),
         "result": _result_payload(outcome.result),
+        "contract_check": contract_check,
         "diagnostics": diagnostics_report,
         "diagnostics_snapshot": diagnostics_snapshot,
         "artifacts": {

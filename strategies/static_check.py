@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -61,7 +63,25 @@ LEGACY_SIGNAL_WRITER_FUNCTIONS = {
     "_finalize_panel_signals",
     "_apply_guardrails",
 }
+CAPABILITY_HOOKS = {
+    "use_market_features": "build_market_features",
+    "use_index_timing": "build_time_ok",
+    "use_board_timing": "build_board_time_ok",
+}
+TEMPLATE_STRATEGY_NAMES = {
+    "template_rule_first_topn",
+    "template_causal_momentum_factor_topn",
+}
+TEMPLATE_HYPOTHESES = {
+    "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
+    "Causally normalized medium-term momentum can rank same-day TopN candidates.",
+}
 EDITABLE_OPEN_RE = re.compile(r"<editable\s+id=[\"']([^\"']+)[\"']")
+AUTHORING_PLACEHOLDER_RE = re.compile(r"__REQUIRED__|<required(?:\s+[^>]*)?>", re.IGNORECASE)
+EVAL_SIGNAL_WRITE_RE = re.compile(
+    r"(?:^|[;\n])\s*(direction|buy_signal_raw|sell_signal_raw|buy_signal|sell_signal|next_up_limit_ok)\s*=",
+    re.IGNORECASE,
+)
 
 
 def _read_source(path: Path) -> str:
@@ -113,17 +133,108 @@ def _subscript_column_name(node: ast.AST) -> str | None:
     return None
 
 
-def _target_signal_columns(target: ast.AST) -> set[str]:
-    columns: set[str] = set()
-    nodes = [target]
+def _signal_column_tokens(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value} if node.value in STANDARD_SIGNAL_COLUMNS else set()
+    if isinstance(node, ast.Name) and node.id in STANDARD_SIGNAL_CONSTANTS:
+        return {node.id}
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        columns: set[str] = set()
+        for item in node.elts:
+            columns.update(_signal_column_tokens(item))
+        return columns
+    return set()
+
+
+def _target_signal_columns(target: ast.AST, *, aliases: set[str]) -> set[str]:
     if isinstance(target, (ast.Tuple, ast.List)):
-        nodes.extend(target.elts)
-    for node in ast.walk(target):
-        if isinstance(node, ast.Subscript):
-            col = _subscript_column_name(node)
-            if col in STANDARD_SIGNAL_COLUMNS or col in STANDARD_SIGNAL_CONSTANTS:
-                columns.add(str(col))
+        columns: set[str] = set()
+        for item in target.elts:
+            columns.update(_target_signal_columns(item, aliases=aliases))
+        return columns
+    if not isinstance(target, ast.Subscript):
+        return set()
+
+    if isinstance(target.value, ast.Attribute) and target.value.attr in {"loc", "at"}:
+        if not _expression_is_dataframe(
+            target.value.value,
+            aliases=aliases,
+            dataframe_functions=set(),
+        ):
+            return set()
+        selector = target.slice
+        if isinstance(selector, ast.Tuple) and len(selector.elts) >= 2:
+            return _signal_column_tokens(selector.elts[1])
+        return set()
+    if not _expression_is_dataframe(
+        target.value,
+        aliases=aliases,
+        dataframe_functions=set(),
+    ):
+        return set()
+    return _signal_column_tokens(target.slice)
+
+
+def _dict_signal_keys(node: ast.AST) -> set[str]:
+    if not isinstance(node, ast.Dict):
+        return set()
+    columns: set[str] = set()
+    for key in node.keys:
+        if key is not None:
+            columns.update(_signal_column_tokens(key))
     return columns
+
+
+def _dict_signal_values(node: ast.AST) -> set[str]:
+    if not isinstance(node, ast.Dict):
+        return set()
+    columns: set[str] = set()
+    for value in node.values:
+        columns.update(_signal_column_tokens(value))
+    return columns
+
+
+def _keyword_value(node: ast.Call, name: str) -> ast.AST | None:
+    for keyword in node.keywords:
+        if keyword.arg == name:
+            return keyword.value
+    return None
+
+
+def _call_signal_columns(node: ast.Call, *, aliases: set[str]) -> set[str]:
+    if not isinstance(node.func, ast.Attribute) or not _expression_is_dataframe(
+        node.func.value,
+        aliases=aliases,
+        dataframe_functions=set(),
+    ):
+        return set()
+    call_name = _call_name(node)
+    if call_name == "assign":
+        columns = {
+            str(keyword.arg)
+            for keyword in node.keywords
+            if keyword.arg in STANDARD_SIGNAL_COLUMNS
+        }
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                columns.update(_dict_signal_keys(keyword.value))
+        return columns
+
+    if call_name == "insert":
+        column_node = node.args[1] if len(node.args) >= 2 else _keyword_value(node, "column")
+        return set() if column_node is None else _signal_column_tokens(column_node)
+
+    if call_name == "eval":
+        expression = node.args[0] if node.args else _keyword_value(node, "expr")
+        if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
+            return {match.group(1) for match in EVAL_SIGNAL_WRITE_RE.finditer(expression.value)}
+        return set()
+
+    if call_name == "rename":
+        columns_mapping = _keyword_value(node, "columns")
+        return set() if columns_mapping is None else _dict_signal_values(columns_mapping)
+
+    return set()
 
 
 def _function_scope_by_node(tree: ast.AST) -> dict[ast.AST, str]:
@@ -207,14 +318,19 @@ def _centered_rolling_issue(
     }
 
 
-def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
+def _find_future_data_calls(
+    tree: ast.AST,
+    *,
+    path: str,
+    strict_authoring: bool = False,
+) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     scopes = _function_scope_by_node(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         legacy_writer = scopes.get(node, "") in LEGACY_SIGNAL_WRITER_FUNCTIONS
-        severity = "warning" if legacy_writer else "error"
+        severity = "warning" if legacy_writer and not strict_authoring else "error"
         call_name = _call_name(node)
         for issue in (
             _future_period_issue(
@@ -235,28 +351,33 @@ def _find_future_data_calls(tree: ast.AST, *, path: str) -> list[dict[str, str]]
     return issues
 
 
-def _find_standard_signal_writes(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
+def _find_standard_signal_writes(
+    tree: ast.AST,
+    *,
+    path: str,
+    strict_authoring: bool = False,
+) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
-    scopes = _function_scope_by_node(tree)
-    for node in ast.walk(tree):
-        targets: list[ast.AST] = []
-        if isinstance(node, ast.Assign):
-            targets = list(node.targets)
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        elif isinstance(node, ast.AugAssign):
-            targets = [node.target]
-        if not targets:
-            continue
-        func_name = scopes.get(node, "")
-        legacy_writer = func_name in LEGACY_SIGNAL_WRITER_FUNCTIONS
-        columns: set[str] = set()
-        for target in targets:
-            columns.update(_target_signal_columns(target))
-        if columns:
+    for func, nodes, aliases in _dataframe_function_scopes(tree):
+        for node in nodes:
+            targets: list[ast.AST] = []
+            if isinstance(node, ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            elif isinstance(node, ast.AugAssign):
+                targets = [node.target]
+            columns: set[str] = set()
+            for target in targets:
+                columns.update(_target_signal_columns(target, aliases=aliases))
+            if isinstance(node, ast.Call):
+                columns.update(_call_signal_columns(node, aliases=aliases))
+            if not columns:
+                continue
+            legacy_writer = func.name in LEGACY_SIGNAL_WRITER_FUNCTIONS
             issues.append(
                 {
-                    "severity": "warning" if legacy_writer else "error",
+                    "severity": "warning" if legacy_writer and not strict_authoring else "error",
                     "code": "legacy_standard_signal_write" if legacy_writer else "direct_standard_signal_write",
                     "message": (
                         f"{path}:{getattr(node, 'lineno', '?')} writes standard signal columns outside guardrails: "
@@ -309,6 +430,1173 @@ def _literal_dict_by_name(tree: ast.AST, name: str) -> dict[str, Any]:
     return {}
 
 
+def _named_assignment_value(tree: ast.AST, name: str) -> tuple[bool, ast.AST | None]:
+    containers: list[list[ast.stmt]] = [list(getattr(tree, "body", []))]
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.ClassDef) and node.name == "Strategy":
+            containers.append(node.body)
+    for body in containers:
+        for node in body:
+            if isinstance(node, ast.Assign):
+                if any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+                    return True, node.value
+            elif isinstance(node, ast.AnnAssign):
+                if isinstance(node.target, ast.Name) and node.target.id == name:
+                    return True, node.value
+    return False, None
+
+
+def _literal_dict_status(tree: ast.AST, name: str) -> tuple[str, dict[str, Any]]:
+    found, value_node = _named_assignment_value(tree, name)
+    if not found:
+        return "missing", {}
+    if value_node is None:
+        return "nonliteral", {}
+    try:
+        value = ast.literal_eval(value_node)
+    except Exception:
+        return "nonliteral", {}
+    if not isinstance(value, dict):
+        return "nonliteral", {}
+    return "ok", value
+
+
+def _strategy_meta_flag(
+    meta: dict[str, Any],
+    key: str,
+    *,
+    default: bool = False,
+) -> bool | None:
+    if key not in meta:
+        return default
+    value = meta.get(key)
+    if isinstance(value, bool):
+        return value
+    token = str(value).strip().casefold()
+    if token in {"1", "true", "yes", "y", "on"}:
+        return True
+    if token in {"0", "false", "no", "n", "off"}:
+        return False
+    return None
+
+
+def _authoring_function_defs(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    for node in getattr(tree, "body", []):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions[node.name] = node
+        elif isinstance(node, ast.ClassDef) and node.name == "Strategy":
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    functions[item.name] = item
+    return functions
+
+
+def _module_function_defs(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {
+        node.name: node
+        for node in getattr(tree, "body", [])
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _module_assignment_values(tree: ast.AST, name: str) -> list[ast.AST | None]:
+    values: list[ast.AST | None] = []
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            values.append(node.value)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            values.append(node.value)
+        elif (
+            isinstance(node, ast.AugAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            values.append(None)
+    return values
+
+
+def _class_assignment_values(class_node: ast.ClassDef, name: str) -> list[ast.AST | None]:
+    values: list[ast.AST | None] = []
+    for node in class_node.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            values.append(node.value)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            values.append(node.value)
+        elif (
+            isinstance(node, ast.AugAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            values.append(None)
+    return values
+
+
+def _hook_placeholder_reason(func: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    body = list(func.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        if isinstance(body[0].value.value, str):
+            body = body[1:]
+    if not body or all(isinstance(node, ast.Pass) for node in body):
+        return "pass"
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Raise):
+            continue
+        exc = node.exc
+        if isinstance(exc, ast.Name) and exc.id == "NotImplementedError":
+            return "NotImplementedError"
+        if isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id == "NotImplementedError":
+            return "NotImplementedError"
+    return ""
+
+
+def _attribute_path(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _attribute_path(node.value)
+        return f"{prefix}.{node.attr}" if prefix else node.attr
+    return ""
+
+
+def _module_non_import_binding_names(tree: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for node in getattr(tree, "body", []):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            names.update(
+                target.id
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            )
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
+def _strategy_export(tree: ast.AST) -> tuple[str, ast.AST | None]:
+    exports: list[tuple[str, ast.AST]] = []
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.ClassDef) and node.name == "Strategy":
+            exports.append(("class", node))
+            continue
+        value: ast.AST | None = None
+        targets: list[ast.AST] = []
+        if isinstance(node, ast.Assign):
+            value = node.value
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign):
+            value = node.value
+            targets = [node.target]
+        if value is not None and any(
+            isinstance(target, ast.Name) and target.id == "Strategy"
+            for target in targets
+        ):
+            exports.append(("factory" if isinstance(value, ast.Call) else "invalid", value))
+    if not exports:
+        return "missing", None
+    if len(exports) != 1:
+        return "multiple", None
+    return exports[0]
+
+
+def _imported_symbol_paths(
+    tree: ast.AST,
+    *,
+    module: str,
+    symbol: str,
+    before: ast.AST | None = None,
+) -> set[str]:
+    paths: set[str] = set()
+    parent_module, _, child_module = module.rpartition(".")
+    before_line = int(getattr(before, "lineno", 0)) if before is not None else 0
+    for node in getattr(tree, "body", []):
+        if before_line and int(getattr(node, "lineno", 0)) >= before_line:
+            continue
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == module:
+            for imported in node.names:
+                if imported.name == symbol:
+                    paths.add(imported.asname or imported.name)
+        elif isinstance(node, ast.Import):
+            for imported in node.names:
+                if imported.name == module:
+                    prefix = imported.asname or module
+                    paths.add(f"{prefix}.{symbol}")
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == parent_module
+        ):
+            for imported in node.names:
+                if imported.name == child_module:
+                    prefix = imported.asname or imported.name
+                    paths.add(f"{prefix}.{symbol}")
+    rebound_names = _module_non_import_binding_names(tree)
+    return {
+        path
+        for path in paths
+        if path.split(".", maxsplit=1)[0] not in rebound_names
+    }
+
+
+def _direct_factory_paths(
+    tree: ast.AST,
+    *,
+    before: ast.AST | None = None,
+) -> set[str]:
+    return _imported_symbol_paths(
+        tree,
+        module="strategies.factory",
+        symbol="create_strategy_class",
+        before=before,
+    )
+
+
+def _template_runtime_factory_paths(
+    tree: ast.AST,
+    *,
+    before: ast.AST | None = None,
+) -> set[str]:
+    return _imported_symbol_paths(
+        tree,
+        module="strategies.templates.runtime",
+        symbol="create_template_runtime",
+        before=before,
+    )
+
+
+def _base_strategy_paths(
+    tree: ast.AST,
+    *,
+    before: ast.AST | None = None,
+) -> set[str]:
+    return _imported_symbol_paths(
+        tree,
+        module="strategies.base",
+        symbol="BaseStrategy",
+        before=before,
+    )
+
+
+def _class_function_defs(
+    class_node: ast.ClassDef,
+) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {
+        node.name: node
+        for node in class_node.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _class_assignment_names(class_node: ast.ClassDef) -> set[str]:
+    names: set[str] = set()
+    for node in class_node.body:
+        if isinstance(node, ast.Assign):
+            names.update(
+                target.id
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            )
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
+def _class_assignment_value(class_node: ast.ClassDef, name: str) -> ast.AST | None:
+    for node in class_node.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            return node.value
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            return node.value
+    return None
+
+
+def _module_literal_dict(tree: ast.AST, name: str) -> dict[str, Any] | None:
+    for node in getattr(tree, "body", []):
+        value: ast.AST | None = None
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            value = node.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            value = node.value
+        if value is None:
+            continue
+        try:
+            parsed = ast.literal_eval(value)
+        except Exception:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def _class_strategy_meta_matches_contract(
+    class_node: ast.ClassDef,
+    *,
+    tree: ast.AST,
+    meta: dict[str, Any],
+) -> bool:
+    value = _class_assignment_value(class_node, "STRATEGY_META")
+    if isinstance(value, ast.Name) and value.id == "STRATEGY_META":
+        return _module_literal_dict(tree, "STRATEGY_META") == meta
+    if value is None:
+        return False
+    try:
+        parsed = ast.literal_eval(value)
+    except Exception:
+        return False
+    return isinstance(parsed, dict) and parsed == meta
+
+
+def _strategy_factory_kind(
+    node: ast.Call,
+    *,
+    direct_factory_paths: set[str] | None = None,
+    template_runtime_verified: bool,
+) -> str:
+    path = _attribute_path(node.func)
+    if path in (direct_factory_paths or set()):
+        return "direct"
+    if path == "_RUNTIME.create_strategy_class" and template_runtime_verified:
+        return "template_runtime"
+    return ""
+
+
+def _is_named_symbol(node: ast.AST, expected: str) -> bool:
+    return isinstance(node, ast.Name) and node.id == expected
+
+
+def _is_module_function_reference(
+    node: ast.AST | None,
+    module_functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+) -> bool:
+    return isinstance(node, ast.Name) and node.id in module_functions
+
+
+def _module_function_reference_node(
+    node: ast.AST | None,
+    module_functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    if isinstance(node, ast.Name):
+        return module_functions.get(node.id)
+    return None
+
+
+def _template_runtime_contract_issues(
+    tree: ast.AST,
+    *,
+    module_functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    path: str,
+) -> list[dict[str, str]]:
+    runtime_values = _module_assignment_values(tree, "_RUNTIME")
+    runtime_value = runtime_values[0] if len(runtime_values) == 1 else None
+    valid_runtime_binding = len(runtime_values) == 1
+
+    if not valid_runtime_binding:
+        return [
+            {
+                "severity": "error",
+                "code": "template_runtime_binding_count_invalid",
+                "message": (
+                    f"{path}: _RUNTIME must be assigned exactly once from the imported "
+                    "create_template_runtime()"
+                ),
+            }
+        ]
+
+    if not isinstance(runtime_value, ast.Call):
+        return [
+            {
+                "severity": "error",
+                "code": "unverifiable_template_runtime",
+                "message": (
+                    f"{path}: _RUNTIME must come from an imported "
+                    "strategies.templates.runtime.create_template_runtime()"
+                ),
+            }
+        ]
+    valid_runtime_factory = (
+        _attribute_path(runtime_value.func)
+        in _template_runtime_factory_paths(tree, before=runtime_value)
+    )
+    if not valid_runtime_factory:
+        return [
+            {
+                "severity": "error",
+                "code": "unverifiable_template_runtime",
+                "message": (
+                    f"{path}: _RUNTIME must come from an imported "
+                    "strategies.templates.runtime.create_template_runtime()"
+                ),
+            }
+        ]
+
+    if runtime_value.args or any(keyword.arg is None for keyword in runtime_value.keywords):
+        return [
+            {
+                "severity": "error",
+                "code": "dynamic_template_runtime_wiring",
+                "message": (
+                    f"{path}: create_template_runtime() requires explicit keyword wiring"
+                ),
+            }
+        ]
+
+    keyword_names = [
+        keyword.arg
+        for keyword in runtime_value.keywords
+        if keyword.arg is not None
+    ]
+    duplicate_names = sorted(
+        {name for name in keyword_names if keyword_names.count(name) > 1},
+        key=str.casefold,
+    )
+    keyword_values = {
+        keyword.arg: keyword.value
+        for keyword in runtime_value.keywords
+        if keyword.arg is not None
+    }
+    required_bindings = {
+        "strategy_meta",
+        "build_strategy_signals",
+        "build_market_features_hook",
+        "build_index_timing_signal",
+        "build_board_timing_signal",
+    }
+    missing_bindings = sorted(required_bindings - set(keyword_values), key=str.casefold)
+    unexpected_bindings = sorted(set(keyword_values) - required_bindings, key=str.casefold)
+    if missing_bindings or duplicate_names or unexpected_bindings:
+        return [
+            {
+                "severity": "error",
+                "code": "template_runtime_hook_not_wired",
+                "message": (
+                    f"{path}: create_template_runtime() wiring must be explicit and exact; "
+                    f"missing={missing_bindings}, duplicate={duplicate_names}, "
+                    f"unexpected={unexpected_bindings}"
+                ),
+            }
+        ]
+
+    invalid_bindings = sorted(
+        name
+        for name, value in keyword_values.items()
+        if not (
+            _is_named_symbol(value, "STRATEGY_META")
+            if name == "strategy_meta"
+            else _is_module_function_reference(value, module_functions)
+        )
+    )
+    if invalid_bindings:
+        return [
+            {
+                "severity": "error",
+                "code": "template_runtime_binding_invalid",
+                "message": (
+                    f"{path}: create_template_runtime() has unverifiable bindings: "
+                    f"{invalid_bindings}"
+                ),
+            }
+        ]
+    return []
+
+
+def _verified_direct_factory_trade_function_name(tree: ast.AST) -> str:
+    export_kind, export_node = _strategy_export(tree)
+    if export_kind != "factory" or not isinstance(export_node, ast.Call):
+        return ""
+    if _strategy_factory_kind(
+        export_node,
+        direct_factory_paths=_direct_factory_paths(tree, before=export_node),
+        template_runtime_verified=False,
+    ) != "direct":
+        return ""
+    if export_node.args or any(keyword.arg is None for keyword in export_node.keywords):
+        return ""
+    keyword_values = {
+        keyword.arg: keyword.value
+        for keyword in export_node.keywords
+        if keyword.arg is not None
+    }
+    trade_value = keyword_values.get("trade_function")
+    meta_value = keyword_values.get("strategy_meta")
+    module_functions = _module_function_defs(tree)
+    if meta_value is None or not _is_named_symbol(meta_value, "STRATEGY_META"):
+        return ""
+    trade_function = _module_function_reference_node(trade_value, module_functions)
+    if trade_function is None:
+        return ""
+    return trade_function.name
+
+
+def _invalid_strategy_meta_schema_issue(*, path: str, message: str) -> dict[str, str]:
+    detail = " ".join(str(message or "").split())
+    if not detail:
+        detail = "schema validation failed"
+    return {
+        "severity": "error",
+        "code": "invalid_strategy_meta_schema",
+        "message": f"{path}: invalid literal STRATEGY_META: {detail}",
+    }
+
+
+def _risk_control_contract_issues(risk_spec: Any, *, path: str) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+
+    dd_thresholds = (
+        float(risk_spec.lock_dd),
+        float(risk_spec.danger_dd),
+        float(risk_spec.warn_dd),
+    )
+    if not all(math.isfinite(value) for value in dd_thresholds) or not (
+        dd_thresholds[0] <= dd_thresholds[1] <= dd_thresholds[2] <= 0.0
+    ):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "invalid_risk_thresholds",
+                "message": (
+                    f"{path}: risk_control drawdown thresholds must be finite and ordered "
+                    "lock_dd <= danger_dd <= warn_dd <= 0"
+                ),
+            }
+        )
+
+    nv_thresholds = (
+        float(risk_spec.nv_clear),
+        float(risk_spec.nv_danger),
+        float(risk_spec.nv_warn),
+    )
+    if not all(math.isfinite(value) for value in nv_thresholds) or not (
+        0.0 <= nv_thresholds[0] <= nv_thresholds[1] <= nv_thresholds[2]
+    ):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "invalid_risk_thresholds",
+                "message": (
+                    f"{path}: risk_control NAV thresholds must be finite and ordered "
+                    "0 <= nv_clear <= nv_danger <= nv_warn"
+                ),
+            }
+        )
+
+    ratio_groups = (
+        ("dd_ratios", risk_spec.dd_ratios),
+        ("nv_ratios", risk_spec.nv_ratios),
+    )
+    for field, raw_ratios in ratio_groups:
+        ratios = tuple(float(value) for value in raw_ratios)
+        if not all(math.isfinite(value) and value >= 0.0 for value in ratios):
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "invalid_risk_ratios",
+                    "message": f"{path}: risk_control.{field} values must be finite and non-negative",
+                }
+            )
+
+    return issues
+
+
+def _strict_validation_period(
+    validation: dict[str, Any],
+    *,
+    keys: tuple[str, ...],
+    label: str,
+    path: str,
+) -> tuple[tuple[date, date] | None, list[dict[str, str]]]:
+    raw: Any = None
+    for key in keys:
+        if key in validation:
+            raw = validation.get(key)
+            break
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None, []
+
+    parsed: list[date] = []
+    for value in raw:
+        token = value if isinstance(value, str) else ""
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", token):
+            return None, [
+                {
+                    "severity": "error",
+                    "code": f"invalid_{label}_period",
+                    "message": (
+                        f"{path}: STRATEGY_META.validation {label} period dates "
+                        "must use YYYY-MM-DD"
+                    ),
+                }
+            ]
+        try:
+            parsed.append(date.fromisoformat(token))
+        except ValueError:
+            return None, [
+                {
+                    "severity": "error",
+                    "code": f"invalid_{label}_period",
+                    "message": (
+                        f"{path}: STRATEGY_META.validation {label} period contains "
+                        f"an invalid calendar date: {token}"
+                    ),
+                }
+            ]
+
+    if parsed[0] > parsed[1]:
+        return None, [
+            {
+                "severity": "error",
+                "code": f"invalid_{label}_period",
+                "message": (
+                    f"{path}: STRATEGY_META.validation {label} period must satisfy "
+                    "start <= end"
+                ),
+            }
+        ]
+    return (parsed[0], parsed[1]), []
+
+
+def _strict_validation_contract_issues(
+    strategy_spec: Any,
+    *,
+    path: str,
+) -> list[dict[str, str]]:
+    validation = strategy_spec.validation
+    if not isinstance(validation, dict):
+        return []
+    train_period, train_issues = _strict_validation_period(
+        validation,
+        keys=("train_period", "in_sample_period", "is_period"),
+        label="train",
+        path=path,
+    )
+    test_period, test_issues = _strict_validation_period(
+        validation,
+        keys=("test_period", "out_of_sample_period", "oos_period"),
+        label="test",
+        path=path,
+    )
+    issues = [*train_issues, *test_issues]
+    if (
+        train_period is not None
+        and test_period is not None
+        and train_period[1] >= test_period[0]
+    ):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "overlapping_validation_periods",
+                "message": (
+                    f"{path}: validation periods must satisfy train_end < test_start"
+                ),
+            }
+        )
+    return issues
+
+
+def _strict_strategy_meta_schema_issues(meta: dict[str, Any], *, path: str) -> list[dict[str, str]]:
+    try:
+        from types import SimpleNamespace
+
+        from core.exceptions import ConfigurationError, StrategyError
+        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+    except Exception:
+        return [
+            _invalid_strategy_meta_schema_issue(
+                path=path,
+                message="runtime strategy schema validator is unavailable",
+            )
+        ]
+
+    try:
+        strategy_spec, risk_spec = get_strategy_runtime_specs(
+            module=SimpleNamespace(STRATEGY_META=meta)
+        )
+        contract_report = validate_strategy_contract(strategy_spec, strict=True)
+    except (ConfigurationError, StrategyError) as exc:
+        return [_invalid_strategy_meta_schema_issue(path=path, message=str(exc))]
+    except Exception:
+        return [
+            _invalid_strategy_meta_schema_issue(
+                path=path,
+                message="unexpected failure while validating strategy metadata",
+            )
+        ]
+
+    issues = [
+        {
+            "severity": "error",
+            "code": str(issue.get("code") or "invalid_strategy_contract"),
+            "message": f"{path}: {str(issue.get('message') or 'invalid strategy research contract')}",
+        }
+        for issue in contract_report.get("issues", [])
+    ]
+    issues.extend(_strict_validation_contract_issues(strategy_spec, path=path))
+    issues.extend(_risk_control_contract_issues(risk_spec, path=path))
+    return issues
+
+
+def _find_strict_authoring_issues(
+    tree: ast.AST,
+    *,
+    source: str,
+    path: str,
+) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    module_meta_values = _module_assignment_values(tree, "STRATEGY_META")
+    if len(module_meta_values) > 1:
+        issues.append(
+            {
+                "severity": "error",
+                "code": "multiple_strategy_meta_bindings",
+                "message": f"{path}: module STRATEGY_META must be assigned exactly once",
+            }
+        )
+    meta_status, meta = _literal_dict_status(tree, "STRATEGY_META")
+    if meta_status != "ok":
+        code = "missing_strategy_meta" if meta_status == "missing" else "nonliteral_strategy_meta"
+        issues.append(
+            {
+                "severity": "error",
+                "code": code,
+                "message": f"{path}: strict authoring requires a literal STRATEGY_META dictionary",
+            }
+        )
+
+    if AUTHORING_PLACEHOLDER_RE.search(source):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "unresolved_authoring_placeholder",
+                "message": f"{path}: unresolved __REQUIRED__/<required> authoring placeholder",
+            }
+        )
+
+    if meta_status == "ok":
+        issues.extend(_strict_strategy_meta_schema_issues(meta, path=path))
+        for flag in (*CAPABILITY_HOOKS, "require_board_member"):
+            if flag in meta and _strategy_meta_flag(meta, flag) is None:
+                issues.append(
+                    {
+                        "severity": "error",
+                        "code": "invalid_capability_flag",
+                        "message": f"{path}: STRATEGY_META.{flag} is not a valid boolean token",
+                    }
+                )
+        for field in ("portfolio_num_j", "portfolio_num_i", "top_n"):
+            if field not in meta:
+                continue
+            value = meta.get(field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                issues.append(
+                    {
+                        "severity": "error",
+                        "code": "invalid_authoring_integer_literal",
+                        "message": (
+                            f"{path}: STRATEGY_META.{field} must be a positive integer literal"
+                        ),
+                    }
+                )
+        if (
+            _strategy_meta_flag(meta, "require_board_member") is True
+            and not _board_codes_configured(
+                meta.get("board_index_codes", meta.get("board_index_code", []))
+            )
+        ):
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "board_membership_requires_explicit_board_codes",
+                    "message": (
+                        f"{path}: require_board_member=True requires non-empty "
+                        "STRATEGY_META['board_index_codes']"
+                    ),
+                }
+            )
+        strategy_name = str(meta.get("name", "")).strip()
+        hypothesis = str(meta.get("hypothesis", "")).strip()
+        if strategy_name in TEMPLATE_STRATEGY_NAMES or strategy_name.casefold().startswith("template_"):
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "template_strategy_identity",
+                    "message": f"{path}: replace template strategy name {strategy_name!r}",
+                }
+            )
+        if hypothesis in TEMPLATE_HYPOTHESES:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "template_strategy_hypothesis",
+                    "message": f"{path}: replace the template hypothesis with the candidate's research hypothesis",
+                }
+            )
+
+    functions = _authoring_function_defs(tree)
+    module_functions = _module_function_defs(tree)
+    export_kind, export_node = _strategy_export(tree)
+    factory_call = export_node if isinstance(export_node, ast.Call) else None
+    strategy_class = export_node if isinstance(export_node, ast.ClassDef) else None
+    class_functions = (
+        _class_function_defs(strategy_class)
+        if strategy_class is not None
+        else {}
+    )
+    runtime_factory_syntax = bool(
+        factory_call is not None
+        and _attribute_path(factory_call.func) == "_RUNTIME.create_strategy_class"
+    )
+    runtime_contract_issues = (
+        _template_runtime_contract_issues(
+            tree,
+            module_functions=module_functions,
+            path=path,
+        )
+        if runtime_factory_syntax
+        else []
+    )
+    issues.extend(runtime_contract_issues)
+    factory_kind = (
+        ""
+        if factory_call is None
+        else _strategy_factory_kind(
+            factory_call,
+            direct_factory_paths=_direct_factory_paths(tree, before=factory_call),
+            template_runtime_verified=(
+                runtime_factory_syntax and not runtime_contract_issues
+            ),
+        )
+    )
+    recognized_factory_call = bool(factory_kind)
+    factory_keyword_values: dict[str, ast.AST] = {}
+    if recognized_factory_call and factory_call is not None:
+        factory_keyword_values = {
+            keyword.arg: keyword.value
+            for keyword in factory_call.keywords
+            if keyword.arg is not None
+        }
+    factory_keyword_names = {
+        name
+        for name, value in factory_keyword_values.items()
+        if not (isinstance(value, ast.Constant) and value.value is None)
+    }
+    has_dynamic_keywords = bool(
+        factory_call is not None
+        and recognized_factory_call
+        and (
+            bool(factory_call.args)
+            or any(keyword.arg is None for keyword in factory_call.keywords)
+        )
+    )
+    required_hooks = {"trade_function"}
+    if meta_status == "ok":
+        for flag, hook_name in CAPABILITY_HOOKS.items():
+            if _strategy_meta_flag(meta, flag) is True:
+                required_hooks.add(hook_name)
+                if (
+                    export_kind != "class"
+                    and hook_name not in module_functions
+                    and hook_name not in factory_keyword_names
+                    and factory_kind != "template_runtime"
+                    and not has_dynamic_keywords
+                ):
+                    issues.append(
+                        {
+                            "severity": "error",
+                            "code": "capability_hook_missing",
+                            "message": f"{path}: {flag}=True requires callable hook {hook_name}()",
+                        }
+                    )
+
+        market_specs = meta.get("market_rank_specs", []) or []
+        aggregate_specs = meta.get("market_aggregate_specs", []) or []
+        passthrough_cols = meta.get("market_feature_passthrough_cols", []) or []
+        if _strategy_meta_flag(meta, "use_market_features") is False and (
+            market_specs or aggregate_specs or passthrough_cols
+        ):
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "disabled_market_features_have_specs",
+                    "message": (
+                        f"{path}: market feature specs/passthrough columns require "
+                        "use_market_features=True"
+                    ),
+                }
+            )
+
+    required_hooks.update(
+        name
+        for name in OPTIONAL_PANEL_HOOKS
+        if name in functions or name in factory_keyword_names
+    )
+    required_hook_functions: dict[
+        str,
+        ast.FunctionDef | ast.AsyncFunctionDef,
+    ] = {}
+    for hook_name in required_hooks:
+        func = functions.get(hook_name)
+        value = factory_keyword_values.get(hook_name)
+        resolved_function = _module_function_reference_node(value, module_functions)
+        if resolved_function is not None:
+            func = resolved_function
+        if func is not None:
+            required_hook_functions[hook_name] = func
+    for hook_name in sorted(required_hooks, key=str.casefold):
+        func = required_hook_functions.get(hook_name)
+        if func is None:
+            continue
+        reason = _hook_placeholder_reason(func)
+        if reason:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "unimplemented_authoring_hook",
+                    "message": f"{path}:{func.lineno} required hook {hook_name}() contains {reason}",
+                }
+            )
+
+    required_function_names = {
+        func.name
+        for func in required_hook_functions.values()
+    }
+    for function_name, func in sorted(module_functions.items(), key=lambda item: item[0].casefold()):
+        if function_name in required_function_names:
+            continue
+        if _hook_placeholder_reason(func) == "NotImplementedError":
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "unimplemented_module_function",
+                    "message": f"{path}:{func.lineno} module function {function_name}() raises NotImplementedError",
+                }
+            )
+
+    if export_kind == "missing":
+        issues.append(
+            {
+                "severity": "error",
+                "code": "missing_strategy_export",
+                "message": f"{path}: strict authoring requires a module-level Strategy export",
+            }
+        )
+    elif export_kind == "invalid" and isinstance(export_node, ast.Call):
+        issues.append(
+            {
+                "severity": "error",
+                "code": "unverifiable_strategy_export",
+                "message": f"{path}: Strategy factory call cannot be statically verified",
+            }
+        )
+    elif export_kind == "invalid":
+        issues.append(
+            {
+                "severity": "error",
+                "code": "invalid_strategy_export",
+                "message": (
+                    f"{path}: Strategy must be class Strategy(BaseStrategy) or a recognized "
+                    "create_strategy_class() result"
+                ),
+            }
+        )
+    elif export_kind == "multiple":
+        issues.append(
+            {
+                "severity": "error",
+                "code": "multiple_strategy_exports",
+                "message": f"{path}: Strategy must have exactly one module-level binding",
+            }
+        )
+    elif export_kind == "factory" and not recognized_factory_call:
+        issues.append(
+            {
+                "severity": "error",
+                "code": "unverifiable_strategy_export",
+                "message": f"{path}: Strategy factory call cannot be statically verified",
+            }
+        )
+    elif strategy_class is not None:
+        base_strategy_paths = _base_strategy_paths(tree, before=strategy_class)
+        valid_base = any(
+            _attribute_path(base) in base_strategy_paths
+            for base in strategy_class.bases
+        )
+        if not valid_base:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "invalid_strategy_class_base",
+                    "message": f"{path}: class Strategy must directly inherit the imported BaseStrategy",
+                }
+            )
+        class_meta_values = _class_assignment_values(strategy_class, "STRATEGY_META")
+        if len(class_meta_values) > 1:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "multiple_strategy_class_meta_bindings",
+                    "message": (
+                        f"{path}: class Strategy.STRATEGY_META must be assigned exactly once"
+                    ),
+                }
+            )
+        class_meta_value = _class_assignment_value(strategy_class, "STRATEGY_META")
+        if class_meta_value is None:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "missing_strategy_class_meta",
+                    "message": f"{path}: class Strategy must expose class-level STRATEGY_META",
+                }
+            )
+        elif meta_status != "ok" or not _class_strategy_meta_matches_contract(
+            strategy_class,
+            tree=tree,
+            meta=meta,
+        ):
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "invalid_strategy_class_meta",
+                    "message": (
+                        f"{path}: class Strategy.STRATEGY_META must be a literal contract "
+                        "or the matching module STRATEGY_META"
+                    ),
+                }
+            )
+        missing_class_hooks = sorted(
+            required_hooks - set(class_functions),
+            key=str.casefold,
+        )
+        if missing_class_hooks:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "strategy_class_hook_missing",
+                    "message": f"{path}: class Strategy missing required hooks: {missing_class_hooks}",
+                }
+            )
+    elif has_dynamic_keywords:
+        issues.append(
+            {
+                "severity": "error",
+                "code": "dynamic_strategy_factory_wiring",
+                "message": (
+                    f"{path}: Strategy factory positional/**kwargs wiring cannot be "
+                    "statically verified"
+                ),
+            }
+        )
+
+    if factory_kind == "direct":
+        wired_hooks = {"trade_function", "strategy_meta", *required_hooks}
+        wired_hooks.update(
+            name
+            for name in OPTIONAL_PANEL_HOOKS
+            if name in module_functions or name in factory_keyword_values
+        )
+        missing_wiring = sorted(wired_hooks - factory_keyword_names, key=str.casefold)
+        if missing_wiring and not has_dynamic_keywords:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "strategy_factory_hook_not_wired",
+                    "message": f"{path}: create_strategy_class() missing explicit wiring: {missing_wiring}",
+                }
+            )
+        invalid_bindings = sorted(
+            name
+            for name in wired_hooks & set(factory_keyword_values)
+            if not (
+                _is_named_symbol(factory_keyword_values[name], "STRATEGY_META")
+                if name == "strategy_meta"
+                else _is_module_function_reference(
+                    factory_keyword_values[name],
+                    module_functions,
+                )
+            )
+        )
+        if invalid_bindings:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "strategy_factory_binding_invalid",
+                    "message": (
+                        f"{path}: create_strategy_class() has unverifiable or mismatched "
+                        f"bindings: {invalid_bindings}"
+                    ),
+                }
+            )
+    elif factory_kind == "template_runtime":
+        local_panel_hooks = {
+            name
+            for name in OPTIONAL_PANEL_HOOKS
+            if name in module_functions
+        }
+        missing_wiring = sorted(local_panel_hooks - factory_keyword_names, key=str.casefold)
+        if missing_wiring and not has_dynamic_keywords:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "strategy_factory_hook_not_wired",
+                    "message": f"{path}: _RUNTIME.create_strategy_class() missing panel wiring: {missing_wiring}",
+                }
+            )
+        panel_bindings = local_panel_hooks | (
+            set(OPTIONAL_PANEL_HOOKS) & set(factory_keyword_values)
+        )
+        invalid_bindings = sorted(
+            name
+            for name in panel_bindings & set(factory_keyword_values)
+            if not _is_module_function_reference(
+                factory_keyword_values[name],
+                module_functions,
+            )
+        )
+        if invalid_bindings:
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "strategy_factory_binding_invalid",
+                    "message": (
+                        f"{path}: _RUNTIME.create_strategy_class() has unverifiable panel "
+                        f"bindings: {invalid_bindings}"
+                    ),
+                }
+            )
+
+    return issues
+
+
 def _int_limit(limits: dict[str, Any], key: str) -> int | None:
     raw = limits.get(key)
     if raw is None:
@@ -320,10 +1608,187 @@ def _int_limit(limits: dict[str, Any], key: str) -> int | None:
     return value if value > 0 else None
 
 
-def _is_df_column_target(node: ast.AST) -> str | None:
+DATAFRAME_PRESERVING_METHODS = {
+    "assign",
+    "astype",
+    "clip",
+    "copy",
+    "drop",
+    "drop_duplicates",
+    "dropna",
+    "fillna",
+    "query",
+    "reindex",
+    "rename",
+    "replace",
+    "reset_index",
+    "set_index",
+    "sort_index",
+    "sort_values",
+    "where",
+}
+
+
+def _annotation_is_dataframe(node: ast.AST | None) -> bool:
+    if node is None:
+        return False
+    path = _attribute_path(node)
+    if path in {"DataFrame", "pd.DataFrame", "pandas.DataFrame"}:
+        return True
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        compact = re.sub(r"\s+", "", node.value)
+        return compact in {
+            "DataFrame",
+            "pd.DataFrame",
+            "pandas.DataFrame",
+            "DataFrame|None",
+            "pd.DataFrame|None",
+            "pandas.DataFrame|None",
+            "None|DataFrame",
+            "None|pd.DataFrame",
+            "None|pandas.DataFrame",
+        }
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        left_is_none = isinstance(node.left, ast.Constant) and node.left.value is None
+        right_is_none = isinstance(node.right, ast.Constant) and node.right.value is None
+        return (
+            _annotation_is_dataframe(node.left) and right_is_none
+        ) or (
+            left_is_none and _annotation_is_dataframe(node.right)
+        )
+    if isinstance(node, ast.Subscript):
+        wrapper = _attribute_path(node.value)
+        if wrapper in {"Annotated", "typing.Annotated", "Optional", "typing.Optional"}:
+            inner: ast.AST | None = node.slice
+            if isinstance(inner, ast.Tuple):
+                inner = inner.elts[0] if inner.elts else None
+            return _annotation_is_dataframe(inner)
+    return False
+
+
+def _function_body_nodes(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[ast.AST]:
+    nodes: list[ast.AST] = []
+
+    class _Visitor(ast.NodeVisitor):
+        def generic_visit(self, node: ast.AST) -> None:
+            nodes.append(node)
+            super().generic_visit(node)
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            return
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            return
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            return
+
+    visitor = _Visitor()
+    for statement in func.body:
+        visitor.visit(statement)
+    return nodes
+
+
+def _function_parameter_names(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[ast.arg]:
+    args = func.args
+    parameters = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg is not None:
+        parameters.append(args.vararg)
+    if args.kwarg is not None:
+        parameters.append(args.kwarg)
+    return parameters
+
+
+def _call_uses_inplace(node: ast.Call) -> bool:
+    return any(
+        keyword.arg == "inplace"
+        and isinstance(keyword.value, ast.Constant)
+        and keyword.value.value is True
+        for keyword in node.keywords
+    )
+
+
+def _expression_is_dataframe(
+    node: ast.AST,
+    *,
+    aliases: set[str],
+    dataframe_functions: set[str],
+) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in aliases
+    if isinstance(node, ast.IfExp):
+        return _expression_is_dataframe(
+            node.body,
+            aliases=aliases,
+            dataframe_functions=dataframe_functions,
+        ) and _expression_is_dataframe(
+            node.orelse,
+            aliases=aliases,
+            dataframe_functions=dataframe_functions,
+        )
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name) and node.func.id in dataframe_functions:
+        return True
+    if _attribute_path(node.func) in {"DataFrame", "pd.DataFrame", "pandas.DataFrame"}:
+        return True
+    if not isinstance(node.func, ast.Attribute):
+        return False
+    if node.func.attr not in DATAFRAME_PRESERVING_METHODS or _call_uses_inplace(node):
+        return False
+    return _expression_is_dataframe(
+        node.func.value,
+        aliases=aliases,
+        dataframe_functions=dataframe_functions,
+    )
+
+
+def _function_dataframe_aliases(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    nodes: list[ast.AST],
+    dataframe_functions: set[str],
+) -> set[str]:
+    aliases = {
+        parameter.arg
+        for parameter in _function_parameter_names(func)
+        if parameter.arg == "df" or _annotation_is_dataframe(parameter.annotation)
+    }
+    bindings: list[tuple[str, ast.AST]] = []
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            bindings.extend(
+                (target.id, node.value)
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            )
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.value is not None:
+                bindings.append((node.target.id, node.value))
+
+    changed = True
+    while changed:
+        changed = False
+        for name, value in bindings:
+            if name in aliases or not _expression_is_dataframe(
+                value,
+                aliases=aliases,
+                dataframe_functions=dataframe_functions,
+            ):
+                continue
+            aliases.add(name)
+            changed = True
+    return aliases
+
+
+def _is_df_column_target(node: ast.AST, *, aliases: set[str]) -> str | None:
     if not isinstance(node, ast.Subscript):
         return None
-    if not isinstance(node.value, ast.Name) or node.value.id != "df":
+    if not isinstance(node.value, ast.Name) or node.value.id not in aliases:
         return None
     col = _subscript_column_name(node)
     if col in STANDARD_SIGNAL_COLUMNS or col in STANDARD_SIGNAL_CONSTANTS:
@@ -331,21 +1796,59 @@ def _is_df_column_target(node: ast.AST) -> str | None:
     return col
 
 
+def _dataframe_function_scopes(
+    tree: ast.AST,
+) -> list[
+    tuple[
+        ast.FunctionDef | ast.AsyncFunctionDef,
+        list[ast.AST],
+        set[str],
+    ]
+]:
+    dataframe_functions = {
+        name
+        for name, func in _module_function_defs(tree).items()
+        if _annotation_is_dataframe(func.returns)
+    }
+    functions = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    scopes: list[
+        tuple[
+            ast.FunctionDef | ast.AsyncFunctionDef,
+            list[ast.AST],
+            set[str],
+        ]
+    ] = []
+    for func in functions:
+        nodes = _function_body_nodes(func)
+        aliases = _function_dataframe_aliases(
+            func,
+            nodes=nodes,
+            dataframe_functions=dataframe_functions,
+        )
+        scopes.append((func, nodes, aliases))
+    return scopes
+
+
 def _assigned_df_columns(tree: ast.AST) -> set[str]:
     cols: set[str] = set()
-    for node in ast.walk(tree):
-        targets: list[ast.AST] = []
-        if isinstance(node, ast.Assign):
-            targets = list(node.targets)
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        elif isinstance(node, ast.AugAssign):
-            targets = [node.target]
-        for target in targets:
-            for child in ast.walk(target):
-                col = _is_df_column_target(child)
-                if col:
-                    cols.add(col)
+    for _, nodes, aliases in _dataframe_function_scopes(tree):
+        for node in nodes:
+            targets: list[ast.AST] = []
+            if isinstance(node, ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            elif isinstance(node, ast.AugAssign):
+                targets = [node.target]
+            for target in targets:
+                for child in ast.walk(target):
+                    col = _is_df_column_target(child, aliases=aliases)
+                    if col:
+                        cols.add(col)
     return cols
 
 
@@ -459,14 +1962,15 @@ def _declared_market_feature_columns(meta: dict[str, Any]) -> set[str]:
 
 def _referenced_df_columns(tree: ast.AST) -> set[str]:
     cols: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Subscript):
-            continue
-        if not isinstance(node.value, ast.Name) or node.value.id != "df":
-            continue
-        col = _subscript_column_name(node)
-        if col:
-            cols.add(col)
+    for _, nodes, aliases in _dataframe_function_scopes(tree):
+        for node in nodes:
+            if not isinstance(node, ast.Subscript):
+                continue
+            if not isinstance(node.value, ast.Name) or node.value.id not in aliases:
+                continue
+            col = _subscript_column_name(node)
+            if col:
+                cols.add(col)
     return cols
 
 
@@ -495,7 +1999,7 @@ def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dic
 
     issues: list[dict[str, str]] = []
 
-    use_market_features = bool(meta.get("use_market_features", False))
+    use_market_features = _strategy_meta_flag(meta, "use_market_features")
     rank_specs = meta.get("market_rank_specs", []) or []
     if isinstance(rank_specs, dict):
         rank_specs = [rank_specs]
@@ -503,7 +2007,7 @@ def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dic
     if isinstance(aggregate_specs, dict):
         aggregate_specs = [aggregate_specs]
 
-    if use_market_features and not rank_specs and not aggregate_specs:
+    if use_market_features is True and not rank_specs and not aggregate_specs:
         issues.append(
             {
                 "severity": "error",
@@ -532,9 +2036,11 @@ def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dic
                     }
                 )
 
+    use_board_timing = _strategy_meta_flag(meta, "use_board_timing")
+    require_board_member = _strategy_meta_flag(meta, "require_board_member")
     if (
-        bool(meta.get("use_board_timing", False))
-        and not bool(meta.get("require_board_member", False))
+        use_board_timing is True
+        and require_board_member is False
         and not _board_codes_configured(meta.get("board_index_codes", meta.get("board_index_code", [])))
     ):
         issues.append(
@@ -550,13 +2056,17 @@ def _find_strategy_meta_contract_issues(tree: ast.AST, *, path: str) -> list[dic
 
     sort_cols = _sort_spec_columns(meta.get("sort_spec"))
     assigned_cols = _assigned_df_columns(tree)
-    declared_market_cols = _declared_market_feature_columns(meta) if use_market_features else set()
+    declared_market_cols = (
+        _declared_market_feature_columns(meta)
+        if use_market_features is True
+        else set()
+    )
     referenced_rank_like = sorted(
         col
         for col in (_referenced_df_columns(tree) | sort_cols)
         if _is_rank_injection_like_column(col) and col not in assigned_cols
     )
-    if not use_market_features and referenced_rank_like:
+    if use_market_features is False and referenced_rank_like:
         issues.append(
             {
                 "severity": "error",
@@ -702,11 +2212,41 @@ def _assigned_direction_literals(tree: ast.AST) -> set[str]:
     return values
 
 
-def _has_sort_before_rolling(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    source = ast.unparse(func) if hasattr(ast, "unparse") else ""
-    if "rolling(" not in source and ".rolling" not in source and ".shift(" not in source:
+def _contains_trade_date_literal(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.strip().casefold() == "trade_date"
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return any(_contains_trade_date_literal(item) for item in node.elts)
+    return False
+
+
+def _sorts_by_trade_date(node: ast.Call) -> bool:
+    if _call_name(node) != "sort_values":
+        return False
+    by_node = node.args[0] if node.args else _keyword_value(node, "by")
+    return by_node is not None and _contains_trade_date_literal(by_node)
+
+
+def _node_position(node: ast.AST) -> tuple[int, int]:
+    return (int(getattr(node, "lineno", -1)), int(getattr(node, "col_offset", -1)))
+
+
+def _has_sort_before_time_series_calls(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    calls = [node for node in _function_body_nodes(func) if isinstance(node, ast.Call)]
+    time_series_calls = [
+        node
+        for node in calls
+        if _call_name(node) in {"pct_change", "rolling", "shift"}
+    ]
+    if not time_series_calls:
         return True
-    return "sort_values" in source and "trade_date" in source
+    sort_positions = [_node_position(node) for node in calls if _sorts_by_trade_date(node)]
+    return all(
+        any(sort_position < _node_position(call) for sort_position in sort_positions)
+        for call in time_series_calls
+    )
 
 
 def _has_input_copy(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -720,6 +2260,7 @@ def check_strategy_source(
     path: str = "<source>",
     allow_get_config: bool = False,
     expected_editables: tuple[str, ...] = (),
+    strict_authoring: bool = False,
 ) -> dict[str, Any]:
     try:
         tree = ast.parse(source, filename=path)
@@ -731,6 +2272,11 @@ def check_strategy_source(
         }
 
     funcs = _function_defs(tree)
+    verified_trade_function_name = (
+        _verified_direct_factory_trade_function_name(tree)
+        if strict_authoring
+        else ""
+    )
     issues: list[dict[str, str]] = []
     if expected_editables:
         observed = _editable_ids(source)
@@ -744,7 +2290,10 @@ def check_strategy_source(
                 }
             )
 
-    if not any(name in funcs for name in REQUIRED_FUNCTIONS):
+    if (
+        not any(name in funcs for name in REQUIRED_FUNCTIONS)
+        and not verified_trade_function_name
+    ):
         issues.append(
             {
                 "severity": "error",
@@ -765,23 +2314,60 @@ def check_strategy_source(
                 }
             )
 
-    issues.extend(_find_future_data_calls(tree, path=path))
-    issues.extend(_find_standard_signal_writes(tree, path=path))
+    issues.extend(
+        _find_future_data_calls(
+            tree,
+            path=path,
+            strict_authoring=strict_authoring,
+        )
+    )
+    issues.extend(
+        _find_standard_signal_writes(
+            tree,
+            path=path,
+            strict_authoring=strict_authoring,
+        )
+    )
     issues.extend(_find_removed_meta_keys(tree, path=path))
     issues.extend(_find_strategy_meta_contract_issues(tree, path=path))
     issues.extend(_find_threshold_score_comparisons(tree, path=path))
     issues.extend(_find_complexity_budget_warnings(tree, path=path))
+    if strict_authoring:
+        issues.extend(
+            _find_strict_authoring_issues(
+                tree,
+                source=source,
+                path=path,
+            )
+        )
 
+    hook_functions: list[
+        tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]
+    ] = []
+    seen_hook_nodes: set[int] = set()
     for name in ("trade_function", *OPTIONAL_PANEL_HOOKS):
         func = funcs.get(name)
         if func is None:
             continue
-        if not _has_sort_before_rolling(func):
+        hook_functions.append((name, func))
+        seen_hook_nodes.add(id(func))
+    if verified_trade_function_name:
+        verified_trade_func = _module_function_defs(tree).get(
+            verified_trade_function_name
+        )
+        if verified_trade_func is not None and id(verified_trade_func) not in seen_hook_nodes:
+            hook_functions.append(("trade_function", verified_trade_func))
+
+    for name, func in hook_functions:
+        if not _has_sort_before_time_series_calls(func):
             issues.append(
                 {
                     "severity": "error",
                     "code": "rolling_without_trade_date_sort",
-                    "message": f"{name}() uses rolling/shift without visible trade_date sort_values",
+                    "message": (
+                        f"{name}() uses rolling/shift/pct_change before a visible "
+                        "trade_date sort_values"
+                    ),
                 }
             )
         if name == "trade_function" and not _has_input_copy(func):
@@ -827,6 +2413,7 @@ def check_strategy_files(
     *,
     allow_get_config: bool = False,
     expected_editables: tuple[str, ...] = (),
+    strict_authoring: bool = False,
 ) -> dict[str, Any]:
     reports = [
         check_strategy_source(
@@ -834,6 +2421,7 @@ def check_strategy_files(
             path=str(path),
             allow_get_config=allow_get_config,
             expected_editables=expected_editables,
+            strict_authoring=strict_authoring,
         )
         for path in paths
     ]
@@ -860,6 +2448,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "e.g. feature_engine,market_feature_sources,entry_exit_rules,priority_score,index_timing,board_timing."
         ),
     )
+    parser.add_argument(
+        "--strict-authoring",
+        action="store_true",
+        help="Enable hard candidate-authoring checks while preserving legacy defaults.",
+    )
     parser.add_argument("--json-out", default="", help="Optional output JSON path.")
     return parser
 
@@ -874,6 +2467,7 @@ def main(argv: list[str] | None = None) -> int:
             for item in str(args.expected_editables or "").split(",")
             if item.strip()
         ),
+        strict_authoring=bool(args.strict_authoring),
     )
     if str(args.json_out or "").strip():
         out = Path(args.json_out)

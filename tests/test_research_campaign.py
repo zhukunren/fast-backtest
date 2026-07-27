@@ -14,11 +14,28 @@ from core.research_campaign import (
     initialize_campaign,
     record_attempt,
     register_candidate,
+    resolve_campaign_db_path,
 )
 from tools import codex_campaign
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_campaign_db_path_is_confined_to_research_output(tmp_path) -> None:
+    allowed = tmp_path / "output" / "codex_campaigns" / "nested" / "campaign.sqlite3"
+
+    assert resolve_campaign_db_path(
+        "output/codex_campaigns/nested/campaign.sqlite3",
+        repo_root=tmp_path,
+    ) == allowed.resolve()
+    assert resolve_campaign_db_path(None, repo_root=tmp_path) == (
+        tmp_path / "output" / "codex_campaigns" / "campaigns.sqlite3"
+    ).resolve()
+    with pytest.raises(ValueError, match="campaign DB must be inside"):
+        resolve_campaign_db_path(tmp_path / "outside.sqlite3", repo_root=tmp_path)
+    with pytest.raises(ValueError, match="must name a file"):
+        resolve_campaign_db_path(tmp_path / "output" / "codex_campaigns", repo_root=tmp_path)
 
 
 def test_codex_campaign_cli_initializes_and_reports_status(tmp_path, capsys) -> None:

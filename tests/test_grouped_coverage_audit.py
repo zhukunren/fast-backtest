@@ -349,9 +349,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert audit.validate_manifest(manifest) == []
     assert violations == []
     assert set(grouped) == set(GROUP_NAMES)
-    assert len(paths) == 339
-    assert sum(map(len, grouped.values())) == 306
-    assert len(exclusions) == 33
+    assert len(paths) == 358
+    assert sum(map(len, grouped.values())) == 312
+    assert len(exclusions) == 46
     assert sum(map(len, grouped.values())) + len(exclusions) == len(paths)
     assert grouped["strategies_runtime_static_checks"]
     assert all(item["reason"] for item in exclusions)
@@ -370,9 +370,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     )
     assert payload["ok"] is True
     assert payload["violations"] == []
-    assert payload["inventory"]["tracked_product_file_count"] == 339
-    assert payload["inventory"]["grouped_file_count"] == 306
-    assert payload["inventory"]["excluded_file_count"] == 33
+    assert payload["inventory"]["tracked_product_file_count"] == 358
+    assert payload["inventory"]["grouped_file_count"] == 312
+    assert payload["inventory"]["excluded_file_count"] == 46
 
 
 def test_current_manifest_floors_match_independent_v1_ratchets() -> None:

@@ -51,17 +51,21 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines.append("## Cases")
     lines.append("")
-    lines.append("| Case | Status | Required | Cum Return | Max Drawdown | Trades | Win Rate | Issues |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append(
+        "| Case | Status | Required | Contract | Cum Return | Max Drawdown | Trades | Win Rate | Issues |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for item in report.get("cases") or []:
         result = item.get("result") or {}
+        contract_check = item.get("contract_check") or {}
         diag = item.get("diagnostics_snapshot") or {}
         issue_types = ",".join(str(x) for x in diag.get("issue_types") or []) or "-"
         lines.append(
-            "| {name} | {status} | {required} | {cum_return} | {max_drawdown} | {trade_cnt} | {win_rate} | {issues} |".format(
+            "| {name} | {status} | {required} | {contract} | {cum_return} | {max_drawdown} | {trade_cnt} | {win_rate} | {issues} |".format(
                 name=item.get("name"),
                 status=item.get("status"),
                 required="yes" if item.get("gate_required") else "no",
+                contract=contract_check.get("status") or "not_evaluated",
                 cum_return=_fmt_metric(result.get("cum_return")),
                 max_drawdown=_fmt_metric(result.get("max_drawdown")),
                 trade_cnt=_fmt_metric(result.get("actual_segment_trade_count")),
@@ -99,6 +103,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     hard_failures = summary.get("hard_gate_failures") or []
     case_failures = summary.get("required_case_failures") or []
     warn_failures = summary.get("warn_gate_failures") or []
+    contract_failures = summary.get("runtime_contract_failures") or []
     trust_failures = summary.get("trust_failures") or []
     preflight_failures = summary.get("preflight_failures") or []
     lines.append("## Verdict")
@@ -128,6 +133,10 @@ def render_markdown(report: dict[str, Any]) -> str:
             lines.append("Preflight failures:")
             for item in preflight_failures:
                 lines.append(f"- `{item.get('code')}`: {item.get('message')}")
+        if contract_failures:
+            lines.append("Runtime contract failures:")
+            for item in contract_failures:
+                lines.append(f"- `{item.get('case')}`: {item.get('error')}")
         if trust_failures:
             lines.append("Trust failures:")
             for item in trust_failures:

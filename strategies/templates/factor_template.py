@@ -57,12 +57,8 @@ STRATEGY_DESCRIPTION = {
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
-STRATEGY_LIMITS = {
-    "max_indicators": 20,
-    "max_conditions": 6,
-    "max_rolling_window": 250,
-    "max_rolling_calls": 25,
-}
+# Optional advisory research notes; no coding-complexity ceiling is imposed.
+STRATEGY_LIMITS = {}
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:

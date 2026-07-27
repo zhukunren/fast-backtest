@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.constants import OHLCV_COLS, RISK_COL_NEXT_UP_LIMIT_OK, SIGNAL_COLS_ALL
 from core.exceptions import ConfigurationError, StrategyError
 
 
@@ -364,6 +365,19 @@ def _parse_market_rank_spec_item(raw: Any, *, index: int) -> MarketRankSpec:
 
 
 _MARKET_AGGREGATE_AGGS = {"mean", "sum", "median", "count", "min", "max", "std"}
+_MARKET_FEATURE_INTERNAL_COLUMNS = {
+    "__market_rank_row_order__",
+    "__risk_portfolio_position_ratio_input__",
+}
+_MARKET_FEATURE_RESERVED_COLUMNS = frozenset(
+    str(column).casefold()
+    for column in (
+        *OHLCV_COLS,
+        *SIGNAL_COLS_ALL,
+        RISK_COL_NEXT_UP_LIMIT_OK,
+        *_MARKET_FEATURE_INTERNAL_COLUMNS,
+    )
+)
 
 
 def _parse_market_aggregate_spec_item(raw: Any, *, index: int) -> MarketAggregateSpec:
@@ -442,6 +456,39 @@ def validate_market_feature_specs(
     market_aggregate_specs: tuple[MarketAggregateSpec, ...],
     market_feature_passthrough_cols: tuple[str, ...] = (),
 ) -> None:
+    declarations: list[tuple[str, str]] = []
+    for index, rank_spec in enumerate(market_rank_specs):
+        declarations.extend(
+            (
+                (f"market_rank_specs[{index}].feature_col", rank_spec.feature_col),
+                (f"market_rank_specs[{index}].rank_col", rank_spec.rank_col),
+                (f"market_rank_specs[{index}].pct_col", rank_spec.pct_col),
+                (f"market_rank_specs[{index}].count_col", rank_spec.count_col),
+            )
+        )
+    for index, aggregate_spec in enumerate(market_aggregate_specs):
+        declarations.extend(
+            (
+                (f"market_aggregate_specs[{index}].source_col", aggregate_spec.source_col),
+                (f"market_aggregate_specs[{index}].output_col", aggregate_spec.output_col),
+            )
+        )
+    declarations.extend(
+        (f"market_feature_passthrough_cols[{index}]", column)
+        for index, column in enumerate(market_feature_passthrough_cols)
+    )
+    reserved = sorted(
+        (
+            f"{field}={column!r}"
+            for field, column in declarations
+            if column.casefold() in _MARKET_FEATURE_RESERVED_COLUMNS
+            or (column.startswith("__") and column.endswith("__"))
+        ),
+        key=str.casefold,
+    )
+    if reserved:
+        raise ConfigurationError(f"市场特征声明不能使用框架保留列: {reserved}")
+
     if use_market_features and not market_rank_specs and not market_aggregate_specs:
         raise ConfigurationError(
             "use_market_features=True 时必须配置非空 market_rank_specs 或 market_aggregate_specs。"

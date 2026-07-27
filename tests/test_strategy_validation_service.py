@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,88 @@ from tests_support.offline_smoke_support import prepare_sample_data, with_test_e
 
 
 pytestmark = pytest.mark.integration
+
+
+def _strict_generated_strategy_source(name: str = "sealed") -> str:
+    return f'''
+from strategies.factory import create_strategy_class
+
+STRATEGY_META = {{
+    "name": {name!r},
+    "hypothesis": "A causal score can rank eligible daily TopN candidates.",
+    "required_fields": ["trade_date", "stock_code", "open", "close"],
+    "universe_assumption": {{"source": "runtime", "locked": False}},
+    "validation": {{
+        "train_period": ["2020-01-01", "2023-12-31"],
+        "test_period": ["2024-01-01", "2025-12-31"],
+    }},
+    "expected_market_regimes": ["mixed"],
+    "sort_spec": ["-score"],
+    "portfolio_num_j": 2,
+    "portfolio_num_i": 2,
+}}
+
+def trade_function(df):
+    out = df.sort_values("trade_date").copy()
+    out["score"] = 1.0
+    return out
+
+Strategy = create_strategy_class(
+    trade_function=trade_function,
+    strategy_meta=STRATEGY_META,
+)
+'''
+
+
+def _promotion_protocol() -> StrategyValidationProtocol:
+    return StrategyValidationProtocol(
+        version="promotion-v1",
+        description="runtime contract promotion",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(
+            StrategyValidationCase(
+                name="promotion_case",
+                description="runtime contract evidence",
+                start_time="20250102",
+                end_time="20250131",
+                gate_required=True,
+                overrides={},
+            ),
+        ),
+        gates=(),
+    )
+
+
+def _promotion_session(*, strategy, tmp_path: Path):
+    result = curve_result(
+        equity_curve=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2025-01-02", "2025-01-03"]),
+                "sum_net_value": [1.0, 1.01],
+            }
+        )
+    )
+
+    def _session(*args, **kwargs):
+        return SimpleNamespace(
+            result=result,
+            strategy=strategy,
+            ctx=SimpleNamespace(
+                run_id="promotion-runtime",
+                run_meta_dir=tmp_path / "run_meta",
+                diagnostic_path=None,
+                diagnostic_report={},
+                meta={
+                    "audit": {"status": "pass"},
+                    "config": {"portfolio": {"engine": "legacy"}},
+                    "git": {"commit": "d" * 40, "dirty": False},
+                },
+                tag_log_path=tmp_path / "promotion.log",
+            ),
+        )
+
+    return _session
 
 
 def test_load_protocol_parses_cases_and_gates(tmp_path):
@@ -437,7 +520,10 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_p
         )
 
     assert report["summary"]["passed"] is True
+    assert report["summary"]["runtime_contract_failures"] == []
     assert report["cases"][0]["status"] == "completed"
+    assert report["cases"][0]["contract_check"]["evaluated"] is True
+    assert report["cases"][0]["contract_check"]["strict"] is False
     assert "engine" not in report["cases"][0]["meta"]["config"]["run"]
     assert "v2_runner_mode" not in report["cases"][0]["meta"]["config"]["run"]
     assert report["cases"][0]["result"]["final_net_value"] is not None
@@ -486,6 +572,139 @@ def test_validation_security_preflight_skips_strategy_execution(tmp_path: Path) 
     assert report["cases"][0]["status"] == "skipped"
 
 
+def test_generated_diagnostic_is_draft_and_explicit_promotion_is_strict(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "strategy_library" / "generated" / "incomplete.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        '''
+STRATEGY_META = {"sort_spec": ["-score"], "portfolio_num_j": 2, "portfolio_num_i": 2}
+
+def trade_function(df):
+    out = df.sort_values("trade_date").copy()
+    out["score"] = 1.0
+    return out
+
+Strategy = object
+''',
+        encoding="utf-8",
+    )
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="strict generated preflight",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(),
+        gates=(),
+    )
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(source="off", path=""),
+    )
+
+    report = StrategyValidationService().run(
+        base_cfg=cfg,
+        module="strategy_library.generated.incomplete",
+        protocol=protocol,
+        output_root=tmp_path / "validation",
+    )
+
+    assert report["summary"]["passed"] is True
+    assert report["preflight"]["static_check"]["profile"] == "draft"
+    assert report["preflight"]["static_check"]["strict_authoring"] is False
+    assert report["preflight"]["static_check"]["diagnostics_ok"] is True
+    assert report["research_governance"]["validation_profile"] == "draft"
+
+    promotion_report = StrategyValidationService().run(
+        base_cfg=cfg,
+        module="strategy_library.generated.incomplete",
+        protocol=protocol,
+        output_root=tmp_path / "promotion_validation",
+        promotion=True,
+    )
+
+    assert promotion_report["summary"]["passed"] is False
+    assert promotion_report["preflight"]["static_check"]["profile"] == "promotion"
+    assert promotion_report["preflight"]["static_check"]["strict_authoring"] is True
+    assert promotion_report["research_governance"]["validation_profile"] == "promotion"
+    assert any(
+        item["code"] in {"missing_hypothesis", "unrecognized_strategy_export"}
+        for item in promotion_report["summary"]["preflight_failures"]
+    )
+
+
+def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(
+    tmp_path: Path,
+) -> None:
+    strategy_path = tmp_path / "strategy_library" / "generated" / "runtime_mutated.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        _strict_generated_strategy_source("runtime_mutated")
+        + '\nStrategy.STRATEGY_META.pop("hypothesis")\n',
+        encoding="utf-8",
+    )
+    namespace = runpy.run_path(str(strategy_path))
+    strategy = namespace["Strategy"]()
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {"paths.repo_root": str(tmp_path)},
+    )
+
+    report = StrategyValidationService(
+        session=_promotion_session(strategy=strategy, tmp_path=tmp_path),
+    ).run(
+        base_cfg=cfg,
+        module="strategy_library.generated.runtime_mutated",
+        protocol=_promotion_protocol(),
+        output_root=tmp_path / "validation",
+        promotion=True,
+    )
+
+    contract_check = report["cases"][0]["contract_check"]
+    assert report["preflight"]["static_check"]["promotion_ready"] is True
+    assert contract_check["evaluated"] is True
+    assert contract_check["strict"] is True
+    assert contract_check["ok"] is False
+    assert {item["code"] for item in contract_check["issues"]} == {"missing_hypothesis"}
+    assert report["summary"]["passed"] is False
+    assert report["summary"]["runtime_contract_failures"][0]["case"] == "promotion_case"
+    markdown = (tmp_path / "validation" / "validation_report.md").read_text(encoding="utf-8")
+    assert "Runtime contract failures:" in markdown
+
+
+def test_promotion_accepts_static_and_runtime_contract_pass(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "strategy_library" / "generated" / "runtime_valid.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        _strict_generated_strategy_source("runtime_valid"),
+        encoding="utf-8",
+    )
+    namespace = runpy.run_path(str(strategy_path))
+    strategy = namespace["Strategy"]()
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {"paths.repo_root": str(tmp_path)},
+    )
+
+    report = StrategyValidationService(
+        session=_promotion_session(strategy=strategy, tmp_path=tmp_path),
+    ).run(
+        base_cfg=cfg,
+        module="strategy_library.generated.runtime_valid",
+        protocol=_promotion_protocol(),
+        output_root=tmp_path / "validation",
+        promotion=True,
+    )
+
+    contract_check = report["cases"][0]["contract_check"]
+    assert report["preflight"]["static_check"]["promotion_ready"] is True
+    assert contract_check["evaluated"] is True
+    assert contract_check["strict"] is True
+    assert contract_check["status"] == "pass"
+    assert contract_check["ok"] is True
+    assert report["summary"]["runtime_contract_failures"] == []
+    assert report["summary"]["passed"] is True
+
+
 def test_validation_preflight_rejects_strategy_source_outside_repo(tmp_path: Path) -> None:
     repo_root = tmp_path / "repo"
     repo_root.mkdir()
@@ -521,22 +740,93 @@ def test_validation_preflight_rejects_strategy_source_outside_repo(tmp_path: Pat
     assert "strategy_source_outside_repo" in codes
 
 
+def test_validation_rejects_protocol_campaign_db_outside_managed_output(tmp_path: Path) -> None:
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="unsafe campaign db",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(),
+        gates=(),
+        research_governance={"campaign_db": str(tmp_path / "outside.sqlite3")},
+    )
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(source="off", path=""),
+    )
+    output_root = tmp_path / "output" / "validation"
+
+    with pytest.raises(ValueError, match="campaign DB must be inside"):
+        StrategyValidationService(
+            session=lambda *args, **kwargs: pytest.fail("unsafe governance must fail first"),
+        ).run(
+            base_cfg=cfg,
+            module="strategy_library.generated.unused",
+            protocol=protocol,
+            output_root=output_root,
+        )
+
+    assert not (tmp_path / "outside.sqlite3").exists()
+    assert not output_root.exists()
+
+
+def test_validation_campaign_db_precedence_and_protocol_fallback(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "strategy_library" / "generated" / "db_paths.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(_strict_generated_strategy_source("db_paths"), encoding="utf-8")
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(source="off", path=""),
+    )
+    explicit_db = tmp_path / "output" / "codex_campaigns" / "explicit.sqlite3"
+    protocol_db = tmp_path / "output" / "codex_campaigns" / "protocol.sqlite3"
+    outside_db = tmp_path / "outside.sqlite3"
+
+    explicit_protocol = StrategyValidationProtocol(
+        version="v1",
+        description="explicit campaign db wins",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(),
+        gates=(),
+        research_governance={"campaign_db": str(outside_db)},
+    )
+    explicit_report = StrategyValidationService().run(
+        base_cfg=cfg,
+        module="strategy_library.generated.db_paths",
+        protocol=explicit_protocol,
+        output_root=tmp_path / "output" / "validation-explicit",
+        campaign_db=explicit_db,
+    )
+
+    assert explicit_report["research_governance"]["campaign_db"] == str(explicit_db.resolve())
+    assert explicit_report["research_governance"]["campaign_db_source"] == "argument"
+    assert not outside_db.exists()
+
+    fallback_protocol = StrategyValidationProtocol(
+        version="v1",
+        description="protocol campaign db fallback",
+        promotion_target="strategy_library.validated",
+        defaults={"overrides": {}},
+        cases=(),
+        gates=(),
+        research_governance={"campaign_db": str(protocol_db)},
+    )
+    fallback_report = StrategyValidationService().run(
+        base_cfg=cfg,
+        module="strategy_library.generated.db_paths",
+        protocol=fallback_protocol,
+        output_root=tmp_path / "output" / "validation-protocol",
+    )
+
+    assert fallback_report["research_governance"]["campaign_db"] == str(protocol_db.resolve())
+    assert fallback_report["research_governance"]["campaign_db_source"] == "protocol"
+
+
 def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_path: Path) -> None:
     strategy_path = tmp_path / "strategy_library" / "generated" / "sealed.py"
     strategy_path.parent.mkdir(parents=True)
-    strategy_path.write_text(
-        '''
-STRATEGY_META = {"sort_spec": ["-score"]}
-
-def trade_function(df):
-    df = df.sort_values("trade_date").copy()
-    df["score"] = 1.0
-    buy_cond = (df["close"] > df["open"]).fillna(False)
-    sell_cond = (df["close"] < df["open"]).fillna(False)
-    return df
-''',
-        encoding="utf-8",
-    )
+    strategy_path.write_text(_strict_generated_strategy_source(), encoding="utf-8")
     module = "strategy_library.generated.sealed"
     source_sha = strategy_source_identity(module, repo_root=tmp_path)["sha256"]
     protocol = StrategyValidationProtocol(
@@ -557,7 +847,7 @@ def trade_function(df):
         gates=(),
         research_governance={"role": "sealed_holdout"},
     )
-    campaign_db = tmp_path / "campaigns.sqlite3"
+    campaign_db = tmp_path / "output" / "codex_campaigns" / "campaigns.sqlite3"
     initialize_campaign(
         campaign_db,
         campaign_id="sealed-campaign",
@@ -582,15 +872,22 @@ def trade_function(df):
         panel=SimpleNamespace(source="off", path=""),
     )
 
-    monkeypatch.setattr(
-        "app.strategy_validation_service.run_validation_case",
-        lambda **kwargs: {
+    def _sealed_case(**kwargs):
+        assert kwargs["strict_contract"] is True
+        return {
             "name": "sealed_window",
             "description": "one-time holdout",
             "gate_required": True,
             "status": "completed",
             "error": "",
             "result": {"positive_mean_p_value": 0.004},
+            "contract_check": {
+                "ok": True,
+                "status": "pass",
+                "strict": True,
+                "evaluated": True,
+                "issues": [],
+            },
             "diagnostics": {},
             "diagnostics_snapshot": {},
             "meta": {
@@ -599,7 +896,11 @@ def trade_function(df):
                 "git": {"commit": "d" * 40, "dirty": False},
             },
             "artifacts": {},
-        },
+        }
+
+    monkeypatch.setattr(
+        "app.strategy_validation_service.run_validation_case",
+        _sealed_case,
     )
 
     report = StrategyValidationService().run(
@@ -634,17 +935,7 @@ def trade_function(df):
 def test_sealed_holdout_without_frozen_candidate_does_not_execute(tmp_path: Path) -> None:
     strategy_path = tmp_path / "strategy_library" / "generated" / "sealed.py"
     strategy_path.parent.mkdir(parents=True)
-    strategy_path.write_text(
-        '''
-STRATEGY_META = {"sort_spec": ["-score"]}
-
-def trade_function(df):
-    df = df.sort_values("trade_date").copy()
-    df["score"] = 1.0
-    return df
-''',
-        encoding="utf-8",
-    )
+    strategy_path.write_text(_strict_generated_strategy_source(), encoding="utf-8")
     protocol = StrategyValidationProtocol(
         version="sealed-v1",
         description="must be claimed",

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Strategy Research"
+  short_description: "Author, test, and govern backtest strategies"
+  default_prompt: "Use $strategy-research to author and validate a strategy candidate."

@@ -17,9 +17,11 @@ pytestmark = pytest.mark.unit
 
 
 TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template.py"
+ITERATIVE_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "iterative_template.py"
 ORIGINAL_FULL_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_original_full.py"
 CONTRACT_PATH = ROOT / "strategies" / "templates" / "AI_STRATEGY_CONTRACT.md"
 README_PATH = ROOT / "strategies" / "templates" / "README.md"
+STRATEGY_SKILL_PATH = ROOT / ".agents" / "skills" / "strategy-research" / "SKILL.md"
 
 RULE_FIRST_EDITABLES = [
     "feature_engine",
@@ -44,7 +46,9 @@ def test_default_template_is_rule_first_runtime_template() -> None:
 
     for token in (
         "AI_STRATEGY_CONTRACT",
-        "Rule-first AI strategy template",
+        "Runnable rule-first reference strategy",
+        "AUTHORING_ENTRYPOINT",
+        "codex_strategy.py capabilities/scaffold/check",
         "AI_EDITABLE_LAYOUT: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing",
         "CAPABILITY_MAP",
         "Single-stock time-series rules",
@@ -158,37 +162,50 @@ def test_default_template_preserves_rule_signal_semantics() -> None:
         assert token in text
 
 
-def test_contract_and_legacy_module_name_use_canonical_template() -> None:
+def test_contract_is_optional_reference_and_legacy_module_stays_compatible() -> None:
     contract = _text(CONTRACT_PATH)
     original_full = _text(ORIGINAL_FULL_TEMPLATE_PATH)
 
-    assert "默认模板是 `template.py`，采用 rule-first hook" in contract
-    assert "feature_engine -> entry_exit_rules -> priority_score" in contract
-    assert "`template_original_full.py` 仅保留历史模块名并复用默认模板" in contract
+    assert "Status: optional deep reference" in contract
+    assert "不是普通策略" in contract
+    assert "`iterative_template.py`" in contract
+    assert "`template_legacy_1268.py`" in contract
+    assert "capability registry 不是白名单" in contract
     assert "strategies.templates.template import *" in original_full
     assert len(original_full.splitlines()) < 10
 
 
-def test_template_readme_matches_rule_first_default() -> None:
+def test_template_readme_matches_one_file_iteration_default() -> None:
     readme = _text(README_PATH)
 
     for token in (
-        "默认生成入口是 `template.py`",
-        "rule-first",
-        "feature_engine/market_feature_sources/entry_exit_rules/priority_score",
-        "score` 只表示同一天候选之间的 TopN 优先级",
+        "维护一个活动策略文件",
+        "修改同一个策略文件",
+        "固定条件运行一次 backtest",
+        "`iterative_template.py`",
+        "`template_legacy_1268.py`",
+        "1,268 个物理行",
+        "build_strategy_signals",
+        "Codex 可以添加任意因果指标、函数、类、模型、导入和项目公开 API 调用",
         "market_rank_specs",
         "market_aggregate_specs",
         "buy_cond=True",
-        "contract_check.json",
-        "template_original_full.py",
+        "capability registry 是发现入口，不是指标、函数或模型白名单",
+        "summary.json",
+        "回测有效且所有用户指标达标：立即停止",
+        "两组使用同一模型、用户目标、基础 commit、数据、日期、engine、费用、组合参数、工具权限和停止",
+        "campaign、promotion 和 sealed validation 是用户明确要求时才进入的独立流程",
         "AI_STRATEGY_CONTRACT.md",
-        "--expected-editables feature_engine,market_feature_sources,entry_exit_rules,priority_score,index_timing,board_timing",
     ):
         assert token in readme
 
-    assert "唯一权威入口" not in readme
-    assert "thin_template.py" not in readme
+    for removed_default in (
+        "默认生成入口是",
+        "__REQUIRED__",
+        "--expected-editables",
+        "每轮变更记录",
+    ):
+        assert removed_default not in readme
 
 
 def test_removed_market_rank_fields_do_not_reappear() -> None:
@@ -224,6 +241,74 @@ def test_template_docs_expose_canonical_parallel_and_expert_surfaces() -> None:
     ):
         assert token in combined
     assert "python tools/agent_strategy_backtest.py" not in combined
+
+
+def test_iterative_template_documents_chinese_standard_data_contract() -> None:
+    text = _text(ITERATIVE_TEMPLATE_PATH)
+
+    for token in (
+        "数据合同（标准单票路径）",
+        "单只股票的日线行情",
+        "全部返回 Series 必须严格使用实际 df.index",
+        "trade_date 是无缺失的 pandas datetime 类型",
+        "index 必须完全等于 out.index",
+        "相同行数、trade_date/stock_code 键值、行序和原始 OHLCV",
+        "不要 dropna 删除行情行",
+        "输入仍是单只股票日线，不是完整市场截面",
+        "框架随后拼接全市场并计算横截面排名或按日聚合",
+        "False 只过滤新买入，不直接卖出现有持仓",
+        "框架装配：回测引擎调用下列入口",
+    ):
+        assert token in text
+
+
+def test_strategy_skill_is_a_progressive_disclosure_control_loop() -> None:
+    text = _text(STRATEGY_SKILL_PATH)
+
+    for token in (
+        "one fixed measurement contract",
+        "exactly one module",
+        "local data contract as the standard hook API",
+        "Do not preload runnable examples, unselected legacy templates",
+        "Read that run's `summary.json` first",
+        "the smallest necessary source",
+        "**Invalid:**",
+        "**Unmet:**",
+        "**Passed:**",
+        "only when the user explicitly requests it",
+    ):
+        assert token in text
+
+    for removed_default in (
+        "Read `AGENTS.md`",
+        "metrics, equity, TopN, trades, holdings, or logs",
+        "Generated-strategy-only edits do not require",
+    ):
+        assert removed_default not in text
+
+
+def test_iterative_template_is_a_neutral_unconstrained_comparison_arm() -> None:
+    from strategies.templates import iterative_template
+
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2025-01-02", "2025-01-03"]),
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "open": [10.0, 10.2],
+            "high": [10.3, 10.4],
+            "low": [9.9, 10.1],
+            "close": [10.2, 10.3],
+            "volume": [1000.0, 1200.0],
+        }
+    )
+
+    buy_cond, sell_cond, out = iterative_template.build_strategy_signals(frame)
+
+    assert not buy_cond.any()
+    assert not sell_cond.any()
+    assert out["candidate_priority"].tolist() == [0.0, 0.0]
+    pd.testing.assert_frame_equal(out[frame.columns], frame)
+    assert iterative_template.STRATEGY_LIMITS == {}
 
 
 def test_factor_template_is_prefix_causal_and_keeps_warmup_out_of_candidates() -> None:

@@ -257,16 +257,18 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 - 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py`、`test_engine_registry.py` 和 `test_run_protocol_artifacts.py`。
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
-  `config/coverage-groups-v1.json` 另审计 339 个 tracked 或未忽略 untracked 产品文件，其中 306 个唯一归入
+  `config/coverage-groups-v1.json` 另审计 342 个 tracked 或未忽略 untracked 产品文件，其中 309 个唯一归入
   六组，33 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
   分组精确棘轮。2026-07-27 fresh 结果为 `2266 passed`，overall statement/branch/combined 原始计数
   `26739/31711`、`7728/10996`、`34467/42707`，活动 floor 为 `84.32 / 70.28 / 80.70`。
 - 类型：严格 V1 contract Mypy（当前 14 个合同文件）、按 contracts/result、metrics/slot broker、
   batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 15 个文件），以及独立公共包 Mypy。
-- 维护性：框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮；
-  `strategy_library/{builtin,custom,generated,validated}/**` 及 Web 发布 `strategy.py` 快照属于具体
-  策略实现，不受行数、圈复杂度、函数/指标复杂度或公共 helper 提取要求限制。该豁免不影响
-  `strategies/` 框架、模板、源码安全、未来数据/因果性、schema、信号、运行时合同和 coverage 门禁。
+- 维护性：一般框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
+  Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
+  `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
+  优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
+  由 `tools/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
+  行情不变量、coverage、性能和研究治理仍是硬门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
 - 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
   strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时

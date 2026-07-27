@@ -14,7 +14,7 @@ import sys
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -41,6 +41,10 @@ PROTECTED_OVERRIDE_KEYS = frozenset(
     }
 )
 PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
+DRAFT_STATIC_CHECK_PROFILE = "draft"
+PROMOTION_STATIC_CHECK_PROFILE = "promotion"
+LEGACY_STATIC_CHECK_PROFILE = "legacy"
+SKIPPED_STATIC_CHECK_PROFILE = "skipped"
 
 
 def _json_safe(value: Any) -> Any:
@@ -48,8 +52,8 @@ def _json_safe(value: Any) -> Any:
         return str(value)
     if isinstance(value, datetime):
         return value.isoformat()
-    if is_dataclass(value):
-        return _json_safe(asdict(value))
+    if not isinstance(value, type) and is_dataclass(value):
+        return _json_safe(asdict(cast(Any, value)))
     if isinstance(value, dict):
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -183,28 +187,30 @@ def build_precheck(
     }
 
 
-def run_static_check(path: Path) -> dict[str, Any]:
-    from tools.strategy_static_check import check_strategy_files
-    from tools.strategy_authoring.security import validate_strategy_path_security
+def run_static_check(path: Path, *, profile: str = DRAFT_STATIC_CHECK_PROFILE) -> dict[str, Any]:
+    from strategies.authoring.checks import check_strategy_path
 
-    payload = check_strategy_files([path])
-    try:
-        validate_strategy_path_security(path)
-    except Exception as exc:
-        payload["ok"] = False
-        payload["security"] = {"ok": False, "status": "fail", "error": str(exc)}
-        reports = payload.get("reports")
-        if isinstance(reports, list) and reports:
-            reports[0].setdefault("issues", []).append(
-                {
-                    "severity": "error",
-                    "code": "strategy_security_failed",
-                    "message": str(exc),
-                }
-            )
-    else:
-        payload["security"] = {"ok": True, "status": "pass"}
-    return payload
+    return check_strategy_path(path, profile=profile)
+
+
+def _resolve_static_check_profile(
+    *,
+    skip_static_check: bool,
+    legacy_static_check: bool,
+    promotion_check: bool = False,
+) -> str:
+    selected = sum(bool(value) for value in (skip_static_check, legacy_static_check, promotion_check))
+    if selected > 1:
+        raise ValueError(
+            "--promotion, --legacy-static-check, and --skip-static-check are mutually exclusive"
+        )
+    if skip_static_check:
+        return SKIPPED_STATIC_CHECK_PROFILE
+    if legacy_static_check:
+        return LEGACY_STATIC_CHECK_PROFILE
+    if promotion_check:
+        return PROMOTION_STATIC_CHECK_PROFILE
+    return DRAFT_STATIC_CHECK_PROFILE
 
 
 def _coerce_n_jobs(raw: str) -> int:
@@ -453,7 +459,8 @@ def _runtime_protocol_from_meta(meta: Mapping[str, Any] | None) -> dict[str, Any
             "compiled_plan": {},
         }
 
-    artifacts = meta.get("artifacts") if isinstance(meta.get("artifacts"), dict) else {}
+    raw_artifacts = meta.get("artifacts")
+    artifacts = raw_artifacts if isinstance(raw_artifacts, dict) else {}
     audit_report = _read_json_file(artifacts.get("audit_research_path"))
     robustness_report = _read_json_file(artifacts.get("robustness_path"))
     compiled_plan = _read_json_file(artifacts.get("compiled_plan_path"))
@@ -473,12 +480,18 @@ def _runtime_protocol_from_meta(meta: Mapping[str, Any] | None) -> dict[str, Any
             "config_hash": compiled_plan.get("config_hash", ""),
         }
 
+    raw_experiment_registry = meta.get("experiment_registry")
+    experiment_registry = (
+        raw_experiment_registry
+        if isinstance(raw_experiment_registry, dict)
+        else {}
+    )
     return {
         "universe": universe if isinstance(universe, dict) else {},
         "audit": _compact_audit(audit_source if isinstance(audit_source, Mapping) else None),
         "robustness": _compact_robustness(robustness_source if isinstance(robustness_source, Mapping) else None),
         "artifacts": dict(artifacts),
-        "experiment_registry": dict(meta.get("experiment_registry")) if isinstance(meta.get("experiment_registry"), dict) else {},
+        "experiment_registry": dict(experiment_registry),
         "compiled_plan": compiled_plan_summary,
     }
 
@@ -604,8 +617,21 @@ def _with_advisory_suggestion_fields(payload: Mapping[str, Any]) -> dict[str, An
 
 def _failure_iteration_suggestion(*, status: str, reason: str) -> dict[str, Any]:
     suggested_next_action = "fix_request"
-    if status in {"static_check_failed", "runtime_exception", "failed"}:
+    if status in {
+        "backtest_failed",
+        "compile_failed",
+        "framework_import_failed",
+        "import_failed",
+        "loader_failed",
+        "runtime_exception",
+        "static_check_failed",
+        "failed",
+    }:
         suggested_next_action = "fix_strategy_and_retry"
+    elif status in {"promotion_check_failed", "promotion_contract_failed"}:
+        suggested_next_action = "complete_promotion_requirements"
+    elif status == "security_check_failed":
+        suggested_next_action = "remove_unsafe_source_constructs"
     elif status == "precheck_failed":
         suggested_next_action = "fix_precheck"
     return {
@@ -701,6 +727,9 @@ def _failure_payload(
     precheck: Mapping[str, Any] | None = None,
     static_check: Mapping[str, Any] | None = None,
     request: Mapping[str, Any] | None = None,
+    failure_stage: str = "",
+    error_type: str = "",
+    stages: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = {
         "ok": False,
@@ -712,9 +741,75 @@ def _failure_payload(
         "precheck": dict(precheck or {}),
         "static_check": dict(static_check or {}),
         "request": dict(request or {}),
+        "failure_stage": str(failure_stage or status),
+        "failure_code": str(status),
+        "error_type": str(error_type or ""),
+        "stages": dict(stages or {}),
+        "promotion_ready": False,
     }
     payload.update(_with_advisory_suggestion_fields(_failure_iteration_suggestion(status=status, reason=reason)))
     return payload
+
+
+def _initial_stage_status() -> dict[str, dict[str, Any]]:
+    return {
+        "precheck": {"status": "not_run"},
+        "security": {"status": "not_run"},
+        "compile": {"status": "not_run"},
+        "static_diagnostics": {"status": "not_run", "blocking": False},
+        "framework": {"status": "not_run"},
+    }
+
+
+def _finish_failure(
+    *,
+    output_dir: Path,
+    stages: Mapping[str, Any],
+    **kwargs: Any,
+) -> dict[str, Any]:
+    payload = _failure_payload(output_dir=output_dir, stages=stages, **kwargs)
+    _write_json(output_dir / "execution_stages.json", stages)
+    _write_json(output_dir / "summary.json", payload)
+    return payload
+
+
+def _runtime_failure_details(
+    meta: Mapping[str, Any] | None,
+    *,
+    fallback: Exception | None = None,
+) -> dict[str, str]:
+    extra = meta.get("extra") if isinstance(meta, Mapping) else None
+    reason = str(extra.get("reason") or "") if isinstance(extra, Mapping) else ""
+    prefix = reason.partition(":")[0].strip().casefold()
+    if prefix == "load_strategy.import":
+        status, stage = "import_failed", "import"
+    elif prefix in {"load_strategy.loader", "load_strategy"}:
+        status, stage = "loader_failed", "loader"
+    elif prefix == "config_validation":
+        status, stage = "config_failed", "config"
+    elif prefix == "run_backtest":
+        status, stage = "backtest_failed", "backtest"
+    else:
+        status, stage = "runtime_exception", "framework"
+    if not reason and fallback is not None:
+        reason = str(fallback)
+    return {
+        "status": status,
+        "stage": stage,
+        "reason": reason or "backtest session failed",
+        "error_type": "" if fallback is None else type(fallback).__name__,
+    }
+
+
+def _latest_runtime_meta(output_dir: Path) -> dict[str, Any]:
+    run_meta_dir = output_dir / "runtime" / "run_meta"
+    if not run_meta_dir.is_dir():
+        return {}
+    candidates = sorted(
+        (path for path in run_meta_dir.glob("*.json") if path.is_file()),
+        key=lambda path: str(path).casefold(),
+    )
+    return _read_json_file(candidates[-1]) if candidates else {}
 
 
 def _run_agent_strategy_backtest_once(
@@ -729,6 +824,8 @@ def _run_agent_strategy_backtest_once(
     profile_timing: bool = False,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
+    legacy_static_check: bool = False,
+    promotion_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
     min_return: float | None = None,
     max_drawdown: float | None = None,
@@ -737,9 +834,15 @@ def _run_agent_strategy_backtest_once(
     strict_contract: bool = False,
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
+    static_check_profile = _resolve_static_check_profile(
+        skip_static_check=bool(skip_static_check),
+        legacy_static_check=bool(legacy_static_check),
+        promotion_check=bool(promotion_check or strict_contract),
+    )
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    stages = _initial_stage_status()
 
     request_payload = {
         "module": module,
@@ -752,7 +855,11 @@ def _run_agent_strategy_backtest_once(
         "profile_timing": bool(profile_timing),
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
-        "strict_contract": bool(strict_contract),
+        "legacy_static_check": bool(legacy_static_check),
+        "promotion_check": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
+        "static_check_profile": static_check_profile,
+        "strict_contract_requested": bool(strict_contract),
+        "strict_contract": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
         "objective": {
             "min_return": min_return,
             "max_drawdown": max_drawdown,
@@ -763,38 +870,100 @@ def _run_agent_strategy_backtest_once(
     _write_json(out_dir / "request.json", request_payload)
 
     precheck = build_precheck(module, path, allow_outside_generated=allow_outside_generated)
+    stages["precheck"] = {"status": "pass" if precheck["ok"] else "fail"}
     _write_json(out_dir / "precheck.json", precheck)
     if not precheck["ok"]:
         reason = "; ".join(item["message"] for item in precheck["issues"]) or "precheck failed"
-        payload = _failure_payload(
+        static_check: dict[str, Any] = {
+            "ok": False,
+            "blocking_ok": False,
+            "diagnostics_ok": None,
+            "profile": static_check_profile,
+            "strict_authoring": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
+            "skipped": False,
+            "status": "not_run",
+            "reports": [],
+            "compile": {"ok": None, "status": "not_run"},
+            "security": {"ok": None, "status": "not_run"},
+            "blocking_issues": [],
+            "promotion_ready": False,
+        }
+        _write_json(out_dir / "static_check.json", static_check)
+        return _finish_failure(
             status="precheck_failed",
             reason=reason,
             module=module,
             path=path,
             output_dir=out_dir,
             precheck=precheck,
+            static_check=static_check,
             request=request_payload,
+            failure_stage="precheck",
+            stages=stages,
         )
-        _write_json(out_dir / "summary.json", payload)
-        return payload
 
-    static_check: dict[str, Any] = {"ok": True, "skipped": True, "reports": []}
-    if not skip_static_check:
-        static_check = run_static_check(path)
-        _write_json(out_dir / "static_check.json", static_check)
-        if not static_check.get("ok"):
-            payload = _failure_payload(
-                status="static_check_failed",
-                reason="strategy_static_check failed",
-                module=module,
-                path=path,
-                output_dir=out_dir,
-                precheck=precheck,
-                static_check=static_check,
-                request=request_payload,
-            )
-            _write_json(out_dir / "summary.json", payload)
-            return payload
+    static_check = run_static_check(path, profile=static_check_profile)
+    security_check = static_check.get("security") or {}
+    compile_check = static_check.get("compile") or {}
+    stages["security"] = dict(security_check)
+    stages["compile"] = dict(compile_check)
+    stages["static_diagnostics"] = {
+        "status": (
+            "skipped"
+            if static_check.get("skipped")
+            else "pass"
+            if static_check.get("diagnostics_ok")
+            else "diagnostic_fail"
+        ),
+        "blocking": bool(static_check.get("static_diagnostics_blocking")),
+    }
+    _write_json(out_dir / "static_check.json", static_check)
+    if security_check.get("ok") is False:
+        return _finish_failure(
+            status="security_check_failed",
+            reason=str(security_check.get("error") or "strategy source security failed"),
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            static_check=static_check,
+            request=request_payload,
+            failure_stage="security",
+            error_type=str(security_check.get("error_type") or ""),
+            stages=stages,
+        )
+    if compile_check.get("ok") is False:
+        return _finish_failure(
+            status="compile_failed",
+            reason=str(compile_check.get("error") or "strategy source did not compile"),
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            static_check=static_check,
+            request=request_payload,
+            failure_stage="compile",
+            error_type=str(compile_check.get("error_type") or ""),
+            stages=stages,
+        )
+    if not static_check.get("ok"):
+        status = (
+            "promotion_check_failed"
+            if static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
+            else "static_check_failed"
+        )
+        return _finish_failure(
+            status=status,
+            reason=f"strategy {static_check_profile} check failed",
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            static_check=static_check,
+            request=request_payload,
+            failure_stage="promotion_check" if status == "promotion_check_failed" else "static_check",
+            stages=stages,
+        )
 
     try:
         overrides = build_backtest_overrides(
@@ -809,7 +978,8 @@ def _run_agent_strategy_backtest_once(
             extra_overrides=extra_overrides,
         )
     except Exception as exc:
-        payload = _failure_payload(
+        stages["framework"] = {"status": "not_run", "reason": "override_failed"}
+        return _finish_failure(
             status="override_failed",
             reason=str(exc),
             module=module,
@@ -818,12 +988,33 @@ def _run_agent_strategy_backtest_once(
             precheck=precheck,
             static_check=static_check,
             request=request_payload,
+            failure_stage="config_override",
+            error_type=type(exc).__name__,
+            stages=stages,
         )
-        _write_json(out_dir / "summary.json", payload)
-        return payload
     _write_json(out_dir / "overrides.json", overrides)
 
-    get_config, run_backtest_session_with_overrides = _load_runtime_deps()
+    try:
+        get_config, run_backtest_session_with_overrides = _load_runtime_deps()
+    except Exception as exc:
+        stages["framework"] = {"status": "fail", "failure_stage": "framework_import"}
+        payload = _finish_failure(
+            status="framework_import_failed",
+            reason=str(exc),
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            static_check=static_check,
+            request=request_payload,
+            failure_stage="framework_import",
+            error_type=type(exc).__name__,
+            stages=stages,
+        )
+        payload["overrides"] = overrides
+        _write_json(out_dir / "summary.json", payload)
+        return payload
+
     try:
         base_cfg = get_config(reload=True)
         outcome = run_backtest_session_with_overrides(
@@ -833,15 +1024,25 @@ def _run_agent_strategy_backtest_once(
             print_summary=False,
         )
     except Exception as exc:
-        payload = _failure_payload(
-            status="runtime_exception",
-            reason=str(exc),
+        failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)
+        stages["framework"] = {
+            "status": "fail",
+            "failure_stage": failure["stage"],
+            "error_type": failure["error_type"],
+            "error": failure["reason"],
+        }
+        payload = _finish_failure(
+            status=failure["status"],
+            reason=failure["reason"],
             module=module,
             path=path,
             output_dir=out_dir,
             precheck=precheck,
             static_check=static_check,
             request=request_payload,
+            failure_stage=failure["stage"],
+            error_type=failure["error_type"],
+            stages=stages,
         )
         payload["overrides"] = overrides
         _write_json(out_dir / "summary.json", payload)
@@ -852,8 +1053,13 @@ def _run_agent_strategy_backtest_once(
     strategy = getattr(outcome, "strategy", None)
     metrics = _metrics_from_result(result)
     strategy_spec = _strategy_spec_from_strategy(strategy)
-    contract_check = _contract_check_from_strategy(strategy, strict=bool(strict_contract))
-    runtime_protocol = _runtime_protocol_from_meta(_runtime_meta_from_ctx(ctx))
+    promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
+    contract_check = _contract_check_from_strategy(
+        strategy,
+        strict=bool(strict_contract or promotion_mode),
+    )
+    runtime_meta = _runtime_meta_from_ctx(ctx)
+    runtime_protocol = _runtime_protocol_from_meta(runtime_meta)
     objective = evaluate_objective(
         metrics=metrics,
         strategy_spec=strategy_spec,
@@ -869,6 +1075,48 @@ def _run_agent_strategy_backtest_once(
     _write_json(out_dir / "objective.json", objective)
 
     ok = result is not None
+    if not ok:
+        failure = _runtime_failure_details(runtime_meta)
+        stages["framework"] = {
+            "status": "fail",
+            "failure_stage": failure["stage"],
+            "error": failure["reason"],
+        }
+        payload = _finish_failure(
+            status=failure["status"],
+            reason=failure["reason"],
+            module=module,
+            path=path,
+            output_dir=out_dir,
+            precheck=precheck,
+            static_check=static_check,
+            request=request_payload,
+            failure_stage=failure["stage"],
+            stages=stages,
+        )
+        payload.update(
+            {
+                "run_id": "" if ctx is None else str(getattr(ctx, "run_id", "")),
+                "log_path": "" if ctx is None else str(getattr(ctx, "tag_log_path", "")),
+                "run_meta_dir": "" if ctx is None else str(getattr(ctx, "run_meta_dir", "")),
+                "overrides": overrides,
+                "metrics": metrics,
+                "strategy_spec": strategy_spec,
+                "contract_check": contract_check,
+                "objective": objective,
+            }
+        )
+        _write_json(out_dir / "summary.json", payload)
+        return payload
+
+    stages["framework"] = {"status": "pass"}
+    promotion_contract_failed = bool(
+        promotion_mode and contract_check.get("ok") is False
+    )
+    if promotion_mode:
+        stages["promotion_contract"] = {
+            "status": "fail" if promotion_contract_failed else "pass"
+        }
     suggestion_payload = _with_advisory_suggestion_fields(
         _derive_iteration_suggestion(
             runtime_ok=bool(ok),
@@ -879,9 +1127,16 @@ def _run_agent_strategy_backtest_once(
         )
     )
     payload = {
-        "ok": bool(ok),
-        "status": "completed" if ok else "failed",
-        "reason": "" if ok else "backtest returned no result",
+        "ok": not promotion_contract_failed,
+        "status": "promotion_contract_failed" if promotion_contract_failed else "completed",
+        "reason": (
+            "runtime strategy contract failed promotion checks"
+            if promotion_contract_failed
+            else ""
+        ),
+        "failure_stage": "promotion_contract" if promotion_contract_failed else "",
+        "failure_code": "promotion_contract_failed" if promotion_contract_failed else "",
+        "error_type": "",
         "module": module,
         "path": str(path),
         "output_dir": str(out_dir),
@@ -901,8 +1156,17 @@ def _run_agent_strategy_backtest_once(
         "experiment_registry": runtime_protocol.get("experiment_registry", {}),
         "objective": objective,
         "request": request_payload,
+        "stages": stages,
+        "promotion_ready": bool(
+            promotion_mode
+            and not promotion_contract_failed
+            and contract_check.get("ok") is not False
+            and static_check.get("promotion_ready")
+            and suggestion_payload.get("promotable")
+        ),
     }
     payload.update(suggestion_payload)
+    _write_json(out_dir / "execution_stages.json", stages)
     _write_json(out_dir / "summary.json", payload)
     return payload
 
@@ -919,6 +1183,8 @@ def run_agent_strategy_backtest(
     profile_timing: bool = False,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
+    legacy_static_check: bool = False,
+    promotion_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
     min_return: float | None = None,
     max_drawdown: float | None = None,
@@ -929,12 +1195,60 @@ def run_agent_strategy_backtest(
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
 ) -> dict[str, Any]:
+    static_check_profile = _resolve_static_check_profile(
+        skip_static_check=bool(skip_static_check),
+        legacy_static_check=bool(legacy_static_check),
+        promotion_check=bool(promotion_check or strict_contract),
+    )
     campaign_id = str(campaign_id or "").strip()
     candidate_id = str(candidate_id or "").strip()
     db_path = Path(campaign_db or "output/codex_campaigns/campaigns.sqlite3")
     if not db_path.is_absolute():
         db_path = ROOT / db_path
     module, path = resolve_strategy_target(module_or_path)
+    effective_output_dir = (
+        Path(output_dir) if output_dir is not None else default_output_dir(module)
+    ).resolve()
+
+    def _campaign_precheck_failure(reason: str) -> dict[str, Any]:
+        effective_output_dir.mkdir(parents=True, exist_ok=True)
+        stages = _initial_stage_status()
+        stages["precheck"] = {"status": "fail", "failure_stage": "campaign"}
+        static_check: dict[str, Any] = {
+            "ok": False,
+            "blocking_ok": False,
+            "diagnostics_ok": None,
+            "profile": static_check_profile,
+            "strict_authoring": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
+            "skipped": False,
+            "status": "not_run",
+            "reports": [],
+            "compile": {"ok": None, "status": "not_run"},
+            "security": {"ok": None, "status": "not_run"},
+            "blocking_issues": [],
+            "promotion_ready": False,
+        }
+        request = {
+            "module": module,
+            "path": str(path),
+            "campaign_id": campaign_id,
+            "candidate_id": candidate_id,
+            "static_check_profile": static_check_profile,
+        }
+        _write_json(effective_output_dir / "static_check.json", static_check)
+        _write_json(effective_output_dir / "request.json", request)
+        return _finish_failure(
+            status="campaign_precheck_failed",
+            reason=reason,
+            module=module,
+            path=path,
+            output_dir=effective_output_dir,
+            static_check=static_check,
+            request=request,
+            failure_stage="campaign",
+            stages=stages,
+        )
+
     source_hash = ""
     if path.is_file():
         from core.research_identity import sha256_file
@@ -942,21 +1256,11 @@ def run_agent_strategy_backtest(
         source_hash = sha256_file(path)
     if campaign_id:
         if not candidate_id:
-            return {
-                "ok": False,
-                "status": "campaign_precheck_failed",
-                "reason": "candidate_id is required when campaign_id is set",
-                "module": module,
-                "path": str(path),
-            }
+            return _campaign_precheck_failure("candidate_id is required when campaign_id is set")
         if not source_hash:
-            return {
-                "ok": False,
-                "status": "campaign_precheck_failed",
-                "reason": "candidate source must exist before campaign registration",
-                "module": module,
-                "path": str(path),
-            }
+            return _campaign_precheck_failure(
+                "candidate source must exist before campaign registration"
+            )
         try:
             from core.research_campaign import register_candidate
 
@@ -968,25 +1272,21 @@ def run_agent_strategy_backtest(
                 module=module,
             )
         except Exception as exc:
-            return {
-                "ok": False,
-                "status": "campaign_precheck_failed",
-                "reason": str(exc),
-                "module": module,
-                "path": str(path),
-            }
+            return _campaign_precheck_failure(str(exc))
 
     payload = _run_agent_strategy_backtest_once(
         module_or_path=module_or_path,
         start_time=start_time,
         end_time=end_time,
-        output_dir=output_dir,
+        output_dir=effective_output_dir,
         panel_source=panel_source,
         panel_path=panel_path,
         n_jobs=n_jobs,
         profile_timing=profile_timing,
         allow_outside_generated=allow_outside_generated,
         skip_static_check=skip_static_check,
+        legacy_static_check=legacy_static_check,
+        promotion_check=promotion_check,
         extra_overrides=extra_overrides,
         min_return=min_return,
         max_drawdown=max_drawdown,
@@ -1029,7 +1329,10 @@ def run_agent_strategy_backtest(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run one generated strategy through static checks and the V1 backtest chain.",
+        description=(
+            "Run one strategy through draft diagnostics and the V1 backtest chain; "
+            "use --promotion for strict promotion preflight."
+        ),
         allow_abbrev=False,
     )
     parser.add_argument("--module", required=True, help="Strategy module or repo-relative .py path.")
@@ -1041,13 +1344,32 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--n-jobs", default="auto", help="Worker count or auto.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
     parser.add_argument("--allow-outside-generated", action="store_true", help="Allow non-generated strategy paths.")
-    parser.add_argument("--skip-static-check", action="store_true", help="Skip strategy_static_check; intended only for debugging.")
+    static_profile = parser.add_mutually_exclusive_group()
+    static_profile.add_argument(
+        "--promotion",
+        action="store_true",
+        help="Enforce promotion authoring and research-contract checks before the backtest.",
+    )
+    static_profile.add_argument(
+        "--legacy-static-check",
+        action="store_true",
+        help="Use the legacy static-check profile for historical compatibility only.",
+    )
+    static_profile.add_argument(
+        "--skip-static-check",
+        action="store_true",
+        help="Skip AST diagnostics only; compile and source-security checks still run.",
+    )
     parser.add_argument("--override", action="append", default=[], help="Extra config override key=value. Sensitive keys are rejected.")
     parser.add_argument("--min-return", type=float, default=None, help="Optional minimum cumulative return, e.g. 4.0 for +400%%.")
     parser.add_argument("--max-drawdown", type=float, default=None, help="Optional maximum drawdown, e.g. 0.35.")
     parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
-    parser.add_argument("--strict-contract", action="store_true", help="Treat incomplete research-contract fields as non-promotable.")
+    parser.add_argument(
+        "--strict-contract",
+        action="store_true",
+        help="Compatibility alias for promotion-grade authoring and runtime contract checks.",
+    )
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex search campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
     parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
@@ -1074,6 +1396,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             profile_timing=bool(args.profile_timing),
             allow_outside_generated=bool(args.allow_outside_generated),
             skip_static_check=bool(args.skip_static_check),
+            legacy_static_check=bool(args.legacy_static_check),
+            promotion_check=bool(args.promotion),
             extra_overrides=extra_overrides,
             min_return=args.min_return,
             max_drawdown=args.max_drawdown,
