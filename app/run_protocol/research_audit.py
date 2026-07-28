@@ -86,7 +86,7 @@ def _strategy_contract_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
     if strategy_spec is None:
         return None
     try:
-        from core.strategy_spec import validate_strategy_contract
+        from strategies.spec import validate_strategy_contract
 
         return validate_strategy_contract(strategy_spec)
     except Exception as exc:

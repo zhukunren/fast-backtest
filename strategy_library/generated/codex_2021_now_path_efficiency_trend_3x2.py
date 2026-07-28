@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 from strategy_library.generated._codex_2021_now_research_kernel import StrategyParams, entry_exit, market_features, signal_frame
 
 PARAMS = StrategyParams("path_efficiency", 16.0, 0.032, 0.42, 0.015, 0.17, -0.060, -0.120, 5, 0.012, 0.060, 0.058, 0.960, 3200.0, 0.018, 0.170, 0.065, 0.740, 0.000, 0.280, 4.10, 0.60, 0.64, 0.32, 3)

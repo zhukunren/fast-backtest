@@ -16,7 +16,7 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.run_result_factory import ledger_execution
 from tests_support.slot_broker_engine import (
     DummyStrategy,

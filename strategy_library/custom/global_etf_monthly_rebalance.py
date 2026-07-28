@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 
 TARGET_WEIGHTS: dict[str, float] = {

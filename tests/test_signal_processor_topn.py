@@ -127,7 +127,7 @@ def main():
     with _with_test_env():
         with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
             from config import get_config
-            from core.strategy_spec import get_strategy_spec
+            from strategies.spec import get_strategy_spec
 
             cfg = get_config()
             spec = get_strategy_spec(module=strategy)
@@ -187,7 +187,7 @@ def test_run_signal_pipeline_rejects_candidate_factor_below_one():
     )
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        from core.strategy_spec import get_strategy_spec
+        from strategies.spec import get_strategy_spec
 
         spec = get_strategy_spec(module=strategy)
         with pytest.raises(Exception, match=r"topn_candidate_factor=.*必须 >= 1.0"):
@@ -196,6 +196,43 @@ def test_run_signal_pipeline_rejects_candidate_factor_below_one():
                 return_data=True,
                 cfg=cfg,
                 spec=spec,
+            )
+
+
+@pytest.mark.parametrize(
+    "invalid_score",
+    [True, "10.0", float("nan"), float("inf"), float("-inf")],
+)
+def test_run_signal_pipeline_rejects_invalid_topn_sort_values(
+    invalid_score: object,
+) -> None:
+    trade_days = [pd.Timestamp("2024-01-02")]
+    signal_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": ["2024-01-02"],
+                "stock_code": ["AAA.SZ"],
+                "direction": ["buy"],
+                "score": [invalid_score],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": ["2024-01-02"],
+                "stock_code": ["BBB.SZ"],
+                "direction": ["buy"],
+                "score": [1.0],
+            }
+        ),
+    }
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+        with pytest.raises(DataValidationError, match="TopN sort_spec invalid"):
+            run_signal_pipeline(
+                signal_frames=signal_frames,
+                return_data=True,
+                cfg=_make_cfg(),
+                spec=_make_spec(),
             )
 
 

@@ -14,16 +14,19 @@
 
 ## 文件角色
 
-- `iterative_template.py`：新方案 A/B 输入。中性、无 Alpha 公式，整个模块可由 Codex 自由重构。
-- `template_legacy_1268.py`：旧方案 A/B 输入，从
-  `d840205:strategies/templates/template.py` 原样恢复，共 1,268 个物理行，不在实验期间修改或删除。
+- `iterative_template.py`：简洁渐进披露组。初始实现中性、无 Alpha 公式且为 Top1，整个模块可由
+  Codex 自由重构。
+- `template_legacy_1268.py`：优化后的高上下文组，保留历史文件名用于实验连续性。它最初从
+  `d840205:strategies/templates/template.py` 恢复，原始基线有 1,268 个物理行、Git blob 为
+  `fe9eb189cb89a2889a956cc64a71bd2760ccb5f0`；当前初始实现包含主动公式且为 Top10，并已校正
+  工具、限制、开关和迭代合同。
 - `template.py`：当前 rule-first 可运行参考和回归夹具，不是新策略默认公式。
 - `factor_template.py`：factor 参考和回归夹具，不是新策略默认公式。
-- `template_original_full.py`：历史模块名兼容入口，当前复用 `template.py`。
-- `runtime.py` / `guardrails.py` / `timing_runtime.py`：固定框架适配与信号边界。
+- `runtime.py` / `guardrails.py`：固定框架适配与信号边界；择时统一使用 `strategies.timing`。
 - `AI_STRATEGY_CONTRACT.md`：按需深入参考，不是每轮必读上下文。
 - `examples/`：显式选择的写法示例，不作为默认生成上下文。
-- `../authoring/`：现有 scaffold、capability 和 recipe 兼容入口；只在需要时使用。
+- `../API.md`：策略作者唯一公共 API、合同生命周期、执行阶段和能力边界。
+- `../authoring/`：scaffold、capability 和 recipe；只在需要时使用。
 
 ## 最小接口
 
@@ -39,7 +42,8 @@ def build_strategy_signals(
 
 - `buy_cond=True` 表示进入买入候选，不表示一定成交。
 - `sell_cond=True` 表示请求退出，不表示已经卖出。
-- `sort_spec` 引用列只决定同日候选的 TopN 优先级，不表示仓位权重。
+- `sort_spec` 引用列只决定同日候选的 TopN 优先级，不表示仓位权重；买入候选行的排序值必须是
+  有限实数，`bool`、数字字符串、`NaN` 和正负无穷都会使本轮无效。
 - Codex 可以添加任意因果指标、函数、类、模型、导入和项目公开 API 调用。
 - 策略必须保持键、行序和原始 OHLCV，并在自定义 `shift`、`rolling`、`pct_change` 前按
   `trade_date` 排序。
@@ -60,6 +64,12 @@ python tools/codex_strategy.py capabilities --id <capability> --json
 - 指数或板块择时：对应 metadata 开关和 timing hook。
 - 额外行情字段：同时声明运行加载字段和审计依赖字段。
 - 全市场计算：公共 `build_panel_features` / `build_panel_signals` hook。
+- 声明式横截面变换、类型化参数、PIT 辅助数据和参考序列：统一从 `strategies.api` 导入。
+
+策略源码只允许依赖 `strategies.api`。声明 `build_panel_signals` 后必须同时提供完整 panel 数据源并
+启用 `panel.use_signal_hook`；缺少任一前提都会显式失败，不会退回逐股路径。
+声明 PIT 辅助数据或 reference series 同样强制使用完整 panel，并由运行方显式提供
+`StrategyDataInputs`，不会忽略缺失输入或降级到无注入路径。
 
 capability registry 是发现入口，不是指标、函数或模型白名单。
 
@@ -87,16 +97,25 @@ TopN、交易、持仓或日志。
 draft 的 AST 诊断可能不阻断 CLI，但未来数据、保留信号列、schema 或行情不变量 error 仍会使本轮
 绩效无效。
 
-## 新旧 A/B
+## 模板包端到端 A/B
 
-- A 组：`template_legacy_1268.py`。
-- B 组：`iterative_template.py`。
+- A 组：`template_legacy_1268.py`，高上下文、主动公式、Top10 的完整模板包。
+- B 组：`iterative_template.py`，简洁上下文、中性初始逻辑、Top1 的完整模板包。
 - 两组使用同一模型、用户目标、基础 commit、数据、日期、engine、费用、组合参数、工具权限和停止
   条件。
 - 每组只维护一个策略文件，达标或达到相同迭代/时间预算后停止。
 - 核心结果只记录是否达标、达标迭代数、总耗时、有效/无效回测数、最佳目标差距和最终指标。
 
-旧模板与新模板都是稳定实验资产。实验结束后也不自动删除，除非用户明确批准。
+由于两组的可执行策略体、`STRATEGY_META`、TopN 和初始行为并不相同，这个实验衡量的是整个模板包
+对端到端策略生产的影响，不能把结果归因于上下文长度或渐进披露本身。
+
+要做上下文长度的因果 A/B，必须让两组的可执行策略体、`STRATEGY_META`、初始信号和初始 TopN
+完全相同，只改变提供给 Codex 的上下文；模型、用户目标、工具、数据和停止预算仍须固定。当前
+`legacy` 文件无需为此重写，因果实验应从一份共同的中性策略体生成两个独立输入。
+
+两个模板都是长期保留的实验资产。单次 A/B 开始后，应固定两份输入的 commit/blob，实验中不再
+改模板；模板可以在不同实验批次之间显式升级。原始 1,268 行基线可随时从上述 commit/blob 恢复，
+无需把当前高上下文组永久冻结为字节不变。
 当前只完成模板合同和工程回归，人工长迭代 A/B 尚未执行；不得把 compile、import、静态检查或
 性能 smoke 通过解释为任一模板已经赢得 A/B。
 

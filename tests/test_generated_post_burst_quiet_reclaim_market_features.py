@@ -8,7 +8,7 @@ from backtest.market_rank import (
     build_market_rank_store,
     build_market_rank_store_from_feature_panel,
 )
-from core.strategy_spec import get_strategy_spec
+from strategies.spec import get_strategy_spec
 from strategy_library.generated.codex_post_burst_quiet_reclaim import (
     MARKET_FEATURE_SOURCE_COLUMNS,
     Strategy,

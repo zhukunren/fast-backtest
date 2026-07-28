@@ -79,6 +79,19 @@ def _universe_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
     return None
 
 
+def _strategy_contract_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
+    descriptor = getattr(ctx, "strategy_descriptor", None)
+    if descriptor is None:
+        return None
+    return {
+        "contract_hash": descriptor.contract_hash,
+        "contract": descriptor.contract.to_dict(),
+        "requirements": (
+            ctx.strategy_runtime_requirements or descriptor.requirements
+        ).to_dict(),
+    }
+
+
 def _log_metadata_warning(ctx: RuntimeContext, message: str, *args: Any) -> None:
     warning = getattr(getattr(ctx, "logger", None), "warning", None)
     if callable(warning):
@@ -165,6 +178,9 @@ def _ensure_session_metadata(
     universe = _universe_snapshot(ctx)
     if universe:
         meta["universe"] = universe
+    strategy_contract = _strategy_contract_snapshot(ctx)
+    if strategy_contract:
+        meta["strategy_contract"] = strategy_contract
     ctx.meta = meta
     return meta
 

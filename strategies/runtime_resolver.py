@@ -1,20 +1,20 @@
-"""
-Runtime helpers for explicit strategy resolution.
-"""
+"""Runtime helpers for explicit strategy and descriptor resolution."""
 from __future__ import annotations
 
-import importlib
 from threading import RLock
 from typing import cast
 
 from core.exceptions import StrategyError
-from core.strategy_protocol import StrategyLike, TradeFunction
+
+from .descriptor import LoadedStrategyDescriptor
+from .protocol import StrategyLike, TradeFunction
+
 
 class LoadedStrategyCache:
-    """Own cached strategy instances for one runtime scope."""
+    """Own parsed strategy descriptors for one runtime scope."""
 
     def __init__(self) -> None:
-        self._cache: dict[str, StrategyLike] = {}
+        self._cache: dict[str, LoadedStrategyDescriptor] = {}
         self._lock = RLock()
 
     def clear(self, *, module_name: str | None = None) -> None:
@@ -26,23 +26,25 @@ class LoadedStrategyCache:
             if key:
                 self._cache.pop(key, None)
 
-    def load(self, module_name: str) -> StrategyLike:
+    def load_descriptor(self, module_name: str) -> LoadedStrategyDescriptor:
         key = str(module_name or "").strip()
         if not key:
-            raise StrategyError("strategy module 不能为空。")
+            raise StrategyError("strategy module must not be empty")
         with self._lock:
-            strategy = self._cache.get(key)
-            if strategy is None:
-                strategy = _load_strategy_via_loader(key)
-                self._cache[key] = strategy
-            return strategy
+            descriptor = self._cache.get(key)
+            if descriptor is None:
+                descriptor = _load_descriptor(key)
+                self._cache[key] = descriptor
+            return descriptor
+
+    def load(self, module_name: str) -> StrategyLike:
+        return self.load_descriptor(module_name).strategy
 
 
 _STRATEGY_CACHE = LoadedStrategyCache()
 
 
 def create_loaded_strategy_cache() -> LoadedStrategyCache:
-    """Create an isolated loaded-strategy cache for tests or worker embedding."""
     return LoadedStrategyCache()
 
 
@@ -51,9 +53,7 @@ def clear_loaded_strategy_cache(
     module_name: str | None = None,
     cache: LoadedStrategyCache | None = None,
 ) -> None:
-    """Clear cached loaded strategy instances used by worker processes."""
-    target = _STRATEGY_CACHE if cache is None else cache
-    target.clear(module_name=module_name)
+    (_STRATEGY_CACHE if cache is None else cache).clear(module_name=module_name)
 
 
 def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike | None:
@@ -61,17 +61,26 @@ def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike |
     return cast(StrategyLike | None, owner if owner is not None else None)
 
 
-def _load_strategy_via_loader(module_name: str) -> StrategyLike:
-    loader_module = importlib.import_module("strategies.strategy_loader")
-    loader = getattr(loader_module, "load_strategy", None)
-    if not callable(loader):
-        raise StrategyError("strategies.strategy_loader.load_strategy 不可用。")
-    return cast(StrategyLike, loader(module_name))
+def _load_descriptor(module_name: str) -> LoadedStrategyDescriptor:
+    from .strategy_loader import load_strategy_descriptor
+
+    return load_strategy_descriptor(module_name)
 
 
-def load_strategy_cached(module_name: str, *, cache: LoadedStrategyCache | None = None) -> StrategyLike:
-    target = _STRATEGY_CACHE if cache is None else cache
-    return target.load(module_name)
+def load_strategy_descriptor_cached(
+    module_name: str,
+    *,
+    cache: LoadedStrategyCache | None = None,
+) -> LoadedStrategyDescriptor:
+    return (_STRATEGY_CACHE if cache is None else cache).load_descriptor(module_name)
+
+
+def load_strategy_cached(
+    module_name: str,
+    *,
+    cache: LoadedStrategyCache | None = None,
+) -> StrategyLike:
+    return load_strategy_descriptor_cached(module_name, cache=cache).strategy
 
 
 def resolve_strategy(
@@ -83,16 +92,13 @@ def resolve_strategy(
 ) -> StrategyLike | None:
     if strategy is not None:
         return strategy
-
     inferred = strategy_from_trade_func(trade_func)
     if inferred is not None:
         return inferred
-
-    module_name = str(strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")).strip()
-    if module_name:
-        return load_strategy_cached(module_name)
-
-    return None
+    module_name = str(
+        strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")
+    ).strip()
+    return load_strategy_cached(module_name) if module_name else None
 
 
 def resolve_trade_callable(
@@ -104,7 +110,6 @@ def resolve_trade_callable(
 ) -> TradeFunction:
     if callable(trade_func):
         return trade_func
-
     strategy_obj = resolve_strategy(
         strategy=strategy,
         trade_func=trade_func,
@@ -113,8 +118,8 @@ def resolve_trade_callable(
     )
     fn = getattr(strategy_obj, "trade_function", None)
     if not callable(fn):
-        raise StrategyError("无法解析可调用的 strategy.trade_function。")
-    return fn
+        raise StrategyError("unable to resolve callable strategy.trade_function")
+    return cast(TradeFunction, fn)
 
 
 __all__ = [
@@ -122,6 +127,7 @@ __all__ = [
     "clear_loaded_strategy_cache",
     "create_loaded_strategy_cache",
     "load_strategy_cached",
+    "load_strategy_descriptor_cached",
     "resolve_strategy",
     "resolve_trade_callable",
     "strategy_from_trade_func",

@@ -4,14 +4,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.factory import create_strategy_class
-from strategies.templates.guardrails import apply_guardrails
-from trading.signal_guardrails import preprocess_ohlcv
+from strategies.api import apply_guardrails, create_strategy_class, preprocess_ohlcv
 
 
 STRATEGY_META = {
     "sort_spec": ["-score"],
-    "price_columns": [
+    "required_fields": [
         "trade_date",
         "stock_code",
         "open",
@@ -21,9 +19,8 @@ STRATEGY_META = {
         "volume",
         "amount",
         "net_mf_amount",
-        "net_amount",
-        "net_amount_rate",
     ],
+    "price_columns": ["amount", "net_mf_amount"],
     "use_market_features": False,
     "use_index_timing": False,
     "use_board_timing": False,
@@ -34,36 +31,33 @@ STRATEGY_META = {
 }
 
 
-def _moneyflow_wan(df: pd.DataFrame) -> pd.Series:
-    if "net_amount" in df.columns:
-        return pd.to_numeric(df["net_amount"], errors="coerce")
-    if "net_mf_amount" in df.columns:
-        return pd.to_numeric(df["net_mf_amount"], errors="coerce")
-    return pd.Series(0.0, index=df.index)
-
-
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df = preprocess_ohlcv(df.copy())
     df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
     df["ret_5"] = df["close"].pct_change(5)
     df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
-    df["amount"] = pd.to_numeric(df.get("amount", 0.0), errors="coerce").fillna(0.0)
+    df["amount"] = pd.to_numeric(df["amount"], errors="raise").fillna(0.0)
+    df["net_mf_amount"] = pd.to_numeric(
+        df["net_mf_amount"], errors="raise"
+    ).fillna(0.0)
 
-    net_amount_wan = _moneyflow_wan(df).fillna(0.0)
     amount_wan = (df["amount"] / 10.0).replace(0.0, np.nan)
-    if "net_amount_rate" in df.columns:
-        df["net_amount_rate"] = pd.to_numeric(df["net_amount_rate"], errors="coerce")
-    else:
-        df["net_amount_rate"] = (net_amount_wan / amount_wan * 100.0).replace([np.inf, -np.inf], np.nan)
-    df["net_amount_ma5"] = net_amount_wan.rolling(5, min_periods=5).mean()
-    df["net_amount_rate_ma5"] = df["net_amount_rate"].rolling(5, min_periods=5).mean()
+    df["net_mf_rate"] = (df["net_mf_amount"] / amount_wan * 100.0).replace(
+        [np.inf, -np.inf], np.nan
+    )
+    df["net_mf_amount_ma5"] = df["net_mf_amount"].rolling(5, min_periods=5).mean()
+    df["net_mf_rate_ma5"] = df["net_mf_rate"].rolling(5, min_periods=5).mean()
 
-    raw_score = 0.8 * df["ret_5"] + 0.002 * df["net_amount_rate_ma5"] + 0.00001 * df["net_amount_ma5"]
+    raw_score = (
+        0.8 * df["ret_5"]
+        + 0.002 * df["net_mf_rate_ma5"]
+        + 0.00001 * df["net_mf_amount_ma5"]
+    )
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-    buy_cond = (df["close"] > df["ma20"]) & (df["ret_5"] > 0) & (df["net_amount_rate_ma5"] > 0)
-    sell_cond = (df["close"] < df["ma20"]) | (df["net_amount_rate_ma5"] < -2)
+    buy_cond = (df["close"] > df["ma20"]) & (df["ret_5"] > 0) & (df["net_mf_rate_ma5"] > 0)
+    sell_cond = (df["close"] < df["ma20"]) | (df["net_mf_rate_ma5"] < -2)
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
 

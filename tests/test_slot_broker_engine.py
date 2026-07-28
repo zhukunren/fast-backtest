@@ -21,7 +21,7 @@ from backtest.netvalue.result import PositionAccountingResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
 from core.execution_policy import ExecutionPolicy
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.slot_broker_engine import (
     DummyStrategy,
     make_processed_df as _make_processed_df,

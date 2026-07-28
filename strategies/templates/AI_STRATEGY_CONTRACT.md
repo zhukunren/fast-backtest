@@ -3,8 +3,9 @@
 Status: optional deep reference
 
 本文件保留 V1 日线 TopN 策略的详细框架契约，供 Codex 在需要具体能力时按需读取，不是普通策略
-迭代的默认上下文。默认操作流程见 `.agents/skills/strategy-research/SKILL.md`；新模板 A/B 使用
-`iterative_template.py`，旧模板 A/B 使用 `template_legacy_1268.py`。
+迭代的默认上下文。默认操作流程见 `.agents/skills/strategy-research/SKILL.md`。当前
+`iterative_template.py` 与 `template_legacy_1268.py` 只能用于端到端模板包比较；两者的初始策略体
+和 metadata 不同，结果不能解释为上下文长度的因果效应。
 
 ## Scope
 
@@ -31,7 +32,8 @@ Status: optional deep reference
 2. 固定 runtime 复制、标准化、校验并按 `trade_date` 升序准备单票 OHLCV 数据。
 3. 若 `STRATEGY_META["use_market_features"] = True`，框架对每只股票调用 `build_market_features(df)`，拼接全市场后按 `market_rank_specs` 生成 `rank_col/pct_col/count_col`，按 `market_aggregate_specs` 生成日级市场宽度/聚合列，并注入 `trade_function(df)`。
 4. `trade_function(df)` 调用规则优先 hook：`feature_engine -> entry_exit_rules -> priority_score`。
-5. `apply_guardrails()` 严格校验条件类型与索引，写入标准 raw intent 列，并校验 `sort_spec` 所需列。
+5. `apply_guardrails()` 严格校验条件类型与索引，写入标准 raw intent 列，并要求买入候选行上的
+   `sort_spec` 值全部是有限实数；布尔值、数字字符串、`NaN` 和正负无穷都会失败。
 6. 若启用指数或板块择时，框架在信号处理阶段过滤买入。
 
 ## Editable Model
@@ -48,10 +50,10 @@ Status: optional deep reference
 ## Expert Extensions
 
 - scaffold profile 是高频策略研发起点，不是 Codex 的能力上限。
-- `TemplateRuntime.create_strategy_class()` 和 `strategies.factory.create_strategy_class()` 支持可选 `build_panel_features/build_panel_signals`，用于全市场向量化、跨股票特征和 panel 信号快路径。
-- `build_panel_signals()` 可以调用公共 `trading.signal_guardrails.finalize_signals(panel, buy_cond, sell_cond)` 输出 raw intent；不要在策略中复制 direction、涨跌停或 next-open 逻辑。
+- `strategies.api.create_strategy_class()` 和 `strategies.api.create_template_runtime()` 支持可选 `build_panel_features/build_panel_signals`，用于全市场向量化、跨股票特征和 panel 信号路径。
+- `build_panel_signals()` 调用公共 `strategies.api.finalize_signals(panel, buy_cond, sell_cond)` 输出 raw intent；不要在策略中复制 direction、涨跌停或 next-open 逻辑。
 - 专家 hooks 必须保持 `stock_code/trade_date` 稳定排序、时间因果性和标准信号合同；成交、现金、持仓、成本与 NAV 仍归引擎所有。
-- Codex 可以读取活动源码、测试和全部工具。高级实现应优先复用 `core/strategy_protocol.py`、factory、公共 guardrail 与 engine 合同，不复制框架实现。
+- Codex 可以读取活动源码、测试和全部工具。策略源码只从 `strategies.api` 导入公共合同、工具和 factory；不要依赖实现子模块或复制框架实现。
 
 ## Research Contract
 
@@ -73,7 +75,8 @@ authoring 与运行期合同硬阻断。sealed holdout 始终强制同一 promot
 
 - `buy_cond`：买入候选规则输出，`True` 只表示进入候选池，不保证成交。
 - `sell_cond`：卖出意图规则输出，真实卖出仍受引擎规则处理。
-- `score`：最终 TopN 排序列，只要求数值可排序，尺度自由；不代表仓位权重。
+- `score`：最终 TopN 排序列，尺度自由，但买入候选行必须是有限实数且不能是布尔值；不代表
+  仓位权重。
 - `mf_*`：市场特征预计算层输出或透传列，建议作为 `market_rank_specs[].feature_col` 或 `market_aggregate_specs[].source_col`。
 - `*_rank/*_pct_rank/*_rank_count`：只有 `use_market_features=True` 且 `market_rank_specs` 声明后才由框架注入，除非在策略内自行生成非注入列。
 - `market_*`：建议作为 `market_aggregate_specs[].output_col` 的前缀，例如 `market_pos_ratio`、`market_strong_ratio`。
@@ -101,14 +104,15 @@ authoring 与运行期合同硬阻断。sealed holdout 始终强制同一 promot
 - `build_panel_signals()` 可只投影键、raw 信号和排序列，但必须保留完整键行与顺序；若返回 OHLCV 列，其值必须与输入一致。
 - `buy_cond=True` 只表示进入买入候选，不保证成交。
 - `sell_cond=True` 只表示生成卖出意图，真实卖出仍受引擎规则处理。
-- `sort_spec` 只影响同一天多个候选之间的优先级，不代表仓位权重。
+- `sort_spec` 只影响同一天多个候选之间的优先级，不代表仓位权重；框架自动以 `stock_code` 处理
+  数值并列，策略不得把文本列当作优先级字段。
 - `priority_score()` 可以参考 `buy_cond` 把非候选排到末尾，但不应替代 `entry_exit_rules()`。
 
 ## Agent Runner Boundary
 
 - AI 生成的候选策略默认只写入 `strategy_library/generated/`。
-- 候选由 `codex_strategy.py scaffold` 创建；不要复制带默认公式的参考策略。实现到足以获取有用反馈
-  后先运行默认 draft `check` 与 backtest，不要求第一次执行前消除全部 authoring 或研究合同问题。
+- 候选可由 `codex_strategy.py scaffold` 创建；不要复制带默认公式的参考策略。实现到足以获取有用
+  反馈后直接运行目标 `backtest`；独立 draft `check` 只用于定位问题，不是回测前置步骤。
 - `strategy_library/validated/` 和 `strategy_library/builtin/` 需要人工确认或晋级流程，不作为默认写入目录。
 - 策略文件不读取 MySQL 密码、环境变量密码或项目配置；它只输出信号、排序列和策略元信息。
 - AI 不创建 `config.ini.ini`，不修改 `config/config.ini` 或 `config/config.local.ini` 来完成一次搜索回测。
@@ -134,7 +138,7 @@ compile、import、loader、signal、schema 或 backtest 阶段报告；promotio
 ## Self Check
 
 - 准备 promotion 时，`STRATEGY_META` 的研究契约字段是否和当前候选逻辑、数据依赖、股票池假设、训练/测试窗口一致？
-- `sort_spec` 引用列是否在策略返回 df 中存在？
+- `sort_spec` 引用列是否在策略返回 df 中存在，且所有买入候选值都是非布尔的有限实数？
 - `buy_cond/sell_cond` 是否直接表达规则，并与 `df.index` 对齐、`fillna(False)`？
 - 单票信号与 panel 特征 hook 是否完整保留输入行情行和原始 OHLCV？特征/信号投影是否保留全部键行和顺序？
 - 使用可选行情字段时，是否同时在 `required_fields` 记录审计依赖并在 `price_columns` 声明加载列？
@@ -148,7 +152,6 @@ compile、import、loader、signal、schema 或 backtest 阶段报告；promotio
 ```powershell
 python tools/codex_strategy.py capabilities --id <capability> --json
 python tools/codex_strategy.py scaffold --name my_strategy --profile rule --capability market_rank
-python tools/codex_strategy.py check --module strategy_library.generated.my_strategy
 python tools/codex_strategy.py backtest `
   --module strategy_library.generated.my_strategy `
   --start-time 20240101 `
@@ -159,6 +162,9 @@ python tools/codex_strategy.py backtest `
   --max-drawdown 0.35 `
   --min-win-rate 0.55 `
   --min-slots 2x2
+# 仅在需要定位 draft 问题时：
+python tools/codex_strategy.py check --module strategy_library.generated.my_strategy
+# 以下命令只用于用户明确要求的 promotion：
 python tools/codex_strategy.py check --module strategy_library.generated.my_strategy --profile promotion
 python tools/codex_strategy.py backtest --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --promotion
 python tools/codex_strategy.py validate --module strategy_library.generated.my_strategy --protocol <protocol.json> --promotion

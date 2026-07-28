@@ -94,8 +94,8 @@ def _serialize_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _strategy_contract_check(strategy: Any, *, strict: bool) -> dict[str, Any]:
-    if strategy is None:
+def _strategy_contract_check(descriptor: Any, *, strict: bool) -> dict[str, Any]:
+    if descriptor is None:
         return {
             "ok": None,
             "status": "not_evaluated",
@@ -104,10 +104,9 @@ def _strategy_contract_check(strategy: Any, *, strict: bool) -> dict[str, Any]:
             "issues": [],
         }
     try:
-        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+        from strategies.api import validate_strategy_contract
 
-        strategy_spec, _risk_cfg = get_strategy_runtime_specs(module=strategy)
-        report = dict(validate_strategy_contract(strategy_spec, strict=bool(strict)))
+        report = dict(validate_strategy_contract(descriptor.spec, strict=bool(strict)))
         report["evaluated"] = True
         return report
     except Exception as exc:
@@ -170,7 +169,7 @@ def run_validation_case(
     if outcome.result is None:
         error_reason = read_session_meta_reason(meta, default="backtest_session_failed")
     contract_check = _strategy_contract_check(
-        getattr(outcome, "strategy", None),
+        getattr(outcome.ctx, "strategy_descriptor", None),
         strict=bool(strict_contract),
     )
 

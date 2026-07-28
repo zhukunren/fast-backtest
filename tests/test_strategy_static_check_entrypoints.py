@@ -723,7 +723,7 @@ Strategy = object
 
 def _strict_class_source(meta: dict[str, object], *, extra_methods: str = "") -> str:
     return f'''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {meta!r}
@@ -759,9 +759,9 @@ def test_strict_authoring_accepts_explicit_base_strategy_class() -> None:
 def test_strict_authoring_accepts_imported_base_strategy_module_alias() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-import strategies.base as strategy_base
+import strategies.api as strategy_api
 
-class Strategy(strategy_base.BaseStrategy):
+class Strategy(strategy_api.BaseStrategy):
     STRATEGY_META = {meta!r}
 
     def trade_function(self, df):
@@ -798,7 +798,7 @@ class Strategy(object):
     [
         "",
         '''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 class BaseStrategy:
     pass
@@ -807,7 +807,7 @@ class BaseStrategy:
 )
 def test_strict_authoring_rejects_spoofed_base_strategy(base_setup: str) -> None:
     meta = _valid_strict_authoring_meta()
-    base_path = "strategies.base.BaseStrategy" if not base_setup else "BaseStrategy"
+    base_path = "strategies.api.BaseStrategy" if not base_setup else "BaseStrategy"
     source = f'''
 {base_setup}
 
@@ -829,7 +829,7 @@ class Strategy({base_path}):
 def test_strict_authoring_rejects_multiple_strategy_exports() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 STRATEGY_META = {meta!r}
 
@@ -853,7 +853,7 @@ Strategy = object
 def test_strict_authoring_rejects_multiple_module_strategy_meta_bindings() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 STRATEGY_META = {meta!r}
 STRATEGY_META = {{}}
@@ -879,7 +879,7 @@ class Strategy(BaseStrategy):
 def test_strict_authoring_rejects_multiple_class_strategy_meta_bindings() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {meta!r}
@@ -903,7 +903,7 @@ class Strategy(BaseStrategy):
 def test_strict_authoring_rejects_class_meta_that_differs_from_module_contract() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 STRATEGY_META = {meta!r}
 
@@ -1248,7 +1248,7 @@ Strategy = object
 
 def test_strict_authoring_checks_direct_factory_hook_wiring() -> None:
     source = '''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {
     "name": "candidate_alpha",
@@ -1311,7 +1311,7 @@ def test_strict_authoring_checks_aliased_direct_factory_wiring() -> None:
         }
     )
     source = f'''
-from strategies.factory import create_strategy_class as make_strategy
+from strategies.api import create_strategy_class as make_strategy
 
 STRATEGY_META = {meta!r}
 
@@ -1344,7 +1344,7 @@ Strategy = make_strategy(
 def test_strict_authoring_rejects_dynamic_factory_keyword_wiring() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {meta!r}
 
@@ -1381,7 +1381,7 @@ def test_strict_authoring_rejects_invalid_direct_factory_bindings(
 ) -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {meta!r}
 
@@ -1419,7 +1419,7 @@ def test_strict_authoring_accepts_direct_factory_callable_aliases() -> None:
         }
     )
     source = f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {meta!r}
 
@@ -1447,7 +1447,7 @@ Strategy = create_strategy_class(
 def test_strict_authoring_requires_factory_meta_to_be_module_level() -> None:
     meta = _valid_strict_authoring_meta()
     source = f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 class Metadata:
     STRATEGY_META = {meta!r}
@@ -1472,11 +1472,11 @@ Strategy = create_strategy_class(
 @pytest.mark.parametrize(
     ("import_line", "factory_path"),
     [
-        ("import strategies.factory as strategy_factory", "strategy_factory.create_strategy_class"),
-        ("from strategies import factory as strategy_factory", "strategy_factory.create_strategy_class"),
+        ("import strategies.api as strategy_api", "strategy_api.create_strategy_class"),
+        ("from strategies import api as strategy_api", "strategy_api.create_strategy_class"),
     ],
 )
-def test_strict_authoring_accepts_imported_factory_module_aliases(
+def test_strict_authoring_accepts_imported_api_module_aliases(
     import_line: str,
     factory_path: str,
 ) -> None:
@@ -1511,7 +1511,7 @@ def create_strategy_class(**kwargs):
 ''',
         "import evil.factory as strategy_factory",
         '''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 def create_strategy_class(**kwargs):
     return object
@@ -1564,7 +1564,7 @@ def test_strict_authoring_rejects_unknown_capability_hook_binding() -> None:
         }
     )
     source = f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {meta!r}
 
@@ -1645,9 +1645,10 @@ Strategy = object
 
 def _strict_template_runtime_candidate_source(
     *,
-    runtime_setup: str = "from strategies.templates.runtime import create_template_runtime",
+    runtime_setup: str = "from strategies.api import create_template_runtime",
     runtime_call: str = "",
     runtime_suffix: str = "",
+    trade_function_source: str = "",
     panel_function: str = "",
     strategy_factory_args: str = "",
 ) -> str:
@@ -1659,6 +1660,11 @@ def _strict_template_runtime_candidate_source(
     build_index_timing_signal=build_index_timing_signal,
     build_board_timing_signal=build_board_timing_signal,
 )'''
+    resolved_trade_function = trade_function_source or '''def trade_function(df):
+    out = df.sort_values("trade_date").copy()
+    out["score"] = 1.0
+    return out
+'''
     return f'''
 {runtime_setup}
 
@@ -1676,10 +1682,7 @@ def build_index_timing_signal(df):
 def build_board_timing_signal(df):
     return True
 
-def trade_function(df):
-    out = df.sort_values("trade_date").copy()
-    out["score"] = 1.0
-    return out
+{resolved_trade_function}
 
 {panel_function}
 
@@ -1694,8 +1697,8 @@ Strategy = _RUNTIME.create_strategy_class(
 
 def test_strict_authoring_accepts_aliased_template_runtime_and_panel_hook() -> None:
     source = _strict_template_runtime_candidate_source(
-        runtime_setup="from strategies.templates import runtime as template_runtime",
-        runtime_call='''template_runtime.create_template_runtime(
+        runtime_setup="import strategies.api as strategy_api",
+        runtime_call='''strategy_api.create_template_runtime(
     strategy_meta=STRATEGY_META,
     build_strategy_signals=build_strategy_signals,
     build_market_features_hook=build_market_features_hook,
@@ -1711,6 +1714,43 @@ def test_strict_authoring_accepts_aliased_template_runtime_and_panel_hook() -> N
     report = strategy_static_check.check_strategy_source(source, strict_authoring=True)
 
     assert report["ok"] is True, report["issues"]
+
+
+def test_static_check_accepts_verified_template_runtime_trade_delegation_without_copy() -> None:
+    source = _strict_template_runtime_candidate_source(
+        trade_function_source='''def trade_function(df):
+    return _RUNTIME.trade_function(df)
+''',
+    )
+
+    for strict_authoring in (False, True):
+        report = strategy_static_check.check_strategy_source(
+            source,
+            strict_authoring=strict_authoring,
+        )
+
+        assert not any(
+            issue["code"] == "trade_function_without_copy"
+            for issue in report["issues"]
+        ), report["issues"]
+
+
+def test_static_check_does_not_trust_unverified_runtime_trade_delegation() -> None:
+    source = _strict_template_runtime_candidate_source(
+        runtime_setup='''def create_template_runtime(**kwargs):
+    return object()
+''',
+        trade_function_source='''def trade_function(df):
+    return _RUNTIME.trade_function(df)
+''',
+    )
+
+    report = strategy_static_check.check_strategy_source(source)
+
+    assert any(
+        issue["code"] == "trade_function_without_copy"
+        for issue in report["issues"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1796,7 +1836,7 @@ def test_strict_authoring_understands_template_runtime_panel_wiring(wire_panel_h
         }
     )
     source = f'''
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 
 STRATEGY_META = {meta!r}
 

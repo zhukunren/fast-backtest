@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-from strategy_library.generated._codex_2021_now_acceptance_kernel import AcceptanceParams, make_strategy
+import pandas as pd
+
+from strategies.api import create_strategy_class
+from strategy_library.generated._codex_2021_now_acceptance_kernel import (
+    AcceptanceParams,
+    build_market_features as _build_market_features,
+    build_panel_features as _build_panel_features,
+    build_panel_signals_for_params,
+    trade_function_for_params,
+)
 
 
 PARAMS = AcceptanceParams(
@@ -10,19 +19,118 @@ PARAMS = AcceptanceParams(
         "Selects only high-quality growth-board acceptance days: top cross-sectional impulse rank, high close "
         "location, contained upper shadow, and confirmed broad growth-board participation."
     ),
-    market_pos_min=0.550,
-    market_strong_min=0.045,
-    ret1_min=0.088,
-    ret1_max=0.175,
-    ret3_min=0.135,
-    ret5_min=0.180,
-    ret5_max=0.520,
-    close_pos_min=0.800,
-    upper_shadow_max=0.220,
-    accept_rank_max=10.0,
+    market_pos_min=0.580,
+    market_strong_min=0.035,
+    market_ret20_min=-0.040,
+    market_ret20_max=0.100,
+    ret1_min=0.120,
+    ret1_max=0.185,
+    ret3_min=0.125,
+    ret5_min=0.165,
+    ret5_max=0.560,
+    close_pos_min=0.735,
+    upper_shadow_max=0.270,
+    accept_rank_max=24.0,
+    cooldown_days=2,
     take_profit_ret2=0.026,
     take_profit_ret3=0.058,
+    score_ret5_weight=4.00,
 )
 
 
-Strategy = make_strategy(PARAMS)
+STRATEGY_META = {
+    "name": "codex_2021_now_acceptance_quality_3x2",
+    "hypothesis": (
+        "Selects only high-quality growth-board acceptance days: top cross-sectional impulse rank, high close "
+        "location, contained upper shadow, and confirmed broad growth-board participation."
+    ),
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
+    "universe_assumption": {
+        "source": "config.backtest",
+        "locked": True,
+        "prefixes": ["300", "301", "688"],
+        "filters": {"exclude_bj": True, "exclude_st": True},
+    },
+    "validation": {
+        "train_period": ["2021-01-01", "2024-12-31"],
+        "test_period": ["2025-01-01", "2026-07-27"],
+        "canonical_engine": "legacy",
+        "evidence_role": "same-period strategy research",
+    },
+    "expected_market_regimes": [
+        "broad growth-board impulse days",
+        "moderate risk-on rebounds after consolidation",
+        "short holding windows with next-bar liquidity",
+    ],
+    "sort_spec": ["-score"],
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 2,
+    "use_market_features": True,
+    "market_rank_specs": [
+        {
+            "feature_col": "mf_acceptance_score",
+            "rank_col": "accept_rank",
+            "pct_col": "accept_pct_rank",
+            "count_col": "accept_rank_count",
+            "ascending": False,
+        }
+    ],
+    "market_aggregate_specs": [
+        {"source_col": "mf_growth_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
+        {"source_col": "mf_growth_is_strong", "output_col": "market_strong_ratio", "agg": "mean"},
+        {"source_col": "mf_growth_is_limit_like", "output_col": "market_limit_ratio", "agg": "mean"},
+        {"source_col": "mf_growth_ret_5", "output_col": "market_median_ret_5", "agg": "median"},
+        {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
+    ],
+    "market_feature_passthrough_cols": [],
+    "use_index_timing": False,
+    "use_board_timing": False,
+    "board_index_codes": [],
+    "require_board_member": False,
+    "risk_control": {"enable_nv": False, "enable_dd": False},
+}
+
+STRATEGY_SEMANTICS = {
+    "style": "acceptance_quality_3x2",
+    "holding_period": "1-5 trading days",
+    "market": "A-share growth boards",
+    "timeframe": "daily",
+    "core_signal": "strict acceptance-day range expansion confirmed by same-date growth-board breadth",
+}
+
+STRATEGY_DESCRIPTION = {
+    "entry": STRATEGY_META["hypothesis"],
+    "exit": "Five-day time exit, ret2/ret3 profit exit, and failed-acceptance stop.",
+    "ranking": "Cross-sectional acceptance score with return acceleration, close quality, turnover, and rank penalty.",
+    "data": "Uses OHLCV and amount only; market breadth and ranks are computed from the daily panel.",
+}
+STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
+
+
+def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+    return trade_function_for_params(df.copy(), PARAMS, STRATEGY_META)
+
+
+def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _build_market_features(df)
+
+
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _build_panel_features(panel)
+
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    return build_panel_signals_for_params(panel, PARAMS)
+
+
+Strategy = create_strategy_class(
+    trade_function=trade_function,
+    strategy_meta=STRATEGY_META,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
+)

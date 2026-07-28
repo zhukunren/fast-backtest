@@ -13,8 +13,8 @@ from config import get_config
 from core.execution_policy import ExecutionPolicy, get_execution_policy
 from core.normalizers import normalize_and_sort_df
 from core.research_identity import stable_hash
-from core.strategy_spec import get_strategy_spec
-from strategies.base import BaseStrategy
+from strategies.spec import get_strategy_spec
+from strategies.api import BaseStrategy
 from tests_support import temporary_env
 
 

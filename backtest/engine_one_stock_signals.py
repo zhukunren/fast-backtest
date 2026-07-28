@@ -29,7 +29,7 @@ from core.invariants import (
     ensure_trade_date_normalized,
 )
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
-from core.strategy_spec import StrategySpec
+from strategies.spec import StrategySpec
 from backtest.raw_signal_events import filter_raw_signal_events
 
 

@@ -17,8 +17,10 @@ if TYPE_CHECKING:
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
     from core.caching.runtime_cache import RuntimeCache
-    from core.strategy_protocol import StrategyLike
-    from core.strategy_spec import RiskControlSpec, StrategySpec
+    from strategies.protocol import StrategyLike
+    from strategies.descriptor import LoadedStrategyDescriptor
+    from strategies.point_in_time import StrategyDataInputs
+    from strategies.spec import RiskControlSpec, StrategySpec
     from core.universe import UniverseResolution
     from data.trade_calendar import TradeCalendarCache
     from backtest.signal.board_cache import BoardTimeCache
@@ -41,6 +43,8 @@ class BacktestContext:
     stock_code_list: tuple[str, ...] | None = None
     universe_resolution: UniverseResolution | None = None
     strategy: StrategyLike | None = None
+    strategy_descriptor: LoadedStrategyDescriptor | None = None
+    strategy_data_inputs: StrategyDataInputs | None = None
     logger: logging.Logger | None = None
     run_id: str | None = None
     defer_artifact_publish: bool = False
@@ -67,6 +71,8 @@ def create_backtest_context(
     stock_code_list: tuple[str, ...] | None = None,
     universe_resolution: UniverseResolution | None = None,
     strategy: StrategyLike | None = None,
+    strategy_descriptor: LoadedStrategyDescriptor | None = None,
+    strategy_data_inputs: StrategyDataInputs | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
     defer_artifact_publish: bool = False,
@@ -99,6 +105,8 @@ def create_backtest_context(
         stock_code_list=stock_code_list,
         universe_resolution=universe_resolution,
         strategy=strategy,
+        strategy_descriptor=strategy_descriptor,
+        strategy_data_inputs=strategy_data_inputs,
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),
         defer_artifact_publish=bool(defer_artifact_publish),

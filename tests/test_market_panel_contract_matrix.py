@@ -392,7 +392,6 @@ def test_panel_source_dispatch_and_preload_facades(
     assert list(result.frames_by_stock) == ["AAA.SZ"]
     assert set(result.stage_timings_sec or {}) == {
         "panel_read_price_panel",
-        "panel_build_features",
         "panel_split_by_stock",
     }
     frames = market_panel.preload_panel_ohlcv_frames(["AAA.SZ"], cfg=cfg)

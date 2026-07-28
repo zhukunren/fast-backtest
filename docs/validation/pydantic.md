@@ -66,7 +66,7 @@ python tools/run_curated_regression.py --group gate
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
   `deferred_external_data` 或 `not_production_capital_certification`。
-- 策略元信息校验也不依赖 Pydantic 开关。`core.strategy_spec.get_strategy_spec()` 接受
+- 策略元信息校验也不依赖 Pydantic 开关。`strategies.spec.get_strategy_spec()` 接受
   `use_market_features`、`market_rank_specs`、`market_aggregate_specs`、`market_feature_passthrough_cols`，
   并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`
   等旧单 rank 字段。
@@ -84,6 +84,8 @@ python tools/run_curated_regression.py --group gate
   `trade_date/stock_code` 行、顺序和原始 OHLCV；键保持的特征/信号投影可省略价格列，
   但不能删改键行或改写返回的价格列。字符串信号与错位条件索引也会被拒绝；这些 fail-fast 契约不受
   `PYDANTIC_VALIDATE` 开关影响。
+  `sort_spec` 引用列在买入候选行上必须是非布尔的有限实数；数字字符串、`NaN` 和正负无穷不会
+  隐式转换。策略 guardrail 与 TopN 汇总层执行同一校验，任一层失败都会使本轮回测无效。
   `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
   和 `evidence_policy` 是 agent 导航索引语义，不属于 Pydantic 校验模型；Codex 仍可读取源码、
   日志、CSV、run metadata 和完整协议产物，并在记录原因后覆盖 runner 建议。

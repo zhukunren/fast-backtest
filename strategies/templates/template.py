@@ -58,9 +58,9 @@ CAPABILITY_MAP:
 - Full-panel expert hooks:
   TemplateRuntime.create_strategy_class() can expose build_panel_features() and
   build_panel_signals() for causal whole-market vectorization. Codex may inspect
-  core/strategy_protocol.py, strategies/factory.py, and engine panel tests before
-  using them. Panel signal hooks should call
-  trading.signal_guardrails.finalize_signals() with aligned boolean conditions;
+  strategies/API.md and engine panel tests before using them. Strategy modules
+  import author-facing tools only from strategies.api. Panel signal hooks should call
+  strategies.api.finalize_signals() with aligned boolean conditions;
   the standard hooks remain the simpler default.
 
 TOOL_MAP (common entry points, not a whitelist):
@@ -92,7 +92,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 
 
 # SWITCH_GUIDE:
@@ -123,7 +123,7 @@ from strategies.templates.runtime import create_template_runtime
 #   Engine-level new-position scaling. Do not implement cash, holdings, or NAV
 #   state inside this strategy template. Query nav_risk/drawdown_risk with
 #   `codex_strategy.py capabilities --id ...` for all thresholds and ratios;
-#   parsing truth remains in core/strategy_spec.py.
+#   parsing truth remains in the strategies.api contract implementation.
 STRATEGY_META = {
     "name": "template_rule_first_topn",
     "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",

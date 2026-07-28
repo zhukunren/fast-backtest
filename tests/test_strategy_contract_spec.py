@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.exceptions import ConfigurationError
-from core.strategy_spec import get_strategy_spec, validate_strategy_contract
-from tools.validate_strategy_spec import validate_strategy_spec_module
+from strategies.api import validate_strategy_module
+from strategies.spec import get_strategy_spec, validate_strategy_contract
 
 
 pytestmark = pytest.mark.unit
@@ -102,11 +102,11 @@ def test_strategy_spec_rejects_invalid_validation_period_shape() -> None:
     assert any(issue["code"] == "invalid_train_period" for issue in report["issues"])
 
 
-def test_validate_strategy_spec_module_passes_full_contract(tmp_path, monkeypatch) -> None:
+def test_validate_strategy_module_passes_full_contract(tmp_path, monkeypatch) -> None:
     strategy_path = tmp_path / "contract_strategy.py"
     strategy_path.write_text(
         """
-from strategies import BaseStrategy
+from strategies.api import BaseStrategy
 
 
 class Strategy(BaseStrategy):
@@ -138,7 +138,7 @@ class Strategy(BaseStrategy):
     )
     monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
 
-    payload = validate_strategy_spec_module(str(strategy_path), strict=True)
+    payload = validate_strategy_module(str(strategy_path), strict=True)
 
     assert payload["ok"] is True
     assert payload["status"] == "pass"
@@ -146,11 +146,11 @@ class Strategy(BaseStrategy):
     assert payload["summary"] == {"error": 0, "warning": 0}
 
 
-def test_validate_strategy_spec_module_strict_fails_legacy_contract(tmp_path, monkeypatch) -> None:
+def test_validate_strategy_module_strict_fails_minimal_contract(tmp_path, monkeypatch) -> None:
     strategy_path = tmp_path / "legacy_strategy.py"
     strategy_path.write_text(
         """
-from strategies import BaseStrategy
+from strategies.api import BaseStrategy
 
 
 class Strategy(BaseStrategy):
@@ -171,7 +171,11 @@ class Strategy(BaseStrategy):
     )
     monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
 
-    payload = validate_strategy_spec_module(str(strategy_path), strict=True, include_static=False)
+    payload = validate_strategy_module(
+        str(strategy_path),
+        strict=True,
+        include_static=False,
+    )
     codes = {issue["code"] for issue in payload["issues"]}
 
     assert payload["ok"] is False

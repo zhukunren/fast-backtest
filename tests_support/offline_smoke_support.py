@@ -186,18 +186,18 @@ def run_offline_smoke_backtest(
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from runtime_lifecycle.reset import reset_runtime_state
-            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-            from strategies import load_strategy
+            from strategies.api import load_strategy_descriptor
 
             cfg = apply_config_overrides(
                 get_config(),
                 {"mysql.daily_fields": ()},
             )
             reset_runtime_state(clear_strategy_cache=True)
-            strategy = load_strategy(cfg.strategy.module)
-            spec = get_strategy_spec(module=strategy)
+            descriptor = load_strategy_descriptor(cfg.strategy.module)
+            strategy = descriptor.strategy
+            spec = descriptor.spec
             execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config(module=strategy)
+            risk_cfg = descriptor.risk_control
             price_cache = (
                 _build_memory_price_cache(cfg=cfg)
                 if normalized_price_cache_mode == "memory"
@@ -215,6 +215,7 @@ def run_offline_smoke_backtest(
                 risk_cfg=risk_cfg,
                 price_cache=price_cache,
                 stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
+                strategy_descriptor=descriptor,
                 strategy=strategy,
             )
             return OfflineSmokeRun(

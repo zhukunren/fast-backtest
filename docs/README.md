@@ -44,7 +44,9 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
-- `strategies/templates/README.md` - 单策略接口、按需能力、模板角色和 A/B 口径。
+- `strategies/templates/README.md` - 单策略接口、按需能力、严格排序值合同，以及模板包/上下文 A/B
+  的不同口径。
+- `strategies/API.md` - 策略作者唯一公共 API、descriptor 生命周期、panel/PIT/参数工具与运行时能力边界。
 
 ## 历史与独立项目
 

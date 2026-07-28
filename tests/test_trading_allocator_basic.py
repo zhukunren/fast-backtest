@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from backtest.allocation.allocator import build_trade_segments
 from backtest.pipeline_result import AllocationBuildResult
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_spec
+from strategies.spec import get_strategy_spec
 
 
 pytestmark = pytest.mark.integration

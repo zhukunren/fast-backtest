@@ -1,26 +1,99 @@
-"""Public strategy-authoring APIs."""
-from .capabilities import capability_payload, list_capabilities, resolve_capabilities
-from .checks import (
-    CHECK_PROFILES,
-    DRAFT_CHECK_PROFILE,
-    LEGACY_CHECK_PROFILE,
-    PROMOTION_CHECK_PROFILE,
-    SKIPPED_CHECK_PROFILE,
-    check_strategy_path,
-    normalize_check_profile,
-)
-from .scaffold import scaffold_strategy
+"""Lazy public API for strategy-authoring tools."""
+from __future__ import annotations
 
-__all__ = [
-    "CHECK_PROFILES",
-    "DRAFT_CHECK_PROFILE",
-    "LEGACY_CHECK_PROFILE",
-    "PROMOTION_CHECK_PROFILE",
-    "SKIPPED_CHECK_PROFILE",
-    "capability_payload",
-    "check_strategy_path",
-    "list_capabilities",
-    "normalize_check_profile",
-    "resolve_capabilities",
-    "scaffold_strategy",
-]
+from importlib import import_module
+from typing import Any
+
+
+_EXPORTS = {
+    "BASE_INPUT_FIELDS": ("strategies.authoring.fields", "BASE_INPUT_FIELDS"),
+    "BehavioralCheck": ("strategies.authoring.behavioral", "BehavioralCheck"),
+    "BehavioralProbeInputs": (
+        "strategies.authoring.behavioral",
+        "BehavioralProbeInputs",
+    ),
+    "BehavioralReport": ("strategies.authoring.behavioral", "BehavioralReport"),
+    "CHECK_PROFILES": ("strategies.authoring.checks", "CHECK_PROFILES"),
+    "Capability": ("strategies.authoring.capabilities", "Capability"),
+    "DRAFT_CHECK_PROFILE": ("strategies.authoring.checks", "DRAFT_CHECK_PROFILE"),
+    "FIELD_CATALOG_VERSION": (
+        "strategies.authoring.fields",
+        "FIELD_CATALOG_VERSION",
+    ),
+    "LEGACY_CHECK_PROFILE": ("strategies.authoring.checks", "LEGACY_CHECK_PROFILE"),
+    "PANEL_EXECUTION_STAGES": (
+        "strategies.authoring.requirements",
+        "PANEL_EXECUTION_STAGES",
+    ),
+    "PROMOTION_CHECK_PROFILE": (
+        "strategies.authoring.checks",
+        "PROMOTION_CHECK_PROFILE",
+    ),
+    "RuntimeEnvironment": (
+        "strategies.authoring.requirements",
+        "RuntimeEnvironment",
+    ),
+    "SKIPPED_CHECK_PROFILE": (
+        "strategies.authoring.checks",
+        "SKIPPED_CHECK_PROFILE",
+    ),
+    "StrategyRequirements": (
+        "strategies.authoring.requirements",
+        "StrategyRequirements",
+    ),
+    "capability_payload": (
+        "strategies.authoring.capabilities",
+        "capability_payload",
+    ),
+    "check_strategy_path": ("strategies.authoring.checks", "check_strategy_path"),
+    "field_catalog_payload": (
+        "strategies.authoring.fields",
+        "field_catalog_payload",
+    ),
+    "field_definition": ("strategies.authoring.fields", "field_definition"),
+    "list_capabilities": (
+        "strategies.authoring.capabilities",
+        "list_capabilities",
+    ),
+    "normalize_check_profile": (
+        "strategies.authoring.checks",
+        "normalize_check_profile",
+    ),
+    "preflight_strategy_requirements": (
+        "strategies.authoring.requirements",
+        "preflight_strategy_requirements",
+    ),
+    "probe_strategy_behavior": (
+        "strategies.authoring.behavioral",
+        "probe_strategy_behavior",
+    ),
+    "resolve_capabilities": (
+        "strategies.authoring.capabilities",
+        "resolve_capabilities",
+    ),
+    "resolve_strategy_requirements": (
+        "strategies.authoring.requirements",
+        "resolve_strategy_requirements",
+    ),
+    "scaffold_strategy": ("strategies.authoring.scaffold", "scaffold_strategy"),
+    "validate_declared_fields": (
+        "strategies.authoring.fields",
+        "validate_declared_fields",
+    ),
+}
+
+__all__ = tuple(sorted(_EXPORTS, key=str.casefold))
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = target
+    value = getattr(import_module(module_name), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__), key=str.casefold)

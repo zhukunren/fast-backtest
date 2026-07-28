@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from strategies import static_check as _implementation
+import strategies.static_check as _implementation
 
 build_arg_parser = _implementation.build_arg_parser
 check_strategy_files = _implementation.check_strategy_files

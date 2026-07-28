@@ -531,7 +531,7 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
     with patch(
         "backtest.orchestration.runner.SignalDecisionPipeline.run",
         return_value=pipeline,
-    ), patch("core.strategy_spec.write_strategy_spec"), patch(
+    ), patch("strategies.spec.write_complete_strategy_spec"), patch(
         "backtest.reporting.artifact_outputs.write_run_result_outputs"
     ) as output_mock:
         result = run_backtest(
@@ -542,6 +542,7 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            strategy_descriptor=SimpleNamespace(contract=object()),
         )
 
     assert output_mock.call_args.kwargs == {"cfg": cfg, "result": result}

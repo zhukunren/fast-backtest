@@ -18,9 +18,10 @@ pytestmark = pytest.mark.unit
 
 TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template.py"
 ITERATIVE_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "iterative_template.py"
-ORIGINAL_FULL_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_original_full.py"
+LEGACY_TEMPLATE_PATH = ROOT / "strategies" / "templates" / "template_legacy_1268.py"
 CONTRACT_PATH = ROOT / "strategies" / "templates" / "AI_STRATEGY_CONTRACT.md"
 README_PATH = ROOT / "strategies" / "templates" / "README.md"
+DESIGN_PATH = ROOT / "strategies" / "templates" / "ITERATIVE_TEMPLATE_DESIGN.md"
 STRATEGY_SKILL_PATH = ROOT / ".agents" / "skills" / "strategy-research" / "SKILL.md"
 
 RULE_FIRST_EDITABLES = [
@@ -162,17 +163,16 @@ def test_default_template_preserves_rule_signal_semantics() -> None:
         assert token in text
 
 
-def test_contract_is_optional_reference_and_legacy_module_stays_compatible() -> None:
+def test_contract_is_optional_deep_reference() -> None:
     contract = _text(CONTRACT_PATH)
-    original_full = _text(ORIGINAL_FULL_TEMPLATE_PATH)
 
     assert "Status: optional deep reference" in contract
     assert "不是普通策略" in contract
     assert "`iterative_template.py`" in contract
     assert "`template_legacy_1268.py`" in contract
     assert "capability registry 不是白名单" in contract
-    assert "strategies.templates.template import *" in original_full
-    assert len(original_full.splitlines()) < 10
+    assert "直接运行目标 `backtest`" in contract
+    assert "独立 draft `check` 只用于定位问题" in contract
 
 
 def test_template_readme_matches_one_file_iteration_default() -> None:
@@ -193,7 +193,9 @@ def test_template_readme_matches_one_file_iteration_default() -> None:
         "capability registry 是发现入口，不是指标、函数或模型白名单",
         "summary.json",
         "回测有效且所有用户指标达标：立即停止",
-        "两组使用同一模型、用户目标、基础 commit、数据、日期、engine、费用、组合参数、工具权限和停止",
+        "模板包端到端 A/B",
+        "不能把结果归因于上下文长度或渐进披露本身",
+        "可执行策略体、`STRATEGY_META`、初始信号和初始 TopN",
         "campaign、promotion 和 sealed validation 是用户明确要求时才进入的独立流程",
         "AI_STRATEGY_CONTRACT.md",
     ):
@@ -206,6 +208,131 @@ def test_template_readme_matches_one_file_iteration_default() -> None:
         "每轮变更记录",
     ):
         assert removed_default not in readme
+
+
+def test_legacy_template_is_the_optimized_high_context_ab_arm() -> None:
+    text = _text(LEGACY_TEMPLATE_PATH)
+
+    for token in (
+        "CODEX_PRIMARY_OBJECTIVE",
+        "CODEX_ITERATION_LOOP",
+        "CODEX_TOOL_GUIDE",
+        "python tools/codex_strategy.py backtest",
+        "独立 check 不是前置门禁",
+        "capabilities --id <capability> --json",
+        "STRATEGY_FRAMEWORK_BOUNDARY",
+        "HARD_CONSTRAINTS",
+        "NOT_LIMITED",
+        "PANEL_RUNTIME_SWITCH_GUIDE",
+        "ADVANCED_CONTRACT_GUIDE",
+        "--override panel.use_signal_hook=true",
+        "build_panel_features(panel)",
+        "build_panel_signals(panel)",
+        "build_index_timing_signal",
+        "build_board_timing_signal",
+        "strategy_parameter_specs",
+        "auxiliary_data_specs",
+        "reference_series_specs",
+        "cross_section_transform_specs",
+        '"portfolio_construction": {"mode": "top_n"}',
+        "resolve_declared_parameters",
+        "preprocess_ohlcv",
+        "TopN 由 portfolio_num_j * portfolio_num_i 推导",
+        "required_fields 只记录真实依赖",
+        "1/count = 最优",
+        "STRATEGY_LIMITS: dict[str, int] = {}",
+        '"index_timing_columns"',
+        '"board_timing_columns"',
+        '"nv_ratios"',
+        '"dd_ratios"',
+    ):
+        assert token in text
+
+    for stale_token in (
+        "tools/agent_strategy_backtest.py",
+        "tools/strategy_static_check.py",
+        "STRATEGY_META.get(\"top_n\", 10)",
+        "0.0 = 最优",
+        "AI 策略作者只允许修改",
+        "get_all_board_codes",
+        "apply_timing_filter(",
+    ):
+        assert stale_token not in text
+
+
+def test_legacy_high_context_template_runs_with_current_strategy_contract() -> None:
+    from strategies.api import (
+        AdvancedStrategySpec,
+        get_strategy_risk_config,
+        get_strategy_spec,
+        resolve_declared_parameters,
+    )
+    from strategies.templates import template_legacy_1268
+
+    spec = get_strategy_spec(module=template_legacy_1268)
+    risk = get_strategy_risk_config(module=template_legacy_1268)
+    advanced = AdvancedStrategySpec.from_meta(template_legacy_1268.STRATEGY_META)
+    parameters = resolve_declared_parameters(template_legacy_1268.STRATEGY_META)
+    assert spec.top_n == 10
+    assert spec.price_columns == ()
+    assert spec.required_fields == (
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    )
+    assert risk.nv_ratios == (1.0, 0.8, 0.5, 0.3)
+    assert risk.dd_ratios == (1.0, 0.8, 0.5, 0.3)
+    assert dict(parameters) == {"buy_threshold": 0.70, "sell_threshold": 0.35}
+    assert advanced.contract_version == "1.0"
+    assert advanced.auxiliary_data == ()
+    assert advanced.reference_series == ()
+    assert advanced.cross_section_transforms == ()
+    assert advanced.position_policy.enabled is False
+    assert advanced.portfolio_construction.mode == "top_n"
+    assert advanced.portfolio_construction.enabled is False
+
+    close = np.linspace(10.0, 18.0, 100)
+    source = pd.DataFrame(
+        {
+            "trade_date": pd.date_range("2024-01-02", periods=len(close), freq="B"),
+            "stock_code": "300001.SZ",
+            "open": close * 0.995,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": np.full(len(close), 1_000_000.0),
+        }
+    )
+    out = template_legacy_1268.Strategy().trade_function(source)
+
+    assert out[["trade_date", "stock_code"]].equals(source[["trade_date", "stock_code"]])
+    for column in ("open", "high", "low", "close", "volume"):
+        np.testing.assert_array_equal(out[column].to_numpy(), source[column].to_numpy())
+    for column in ("score", "buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal"):
+        assert column in out.columns
+
+    expected_buy = np.arange(len(source)) >= 59
+    np.testing.assert_array_equal(out["buy_signal_raw"].to_numpy(dtype=bool), expected_buy)
+    np.testing.assert_array_equal(out["sell_signal_raw"].to_numpy(dtype=bool), ~expected_buy)
+    assert out["score"].iloc[0] == pytest.approx(0.0)
+    assert out["score"].iloc[-1] == pytest.approx(0.8387072795768313)
+
+
+def test_legacy_high_context_timing_hooks_preserve_default_signal_formula() -> None:
+    from strategies.templates import template_legacy_1268
+
+    timing_frame = pd.DataFrame({"close": np.linspace(10.0, 18.0, 70)})
+    expected = pd.Series(np.arange(len(timing_frame)) >= 59)
+
+    index_signal = template_legacy_1268.build_index_timing_signal(timing_frame)
+    board_signal = template_legacy_1268.build_board_timing_signal(timing_frame)
+
+    pd.testing.assert_series_equal(index_signal, expected, check_names=False)
+    pd.testing.assert_series_equal(board_signal, expected, check_names=False)
 
 
 def test_removed_market_rank_fields_do_not_reappear() -> None:
@@ -262,6 +389,45 @@ def test_iterative_template_documents_chinese_standard_data_contract() -> None:
         assert token in text
 
 
+def test_iterative_template_keeps_metadata_guidance_minimal() -> None:
+    text = _text(ITERATIVE_TEMPLATE_PATH)
+    header = text.split("STRATEGY_META =", maxsplit=1)[0]
+
+    for token in (
+        "最小 metadata 合同",
+        "required_fields 记录全部真实输入依赖",
+        "price_columns",
+        "候选行上的每个排序值必须是有限实数",
+        "portfolio_num_j * portfolio_num_i",
+        "capabilities --id <capability> --json",
+        "strategies/API.md",
+        "strategies/templates/AI_STRATEGY_CONTRACT.md",
+    ):
+        assert token in header
+
+    assert len(header.splitlines()) <= 35
+    for deferred_detail in (
+        "ascending=False 表示源值越大排名越靠前",
+        "agg 支持 mean/sum/median/count/min/max/std",
+        "0 <= nv_clear <= nv_danger <= nv_warn",
+        "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK",
+    ):
+        assert deferred_detail not in text
+
+
+def test_template_comparison_separates_package_and_context_ab_methods() -> None:
+    combined = "\n".join((_text(README_PATH), _text(DESIGN_PATH)))
+
+    for token in (
+        "模板包端到端",
+        "不能把结果归因于上下文长度",
+        "context-length causal experiment",
+        "identical executable code",
+        "shared neutral body",
+    ):
+        assert token in combined
+
+
 def test_strategy_skill_is_a_progressive_disclosure_control_loop() -> None:
     text = _text(STRATEGY_SKILL_PATH)
 
@@ -312,7 +478,7 @@ def test_iterative_template_is_a_neutral_unconstrained_comparison_arm() -> None:
 
 
 def test_factor_template_is_prefix_causal_and_keeps_warmup_out_of_candidates() -> None:
-    from core.strategy_spec import get_strategy_spec, validate_strategy_contract
+    from strategies.spec import get_strategy_spec, validate_strategy_contract
     from strategies.templates import factor_template
 
     row_count = 140
@@ -352,7 +518,7 @@ def test_factor_template_is_prefix_causal_and_keeps_warmup_out_of_candidates() -
 
 
 def test_template_runtime_exposes_optional_panel_hooks() -> None:
-    from strategies.templates.runtime import create_template_runtime
+    from strategies.api import create_template_runtime
 
     def _build_strategy_signals(df: pd.DataFrame):
         condition = pd.Series(False, index=df.index)

@@ -11,7 +11,7 @@ from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from backtest.netvalue.plot import show_plotly_figure
-from core.strategy_protocol import StrategyLike, TradeFunction
+from strategies.protocol import StrategyLike, TradeFunction
 
 from .engine_one_stock import backtest_one_stock
 

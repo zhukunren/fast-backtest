@@ -18,7 +18,7 @@ from core.constants import DIRECTION_BUY, SIGNAL_COL_BUY, SIGNAL_COL_BUY_RAW, SI
 from core.exceptions import ConfigurationError
 from core.runtime_flags import RuntimeFlags, runtime_flags_snapshot_scope
 from runtime_lifecycle.reset import reset_runtime_state
-from core.strategy_runtime import load_strategy_cached
+from strategies.runtime_resolver import load_strategy_cached
 
 from .engine_one_stock import backtest_one_stock
 

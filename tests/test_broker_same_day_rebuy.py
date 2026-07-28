@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
 
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_spec
-from strategies.base import BaseStrategy
+from strategies.spec import get_strategy_spec
+from strategies.api import BaseStrategy
 from backtest.broker.runner import run_broker_portfolio
 
 

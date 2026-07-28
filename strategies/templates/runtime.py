@@ -7,15 +7,19 @@ from typing import Any
 import pandas as pd
 
 from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
-from core.strategy_protocol import PanelFeatureFunction, PanelSignalFunction
+from strategies.protocol import (
+    PanelFeatureFunction,
+    PanelSignalFunction,
+    TargetWeightFunction,
+)
+from strategies.signals import preprocess_ohlcv
 from strategies.factory import create_strategy_class as _create_strategy_class
 from strategies.templates.guardrails import apply_guardrails
-from strategies.templates.timing_runtime import (
+from strategies.timing import (
     TimingSignalHook,
     build_board_time_ok as _build_board_time_ok,
     build_index_time_ok,
 )
-from trading.signal_guardrails import preprocess_ohlcv
 
 
 StrategySignalHook = Callable[[pd.DataFrame], tuple[pd.Series, pd.Series, pd.DataFrame]]
@@ -100,7 +104,7 @@ class TemplateRuntime:
         )
 
     def reset_runtime_state(self) -> None:
-        """Hook for factory reset compatibility; this runtime keeps no mutable global cache."""
+        """This runtime keeps no mutable strategy-local state."""
 
     def create_strategy_class(
         self,
@@ -112,6 +116,7 @@ class TemplateRuntime:
         build_market_features: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
         build_panel_features: PanelFeatureFunction | None = None,
         build_panel_signals: PanelSignalFunction | None = None,
+        build_target_weights: TargetWeightFunction | None = None,
         build_time_ok: Callable[[str], pd.DataFrame] | None = None,
         build_board_time_ok: Callable[[str], pd.DataFrame] | None = None,
         class_name: str = "Strategy",
@@ -125,6 +130,7 @@ class TemplateRuntime:
             build_market_features=build_market_features or self.build_market_features,
             build_panel_features=build_panel_features,
             build_panel_signals=build_panel_signals,
+            build_target_weights=build_target_weights,
             build_time_ok=build_time_ok or self.build_time_ok,
             build_board_time_ok=build_board_time_ok or self.build_board_time_ok,
             reset_runtime_state=self.reset_runtime_state,

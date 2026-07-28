@@ -11,7 +11,18 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
+
+
+# 最小 metadata 合同：
+# - required_fields 记录全部真实输入依赖；基础 OHLCV 之外的源字段还必须同时写入
+#   price_columns，后者才会请求运行时加载该列。
+# - sort_spec 只声明同日买入候选优先级。候选行上的每个排序值必须是有限实数；bool、NaN、
+#   +inf/-inf 和数字字符串都会使本轮无效。
+# - top_n 和组合槽位总数由 portfolio_num_j * portfolio_num_i 推导，不要另写 top_n。
+# - 横截面、择时、板块、额外字段、风控或 panel 能力只在策略需要时按需查询：
+#   python tools/codex_strategy.py capabilities --id <capability> --json
+#   详细合同见 strategies/API.md 和 strategies/templates/AI_STRATEGY_CONTRACT.md。
 
 
 STRATEGY_META = {
@@ -36,7 +47,10 @@ STRATEGY_META = {
     "use_board_timing": False,
     "require_board_member": False,
     "board_index_codes": [],
-    "risk_control": {"enable_nv": False, "enable_dd": False},
+    "risk_control": {
+        "enable_nv": False,
+        "enable_dd": False,
+    },
 }
 
 STRATEGY_SEMANTICS = {
@@ -55,7 +69,7 @@ STRATEGY_LIMITS: dict[str, int] = {}
 # - 单只股票的日线行情；runtime 已复制数据、统一列名并按 trade_date 稳定升序排列。
 # - index 是无重复的 RangeIndex；不要自行假定其起点，全部返回 Series 必须严格使用实际 df.index。
 # - trade_date 是无缺失的 pandas datetime 类型；stock_code 是非空证券代码。
-# - open/high/low/close/volume 是无缺失数值列；还可能包含 required_fields 声明的额外列。
+# - open/high/low/close/volume 是无缺失数值列；还可能包含 price_columns 请求的额外行情列。
 #
 # build_strategy_signals 返回：
 # - buy_cond：bool Series，index 必须完全等于 out.index；True 仅表示进入买入候选。

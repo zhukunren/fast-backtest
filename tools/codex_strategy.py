@@ -447,7 +447,7 @@ def _json_text(value: object, *, indent: int | None = 2) -> str:
 
 
 def _authoring_api() -> Any:
-    from strategies import authoring
+    import strategies.authoring as authoring
 
     return authoring
 

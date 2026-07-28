@@ -22,9 +22,9 @@ from backtest.netvalue.positions import (
 )
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
-from core.strategy_spec import get_strategy_spec
+from strategies.spec import get_strategy_spec
 from core.execution_policy import get_execution_policy
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 
 class AllocatorStrategy(BaseStrategy):

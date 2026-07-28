@@ -26,7 +26,7 @@ from backtest.engine_batch_support import (
 from backtest.result import CurveMetrics
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
+from strategies.spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
 from tests_support.batch_session_cache_support import (
     ROOT,
     _make_cfg,
@@ -68,6 +68,14 @@ def _fake_curve_result(
             actual_segment_win_rate=win_rate,
         ),
         signal_stock_count=signal_stock_count,
+    )
+
+
+def _fake_descriptor(strategy):
+    return SimpleNamespace(
+        strategy=strategy,
+        spec={"top_n": 1},
+        risk_control={"enable_nv": False},
     )
 
 def test_worker_shared_price_cache_proxy_reuses_slice_and_preserves_base_frame():
@@ -777,6 +785,7 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    descriptor = _fake_descriptor(fake_strategy)
     fake_result = _fake_curve_result(
         final_net_value=1.12,
         max_drawdown=0.08,
@@ -789,25 +798,24 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
         with patch("tools.multi_strategy_backtest.get_config", side_effect=AssertionError("should not reload config")):
             with patch("tools.multi_strategy_backtest.validate_config", side_effect=AssertionError("should not revalidate config")):
-                with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy) as load_mock:
+                with patch(
+                    "tools.multi_strategy_backtest.load_strategy_descriptor",
+                    return_value=descriptor,
+                ) as load_mock:
                     with patch(
-                        "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                        return_value=({"top_n": 1}, {"enable_nv": False}),
-                    ) as specs_mock:
-                        with patch(
-                            "tools.multi_strategy_backtest.run_backtest",
-                            return_value=fake_result,
-                        ):
-                            result = run_one(
-                                "strategy_library.generated.alpha",
-                                base_cfg=base_cfg,
-                                base_execution_policy=base_policy,
-                                stock_code_list=("AAA.SZ",),
-                            )
+                        "tools.multi_strategy_backtest.run_backtest",
+                        return_value=fake_result,
+                    ) as run_mock:
+                        result = run_one(
+                            "strategy_library.generated.alpha",
+                            base_cfg=base_cfg,
+                            base_execution_policy=base_policy,
+                            stock_code_list=("AAA.SZ",),
+                        )
 
     assert result.status == "completed"
     assert load_mock.call_count == 1
-    assert specs_mock.call_count == 1
+    assert run_mock.call_args.kwargs["strategy_descriptor"] is descriptor
     assert result.run_meta_path is None
     assert result.engine == base_cfg.portfolio.engine
     assert result.transaction_cost_enabled == base_cfg.transaction_cost.enable
@@ -817,6 +825,7 @@ def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    descriptor = _fake_descriptor(fake_strategy)
     fake_result = _fake_curve_result(
         final_net_value=1.08,
         max_drawdown=0.04,
@@ -833,48 +842,42 @@ def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
             side_effect=lambda **kwargs: events.append(f"reset:{kwargs.get('clear_strategy_cache')}"),
         ):
             with patch(
-                "tools.multi_strategy_backtest.load_strategy",
-                side_effect=lambda module: events.append(f"load:{module}") or fake_strategy,
+                "tools.multi_strategy_backtest.load_strategy_descriptor",
+                side_effect=lambda module: events.append(f"load:{module}") or descriptor,
             ):
                 with patch(
-                    "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                    return_value=({"top_n": 1}, {"enable_nv": False}),
+                    "tools.multi_strategy_backtest.run_backtest",
+                    return_value=fake_result,
                 ):
-                    with patch(
-                        "tools.multi_strategy_backtest.run_backtest",
-                        return_value=fake_result,
-                    ):
-                        result = run_one(
-                            "strategy_library.generated.alpha",
-                            base_cfg=base_cfg,
-                            base_execution_policy=base_policy,
-                        )
-
-    assert result.status == "completed"
-    assert events[:2] == ["reset:True", "load:strategy_library.generated.alpha"]
-
-
-def test_run_one_converts_strategy_spec_errors_to_result(tmp_path):
-    base_cfg = get_config(reload=True)
-    base_policy = get_execution_policy(base_cfg)
-    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    out_root = tmp_path / "alpha"
-    out_root.mkdir(parents=True, exist_ok=True)
-
-    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
-        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
-            with patch(
-                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                side_effect=ValueError("bad STRATEGY_META"),
-            ):
-                with patch("tools.multi_strategy_backtest.run_backtest") as run_mock:
                     result = run_one(
                         "strategy_library.generated.alpha",
                         base_cfg=base_cfg,
                         base_execution_policy=base_policy,
                     )
 
-    assert result.status == "config_failed"
+    assert result.status == "completed"
+    assert events[:2] == ["reset:True", "load:strategy_library.generated.alpha"]
+
+
+def test_run_one_converts_descriptor_errors_to_result(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    out_root = tmp_path / "alpha"
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch(
+            "tools.multi_strategy_backtest.load_strategy_descriptor",
+            side_effect=ValueError("bad STRATEGY_META"),
+        ):
+            with patch("tools.multi_strategy_backtest.run_backtest") as run_mock:
+                result = run_one(
+                    "strategy_library.generated.alpha",
+                    base_cfg=base_cfg,
+                    base_execution_policy=base_policy,
+                )
+
+    assert result.status == "load_failed"
     assert result.error == "bad STRATEGY_META"
     run_mock.assert_not_called()
 
@@ -883,6 +886,7 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    descriptor = _fake_descriptor(fake_strategy)
     fake_result = _fake_curve_result(
         final_net_value=1.03,
         max_drawdown=0.01,
@@ -905,20 +909,16 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
         return fake_result
 
     with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
-        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
+        with patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor):
             with patch(
-                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                return_value=({"top_n": 1}, {"enable_nv": False}),
+                "tools.multi_strategy_backtest.run_backtest",
+                side_effect=_fake_run,
             ):
-                with patch(
-                    "tools.multi_strategy_backtest.run_backtest",
-                    side_effect=_fake_run,
-                ):
-                    result = run_one(
-                        "strategy_library.generated.alpha",
-                        base_cfg=base_cfg,
-                        base_execution_policy=base_policy,
-                    )
+                result = run_one(
+                    "strategy_library.generated.alpha",
+                    base_cfg=base_cfg,
+                    base_execution_policy=base_policy,
+                )
 
     assert result.status == "completed"
     assert seen["cfg_module"] == "strategy_library.generated.alpha"
@@ -932,6 +932,7 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    descriptor = _fake_descriptor(fake_strategy)
     fake_result = _fake_curve_result(
         final_net_value=1.05,
         max_drawdown=0.03,
@@ -944,22 +945,18 @@ def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
     out_root = work_output / "alpha"
 
     with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
-        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
+        with patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor):
             with patch(
-                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                return_value=({"top_n": 1}, {"enable_nv": False}),
+                "tools.multi_strategy_backtest.run_backtest",
+                return_value=fake_result,
             ):
-                with patch(
-                    "tools.multi_strategy_backtest.run_backtest",
-                    return_value=fake_result,
-                ):
-                    result = run_one(
-                        "strategy_library.generated.alpha",
-                        base_cfg=base_cfg,
-                        base_execution_policy=base_policy,
-                        base_output=work_output,
-                        cleanup_output=False,
-                    )
+                result = run_one(
+                    "strategy_library.generated.alpha",
+                    base_cfg=base_cfg,
+                    base_execution_policy=base_policy,
+                    base_output=work_output,
+                    cleanup_output=False,
+                )
 
     assert result.status == "completed"
     assert result.run_meta_path is not None

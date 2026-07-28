@@ -39,9 +39,9 @@ When board timing is enabled without membership, `board_index_codes` still canno
 
 The timing runtimes load only their declared columns. Keep the scaffold defaults unless a timing formula needs another available source field; then update `index_timing_columns` or `board_timing_columns` together with the hook.
 
-A `build_panel_signals()` hook is not automatically active. For CLI overrides use
+A declared `build_panel_signals()` hook requires explicit activation. For CLI overrides use
 `--override panel.use_signal_hook=true`; the equivalent INI key is `[panel] use_panel_signal_hook=1`, and the
 environment key is `PRICE_PANEL_USE_PANEL_SIGNAL_HOOK=1`. A full price-panel source is also required. With the
-switch off or without that source, execution uses the per-stock `trade_function()` fallback.
+switch off or without that source, execution fails before signal generation.
 
 Do not enable a switch speculatively. An enabled switch with an empty spec, placeholder hook, or absent data source is a contract error, not a no-op.

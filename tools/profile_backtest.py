@@ -32,8 +32,7 @@ def _warm_offline_smoke_imports() -> None:
     from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: F401
-    from strategies import load_strategy  # noqa: F401
+    from strategies.api import load_strategy_descriptor  # noqa: F401
 
     _load_signal_pipeline_deps()
     compose_engine("legacy")
@@ -280,9 +279,8 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     from backtest.orchestration import run_backtest
     from config import apply_config_overrides, get_config
     from core.execution_policy import get_execution_policy
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
     from runtime_lifecycle.reset import reset_runtime_state
-    from strategies import load_strategy
+    from strategies.api import load_strategy_descriptor
 
     _warm_offline_smoke_imports()
 
@@ -302,10 +300,11 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
         )
 
     reset_runtime_state(clear_strategy_cache=True)
-    strategy = load_strategy(cfg.strategy.module)
-    spec = get_strategy_spec(module=strategy)
+    descriptor = load_strategy_descriptor(cfg.strategy.module)
+    strategy = descriptor.strategy
+    spec = descriptor.spec
     execution_policy = get_execution_policy(cfg)
-    risk_cfg = get_strategy_risk_config(module=strategy)
+    risk_cfg = descriptor.risk_control
 
     started = perf_counter()
     result = run_backtest(
@@ -318,6 +317,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
         risk_cfg=risk_cfg,
         stock_code_list=stock_codes,
         strategy=strategy,
+        strategy_descriptor=descriptor,
         run_id="profile_mysql_real",
     )
     elapsed = perf_counter() - started

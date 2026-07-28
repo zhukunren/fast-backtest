@@ -199,23 +199,12 @@ def _make_price_cache(frames: dict[str, pd.DataFrame], *, use_shared_cache: bool
     return shared_cache, shared_cache
 
 
-def _load_runtime(strategy_module: str):
-    from core.execution_policy import get_execution_policy
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-    from strategies import load_strategy
+def _load_runtime_descriptor(strategy_module: str):
+    from runtime_lifecycle.reset import reset_runtime_state
+    from strategies.api import load_strategy_descriptor
 
-    strategy = load_strategy(strategy_module)
-    spec = get_strategy_spec(module=strategy)
-    risk_cfg = get_strategy_risk_config(module=strategy)
-    return strategy, spec, risk_cfg, get_execution_policy
-
-
-def _load_strategy_spec(strategy_module: str):
-    from core.strategy_spec import get_strategy_spec
-    from strategies import load_strategy
-
-    strategy = load_strategy(strategy_module)
-    return get_strategy_spec(module=strategy)
+    reset_runtime_state(clear_strategy_cache=True)
+    return load_strategy_descriptor(strategy_module)
 
 
 def _stage_timings(result: RunResult) -> dict[str, float]:
@@ -300,12 +289,12 @@ def _run_backtest(
     cfg,
     stock_codes: tuple[str, ...],
     price_cache: object | None,
+    descriptor,
 ) -> dict[str, Any]:
     from backtest.orchestration import run_backtest
-    from runtime_lifecycle.reset import reset_runtime_state
+    from core.execution_policy import get_execution_policy
 
-    reset_runtime_state(clear_strategy_cache=True)
-    strategy, spec, risk_cfg, get_execution_policy = _load_runtime(str(cfg.strategy.module))
+    strategy = descriptor.strategy
     execution_policy = get_execution_policy(cfg)
 
     started = perf_counter()
@@ -314,11 +303,12 @@ def _run_backtest(
         cfg.backtest.end_time,
         trade_func=strategy.trade_function,
         cfg=cfg,
-        spec=spec,
+        spec=descriptor.spec,
         execution_policy=execution_policy,
-        risk_cfg=risk_cfg,
+        risk_cfg=descriptor.risk_control,
         stock_code_list=stock_codes,
         strategy=strategy,
+        strategy_descriptor=descriptor,
         price_cache=price_cache,
         run_id=f"compare_post_burst_{case}",
     )
@@ -412,13 +402,13 @@ def main(argv: list[str] | None = None) -> int:
         f"eval={start_date}-{end_date} read={start_read}-{end_read}"
     )
 
-    spec_for_columns = _load_strategy_spec(str(args.strategy_module))
+    source_descriptor = _load_runtime_descriptor(str(args.strategy_module))
     frames = _load_raw_frames_from_parquet(
         stock_codes,
         panel_path=panel_path,
         start_read=start_read,
         end_read=end_read,
-        columns=getattr(spec_for_columns, "price_columns", None),
+        columns=source_descriptor.spec.price_columns,
         cfg=base_cfg,
     )
     missing = sorted(set(stock_codes) - set(frames), key=str.casefold)
@@ -434,16 +424,19 @@ def main(argv: list[str] | None = None) -> int:
             cfg=_cfg_for_source_off(base_cfg),
             stock_codes=stock_codes,
             price_cache=price_cache,
+            descriptor=source_descriptor,
         )
     finally:
         if owned_cache is not None:
             owned_cache.cleanup()
 
+    panel_descriptor = _load_runtime_descriptor(str(args.strategy_module))
     panel_signals = _run_backtest(
         case="panel_signals",
         cfg=_cfg_for_panel_signals(base_cfg),
         stock_codes=stock_codes,
         price_cache=None,
+        descriptor=panel_descriptor,
     )
 
     summary = {

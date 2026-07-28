@@ -17,7 +17,7 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.timing_flags import coerce_timing_flag_series
-from trading.signal_guardrails import coerce_signal_bool_array
+from strategies.signals import coerce_signal_bool_array
 
 
 @dataclass(frozen=True, slots=True)

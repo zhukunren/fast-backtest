@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from strategy_library._timing_helpers import resolve_backtest_window
+from strategies.api import resolve_backtest_window
 from data.timing_readers import (
     create_board_member_cache,
     get_board_members,
@@ -24,8 +24,8 @@ from core.market_timing import (
     apply_timing_filter,
 )
 from core.timing_flags import coerce_timing_flag_series
-from strategies.factory import create_strategy_class
-from strategies.templates.guardrails import apply_guardrails
+from strategies.api import create_strategy_class
+from strategies.api import apply_guardrails
 
 
 STRATEGY_META = {

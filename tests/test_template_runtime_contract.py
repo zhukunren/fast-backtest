@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pandas as pd
 import pytest
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 
 
 pytestmark = pytest.mark.unit

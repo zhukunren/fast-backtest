@@ -1,53 +1,76 @@
+"""Dual-horizon leadership restart for growth boards."""
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
-from strategy_library.generated._codex_2021_now_research_kernel import StrategyParams, entry_exit, market_features, signal_frame
+from strategies.api import create_template_runtime
+from strategy_library.generated import codex_2021_now_breadth_thrust_leaders_3x2 as _breadth
+from strategy_library.generated import codex_2021_now_growth_pullback_rebound_3x2 as _market_repair
 
-PARAMS = StrategyParams("dual_horizon", 17.0, 0.034, 0.42, 0.016, 0.18, -0.060, -0.120, 5, 0.012, 0.060, 0.056, 0.960, 3200.0, 0.015, 0.170, 0.055, 0.720, -0.020, 0.300, 4.20, 0.60, 0.64, 0.32, 3)
-STRATEGY_META = {
-    "name": "codex_2021_now_dual_horizon_restart_3x2",
-    "hypothesis": "Long-horizon survivors that restart on short-horizon acceleration can participate in new leadership waves without chasing only one-day spikes.",
-    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
-    "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
-    "universe_assumption": {"source": "runtime_growth_prefixes", "locked": False, "notes": "Growth prefixes only; historical membership and ST state incomplete."},
-    "validation": {"train_period": ["2021-01-04", "2024-12-31"], "test_period": ["2025-01-01", "2026-07-22"]},
-    "expected_market_regimes": ["leadership_restart", "post_base_acceleration", "risk_on"],
-    "sort_spec": ["+candidate_rank", "-factor_value"],
-    "portfolio_num_j": 3,
-    "portfolio_num_i": 2,
-    "use_market_features": True,
-    "market_rank_specs": [{"feature_col": "mf_candidate_score", "rank_col": "candidate_rank", "pct_col": "candidate_pct_rank", "count_col": "candidate_rank_count", "ascending": False}],
-    "market_aggregate_specs": [{"source_col": "mf_growth_is_up", "output_col": "market_pos_ratio", "agg": "mean"}, {"source_col": "mf_growth_is_strong", "output_col": "market_strong_ratio", "agg": "mean"}, {"source_col": "mf_growth_is_limit_like", "output_col": "market_limit_ratio", "agg": "mean"}, {"source_col": "mf_growth_ret_5", "output_col": "market_median_ret_5", "agg": "median"}, {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"}],
-    "market_feature_passthrough_cols": [],
-    "use_index_timing": False,
-    "use_board_timing": False,
-    "board_index_codes": [],
-    "require_board_member": False,
-    "risk_control": {"enable_nv": False, "enable_dd": False, "warn_dd": -0.09, "danger_dd": -0.16, "lock_dd": -0.24, "dd_ratios": [1.0, 0.76, 0.42, 0.0]},
+
+STRATEGY_META = dict(_market_repair.STRATEGY_META)
+STRATEGY_META.update(
+    {
+        "name": "codex_2021_now_dual_horizon_restart_3x2",
+        "hypothesis": (
+            "Long-horizon growth-board survivors that reaccelerate across three- and ten-day "
+            "windows can begin a new leadership leg during constructive market repair states."
+        ),
+        "portfolio_num_j": 3,
+        "portfolio_num_i": 2,
+        "expected_market_regimes": [
+            "long-horizon leadership restart",
+            "post-base acceleration",
+            "constructive market repair",
+        ],
+        "validation": {
+            "train_period": ["2021-01-01", "2024-12-31"],
+            "test_period": ["2025-01-01", "2026-07-27"],
+            "canonical_engine": "legacy",
+            "evidence_role": "same-period strategy research",
+        },
+    }
+)
+
+STRATEGY_SEMANTICS = dict(_market_repair.STRATEGY_SEMANTICS)
+STRATEGY_SEMANTICS.update(
+    {
+        "style": "dual_horizon_leadership_restart",
+        "holding_period": "three trading days",
+    }
+)
+
+STRATEGY_DESCRIPTION = {
+    "entry": (
+        "Selects liquid moderate leaders with renewed three-day acceleration while ten-, "
+        "sixty-, and 120-day structure remains below overextension levels."
+    ),
+    "exit": "Exits three trading days after the dual-horizon restart signal.",
+    "ranking": "Prioritizes same-day leadership after the dual-horizon restart filters.",
 }
-STRATEGY_SEMANTICS = {"strategy_type": "factor", "holding_period": "short", "market": "A_share_growth", "timeframe": "daily", "primary_signals": ["dual_horizon", "restart_acceleration"], "risk_profile": "drawdown_scaled"}
-STRATEGY_DESCRIPTION = {"entry": "Requires positive long-horizon context and short-horizon acceleration.", "exit": "Short profit/time/stops.", "ranking": "Ranks dual-horizon restart quality.", "market_features": "Framework rank and breadth.", "risk": "Engine drawdown scaling.", "data_assumptions": "OHLCV and amount only."}
-STRATEGY_LIMITS = {}
+STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def factor_engine(df: pd.DataFrame) -> pd.DataFrame:
-    return signal_frame(df, PARAMS)
-
-
-def factor_entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    return entry_exit(df, PARAMS)
-
-
-def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = factor_engine(df)
-    buy_cond, sell_cond = factor_entry_exit_rules(out)
+def build_strategy_signals(
+    df: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    breadth_buy, _, out = _breadth.build_strategy_signals(df)
+    out["ret_3"] = out["close"].pct_change(3)
+    dual_restart = (
+        out["ret_1"].between(0.020, 0.119)
+        & (out["ret_3"] >= 0.030)
+        & (out["ret_10"] <= 0.220)
+        & (out["volume_ratio"] >= 0.50)
+        & ((out["gap_pct"] <= -0.008) | (out["gap_pct"] >= 0.001))
+        & (out["amount_base_20"] >= 2500.0)
+    )
+    buy_cond = (breadth_buy & dual_restart).fillna(False)
+    sell_cond = buy_cond.shift(3, fill_value=False).fillna(False)
     return buy_cond, sell_cond, out
 
 
 def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
-    return market_features(df, PARAMS)
+    return _market_repair.build_market_features_hook(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -58,11 +81,17 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=board_df.index, dtype=bool)
 
 
-_RUNTIME = create_template_runtime(strategy_meta=STRATEGY_META, build_strategy_signals=build_strategy_signals, build_market_features_hook=build_market_features_hook, build_index_timing_signal=build_index_timing_signal, build_board_timing_signal=build_board_timing_signal)
+_RUNTIME = create_template_runtime(
+    strategy_meta=STRATEGY_META,
+    build_strategy_signals=build_strategy_signals,
+    build_market_features_hook=build_market_features_hook,
+    build_index_timing_signal=build_index_timing_signal,
+    build_board_timing_signal=build_board_timing_signal,
+)
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df)
+    return _RUNTIME.trade_function(df.copy())
 
 
 def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -77,4 +106,12 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _RUNTIME.build_board_time_ok(board_code)
 
 
-Strategy = _RUNTIME.create_strategy_class(trade_function=trade_function, strategy_semantics=STRATEGY_SEMANTICS, strategy_description=STRATEGY_DESCRIPTION, strategy_limits=STRATEGY_LIMITS, build_market_features=build_market_features, build_time_ok=build_time_ok, build_board_time_ok=build_board_time_ok)
+Strategy = _RUNTIME.create_strategy_class(
+    trade_function=trade_function,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_market_features=build_market_features,
+    build_time_ok=build_time_ok,
+    build_board_time_ok=build_board_time_ok,
+)

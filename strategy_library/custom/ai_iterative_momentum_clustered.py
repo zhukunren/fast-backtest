@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.base import BaseStrategy
-from strategies.validation import validate_sort_spec_columns
-from trading.signal_guardrails import finalize_signals, preprocess_ohlcv
+from strategies.api import BaseStrategy
+from strategies.api import validate_sort_spec_columns
+from strategies.api import finalize_signals, preprocess_ohlcv
 
 
 class Strategy(BaseStrategy):

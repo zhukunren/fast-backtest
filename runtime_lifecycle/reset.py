@@ -35,11 +35,11 @@ def _runtime_reset_callbacks(
         ("data.trade_calendar.clear_trade_calendar_cache", clear_trade_calendar_cache),
     ]
     if clear_strategy_cache:
-        from core.strategy_runtime import clear_loaded_strategy_cache
+        from strategies.runtime_resolver import clear_loaded_strategy_cache
 
         callbacks.append(
             (
-                "core.strategy_runtime.clear_loaded_strategy_cache",
+                "strategies.runtime_resolver.clear_loaded_strategy_cache",
                 clear_loaded_strategy_cache,
             )
         )

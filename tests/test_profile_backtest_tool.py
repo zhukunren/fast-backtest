@@ -104,6 +104,8 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
 
 
 def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
+    import strategies.api
+
     calls: dict[str, object] = {}
     cfg = SimpleNamespace(
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
@@ -150,16 +152,17 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
         "runtime_lifecycle.reset",
         SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "core.strategy_spec",
-        SimpleNamespace(
-            get_strategy_risk_config=lambda module: SimpleNamespace(name="risk"),
-            get_strategy_spec=lambda module: SimpleNamespace(name="spec"),
-        ),
-    )
     strategy = SimpleNamespace(trade_function=lambda df: df)
-    monkeypatch.setitem(sys.modules, "strategies", SimpleNamespace(load_strategy=lambda module: strategy))
+    descriptor = SimpleNamespace(
+        strategy=strategy,
+        spec=SimpleNamespace(name="spec"),
+        risk_control=SimpleNamespace(name="risk"),
+    )
+    monkeypatch.setattr(
+        strategies.api,
+        "load_strategy_descriptor",
+        lambda module: descriptor,
+    )
 
     def _fake_run_backtest(*args, **kwargs):
         calls["run_args"] = args
@@ -204,6 +207,8 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     assert calls["overrides"]["panel.inject_market_rank"] is True
     assert calls["reset"] == {"clear_strategy_cache": True}
     assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
+    assert calls["run_kwargs"]["strategy_descriptor"] is descriptor
+    assert calls["run_kwargs"]["strategy"] is descriptor.strategy
     assert payload["case"] == "mysql_real"
     assert payload["stock_count"] == 2
     assert payload["stage_timings_sec"] == {"backtest_all_stocks": 0.2}

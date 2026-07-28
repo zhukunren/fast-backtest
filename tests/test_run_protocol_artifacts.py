@@ -27,7 +27,7 @@ from backtest.artifacts import (
 )
 from config import get_config
 from core.caching.runtime_cache import create_runtime_cache
-from core.strategy_spec import RiskControlSpec, StrategySpec
+from strategies.spec import RiskControlSpec, StrategySpec
 from core.universe import UniverseResolution, UniverseSpec
 from tools.inspect_run_artifacts import inspect_artifact_generation, inspect_run_artifacts
 

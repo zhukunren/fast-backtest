@@ -103,17 +103,11 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
     ctx.raw_print = lambda msg: emitted.append(msg)
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
-    monkeypatch.setattr(
-        bootstrap_module,
-        "import_strategy_module",
-        lambda module_name, **kwargs: None,
-    )
-
     def _raise_load(module_name: str, **kwargs):
-        assert kwargs == {"engine": "v1", "reload_module": False}
+        assert kwargs == {"engine": "v1", "reload_module": True}
         raise RuntimeError(f"boom:{module_name}")
 
-    monkeypatch.setattr(bootstrap_module, "load_strategy", _raise_load)
+    monkeypatch.setattr(bootstrap_module, "load_strategy_descriptor", _raise_load)
     monkeypatch.setattr(
         bootstrap_module,
         "write_failed_metadata",
@@ -137,23 +131,18 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
     ]
 
 
-def test_load_strategy_or_fail_records_import_stage(monkeypatch) -> None:
+def test_load_strategy_or_fail_records_descriptor_loader_stage(monkeypatch) -> None:
     service = bootstrap_module.RuntimeBootstrapService()
     ctx = _make_ctx()
     failed_reasons: list[str] = []
     ctx.raw_print = lambda _msg: None
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda _raw_print: None)
 
-    def _raise_import(module_name: str, **kwargs):
-        assert kwargs == {"reload_module": True}
+    def _raise_load(module_name: str, **kwargs):
+        assert kwargs == {"engine": "v1", "reload_module": True}
         raise SyntaxError(f"bad source:{module_name}")
 
-    monkeypatch.setattr(bootstrap_module, "import_strategy_module", _raise_import)
-    monkeypatch.setattr(
-        bootstrap_module,
-        "load_strategy",
-        lambda *args, **kwargs: pytest.fail("loader must not run after import failure"),
-    )
+    monkeypatch.setattr(bootstrap_module, "load_strategy_descriptor", _raise_load)
     monkeypatch.setattr(
         bootstrap_module,
         "write_failed_metadata",
@@ -165,7 +154,30 @@ def test_load_strategy_or_fail_records_import_stage(monkeypatch) -> None:
 
     assert service.load_strategy_or_fail(ctx) is None
     assert failed_reasons == [
-        "load_strategy.import: bad source:strategy_library.builtin.offline_smoke"
+        "load_strategy.loader: bad source:strategy_library.builtin.offline_smoke"
+    ]
+
+
+def test_load_strategy_or_fail_publishes_loaded_descriptor(monkeypatch) -> None:
+    service = bootstrap_module.RuntimeBootstrapService()
+    ctx = _make_ctx()
+    strategy = object()
+    descriptor = SimpleNamespace(strategy=strategy)
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def _load(module_name: str, **kwargs):
+        calls.append((module_name, kwargs))
+        return descriptor
+
+    monkeypatch.setattr(bootstrap_module, "load_strategy_descriptor", _load)
+
+    assert service.load_strategy_or_fail(ctx) is strategy
+    assert ctx.strategy_descriptor is descriptor
+    assert calls == [
+        (
+            "strategy_library.builtin.offline_smoke",
+            {"engine": "v1", "reload_module": True},
+        )
     ]
 
 
@@ -225,14 +237,43 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     strategy = object()
     spec = SimpleNamespace(top_n=3, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
     risk_cfg = SimpleNamespace(enabled=True, warn_dd=-0.1, danger_dd=-0.05, lock_dd=-0.2)
+    advanced = object()
+    descriptor = SimpleNamespace(
+        strategy=strategy,
+        spec=spec,
+        risk_control=risk_cfg,
+        advanced=advanced,
+        contract_hash="contract-abc123",
+    )
+    ctx.strategy_descriptor = descriptor
+    requirements = object()
+    preflight_calls: list[dict[str, object]] = []
 
-    monkeypatch.setattr(bootstrap_module, "get_strategy_spec", lambda module: spec)
-    monkeypatch.setattr(bootstrap_module, "get_strategy_risk_config", lambda module: risk_cfg)
+    def _preflight(**kwargs):
+        preflight_calls.append(kwargs)
+        return requirements
+
+    monkeypatch.setattr(bootstrap_module, "preflight_strategy_requirements", _preflight)
 
     got_spec, got_risk_cfg = service.log_strategy_contract(ctx, strategy)
 
     assert got_spec is spec
     assert got_risk_cfg is risk_cfg
+    assert ctx.strategy_runtime_requirements is requirements
+    assert preflight_calls[0]["spec"] is spec
+    assert preflight_calls[0]["strategy"] is strategy
+    assert preflight_calls[0]["advanced_spec"] is advanced
+    runtime = preflight_calls[0]["runtime"]
+    assert runtime.engine == "v1"
+    assert runtime.supported_capabilities == frozenset({"cross_section_transforms"})
     assert emitted[0].startswith("[WARN] risk_control thresholds not ordered:")
     assert emitted[1] == "[STRATEGY] TopN=3 sort_spec=[('score', False)] portfolio=1x1"
     assert ctx.logger.warnings[-1][0] == "risk_control_config %s"
+    assert ctx.logger.infos[-1] == (
+        "strategy_loaded run_id=%s module=%s contract_hash=%s",
+        (
+            "bootstrap_test",
+            "strategy_library.builtin.offline_smoke",
+            "contract-abc123",
+        ),
+    )

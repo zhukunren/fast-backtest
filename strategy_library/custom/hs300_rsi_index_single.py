@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.base import BaseStrategy
-from trading.signal_guardrails import finalize_signals
+from strategies.api import BaseStrategy
+from strategies.api import finalize_signals
 from strategy_library.builtin.common import preprocess_ohlcv
-from strategies.validation import validate_sort_spec_columns
+from strategies.api import validate_sort_spec_columns
 
 
 class Strategy(BaseStrategy):

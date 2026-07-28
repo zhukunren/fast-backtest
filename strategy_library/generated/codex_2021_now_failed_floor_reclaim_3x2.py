@@ -1,53 +1,116 @@
+"""Failed short-term floor probe followed by a strong daily reclaim."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
-from strategy_library.generated._codex_2021_now_research_kernel import StrategyParams, entry_exit, market_features, signal_frame
+from strategies.api import create_template_runtime
+from strategy_library.generated import codex_2021_now_growth_pullback_rebound_3x2 as _market_repair
 
-PARAMS = StrategyParams("failed_floor", 20.0, 0.040, 0.40, 0.012, 0.16, -0.070, -0.140, 4, 0.010, 0.052, 0.052, 0.956, 2600.0, -0.020, 0.145, 0.020, 0.520, -0.080, 0.340, 3.60, 0.45, 0.58, 0.38, 4)
+
 STRATEGY_META = {
     "name": "codex_2021_now_failed_floor_reclaim_3x2",
-    "hypothesis": "Growth stocks that reject a failed downside probe and close strongly can mean-revert with acceptable win rate when breadth is not deeply negative.",
+    "hypothesis": (
+        "A liquid growth stock that probes its recent floor but closes back above it with positive "
+        "open-to-close demand can mean-revert during a constructive market repair."
+    ),
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
-    "universe_assumption": {"source": "runtime_growth_prefixes", "locked": False, "notes": "Uses growth-board prefixes; survivorship and ST history remain data limitations."},
-    "validation": {"train_period": ["2021-01-04", "2024-12-31"], "test_period": ["2025-01-01", "2026-07-22"]},
-    "expected_market_regimes": ["washout_reversal", "range_recovery", "risk_on_rebound"],
-    "sort_spec": ["+candidate_rank", "-factor_value"],
+    "universe_assumption": {
+        "source": "config.backtest",
+        "locked": True,
+        "prefixes": ["300", "301", "688"],
+        "filters": {"exclude_bj": True, "exclude_st": True},
+    },
+    "validation": {
+        "train_period": ["2021-01-01", "2024-12-31"],
+        "test_period": ["2025-01-01", "2026-07-27"],
+        "canonical_engine": "legacy",
+        "evidence_role": "same-period strategy research",
+    },
+    "expected_market_regimes": [
+        "failed downside probe",
+        "short-horizon mean reversion",
+        "constructive market repair",
+    ],
+    "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
     "portfolio_num_i": 2,
     "use_market_features": True,
-    "market_rank_specs": [{"feature_col": "mf_candidate_score", "rank_col": "candidate_rank", "pct_col": "candidate_pct_rank", "count_col": "candidate_rank_count", "ascending": False}],
-    "market_aggregate_specs": [{"source_col": "mf_growth_is_up", "output_col": "market_pos_ratio", "agg": "mean"}, {"source_col": "mf_growth_is_strong", "output_col": "market_strong_ratio", "agg": "mean"}, {"source_col": "mf_growth_is_limit_like", "output_col": "market_limit_ratio", "agg": "mean"}, {"source_col": "mf_growth_ret_5", "output_col": "market_median_ret_5", "agg": "median"}, {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"}],
+    "market_rank_specs": [],
+    "market_aggregate_specs": [
+        {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
+        {"source_col": "mf_gap", "output_col": "market_median_gap", "agg": "median"},
+        {
+            "source_col": "mf_intraday_ret",
+            "output_col": "market_median_intraday_ret",
+            "agg": "median",
+        },
+        {"source_col": "mf_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
+        {
+            "source_col": "mf_close_pos",
+            "output_col": "market_median_close_pos",
+            "agg": "median",
+        },
+    ],
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "use_board_timing": False,
-    "board_index_codes": [],
     "require_board_member": False,
-    "risk_control": {"enable_nv": False, "enable_dd": False, "warn_dd": -0.085, "danger_dd": -0.150, "lock_dd": -0.230, "dd_ratios": [1.0, 0.72, 0.38, 0.0]},
+    "board_index_codes": [],
+    "risk_control": {"enable_nv": False, "enable_dd": False},
 }
-STRATEGY_SEMANTICS = {"strategy_type": "factor", "holding_period": "short", "market": "A_share_growth", "timeframe": "daily", "primary_signals": ["floor_reclaim", "lower_shadow"], "risk_profile": "drawdown_scaled"}
-STRATEGY_DESCRIPTION = {"entry": "Looks for failed downside probes with strong intraday repair and cross-sectional confirmation.", "exit": "Fast profit, time, moving-average, and failed-acceptance exits.", "ranking": "Ranks floor-reclaim quality across same-date growth stocks.", "market_features": "Framework-owned rank and breadth.", "risk": "Drawdown scaling controls only new exposure.", "data_assumptions": "OHLCV and amount only."}
-STRATEGY_LIMITS = {}
+
+STRATEGY_SEMANTICS = dict(_market_repair.STRATEGY_SEMANTICS)
+STRATEGY_SEMANTICS.update(
+    {
+        "style": "failed_floor_reclaim",
+        "holding_period": "three trading days",
+    }
+)
+
+STRATEGY_DESCRIPTION = {
+    "entry": (
+        "Requires a same-day test near the prior five-day low, a close back above that floor, "
+        "positive intraday repair, moderate total return, liquidity, and a repairing market."
+    ),
+    "exit": "Exits three trading days after the failed-floor reclaim.",
+    "ranking": "Ranks valid reclaims by same-day recovery strength.",
+}
+STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def factor_engine(df: pd.DataFrame) -> pd.DataFrame:
-    return signal_frame(df, PARAMS)
+def build_strategy_signals(
+    df: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    out = _market_repair._add_features(df)
+    out["prev_ret_1"] = out["ret_1"].shift(1)
+    out["prior_low5"] = out["low"].shift(1).rolling(5, min_periods=5).min()
+    out["floor_probe"] = out["low"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
+    out["floor_reclaim"] = out["close"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
+    out["candidate_priority"] = out["ret_1"].replace(
+        [np.inf, -np.inf], np.nan
+    ).fillna(-1.0e9)
 
-
-def factor_entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    return entry_exit(df, PARAMS)
-
-
-def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = factor_engine(df)
-    buy_cond, sell_cond = factor_entry_exit_rules(out)
+    reclaim_bar = (
+        out["ret_1"].between(0.020, 0.119)
+        & (out["prev_ret_1"] <= 0.205)
+        & (out["floor_probe"] <= 0.180)
+        & (out["floor_reclaim"] >= -0.030)
+        & (out["intraday_ret"] >= 0.000)
+        & (out["close_pos"] >= 0.30)
+        & out["ret_20"].between(-0.08, 1.00)
+        & (out["close"] >= out["ma20"] * 0.95)
+        & out["volume_ratio"].between(0.45, 6.00)
+        & (out["amount_base_20"] >= 2500.0)
+    )
+    buy_cond = (_market_repair._regime_signal(out) & reclaim_bar).fillna(False)
+    sell_cond = buy_cond.shift(3, fill_value=False).fillna(False)
     return buy_cond, sell_cond, out
 
 
 def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
-    return market_features(df, PARAMS)
+    return _market_repair.build_market_features_hook(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -58,11 +121,17 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=board_df.index, dtype=bool)
 
 
-_RUNTIME = create_template_runtime(strategy_meta=STRATEGY_META, build_strategy_signals=build_strategy_signals, build_market_features_hook=build_market_features_hook, build_index_timing_signal=build_index_timing_signal, build_board_timing_signal=build_board_timing_signal)
+_RUNTIME = create_template_runtime(
+    strategy_meta=STRATEGY_META,
+    build_strategy_signals=build_strategy_signals,
+    build_market_features_hook=build_market_features_hook,
+    build_index_timing_signal=build_index_timing_signal,
+    build_board_timing_signal=build_board_timing_signal,
+)
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df)
+    return _RUNTIME.trade_function(df.copy())
 
 
 def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -77,4 +146,12 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     return _RUNTIME.build_board_time_ok(board_code)
 
 
-Strategy = _RUNTIME.create_strategy_class(trade_function=trade_function, strategy_semantics=STRATEGY_SEMANTICS, strategy_description=STRATEGY_DESCRIPTION, strategy_limits=STRATEGY_LIMITS, build_market_features=build_market_features, build_time_ok=build_time_ok, build_board_time_ok=build_board_time_ok)
+Strategy = _RUNTIME.create_strategy_class(
+    trade_function=trade_function,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_market_features=build_market_features,
+    build_time_ok=build_time_ok,
+    build_board_time_ok=build_board_time_ok,
+)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from strategy_library._timing_helpers import resolve_backtest_window
+from strategies.api import resolve_backtest_window
 from data.timing_readers import (
     create_board_member_cache,
     get_all_board_codes,
@@ -9,7 +9,7 @@ from data.timing_readers import (
     read_index_for_timing,
 )
 
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 from functools import lru_cache
 import numpy as np
@@ -24,7 +24,7 @@ from core.market_timing import (
     apply_timing_filter,
     align_timing_signal,
 )
-from strategies.templates.guardrails import apply_guardrails
+from strategies.api import apply_guardrails
 
 # ==========================================================
 # AI 策略元信息（允许 AI 修改）

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from runtime_lifecycle.reset import reset_runtime_state
-from core.strategy_runtime import load_strategy_cached
+from strategies.runtime_resolver import load_strategy_cached
 
 
 def setup_function() -> None:
@@ -56,7 +56,7 @@ def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runti
     )
     second = load_strategy_cached("strategy_library.builtin.offline_smoke")
 
-    assert "core.strategy_runtime.clear_loaded_strategy_cache" not in executed
+    assert "strategies.runtime_resolver.clear_loaded_strategy_cache" not in executed
     assert "strategy.reset_runtime_state" in executed
     assert strategy_reset_calls == ["called"]
     assert second is first

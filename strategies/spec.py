@@ -1,16 +1,35 @@
-"""
-策略元信息解析与验证
-"""
+"""Canonical strategy metadata, runtime, risk, and advanced contracts."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+import tempfile
+from types import MappingProxyType
 from typing import Any
 
 from core.constants import OHLCV_COLS, RISK_COL_NEXT_UP_LIMIT_OK, SIGNAL_COLS_ALL
 from core.exceptions import ConfigurationError, StrategyError
+
+from .advanced import (
+    ADVANCED_CONTRACT_VERSION,
+    AdvancedStrategySpec,
+    AuxiliaryDataSpec,
+    BoardTimingSpec,
+    CrossSectionTransformSpec,
+    IndexTimingSpec,
+    PortfolioConstructionSpec,
+    PositionPolicySpec,
+    ReferenceSeriesSpec,
+    StrategyParameterSpec,
+    resolve_strategy_parameters,
+)
+
+
+COMPLETE_SPEC_SCHEMA_VERSION = "2.0"
 
 
 @dataclass(frozen=True)
@@ -661,10 +680,15 @@ def _collect_strategy_meta(module: Any) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     for name in ("STRATEGY_META", "STRATEGY_SPEC", "STRATEGY_CONFIG"):
         v = getattr(module, name, None)
-        if isinstance(v, dict):
+        if isinstance(v, Mapping):
             meta.update(v)
 
     return meta
+
+
+def get_strategy_meta(*, module: Any) -> Mapping[str, Any]:
+    """Return one immutable merged view of all supported metadata declarations."""
+    return MappingProxyType(_collect_strategy_meta(module))
 
 
 def _collect_risk_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -943,18 +967,136 @@ def get_strategy_runtime_specs(*, module: Any) -> tuple[StrategySpec, RiskContro
     return _build_strategy_spec_from_meta(meta), _build_risk_config_from_meta(meta)
 
 
-def write_strategy_spec(path: str | Path, spec: StrategySpec, *, risk_cfg: RiskControlSpec) -> None:
-    """
-    将策略运行参数落盘到 JSON，便于复现。
-    """
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
+def get_advanced_strategy_spec(*, module: Any) -> AdvancedStrategySpec:
+    return AdvancedStrategySpec.from_meta(_collect_strategy_meta(module))
 
-    payload_dict = spec.to_dict()
-    payload_dict["risk_control"] = risk_cfg.to_dict()
 
-    payload = json.dumps(payload_dict, ensure_ascii=False, indent=2)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(payload, encoding="utf-8")
-    os.replace(str(tmp), str(p))
+def resolve_complete_strategy_parameters(
+    strategy_spec: StrategySpec,
+    advanced_spec: AdvancedStrategySpec,
+) -> Mapping[str, Any]:
+    overrides = dict(strategy_spec.runtime_parameters or {})
+    if not advanced_spec.parameters:
+        return MappingProxyType(overrides)
+    return resolve_strategy_parameters(advanced_spec.parameters, overrides)
+
+
+def get_complete_strategy_specs(
+    *,
+    module: Any,
+) -> tuple[StrategySpec, RiskControlSpec, AdvancedStrategySpec]:
+    complete = get_complete_strategy_spec(module=module)
+    return complete.strategy, complete.risk_control, complete.advanced
+
+
+@dataclass(frozen=True, slots=True)
+class CompleteStrategySpec:
+    strategy: StrategySpec
+    risk_control: RiskControlSpec
+    advanced: AdvancedStrategySpec
+    resolved_parameters: Mapping[str, Any] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    schema_version: str = COMPLETE_SPEC_SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "strategy": self.strategy.to_dict(),
+            "risk_control": self.risk_control.to_dict(),
+            "advanced": self.advanced.to_dict(),
+            "resolved_parameters": dict(self.resolved_parameters),
+        }
+
+    @property
+    def contract_hash(self) -> str:
+        payload = json.dumps(
+            self.to_dict(),
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+
+def get_complete_strategy_spec(*, module: Any) -> CompleteStrategySpec:
+    meta = _collect_strategy_meta(module)
+    strategy = _build_strategy_spec_from_meta(meta)
+    risk_control = _build_risk_config_from_meta(meta)
+    advanced = AdvancedStrategySpec.from_meta(meta)
+    return CompleteStrategySpec(
+        strategy=strategy,
+        risk_control=risk_control,
+        advanced=advanced,
+        resolved_parameters=resolve_complete_strategy_parameters(strategy, advanced),
+    )
+
+
+def _write_json_atomic(path: str | Path, payload: Mapping[str, Any]) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary_name = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        text=True,
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(str(temporary), str(target))
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def write_complete_strategy_spec(path: str | Path, spec: CompleteStrategySpec) -> None:
+    """Write the canonical strategy contract, including its content hash."""
+    if not isinstance(spec, CompleteStrategySpec):
+        raise TypeError("spec must be CompleteStrategySpec")
+    payload = spec.to_dict()
+    payload["contract_hash"] = spec.contract_hash
+    _write_json_atomic(path, payload)
+
+
+__all__ = [
+    "ADVANCED_CONTRACT_VERSION",
+    "AdvancedStrategySpec",
+    "AuxiliaryDataSpec",
+    "BoardTimingSpec",
+    "COMPLETE_SPEC_SCHEMA_VERSION",
+    "CompleteStrategySpec",
+    "CrossSectionTransformSpec",
+    "IndexTimingSpec",
+    "MarketAggregateSpec",
+    "MarketRankSpec",
+    "PortfolioConstructionSpec",
+    "PositionPolicySpec",
+    "ReferenceSeriesSpec",
+    "RiskControlSpec",
+    "StrategyParameterSpec",
+    "StrategySpec",
+    "get_advanced_strategy_spec",
+    "get_complete_strategy_spec",
+    "get_complete_strategy_specs",
+    "get_strategy_meta",
+    "get_strategy_risk_config",
+    "get_strategy_runtime_specs",
+    "get_strategy_spec",
+    "parse_market_aggregate_specs",
+    "parse_market_rank_specs",
+    "parse_price_columns",
+    "parse_sort_spec",
+    "parse_string_columns",
+    "resolve_complete_strategy_parameters",
+    "resolve_strategy_parameters",
+    "validate_board_timing_config",
+    "validate_market_feature_specs",
+    "validate_strategy_contract",
+    "write_complete_strategy_spec",
+]
 

@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from backtest.engine_one_stock_signals import _build_signal_payload
-from core.strategy_spec import StrategySpec
+from strategies.spec import StrategySpec
 
 
 pytestmark = pytest.mark.unit

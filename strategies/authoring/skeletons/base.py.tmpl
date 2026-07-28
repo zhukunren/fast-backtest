@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 {{EXTRA_IMPORTS}}
 
 
 STRATEGY_META = {{STRATEGY_META}}
+
+
+{{PARAMETER_BINDING}}
 
 
 STRATEGY_SEMANTICS = {{STRATEGY_SEMANTICS}}
@@ -34,6 +37,9 @@ STRATEGY_LIMITS = {{STRATEGY_LIMITS}}
 
 
 {{TIMING_HOOKS}}
+
+
+{{ADVANCED_HOOKS}}
 
 
 _RUNTIME = create_template_runtime(
@@ -70,4 +76,5 @@ Strategy = _RUNTIME.create_strategy_class(
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 {{PANEL_WIRING}}
+{{ADVANCED_WIRING}}
 )

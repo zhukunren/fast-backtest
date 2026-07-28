@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 
 from core.exceptions import ConfigurationError
-from core.strategy_spec import get_strategy_spec
-from strategies.factory import create_strategy_class
+from strategies.spec import get_strategy_spec
+from strategies.api import create_strategy_class
 from strategies.strategy_loader import validate_strategy
 
 

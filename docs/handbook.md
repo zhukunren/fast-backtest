@@ -42,7 +42,7 @@ main.py
 -> app.run_application()
 -> app.backtest_session_service.run_backtest_session()
 -> app.runtime_bootstrap_service.RuntimeBootstrapService
--> strategies.load_strategy()
+-> strategies.api.load_strategy()
 -> strategy_library.<family>.<module>.Strategy
 -> backtest.orchestration.run_backtest()
 -> BacktestOrchestrator
@@ -65,7 +65,7 @@ state 和 position snapshots 不再通过可选容器、反射 accessor 或 `Dat
 策略模块必须导出：
 
 ```python
-from strategies.base import BaseStrategy
+from strategies.api import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
@@ -230,6 +230,8 @@ worker。横向扩展前必须将任务状态与互斥锁迁移到共享协调�
 python tools/publish_web_strategy_snapshots.py
 python tools/publish_web_strategy_snapshots.py --check
 ```
+
+策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
 
 发布器只管理 manifest 声明项。5 个 Web-only 策略和 `/admin` 安装的策略保持 Web 侧所有权，
 不会被上述命令覆盖。full gate 会执行 `--check` 并拒绝 source/snapshot/config hash 漂移。

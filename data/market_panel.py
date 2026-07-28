@@ -15,13 +15,9 @@ from typing import Any, Optional
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
+from core.invariants import PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
-from .strategy_panel_hooks import (
-    PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR,
-    apply_panel_features_if_available,
-    apply_panel_signals_if_available,
-)
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
@@ -762,14 +758,6 @@ def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False
     return out
 
 
-def _build_panel_features_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame:
-    return apply_panel_features_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
-
-
-def _build_panel_signals_if_available(panel: pd.DataFrame, *, strategy) -> pd.DataFrame | None:
-    return apply_panel_signals_if_available(panel, strategy=strategy, normalize_panel=_normalize_panel_frame)
-
-
 def preload_panel_ohlcv_result(
     stock_codes: Iterable[str],
     *,
@@ -778,7 +766,6 @@ def preload_panel_ohlcv_result(
     columns: Iterable[str] | None = None,
     table_name: str | None = None,
     batch_codes: int | None = None,
-    strategy=None,
     split_frames: bool = True,
     cfg,
     config_loader: ConfigLoader | None = None,
@@ -796,10 +783,6 @@ def preload_panel_ohlcv_result(
         config_loader=config_loader,
     )
     timings["panel_read_price_panel"] = time.perf_counter() - started
-
-    started = time.perf_counter()
-    panel = _build_panel_features_if_available(panel, strategy=strategy)
-    timings["panel_build_features"] = time.perf_counter() - started
 
     frames: dict[str, pd.DataFrame]
     if split_frames:
@@ -821,7 +804,6 @@ def preload_panel_ohlcv_frames(
     columns: Iterable[str] | None = None,
     table_name: str | None = None,
     batch_codes: int | None = None,
-    strategy=None,
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, pd.DataFrame]:
@@ -832,7 +814,6 @@ def preload_panel_ohlcv_frames(
         columns=columns,
         table_name=table_name,
         batch_codes=batch_codes,
-        strategy=strategy,
         split_frames=True,
         cfg=cfg,
         config_loader=config_loader,
@@ -847,8 +828,6 @@ __all__ = [
     "PANEL_SOURCE_PARQUET",
     "PANEL_SOURCE_SUMMARY_TABLE",
     "PanelPreloadResult",
-    "_build_panel_features_if_available",
-    "_build_panel_signals_if_available",
     "_panel_manifest_path",
     "panel_batch_codes_from_env",
     "panel_enabled_from_env",

@@ -17,7 +17,7 @@ from backtest.engine_one_stock_signals import _apply_trade_func_and_state_machin
 from backtest.market_rank import MarketRankStore
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import DataValidationError
-from core.strategy_spec import MarketRankSpec
+from strategies.spec import MarketRankSpec
 
 
 pytestmark = pytest.mark.unit

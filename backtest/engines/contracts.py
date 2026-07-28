@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         TransactionCostConfig,
     )
     from core.execution_policy import ExecutionPolicy
-    from core.strategy_spec import RiskControlSpec, StrategySpec
+    from strategies.spec import RiskControlSpec, StrategySpec
 
 from backtest.decisions import Decision, MarketDataView
 from backtest.result import ExecutionArtifacts

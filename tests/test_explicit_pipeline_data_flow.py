@@ -16,7 +16,7 @@ from backtest.allocation.trade_extraction import build_all_trade_segments
 from backtest.broker.plan import build_trade_plan
 from backtest.signal.processor import run_signal_pipeline
 from core.execution_policy import ExecutionPolicy
-from core.strategy_spec import get_strategy_spec
+from strategies.spec import get_strategy_spec
 
 
 class DummyStrategy:

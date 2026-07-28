@@ -663,7 +663,7 @@ def _direct_factory_paths(
 ) -> set[str]:
     return _imported_symbol_paths(
         tree,
-        module="strategies.factory",
+        module="strategies.api",
         symbol="create_strategy_class",
         before=before,
     )
@@ -676,7 +676,7 @@ def _template_runtime_factory_paths(
 ) -> set[str]:
     return _imported_symbol_paths(
         tree,
-        module="strategies.templates.runtime",
+        module="strategies.api",
         symbol="create_template_runtime",
         before=before,
     )
@@ -689,7 +689,7 @@ def _base_strategy_paths(
 ) -> set[str]:
     return _imported_symbol_paths(
         tree,
-        module="strategies.base",
+        module="strategies.api",
         symbol="BaseStrategy",
         before=before,
     )
@@ -840,7 +840,7 @@ def _template_runtime_contract_issues(
                 "code": "unverifiable_template_runtime",
                 "message": (
                     f"{path}: _RUNTIME must come from an imported "
-                    "strategies.templates.runtime.create_template_runtime()"
+                    "strategies.api.create_template_runtime()"
                 ),
             }
         ]
@@ -855,7 +855,7 @@ def _template_runtime_contract_issues(
                 "code": "unverifiable_template_runtime",
                 "message": (
                     f"{path}: _RUNTIME must come from an imported "
-                    "strategies.templates.runtime.create_template_runtime()"
+                    "strategies.api.create_template_runtime()"
                 ),
             }
         ]
@@ -1128,7 +1128,7 @@ def _strict_strategy_meta_schema_issues(meta: dict[str, Any], *, path: str) -> l
         from types import SimpleNamespace
 
         from core.exceptions import ConfigurationError, StrategyError
-        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+        from strategies.spec import get_strategy_runtime_specs, validate_strategy_contract
     except Exception:
         return [
             _invalid_strategy_meta_schema_issue(
@@ -2254,6 +2254,46 @@ def _has_input_copy(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return ".copy(" in source
 
 
+def _delegates_to_verified_template_runtime(
+    tree: ast.AST,
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    path: str,
+) -> bool:
+    if not isinstance(func, ast.FunctionDef) or func.decorator_list:
+        return False
+    args = func.args
+    if (
+        args.posonlyargs
+        or len(args.args) != 1
+        or args.vararg is not None
+        or args.kwonlyargs
+        or args.kwarg is not None
+        or args.defaults
+        or args.kw_defaults
+    ):
+        return False
+    if _template_runtime_contract_issues(
+        tree,
+        module_functions=_module_function_defs(tree),
+        path=path,
+    ):
+        return False
+    if len(func.body) != 1 or not isinstance(func.body[0], ast.Return):
+        return False
+
+    call = func.body[0].value
+    parameter_name = args.args[0].arg
+    return bool(
+        isinstance(call, ast.Call)
+        and _attribute_path(call.func) == "_RUNTIME.trade_function"
+        and len(call.args) == 1
+        and isinstance(call.args[0], ast.Name)
+        and call.args[0].id == parameter_name
+        and not call.keywords
+    )
+
+
 def check_strategy_source(
     source: str,
     *,
@@ -2370,7 +2410,11 @@ def check_strategy_source(
                     ),
                 }
             )
-        if name == "trade_function" and not _has_input_copy(func):
+        if (
+            name == "trade_function"
+            and not _has_input_copy(func)
+            and not _delegates_to_verified_template_runtime(tree, func, path=path)
+        ):
             issues.append(
                 {
                     "severity": "warning",

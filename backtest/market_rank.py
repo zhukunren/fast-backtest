@@ -13,7 +13,7 @@ from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.dataframe_utils import normalize_columns, parse_trade_date
 from core.exceptions import DataValidationError, StrategyError
 from core.logging import log_info, log_warn
-from core.strategy_spec import MarketAggregateSpec, MarketRankSpec
+from strategies.spec import MarketAggregateSpec, MarketRankSpec
 
 from .engine_one_stock_data import _is_expected_missing_data_error, _read_price_df
 

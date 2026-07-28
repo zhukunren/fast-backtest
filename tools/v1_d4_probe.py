@@ -214,21 +214,21 @@ def _input_snapshot(args, *, cfg: object) -> dict[str, object]:
 
 def _run_backtest(args, *, cfg: object):
     from core.execution_policy import get_execution_policy
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
     from runtime_lifecycle.reset import reset_runtime_state
-    from strategies import load_strategy
+    from strategies.api import load_strategy_descriptor
 
     reset_runtime_state(clear_strategy_cache=True)
-    strategy = load_strategy(cfg.strategy.module)
-    spec = get_strategy_spec(module=strategy)
+    descriptor = load_strategy_descriptor(cfg.strategy.module)
+    strategy = descriptor.strategy
     kwargs = {
         "trade_func": strategy.trade_function,
         "cfg": cfg,
-        "spec": spec,
+        "spec": descriptor.spec,
         "execution_policy": get_execution_policy(cfg),
-        "risk_cfg": get_strategy_risk_config(module=strategy),
+        "risk_cfg": descriptor.risk_control,
         "stock_code_list": split_csv(args.stock_codes),
         "strategy": strategy,
+        "strategy_descriptor": descriptor,
         "run_id": f"v1_d4_{args.release_name}_{args.engine}",
     }
     try:

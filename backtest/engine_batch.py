@@ -150,6 +150,10 @@ def _panel_signal_hook_available(strategy: object | None) -> bool:
     return callable(getattr(strategy, "build_panel_signals", None))
 
 
+def _panel_feature_hook_available(strategy: object | None) -> bool:
+    return callable(getattr(strategy, "build_panel_features", None))
+
+
 def _panel_signal_hook_enabled(cfg=None) -> bool:
     panel = getattr(cfg, "panel", None) if cfg is not None else None
     if panel is not None:
@@ -221,10 +225,12 @@ def _try_preload_panel_price_cache(
     stock_code_list: list[str],
     start_date: str,
     end_date: str,
-    strategy,
+    strategy_descriptor,
+    strategy_data_inputs=None,
     columns=None,
     panel_source: str | None = None,
     split_frames: bool = True,
+    require_panel: bool = False,
 ):
     timings: dict[str, float] | None = {} if bool(getattr(cfg.run, "profile_timing", False)) else None
     panel_source = panel_source_from_env(cfg) if panel_source is None else str(panel_source or "")
@@ -242,9 +248,57 @@ def _try_preload_panel_price_cache(
             columns=columns,
             table_name=summary_table,
             batch_codes=panel_batch_codes_from_env(cfg=cfg),
-            strategy=strategy,
-            split_frames=split_frames,
+            split_frames=False,
             cfg=cfg,
+        )
+        from data.market_panel import _normalize_panel_frame, split_panel_by_stock
+
+        panel = result.panel
+        panel_timings = dict(getattr(result, "stage_timings_sec", None) or {})
+        if strategy_data_inputs is not None and strategy_descriptor is None:
+            raise ConfigurationError(
+                "strategy_data_inputs requires the loaded strategy descriptor"
+            )
+        if strategy_descriptor is not None:
+            from strategies.api import apply_declared_data_inputs, apply_panel_features
+
+            advanced = strategy_descriptor.advanced
+            strategy = strategy_descriptor.strategy
+            if advanced.auxiliary_data or advanced.reference_series:
+                stage_start = time.perf_counter()
+                panel = apply_declared_data_inputs(
+                    panel,
+                    advanced,
+                    strategy_data_inputs,
+                )
+                panel_timings["panel_apply_declared_data_inputs"] = (
+                    time.perf_counter() - stage_start
+                )
+            if _panel_feature_hook_available(strategy):
+                stage_start = time.perf_counter()
+                panel = apply_panel_features(
+                    panel,
+                    strategy=strategy,
+                    normalize_panel=_normalize_panel_frame,
+                )
+                panel_timings["panel_build_features"] = (
+                    time.perf_counter() - stage_start
+                )
+
+        split_start = time.perf_counter()
+        frames = (
+            split_panel_by_stock(panel, assume_normalized=True)
+            if split_frames
+            else {}
+        )
+        panel_timings["panel_split_by_stock"] = (
+            time.perf_counter() - split_start if split_frames else 0.0
+        )
+        result = replace(
+            result,
+            panel=panel,
+            frames_by_stock=frames,
+            stage_timings_sec=panel_timings,
         )
         preload_sec = time.perf_counter() - preload_start
         if timings is not None:
@@ -252,13 +306,13 @@ def _try_preload_panel_price_cache(
             for name, value in sorted((getattr(result, "stage_timings_sec", None) or {}).items()):
                 timings[f"batch_{name}"] = float(value)
     except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
-        if panel_source == _PANEL_SOURCE_AUTO:
+        if panel_source == _PANEL_SOURCE_AUTO and not require_panel:
             log_warn(f"PRICE_PANEL_SOURCE=auto 读取 panel 失败，回退旧行情读取路径: {exc}")
             return None
         raise
 
     if not _preload_panel_codes(result):
-        if panel_source == _PANEL_SOURCE_AUTO:
+        if panel_source == _PANEL_SOURCE_AUTO and not require_panel:
             log_warn("PRICE_PANEL_SOURCE=auto 未从 panel 读取到行情，回退旧行情读取路径。")
             return None
         raise ConfigurationError(f"PRICE_PANEL_SOURCE={panel_source} 未读取到任何行情。")
@@ -452,6 +506,8 @@ class _BatchRunState:
     stock_code_list: list[str]
     price_cache: object | None
     serial_strategy: object | None
+    strategy_descriptor: object | None
+    strategy_data_inputs: object | None
     stock_industry_map: dict[str, object] | None
     strategy_module_name: str
     worker_spec: object
@@ -527,6 +583,16 @@ def _prepare_batch_request(
     compute_metrics = cfg.run.compute_metrics if compute_metrics_override is None else compute_metrics_override
     panel_start_read = resolved_window[0] if resolved_window is not None else start_time
     panel_end_read = resolved_window[1] if resolved_window is not None else end_time
+    strategy_descriptor = getattr(ctx, "strategy_descriptor", None)
+    serial_strategy = getattr(ctx, "strategy", None)
+    if strategy_descriptor is not None:
+        descriptor_strategy = strategy_descriptor.strategy
+        if serial_strategy is None:
+            serial_strategy = descriptor_strategy
+        elif serial_strategy is not descriptor_strategy:
+            raise ConfigurationError(
+                "run context strategy must be the strategy owned by strategy_descriptor"
+            )
     return _BatchRunState(
         start_time=start_time,
         end_time=end_time,
@@ -547,7 +613,9 @@ def _prepare_batch_request(
         resolved_window=resolved_window,
         stock_code_list=stock_code_list,
         price_cache=adapt_batch_price_cache(getattr(ctx, "price_cache", None)),
-        serial_strategy=getattr(ctx, "strategy", None),
+        serial_strategy=serial_strategy,
+        strategy_descriptor=strategy_descriptor,
+        strategy_data_inputs=getattr(ctx, "strategy_data_inputs", None),
         stock_industry_map=stock_industry_map,
         strategy_module_name=str(cfg.strategy.module),
         worker_spec=ctx.spec,
@@ -565,26 +633,97 @@ def _record_batch_stage(state: _BatchRunState, name: str, started: float) -> Non
     )
 
 
+def _prepare_panel_signal_market_features(state: _BatchRunState) -> None:
+    if not _market_features_enabled(state.worker_spec):
+        return
+    if state.serial_strategy is None:
+        raise ConfigurationError("use_market_features=True 时，run context 必须提供 strategy。")
+    if state.panel_feature_source is None:
+        raise ConfigurationError("panel signal 快路径缺少 feature panel，无法准备市场特征。")
+
+    from .market_rank import (
+        attach_market_rank_columns_to_panel,
+        build_market_rank_store,
+        build_market_rank_store_from_feature_panel,
+    )
+
+    started = time.perf_counter()
+    rank_store = build_market_rank_store_from_feature_panel(
+        feature_panel=state.panel_feature_source,
+        stock_code_list=state.stock_code_list,
+        spec=state.worker_spec,
+    )
+    if rank_store is None:
+        from data.market_panel import split_panel_by_stock
+
+        price_frames = split_panel_by_stock(
+            state.panel_feature_source,
+            assume_normalized=True,
+        )
+        rank_store = build_market_rank_store(
+            stock_code_list=state.stock_code_list,
+            start_time_read=state.panel_start_read,
+            end_time_read=state.panel_end_read,
+            strategy=state.serial_strategy,
+            spec=state.worker_spec,
+            cfg=state.cfg,
+            price_cache=price_frames,
+        )
+
+    source_attrs = dict(getattr(state.panel_feature_source, "attrs", {}) or {})
+    panel_with_market_features = attach_market_rank_columns_to_panel(
+        state.panel_feature_source,
+        rank_store=rank_store,
+    )
+    panel_with_market_features.attrs.update(source_attrs)
+    state.market_rank_store = rank_store
+    state.panel_feature_source = panel_with_market_features
+    if state.panel_preload is not None:
+        state.panel_preload = replace(state.panel_preload, panel=panel_with_market_features)
+    _record_batch_stage(state, "batch_panel_prepare_market_features", started)
+    log_info("market_rank_precompute 已注入 panel signal source")
+
+
 def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | None:
     if state.price_cache is not None:
         return None
     panel_source = panel_source_from_env(state.cfg)
+    requires_full_panel = bool(
+        getattr(
+            getattr(state.strategy_descriptor, "requirements", None),
+            "requires_full_panel",
+            False,
+        )
+    )
     if panel_source not in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
+        if requires_full_panel:
+            raise ConfigurationError(
+                "strategy contract requires a full panel source"
+            )
         return None
     started = time.perf_counter()
+    panel_feature_hook = _panel_feature_hook_available(state.serial_strategy)
     panel_hook_available = _panel_signal_hook_available(state.serial_strategy)
+    if (panel_feature_hook or panel_hook_available) and state.strategy_descriptor is None:
+        raise ConfigurationError(
+            "panel strategy execution requires the loaded strategy descriptor"
+        )
     panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(state.cfg)
     if panel_hook_available and not panel_signal_hook:
-        log_info("strategy.build_panel_signals(panel) 存在，但 panel 信号快路径未启用，保留逐股 trade_function 语义")
+        raise ConfigurationError(
+            "strategy declares build_panel_signals but panel.use_signal_hook is false"
+        )
     state.panel_preload = _try_preload_panel_price_cache(
         cfg=state.cfg,
         stock_code_list=state.stock_code_list,
         start_date=state.panel_start_read,
         end_date=state.panel_end_read,
-        strategy=state.serial_strategy,
+        strategy_descriptor=state.strategy_descriptor,
+        strategy_data_inputs=state.strategy_data_inputs,
         columns=getattr(state.worker_spec, "price_columns", None),
         panel_source=panel_source,
         split_frames=not panel_signal_hook,
+        require_panel=requires_full_panel,
     )
     _record_batch_stage(state, "batch_panel_preload_call", started)
     if state.panel_preload is None:
@@ -614,32 +753,51 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
             if code in state.stock_industry_map
         }
     if panel_signal_hook:
-        signal_started = time.perf_counter()
-        from data.market_panel import _build_panel_signals_if_available
+        _prepare_panel_signal_market_features(state)
+        from data.market_panel import _normalize_panel_frame
+        from strategies.api import apply_cross_section_stage, apply_panel_signals
 
-        signal_panel = _build_panel_signals_if_available(
+        cross_section_specs = state.strategy_descriptor.advanced.cross_section_transforms
+        if cross_section_specs:
+            transform_started = time.perf_counter()
+            state.panel_feature_source = apply_cross_section_stage(
+                state.panel_feature_source,
+                specs=cross_section_specs,
+                normalize_panel=_normalize_panel_frame,
+            )
+            state.panel_preload = replace(
+                state.panel_preload,
+                panel=state.panel_feature_source,
+            )
+            _record_batch_stage(
+                state,
+                "batch_panel_cross_section_transforms",
+                transform_started,
+            )
+        signal_started = time.perf_counter()
+        signal_panel = apply_panel_signals(
             state.panel_feature_source,
-            strategy=state.serial_strategy,
+            strategy=state.strategy_descriptor.strategy,
+            normalize_panel=_normalize_panel_frame,
         )
         _record_batch_stage(state, "batch_panel_build_signals", signal_started)
-        if signal_panel is not None:
-            from .engine_batch_panel import build_panel_signal_batch_result
+        from .engine_batch_panel import build_panel_signal_batch_result
 
-            log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
-            return build_panel_signal_batch_result(
-                signal_panel,
-                price_frames_by_stock=state.panel_preload.frames_by_stock,
-                price_panel=state.panel_feature_source,
-                stock_code_list=state.stock_code_list,
-                stock_industry_map=state.stock_industry_map,
-                compute_metrics=state.compute_metrics,
-                execution_policy=state.execution_policy,
-                resolved_window=state.resolved_window,
-                spec=state.worker_spec,
-                cfg=state.cfg,
-                base_stage_timings=state.stage_timings,
-                trade_state_runtime=state.trade_state_runtime,
-            )
+        log_info("strategy.build_panel_signals(panel) 已生成全市场信号，跳过逐股 trade_function 阶段")
+        return build_panel_signal_batch_result(
+            signal_panel,
+            price_frames_by_stock=state.panel_preload.frames_by_stock,
+            price_panel=state.panel_feature_source,
+            stock_code_list=state.stock_code_list,
+            stock_industry_map=state.stock_industry_map,
+            compute_metrics=state.compute_metrics,
+            execution_policy=state.execution_policy,
+            resolved_window=state.resolved_window,
+            spec=state.worker_spec,
+            cfg=state.cfg,
+            base_stage_timings=state.stage_timings,
+            trade_state_runtime=state.trade_state_runtime,
+        )
     adapt_started = time.perf_counter()
     state.price_cache = _adapt_panel_price_cache(
         state.panel_preload.frames_by_stock,

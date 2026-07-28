@@ -1,18 +1,18 @@
 def stock_feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="stock_feature_engine">
-    raise NotImplementedError("__REQUIRED__: implement the per-stock fallback features")
+    raise NotImplementedError("__REQUIRED__: implement the single-stock feature path")
     # </editable>
 
 
 def stock_entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     # <editable id="stock_entry_exit_rules">
-    raise NotImplementedError("__REQUIRED__: implement per-stock fallback signal conditions")
+    raise NotImplementedError("__REQUIRED__: implement single-stock signal conditions")
     # </editable>
 
 
 def stock_priority_score(df: pd.DataFrame) -> pd.Series:
     # <editable id="stock_priority_score">
-    raise NotImplementedError("__REQUIRED__: implement per-stock fallback priority")
+    raise NotImplementedError("__REQUIRED__: implement single-stock candidate priority")
     # </editable>
 
 

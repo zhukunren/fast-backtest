@@ -40,6 +40,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             campaign_id,
             candidate_id,
             campaign_db,
+            promotion,
         ):
             seen["base_cfg"] = base_cfg
             seen["module"] = module
@@ -48,6 +49,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             seen["campaign_id"] = campaign_id
             seen["candidate_id"] = candidate_id
             seen["campaign_db"] = campaign_db
+            seen["promotion"] = promotion
             return {
                 "module": module,
                 "protocol_version": "1",
@@ -70,6 +72,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
             campaign_id="campaign-001",
             candidate_id="candidate-001",
             campaign_db=str(tmp_path / "campaign.sqlite3"),
+            promotion=True,
         ),
     )
 
@@ -83,6 +86,7 @@ def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, cap
     assert seen["campaign_id"] == "campaign-001"
     assert seen["candidate_id"] == "candidate-001"
     assert seen["campaign_db"] == (tmp_path / "campaign.sqlite3")
+    assert seen["promotion"] is True
     stdout = capsys.readouterr().out
     assert "decision=accept" in stdout
 
@@ -447,4 +451,3 @@ def test_data_quality_audit_point_in_time_target_rejects_future_rows(tmp_path) -
     assert rc == 1
     assert payload["ok"] is False
     assert payload["report"]["issues"][0]["code"] == "future_available_at"
-

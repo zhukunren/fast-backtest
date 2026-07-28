@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from trading.signal_guardrails import finalize_signals
+from strategies.api import apply_guardrails, finalize_signals
 
 
 pytestmark = pytest.mark.unit
@@ -70,3 +70,61 @@ def test_finalize_signals_accepts_boolean_compatible_numeric_and_null_values() -
     assert out["buy_signal_raw"].tolist() == [True, False, False]
     assert out["sell_signal_raw"].tolist() == [False, True, False]
     assert out["direction"].tolist() == ["buy", "sell", ""]
+
+
+@pytest.mark.parametrize("invalid_score", [float("nan"), float("inf"), float("-inf")])
+def test_apply_guardrails_rejects_non_finite_buy_candidate_sort_values(
+    invalid_score: float,
+) -> None:
+    frame = _frame(2)
+    frame["score"] = [invalid_score, 1.0]
+
+    with pytest.raises(ValueError, match="finite real numbers"):
+        apply_guardrails(
+            frame,
+            pd.Series([True, False], index=frame.index),
+            pd.Series(False, index=frame.index),
+            ["-score"],
+        )
+
+
+@pytest.mark.parametrize("invalid_score", [True, "1.0"])
+def test_apply_guardrails_rejects_non_numeric_buy_candidate_sort_values(
+    invalid_score: object,
+) -> None:
+    frame = _frame(1)
+    frame["score"] = [invalid_score]
+
+    with pytest.raises(ValueError, match="finite real numbers"):
+        apply_guardrails(
+            frame,
+            pd.Series(True, index=frame.index),
+            pd.Series(False, index=frame.index),
+            ["-score"],
+        )
+
+
+def test_apply_guardrails_only_validates_sort_values_on_buy_candidates() -> None:
+    frame = _frame(2)
+    frame["score"] = [float("nan"), 1.0]
+
+    out = apply_guardrails(
+        frame,
+        pd.Series([False, True], index=frame.index),
+        pd.Series(False, index=frame.index),
+        ["-score"],
+    )
+
+    assert out["direction"].tolist() == ["", "buy"]
+
+
+def test_apply_guardrails_rejects_stock_code_as_sort_priority() -> None:
+    frame = _frame(1)
+
+    with pytest.raises(ValueError, match="finite real numbers"):
+        apply_guardrails(
+            frame,
+            pd.Series(True, index=frame.index),
+            pd.Series(False, index=frame.index),
+            ["stock_code"],
+        )

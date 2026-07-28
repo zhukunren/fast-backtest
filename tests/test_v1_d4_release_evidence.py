@@ -156,20 +156,22 @@ def test_fixed_local_prices_are_sorted_and_release_isolated(tmp_path: Path) -> N
 def test_current_runner_import_error_does_not_trigger_legacy_fallback(monkeypatch) -> None:
     orchestration = import_module("backtest.orchestration")
     import core.execution_policy
-    import core.strategy_spec
+    import strategies.api
     import runtime_lifecycle.reset
-    import strategies
 
     def fail_current_runner(*_args, **_kwargs):
         raise ImportError("runtime dependency failed")
 
     strategy = SimpleNamespace(trade_function=object())
+    descriptor = SimpleNamespace(
+        strategy=strategy,
+        spec=object(),
+        risk_control=object(),
+    )
     monkeypatch.setattr(orchestration, "run_backtest", fail_current_runner)
     monkeypatch.setattr(core.execution_policy, "get_execution_policy", lambda _cfg: object())
-    monkeypatch.setattr(core.strategy_spec, "get_strategy_risk_config", lambda **_kwargs: object())
-    monkeypatch.setattr(core.strategy_spec, "get_strategy_spec", lambda **_kwargs: object())
     monkeypatch.setattr(runtime_lifecycle.reset, "reset_runtime_state", lambda **_kwargs: None)
-    monkeypatch.setattr(strategies, "load_strategy", lambda _module: strategy)
+    monkeypatch.setattr(strategies.api, "load_strategy_descriptor", lambda _module: descriptor)
 
     args = SimpleNamespace(
         engine="broker",

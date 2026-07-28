@@ -23,7 +23,7 @@ from core.logging import log_info, log_warn
 from core.normalizers import is_empty_value
 from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.schema import PRICE_NORMALIZED_ATTR
-from core.strategy_runtime import resolve_strategy, resolve_trade_callable
+from strategies.runtime_resolver import resolve_strategy, resolve_trade_callable
 
 from .metrics.engine_metrics import backtest_results, build_trades_from_signals
 from .reporting.single_stock_outputs import write_single_stock_outputs

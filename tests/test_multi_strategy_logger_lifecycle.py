@@ -40,12 +40,19 @@ def _completed_result():
     )
 
 
+def _descriptor(strategy):
+    return SimpleNamespace(
+        strategy=strategy,
+        spec={"top_n": 1},
+        risk_control={"enable_nv": False},
+    )
+
+
 @pytest.mark.parametrize(
     ("failure_phase", "expected_status"),
     [
         (None, "completed"),
-        ("load", "load_failed"),
-        ("spec", "config_failed"),
+        ("descriptor", "load_failed"),
         ("run", "failed"),
     ],
 )
@@ -60,16 +67,10 @@ def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(
     owned_logger = object()
     strategy = SimpleNamespace(trade_function=lambda df: df)
 
-    def _load_strategy(_module):
-        if failure_phase == "load":
-            raise ValueError("load failed")
-        return strategy
-
-    def _get_specs(*, module):
-        assert module is strategy
-        if failure_phase == "spec":
-            raise ValueError("spec failed")
-        return {"top_n": 1}, {"enable_nv": False}
+    def _load_descriptor(_module):
+        if failure_phase == "descriptor":
+            raise ValueError("descriptor failed")
+        return _descriptor(strategy)
 
     def _run_backtest(*args, **kwargs):
         if failure_phase == "run":
@@ -81,8 +82,7 @@ def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(
         patch("tools.multi_strategy_backtest.reset_runtime_state"),
         patch("tools.multi_strategy_backtest.get_run_logger", return_value=owned_logger) as get_logger,
         patch.object(core_logging, "close_run_logger") as close_logger,
-        patch("tools.multi_strategy_backtest.load_strategy", side_effect=_load_strategy),
-        patch("tools.multi_strategy_backtest.get_strategy_runtime_specs", side_effect=_get_specs),
+        patch("tools.multi_strategy_backtest.load_strategy_descriptor", side_effect=_load_descriptor),
         patch("tools.multi_strategy_backtest.run_backtest", side_effect=_run_backtest),
     ):
         result = run_one(
@@ -114,7 +114,7 @@ def test_run_one_preserves_result_and_cleanup_when_logger_close_raises(tmp_path)
             side_effect=RuntimeError("close failed"),
         ) as close_logger,
         patch(
-            "tools.multi_strategy_backtest.load_strategy",
+            "tools.multi_strategy_backtest.load_strategy_descriptor",
             side_effect=ValueError("load failed"),
         ),
         patch("tools.multi_strategy_backtest.clear_runtime_cache") as clear_cache,
@@ -142,6 +142,7 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
     out_root = tmp_path / "alpha"
     owned_logger = object()
     strategy = SimpleNamespace(trade_function=lambda df: df)
+    descriptor = _descriptor(strategy)
 
     class _InvalidResult:
         @property
@@ -156,11 +157,7 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
             "core.logging.close_run_logger",
             side_effect=RuntimeError("close failed"),
         ) as close_logger,
-        patch("tools.multi_strategy_backtest.load_strategy", return_value=strategy),
-        patch(
-            "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-            return_value=({"top_n": 1}, {"enable_nv": False}),
-        ),
+        patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor),
         patch("tools.multi_strategy_backtest.run_backtest", return_value=_InvalidResult()),
         patch("tools.multi_strategy_backtest.clear_runtime_cache") as clear_cache,
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,

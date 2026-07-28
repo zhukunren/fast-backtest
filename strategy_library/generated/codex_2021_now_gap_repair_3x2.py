@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 from strategy_library.generated._codex_2021_now_research_kernel import StrategyParams, entry_exit, market_features, signal_frame
 
 PARAMS = StrategyParams("gap_repair", 20.0, 0.040, 0.39, 0.012, 0.16, -0.070, -0.140, 4, 0.010, 0.050, 0.050, 0.955, 2400.0, -0.025, 0.150, 0.010, 0.560, -0.090, 0.360, 3.80, 0.45, 0.58, 0.36, 4)

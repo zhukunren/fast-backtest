@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import importlib.util
 import json
 import os
 import shutil
@@ -314,31 +313,11 @@ def prepare_smoke_fixture(
     return SmokeFixture(sample_dir=sample_dir, stock_codes=(stock_code,), board_member_dict=member_dict)
 
 
-def _load_web_strategy(target: StrategyTarget):
-    path = Path(target.path)
-    module_name = f"_strategy_backtest_smoke_{_safe_slug(path.parent.name)}_{uuid4().hex}"
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"unable to load strategy file: {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    strategy_cls = getattr(module, "Strategy", None)
-    if not isinstance(strategy_cls, type):
-        raise ValueError(f"strategy file missing class Strategy: {path}")
-    strategy = strategy_cls()
-    from strategies.strategy_loader import validate_strategy
-
-    validate_strategy(strategy)
-    return strategy
-
-
 def _load_strategy_target(target: StrategyTarget):
-    if target.kind == "web":
-        return _load_web_strategy(target)
-    from strategies import load_strategy
+    from strategies.api import load_strategy_descriptor
 
-    return load_strategy(target.module)
+    source = target.path if target.kind == "web" else target.module
+    return load_strategy_descriptor(source)
 
 
 def _build_env(
@@ -403,7 +382,6 @@ def _run_target_backtest(
         from config import apply_config_overrides, get_config
         import config.app_config as app_config_module
         from core.execution_policy import get_execution_policy
-        from core.strategy_spec import get_strategy_runtime_specs
         from runtime_lifecycle.reset import reset_runtime_state
 
         env = _build_env(
@@ -441,8 +419,10 @@ def _run_target_backtest(
                 },
             )
             with app_config_module.config_cache_scope(cfg):
-                strategy = _load_strategy_target(target)
-                spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
+                descriptor = _load_strategy_target(target)
+                strategy = descriptor.strategy
+                spec = descriptor.spec
+                risk_cfg = descriptor.risk_control
                 execution_policy = get_execution_policy(cfg)
                 devnull_ctx = open(os.devnull, "w", encoding="utf-8") if quiet else None
                 try:
@@ -457,6 +437,7 @@ def _run_target_backtest(
                             risk_cfg=risk_cfg,
                             stock_code_list=fixture.stock_codes,
                             strategy=strategy,
+                            strategy_descriptor=descriptor,
                         )
                     else:
                         with devnull_ctx as devnull, redirect_stdout(devnull), redirect_stderr(devnull):
@@ -470,6 +451,7 @@ def _run_target_backtest(
                                 risk_cfg=risk_cfg,
                                 stock_code_list=fixture.stock_codes,
                                 strategy=strategy,
+                                strategy_descriptor=descriptor,
                             )
                 finally:
                     reset_runtime_state(clear_strategy_cache=True)

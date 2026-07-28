@@ -44,7 +44,7 @@ def main():
         with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
             try:
                 from config import get_config
-                from core.strategy_spec import get_strategy_spec
+                from strategies.spec import get_strategy_spec
 
                 cfg = get_config()
                 spec = get_strategy_spec(module=strategy)

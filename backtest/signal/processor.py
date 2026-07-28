@@ -19,8 +19,9 @@ from core.logging import log_info, log_warn
 from core.normalizers import dedup_by_date_code
 from core.output_utils import is_fast_pipeline
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
-from core.strategy_spec import validate_board_timing_config
-from core.strategy_runtime import resolve_strategy
+from strategies.spec import validate_board_timing_config
+from strategies.runtime_resolver import resolve_strategy
+from strategies.validation import validate_sort_spec_columns
 from core.timing_flags import coerce_timing_flag_series
 from data.timing_readers import get_all_board_codes, get_board_members
 
@@ -481,6 +482,11 @@ def _sort_and_select_topn(
     cfg,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str], list[bool], int]:
     df_temp = df_temp.copy()
+    try:
+        validate_sort_spec_columns(df_temp, spec.sort_spec)
+    except ValueError as exc:
+        raise DataValidationError(f"TopN sort_spec invalid: {exc}") from exc
+
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
     sort_cols = [COL_TRADE_DATE]
     sort_asc = [True]
@@ -489,13 +495,6 @@ def _sort_and_select_topn(
             continue
         if str(col).lower() == COL_TRADE_DATE:
             continue
-        if col not in df_temp.columns:
-            raise DataValidationError(f"TopN 排序列缺失：{col!r}（请在策略中计算并写入信号文件）。")
-        if col not in {"stock_code", "direction"}:
-            df_temp[col] = pd.to_numeric(df_temp[col], errors="raise")
-            if df_temp[col].isna().any():
-                bad_rows = df_temp.loc[df_temp[col].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5)
-                raise DataValidationError(f"TopN 排序列 {col!r} 存在 NaN（示例：{bad_rows.to_dict(orient='records')}）。")
         sort_cols.append(col)
         sort_asc.append(bool(asc))
 

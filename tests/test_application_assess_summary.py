@@ -16,7 +16,8 @@ if str(ROOT) not in sys.path:
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from app.run_summary_support import build_assess_summary_metrics, build_universe_summary_line
-from app.runtime_bootstrap_service import RuntimeBootstrapService
+from core.exceptions import ConfigurationError
+from strategies.api import LoadedStrategyDescriptor
 from tests_support.run_result_factory import assess_result
 
 
@@ -185,13 +186,7 @@ def test_build_assess_summary_metrics_returns_weighted_aggregates() -> None:
     assert metrics.topn_win_rate == 0.6
 
 
-def test_log_strategy_contract_raises_on_invalid_risk_config():
-    service = RuntimeBootstrapService()
-    ctx = SimpleNamespace(
-        run_id="test_run",
-        cfg=SimpleNamespace(strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"), run=SimpleNamespace(quiet=True)),
-        logger=logging.getLogger("test_invalid_risk_cfg"),
-    )
+def test_strategy_descriptor_rejects_invalid_risk_config() -> None:
     strategy = SimpleNamespace(
         STRATEGY_META={
             "sort_spec": ["-score"],
@@ -204,13 +199,11 @@ def test_log_strategy_contract_raises_on_invalid_risk_config():
         trade_function=lambda df: df,
     )
 
-    try:
-        service.log_strategy_contract(ctx, strategy)
-    except Exception as exc:
-        msg = str(exc)
-        assert ("risk.enable_nv" in msg) or ("bool" in msg.lower())
-    else:
-        raise AssertionError("invalid risk config should fail fast")
+    with pytest.raises(ConfigurationError, match=r"risk\.enable_nv.*bool"):
+        LoadedStrategyDescriptor.build(
+            module_path="tests.invalid_risk_strategy",
+            strategy=strategy,
+        )
 
 
 def test_print_final_summary_rejects_non_run_result() -> None:

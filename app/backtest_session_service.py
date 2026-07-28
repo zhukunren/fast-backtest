@@ -11,7 +11,7 @@ from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
 from core.logging import close_run_logger
 from core.runtime_flags import runtime_flags_scope
-from core.strategy_spec import RiskControlSpec
+from strategies.spec import RiskControlSpec
 from core.universe import build_fixed_rebalance_universe_resolution
 
 from .console import WarningCollector
@@ -178,6 +178,7 @@ def _run_backtest_execution(
             stock_code_list=stock_code_list,
             universe_resolution=getattr(ctx, "universe_resolution", None),
             strategy=strategy,
+            strategy_descriptor=ctx.strategy_descriptor,
             defer_artifact_publish=True,
         )
     except Exception as exc:

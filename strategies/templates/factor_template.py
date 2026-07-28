@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 
 
 # 因子策略模板：通过因子值排序持续持有TopN，无需显式买卖条件

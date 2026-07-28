@@ -13,6 +13,8 @@ from types import ModuleType
 from typing import Any
 
 from .base import BaseStrategy
+from .descriptor import LoadedStrategyDescriptor
+from .spec import CompleteStrategySpec, get_complete_strategy_spec
 
 logger = logging.getLogger(__name__)
 
@@ -49,20 +51,6 @@ def _is_path_within_root(path: Path, root: Path) -> bool:
 
 def _is_repo_scoped_strategy_path(path: Path, *, root: Path) -> bool:
     return _is_path_within_root(path, root)
-
-
-def _require_strategy_callable(
-    strategy: BaseStrategy,
-    *,
-    attr_name: str,
-    meta_flag: str,
-) -> None:
-    candidate = getattr(strategy, attr_name, None)
-    if callable(candidate):
-        return
-    raise ValueError(
-        f"STRATEGY_META[{meta_flag!r}] 启用时，策略必须提供可调用的 {attr_name}。"
-    )
 
 
 def import_strategy_module(module_path: str, *, reload_module: bool = False) -> ModuleType:
@@ -133,18 +121,37 @@ def load_strategy(
     返回:
         BaseStrategy 实例
     """
+    return load_strategy_descriptor(
+        module_path,
+        engine=engine,
+        reload_module=reload_module,
+    ).strategy
+
+
+def load_strategy_descriptor(
+    module_path: str,
+    *,
+    engine: str = "v1",
+    reload_module: bool = False,
+) -> LoadedStrategyDescriptor:
+    """Load and parse one strategy module into a reusable descriptor."""
     if str(engine or "v1").strip().lower() != "v1":
         raise ValueError(f"不支持的策略引擎: {engine}")
     module: Any = import_strategy_module(module_path, reload_module=reload_module)
-    return _load_v1_strategy(module, module_path=module_path)
+    strategy = _load_v1_strategy(module, module_path=module_path)
+    contract = validate_strategy(strategy)
+    return LoadedStrategyDescriptor.build(
+        module_path=module_path,
+        strategy=strategy,
+        module=module,
+        contract=contract,
+    )
 
 
 def _load_v1_strategy(module: ModuleType, *, module_path: str) -> BaseStrategy:
     strategy_cls = getattr(module, "Strategy", None)
     if isinstance(strategy_cls, type) and issubclass(strategy_cls, BaseStrategy):
-        strategy = strategy_cls()
-        validate_strategy(strategy)
-        return strategy
+        return strategy_cls()
 
     raise ValueError(
         f"策略模块格式不正确: {module_path}\n"
@@ -152,7 +159,7 @@ def _load_v1_strategy(module: ModuleType, *, module_path: str) -> BaseStrategy:
     )
 
 
-def validate_strategy(strategy: BaseStrategy) -> None:
+def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
     """
     Validate the static strategy contract exposed by ``STRATEGY_META``.
 
@@ -172,108 +179,27 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     limits = getattr(strategy, "STRATEGY_LIMITS", {})
     if limits is not None and not isinstance(limits, dict):
         raise ValueError("STRATEGY_LIMITS 必须为 dict。")
-    removed_meta_keys = {
-        "use_market_rank": "use_market_features",
-        "market_feature_source_col": "market_rank_specs",
-        "market_rank_feature_col": "market_rank_specs",
-        "market_rank_passthrough_cols": "market_feature_passthrough_cols",
-        "market_rank_col": "market_rank_specs",
-        "market_rank_ascending": "market_rank_specs",
-        "market_rank_output_col": "market_rank_specs",
-        "market_rank_pct_col": "market_rank_specs",
-        "market_rank_count_col": "market_rank_specs",
-    }
-    for old_key, new_key in removed_meta_keys.items():
-        if old_key in meta:
-            raise ValueError(f"{old_key} 已移除；请改用 {new_key}。")
-    required_keys = ['sort_spec', 'portfolio_num_j', 'portfolio_num_i']
+    contract = get_complete_strategy_spec(module=strategy)
+    from .authoring.requirements import resolve_strategy_requirements
 
-    missing = [k for k in required_keys if k not in meta]
-    if missing:
-        raise ValueError(f"STRATEGY_META 缺少必需字段: {missing}")
-
-    if not isinstance(meta['portfolio_num_j'], int) or meta['portfolio_num_j'] < 1:
-        raise ValueError("portfolio_num_j 必须为正整数")
-
-    if not isinstance(meta['portfolio_num_i'], int) or meta['portfolio_num_i'] < 1:
-        raise ValueError("portfolio_num_i 必须为正整数")
-
-    from core.strategy_spec import (
-        parse_market_aggregate_specs,
-        parse_market_rank_specs,
-        parse_string_columns,
-        parse_sort_spec,
-        _require_bool,
-        validate_board_timing_config,
-        validate_market_feature_specs,
+    requirements = resolve_strategy_requirements(
+        spec=contract.strategy,
+        strategy=strategy,
+        advanced_spec=contract.advanced,
     )
-
-    parse_sort_spec(meta.get("sort_spec"))
-    use_index_timing = False
-    if "use_index_timing" in meta:
-        use_index_timing = _require_bool(meta.get("use_index_timing"), field="use_index_timing")
-    use_board_timing = False
-    if "use_board_timing" in meta:
-        use_board_timing = _require_bool(meta.get("use_board_timing"), field="use_board_timing")
-    use_market_features = False
-    if "use_market_features" in meta:
-        use_market_features = _require_bool(meta.get("use_market_features"), field="use_market_features")
-    market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
-    market_rank_specs = parse_market_rank_specs(
-        meta.get("market_rank_specs"),
-        use_market_features=False,
-    )
-    market_feature_passthrough_cols = parse_string_columns(
-        meta.get("market_feature_passthrough_cols"),
-        field="market_feature_passthrough_cols",
-    )
-    validate_market_feature_specs(
-        use_market_features=use_market_features,
-        market_rank_specs=market_rank_specs,
-        market_aggregate_specs=market_aggregate_specs,
-        market_feature_passthrough_cols=market_feature_passthrough_cols,
-    )
-    board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
-    if isinstance(board_raw, str):
-        board_tokens = tuple(s.strip() for s in board_raw.split(",") if s.strip())
-    elif isinstance(board_raw, (list, tuple)):
-        board_tokens = tuple(str(s).strip() for s in board_raw if str(s).strip())
-    else:
-        board_tokens = ()
-    board_tokens = tuple(dict.fromkeys(board_tokens))
-    require_board_member = _require_bool(
-        meta.get("require_board_member", bool(board_tokens)),
-        field="require_board_member",
-    )
-    validate_board_timing_config(
-        use_board_timing=use_board_timing,
-        board_index_codes=board_tokens,
-        require_board_member=require_board_member,
-    )
-
-    if use_index_timing:
-        _require_strategy_callable(
-            strategy,
-            attr_name="build_time_ok",
-            meta_flag="use_index_timing",
+    if not requirements.ready:
+        details = "; ".join(
+            f"{issue.code}: {issue.message}"
+            for issue in requirements.issues
+            if issue.severity == "error"
         )
-    if use_board_timing:
-        _require_strategy_callable(
-            strategy,
-            attr_name="build_board_time_ok",
-            meta_flag="use_board_timing",
-        )
-    if use_market_features:
-        _require_strategy_callable(
-            strategy,
-            attr_name="build_market_features",
-            meta_flag="use_market_features",
-        )
+        raise ValueError(f"invalid strategy requirements: {details}")
+    return contract
 
-    if 'top_n' in meta:
-        top_n = meta['top_n']
-        if not isinstance(top_n, int) or top_n < 1:
-            raise ValueError("top_n 必须为正整数")
-        derived = meta['portfolio_num_j'] * meta['portfolio_num_i']
-        if top_n != derived:
-            raise ValueError(f"top_n 必须等于 portfolio_num_j*portfolio_num_i ({derived})")
+
+__all__ = [
+    "import_strategy_module",
+    "load_strategy",
+    "load_strategy_descriptor",
+    "validate_strategy",
+]

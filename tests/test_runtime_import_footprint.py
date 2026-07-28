@@ -41,7 +41,9 @@ OPTIONAL_MODULES = {
     "backtest.slot_broker_risk_fills",
     "backtest.static_allocation",
 }
-LEGACY_RUNTIME_MODULE_BUDGET = 117
+# Canonical descriptor loading adds the public API, advanced contract, descriptor,
+# protocol, and runtime-requirement owners. Authoring-only tools remain lazy.
+LEGACY_RUNTIME_MODULE_BUDGET = 123
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 

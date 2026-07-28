@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_spec
+from strategies.spec import get_strategy_spec
 from tests_support.slot_broker_engine import (
     DummyStrategy,
     make_processed_df as _make_processed_df,

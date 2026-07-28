@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.strategy_spec import get_strategy_risk_config
+from strategies.spec import get_strategy_risk_config
 
 
 def _make_module(meta):

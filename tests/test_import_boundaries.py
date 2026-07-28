@@ -164,9 +164,9 @@ print(json.dumps({
     }
 
 
-def test_core_strategy_runtime_has_no_static_strategies_imports():
-    imported = _imported_modules(ROOT / "core" / "strategy_runtime.py")
-    assert all(not module.startswith("strategies") for module in imported)
+def test_strategy_runtime_resolver_has_no_static_backtest_or_data_imports():
+    imported = _imported_modules(ROOT / "strategies" / "runtime_resolver.py")
+    assert all(not module.startswith(("backtest", "data")) for module in imported)
 
 
 def test_trading_market_rules_has_no_static_config_imports():
@@ -401,6 +401,50 @@ def test_data_layer_has_no_static_strategy_imports():
         base_dirs=("data",),
         forbidden_prefixes=("strategies",),
     )
+
+
+def test_strategy_author_modules_use_only_strategies_api() -> None:
+    author_files = [
+        *sorted((ROOT / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
+        *sorted(
+            (ROOT / "web" / "strategy_library").rglob("*.py"),
+            key=lambda path: str(path).casefold(),
+        ),
+        ROOT / "strategies" / "templates" / "factor_template.py",
+        ROOT / "strategies" / "templates" / "iterative_template.py",
+        ROOT / "strategies" / "templates" / "template.py",
+        ROOT / "strategies" / "templates" / "template_legacy_1268.py",
+        *sorted(
+            (ROOT / "strategies" / "templates" / "examples").rglob("*.py"),
+            key=lambda path: str(path).casefold(),
+        ),
+    ]
+    violations: list[str] = []
+    for path in author_files:
+        if not path.is_file() or _is_ignored_source_scan_path(path):
+            continue
+        forbidden = sorted(
+            module
+            for module in _absolute_imported_modules(path)
+            if _module_matches_prefix(module, "strategies")
+            and module != "strategies.api"
+        )
+        if forbidden:
+            violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
+
+    assert violations == []
+
+
+def test_legacy_high_context_template_uses_no_project_internal_imports() -> None:
+    path = ROOT / "strategies" / "templates" / "template_legacy_1268.py"
+    internal_prefixes = ("core", "data", "backtest", "trading")
+    forbidden = sorted(
+        module
+        for module in _absolute_imported_modules(path)
+        if any(_module_matches_prefix(module, prefix) for prefix in internal_prefixes)
+    )
+
+    assert forbidden == []
 
 
 def test_main_project_code_has_no_static_research_imports():
@@ -846,7 +890,7 @@ print(json.dumps({
     "backtest.netvalue.plot": "backtest.netvalue.plot" in sys.modules,
     "backtest.signal.processor": "backtest.signal.processor" in sys.modules,
     "backtest.single_runner": "backtest.single_runner" in sys.modules,
-    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+    "strategies.spec": "strategies.spec" in sys.modules,
 }))
 """
     )
@@ -861,7 +905,7 @@ print(json.dumps({
         "backtest.netvalue.plot": False,
         "backtest.signal.processor": False,
         "backtest.single_runner": False,
-        "core.strategy_spec": False,
+        "strategies.spec": False,
     }
 
 
@@ -982,7 +1026,7 @@ import core
 
 print(json.dumps({
     "core.caching.runtime_cache": "core.caching.runtime_cache" in sys.modules,
-    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+    "strategies.spec": "strategies.spec" in sys.modules,
     "core.execution_policy": "core.execution_policy" in sys.modules,
 }))
 """
@@ -990,26 +1034,30 @@ print(json.dumps({
 
     assert payload == {
         "core.caching.runtime_cache": False,
-        "core.strategy_spec": False,
+        "strategies.spec": False,
         "core.execution_policy": False,
     }
 
 
-def test_core_package_lazy_exports_still_resolve_public_names_without_runtime_cache_facade() -> None:
+def test_strategy_contract_is_available_only_from_strategies_api() -> None:
     payload = _run_python_json(
         """
 import json
 import sys
 
 import core
+import strategies
+import strategies.api
 
 _ = core.get_execution_policy
-_ = core.get_strategy_spec
+_ = strategies.api.get_strategy_spec
 
 print(json.dumps({
     "has_runtime_cache_facade": hasattr(core, "RuntimeCache"),
+    "has_core_strategy_spec": hasattr(core, "get_strategy_spec"),
+    "has_root_strategy_spec": hasattr(strategies, "get_strategy_spec"),
     "core.caching.runtime_cache": "core.caching.runtime_cache" in sys.modules,
-    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+    "strategies.spec": "strategies.spec" in sys.modules,
     "core.execution_policy": "core.execution_policy" in sys.modules,
 }))
 """
@@ -1017,7 +1065,9 @@ print(json.dumps({
 
     assert payload == {
         "has_runtime_cache_facade": False,
+        "has_core_strategy_spec": False,
+        "has_root_strategy_spec": False,
         "core.caching.runtime_cache": False,
-        "core.strategy_spec": True,
+        "strategies.spec": True,
         "core.execution_policy": True,
     }

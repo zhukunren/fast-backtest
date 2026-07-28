@@ -7,7 +7,7 @@ from typing import Callable
 import pandas as pd
 
 from core.logging import log_warn
-from core.strategy_protocol import TradeFunction
+from strategies.protocol import TradeFunction
 
 from backtest.context import BacktestContext
 from backtest.pipeline_result import SignalPipelineResult

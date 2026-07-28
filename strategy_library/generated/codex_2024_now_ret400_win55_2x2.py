@@ -3,30 +3,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    RISK_COL_NEXT_UP_LIMIT_OK,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
-)
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_no_duplicate_dates,
-    validate_required_columns,
-)
-from strategies.factory import create_strategy_class
-from strategies.templates.guardrails import apply_guardrails
-from strategy_library._timing_helpers import resolve_main_limit_percent_for_strategy
-from trading.market_rules import infer_limit_percent_series
+from strategies.api import apply_guardrails
+from strategies.api import create_strategy_class
+from strategies.api import finalize_signals
+from strategies.api import PANEL_SORTED_ATTR
+from strategies.api import preprocess_ohlcv
 
 
 STRATEGY_META = {
+    "name": "codex_2024_now_ret400_win55_2x2",
+    "hypothesis": (
+        "Growth-board range expansion can continue when same-date breadth confirms broad participation "
+        "and individual candidates show clean close acceptance with sufficient liquidity."
+    ),
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "use_index_timing": False,
@@ -51,6 +41,23 @@ STRATEGY_META = {
         {"source_col": "mf_growth_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
     ],
     "market_feature_passthrough_cols": [],
+    "universe_assumption": {
+        "source": "config.backtest",
+        "locked": True,
+        "prefixes": ["300", "301", "688"],
+        "filters": {"exclude_bj": True, "exclude_st": True},
+    },
+    "validation": {
+        "train_period": ["2024-01-01", "2025-12-31"],
+        "test_period": ["2026-01-01", "2026-07-27"],
+        "canonical_engine": "legacy",
+        "evidence_role": "same-period strategy research",
+    },
+    "expected_market_regimes": [
+        "broad growth-board impulse",
+        "range expansion with close acceptance",
+        "short-horizon momentum continuation",
+    ],
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
     "risk_control": {
@@ -134,7 +141,6 @@ FEATURE_COLUMNS = (
     "market_median_ret_5",
     "market_median_ret_20",
 )
-_PANEL_SORTED_ATTR = "_codex_acceptance_sorted_stock_code_trade_date"
 REPEAT_FAILURE_CODES = frozenset(
     {
         "300043.SZ",
@@ -153,12 +159,7 @@ REPEAT_FAILURE_CODES = frozenset(
 
 
 def _prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    out = normalize_columns(out)
-    out = parse_trade_date(out)
-    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    validate_no_duplicate_dates(out)
-    validate_required_columns(out)
+    out = preprocess_ohlcv(df.copy())
     if "amount" not in out.columns:
         out["amount"] = out["close"] * out["volume"] / 1000.0
     for col in ("open", "high", "low", "close", "volume", "amount"):
@@ -259,16 +260,33 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
+    already_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
     out = panel.copy()
-    out = normalize_columns(out)
-    out = parse_trade_date(out)
+    out.columns = out.columns.astype(str).str.lower()
+    if "ts_code" in out.columns and "stock_code" not in out.columns:
+        out = out.rename(columns={"ts_code": "stock_code"})
+    if "vol" in out.columns and "volume" not in out.columns:
+        out = out.rename(columns={"vol": "volume"})
+    if "trade_date" not in out.columns:
+        date_col = next((col for col in ("date", "datetime") if col in out.columns), None)
+        if date_col is None:
+            raise ValueError("panel is missing trade_date")
+        out["trade_date"] = out[date_col]
+    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce")
+    if out["trade_date"].isna().any():
+        raise ValueError("panel contains invalid trade_date values")
     if already_sorted:
         if not isinstance(out.index, pd.RangeIndex):
             out = out.reset_index(drop=True)
     else:
         out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-    validate_required_columns(out)
+    missing = [
+        col
+        for col in ("open", "high", "low", "close", "volume", "stock_code")
+        if col not in out.columns
+    ]
+    if missing:
+        raise ValueError(f"panel is missing required columns: {missing}")
     if "amount" not in out.columns:
         out["amount"] = out["close"] * out["volume"] / 1000.0
     for col in ("open", "high", "low", "close", "volume", "amount"):
@@ -324,7 +342,7 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
         pct=True,
         method="first",
     )
-    out.attrs[_PANEL_SORTED_ATTR] = True
+    out.attrs[PANEL_SORTED_ATTR] = True
     return out.replace([np.inf, -np.inf], np.nan)
 
 
@@ -386,48 +404,18 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def _next_open_by_stock(out: pd.DataFrame) -> np.ndarray:
-    next_open = np.full(len(out), np.nan, dtype="float64")
-    open_arr = out["open"].to_numpy(dtype="float64", copy=False)
-    for positions in out.groupby("stock_code", sort=False).indices.values():
-        idx = np.asarray(positions, dtype=np.intp)
-        if len(idx) > 1:
-            next_open[idx[:-1]] = open_arr[idx[1:]]
-    return next_open
-
-
 def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    next_open = _next_open_by_stock(out)
-    close_arr = out["close"].to_numpy(dtype="float64", copy=True)
-    close_arr[close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open / close_arr - 1.0) * 100.0
-    name_series = out["stock_name"] if "stock_name" in out.columns else None
-    limit_pct = infer_limit_percent_series(
-        out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent_for_strategy(),
-        name_series=name_series,
-    ).to_numpy(dtype="float64", copy=False)
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    out[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
-    out[SIGNAL_COL_BUY_RAW] = buy_raw
-    out[SIGNAL_COL_SELL_RAW] = sell_raw
-    out[SIGNAL_COL_BUY] = buy_trade
-    out[SIGNAL_COL_SELL] = sell_raw
-    direction = np.full(len(out), DIRECTION_NONE, dtype=object)
-    direction[buy_trade] = DIRECTION_BUY
-    direction[sell_raw] = DIRECTION_SELL
-    out[SIGNAL_COL_DIRECTION] = direction
-    return out
+    return finalize_signals(
+        out,
+        pd.Series(buy_cond, index=out.index, copy=False).fillna(False),
+        pd.Series(sell_cond, index=out.index, copy=False).fillna(False),
+    )
 
 
 def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
         panel = build_panel_features(panel)
-    if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
+    if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
@@ -444,22 +432,21 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "score",
-        RISK_COL_NEXT_UP_LIMIT_OK,
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-        SIGNAL_COL_BUY,
-        SIGNAL_COL_SELL,
-        SIGNAL_COL_DIRECTION,
+        "buy_signal_raw",
+        "sell_signal_raw",
+        "buy_signal",
+        "sell_signal",
+        "direction",
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
-    result.attrs[_PANEL_SORTED_ATTR] = True
+    result.attrs[PANEL_SORTED_ATTR] = True
     return result
 
 
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df)
+    out = _prepare_frame(df.copy())
     if not all(col in out.columns for col in FEATURE_COLUMNS):
         out = _add_single_stock_features(out)
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)

@@ -21,13 +21,8 @@ _LAZY_IMPORTS = {
     "ValidationError": (".exceptions", "ValidationError"),
     "ExecutionPolicy": (".execution_policy", "ExecutionPolicy"),
     "get_execution_policy": (".execution_policy", "get_execution_policy"),
-    "RiskControlSpec": (".strategy_spec", "RiskControlSpec"),
-    "StrategySpec": (".strategy_spec", "StrategySpec"),
     "UniverseResolution": (".universe", "UniverseResolution"),
     "UniverseSpec": (".universe", "UniverseSpec"),
-    "get_strategy_risk_config": (".strategy_spec", "get_strategy_risk_config"),
-    "get_strategy_spec": (".strategy_spec", "get_strategy_spec"),
-    "validate_strategy_contract": (".strategy_spec", "validate_strategy_contract"),
 }
 
 
@@ -50,16 +45,11 @@ __all__ = [
     "DataValidationError",
     "ExecutionPolicy",
     "PriceDataError",
-    "RiskControlSpec",
     "SignalExtractionError",
     "StrategyError",
-    "StrategySpec",
     "TradeSegmentError",
     "UniverseResolution",
     "UniverseSpec",
     "ValidationError",
     "get_execution_policy",
-    "get_strategy_risk_config",
-    "get_strategy_spec",
-    "validate_strategy_contract",
 ]

@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 
-REGISTRY_VERSION = "1.2"
-SCHEMA_VERSION = "1.0"
+REGISTRY_VERSION = "1.5"
+SCHEMA_VERSION = "1.2"
 SUPPORTED_PROFILES = ("factor", "panel", "rule")
 COMMON_FAILURES_RECIPE = "strategies/authoring/recipes/common_failures.md"
 
@@ -26,6 +26,13 @@ class Capability:
     requires_any: tuple[str, ...] = ()
     conflicts_with: tuple[str, ...] = ()
     prerequisites: tuple[str, ...] = ()
+    required_runtime_overrides: tuple[tuple[str, Any], ...] = ()
+    required_runtime_capabilities: tuple[str, ...] = ()
+    accepted_panel_sources: tuple[str, ...] = ()
+    requires_full_panel: bool = False
+    required_input_columns: tuple[str, ...] = ()
+    produced_columns: tuple[str, ...] = ()
+    execution_stage: str = ""
     recipe: str = ""
 
     def to_payload(self) -> dict[str, Any]:
@@ -47,6 +54,13 @@ class Capability:
             "requires_any": list(self.requires_any),
             "conflicts_with": list(self.conflicts_with),
             "prerequisites": list(self.prerequisites),
+            "required_runtime_overrides": dict(self.required_runtime_overrides),
+            "required_runtime_capabilities": list(self.required_runtime_capabilities),
+            "accepted_panel_sources": list(self.accepted_panel_sources),
+            "requires_full_panel": bool(self.requires_full_panel),
+            "required_input_columns": list(self.required_input_columns),
+            "produced_columns": list(self.produced_columns),
+            "execution_stage": self.execution_stage,
             "recipe": self.recipe,
             "recipes": recipes,
         }
@@ -61,6 +75,8 @@ _CAPABILITIES = (
         profiles=_ALL_PROFILES,
         hooks=(),
         meta_keys=("require_board_member", "board_index_codes"),
+        required_input_columns=("stock_code",),
+        execution_stage="signal_filters",
         prerequisites=("Set at least one explicit board_index_codes value.",),
         recipe="strategies/authoring/recipes/capability_selection.md",
     ),
@@ -73,9 +89,39 @@ _CAPABILITIES = (
         author_hooks=("build_board_timing_signal",),
         framework_surfaces=("build_board_time_ok",),
         meta_keys=("use_board_timing", "board_index_codes", "board_timing_columns"),
+        required_input_columns=("trade_date",),
+        produced_columns=("board_time_ok", "time_ok"),
+        execution_stage="signal_filters",
         prerequisites=(
             "Set at least one explicit board_index_codes value.",
             "Return a boolean Series aligned to the board input index.",
+        ),
+        recipe="strategies/authoring/recipes/capability_selection.md",
+    ),
+    Capability(
+        capability_id="cross_section_transforms",
+        title="Declared cross-sectional transforms",
+        summary="Apply ranks, winsorization, z-scores, or neutralization after market-feature injection.",
+        profiles=("panel",),
+        hooks=("build_panel_signals",),
+        framework_surfaces=(
+            "strategies.api.CrossSectionTransformSpec",
+            "strategies.api.apply_cross_section_transforms",
+            "strategies.api.create_strategy_class",
+        ),
+        meta_keys=("cross_section_transform_specs",),
+        depends_on=("panel_signals",),
+        required_runtime_overrides=(("panel.use_signal_hook", True),),
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
+        required_input_columns=("trade_date", "stock_code"),
+        produced_columns=("<declared output_col>",),
+        execution_stage="cross_section_transforms",
+        required_runtime_capabilities=("cross_section_transforms",),
+        prerequisites=(
+            "Declare unique author-owned output columns.",
+            "Compute time-series source columns before this stage.",
+            "Use neutralize only with explicit exposure_cols.",
         ),
         recipe="strategies/authoring/recipes/capability_selection.md",
     ),
@@ -91,6 +137,7 @@ _CAPABILITIES = (
             "risk_control.lock_dd",
             "risk_control.dd_ratios",
         ),
+        execution_stage="portfolio_risk",
         prerequisites=(
             "Choose finite thresholds with lock_dd <= danger_dd <= warn_dd <= 0.",
             "Provide four non-negative dd_ratios in normal, warning, danger, lock order.",
@@ -103,6 +150,7 @@ _CAPABILITIES = (
         summary="Request optional source columns in addition to the base daily price frame.",
         profiles=_ALL_PROFILES,
         meta_keys=("price_columns", "required_fields"),
+        execution_stage="data_load",
         prerequisites=("Confirm every requested column exists in the configured data source.",),
         recipe="strategies/authoring/recipes/data_fields.md",
     ),
@@ -115,6 +163,9 @@ _CAPABILITIES = (
         author_hooks=("build_index_timing_signal",),
         framework_surfaces=("build_time_ok",),
         meta_keys=("use_index_timing", "index_code", "index_timing_columns"),
+        required_input_columns=("trade_date",),
+        produced_columns=("time_ok",),
+        execution_stage="signal_filters",
         prerequisites=("Choose an index code and return a boolean Series aligned to its input index.",),
         recipe="strategies/authoring/recipes/capability_selection.md",
     ),
@@ -127,6 +178,8 @@ _CAPABILITIES = (
         author_hooks=("market_feature_sources",),
         framework_surfaces=("build_market_features_hook", "build_market_features"),
         meta_keys=("use_market_features", "market_aggregate_specs"),
+        required_input_columns=("trade_date", "stock_code"),
+        execution_stage="market_feature_injection",
         prerequisites=(
             "Each source_col is causal and computable from one stock at a time.",
             "Use a derived source name; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
@@ -145,6 +198,8 @@ _CAPABILITIES = (
         author_hooks=("market_feature_sources",),
         framework_surfaces=("build_market_features_hook", "build_market_features"),
         meta_keys=("use_market_features", "market_feature_passthrough_cols"),
+        required_input_columns=("trade_date", "stock_code"),
+        execution_stage="market_feature_injection",
         requires_any=("market_breadth", "market_rank"),
         prerequisites=(
             "Declare only columns returned by market_feature_sources().",
@@ -161,6 +216,8 @@ _CAPABILITIES = (
         author_hooks=("market_feature_sources",),
         framework_surfaces=("build_market_features_hook", "build_market_features"),
         meta_keys=("use_market_features", "market_rank_specs"),
+        required_input_columns=("trade_date", "stock_code"),
+        execution_stage="market_feature_injection",
         prerequisites=(
             "Use a source feature rather than the final TopN priority column.",
             "Use derived source/output names; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
@@ -180,6 +237,7 @@ _CAPABILITIES = (
             "risk_control.nv_clear",
             "risk_control.nv_ratios",
         ),
+        execution_stage="portfolio_risk",
         prerequisites=(
             "Choose finite thresholds with 0 <= nv_clear <= nv_danger <= nv_warn.",
             "Provide four non-negative nv_ratios in normal, warning, danger, clear order.",
@@ -195,6 +253,10 @@ _CAPABILITIES = (
         hooks=("build_panel_features",),
         author_hooks=("build_panel_features",),
         framework_surfaces=("TemplateRuntime.create_strategy_class",),
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
+        required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
+        execution_stage="panel_features",
         prerequisites=(
             "Preserve every trade_date and stock_code row in its original order.",
             "Sort by stock_code and trade_date before grouped shift or rolling operations.",
@@ -209,14 +271,99 @@ _CAPABILITIES = (
         default_profiles=("panel",),
         hooks=("build_panel_signals",),
         author_hooks=("build_panel_signals",),
-        framework_surfaces=("TemplateRuntime.create_strategy_class", "finalize_signals"),
+        framework_surfaces=("TemplateRuntime.create_strategy_class", "strategies.api.finalize_signals"),
+        required_runtime_overrides=(("panel.use_signal_hook", True),),
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
+        required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
+        produced_columns=("buy_signal_raw", "sell_signal_raw", "direction"),
+        execution_stage="panel_signals",
         prerequisites=(
             "Return all key rows in their original order.",
-            "Call trading.signal_guardrails.finalize_signals() instead of writing signal columns.",
+            "Call strategies.api.finalize_signals() instead of writing signal columns.",
             "Set runtime override panel.use_signal_hook=true (INI: [panel] use_panel_signal_hook=1; environment: PRICE_PANEL_USE_PANEL_SIGNAL_HOOK=1).",
-            "Provide a full price-panel source; otherwise the runner uses the per-stock fallback.",
+            "Provide a full price-panel source; execution fails when the declared panel path is unavailable.",
         ),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
+    ),
+    Capability(
+        capability_id="point_in_time_data",
+        title="Point-in-time auxiliary data",
+        summary="Join auxiliary observations only after their declared availability date.",
+        profiles=_ALL_PROFILES,
+        framework_surfaces=(
+            "strategies.api.AuxiliaryDataSpec",
+            "strategies.api.point_in_time_join",
+        ),
+        meta_keys=("auxiliary_data_specs",),
+        required_runtime_capabilities=("point_in_time_data",),
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
+        required_input_columns=("trade_date", "stock_code"),
+        produced_columns=("<declared fields>", "<declared available_at_output_col>"),
+        execution_stage="point_in_time_data",
+        prerequisites=(
+            "Use an actual publication/availability timestamp, not the report period alone.",
+            "Ensure key plus normalized available_at is unique.",
+            "Provide a full price-panel source and StrategyDataInputs at runtime.",
+        ),
+        recipe="strategies/authoring/recipes/data_fields.md",
+    ),
+    Capability(
+        capability_id="portfolio_construction",
+        title="Declarative portfolio construction",
+        summary="Declare rebalance, cash, concentration, normalization, and turnover policy.",
+        profiles=_ALL_PROFILES,
+        framework_surfaces=(
+            "strategies.api.PortfolioConstructionSpec",
+            "strategies.api.validate_target_weights",
+        ),
+        meta_keys=("portfolio_construction",),
+        required_runtime_capabilities=("portfolio_construction",),
+        execution_stage="portfolio_construction",
+        prerequisites=(
+            "Keep weights non-negative and finite.",
+            "Pass previous weights when max_turnover is configured.",
+        ),
+        recipe="strategies/authoring/recipes/risk_controls.md",
+    ),
+    Capability(
+        capability_id="position_policy",
+        title="Engine-owned position policy",
+        summary="Declare holding-period, stop, take-profit, trailing, and cooldown rules.",
+        profiles=_ALL_PROFILES,
+        framework_surfaces=("strategies.api.PositionPolicySpec",),
+        meta_keys=("position_policy",),
+        required_runtime_capabilities=("position_policy",),
+        execution_stage="position_policy",
+        prerequisites=(
+            "Keep stateful holding and exit enforcement in the engine.",
+            "Use non-positive returns for stop_loss_return and trailing_drawdown.",
+        ),
+        recipe="strategies/authoring/recipes/risk_controls.md",
+    ),
+    Capability(
+        capability_id="reference_series",
+        title="Point-in-time reference series",
+        summary="Align declared benchmark, index, macro, or asset series by availability date.",
+        profiles=_ALL_PROFILES,
+        framework_surfaces=(
+            "strategies.api.ReferenceSeriesSpec",
+            "strategies.api.align_reference_series",
+        ),
+        meta_keys=("reference_series_specs",),
+        required_runtime_capabilities=("reference_series_injection",),
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
+        required_input_columns=("trade_date",),
+        produced_columns=("<output_prefix><field>", "<output_prefix>available_at"),
+        execution_stage="reference_series_injection",
+        prerequisites=(
+            "Declare a stable symbol and unique output prefix.",
+            "Use backward as-of alignment unless exact-date behavior is required.",
+            "Provide a full price-panel source and StrategyDataInputs at runtime.",
+        ),
+        recipe="strategies/authoring/recipes/data_fields.md",
     ),
     Capability(
         capability_id="research_contract",
@@ -243,6 +390,27 @@ _CAPABILITIES = (
         recipe="strategies/authoring/recipes/data_fields.md",
     ),
     Capability(
+        capability_id="target_weight_decision",
+        title="Target-weight decision hook",
+        summary="Return per-symbol target weights for a compatible portfolio engine.",
+        profiles=_ALL_PROFILES,
+        hooks=("build_target_weights",),
+        author_hooks=("build_target_weights",),
+        framework_surfaces=(
+            "strategies.api.TargetWeightContext",
+            "strategies.api.create_strategy_class",
+        ),
+        meta_keys=("portfolio_construction",),
+        depends_on=("portfolio_construction",),
+        required_runtime_capabilities=("target_weight_decision",),
+        execution_stage="portfolio_construction",
+        prerequisites=(
+            "Use a non-top_n portfolio mode.",
+            "Return symbol-to-weight intent and leave fills, cash, costs, and lots to the engine.",
+        ),
+        recipe="strategies/authoring/recipes/risk_controls.md",
+    ),
+    Capability(
         capability_id="time_series_rules",
         title="Single-stock time-series rules",
         summary="Build causal per-stock features, entry/exit intent, and TopN priority.",
@@ -260,8 +428,28 @@ _CAPABILITIES = (
             "stock_priority_score",
         ),
         framework_surfaces=("build_strategy_signals", "trade_function"),
+        required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
+        produced_columns=("buy_signal_raw", "sell_signal_raw"),
+        execution_stage="per_stock_signals",
         prerequisites=("Sort by trade_date before shift, rolling, or pct_change operations.",),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
+    ),
+    Capability(
+        capability_id="typed_parameters",
+        title="Typed strategy parameters",
+        summary="Declare validated defaults, bounds, choices, and reproducible runtime overrides.",
+        profiles=_ALL_PROFILES,
+        framework_surfaces=(
+            "strategies.api.StrategyParameterSpec",
+            "strategies.api.resolve_strategy_parameters",
+        ),
+        meta_keys=("strategy_parameter_specs", "runtime_parameters"),
+        execution_stage="parameter_resolution",
+        prerequisites=(
+            "Declare every runtime override and provide a valid default.",
+            "Use min/max only for int or float parameters.",
+        ),
+        recipe="strategies/authoring/recipes/data_fields.md",
     ),
 )
 
@@ -400,6 +588,7 @@ __all__ = [
     "REGISTRY_VERSION",
     "SCHEMA_VERSION",
     "SUPPORTED_PROFILES",
+    "Capability",
     "capability_payload",
     "list_capabilities",
     "resolve_capabilities",

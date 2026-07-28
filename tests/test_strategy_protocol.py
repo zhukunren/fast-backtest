@@ -3,13 +3,13 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from core.strategy_protocol import (
+from strategies.protocol import (
     MarketFeatureStrategyLike,
     PanelFeatureStrategyLike,
     PanelSignalStrategyLike,
     StrategyLike,
 )
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 
 pytestmark = pytest.mark.unit

@@ -6,15 +6,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strategies.factory import create_strategy_class
-from strategies.templates.guardrails import apply_guardrails
-from trading.signal_guardrails import finalize_signals
+from strategies.api import apply_guardrails
+from strategies.api import create_strategy_class
+from strategies.api import finalize_signals
+from strategies.api import PANEL_SORTED_ATTR
 
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _PANEL_SORTED_ATTR,
     _add_single_stock_features,
     _prepare_frame,
     build_market_features,
@@ -33,6 +33,7 @@ class AcceptanceParams:
     market_limit_max: float = 0.200
     market_ret5_min: float = -0.025
     market_ret20_min: float = -0.080
+    market_ret20_max: float = 1.000
     ma10_vs_ma20_min: float = 0.985
     ma20_slope5_min: float = -0.015
     ret1_min: float = 0.080
@@ -57,6 +58,7 @@ class AcceptanceParams:
     stop_loss_ret2: float = -0.055
     stop_loss_ma10_mult: float = 0.960
     score_ret5_weight: float = 0.20
+    score_amount_weight: float = 0.0
     score_breadth_weight: float = 0.10
     score_rank_penalty: float = 0.025
 
@@ -75,12 +77,16 @@ def _base_meta(params: AcceptanceParams) -> dict[str, Any]:
             "volume",
             "amount",
         ],
-        "universe_assumption": (
-            "Growth-board symbols whose stock_code starts with 300, 301, or 688 in the local daily panel. "
-            "The current data snapshot does not fully solve historical listing, delisting, ST, or point-in-time "
-            "board-membership bias."
-        ),
+        "universe_assumption": {
+            "source": "config.backtest",
+            "locked": True,
+            "prefixes": ["300", "301", "688"],
+            "filters": {"exclude_bj": True, "exclude_st": True},
+            "notes": "Growth-board symbols from the local daily panel are in scope.",
+        },
         "validation": {
+            "train_period": ["2021-01-01", "2024-12-31"],
+            "test_period": ["2025-01-01", "2026-07-27"],
             "diagnostic_window": "2021-01-04 through 2026-07-22 on local stock_daily.parquet",
             "canonical_engine": "slot_broker",
             "promotion_note": "Discovery candidate only; requires sealed validation before promotion.",
@@ -172,6 +178,7 @@ def _build_raw_signal_conditions(
         & (df["market_limit_ratio"] <= params.market_limit_max)
         & (df["market_median_ret_5"] >= params.market_ret5_min)
         & (df["market_median_ret_20"] >= params.market_ret20_min)
+        & (df["market_median_ret_20"] <= params.market_ret20_max)
     )
     trend_ok = (
         (df["close"] > df["ma20"])
@@ -179,6 +186,15 @@ def _build_raw_signal_conditions(
         & (df["ma10"] >= df["ma20"] * params.ma10_vs_ma20_min)
         & (df["ma20_slope5"] >= params.ma20_slope5_min)
     )
+    amount_expansion_ok = df["amount_ratio"] >= params.amount_ratio_min
+    if params.style == "amount_absorption":
+        efficient_absorption = (
+            (df["amount_ratio"] >= 1.50)
+            & (df["accept_rank"] <= 5.0)
+            & (df["close_pos"] >= 0.90)
+            & (df["body_pct"] >= 0.85)
+        )
+        amount_expansion_ok = amount_expansion_ok | efficient_absorption
     acceptance_day = (
         df["ret_1"].between(params.ret1_min, params.ret1_max)
         & (df["ret_3"] >= params.ret3_min)
@@ -191,7 +207,7 @@ def _build_raw_signal_conditions(
         & (df["upper_shadow_pct"] <= params.upper_shadow_max)
         & (df["vol_ratio"] >= params.vol_ratio_min)
         & (df["vol_ratio"] <= params.vol_ratio_max)
-        & (df["amount_ratio"] >= params.amount_ratio_min)
+        & amount_expansion_ok
         & (df["amount_ma20"] >= params.amount_ma20_min)
         & (df["accept_rank"] <= params.accept_rank_max)
     )
@@ -208,6 +224,9 @@ def _build_raw_signal_conditions(
     score = (
         df["mf_acceptance_score"].fillna(-1e9)
         + params.score_ret5_weight * df["ret_5"].clip(lower=-0.10, upper=0.80).fillna(0.0)
+        + params.score_amount_weight * np.log1p(
+            df["amount_ratio"].clip(lower=0.0, upper=8.0)
+        ).fillna(0.0)
         + params.score_breadth_weight * df["market_strong_ratio"].clip(lower=0.0, upper=0.30).fillna(0.0)
         - params.score_rank_penalty * df["accept_rank"].fillna(999.0)
     )
@@ -220,52 +239,94 @@ def _build_raw_signal_conditions(
     return buy_bool, sell_cond, score
 
 
+def build_panel_signals_for_params(
+    panel: pd.DataFrame,
+    params: AcceptanceParams,
+) -> pd.DataFrame:
+    if not all(col in panel.columns for col in FEATURE_COLUMNS):
+        panel = build_panel_features(panel)
+    if panel.attrs.get(PANEL_SORTED_ATTR) is True:
+        out = panel.copy()
+    else:
+        out = panel.sort_values(
+            ["stock_code", "trade_date"],
+            kind="mergesort",
+        ).reset_index(drop=True).copy()
+    buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
+    out["score"] = (
+        pd.to_numeric(score, errors="coerce")
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e9)
+        .astype(float)
+    )
+    out = finalize_signals(out, buy_cond.fillna(False), sell_cond.fillna(False))
+    keep_cols = [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "score",
+    ]
+    signal_cols = [
+        "buy_signal_raw",
+        "sell_signal_raw",
+        "buy_signal",
+        "sell_signal",
+        "direction",
+    ]
+    if "stock_name" in out.columns:
+        keep_cols.append("stock_name")
+    result = out.loc[
+        :,
+        [col for col in [*keep_cols, *signal_cols] if col in out.columns],
+    ]
+    result.attrs[PANEL_SORTED_ATTR] = True
+    return result
+
+
+def trade_function_for_params(
+    df: pd.DataFrame,
+    params: AcceptanceParams,
+    strategy_meta: dict[str, Any],
+) -> pd.DataFrame:
+    out = _prepare_frame(df.copy())
+    if not all(col in out.columns for col in FEATURE_COLUMNS):
+        out = _add_single_stock_features(out)
+    buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
+    out["score"] = (
+        pd.to_numeric(score, errors="coerce")
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e9)
+        .astype(float)
+    )
+    return apply_guardrails(
+        out,
+        buy_cond.fillna(False),
+        sell_cond.fillna(False),
+        strategy_meta["sort_spec"],
+    )
+
+
 def make_strategy(params: AcceptanceParams):
     strategy_meta = _base_meta(params)
 
-    def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-        if not all(col in panel.columns for col in FEATURE_COLUMNS):
-            panel = build_panel_features(panel)
-        if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
-            out = panel.copy()
-        else:
-            out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
-        buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
-        out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-        out = finalize_signals(out, buy_cond, sell_cond)
-        keep_cols = [
-            "trade_date",
-            "stock_code",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-            "amount",
-            "score",
-        ]
-        signal_cols = ["buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal", "direction"]
-        if "stock_name" in out.columns:
-            keep_cols.append("stock_name")
-        result = out.loc[:, [col for col in [*keep_cols, *signal_cols] if col in out.columns]]
-        result.attrs[_PANEL_SORTED_ATTR] = True
-        return result
+    def strategy_trade_function(df: pd.DataFrame) -> pd.DataFrame:
+        return trade_function_for_params(df, params, strategy_meta)
 
-    def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-        out = _prepare_frame(df)
-        if not all(col in out.columns for col in FEATURE_COLUMNS):
-            out = _add_single_stock_features(out)
-        buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
-        out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-        return apply_guardrails(out, buy_cond, sell_cond, strategy_meta["sort_spec"])
+    def strategy_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+        return build_panel_signals_for_params(panel, params)
 
     return create_strategy_class(
-        trade_function=trade_function,
+        trade_function=strategy_trade_function,
         strategy_meta=strategy_meta,
         strategy_semantics=_semantics(params),
         strategy_description=_description(params),
         strategy_limits=STRATEGY_LIMITS,
         build_market_features=build_market_features,
         build_panel_features=build_panel_features,
-        build_panel_signals=build_panel_signals,
+        build_panel_signals=strategy_panel_signals,
     )

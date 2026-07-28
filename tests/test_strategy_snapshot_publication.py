@@ -37,6 +37,7 @@ WEB_ONLY_NAMES = {
     "bulk_0312_rsi_reclaim",
     "bulk_0315_rsi_reclaim",
     "bulk_0316_rsi_reclaim",
+    "codex_2021_now_growth_pullback_rebound_3x2",
     "codex_2024_2025_shock_reclaim_confirm",
 }
 

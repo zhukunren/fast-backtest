@@ -1,50 +1,148 @@
-"""AI_STRATEGY_CONTRACT
+"""Codex 单策略迭代高上下文模板（保留 legacy 文件名用于人工 A/B）。
 
-本文件是给 AI 策略作者使用的 V1 日线 TopN 策略模板。即使不能阅读回测框架，
-AI 也必须只根据本契约和下方 `<editable>` 区域生成策略。
+本文件面向 V1 日线 TopN 股票策略。它把策略接口、框架工具、开关和常见错误放在同一个文件中，
+用于和简洁的 iterative_template.py 比较。下面的示例公式只是可运行起点，不是推荐策略、指标白名单
+或结构上限。
 
-SCOPE:
-- 本模板只用于生成 V1 日线 TopN 股票策略。
-- AI 不应通过本模板实现新的成交模型、资金曲线、组合状态机、手续费模型、撮合逻辑或数据库管线。
-- 如果需求涉及这些能力，应修改回测框架而不是策略模板。
+当前比较是端到端模板包 A/B，不是上下文长度的因果实验：本文件以主动公式和 Top10 开始，
+iterative_template.py 以中性逻辑和 Top1 开始，结果不能归因于上下文量。
 
-AI_EXECUTION_MAP:
-1. 回测框架导入本模块，并读取 Strategy、STRATEGY_META、STRATEGY_SEMANTICS、
-   STRATEGY_DESCRIPTION 与 STRATEGY_LIMITS。
-2. 若 STRATEGY_META["use_market_features"] = True，框架常规路径会对每只股票单独调用
-   build_market_features(single_stock_df)，再拼接全市场结果；用 market_rank_specs 声明的
-   feature_col 按 trade_date 分别计算多组 rank/pct_rank/count 列，用 market_aggregate_specs
-   声明的 source_col 按 trade_date 计算市场宽度/聚合列，并把源特征列、排名列、聚合列和
-   market_feature_passthrough_cols 按 trade_date/stock_code 注入后续信号流程。
-3. 框架对每只股票调用 trade_function(df)，AI 可自由计算任意指标、因子、模型分数或中间列；
-   模板不限制计算方法，只要求最终生成 sort_spec 引用列、buy_cond、sell_cond，并交给 apply_guardrails()。
-4. trade_function 末尾必须调用 apply_guardrails()，由它写入标准信号列。
-5. 若 STRATEGY_META["use_index_timing"] = True，框架会调用 build_time_ok(stock_code)，
-   并在信号处理阶段按 time_ok 过滤买入；AI 默认不需要在 trade_function() 手动使用 time_ok。
-6. 若 STRATEGY_META["use_board_timing"] 或 require_board_member 为 True，框架会在信号处理阶段
-   应用板块成分/板块择时；build_board_time_ok(board_code) 只负责返回板块日期开关。
-7. 引擎随后处理 t+1 开盘成交、A 股交易规则、TopN 分配、风控、交易成本和净值。
+CODEX_PRIMARY_OBJECTIVE（最高优先级）:
+- 只维护一个活动策略模块，通常是 strategy_library/generated/<name>.py。
+- 固定用户的测量合同：日期、数据版本、股票池、engine、成交/费用口径、组合参数、指标定义、
+  目标阈值和回测命令。首次有效回测后不得为了达标偷偷改变这些条件。
+- 反复执行“修改同一个策略 -> 高速回测 -> 读取结果 -> 再修改”，直到一次有效回测同时满足全部
+  用户阈值；达标后立即停止并保留当前源码和最终产物。
+- 用户若明确接受目标窗口幸存者偏差，就不要自行增加经济合理性、样本外、稳健性、换手率或
+  可解释性门槛。它们只有被用户写入测量合同时才是停止条件。
+- 默认流程不创建候选池、campaign、源码 hash、每轮变更日志、自动回滚、promotion 或 sealed
+  validation。只有用户明确要求时才进入这些独立流程。
 
-AI_RUNTIME_BOUNDARIES:
-- trade_function 只处理单只股票的日线序列，不知道当前组合持仓。
-- buy_cond=True 只表示进入买入候选，不保证成交。
-- sell_cond=True 只表示生成卖出意图，真实卖出仍受引擎规则处理。
-- sort_spec 只影响同一天多个候选之间的优先级，不代表仓位权重。
-- use_index_timing/use_board_timing 默认在框架信号处理阶段过滤买入，不应在 trade_function 重复过滤。
-- build_market_features 输入通常仍是单只股票，不是完整市场截面。
-- 横截面 rank 只能通过 market_rank_specs 让框架生成，不要在单票 df 内 groupby trade_date 排名。
-- 市场宽度只能通过 market_aggregate_specs 让框架生成，不要在单票 df 内 groupby trade_date 聚合。
-- use_market_features=False 时，trade_function 输入 df 不包含 market_rank_specs 或 market_aggregate_specs 注入列。
-- 市场特征层输出建议使用 mf_ 前缀；最终 TopN 排序 score 只在 trade_function 中生成。
+CODEX_ITERATION_LOOP（每轮固定）:
+1. 修改同一个 generated 策略文件。优先改变最可能缩小目标差距的特征、条件、排序或开关。
+2. 直接运行同一条 codex_strategy.py backtest 命令；独立 check 不是前置门禁。
+3. 首先读取命令输出目录中的 summary.json，不要默认加载所有日志和大体积中间产物。
+4. 若 compile/import/loader/runtime/因果性/schema/信号归属/行情不变量失败，本轮无效，只定位失败
+   stage 并修复同一文件；无效轮的收益数字不能算达标。
+5. 若回测有效但任一目标未达标，继续自由修改同一文件并重跑原命令。
+6. 若回测有效且全部目标达标，立即停止。不要因为“可能还能更好”继续搜索。
 
-AI_AGENT_BACKTEST_BOUNDARY:
-- AI 生成的候选策略默认只写入 strategy_library/generated/<name>.py。
-- validated/ 与 builtin/ 是晋级和基线目录，不能为了追求指标由 AI 直接写入。
-- 策略模块不读取 config.ini、config.local.ini、环境变量密码或 MySQL 密码；它只负责输出信号和排序列。
-- AI 不要创建 config.ini.ini，也不要修改 config/config.ini 或 config/config.local.ini 来完成一次搜索回测。
-- 目标窗口回测默认使用 tools/agent_strategy_backtest.py；该 runner 先做静态检查，再用主项目 V1 session 回测，并写出 output/agent_strategy_runs/ 下的结构化产物。
-- agent runner 默认 panel.source=parquet，避免策略搜索依赖 MySQL 密码；不要通过 override 传 password/token/secret/api_key。
-- main.py 是人工直接运行完整项目的入口；tools/multi_strategy_backtest.py 是批量工具，不是 AI 单候选迭代的默认入口。
+CODEX_TOOL_GUIDE（从仓库根目录运行）:
+
+默认目标回测工具：
+  python tools/codex_strategy.py backtest \
+    --module strategy_library.generated.<name> \
+    --start-time <YYYYMMDD> --end-time <YYYYMMDD> \
+    --panel-source parquet --n-jobs auto \
+    --min-return <累计收益率小数> --max-drawdown <最大回撤绝对值小数> [固定参数]
+
+示例：累计收益率至少 +400% 使用 --min-return 4.0；最大回撤不超过 30% 使用
+--max-drawdown 0.30。目标参数只负责判定本轮是否达标，不应写进策略条件。A/B 时应先把选中的模板
+复制为 generated 模块；直接回测 templates 路径需要 --allow-outside-generated，不是默认生产路径。
+
+backtest 产物读取顺序：
+- 先读 summary.json：确认 status、是否有效、目标通过情况、核心指标和 output_dir。
+- 有效但未达标时，按修改需要再读 metrics.json、objective.json、净值、TopN、交易或持仓产物。
+- 无效时，只读 execution_stages.json、static_check.json 和失败阶段对应的最小日志/源码。
+
+可选诊断工具（只在需要时运行）:
+  python tools/codex_strategy.py check \
+    --module strategy_library.generated.<name> --profile draft --json
+
+draft check 用于解释 AST/合同问题；它不是每轮 backtest 之前的强制步骤。未来数据、源码安全、
+schema、标准信号归属或行情不变量错误仍会让回测无效，即使 draft 报告中的部分作者建议不阻断。
+
+按需能力查询（不要每轮加载完整能力目录）:
+  python tools/codex_strategy.py capabilities --id <capability> --json
+
+常用 capability id：time_series_rules、extra_price_columns、market_rank、market_breadth、
+market_passthrough、index_timing、board_timing、board_membership、panel_features、panel_signals、
+cross_section_transforms、typed_parameters、point_in_time_data、reference_series、position_policy、
+portfolio_construction、target_weight_decision、nav_risk、drawdown_risk。capability registry 是发现
+接口和 recipe 的索引，不是指标、函数、模型、导入或算法白名单。scaffold 只在没有选用本模板时
+创建中性骨架；validate/promotion 属于用户明确要求的正式验证，不属于默认迭代循环。
+
+AI_EXECUTION_MAP（理解调用顺序）:
+1. 框架导入本模块，实例化 Strategy，并读取 STRATEGY_META；SEMANTICS、DESCRIPTION 和 LIMITS
+   主要供解释、审计及静态诊断使用。
+2. 普通逐股路径下，若 use_market_features=True，框架对每只股票调用
+   build_market_features(single_stock_df)，拼接全市场后按 trade_date 计算声明的 rank、pct_rank、
+   count 和 aggregate 列，再按 trade_date+stock_code 注入逐股 trade_function。
+3. panel 路径的统一阶段是：读取完整 panel -> PIT/参考序列注入 -> build_panel_features（若提供）
+   -> 市场排名/宽度注入 -> 声明式横截面变换 -> build_panel_signals。声明 panel signal hook 后若
+   数据源或运行开关缺失，运行会显式失败。
+4. trade_function 可自由计算因果指标、规则、模型分数和中间列，最后提供 sort_spec 引用列以及
+   buy_cond/sell_cond，并调用 apply_guardrails() 生成框架标准 raw intent。
+5. use_index_timing/use_board_timing/require_board_member 在框架信号阶段过滤新买入。默认不要在
+   trade_function 重复消费 time_ok 或 board_time_ok。
+6. 引擎负责候选 TopN、具体成交时点、A 股可交易性、组合槽位、现金、持仓、费用、组合风控和 NAV。
+
+ADVANCED_CONTRACT_GUIDE（高级工具的声明和运行边界）:
+- strategy_parameter_specs 声明参数类型、默认值、边界和说明；runtime_parameters 只放本次运行覆盖。
+  模块导入时调用 resolve_declared_parameters(STRATEGY_META)，后续公式只读取 PARAMETERS。未知参数、
+  类型错误和越界值都会直接失败；不要用 get_config()、环境变量或静默默认值绕开参数合同。
+- auxiliary_data_specs 声明带 available_at 的 PIT 辅助数据；reference_series_specs 声明基准/宏观等
+  参考序列；cross_section_transform_specs 声明 winsorize、zscore、rank、neutralize 等完整截面变换。
+  PIT/参考序列必须先注入完整 panel，再执行 panel features 和横截面阶段；缺数据时不会回退到旧路径。
+- 标准 main.py session 当前没有通用 PIT/reference provider。非空声明会在 preflight 显式失败；只有
+  能提供 StrategyDataInputs 的程序化调用路径才能执行，不能在策略内部自行读取并伪装成框架注入。
+- position_policy、非默认 portfolio_construction 和 build_target_weights 当前提供 schema、合同解析和
+  独立校验工具，但标准 V1 bootstrap 尚无对应执行引擎，声明后会 fail-closed。默认日线 TopN 策略应
+  保持 position_policy={}、portfolio_construction={"mode": "top_n"}，不要实现兼容或 fallback 分支。
+- 策略作者只从 strategies.api 导入项目能力。内部 core/data/backtest/trading 模块不是作者接口；需要
+  新能力时先查询 capability 详情及运行前提，再决定声明 metadata、实现 hook 或保持默认关闭。
+
+STRATEGY_FRAMEWORK_BOUNDARY（职责边界）:
+- 策略负责：因果特征、买入候选意图、卖出意图、同日候选优先级，以及显式启用的特征/择时 hook。
+- 框架负责：标准信号列、下一根 K 线/固定 execution policy、涨跌停、停牌、无量、T+1、撮合、
+  仓位、现金、费用、风险状态、净值和回撤。
+- trade_function 通常只看到一只股票的日线，不知道当前持仓和现金。
+- buy_cond=True 只表示“可进入买入候选”；sell_cond=True 只表示“请求退出”，都不保证实际成交。
+- sort_spec 只决定同一日候选顺序，不是仓位权重、买卖强度或执行指令。
+- TopN 由 portfolio_num_j * portfolio_num_i 推导，不要单独配置 top_n。
+- build_market_features 的普通输入是单票时序，不是完整截面。横截面排名和市场宽度交给框架；
+  需要任意跨股票计算时使用完整 panel hook。
+
+HARD_CONSTRAINTS（违反即无效，不因收益高而放行）:
+- 因果性：禁止 shift(-1)、pct_change(-n)、未来窗口、center=True 的双侧 rolling、用 bfill 把未来值
+  填回历史、或用 t+1 价格生成 t 日信号。rolling/shift/pct_change 前必须稳定按日期升序。
+- schema：buy_cond/sell_cond 必须是与工作 df.index 完全一致的 bool/0/1/null Series；sort_spec
+  引用列必须存在并可排序。不要通过重建 RangeIndex 掩盖错位。
+- 行情不变量：单票和 panel hook 不得删除、重复或重排键行，不得改写输入 OHLCV；panel 分组计算
+  可在工作副本中排序，但返回前必须恢复原 trade_date+stock_code 行和顺序。
+- 信号归属：不要手写 direction、buy_signal_raw、sell_signal_raw、buy_signal、sell_signal 或
+  next_up_limit_ok；单票统一调用 apply_guardrails，panel 信号统一调用公共 finalize_signals。
+- 安全与副作用：策略导入和信号计算不得启动回测/subprocess、读写凭据、修改全局配置或执行交易；
+  不要把 password/token/secret/api_key 放入源码、override 或产物。
+- 性能：优先使用 pandas/numpy 向量化和可缓存的纯计算。允许循环、模型和自定义算法，但不能让
+  策略破坏项目性能门禁或在每只股票上重复读取同一份全市场数据。
+
+NOT_LIMITED（Codex 的实现自由）:
+- 不限制指标数量、条件数量、函数/类数量、文件长度、圈复杂度、模型结构或策略是否“常规”。
+- 可以添加导入、helper、指标函数、类、模型，并调用仓库公开工具；也可以删除全部示例公式。
+- `<editable>`、AI_EDIT_TASK 和分区注释只是导航标记，不是只能编辑这些行的权限边界。
+- 可以重构整个模块，但必须继续导出零参数 Strategy，保留 STRATEGY_META 和等价的 guardrail
+  信号边界；不要把框架交易语义搬进策略。
+- STRATEGY_LIMITS 为空表示没有作者预算；即使显式填写，超出也只产生 warning，不限制 Codex。
+
+PANEL_RUNTIME_SWITCH_GUIDE（运行配置，不属于 STRATEGY_META）:
+- --panel-source off|summary_table|parquet|auto：决定是否提供完整市场 panel；A/B 中必须固定。
+- --override panel.use_signal_hook=true：定义 build_panel_signals(panel) 时必须启用全市场信号路径；
+  关闭时合同检查直接失败。INI 键是 [panel] use_panel_signal_hook=1，环境变量
+  是 PRICE_PANEL_USE_PANEL_SIGNAL_HOOK=1。
+- --override panel.inject_market_rank=true：控制逐股 panel price_cache 是否提前物化排名列，只改变
+  性能路径，不改变策略语义。环境变量是 PRICE_PANEL_INJECT_MARKET_RANK。
+- panel signal 路径无论 inject_market_rank 如何，都会在 build_panel_signals 之前准备策略声明的
+  market rank/aggregate 列。策略模块不要自行修改这些环境变量。
+- 本文件默认没有 panel hook。需要时新增 build_panel_features/build_panel_signals，并在末尾
+  create_strategy_class(...) 传入同名参数；panel signals 与逐股 signals 是互斥执行阶段。
+- build_panel_features(panel) 接收完整市场行情，适合任意跨股票的因果特征；必须返回完整增量
+  panel，并保持所有键行、原顺序和 OHLCV 不变。分组 shift/rolling 前按 stock_code+trade_date 排序，
+  返回前恢复输入顺序。
+- build_panel_signals(panel) 接收已完成 panel features 和声明式 market rank/aggregate 的完整 panel；
+  可返回完整 frame 或键保持投影，但必须保留全部 trade_date+stock_code 行和顺序。使用
+  from strategies.api import finalize_signals 生成 raw intent，再保留 sort_spec 引用列；
+  不要直接写标准信号列。
 
 AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
 本节说明 trade_function 返回信号后，框架如何处理成交、持仓和风控。
@@ -63,7 +161,8 @@ AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
 
 4. TopN 选股:
    - 对每个交易日，按 sort_spec 排序所有买入候选（"-score" 表示 score 越大越优先）
-   - 取前 STRATEGY_META["top_n"]（默认10）只进入待成交队列
+   - TopN = portfolio_num_j * portfolio_num_i；本示例 5 * 2 = 10，不要单独配置 top_n
+   - 取排序后的前 TopN 个候选进入待成交队列；候选不足时全部进入
    - 平局处理：sort_spec 末尾自动追加 stock_code 作为稳定排序键
 
 5. 滚动仓位分配（portfolio_num_j/portfolio_num_i）:
@@ -72,15 +171,15 @@ AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
    - 示例：j=5, i=2 → 共 10 个子仓位，每天轮动其中 2 个，持有周期约 5 天
    - 目的：平滑买入时点，降低单日集中买入风险
 
-6. T+1 成交（t+1 日开盘）:
-   - 用 t+1 开盘价尝试成交 TopN 候选
-   - 涨停、停牌、无量（volume=0）的股票自动跳过
+6. 成交:
+   - 本策略只在 t 日产生 intent；具体成交时点由固定 execution policy 决定，常用口径是 t+1 开盘
+   - 涨跌停、停牌、无量（volume=0）等可交易性由框架判定
    - 资金不足时按 sort_spec 优先级部分成交
 
 7. 持仓管理:
-   - 卖出信号在 t+1 开盘执行（同样受涨停/停牌限制）
+   - 卖出信号按同一固定 execution policy 尝试执行，并受可交易性规则约束
    - A 股 T+1 规则：当日买入不能当日卖出
-   - 交易成本：默认双边各 0.1%（可配置）
+   - 交易费用和滑点来自固定回测配置，策略不读取也不复制该计算
 
 8. 风控触发（净值 nv / 回撤 dd）:
    - enable_nv=True 时：
@@ -103,33 +202,30 @@ AI_SIGNAL_FLOW（信号之后的旅程 - AI 不用实现，但应理解）:
 - 输出 sort_spec 引用的排序列、买入条件 buy_cond、卖出条件 sell_cond。
 - 可选的 build_market_features() 是市场特征预计算层，只提供可注入 trade_function 的特征列；
   最终排序分数和买卖条件仍在 trade_function() 内统一表达。
-- 输出标准化信号列；实际成交、持仓状态机、A 股 T+1、涨跌停/停牌/无量过滤、交易成本、
-  TopN 分配、风控和净值计算均由回测引擎处理。
-- 策略信号语义为 t 日收盘产生，回测引擎在 t+1 开盘尝试成交。
+- 把条件交给 apply_guardrails()；标准信号列、实际成交、持仓状态机、A 股 T+1、可交易性、
+  交易成本、TopN 分配、风控和净值计算均由回测框架处理。
+- 策略默认在 t 日收盘产生意图；成交口径以 A/B 固定的 execution policy 为准。
 - 各函数只约束返回格式和生效语义，不限制 AI 选择的指标、因子、模型或组合方法。
 
-AI 允许修改:
-- STRATEGY_META。
-- STRATEGY_SEMANTICS。
-- STRATEGY_DESCRIPTION。
-- STRATEGY_LIMITS。
-- `<editable>` 标记之间的代码块。
-
-AI 禁止修改:
-- 导入区、预处理区、SIGNAL BLOCK、Strategy 导出、公共读取/校验/guardrails 调用。
-- 不要直接调用 get_config()，不要手写 direction/buy_signal_raw/sell_signal_raw/sell_signal 列。
-- 不要实现自己的交易状态机、持仓循环、资金曲线、手续费、涨跌停成交过滤。
+AI 修改自由与必须保留的合同:
+- 可以修改 STRATEGY_META/SEMANTICS/DESCRIPTION，增加或删除导入、helper、指标、类、模型和 hook，
+  也可以重写示例工作区；editable 标记只帮助定位。
+- 必须保留可导入的 Strategy、有效 STRATEGY_META、因果返回值和公共 guardrail 边界。若重构
+  SIGNAL BLOCK 或 Strategy 导出，结果仍必须调用公共 guardrail/factory，不能手写等价私有实现。
+- 不要直接调用 get_config()，不要手写 direction/buy_signal_raw/sell_signal_raw/buy_signal/
+  sell_signal/next_up_limit_ok，不要实现交易状态机、持仓循环、资金曲线、手续费或成交过滤。
 
 AI_QUICK_DECISION_GUIDE:
 - 改策略语义：修改 STRATEGY_SEMANTICS，说明策略类型、持有周期、市场和时间级别；它只帮助 AI/策略库理解，不驱动回测。
 - 改策略解释：修改 STRATEGY_DESCRIPTION，说明入场、出场、排序、市场特征和风控口径；它只服务解释/比较，不驱动回测。
-- 改复杂度预算：修改 STRATEGY_LIMITS，给静态检查器提供 warning 阈值；它默认不限制 AI 研究能力。
+- 复杂度：STRATEGY_LIMITS 默认留空；需要审计备注时可填写 warning 阈值，但它不限制策略生产。
 - 改入场/出场逻辑：自由修改 conditions，只要最终生成 bool 型 buy_cond/sell_cond。
 - 改 TopN 排序：修改 topn_features 生成排序列，并同步 STRATEGY_META["sort_spec"]。
 - 使用横截面/市场特征：设置 STRATEGY_META["use_market_features"]=True，配置 market_rank_specs 或 market_aggregate_specs，
   修改 build_market_features 返回所有 feature_col/source_col，再在 trade_function 中自由使用注入的 rank/市场宽度列。
-- 改指数择时：修改 build_time_ok 与 STRATEGY_META["use_index_timing"]。
-- 改板块择时或板块成分过滤：修改 build_board_time_ok、board_index_codes、use_board_timing、
+- 改指数择时：修改 build_index_timing_signal、index_code 和 STRATEGY_META["use_index_timing"]；
+  build_time_ok 保持公共 adapter 接线。
+- 改板块择时或板块成分过滤：修改 build_board_timing_signal、board_index_codes、use_board_timing、
   require_board_member。
 
 AI_FEATURE_DECISION_RULES:
@@ -168,8 +264,8 @@ Q1.5: 需要市场宽度（如上涨占比、强势股占比、全市场收益�
 
 Q2: 需要大盘择时（指数趋势不好时不买入）？
 ├─ 是 → STRATEGY_META["use_index_timing"] = True
-│       + 修改 build_time_ok() 的 <editable id="index_code"> 和 <editable id="timing_filter">
-│       + 保持 apply_now=False（默认），让框架在信号处理阶段统一过滤
+│       + 修改 STRATEGY_META["index_code"] 和 build_index_timing_signal() 的 <editable id="timing_filter">
+│       + build_time_ok() 保持调用公共 adapter；框架在信号处理阶段统一过滤
 │       + 效果：time_ok=False 的日期不允许新买入（已有持仓不受影响）
 └─ 否 → use_index_timing = False（默认）
 
@@ -185,14 +281,14 @@ Q3: 需要限制股票池到特定板块？
 │       → STRATEGY_META["require_board_member"] = True
 │       → STRATEGY_META["use_board_timing"] = True
 │       → STRATEGY_META["board_index_codes"] = ["885720"]  # 必填
-│       → 修改 build_board_time_ok() 的 <editable id="board_timing_filter">
+│       → 修改 build_board_timing_signal() 的 <editable id="board_timing_filter">
 │       → 效果：非成分股被过滤 + board_time_ok=False 的日期该板块成分股不能买入
 │
 └─ 否 → 只想做板块指数择时（不限制成分）？
     ├─ 是 → STRATEGY_META["use_board_timing"] = True
     │       → STRATEGY_META["require_board_member"] = False
     │       → STRATEGY_META["board_index_codes"] = ["885720"]  # 必填，不能留空
-    │       → 修改 build_board_time_ok() 的 <editable id="board_timing_filter">
+    │       → 修改 build_board_timing_signal() 的 <editable id="board_timing_filter">
     │       → 效果：板块指数不好时，全市场都不允许买入（相当于板块级大盘择时）
     │
     └─ 否 → require_board_member = False, use_board_timing = False（默认）
@@ -214,7 +310,11 @@ Q4: 需要风控（净值回撤时自动减仓）？
 输入字段:
 - 必备: trade_date, stock_code, open, high, low, close, volume。
 - 常用可选字段: stock_name, amount, net_mf_amount, net_amount, net_amount_rate, pre_close, pct_chg。
-- amount 遵循项目 TuShare 千元口径；net_mf_amount/net_amount 为万元口径。
+- required_fields 只记录真实依赖，供检查和审计；它不会让数据读取器加载字段。
+- 使用基础 OHLCV 之外的源字段时，必须同时把字段加入 STRATEGY_META["price_columns"] 和
+  required_fields，并确认 A/B 固定数据源实际提供该列。策略派生列不要写入 price_columns。
+- amount 遵循项目 TuShare 千元口径；net_mf_amount/net_amount 为万元口径；net_amount_rate 和
+  pct_chg 是百分点口径，例如 3.5 表示 3.5%，不是 0.035。
 
 输入数据详细说明:
   trade_function(df) 接收的 df 是单只股票的日线数据，至少包含以下字段：
@@ -228,14 +328,14 @@ Q4: 需要风控（净值回撤时自动减仓）？
   - close: 收盘价（float）
   - volume: 成交量（float），单位：股
 
-  常见可选字段（可能存在，使用前建议检查）:
+  常见可选字段（只有数据源提供且 price_columns 请求后才可依赖）:
   - stock_name: 股票名称（str）
   - amount: 成交额（float），单位：千元（TuShare 口径，注意不是元）
   - pre_close: 前收盘价（float）
   - pct_chg: 涨跌幅（float），单位：%（如 5.02 表示涨 5.02%）
   - net_mf_amount: 主力净流入（float），单位：万元（不是千元）
   - net_amount: 大单净流入（float），单位：万元
-  - net_amount_rate: 大单净流入占比（float），如 0.15 表示 15%
+  - net_amount_rate: 主力净额占比（float），百分点；如 3.5 表示 3.5%
 
   市场特征注入字段（仅 use_market_features=True 时存在）:
   - market_rank_specs 声明的所有 feature_col（由 build_market_features 返回）
@@ -245,14 +345,14 @@ Q4: 需要风控（净值回撤时自动减仓）？
 
   数据特征:
   - df 按 trade_date 升序排列（框架已在预处理区完成，AI 不要反向排序）
-  - 通常包含该股票从回测开始日期到结束日期的所有交易日
+  - 通常包含回测窗口和框架准备的因果预热区；不要假定首行就是用户起始日
   - 停牌日、未上市日可能缺失（某些股票的 df 可能很短）
-  - 历史数据前复权（框架负责处理，AI 不用关心复权逻辑）
+  - 价格复权与数据版本属于固定测量合同，策略不要自行重复复权
 
   使用建议:
-  - 计算指标前检查字段是否存在: if 'amount' in df.columns
-  - 可选字段可能存在 NaN，使用前建议 fillna 或 dropna
-  - volume=0 的日期通常是停牌或异常，建议过滤
+  - 必需可选字段应通过 price_columns 请求；若仍缺列，应让本轮明确失败，不要静默换成不同因子
+  - 可选字段可能存在 NaN，必须先定义 NaN 的业务语义，再选择保留、填充或屏蔽信号
+  - volume=0 的可交易性由框架处理；策略可把它作为因果流动性条件，但不要实现成交过滤
   - pct_chg 可能与 close/pre_close 计算结果有微小差异（数据源精度问题）
 
 生成规则:
@@ -262,7 +362,8 @@ Q4: 需要风控（净值回撤时自动减仓）？
 - 示例代码仅为示例，不是推荐上限或强制范式；signal_strength/entry_gate 都可删除、替换或不用。
 - score 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 signal_strength。
 - score 是最终 TopN 排序列，只要求数值可排序，尺度自由；buy_threshold/sell_threshold 默认只作用于 0~1 的 signal_strength。
-- 函数只约束返回格式：sort_spec 引用的列必须在 trade_function 返回 df 中存在，且应为数值列；NaN 建议填 -1e9。
+- 函数只约束返回格式：sort_spec 引用的列必须在 trade_function 返回 df 中存在且应为数值列；
+  TopN 候选的排序列不允许 NaN，降序分数通常把无效值填为 -1e9，升序风险值填为 1e9。
   这些列可以是最终 score，也可以是 trade_function 里组合出的其它排序列，或注入的 mom_rank/low_vol_rank 等排名列。
 - buy_cond/sell_cond 必须是与 df.index 对齐的 bool Series，并在条件区末尾 fillna(False)。
 - 严禁使用未来数据，例如 shift(-1)、未来窗口、把 t+1 价格用于 t 日信号。
@@ -283,14 +384,14 @@ SORT_SPEC 排序规则详细说明:
   - 按 sort_spec 顺序依次排序（pandas sort_values 的 by 参数）
   - "-" 前缀表示降序（越大越优先），无前缀表示升序（越小越优先）
   - 框架自动在末尾追加 stock_code 作为稳定排序键（避免平局时顺序不稳定）
-  - NaN 值会排到末尾（降序时）或开头（升序时），建议填充为极值：
+  - 框架会拒绝排序列含 NaN 的买入候选，不要依赖 pandas 的 NaN 排序位置：
       df['score'] = df['score'].fillna(-1e9)  # 降序时填极小值
       df['risk'] = df['risk'].fillna(1e9)     # 升序时填极大值
 
   TopN 选股流程:
   1) 对每个交易日，收集所有 buy_signal_raw=1 的买入候选
   2) 按 sort_spec 排序（同时考虑多个字段）
-  3) 取前 STRATEGY_META.get("top_n", 10) 只进入待成交队列
+  3) 取前 portfolio_num_j * portfolio_num_i 个进入待成交队列
   4) 若候选不足 TopN，全部入选
 
   常见用法示例:
@@ -304,8 +405,8 @@ SORT_SPEC 排序规则详细说明:
   df['mom_20'] = df['close'].pct_change(20).fillna(-1e9)
 
   # 示例 3: 使用市场排名（低 pct_rank 优先，即排名靠前优先）
-  STRATEGY_META["sort_spec"] = ["mom_pct_rank"]  # 升序，0.0 最优先
-  # 注意：pct_rank 已经是 0~1，0=最优，不需要 "-" 前缀
+  STRATEGY_META["sort_spec"] = ["mom_pct_rank"]  # 升序；最优值为 1 / 当日有效样本数
+  # pct_rank = rank / count，取值 (0, 1]；rank=1 最优，不需要 "-" 前缀
 
   # 示例 4: 组合排序
   STRATEGY_META["sort_spec"] = ["-signal_strength", "-volume", "volatility"]
@@ -315,7 +416,7 @@ SORT_SPEC 排序规则详细说明:
   - sort_spec 引用的列必须在 trade_function 返回的 df 中存在
   - 列必须是数值型（int/float），不能是 str/bool
   - 不要把 buy_cond/sell_cond 放入 sort_spec（它们是 bool，不是排序依据）
-  - 横截面排名列（*_pct_rank）通常不加 "-"（0=最优，升序）
+  - 横截面排名列（*_pct_rank）通常不加 "-"（1/count 最优，1.0 最差，升序）
   - 自定义 score 通常加 "-"（越大越好，降序）
 
 常见指标计算最佳实践:
@@ -378,69 +479,39 @@ SORT_SPEC 排序规则详细说明:
   df['score'] = df['score'].replace([np.inf, -np.inf], np.nan).fillna(-1e9)
   # 先替换无穷值，再填充 NaN
 
-验证命令:
-- python tools/strategy_static_check.py strategy_library/generated/my_strategy.py
-- python tools/strategy_backtest_smoke.py strategy_library.generated.my_strategy --no-web
-- python tools/agent_strategy_backtest.py --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --panel-source parquet --n-jobs auto --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
-- python tools/perf_smoke.py
+工具快速参考:
+- 默认迭代：python tools/codex_strategy.py backtest --module <generated.module> --start-time <date>
+  --end-time <date> --n-jobs auto [同一组固定参数]
+- 可选诊断：python tools/codex_strategy.py check --module <generated.module> --profile draft --json
+- 按需能力：python tools/codex_strategy.py capabilities --id <capability> --json
+- 模板/框架工程改动完成后：python tools/perf_smoke.py；若触及热路径或 panel，再运行 hotpath_smoke.py。
 
-策略开发完整流程（AI 参考）:
-  1. 确定策略类型和目标
-     - 动量策略？均值回归？低波动？多因子？
-     - 需要横截面排名吗？需要大盘/板块择时吗？
-
-  2. 配置 STRATEGY_META
-     - 根据 AI_SWITCH_DECISION_TREE 选择开关
-     - use_market_features / use_index_timing / require_board_member
-     - 配置 market_rank_specs（如果需要横截面排名）
-     - 配置 market_aggregate_specs（如果需要市场宽度/日级聚合）
-     - 配置 portfolio_num_j / portfolio_num_i（默认 5/2 即可）
-     - 配置 risk_control（可选）
-
-  3. 修改 STRATEGY_SEMANTICS / STRATEGY_DESCRIPTION
-     - 用自然语言描述策略逻辑（帮助后续理解和比较）
-
-  4. 编写 build_market_features()（如果 use_market_features=True）
-     - 只生成单票时序因子（mf_* 前缀）
-     - 返回所有 market_rank_specs[].feature_col 和 market_aggregate_specs[].source_col
-     - 不要做横截面 rank/agg，不要生成最终 score
-
-  5. 编写 trade_function()
-     - 在 <editable id="indicators"> 区生成交易层指标
-     - 在 <editable id="topn_features"> 区生成 sort_spec 引用的排序列
-     - 在 <editable id="conditions"> 区生成 buy_cond/sell_cond
-     - 不要修改 apply_guardrails 调用
-
-  6. 验证策略（必须）
-     python tools/strategy_static_check.py <your_strategy.py>
-     - 检查 sort_spec 列是否存在
-     - 检查是否有未来数据
-     - 检查复杂度是否超预算
-
-  7. 运行目标窗口回测（AI 默认）
-     python tools/agent_strategy_backtest.py --module strategy_library.generated.my_strategy --start-time 20240101 --end-time 20260626 --panel-source parquet --n-jobs auto --min-return 4.0 --max-drawdown 0.35 --min-win-rate 0.55 --min-slots 2x2
-     - 查看 output/agent_strategy_runs/<run>/summary.json、metrics.json、objective.json
-     - 检查 runtime/logs、runtime/run_meta、成交记录和持仓变化
-     - 不要为了本轮回测创建 config.ini.ini 或修改 config/config.ini/config.local.ini
-     - main.py 仅作为人工直接运行完整项目的入口
-
-  8. 调优（可选）
-     - 调整阈值（buy_threshold / sell_threshold）
-     - 调整指标参数（均线周期、动量窗口）
-     - 调整 TopN 数量
-     - 启用风控
+策略实现与迭代顺序（AI 参考）:
+  1. 在第一次有效回测前固定目标和测量合同；选择是否需要市场特征、择时、板块和 panel 能力。
+  2. 配置 STRATEGY_META。portfolio_num_j/portfolio_num_i 是测量合同的一部分，确定后不要在迭代中
+     和策略逻辑一起漂移；TopN 由二者乘积推导。
+  3. 自由编写 helper、指标、模型和 trade_function；editable 分区可用但不是强制结构。
+  4. use_market_features=True 时，让 build_market_features 返回所有声明的 source 特征；框架负责
+     横截面 rank/aggregate，trade_function 负责最终 score 和买卖条件。
+  5. 确保 sort_spec 列、buy_cond/sell_cond 和 apply_guardrails 合同成立，直接运行目标 backtest。
+  6. 先读 summary.json：无效则修复失败，未达标则继续修改，全部达标则立即停止。
+  7. 不要为单轮创建 config.ini.ini、修改全局 config 或调用 main.py/multi_strategy_backtest.py；
+     这些不是单策略默认迭代入口。
 
 AI_SELF_CHECKLIST:
 - STRATEGY_META["sort_spec"] 引用的列是否在 trade_function 返回 df 中存在？
 - sort_spec 引用列是否为数值型，NaN 是否处理？
 - buy_cond/sell_cond 是否与 df.index 对齐，并 fillna(False)？
 - 是否出现 shift(-1)、负周期 pct_change、rolling(center=True) 或其它未来数据？
+- 是否通过 bfill、全样本归一化/拟合或未按时间切分的模型间接使用未来信息？
 - rolling/shift/pct_change 前是否按 trade_date 升序？
-- 是否手写 direction/buy_signal_raw/sell_signal_raw/sell_signal？
+- 是否手写 direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok？
 - use_market_features=True 时，build_market_features 是否返回所有 feature_col？
 - build_market_features 是否避免生成最终 score，并改用 mf_* 作为 rank 源或透传特征？
 - buy_threshold/sell_threshold 是否只作用于 0~1 归一化信号列，而不是任意尺度 score？
 - use_board_timing 或 require_board_member=True 时，board_index_codes 是否符合预期？
+- required_fields 是否记录真实依赖，所有额外源字段是否同时写入 price_columns？
+- panel hook 是否保持键、行数、顺序和 OHLCV，并在 Strategy 导出中正确接线？
 - STRATEGY_DESCRIPTION 是否和实际条件、排序字段一致？
 
 AI_COMMON_MISTAKES（常见错误与正确写法）:
@@ -458,17 +529,16 @@ AI_COMMON_MISTAKES（常见错误与正确写法）:
     # 4) 框架拼接全市场后按日期计算 rank 并注入 trade_function
     # 5) trade_function() 直接使用 df['mom_pct_rank']
 
-错误 2: apply_now=False 时手动过滤 time_ok
+错误 2: 在 trade_function 内重复读取和应用择时
 ❌ 错误写法:
-    timing_ok = apply_timing_filter(..., apply_filter=False)
-    buy_cond = entry_gate & (df['signal_strength'] >= 0.7) & timing_ok  # 多余，框架会再过滤一次
+    timing_ok = custom_read_and_align_index_data(df)
+    buy_cond = entry_gate & (df['signal_strength'] >= 0.7) & timing_ok
 
 ✓ 正确写法:
-    # apply_now=False（默认）时，不要在 buy_cond 中使用 timing_ok
     buy_cond = entry_gate & (df['signal_strength'] >= 0.7)
-    # 框架在信号处理阶段自动按 time_ok 过滤
+    # build_index_timing_signal 只生成指数 bool 信号，公共 adapter 和框架负责读取、对齐及过滤
 
-说明: apply_now=True 仅用于特殊场景（需要在 trade_function 内立即看到过滤结果）
+说明: 择时只有框架信号阶段这一条执行路径；不要在策略内增加兼容、fallback 或第二次过滤。
 
 错误 3: 循环计算指标（性能差）
 ❌ 错误写法:
@@ -494,7 +564,7 @@ AI_COMMON_MISTAKES（常见错误与正确写法）:
 错误 5: sort_spec 列包含 NaN 未处理
 ❌ 错误写法:
     df['score'] = df['mom_20'] + df['vol_ratio']  # 某些行可能是 NaN
-    # TopN 排序时 NaN 可能排到前面或被跳过
+    # 买入候选的 TopN 排序列含 NaN 时框架会拒绝本轮
 
 ✓ 正确写法:
     df['score'] = (df['mom_20'] + df['vol_ratio']).fillna(-1e9)  # NaN 填极小值，排到末尾
@@ -558,33 +628,17 @@ AI_COMMON_MISTAKES（常见错误与正确写法）:
 
 from __future__ import annotations
 
-from data.timing_readers import (
-    create_board_member_cache,
-    get_all_board_codes,
-    get_board_members,
-    read_board_index_for_timing,
-    read_index_for_timing,
-)
-
-from strategies.factory import create_strategy_class
-
-from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core.dataframe_utils import (
-    normalize_columns,
-    parse_trade_date,
-    validate_no_duplicate_dates,
-    validate_required_columns,
+
+from strategies.api import (
+    apply_guardrails,
+    build_board_time_ok as build_board_time_ok_from_signal,
+    build_index_time_ok,
+    create_strategy_class,
+    preprocess_ohlcv,
+    resolve_declared_parameters,
 )
-from core.market_timing import (
-    apply_timing_filter,
-    align_timing_signal,
-    create_index_timing_cache,
-)
-from core.timing_flags import coerce_timing_flag_series
-from strategies.templates.guardrails import apply_guardrails
-from strategies.templates.timing_runtime import resolve_backtest_window
 
 # ==========================================================
 # 策略语义声明（允许 AI 策略作者修改）
@@ -628,32 +682,27 @@ STRATEGY_DESCRIPTION = {
 }
 
 # ==========================================================
-# 策略复杂度预算（允许 AI 策略作者修改）
+# 可选复杂度备注（不限制 Codex 策略生产）
 # AI_HOOK: STRATEGY_LIMITS
 # Called by: 静态检查器读取；回测引擎不使用它决定交易。
-# AI edits: 可按策略需要调整 warning 阈值。
-# Effect: 超预算只产生静态检查 warning，用于控制批量 AI 策略复杂度和维护成本。
-# 约束：
-# - 不用于限制策略研究能力；确有需要时可以提高阈值并在 STRATEGY_DESCRIPTION 中说明原因。
-# - max_indicators 近似统计 df["列名"] 赋值数量；max_conditions 近似统计 buy_cond/sell_cond 条件复杂度。
+# 默认留空。若人工实验需要，可填 max_indicators/max_conditions/max_rolling_window 等诊断阈值；
+# 超过阈值只产生 warning，不影响回测，也不构成指标、函数、模型、文件长度或复杂度上限。
 # ==========================================================
-STRATEGY_LIMITS = {
-    "max_indicators": 30,
-    "max_conditions": 10,
-    "max_rolling_window": 250,
-    "max_rolling_calls": 40,
-}
+STRATEGY_LIMITS: dict[str, int] = {}
 
 # ==========================================================
 # 策略元信息（允许 AI 策略作者修改）
 # AI_HOOK: STRATEGY_META
 # Called by: 框架导入策略模块后立即读取。
 # AI edits: 可修改组合仓位、排序字段、择时/板块/风控开关。
-# Effect: 决定 TopN 数量、排序字段、是否调用择时 hook、是否启用风控。
+# Effect: 决定数据请求、TopN/排序、市场特征、择时/板块和组合风控。
 # 作用：
 # - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
 # 约束：
-# - sort_spec 必填；必须在 trade_function 返回的 df 中存在，且尽量为数值型（越大越优先用 '-' 降序）
+# - name 只用于日志和产物识别，不参与信号。
+# - required_fields 是审计声明，不加载数据；额外源列必须同时加入 price_columns。
+# - TopN 只由 portfolio_num_j * portfolio_num_i 推导，不要配置 top_n。
+# - sort_spec 必填；必须在 trade_function 返回的 df 中存在且为可排序数值（越大越优先用 '-' 降序）
 # - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
 # - 若需要市场特征预计算层，设置 use_market_features=True，配置 market_rank_specs 或 market_aggregate_specs，并修改 build_market_features()
 # - use_market_features=True 表示启用 Market Feature Layer，不代表最终必须直接按某个 rank 排序
@@ -687,34 +736,37 @@ STRATEGY_LIMITS = {
 #   每个 spec 是一个字典，包含以下字段：
 #   - feature_col: 源特征列名，由 build_market_features() 返回（建议 mf_* 前缀）
 #   - rank_col: 框架生成的排名列名，1 = 最优，越大越差（整数）
-#   - pct_col: 框架生成的百分位列名，0.0 = 最优，1.0 = 最差（浮点数 0~1）
+#   - pct_col: 框架生成的百分位列名，值为 rank/count；1/count = 最优，1.0 = 最差
 #   - count_col: 框架生成的有效样本数列名（该日期非 NaN 的股票数量）
 #   - ascending: 排序方向，False = 因子越大越好（降序排名），True = 因子越小越好（升序排名）
 #
 #   示例 1: 动量因子（越大越好）
 #     {"feature_col": "mf_mom", "rank_col": "mom_rank",
 #      "pct_col": "mom_pct_rank", "count_col": "mom_rank_count", "ascending": False}
-#     → mf_mom 最大的股票 mom_rank=1, mom_pct_rank≈0.0
-#     → mf_mom 最小的股票 mom_rank=count, mom_pct_rank≈1.0
+#     → mf_mom 最大的股票 mom_rank=1, mom_pct_rank=1/mom_rank_count
+#     → mf_mom 最小的股票 mom_rank=count, mom_pct_rank=1.0
 #
 #   示例 2: 波动率因子（越小越好）
 #     {"feature_col": "mf_vol", "rank_col": "vol_rank",
 #      "pct_col": "vol_pct_rank", "count_col": "vol_rank_count", "ascending": True}
-#     → mf_vol 最小的股票 vol_rank=1, vol_pct_rank≈0.0
-#     → mf_vol 最大的股票 vol_rank=count, vol_pct_rank≈1.0
+#     → mf_vol 最小的股票 vol_rank=1, vol_pct_rank=1/vol_rank_count
+#     → mf_vol 最大的股票 vol_rank=count, vol_pct_rank=1.0
 #
 #   trade_function 使用示例:
-#     # 选动量前 20% 且波动率后 50%（低波）的股票
-#     buy_cond = (df['mom_pct_rank'] <= 0.2) & (df['vol_pct_rank'] >= 0.5)
+#     # 选动量前 20% 且波动率最低 50% 的股票；两项都是较小值更优
+#     buy_cond = (df['mom_pct_rank'] <= 0.2) & (df['vol_pct_rank'] <= 0.5)
 #     # 或者组合成 score
-#     df['score'] = (1.0 - df['mom_pct_rank']) * 0.6 + df['vol_pct_rank'] * 0.4
+#     df['score'] = (1.0 - df['mom_pct_rank']) * 0.6 + (1.0 - df['vol_pct_rank']) * 0.4
 #
-#   注入时机: build_market_features 返回后、trade_function 调用前
+#   注入时机: build_market_features 返回后、trade_function 调用前；panel signal 路径也会在
+#   build_panel_signals 调用前完成同样的排名/聚合注入
 #   注入列: feature_col + rank_col + pct_col + count_col + market_feature_passthrough_cols
 #
 # MARKET_AGGREGATE_SPECS 详细说明:
 #   每个 spec 是一个字典，包含 source_col、output_col、agg。
 #   支持 agg: mean, sum, median, count, min, max, std。
+#   聚合先把 source_col 转为数值并忽略 NaN；count 统计非 NaN 行。宽度比例必须显式输出 0/1，
+#   不能用 NaN 代表 False，否则 mean 的分母会缩小。
 #   示例：计算全市场上涨占比和强势股占比
 #     {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}
 #     {"source_col": "mf_is_strong", "output_col": "market_strong_ratio", "agg": "mean"}
@@ -724,62 +776,103 @@ STRATEGY_LIMITS = {
 #   除了 rank 源 feature_col，还可以声明其它需要原样注入 trade_function 的列
 #   示例: ["mf_trend_strength", "mf_liquidity_score"]
 #   用途: 中间特征列，不需要 rank，但 trade_function 需要用它们组合 score 或条件
+#   所有 source/output/passthrough 名称都应是策略派生列；trade_date、stock_code、OHLCV、标准
+#   信号列、next_up_limit_ok 和 __...__ 内部列是保留字段，不得拿来做声明输出。
 # ==========================================================
 STRATEGY_META = {
+    # 识别与数据合同。required_fields 只审计；price_columns 才请求额外源列。
+    "name": "legacy_high_context_strategy",
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    ],
+    "price_columns": [],  # 例如 ["amount", "net_mf_amount"]；派生指标列不要写在这里
+
+    # 高级合同版本和类型化参数。runtime_parameters 是本次运行唯一覆盖入口。
+    "strategy_contract_version": "1.0",
+    "strategy_parameter_specs": {
+        "buy_threshold": {
+            "type": "float",
+            "default": 0.70,
+            "min": 0.0,
+            "max": 1.0,
+            "description": "默认 0~1 signal_strength 的买入阈值",
+        },
+        "sell_threshold": {
+            "type": "float",
+            "default": 0.35,
+            "min": 0.0,
+            "max": 1.0,
+            "description": "默认 0~1 signal_strength 的卖出阈值",
+        },
+    },
+    "runtime_parameters": {},
+
+    # 高级数据/横截面能力默认不声明；非空声明要求完整 panel 和相应 runtime provider。
+    "auxiliary_data_specs": [],
+    "reference_series_specs": [],
+    "cross_section_transform_specs": [],
+
+    # 当前标准 V1 执行路径只支持默认 TopN；非默认声明会在 preflight fail-closed。
+    "position_policy": {},
+    "portfolio_construction": {"mode": "top_n"},
+
+    # 候选优先级和组合槽位。TopN = portfolio_num_j * portfolio_num_i = 10。
     "sort_spec": ["-score"],
+    "portfolio_num_j": 5,  # 滚动主仓位数；正整数，第一次有效回测后应作为测量合同固定
+    "portfolio_num_i": 2,  # 每个主仓位的子仓位数；正整数，与 j 的乘积同时决定 TopN
+
+    # 单票源特征 -> 同日全市场 rank/aggregate -> 注入信号阶段。
     "use_market_features": False,  # True=启用 Market Feature Layer，先生成并注入市场特征/排名列
     "market_rank_specs": [],  # 可选横截面排名；示例: [{"feature_col": "mf_rank_score", "rank_col": "mf_rank", "pct_col": "mf_pct_rank", "count_col": "mf_rank_count", "ascending": False}]
     "market_aggregate_specs": [],  # 可选市场宽度/日级聚合；示例: [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
     "market_feature_passthrough_cols": [],  # build_market_features 中需要原样注入 trade_function 的额外特征列
+
+    # 指数择时：False 完全跳过 hook；True 时 time_ok=False 只阻止新买入。
     "use_index_timing": False,  # 高级功能默认关闭；需要大盘过滤时再显式启用
+    "index_code": "399006.SZ",  # 本长模板的 build_time_ok 直接读取；可替换为其它可用指数
+    "index_timing_columns": ["trade_date", "close", "volume", "amount", "high", "low", "open"],
+
+    # 板块择时和成分过滤互相独立；启用任一功能都应显式填写 board_index_codes。
     "use_board_timing": False,  # 高级功能默认关闭；需要板块指数择时时再显式启用
-    "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表；仅 require_board_member=True 时空值可回退全部板块
+    "board_index_codes": [],  # 支持多个板块代码，逗号分隔字符串或列表；启用板块能力时不要留空
     "require_board_member": False,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
-    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位，每j天轮动一次，除用户明确要求，否则应>=2
-    "portfolio_num_i": 2,  # 每个仓位平均分i个子仓位，总共 j*i 个子仓位，除用户明确要求，否则应>=2
-    # 示例：j=5, i=2 → 10个子仓位，每天轮动2个（即1个主仓位），持有周期约5天
-    # 目的：平滑买入时点，避免单日集中买入/卖出
+    "board_timing_columns": ["trade_date", "close", "volume", "open", "high", "low"],
 
     "risk_control": {
-        # === 净值风控（enable_nv=True 启用）===
-        # 净值 = 当前总资产 / 初始资金，< 1.0 表示亏损
+        # 净值风控只缩放新敞口。阈值必须满足 0 <= nv_clear <= nv_danger <= nv_warn。
         "enable_nv": False,   # 净值风控开关
-        # 净值触发阈值（净值 < 阈值时触发对应档位）
         "nv_warn": 0.9,       # 亏损 10% 触发 warning
         "nv_danger": 0.8,     # 亏损 20% 触发 danger
         "nv_clear": 0.5,      # 亏损 50% 触发 clear
-        # 净值风控仓位比例（触发后，新开仓位 × 对应比例）
-        "nv_ratio_normal": 1.0,    # 正常：100% 仓位
-        "nv_ratio_warning": 0.8,   # 警告：80% 仓位（净值 < 0.9）
-        "nv_ratio_danger": 0.5,    # 危险：50% 仓位（净值 < 0.8）
-        "nv_ratio_clear": 0.3,     # 清仓：30% 仓位（净值 < 0.5）
+        # [normal, warning, danger, clear]，四项都必须是有限非负敞口乘数；clear 不会主动清仓。
+        "nv_ratios": [1.0, 0.8, 0.5, 0.3],
 
-        # === 回撤风控（enable_dd=True 启用）===
-        # 回撤 = (当前净值 - 历史最高净值) / 历史最高净值，负值表示从高点回撤
+        # 回撤风控只缩放新敞口。阈值必须满足 lock_dd <= danger_dd <= warn_dd <= 0。
         "enable_dd": False,   # 回撤风控开关
-        # 回撤触发阈值（回撤 < 阈值时触发，负值）
         "warn_dd": -0.05,     # 回撤 5% 触发 warning
         "danger_dd": -0.08,   # 回撤 8% 触发 danger
         "lock_dd": -0.12,     # 回撤 12% 触发 lock
-        # 回撤风控仓位比例（触发后，新开仓位 × 对应比例）
-        "dd_ratio_normal": 1.0,    # 正常：100% 仓位
-        "dd_ratio_warning": 0.8,   # 警告：80% 仓位（回撤 < -5%）
-        "dd_ratio_danger": 0.5,    # 危险：50% 仓位（回撤 < -8%）
-        "dd_ratio_lock": 0.3,      # 锁定：30% 仓位（回撤 < -12%）
-
-        # === 风控机制说明 ===
-        # 1. 净值风控和回撤风控可同时启用，取两者中更严格的仓位比例
-        # 2. 风控只影响新开仓位，不会主动平仓已有持仓
-        # 3. 示例：净值 0.85（warning档）+ 回撤 -6%（warning档）→ 新仓位 × min(0.8, 0.8) = 0.8
-        # 4. 示例：净值 0.75（danger档）+ 回撤 -10%（danger档）→ 新仓位 × min(0.5, 0.5) = 0.5
+        # [normal, warning, danger, lock]；与净值风控同时启用时取更小的活动乘数。
+        "dd_ratios": [1.0, 0.8, 0.5, 0.3],
     },
 }
 
+# 参数在模块加载时完成类型/范围校验；公式只读取解析结果，不保留第二套默认值。
+PARAMETERS = resolve_declared_parameters(STRATEGY_META)
+
 # ==========================================================
-# 模板修改提示（务必遵守）
-# - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
+# 模板开关与修改提示
+# - 指数/板块 hook 只生成纯 bool 信号，公共 timing adapter 负责读取、标准化和返回合同
 # - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
+# - buy_threshold/sell_threshold 由 strategy_parameter_specs 声明，runtime_parameters 覆盖，PARAMETERS 消费
+# - auxiliary/reference/cross-section/position/portfolio 字段是显式高级合同；没有运行前提时直接失败，不回退
 # - 市场特征预计算层通过 STRATEGY_META["use_market_features"] 控制；启用后配置 market_rank_specs 或 market_aggregate_specs 并修改 build_market_features 的 market_features 区
 # - use_market_features 不限制策略只能使用排名；它启用的是特征预计算/注入链路
 # - build_market_features 只产出可注入特征、rank 源因子和 aggregate 源因子，建议使用 mf_* 前缀；最终 score/buy_cond/sell_cond 仍在 trade_function 中生成
@@ -789,129 +882,71 @@ STRATEGY_META = {
 # - score 可以跳过 signal_strength 直接生成；只要 sort_spec 引用列存在且为可排序数值即可
 # - score 尺度自由，只用于 TopN 排序；buy_threshold/sell_threshold 默认只作用于 0~1 的 signal_strength
 # - time_ok: bool，True=允许买入；仅影响 buy_cond
-# - sort_spec 引用列: 必须提供对应字段，必须数值型，NaN 建议填极小值
-# - direction: 只能在信号生成区写入 buy/sell/""
+# - sort_spec 引用列: 必须提供对应字段、使用可排序数值，并消除买入候选行上的 NaN/inf
+# - direction 和所有标准信号列都由 apply_guardrails 写入，策略逻辑不得直接赋值
 # ==========================================================
 
 # ==========================================================
-# 指数择时函数（固定名称，AI 策略作者决策择时逻辑）
-# AI_HOOK: build_time_ok
-# Called by: use_index_timing=True 时，框架在信号处理阶段调用。
-# Input: stock_code 仅用于缓存/日期窗口；函数内部读取指数行情。
-# Must return: 包含 trade_date 和 time_ok 的 DataFrame。
-# Effect: time_ok=False 的日期不允许新买入；AI 默认不要在 trade_function 内手动过滤。
-# - 仅修改 build_time_ok中的<editable> 区域
-# - 约定：返回带 time_ok 列的指数 df；指标、指数和逻辑自由，禁止使用未来数据。
-# - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表
-# - require_board_member=False 仅表示“显式板块集合的日级择时开关”，不会校验个股是否属于该板块
-# - 若 use_board_timing=True 且 require_board_member=False，则必须显式配置 board_index_codes，不能留空后回退到全部板块
-# - 以下是指数择时的示例
+# 指数择时函数（纯信号 hook + 公共读取/标准化 adapter）
+# AI_HOOK: build_index_timing_signal / build_time_ok
+# Called by: use_index_timing=True 时，框架在信号处理阶段调用 build_time_ok。
+# Input: build_index_timing_signal 接收已标准化、按 trade_date 升序的指数日线。
+# Must return: 纯信号 hook 返回与输入同索引的 bool-like Series；公共 adapter 返回 trade_date/time_ok。
+# Effect: time_ok=False 的日期不允许新买入；不要在 trade_function 内重复应用。
+# - index_code/index_timing_columns 在 STRATEGY_META 中集中声明，公共 adapter 负责读取和合同校验。
+# - editable 区只负责因果择时公式；不要在 hook 内读配置、读文件、缓存或对齐个股日期。
 # ==========================================================
-def build_time_ok(stock_code: str) -> pd.DataFrame:
-    """计算择时信号并返回指数 df（需包含 trade_date/time_ok）。"""
-    cfg, start_date, end_date = resolve_backtest_window(stock_code)
-    # 约定：time_ok 按 trade_date 对齐，避免未来函数。
-    stock_code = str(stock_code or "").strip().upper()
-    if not stock_code:
-        stock_code = "UNKNOWN"
-    # AI_EDIT_TASK: index_code
-    # 选择一个用于指数择时的指数代码；不要读取配置，不要改 read_index_for_timing 调用。
-    #<editable id="index_code">
-    index_code = "399006.SZ" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证500) 399006.SZ(创业板指)
-    #</editable>
-    index_df = read_index_for_timing(
-        index_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "amount", "high", "low", "open"],
-        cfg=cfg,
-    )
-    if index_df is None or index_df.empty:
-        raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
-    if "trade_date" not in index_df.columns or "close" not in index_df.columns:
-        raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
-
-    index_df = index_df.copy()
-    index_df["trade_date"] = pd.to_datetime(index_df["trade_date"], errors="raise").dt.normalize()
-    index_df = index_df.sort_values("trade_date", kind="mergesort")
+def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
+    """根据已经标准化的指数日线生成逐日买入许可。"""
     # AI_EDIT_TASK: timing_filter
     # 只根据指数历史/当日字段生成 bool 型 time_ok；不要使用未来数据。
-    #<editable id="timing_filter">
-    # =======================示例：指数 5D 均线在60D 均线上升时允许买入============================
-    index_df["close"] = pd.to_numeric(index_df["close"], errors="raise")
-    index_df["ma5"] = index_df["close"].rolling(5, min_periods=5).mean()
-    index_df["ma60"] = index_df["close"].rolling(60, min_periods=60).mean()
-    idx_signal = index_df["ma5"] > index_df["ma60"]
-    index_df["time_ok"] = idx_signal.fillna(False).astype(bool)
-    #</editable>
-    return index_df
+    # <editable id="timing_filter">
+    close = pd.to_numeric(index_df["close"], errors="raise")
+    ma5 = close.rolling(5, min_periods=5).mean()
+    ma60 = close.rolling(60, min_periods=60).mean()
+    index_signal = ma5 > ma60
+    # </editable>
+    return index_signal.fillna(False).astype(bool)
 
 
-# ==========================================================
-# 板块择时函数（可选）
-# AI_HOOK: build_board_time_ok
-# Called by: use_board_timing=True 时，框架在信号处理阶段按板块调用。
-# Input: board_code 为同花顺板块指数代码；函数内部读取板块指数行情。
-# Must return: trade_date, time_ok, board_time_ok。
-# Effect: 框架按日期/板块过滤买入；AI 默认不要在 trade_function 内手动使用 board_time_ok。
-# - 返回带 board_time_ok 的板块指数 df；指标和逻辑自由，禁止使用未来数据。
-# - 约定：板块择时按 trade_date 对齐，禁止使用未来数据。
-# ==========================================================
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    """
-    计算板块择时信号并返回指数 df（包含 trade_date/board_time_ok）。
-    回测框架会在信号处理阶段应用 board_time_ok；AI 默认不要在 trade_function 中手动消费该列。
-    默认示例：5 日均线在 60 日均线上方视为 time_ok；AI 可替换为任何无未来数据的逻辑。
-    """
-    board_code = str(board_code or "").strip()
-    if not board_code:
-        raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_codes'] 配置。")
-
-    cfg, start_date, end_date = resolve_backtest_window(board_code)
-
-    idx_df = read_board_index_for_timing(
-        board_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "open", "high", "low"],
-        cfg=cfg,
+def build_time_ok(stock_code: str) -> pd.DataFrame:
+    """通过公共 adapter 读取指数行情并返回 trade_date/time_ok。"""
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
     )
-    if idx_df is None or idx_df.empty:
-        raise ValueError(f"板块指数数据为空: {board_code}")
-    if "trade_date" not in idx_df.columns or "close" not in idx_df.columns:
-        raise ValueError(f"板块指数缺少必要列: {idx_df.columns.tolist()}")
 
-    idx_df = idx_df.copy()
-    idx_df["trade_date"] = pd.to_datetime(idx_df["trade_date"], errors="raise").dt.normalize()
-    idx_df = idx_df.sort_values("trade_date", kind="mergesort")
 
+# ==========================================================
+# 板块择时函数（纯信号 hook + 公共读取/标准化 adapter）
+# AI_HOOK: build_board_timing_signal / build_board_time_ok
+# Called by: use_board_timing=True 时，框架在信号处理阶段按 board_index_codes 调用。
+# Input: build_board_timing_signal 接收已标准化、按 trade_date 升序的板块指数日线。
+# Must return: 纯信号 hook 返回 bool-like Series；公共 adapter 返回 trade_date/time_ok/board_time_ok。
+# Effect: 框架按日期/板块过滤买入；require_board_member 仍由框架独立执行。
+# - board_index_codes 为空且启用板块择时/成分过滤时直接失败，不回退到全板块。
+# ==========================================================
+def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
+    """根据已经标准化的板块指数日线生成逐日买入许可。"""
     # AI_EDIT_TASK: board_timing_filter
     # 只根据板块指数历史/当日字段生成 bool 型 board_time_ok；不要使用未来数据。
-    #<editable id="board_timing_filter">
-    idx_df["close"] = pd.to_numeric(idx_df["close"], errors="raise")
-    idx_df["ma5"] = idx_df["close"].rolling(5, min_periods=5).mean()
-    idx_df["ma60"] = idx_df["close"].rolling(60, min_periods=60).mean()
-    idx_df["board_time_ok"] = (idx_df["ma5"] > idx_df["ma60"]).fillna(False).astype(bool)
-    #</editable>
-    # apply_timing_filter 期望列名 time_ok
-    idx_df["time_ok"] = idx_df["board_time_ok"]
-    return idx_df[["trade_date", "time_ok", "board_time_ok"]]
+    # <editable id="board_timing_filter">
+    close = pd.to_numeric(board_df["close"], errors="raise")
+    ma5 = close.rolling(5, min_periods=5).mean()
+    ma60 = close.rolling(60, min_periods=60).mean()
+    board_signal = ma5 > ma60
+    # </editable>
+    return board_signal.fillna(False).astype(bool)
 
 
-@lru_cache(maxsize=16)
-def _board_timing_builder(board_code: str):
-    """
-    返回可用于 apply_timing_filter 的板块择时函数，带缓存以避免重复读取日线。
-    """
-
-    def _fn(_ignored_stock_code: str) -> pd.DataFrame:
-        return build_board_time_ok(board_code)
-
-    # 告诉 _build_timing_cache_key 按板块级别缓存（不含个股）
-    _fn._timing_cache_by_stock = False  # type: ignore[attr-defined]
-    return _fn
+def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    """通过公共 adapter 读取板块行情并返回标准择时列。"""
+    return build_board_time_ok_from_signal(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
 
 
 # ==========================================================
@@ -949,7 +984,7 @@ def _add_shared_indicators(df: pd.DataFrame) -> pd.DataFrame:
 # AI_HOOK: build_market_features
 # Called by: 仅 use_market_features=True 时由框架调用。
 # Input: 常规路径下是单只股票的日线 df；框架会对多只股票分别调用后拼接全市场结果。
-#        若未来使用 panel fast path，语义仍相同：本层只声明可注入 trade_function 的特征列。
+#        panel 路径也遵守同一声明，并在 build_panel_signals 前完成市场排名/聚合注入。
 # Must return: trade_date, stock_code, 每个 market_rank_specs[].feature_col 和 market_aggregate_specs[].source_col；可额外返回 market_feature_passthrough_cols。
 # Effect:
 # - 框架用 market_rank_specs 中每个 feature_col 按日分别计算 rank_col/pct_col/count_col。
@@ -976,11 +1011,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
     market_feature_passthrough_cols 是需要原样注入 trade_function 的额外特征列。
     本函数不直接产生最终 score/buy_cond/sell_cond；最终 score 和交易条件仍在 trade_function 中组合。
     """
-    df = df.copy()
-    df = normalize_columns(df)
-    df = parse_trade_date(df)
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-    validate_required_columns(df)
+    df = preprocess_ohlcv(df.copy())
 
     rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
     feature_cols = [
@@ -1052,30 +1083,18 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     <generated_trade_function>
     - 严格禁止使用未来数据。
-    - AI 策略作者只允许修改：
-      1) 指标/特征工作区（可新增/修改任意无未来数据的指标、因子、模型中间列）
-      1.2) 排序特征工作区（生成 STRATEGY_META["sort_spec"] 引用列；示例使用 signal_strength/score）
-      1.3) 市场特征预计算层（build_market_features；仅 use_market_features=True 时使用）
-      1.5) 择时计算区（可选：读取指数行情做择时过滤）
-      2) 条件工作区（自由定义辅助指标、门控、buy_cond、sell_cond）
-    - 3) 信号生成区（状态机/字段名）禁止修改，确保回测口径一致：
-      信号在 t 日收盘产生，订单在 t+1 日开盘成交（next bar open）。
-      4) 严格禁止在指标/条件计算区修改 df 的 direction/buy_signal_raw/sell_signal_raw 列，必须在信号生成区统一处理。
-      5)尽量使用向量化计算保证效率。
+    - indicators/topn_features/timing/conditions 是推荐导航区，不是编辑权限边界。Codex 可以添加
+      helper、函数、类、模型和导入，也可以整体重写示例逻辑。
+    - 返回前必须生成 sort_spec 引用列和对齐的 buy_cond/sell_cond，并调用公共 apply_guardrails()。
+    - 不得写 direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok；具体
+      execution policy 和组合状态由框架处理。
+    - 优先向量化；必要的循环或模型允许使用，但要避免逐行 DataFrame 赋值和重复外部读取。
     """
 
     # ==========================================================
     # 0) 数据预处理（不要在此写策略逻辑）
     # ==========================================================
-    df = df.copy()
-    df = normalize_columns(df)
-    df = parse_trade_date(df)
-
-    # 确保 trade_date 排序稳定，避免 shift/rolling 对齐错误
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-
-    validate_no_duplicate_dates(df)
-    validate_required_columns(df)
+    df = preprocess_ohlcv(df.copy())
 
     df = _add_shared_indicators(df)
 
@@ -1136,85 +1155,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df["score"] = df["signal_strength"].fillna(0.0).astype(float)
     # </editable>
 
-    # ==========================================================
-    # 1.5) 择时配置工作区：按策略自主决策是否启用及如何计算，禁止使用未来数据
-    # ==========================================================
-    # AI_EDIT_TASK: timing
-    # 默认保持 apply_now=False，让框架在信号处理阶段统一应用择时；通常只调整开关和板块代码。
-    # timing_ok 变量默认仅用于保持公共调用兼容，不要把它并入 buy_cond，除非你明确把 apply_now 改为 True。
-    # <editable id="timing">
-    # ======示例： 指数择时：指数在60日均线之上才允许买入 ======
-    use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
-    use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
-    require_board_member = bool(STRATEGY_META.get("require_board_member", False))
-    apply_now = False
-
-    raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
-    if isinstance(raw_board, str):
-        board_codes = [s.strip() for s in raw_board.split(",") if s.strip()]
-    elif isinstance(raw_board, (list, tuple)):
-        board_codes = [str(s).strip() for s in raw_board if str(s).strip()]
-    else:
-        board_codes = []
-    board_codes = list(dict.fromkeys(board_codes))  # 去重保持顺序
-
-    if not board_codes and use_board_timing and not require_board_member:
-        raise ValueError(
-            "use_board_timing=True 且 require_board_member=False 时，"
-            "必须显式配置 STRATEGY_META['board_index_codes']。"
-        )
-
-    if not board_codes and require_board_member:
-
-        board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
-    # 若未显式指定 require_board_member，则随板块配置自动开启成分约束
-    if "require_board_member" not in STRATEGY_META:
-        require_board_member = bool(board_codes)
-    # </editable>
-
-    timing_ok = apply_timing_filter(
-        df,
-        build_time_ok=build_time_ok,
-        use_index_timing=use_index_timing,
-        apply_filter=apply_now,  # 仅在需要时于 trade_function 内计算
-        timing_cache=create_index_timing_cache(),
-        cache_key_scope=("trade_function", "trade_function", 0),
-    )
-
-    # 板块择时与成分标记（多板块，按日 OR：通过的板块成分标为 True）
-    # 板块择时与成分标记：仅在需要在 trade_function 内过滤时才计算，默认交给汇总阶段
-    if apply_now and board_codes:
-        board_member_ok = pd.Series(False, index=df.index)
-        board_time_ok = pd.Series(False, index=df.index)
-        for code in board_codes:
-            try:
-
-                members = get_board_members(code, cache=create_board_member_cache())
-            except Exception as e:
-                raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e
-            if require_board_member:
-                member_mask = df["stock_code"].astype(str).str.upper().isin(members)
-            else:
-                member_mask = pd.Series(True, index=df.index)
-
-            if use_board_timing:
-                board_df = build_board_time_ok(code)
-                idx_series = pd.Series(
-                    coerce_timing_flag_series(
-                        board_df["board_time_ok"],
-                        column_name="board_time_ok",
-                    ).to_numpy(dtype=bool),
-                    index=board_df["trade_date"],
-                )
-                time_mask = align_timing_signal(idx_series, df)
-            else:
-                time_mask = pd.Series(True, index=df.index)
-
-            board_member_ok |= member_mask
-            board_time_ok |= time_mask
-
-        df["board_member_ok"] = board_member_ok
-        df["board_time_ok"] = board_time_ok
+    # 指数择时、板块择时和板块成分过滤由框架在 raw intent 之后统一执行。
+    # trade_function 不读取这些外部数据，也不保留第二套手工过滤路径。
 
     # ==========================================================
     # 2) 条件工作区：按策略自主决策，禁止使用未来数据
@@ -1224,8 +1166,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 示例复用 signal_strength 阈值；AI 可替换为其它条件组合，但不要写标准信号列。
     # <editable id="conditions">
     # ======示例： 统一强度阈值 + 基础入场门控 ======
-    buy_threshold = 0.70
-    sell_threshold = 0.35
+    buy_threshold = float(PARAMETERS["buy_threshold"])
+    sell_threshold = float(PARAMETERS["sell_threshold"])
 
     enough_history = df["ma_slow"].notna()
     liquidity_ok = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0) > 0
@@ -1241,18 +1183,17 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     sell_cond = sell_cond.fillna(False)
     # </editable>
 
-    # 默认 apply_now=False：timing_ok / board_* 在框架信号处理阶段再过滤，这里不拦截买入。
-
     # ==========================================================
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    # 3) 信号生成区（固定函数，不可修改）
-    # AI_LOCKED_BLOCK: 不要修改。本块把 buy_cond/sell_cond 转成框架标准信号列。
+    # === SIGNAL GUARDRAIL BOUNDARY ===
+    # 3) 公共信号边界：可重构周边结构，但不能绕过或私自复制该 guardrail。
+    # 本调用把 buy_cond/sell_cond 转成框架标准 raw intent，并校验 sort_spec 列。
     # 作用:
-    #   - 涨停过滤 + 标准信号列写入
+    #   - 严格校验条件类型/索引并写入标准 raw 信号列
     #   - 校验 sort_spec 需要的列
+    #   - 涨跌停、停牌、无量和 next-bar 可交易性仍由回测引擎处理
     # ==========================================================
     df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
+    # === SIGNAL GUARDRAIL END ===
 
     return df
 

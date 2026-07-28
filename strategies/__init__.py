@@ -1,10 +1,7 @@
-"""
-策略模块
-"""
-from .base import BaseStrategy
-from .strategy_loader import load_strategy
+"""Strategy framework package.
 
-__all__ = [
-    'BaseStrategy',
-    'load_strategy',
-]
+Strategy authors must import the stable public surface from :mod:`strategies.api`.
+Framework internals import the owning submodule directly.
+"""
+
+__all__: tuple[str, ...] = ()

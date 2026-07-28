@@ -4,8 +4,8 @@ import os
 
 import pytest
 
-from core.strategy_spec import get_strategy_spec
-from strategies import load_strategy
+from strategies.spec import get_strategy_spec
+from strategies.api import load_strategy
 
 
 pytestmark = pytest.mark.unit

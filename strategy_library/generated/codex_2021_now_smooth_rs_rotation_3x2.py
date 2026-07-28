@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.templates.runtime import create_template_runtime
+from strategies.api import create_template_runtime
 from strategy_library.generated._codex_2021_now_research_kernel import (
     StrategyParams,
     entry_exit,

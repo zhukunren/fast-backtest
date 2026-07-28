@@ -19,8 +19,8 @@ from backtest.netvalue.positions import add_position_and_returns_cash, build_pos
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-from strategies.base import BaseStrategy
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
+from strategies.api import BaseStrategy
 
 
 class RegressionStrategy(BaseStrategy):

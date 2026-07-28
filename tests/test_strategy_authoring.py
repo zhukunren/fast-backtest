@@ -5,6 +5,7 @@ import json
 import pprint
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -17,12 +18,24 @@ from strategies.authoring import (
     scaffold_strategy,
 )
 from strategies.authoring import scaffold as scaffold_module
+from strategies.api import (
+    AdvancedStrategySpec,
+    AuxiliaryDataSpec,
+    ReferenceSeriesSpec,
+    load_strategy_descriptor,
+    resolve_strategy_requirements,
+)
 
 
 pytestmark = pytest.mark.unit
 
 
 EXPECTED_CAPABILITIES = {
+    "cross_section_transforms",
+    "point_in_time_data",
+    "portfolio_construction",
+    "position_policy",
+    "reference_series",
     "research_contract",
     "time_series_rules",
     "extra_price_columns",
@@ -36,6 +49,8 @@ EXPECTED_CAPABILITIES = {
     "drawdown_risk",
     "panel_features",
     "panel_signals",
+    "target_weight_decision",
+    "typed_parameters",
 }
 
 
@@ -169,6 +184,14 @@ def test_capability_registry_is_versioned_machine_readable_and_sorted() -> None:
     assert "panel.use_signal_hook=true" in panel_prerequisites
     assert "use_panel_signal_hook=1" in panel_prerequisites
     assert "full price-panel source" in panel_prerequisites
+    for capability_id in ("point_in_time_data", "reference_series"):
+        advanced_data = capability_payload(capability_id)
+        assert advanced_data["requires_full_panel"] is True
+        assert advanced_data["accepted_panel_sources"] == [
+            "auto",
+            "parquet",
+            "summary_table",
+        ]
     breadth = capability_payload("market_breadth")
     assert breadth["author_hooks"] == ["market_feature_sources"]
     assert "build_market_features" in breadth["framework_surfaces"]
@@ -184,6 +207,47 @@ def test_capability_registry_is_versioned_machine_readable_and_sorted() -> None:
     assert "normal, warning, danger, lock" in " ".join(
         capability_payload("drawdown_risk")["prerequisites"]
     )
+
+
+@pytest.mark.parametrize(
+    ("advanced", "capability", "stage"),
+    [
+        (
+            AdvancedStrategySpec(
+                auxiliary_data=(
+                    AuxiliaryDataSpec(dataset="fundamentals", fields=("roe",)),
+                ),
+            ),
+            "point_in_time_data",
+            "point_in_time_data",
+        ),
+        (
+            AdvancedStrategySpec(
+                reference_series=(
+                    ReferenceSeriesSpec(name="benchmark", symbol="000300.SH"),
+                ),
+            ),
+            "reference_series",
+            "reference_series_injection",
+        ),
+    ],
+)
+def test_declared_data_inputs_require_full_panel(
+    advanced: AdvancedStrategySpec,
+    capability: str,
+    stage: str,
+) -> None:
+    requirements = resolve_strategy_requirements(
+        spec=SimpleNamespace(),
+        strategy=SimpleNamespace(),
+        meta={},
+        advanced_spec=advanced,
+    )
+
+    assert requirements.requires_full_panel is True
+    assert requirements.accepted_panel_sources == ("auto", "parquet", "summary_table")
+    assert capability in requirements.capabilities
+    assert stage in requirements.execution_stages
 
 
 def test_capability_resolution_applies_defaults_dependencies_and_preconditions() -> None:
@@ -202,6 +266,15 @@ def test_capability_resolution_applies_defaults_dependencies_and_preconditions()
         "time_series_rules",
     )
     assert capability_payload("panel_signals")["depends_on"] == []
+    assert resolve_capabilities(
+        "panel",
+        ("cross_section_transforms",),
+        excluded=("panel_features",),
+    ) == (
+        "cross_section_transforms",
+        "panel_signals",
+        "time_series_rules",
+    )
     assert resolve_capabilities("factor", "market_rank,nav_risk") == (
         "market_rank",
         "nav_risk",
@@ -221,6 +294,12 @@ def test_capability_resolution_applies_defaults_dependencies_and_preconditions()
         )
     with pytest.raises(ValueError, match="required authoring capabilities"):
         resolve_capabilities("rule", excluded=("time_series_rules",))
+    with pytest.raises(ValueError, match="requires excluded dependency"):
+        resolve_capabilities(
+            "panel",
+            ("cross_section_transforms",),
+            excluded=("panel_signals",),
+        )
 
 
 def test_scaffold_validates_name_path_and_refuses_implicit_overwrite(
@@ -268,7 +347,7 @@ def test_scaffold_profiles_are_neutral_and_use_fixed_runtime(
 
     ast.parse(source)
     assert profile_token in source
-    assert "from strategies.templates.runtime import create_template_runtime" in source
+    assert "from strategies.api import create_template_runtime" in source
     assert "_RUNTIME = create_template_runtime(" in source
     assert "Strategy = _RUNTIME.create_strategy_class(" in source
     assert "__REQUIRED__" in source
@@ -290,7 +369,7 @@ def test_scaffold_profiles_are_neutral_and_use_fixed_runtime(
     assert re.search(r"\b\d{4}-\d{2}-\d{2}\b", source) is None
 
     if profile == "panel":
-        assert "from trading.signal_guardrails import finalize_signals" in source
+        assert "from strategies.api import finalize_signals" in source
         assert "return finalize_signals(out, buy_cond, sell_cond)" in source
         assert "build_panel_features=build_panel_features" in source
         assert "build_panel_signals=build_panel_signals" in source
@@ -491,8 +570,103 @@ def test_panel_scaffold_can_select_one_independent_panel_hook(
         assert "finalize_signals" not in source
         assert "build_panel_signals=build_panel_signals" not in source
     else:
-        assert "from trading.signal_guardrails import finalize_signals" in source
+        assert "from strategies.api import finalize_signals" in source
         assert "build_panel_features=build_panel_features" not in source
+
+
+def test_advanced_scaffold_is_public_api_only_and_loads_as_descriptor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested = (
+        "cross_section_transforms",
+        "point_in_time_data",
+        "position_policy",
+        "reference_series",
+        "target_weight_decision",
+        "typed_parameters",
+    )
+    result, path, _ = _scaffold(
+        tmp_path,
+        monkeypatch,
+        "advanced_panel_contract",
+        profile="panel",
+        capabilities=requested,
+    )
+    source = path.read_text(encoding="utf-8")
+    ast.parse(source)
+    meta = _literal_assignment(source, "STRATEGY_META")
+
+    assert "from strategies.api import create_template_runtime" in source
+    assert "from strategies.api import finalize_signals, resolve_declared_parameters" in source
+    assert "PARAMETERS = resolve_declared_parameters(STRATEGY_META)" in source
+    assert "def build_target_weights(context):" in source
+    assert "build_target_weights=build_target_weights" in source
+    assert "build_panel_signals=build_panel_signals" in source
+    assert "strategies.factory" not in source
+    assert "strategies.templates.runtime" not in source
+    assert "strategies.base" not in source
+    assert "fallback" not in source.casefold()
+    assert meta["strategy_parameter_specs"]["lookback"]["type"] == "int"
+    assert meta["portfolio_construction"]["mode"] == "fixed_weight"
+    assert {
+        "cross_section_transforms",
+        "panel_signals",
+        "portfolio_construction",
+        *requested,
+    } <= set(result["manifest"]["capabilities"])
+
+    meta["hypothesis"] = "Advanced contract parsing fixture."
+    meta["auxiliary_data_specs"] = [
+        {
+            "dataset": "fundamentals",
+            "fields": ["roe"],
+            "key_columns": ["stock_code"],
+            "available_at_column": "available_at",
+            "available_at_output_col": "fundamentals_available_at",
+            "join_policy": "asof_backward",
+            "required": True,
+        }
+    ]
+    meta["reference_series_specs"] = [
+        {
+            "name": "benchmark",
+            "symbol": "000300.SH",
+            "fields": ["close"],
+            "output_prefix": "benchmark_",
+            "join_policy": "asof_backward",
+        }
+    ]
+    meta["cross_section_transform_specs"] = [
+        {
+            "source_col": "candidate_priority",
+            "output_col": "candidate_rank",
+            "method": "pct_rank",
+            "ascending": False,
+        }
+    ]
+    meta["position_policy"] = {
+        "min_hold_days": 1,
+        "max_hold_days": 20,
+        "stop_loss_return": -0.10,
+        "take_profit_return": 0.20,
+        "trailing_drawdown": -0.08,
+        "cooldown_after_exit_days": 2,
+    }
+    meta["strategy_parameter_specs"]["lookback"]["description"] = "Rolling lookback"
+    completed = _replace_literal_assignment(source, "STRATEGY_META", meta)
+    path.write_text(completed, encoding="utf-8")
+    monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
+
+    descriptor = load_strategy_descriptor(str(path))
+
+    assert descriptor.parameters == {"lookback": 20}
+    assert descriptor.advanced.auxiliary_data[0].dataset == "fundamentals"
+    assert descriptor.advanced.reference_series[0].symbol == "000300.SH"
+    assert descriptor.advanced.cross_section_transforms[0].output_col == "candidate_rank"
+    assert descriptor.advanced.position_policy.max_hold_days == 20
+    assert descriptor.advanced.portfolio_construction.mode == "fixed_weight"
+    assert "build_target_weights" in descriptor.hooks
 
 
 def test_market_features_stay_disabled_without_rank_or_breadth(

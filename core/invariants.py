@@ -12,6 +12,7 @@ from core.exceptions import DataValidationError
 
 _PRICE_KEY_COLUMNS = ("trade_date", "stock_code")
 _PRICE_VALUE_COLUMNS = ("open", "high", "low", "close", "volume")
+PANEL_SORTED_ATTR = "_sorted_stock_code_trade_date"
 
 
 @dataclass(frozen=True, slots=True)

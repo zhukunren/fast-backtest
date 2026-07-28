@@ -16,7 +16,7 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
 from config import get_config
 from core.execution_policy import ExecutionPolicy, get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.net_value_merge import (
     make_trading_df as _make_trading_df,
     merge_options as _merge_options,

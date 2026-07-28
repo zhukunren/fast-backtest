@@ -279,6 +279,35 @@ def _load_runtime_deps():
 def _metrics_from_result(result: Any) -> dict[str, Any]:
     if result is None:
         return {}
+    payload = getattr(result, "payload", None)
+    payload_metrics = getattr(payload, "metrics", None)
+    if payload_metrics is not None:
+        request = getattr(result, "request", None)
+        final_net_value = getattr(payload_metrics, "final_net_value", None)
+        return {
+            "mode": getattr(request, "mode", ""),
+            "final_net_value": final_net_value,
+            "cum_return": (
+                None
+                if final_net_value is None
+                else float(final_net_value) - 1.0
+            ),
+            "max_drawdown": getattr(payload_metrics, "max_drawdown", None),
+            "signal_stock_count": getattr(request, "signal_stock_count", 0),
+            "duration_sec": getattr(result, "duration_sec", None),
+            "actual_segment_trade_count": getattr(
+                payload_metrics, "actual_segment_trade_count", 0
+            ),
+            "actual_segment_avg_trade_return": getattr(
+                payload_metrics, "actual_segment_avg_trade_return", 0.0
+            ),
+            "actual_segment_win_rate": getattr(
+                payload_metrics, "actual_segment_win_rate", 0.0
+            ),
+            "stage_timings_sec": dict(
+                getattr(result, "timings_sec", {}) or {}
+            ),
+        }
     final_net_value = getattr(result, "final_net_value", None)
     cum_return = None if final_net_value is None else float(final_net_value) - 1.0
     stage_timings = {}
@@ -298,13 +327,12 @@ def _metrics_from_result(result: Any) -> dict[str, Any]:
     }
 
 
-def _strategy_spec_from_strategy(strategy: Any) -> dict[str, Any]:
-    if strategy is None:
+def _strategy_spec_from_descriptor(descriptor: Any) -> dict[str, Any]:
+    if descriptor is None:
         return {}
     try:
-        from core.strategy_spec import get_strategy_runtime_specs
-
-        spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
+        spec = descriptor.spec
+        risk_cfg = descriptor.risk_control
         payload = spec.to_dict() if callable(getattr(spec, "to_dict", None)) else _json_safe(spec)
         payload["risk_control"] = risk_cfg.to_dict() if callable(getattr(risk_cfg, "to_dict", None)) else _json_safe(risk_cfg)
         return payload
@@ -312,8 +340,8 @@ def _strategy_spec_from_strategy(strategy: Any) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
-def _contract_check_from_strategy(strategy: Any, *, strict: bool) -> dict[str, Any]:
-    if strategy is None:
+def _contract_check_from_descriptor(descriptor: Any, *, strict: bool) -> dict[str, Any]:
+    if descriptor is None:
         return {
             "ok": False,
             "status": "fail",
@@ -321,16 +349,15 @@ def _contract_check_from_strategy(strategy: Any, *, strict: bool) -> dict[str, A
             "issues": [
                 {
                     "severity": "error",
-                    "code": "strategy_unavailable",
-                    "message": "Strategy object is unavailable; contract cannot be validated.",
+                    "code": "strategy_descriptor_unavailable",
+                    "message": "Strategy descriptor is unavailable; contract cannot be validated.",
                 }
             ],
         }
     try:
-        from core.strategy_spec import get_strategy_runtime_specs, validate_strategy_contract
+        from strategies.api import validate_strategy_contract
 
-        spec, _risk_cfg = get_strategy_runtime_specs(module=strategy)
-        return validate_strategy_contract(spec, strict=bool(strict))
+        return validate_strategy_contract(descriptor.spec, strict=bool(strict))
     except Exception as exc:
         return {
             "ok": False,
@@ -1050,12 +1077,12 @@ def _run_agent_strategy_backtest_once(
 
     result = getattr(outcome, "result", None)
     ctx = getattr(outcome, "ctx", None)
-    strategy = getattr(outcome, "strategy", None)
+    descriptor = getattr(ctx, "strategy_descriptor", None)
     metrics = _metrics_from_result(result)
-    strategy_spec = _strategy_spec_from_strategy(strategy)
+    strategy_spec = _strategy_spec_from_descriptor(descriptor)
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
-    contract_check = _contract_check_from_strategy(
-        strategy,
+    contract_check = _contract_check_from_descriptor(
+        descriptor,
         strict=bool(strict_contract or promotion_mode),
     )
     runtime_meta = _runtime_meta_from_ctx(ctx)

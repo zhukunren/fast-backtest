@@ -9,8 +9,6 @@ import pytest
 
 from core.exceptions import DataValidationError, StrategyError
 from data.market_panel import (
-    _build_panel_features_if_available,
-    _build_panel_signals_if_available,
     _normalize_panel_frame,
     _panel_manifest_path,
     _read_parquet_with_pyarrow_dataset,
@@ -22,6 +20,10 @@ from data.market_panel import (
     read_price_panel_from_parquet,
     split_panel_by_stock,
     summary_table_from_env,
+)
+from strategies.api import (
+    apply_panel_features as _apply_panel_features,
+    apply_panel_signals as _apply_panel_signals,
 )
 
 
@@ -334,9 +336,10 @@ def test_build_panel_features_hook_runs_before_split() -> None:
         )
         return out
 
-    enriched = _build_panel_features_if_available(
+    enriched = _apply_panel_features(
         panel,
         strategy=SimpleNamespace(build_panel_features=_build_panel_features),
+        normalize_panel=_normalize_panel_frame,
     )
     split = split_panel_by_stock(enriched)
 
@@ -377,10 +380,11 @@ def test_build_panel_features_hook_rejects_missing_keys() -> None:
     def _bad_hook(raw: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame({"close": [1.0]})
 
-    with pytest.raises(StrategyError, match="trade_date/stock_code"):
-        _build_panel_features_if_available(
+    with pytest.raises(StrategyError, match="missing key columns"):
+        _apply_panel_features(
             pd.DataFrame({"trade_date": ["20240102"], "stock_code": ["AAA.SZ"]}),
             strategy=SimpleNamespace(build_panel_features=_bad_hook),
+            normalize_panel=_normalize_panel_frame,
         )
 
 
@@ -395,9 +399,10 @@ def test_build_panel_features_hook_rejects_filtered_rows_and_rewritten_prices() 
     )
 
     with pytest.raises(StrategyError, match="preserve input row count"):
-        _build_panel_features_if_available(
+        _apply_panel_features(
             panel,
             strategy=SimpleNamespace(build_panel_features=lambda raw: raw.iloc[:1].copy()),
+            normalize_panel=_normalize_panel_frame,
         )
 
     def _rewrite_close(raw: pd.DataFrame) -> pd.DataFrame:
@@ -406,9 +411,10 @@ def test_build_panel_features_hook_rejects_filtered_rows_and_rewritten_prices() 
         return out
 
     with pytest.raises(StrategyError, match="preserve input OHLCV"):
-        _build_panel_features_if_available(
+        _apply_panel_features(
             panel,
             strategy=SimpleNamespace(build_panel_features=_rewrite_close),
+            normalize_panel=_normalize_panel_frame,
         )
 
 
@@ -416,9 +422,10 @@ def test_build_panel_signals_hook_defers_signal_column_validation_to_engine() ->
     def _projection(raw: pd.DataFrame) -> pd.DataFrame:
         return raw.loc[:, ["trade_date", "stock_code"]].copy()
 
-    out = _build_panel_signals_if_available(
+    out = _apply_panel_signals(
         pd.DataFrame({"trade_date": ["20240102"], "stock_code": ["AAA.SZ"]}),
         strategy=SimpleNamespace(build_panel_signals=_projection),
+        normalize_panel=_normalize_panel_frame,
     )
 
     assert out is not None
@@ -440,9 +447,10 @@ def test_build_panel_signals_hook_accepts_raw_projection_and_preserves_rows() ->
         out["sell_signal_raw"] = [False, True]
         return out
 
-    out = _build_panel_signals_if_available(
+    out = _apply_panel_signals(
         panel,
         strategy=SimpleNamespace(build_panel_signals=_raw_projection),
+        normalize_panel=_normalize_panel_frame,
     )
 
     assert out is not None
@@ -450,19 +458,21 @@ def test_build_panel_signals_hook_accepts_raw_projection_and_preserves_rows() ->
     assert out["buy_signal_raw"].tolist() == [True, False]
 
     with pytest.raises(StrategyError, match="preserve input row count"):
-        _build_panel_signals_if_available(
+        _apply_panel_signals(
             panel,
             strategy=SimpleNamespace(
                 build_panel_signals=lambda raw: _raw_projection(raw).iloc[:1].copy()
             ),
+            normalize_panel=_normalize_panel_frame,
         )
 
     with pytest.raises(StrategyError, match="preserve input trade_date/stock_code"):
-        _build_panel_signals_if_available(
+        _apply_panel_signals(
             panel,
             strategy=SimpleNamespace(
                 build_panel_signals=lambda raw: _raw_projection(raw.iloc[::-1])
             ),
+            normalize_panel=_normalize_panel_frame,
         )
 
     def _rewrite_projected_close(raw: pd.DataFrame) -> pd.DataFrame:
@@ -471,9 +481,10 @@ def test_build_panel_signals_hook_accepts_raw_projection_and_preserves_rows() ->
         return projected
 
     with pytest.raises(StrategyError, match="preserve input OHLCV"):
-        _build_panel_signals_if_available(
+        _apply_panel_signals(
             panel,
             strategy=SimpleNamespace(build_panel_signals=_rewrite_projected_close),
+            normalize_panel=_normalize_panel_frame,
         )
 
 
@@ -481,7 +492,7 @@ def test_build_panel_signals_hook_normalizes_result() -> None:
     def _hook(raw: pd.DataFrame) -> pd.DataFrame:
         return raw.assign(direction=["buy", ""])
 
-    out = _build_panel_signals_if_available(
+    out = _apply_panel_signals(
         pd.DataFrame(
             {
                 "trade_date": ["20240103", "20240102"],
@@ -489,6 +500,7 @@ def test_build_panel_signals_hook_normalizes_result() -> None:
             }
         ),
         strategy=SimpleNamespace(build_panel_signals=_hook),
+        normalize_panel=_normalize_panel_frame,
     )
 
     assert out is not None

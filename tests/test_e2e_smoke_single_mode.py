@@ -91,17 +91,17 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             from backtest.result import SinglePayload
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
-            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-            from strategies import load_strategy
+            from strategies.api import load_strategy_descriptor
 
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {"mysql.daily_fields": ()},
             )
-            strategy = load_strategy(cfg.strategy.module)
-            spec = get_strategy_spec(module=strategy)
+            descriptor = load_strategy_descriptor(cfg.strategy.module)
+            strategy = descriptor.strategy
+            spec = descriptor.spec
             execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config(module=strategy)
+            risk_cfg = descriptor.risk_control
 
             result = run_backtest(
                 "20250102",
@@ -112,6 +112,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
                 strategy=strategy,
+                strategy_descriptor=descriptor,
             )
             payload = result.payload
             merged_df = payload.frame if isinstance(payload, SinglePayload) else None

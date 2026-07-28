@@ -48,11 +48,10 @@ from core.caching.shared_price_cache import SharedPriceFrameCache
 from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
 from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
-from core.strategy_spec import get_strategy_runtime_specs
 from backtest.engine_batch_worker import _suppress_strategy_module_warnings
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload
-from strategies import load_strategy
+from strategies.api import load_strategy_descriptor
 
 
 # ===== 用户配置区域 =====
@@ -702,10 +701,11 @@ def run_one(
 
                 with _suppress_strategy_module_warnings(module):
                     try:
-                        strategy = load_strategy(module)
+                        descriptor = load_strategy_descriptor(module)
+                        strategy = descriptor.strategy
                     except Exception as e:
                         meta = _write_metadata(
-                            extra={"status": "load_failed", "reason": f"load_strategy: {e}"},
+                            extra={"status": "load_failed", "reason": f"load_strategy_descriptor: {e}"},
                         )
                         return _strategy_result(
                             status="load_failed",
@@ -713,17 +713,8 @@ def run_one(
                             error=str(e),
                         )
 
-                    try:
-                        spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
-                    except Exception as e:
-                        meta = _write_metadata(
-                            extra={"status": "config_failed", "reason": f"get_strategy_runtime_specs: {e}"},
-                        )
-                        return _strategy_result(
-                            status="config_failed",
-                            duration=time.time() - t0,
-                            error=str(e),
-                        )
+                    spec = descriptor.spec
+                    risk_cfg = descriptor.risk_control
                     if runtime_options.write_running_metadata:
                         meta = _write_metadata(
                             strategy_meta=spec,
@@ -743,6 +734,7 @@ def run_one(
                             price_cache=price_cache,
                             stock_code_list=stock_code_list,
                             strategy=strategy,
+                            strategy_descriptor=descriptor,
                             logger=logger,
                             run_id=run_id,
                         )

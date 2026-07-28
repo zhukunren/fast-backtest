@@ -12,7 +12,7 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_metric, log_warn
 from core.output_utils import should_write_outputs
-from core.strategy_protocol import StrategyLike, TradeFunction
+from strategies.protocol import StrategyLike, TradeFunction
 
 from backtest.context import BacktestContext, create_backtest_context
 from backtest.decisions import DecisionIdentity, MarketDataView, SignalDecision, SignalDecisionArtifacts
@@ -135,7 +135,7 @@ class BacktestOrchestrator:
     def run(self) -> RunResult:
         started_at = time.time()
         self._log_run_header()
-        self._write_strategy_spec()
+        self._write_strategy_contract()
         if self.mode == "single":
             result = self._run_single()
         elif self._engine_registration.decision_kind == "target_weight":
@@ -503,16 +503,20 @@ class BacktestOrchestrator:
             self.logger,
         )
 
-    def _write_strategy_spec(self) -> None:
+    def _write_strategy_contract(self) -> None:
         if not self.write_outputs or self.ctx.spec is None:
             return
-        from core.strategy_spec import write_strategy_spec
+        descriptor = self.ctx.strategy_descriptor
+        if descriptor is None:
+            raise DataValidationError(
+                "strategy output requires the loaded strategy descriptor"
+            )
+        from strategies.spec import write_complete_strategy_spec
 
         Path(self.cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
-        write_strategy_spec(
+        write_complete_strategy_spec(
             Path(self.cfg.paths.signal_data) / "strategy_spec.json",
-            self.ctx.spec,
-            risk_cfg=self.ctx.risk_cfg,
+            descriptor.contract,
         )
 
     def _print_backtest_summary_stats(self, items: list[object]) -> None:
@@ -556,6 +560,8 @@ def run_backtest(
     stock_code_list: list[str] | tuple[str, ...] | None = None,
     universe_resolution=None,
     strategy: StrategyLike | None = None,
+    strategy_descriptor=None,
+    strategy_data_inputs=None,
     logger=None,
     run_id: str | None = None,
     defer_artifact_publish: bool = False,
@@ -570,6 +576,8 @@ def run_backtest(
         stock_code_list=tuple(stock_code_list) if stock_code_list is not None else None,
         universe_resolution=universe_resolution,
         strategy=strategy,
+        strategy_descriptor=strategy_descriptor,
+        strategy_data_inputs=strategy_data_inputs,
         logger=logger,
         run_id=run_id,
         defer_artifact_publish=defer_artifact_publish,

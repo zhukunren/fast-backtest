@@ -8,9 +8,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.factory import create_strategy_class
-from strategies.templates.guardrails import apply_guardrails
-from trading.signal_guardrails import preprocess_ohlcv
+from strategies.api import create_strategy_class, preprocess_ohlcv
+from strategies.api import apply_guardrails
 
 
 STRATEGY_META = {

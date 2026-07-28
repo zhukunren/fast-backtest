@@ -18,7 +18,7 @@ pytestmark = pytest.mark.unit
 
 
 GOOD_STRATEGY_SOURCE = '''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {
     "name": "agent_demo",
@@ -58,6 +58,16 @@ def _patch_roots(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(agent_strategy_backtest, "ROOT", tmp_path)
     monkeypatch.setattr(agent_strategy_backtest, "GENERATED_DIR", tmp_path / "strategy_library" / "generated")
     monkeypatch.setattr(agent_strategy_backtest, "DEFAULT_OUTPUT_ROOT", tmp_path / "output" / "agent_strategy_runs")
+
+
+def _descriptor_for(strategy):
+    from strategies.api import get_strategy_risk_config, get_strategy_spec
+
+    return SimpleNamespace(
+        strategy=strategy,
+        spec=get_strategy_spec(module=strategy),
+        risk_control=get_strategy_risk_config(module=strategy),
+    )
 
 
 def test_agent_strategy_backtest_rejects_non_generated_strategy_by_default(tmp_path, monkeypatch) -> None:
@@ -413,6 +423,8 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
         return SimpleNamespace()
 
     def _fake_run(base_cfg, overrides, raw_print, print_summary):
+        strategy = _FakeStrategy()
+        descriptor = _descriptor_for(strategy)
         seen["base_cfg"] = base_cfg
         seen["overrides"] = dict(overrides)
         assert print_summary is False
@@ -493,8 +505,9 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
                         "experiments_jsonl": str(run_meta_dir / "experiments.jsonl"),
                     },
                 },
+                strategy_descriptor=descriptor,
             ),
-            strategy=_FakeStrategy(),
+            strategy=strategy,
             result=_FakeResult(),
         )
 
@@ -622,6 +635,10 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
         return SimpleNamespace(reload=reload)
 
     def _fake_run(*args, **kwargs):
+        descriptor = SimpleNamespace(
+            spec=SimpleNamespace(to_dict=lambda: {}),
+            risk_control=SimpleNamespace(to_dict=lambda: {}),
+        )
         return SimpleNamespace(
             ctx=SimpleNamespace(
                 run_id="promotion-run",
@@ -631,13 +648,14 @@ def test_promotion_runtime_contract_controls_result_and_artifacts(
                     "audit": {"status": "pass"},
                     "robustness": {"status": "pass"},
                 },
+                strategy_descriptor=descriptor,
             ),
             strategy=object(),
             result=result_payload,
         )
 
     monkeypatch.setattr(agent_strategy_backtest, "run_static_check", _promotion_static_check)
-    monkeypatch.setattr(agent_strategy_backtest, "_contract_check_from_strategy", _contract_check)
+    monkeypatch.setattr(agent_strategy_backtest, "_contract_check_from_descriptor", _contract_check)
     monkeypatch.setattr(
         agent_strategy_backtest,
         "_load_runtime_deps",
@@ -697,7 +715,8 @@ def test_agent_strategy_backtest_strict_contract_rejects_legacy_meta() -> None:
         }
     )
 
-    contract_check = agent_strategy_backtest._contract_check_from_strategy(strategy, strict=True)
+    descriptor = _descriptor_for(strategy)
+    contract_check = agent_strategy_backtest._contract_check_from_descriptor(descriptor, strict=True)
     suggestion = agent_strategy_backtest._derive_iteration_suggestion(
         runtime_ok=True,
         objective={"passed": True, "unmet": []},

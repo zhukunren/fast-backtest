@@ -12,9 +12,11 @@ from core.caching.runtime_cache import create_runtime_cache
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
 from backtest.engines import ENGINE_REGISTRY
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-from strategies import load_strategy
-from strategies.strategy_loader import import_strategy_module
+from strategies.api import (
+    RuntimeEnvironment,
+    load_strategy_descriptor,
+    preflight_strategy_requirements,
+)
 
 from .console import WarningCollector
 from .runtime import RuntimeContext
@@ -201,20 +203,13 @@ class RuntimeBootstrapService:
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
-            import_strategy_module(
-                ctx.cfg.strategy.module,
-                reload_module=True,
-            )
-        except Exception as exc:
-            _emit_strategy_load_failure(ctx, exc, stage="import")
-            return None
-
-        try:
-            strategy = load_strategy(
+            descriptor = load_strategy_descriptor(
                 ctx.cfg.strategy.module,
                 engine="v1",
-                reload_module=False,
+                reload_module=True,
             )
+            ctx.strategy_descriptor = descriptor
+            strategy = descriptor.strategy
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as exc:
@@ -222,15 +217,39 @@ class RuntimeBootstrapService:
             return None
 
     def log_strategy_contract(self, ctx: RuntimeContext, strategy):
-        spec = get_strategy_spec(module=strategy)
-        risk_cfg = None
-        try:
-            risk_cfg = get_strategy_risk_config(module=strategy)
-            _warn_risk_threshold_order(ctx, risk_cfg)
-        except Exception:
-            ctx.logger.exception("risk_control_config_invalid error")
-            raise
+        descriptor = ctx.strategy_descriptor
+        if descriptor is None or descriptor.strategy is not strategy:
+            raise RuntimeError("strategy descriptor is unavailable for the loaded strategy")
+        spec = descriptor.spec
+        risk_cfg = descriptor.risk_control
+        panel = getattr(ctx.cfg, "panel", None)
+        runtime_environment = RuntimeEnvironment(
+            engine="v1",
+            panel_source=str(getattr(panel, "source", "off") or "off")
+            .strip()
+            .casefold(),
+            overrides={
+                "panel": {
+                    "use_signal_hook": bool(
+                        getattr(panel, "use_signal_hook", False)
+                    )
+                }
+            },
+            supported_capabilities=frozenset({"cross_section_transforms"}),
+        )
+        ctx.strategy_runtime_requirements = preflight_strategy_requirements(
+            spec=spec,
+            strategy=strategy,
+            advanced_spec=descriptor.advanced,
+            runtime=runtime_environment,
+        )
+        _warn_risk_threshold_order(ctx, risk_cfg)
 
         self.print_info(ctx, _strategy_contract_summary(spec))
-        ctx.logger.info("strategy_loaded run_id=%s module=%s", ctx.run_id, ctx.cfg.strategy.module)
+        ctx.logger.info(
+            "strategy_loaded run_id=%s module=%s contract_hash=%s",
+            ctx.run_id,
+            ctx.cfg.strategy.module,
+            descriptor.contract_hash,
+        )
         return spec, risk_cfg

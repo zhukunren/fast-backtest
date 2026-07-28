@@ -116,14 +116,14 @@ Codex 可以自由添加导入、常量、函数、类、指标、统计逻辑�
 
 新模板不包含 Alpha 公式、操作流程、promotion、campaign、hash、editable zone 或复杂度预算。
 
-旧方案使用 `strategies/templates/template_legacy_1268.py`。该文件从
-`d840205:strategies/templates/template.py` 原样恢复，在比较期间保持不变，实验结束后也不自动删除。
+高上下文方案使用 `strategies/templates/template_legacy_1268.py`。该文件保留历史名称，但已在原始
+恢复版上校正当前工具、限制、开关和迭代合同；历史版本仍可从 commit/blob 精确恢复。
 
 `template.py` 继续作为当前可运行参考和回归夹具，不进入主要新旧 A/B。
 
 ## 6. 新旧 A/B
 
-A 组使用 1,268 行旧模板，B 组使用新简化模板。两组固定：
+A 组使用优化后的高上下文长模板，B 组使用简洁渐进披露模板。两组固定：
 
 - Codex 模型和 reasoning 配置
 - 基础 commit
@@ -151,8 +151,8 @@ syntax、security、loader、signal alignment 等固定失败夹具属于工程�
 
 ### Phase 0：固定资产
 
-- 保留并纳入可恢复基线：`iterative_template.py`、`template_legacy_1268.py` 和本计划。
-- 不修改或删除旧模板。
+- 保留 `iterative_template.py`、优化后的 `template_legacy_1268.py`、原始 legacy blob 和本计划。
+- 每次 A/B 开始时冻结两组输入；允许在不同实验批次之间显式升级模板。
 
 ### Phase 1：默认操作合同
 
@@ -189,7 +189,7 @@ syntax、security、loader、signal alignment 等固定失败夹具属于工程�
 - `strategies/templates/ITERATIVE_TEMPLATE_DESIGN.md`
 - `strategies/templates/README.md`
 - `strategies/templates/AI_STRATEGY_CONTRACT.md`
-- `strategies/templates/template_legacy_1268.py`，仅保留和验证，不修改
+- `strategies/templates/template_legacy_1268.py`，高上下文 A/B 组
 - `tests/test_strategy_template_contract.py`
 
 ## 9. 完成定义
@@ -212,7 +212,7 @@ syntax、security、loader、signal alignment 等固定失败夹具属于工程�
 
 - `iterative_template.py`：compile、import、Ruff 和 draft authoring check 通过。
 - 定向回归：`68 passed`，覆盖 authoring、模板合同和审计入口。
-- `template_legacy_1268.py`：物理行数为 `1268`，Git blob 为
-  `fe9eb189cb89a2889a956cc64a71bd2760ccb5f0`，与历史版本一致。
+- `template_legacy_1268.py` 的原始恢复基线为 1,268 行，Git blob 为
+  `fe9eb189cb89a2889a956cc64a71bd2760ccb5f0`；当前高上下文组在该基线上继续优化。
 - `python tools/perf_smoke.py`：通过；compare `0.051s`，baseline `0.054s`，RSS `91.3 MiB`。
 - 未修改热路径，因此按计划未运行 `hotpath_smoke.py`。

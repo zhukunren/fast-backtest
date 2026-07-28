@@ -207,7 +207,7 @@ _SPECS = (
     ArtifactSpec("single_price", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("stock_data/{stock_code}_data.csv"), "optional_one"),
     ArtifactSpec("single_signal", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("signal_data/{stock_code}_signal.csv"), "optional_one"),
     ArtifactSpec("single_trades", "backtest.reporting", ARTIFACT_SCHEMA_VERSION, "backtest.reporting.single_stock_outputs", _GENERATION_READER, "immutable_copy", "CSV", _template("trade_data/{stock_code}_trades.csv"), "optional_one"),
-    ArtifactSpec("strategy_spec", "core.strategy_spec", ARTIFACT_SCHEMA_VERSION, "core.strategy_spec", _GENERATION_READER, "immutable_copy", "JSON", _exact("signal_data/strategy_spec.json"), "optional_one"),
+    ArtifactSpec("strategy_spec", "strategies.spec", ARTIFACT_SCHEMA_VERSION, "strategies.spec", _GENERATION_READER, "immutable_copy", "JSON", _exact("signal_data/strategy_spec.json"), "optional_one"),
     ArtifactSpec("trading_frames", "backtest.result", ARTIFACT_SCHEMA_VERSION, _REPORTING_WRITER, _GENERATION_READER, "immutable_copy", "CSV", _template("return_date/{frame_name}.csv"), "many"),
     ArtifactSpec("web_cache_daily_holdings", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/daily_holdings.json"), "optional_one"),
     ArtifactSpec("web_cache_market_state", "web.strategy_library", ARTIFACT_SCHEMA_VERSION, _WEB_CACHE_WRITER, _WEB_CACHE_READER, "immutable_copy", "JSON", _exact("cache/market_state.json"), "optional_one"),

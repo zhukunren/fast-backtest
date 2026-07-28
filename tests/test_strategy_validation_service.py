@@ -36,7 +36,7 @@ pytestmark = pytest.mark.integration
 
 def _strict_generated_strategy_source(name: str = "sealed") -> str:
     return f'''
-from strategies.factory import create_strategy_class
+from strategies.api import create_strategy_class
 
 STRATEGY_META = {{
     "name": {name!r},
@@ -86,6 +86,13 @@ def _promotion_protocol() -> StrategyValidationProtocol:
 
 
 def _promotion_session(*, strategy, tmp_path: Path):
+    from strategies.api import get_strategy_risk_config, get_strategy_spec
+
+    descriptor = SimpleNamespace(
+        strategy=strategy,
+        spec=get_strategy_spec(module=strategy),
+        risk_control=get_strategy_risk_config(module=strategy),
+    )
     result = curve_result(
         equity_curve=pd.DataFrame(
             {
@@ -110,6 +117,7 @@ def _promotion_session(*, strategy, tmp_path: Path):
                     "git": {"commit": "d" * 40, "dirty": False},
                 },
                 tag_log_path=tmp_path / "promotion.log",
+                strategy_descriptor=descriptor,
             ),
         )
 

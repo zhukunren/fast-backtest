@@ -69,6 +69,7 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
     sort_column = "factor_value" if profile == "factor" else "candidate_priority"
     required_fields = list(_BASE_FIELDS)
     meta: dict[str, Any] = {
+        "strategy_contract_version": "1.0",
         "name": name,
         "hypothesis": "",
         "required_fields": required_fields,
@@ -181,6 +182,67 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
             }
         )
     meta["risk_control"] = risk
+
+    if "point_in_time_data" in selected:
+        meta["auxiliary_data_specs"] = [
+            {
+                "dataset": "__REQUIRED__",
+                "fields": ["__REQUIRED__"],
+                "key_columns": ["stock_code"],
+                "available_at_column": "available_at",
+                "available_at_output_col": "aux_available_at",
+                "join_policy": "asof_backward",
+                "required": True,
+            }
+        ]
+    if "reference_series" in selected:
+        meta["reference_series_specs"] = [
+            {
+                "name": "__REQUIRED__",
+                "symbol": "__REQUIRED__",
+                "fields": ["close"],
+                "output_prefix": "reference_",
+                "join_policy": "asof_backward",
+            }
+        ]
+    if "cross_section_transforms" in selected:
+        meta["cross_section_transform_specs"] = [
+            {
+                "source_col": "__REQUIRED__",
+                "output_col": "__REQUIRED__",
+                "method": "pct_rank",
+                "ascending": False,
+            }
+        ]
+    if "position_policy" in selected:
+        meta["position_policy"] = {
+            "min_hold_days": "__REQUIRED__",
+            "max_hold_days": "__REQUIRED__",
+            "stop_loss_return": "__REQUIRED__",
+            "take_profit_return": "__REQUIRED__",
+            "trailing_drawdown": "__REQUIRED__",
+            "cooldown_after_exit_days": "__REQUIRED__",
+        }
+    if "portfolio_construction" in selected:
+        meta["portfolio_construction"] = {
+            "mode": "fixed_weight" if "target_weight_decision" in selected else "top_n",
+            "rebalance_frequency": "daily",
+            "cash_buffer": 0.0,
+            "max_single_weight": None,
+            "max_turnover": None,
+            "normalize_weights": True,
+        }
+    if "typed_parameters" in selected:
+        meta["strategy_parameter_specs"] = {
+            "lookback": {
+                "type": "int",
+                "default": 20,
+                "min": 2,
+                "max": 500,
+                "description": "__REQUIRED__",
+            }
+        }
+        meta["runtime_parameters"] = {}
     return meta
 
 
@@ -292,6 +354,32 @@ def _literal(value: Any) -> str:
     return pprint.pformat(value, width=100, sort_dicts=False)
 
 
+def _advanced_hooks(selected: set[str]) -> str:
+    if "target_weight_decision" not in selected:
+        return ""
+    return '''def build_target_weights(context):
+    # <editable id="target_weight_decision">
+    raise NotImplementedError("__REQUIRED__: return symbol-to-target-weight mapping")
+    # </editable>'''
+
+
+def _extra_imports(selected: set[str]) -> str:
+    names: list[str] = []
+    if "panel_signals" in selected:
+        names.append("finalize_signals")
+    if "typed_parameters" in selected:
+        names.append("resolve_declared_parameters")
+    if not names:
+        return ""
+    return f"from strategies.api import {', '.join(names)}"
+
+
+def _parameter_binding(selected: set[str]) -> str:
+    if "typed_parameters" not in selected:
+        return ""
+    return "PARAMETERS = resolve_declared_parameters(STRATEGY_META)"
+
+
 def _read_skeleton(name: str) -> str:
     path = SKELETON_DIR / name
     return path.read_text(encoding="utf-8").rstrip()
@@ -309,16 +397,18 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         panel_wiring.append("    build_panel_features=build_panel_features,")
     if panel_signals_enabled:
         panel_wiring.append("    build_panel_signals=build_panel_signals,")
+    advanced_wiring = (
+        "    build_target_weights=build_target_weights,"
+        if "target_weight_decision" in selected
+        else ""
+    )
     replacements = {
         "{{PROFILE}}": profile,
         "{{REGISTRY_VERSION}}": REGISTRY_VERSION,
         "{{CAPABILITY_LIST}}": ", ".join(capabilities),
-        "{{EXTRA_IMPORTS}}": (
-            "from trading.signal_guardrails import finalize_signals"
-            if panel_signals_enabled
-            else ""
-        ),
+        "{{EXTRA_IMPORTS}}": _extra_imports(selected),
         "{{STRATEGY_META}}": _literal(_strategy_meta(name, profile, selected)),
+        "{{PARAMETER_BINDING}}": _parameter_binding(selected),
         "{{STRATEGY_SEMANTICS}}": _literal(_strategy_semantics(profile, selected)),
         "{{STRATEGY_DESCRIPTION}}": _literal(_strategy_description(selected)),
         "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
@@ -331,7 +421,9 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         ),
         "{{MARKET_HOOKS}}": _market_hooks(selected, profile),
         "{{TIMING_HOOKS}}": _timing_hooks(selected),
+        "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
         "{{PANEL_WIRING}}": "\n".join(panel_wiring) if panel_profile else "",
+        "{{ADVANCED_WIRING}}": advanced_wiring,
     }
     rendered = base
     for token, value in replacements.items():

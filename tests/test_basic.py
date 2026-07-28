@@ -86,11 +86,11 @@ def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
     from config import get_config  # noqa: F401
-    from core.strategy_spec import get_strategy_spec  # noqa: F401
+    from strategies.spec import get_strategy_spec  # noqa: F401
     from core.caching.runtime_cache import clear_runtime_cache  # noqa: F401
     import core.caching.runtime_cache as runtime_cache_module  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
-    from strategies import load_strategy, BaseStrategy  # noqa: F401
+    from strategies.api import BaseStrategy, load_strategy  # noqa: F401
     from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
     from backtest.orchestration import run_backtest  # noqa: F401
     print("   All imports OK!")
@@ -114,8 +114,8 @@ def test_strategy_loading() -> None:
     """测试策略加载"""
     print("3. Testing strategy loading...")
     from config import get_config
-    from strategies import load_strategy
-    from core.strategy_spec import get_strategy_spec
+    from strategies.api import load_strategy
+    from strategies.spec import get_strategy_spec
 
     with _with_local_test_env():
         cfg = get_config(reload=True)
@@ -151,7 +151,7 @@ def test_trade_function() -> None:
     """测试交易策略函数"""
     print("5. Testing trade function...")
     from data import read_ohlcv_from_mysql
-    from strategies import load_strategy
+    from strategies.api import load_strategy
 
     with _with_local_test_env():
         cfg = _get_local_test_cfg()

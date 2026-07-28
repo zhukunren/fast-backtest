@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from core.strategy_spec import get_strategy_spec
-from strategies import load_strategy
+from strategies.spec import get_strategy_spec
+from strategies.api import load_strategy
 
 MODULE_NAME = "strategy_library.generated.codex_2024_2026_qualified_reclaim_chase"
 

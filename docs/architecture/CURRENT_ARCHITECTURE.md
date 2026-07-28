@@ -63,7 +63,7 @@ main.py
 -> app.run_application()
 -> app.backtest_session_service.run_backtest_session()
 -> RuntimeBootstrapService
--> strategies.load_strategy()
+-> strategies.api.load_strategy()
 -> backtest.orchestration.run_backtest()
 -> BacktestOrchestrator
    -> SignalDecisionPipeline
