@@ -120,27 +120,26 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 ```
 
 硬红线不得恶化，普通修复也不得通过提高预算变绿。精确存量预算只在专门债务治理或正式 release
-对账时批量更新；普通产品改动和当前短工期 panel-only 计划不因偶然指标改善同步修改工具常量和本表。
+对账时批量更新；普通产品改动不因偶然指标改善同步修改工具常量和本表。
 
 ## 当前优先级
 
-2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划和无新增数据源质量
-改进计划均已完成，历史由 Git 保存，不恢复已完成计划。当前唯一活动计划为
-`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`，其范围固定为 manifest 现有 7 个产品的 Web
-curve/batch 与 publication-cache panel-only 切换，实际只迁移 4 个缺少 panel hooks 的策略。
+2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划、无新增数据源质量改进计划和
+`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` 均已完成，不恢复为活动计划。最后一项以 `DONE`
+关闭，范围固定为 manifest 现有 7 个产品的 Web curve/batch 与 publication-cache panel-only 切换，实际
+只迁移 4 个缺少 panel hooks 的策略。
 
-该短工期计划不承担 single/assess、额外 15 个 Web 目录、resolved config、全局 owner、cash/segments、
-前端、release-control、正式 evidence 或生产部署；也不维护工作包状态和逐提交精确棘轮。执行中发现的
-其他债务不自动进入当前计划。计划关闭后，作者模板、diagnostics one-shot、trade segments、typed cash 和
-窄 panel config 只能由用户逐项另行启动，不重开历史 V1 清债，也不纳入独立 V2/V3。
+该已关闭计划不承担 single/assess、额外 15 个 Web 目录、resolved config、全局 owner、cash/segments、
+前端、release-control、正式 evidence 或生产部署。作者模板、diagnostics one-shot、trade segments、
+typed cash 和窄 panel config 只能由用户逐项另行启动，不重开该计划或历史 V1 清债，也不纳入独立 V2/V3。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。
 
 ## 延期证据
 
-真实数据偏差审计、全市场容量、正式全引擎 A/B、配对 RSS、生产发布演练和券商成交校准均不属于当前
-短工期代码计划。现有离线 fixture 只用于避免明显代码回归，不构成生产容量或资金认证。
+真实数据偏差审计、全市场容量、正式全引擎 A/B、配对 RSS、生产发布演练和券商成交校准均不属于已关闭
+计划的完成条件。现有离线 fixture 只用于避免明显代码回归，不构成生产容量或资金认证。
 
 ## 重开规则
 

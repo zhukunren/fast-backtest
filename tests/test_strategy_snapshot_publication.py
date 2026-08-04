@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import configparser
 import json
 from pathlib import Path
 
@@ -101,6 +102,14 @@ def test_repository_manifest_freezes_the_seven_intended_snapshot_owners() -> Non
     report = publisher.check_publication(ROOT)
     assert report["managed_count"] == 7
     assert report["managed_names"] == sorted(MANAGED_SOURCES, key=str.casefold)
+    for entry in entries:
+        parser = configparser.ConfigParser(
+            interpolation=None,
+            inline_comment_prefixes=("#", ";"),
+        )
+        parser.read(entry.config_path, encoding="utf-8")
+        assert parser.get("panel", "source") == "parquet"
+        assert not parser.has_option("panel", "use_signal_hook")
 
 
 def test_publish_copies_declared_source_and_tracks_lf_normalized_identities(tmp_path: Path) -> None:

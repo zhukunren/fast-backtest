@@ -41,14 +41,26 @@ def execute_web_backtest(
     base_cfg,
     overrides: Mapping[str, Any],
     stock_code_list: tuple[str, ...] | None = None,
+    strategy: object | None = None,
+    strategy_descriptor: object | None = None,
 ) -> WebExecutionResult:
     try:
+        if (strategy is None) != (strategy_descriptor is None):
+            raise ValueError("strategy and strategy_descriptor must be provided together")
+        prepared_kwargs: dict[str, object] = {}
+        if strategy is not None:
+            prepared_kwargs = {
+                "prepared_strategy": strategy,
+                "prepared_strategy_descriptor": strategy_descriptor,
+                "trade_func": None,
+            }
         outcome = run_backtest_session_with_overrides(
             base_cfg,
             overrides,
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
             stock_code_list=stock_code_list,
+            **prepared_kwargs,
         )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})

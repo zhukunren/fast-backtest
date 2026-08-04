@@ -68,7 +68,7 @@ def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, mo
     assert library.get_library_net_value("demo") is None
 
 
-def test_run_single_keeps_success_current_when_same_version_rerun_fails(tmp_path, monkeypatch):
+def test_run_single_publishes_current_failure_when_same_version_rerun_fails(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     _write_strategy(
@@ -123,7 +123,8 @@ def test_run_single_keeps_success_current_when_same_version_rerun_fails(tmp_path
 
     assert first["status"] == "completed"
     assert second["status"] == "failed"
-    assert snapshot.generation_id == "successful-run"
-    assert catalog_entry["cache_status"] == "valid"
-    assert catalog_entry["status"] == "completed"
-    assert library.get_library_net_value("demo") is not None
+    assert snapshot.generation_id == "failed-run"
+    assert catalog_entry["cache_status"] == "failed"
+    assert catalog_entry["status"] == "failed"
+    assert catalog_entry["error"] == "temporary data source failure"
+    assert library.get_library_net_value("demo") is None

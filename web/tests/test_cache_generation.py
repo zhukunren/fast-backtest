@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +18,8 @@ from web.cache_generation import (
     resolve_current_web_cache,
     web_cache_current_pointer_path,
 )
-from web import library_catalog, library_curves
+from web import execution as web_execution
+from web import library_catalog, library_curves, library_runtime
 from web.insights import metrics as library_metrics
 from web.tools.manage_cache_generations import (
     activate_cache_generation,
@@ -53,6 +55,115 @@ def _write_payloads(
         }
         (root / "net_value.json").write_text(json.dumps(payload), encoding="utf-8")
     return root
+
+
+def test_web_product_composition_is_panel_only_for_manifest_entries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_root = tmp_path / "project"
+    library_root = project_root / "web" / "strategy_library"
+    managed_name = "managed_product"
+    unmanaged_name = "unmanaged_strategy"
+    for name in (managed_name, unmanaged_name):
+        strategy_dir = library_root / name
+        strategy_dir.mkdir(parents=True)
+        (strategy_dir / "strategy.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n"
+            "[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+            encoding="utf-8",
+        )
+    manifest_path = project_root / "web" / "strategy_publication_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "entries": [
+                    {
+                        "name": managed_name,
+                        "snapshot": (
+                            "web/strategy_library/managed_product/strategy.py"
+                        ),
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
+    descriptor = SimpleNamespace(strategy=strategy)
+    loaded_paths: list[str] = []
+    executions: list[dict[str, object]] = []
+
+    def _load_descriptor(path: str, **_kwargs):
+        loaded_paths.append(path)
+        return descriptor
+
+    def _execute(**kwargs):
+        executions.append(dict(kwargs))
+        return SimpleNamespace(
+            status="failed",
+            error="expected test stop",
+            meta={},
+            run_result=None,
+        )
+
+    monkeypatch.setattr(library_runtime, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library_runtime, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(
+        library_runtime,
+        "_resolve_effective_backtest_window",
+        lambda *args, **kwargs: {"start_time": "20240101", "end_time": "20240131"},
+    )
+    monkeypatch.setattr(library_runtime, "build_library_run_overrides", lambda *args, **kwargs: {})
+    monkeypatch.setattr(library_runtime, "load_strategy_descriptor", _load_descriptor)
+    monkeypatch.setattr(library_runtime, "execute_web_backtest", _execute)
+    monkeypatch.setattr(library_runtime, "_write_failure_cache", lambda *args, **kwargs: None)
+
+    assert library_runtime._run_single(managed_name)["status"] == "failed"
+    assert library_runtime._run_single(unmanaged_name)["status"] == "failed"
+    assert loaded_paths == [str(library_root / managed_name / "strategy.py")]
+    assert executions[0]["strategy"] is strategy
+    assert executions[0]["strategy_descriptor"] is descriptor
+    assert executions[1]["strategy"] is None
+    assert executions[1]["strategy_descriptor"] is None
+    assert all("trade_func" not in execution for execution in executions)
+
+
+def test_prepared_web_product_disables_session_trade_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strategy = object()
+    descriptor = SimpleNamespace(strategy=strategy)
+    calls: list[dict[str, object]] = []
+
+    def _run_session(_base_cfg, _overrides, **kwargs):
+        calls.append(dict(kwargs))
+        return SimpleNamespace(
+            result=None,
+            ctx=SimpleNamespace(meta={"extra": {"status": "failed"}}),
+        )
+
+    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", _run_session)
+
+    web_execution.execute_web_backtest(
+        base_cfg=object(),
+        overrides={},
+        strategy=strategy,
+        strategy_descriptor=descriptor,
+    )
+    web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+
+    assert calls[0]["prepared_strategy"] is strategy
+    assert calls[0]["prepared_strategy_descriptor"] is descriptor
+    assert calls[0]["trade_func"] is None
+    assert "prepared_strategy" not in calls[1]
+    assert "prepared_strategy_descriptor" not in calls[1]
+    assert "trade_func" not in calls[1]
 
 
 def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path) -> None:

@@ -26,6 +26,9 @@ from .session_metadata import (
 )
 
 
+_AUTO_TRADE_FUNCTION = object()
+
+
 @dataclass(frozen=True, slots=True)
 class BacktestSessionOutcome:
     ctx: RuntimeContext
@@ -156,6 +159,7 @@ def _run_backtest_execution(
     ctx: RuntimeContext,
     strategy,
     *,
+    trade_func,
     spec,
     execution_policy,
     risk_cfg,
@@ -163,7 +167,6 @@ def _run_backtest_execution(
 ) -> RunResult:
     failure_stage = "run_backtest"
     try:
-        trade_func = getattr(strategy, "trade_function", None) if strategy is not None else None
         return run_backtest(
             ctx.cfg.backtest.start_time,
             ctx.cfg.backtest.end_time,
@@ -213,6 +216,9 @@ def run_backtest_session(
     bootstrap: RuntimeBootstrapService | None = None,
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
+    prepared_strategy: object | None = None,
+    prepared_strategy_descriptor: object | None = None,
+    trade_func: object = _AUTO_TRADE_FUNCTION,
 ) -> BacktestSessionOutcome:
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
@@ -264,9 +270,25 @@ def run_backtest_session(
                 risk_cfg = _disabled_risk_policy()
                 ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
             else:
-                load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
-                with load_span:
-                    strategy = bootstrap.load_strategy_or_fail(ctx)
+                if (prepared_strategy is None) != (prepared_strategy_descriptor is None):
+                    raise ValueError(
+                        "prepared strategy and descriptor must be provided together"
+                    )
+                if prepared_strategy is not None:
+                    if getattr(prepared_strategy_descriptor, "strategy", None) is not prepared_strategy:
+                        raise ValueError(
+                            "prepared strategy must be owned by prepared strategy descriptor"
+                        )
+                    strategy = prepared_strategy
+                    ctx.strategy_descriptor = prepared_strategy_descriptor
+                else:
+                    load_span = (
+                        event_logger.span("load_strategy")
+                        if event_logger is not None
+                        else nullcontext()
+                    )
+                    with load_span:
+                        strategy = bootstrap.load_strategy_or_fail(ctx)
                 if strategy is None:
                     if event_logger is not None:
                         event_logger.emit("run_failed", stage="load_strategy", status="failed")
@@ -276,7 +298,16 @@ def run_backtest_session(
                     bootstrap.clear_outputs_if_needed(ctx)
                 contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
                 with contract_span:
-                    spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
+                    spec, risk_cfg = bootstrap.log_strategy_contract(
+                        ctx,
+                        strategy,
+                        panel_only=trade_func is None,
+                    )
+            resolved_trade_func = (
+                getattr(strategy, "trade_function", None)
+                if trade_func is _AUTO_TRADE_FUNCTION
+                else trade_func
+            )
             ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
             resolved_stock_code_list = _bind_runtime_universe(
                 ctx,
@@ -290,6 +321,7 @@ def run_backtest_session(
                 result = _run_backtest_execution(
                     ctx,
                     strategy,
+                    trade_func=resolved_trade_func,
                     spec=spec,
                     execution_policy=execution_policy,
                     risk_cfg=risk_cfg,
@@ -328,6 +360,9 @@ def run_backtest_session_with_overrides(
     bootstrap: RuntimeBootstrapService | None = None,
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
+    prepared_strategy: object | None = None,
+    prepared_strategy_descriptor: object | None = None,
+    trade_func: object = _AUTO_TRADE_FUNCTION,
 ) -> BacktestSessionOutcome:
     cfg = apply_config_overrides(base_cfg, overrides or {})
     return run_backtest_session(
@@ -338,6 +373,9 @@ def run_backtest_session_with_overrides(
         bootstrap=bootstrap,
         summary=summary,
         diagnostics=diagnostics,
+        prepared_strategy=prepared_strategy,
+        prepared_strategy_descriptor=prepared_strategy_descriptor,
+        trade_func=trade_func,
     )
 
 __all__ = [

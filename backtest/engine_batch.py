@@ -488,7 +488,7 @@ def _run_serial_batch_results(
 class _BatchRunState:
     start_time: str
     end_time: str
-    trade_func: callable
+    trade_func: callable | None
     cfg: object
     cache_owner: BatchSharedCacheOwner
     execution_policy: object
@@ -547,7 +547,7 @@ def _resolve_batch_window(start_time: str, end_time: str, *, cfg, trade_calendar
 def _prepare_batch_request(
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: callable | None,
     *,
     execution_policy,
     compute_metrics_override: bool | None,
@@ -685,9 +685,8 @@ def _prepare_panel_signal_market_features(state: _BatchRunState) -> None:
 
 
 def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | None:
-    if state.price_cache is not None:
-        return None
     panel_source = panel_source_from_env(state.cfg)
+    mandatory_panel_signal = state.trade_func is None
     requires_full_panel = bool(
         getattr(
             getattr(state.strategy_descriptor, "requirements", None),
@@ -695,6 +694,41 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
             False,
         )
     )
+    panel_feature_hook = _panel_feature_hook_available(state.serial_strategy)
+    panel_hook_available = _panel_signal_hook_available(state.serial_strategy)
+    if mandatory_panel_signal:
+        if state.strategy_descriptor is None:
+            raise ConfigurationError(
+                "panel-only signal execution requires the loaded strategy descriptor"
+            )
+        missing_hooks = [
+            name
+            for name, available in (
+                ("build_panel_features", panel_feature_hook),
+                ("build_panel_signals", panel_hook_available),
+            )
+            if not available
+        ]
+        if missing_hooks:
+            raise ConfigurationError(
+                "panel-only signal execution requires callable hooks: "
+                + ", ".join(missing_hooks)
+            )
+        if panel_source not in {
+            _PANEL_SOURCE_SUMMARY_TABLE,
+            _PANEL_SOURCE_PARQUET,
+            _PANEL_SOURCE_AUTO,
+        }:
+            raise ConfigurationError(
+                "panel-only signal execution requires a configured panel source"
+            )
+        if state.price_cache is not None:
+            raise ConfigurationError(
+                "panel-only signal execution requires the configured full panel source, "
+                "not a per-stock price cache"
+            )
+    elif state.price_cache is not None:
+        return None
     if panel_source not in {_PANEL_SOURCE_SUMMARY_TABLE, _PANEL_SOURCE_PARQUET, _PANEL_SOURCE_AUTO}:
         if requires_full_panel:
             raise ConfigurationError(
@@ -702,13 +736,13 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
             )
         return None
     started = time.perf_counter()
-    panel_feature_hook = _panel_feature_hook_available(state.serial_strategy)
-    panel_hook_available = _panel_signal_hook_available(state.serial_strategy)
-    if (panel_feature_hook or panel_hook_available) and state.strategy_descriptor is None:
+    if panel_feature_hook and state.strategy_descriptor is None:
         raise ConfigurationError(
             "panel strategy execution requires the loaded strategy descriptor"
         )
-    panel_signal_hook = panel_hook_available and _panel_signal_hook_enabled(state.cfg)
+    panel_signal_hook = mandatory_panel_signal or (
+        panel_hook_available and _panel_signal_hook_enabled(state.cfg)
+    )
     if panel_hook_available and not panel_signal_hook:
         raise ConfigurationError(
             "strategy declares build_panel_signals but panel.use_signal_hook is false"
@@ -723,7 +757,7 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
         columns=getattr(state.worker_spec, "price_columns", None),
         panel_source=panel_source,
         split_frames=not panel_signal_hook,
-        require_panel=requires_full_panel,
+        require_panel=requires_full_panel or mandatory_panel_signal,
     )
     _record_batch_stage(state, "batch_panel_preload_call", started)
     if state.panel_preload is None:
@@ -757,7 +791,12 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
         from data.market_panel import _normalize_panel_frame
         from strategies.api import apply_cross_section_stage, apply_panel_signals
 
-        cross_section_specs = state.strategy_descriptor.advanced.cross_section_transforms
+        descriptor = state.strategy_descriptor
+        cross_section_specs = (
+            descriptor.advanced.cross_section_transforms
+            if descriptor is not None
+            else ()
+        )
         if cross_section_specs:
             transform_started = time.perf_counter()
             state.panel_feature_source = apply_cross_section_stage(
@@ -777,7 +816,11 @@ def _prepare_panel_price_source(state: _BatchRunState) -> BatchBacktestResult | 
         signal_started = time.perf_counter()
         signal_panel = apply_panel_signals(
             state.panel_feature_source,
-            strategy=state.strategy_descriptor.strategy,
+            strategy=(
+                descriptor.strategy
+                if descriptor is not None
+                else state.serial_strategy
+            ),
             normalize_panel=_normalize_panel_frame,
         )
         _record_batch_stage(state, "batch_panel_build_signals", signal_started)
@@ -1019,7 +1062,7 @@ def _collect_batch_result(state: _BatchRunState, results_iter, *, run_started: f
 def _run_backtest_all_stocks_impl(
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: callable | None,
     *,
     execution_policy=None,
     compute_metrics_override: bool | None = None,
@@ -1038,12 +1081,16 @@ def _run_backtest_all_stocks_impl(
     panel_result = _prepare_price_source(state)
     if panel_result is not None:
         return panel_result
+    if state.trade_func is None:
+        raise ConfigurationError(
+            "panel-only signal execution did not produce a batch result before worker planning"
+        )
     _prepare_market_rank(state)
     results_iter, run_started = _execute_batch(state)
     return _collect_batch_result(state, results_iter, run_started=run_started)
 
 def run_backtest_all_stocks(
-    start_time: str, end_time: str, trade_func: callable, *,
+    start_time: str, end_time: str, trade_func: callable | None, *,
     execution_policy=None, compute_metrics_override: bool | None = None, ctx,
 ) -> BatchBacktestResult:
     """批量回测所有股票。"""

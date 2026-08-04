@@ -44,7 +44,7 @@ from backtest.result import (
     compute_curve_metrics,
 )
 
-from .signal_pipeline import SignalDecisionPipeline
+from .signal_pipeline import SignalDecisionPipeline, _validate_panel_only_context
 from .timing import StageTimer
 
 
@@ -130,7 +130,9 @@ class BacktestOrchestrator:
         if registration.requires_strategy and self.ctx.spec is None:
             raise DataValidationError("signal portfolio engine requires explicit strategy spec")
         if registration.requires_strategy and self.trade_func is None:
-            raise DataValidationError("signal run requires explicit trade function")
+            if self.mode != "curve" or registration.decision_kind != "signal":
+                raise DataValidationError("signal run requires explicit trade function")
+            _validate_panel_only_context(self.ctx)
 
     def run(self) -> RunResult:
         started_at = time.time()
@@ -376,8 +378,6 @@ class BacktestOrchestrator:
         topn_empty_warning: str,
         log_empty_info: bool,
     ) -> SignalPipelineResult:
-        if self.trade_func is None:
-            raise DataValidationError("signal pipeline requires trade function")
         pipeline = SignalDecisionPipeline(
             ctx=self.ctx,
             start_time=self.start_time,

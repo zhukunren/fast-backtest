@@ -1,9 +1,10 @@
 # V1/Web 7-Product Panel Cutover Implementation Plan
 
-Status: active code-first implementation plan
+Status: DONE (closed)
 Document ID: V1-UBCP-2026-07-28
 Opened: 2026-07-28
 Revised: 2026-08-04
+Closed: 2026-08-04
 Scope: current publication manifest 7 products; Web curve/batch only
 Timebox: at most 2 working days or 16 implementation hours after the first product-code edit
 
@@ -12,6 +13,9 @@ Timebox: at most 2 working days or 16 implementation hours after the first produ
 
 Git 保存实施过程。本文不维护 owner、状态流水、commit SHA、证据 hash、checkpoint 或候选版本。当前代码
 事实仍以 `CURRENT_ARCHITECTURE.md` 为准。
+
+本计划已按 `DONE` 终态关闭。S1 至 S4 不再继续执行或扩展；第 8 节候选项只有在用户给出新的独立目标和
+时间盒后才能启动。
 
 ## 1. 固定产品面与已知起点
 
@@ -236,7 +240,8 @@ S3 的产品默认切换只在本阶段聚焦测试通过后生效。若一次�
 - 不删除非产品 `TradeFunction`、`StrategyLike`、worker、template、single 或研究路径；
 - 按第 7 节运行尚未运行过的最终命令，不重跑已通过的阶段矩阵；
 - `DONE` 时更新 `CURRENT_ARCHITECTURE.md` 的事实描述；
-- 活动计划和专属文档合同测试随后在 docs-only 清理中移除，不重新运行代码验证，也不重新打开改造。
+- 计划状态改为 `DONE`，本文件仅保留为范围记录；移除专属文档合同测试，不重新运行代码验证，也不重新
+  打开改造。
 
 ## 7. 固定写集与验证预算
 

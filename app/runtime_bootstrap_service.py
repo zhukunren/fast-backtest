@@ -216,7 +216,13 @@ class RuntimeBootstrapService:
             _emit_strategy_load_failure(ctx, exc, stage="loader")
             return None
 
-    def log_strategy_contract(self, ctx: RuntimeContext, strategy):
+    def log_strategy_contract(
+        self,
+        ctx: RuntimeContext,
+        strategy,
+        *,
+        panel_only: bool = False,
+    ):
         descriptor = ctx.strategy_descriptor
         if descriptor is None or descriptor.strategy is not strategy:
             raise RuntimeError("strategy descriptor is unavailable for the loaded strategy")
@@ -231,7 +237,7 @@ class RuntimeBootstrapService:
             overrides={
                 "panel": {
                     "use_signal_hook": bool(
-                        getattr(panel, "use_signal_hook", False)
+                        panel_only or getattr(panel, "use_signal_hook", False)
                     )
                 }
             },

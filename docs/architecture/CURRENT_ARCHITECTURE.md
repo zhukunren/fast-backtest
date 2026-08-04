@@ -4,10 +4,9 @@
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
-活动目标和实施依赖见
-`docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。该计划只处理 manifest 现有 7 个
-产品的 Web curve/batch panel-only 路径。在对应代码阶段完成前，本文继续描述当前实现，不把计划目标
-提前写成运行事实。
+已关闭的实施范围见 `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。该计划只处理
+manifest 现有 7 个产品的 Web curve/batch panel-only 路径，固定 S1 至 S4 代码结果已在 2026-08-04
+完成并以 `DONE` 关闭。该文件仅作为范围记录保留，当前运行事实以本文为准。
 
 ## 1. 边界
 
@@ -80,6 +79,20 @@ main.py
 
 `run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。旧
 `backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
+
+manifest 产品的 Web curve 调用链为：
+
+```text
+web.library_runtime
+-> load manifest-owned Web snapshot descriptor
+-> web.execution.execute_web_backtest(strategy, descriptor)
+-> run_backtest_session_with_overrides(trade_func=None)
+-> SignalDecisionPipeline
+-> mandatory panel signal batch result
+```
+
+Web composition 不读取或传递产品 `trade_function`。通用 backtest 不 import Web manifest；manifest
+外 Web 策略与其他调用者仍由 session loader 解析 callable `trade_function`，行为不变。
 
 ### 3.1 会话状态
 
@@ -154,8 +167,11 @@ SignalDecisionPipeline
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
-- batch orchestration 按 request、price source、market rank、execution、collection 分段；panel
-  signal 保留显式早返回，`BatchPlan` 在最终 cache/rank 状态后只构建一次，owned cache 仍由顶层关闭。
+- batch orchestration 按 request、price source、market rank、execution、collection 分段。curve/signal
+  收到 `trade_func=None` 时强制使用 panel signal：必须有完整 panel source、同一 strategy/descriptor 和
+  两个 callable panel hooks；缺任一前置条件或传入逐股 price cache 都明确失败，不回退
+  `trade_function`。成功路径复用现有 signal processor、TopN 和 `SignalDecision`，并在 `BatchPlan` 与
+  逐股 worker 计划前返回。callable `trade_func` 的非产品路径保持原选择逻辑。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
   只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
@@ -191,6 +207,12 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 逆序回滚发布，SHA-256 对 UTF-8 LF 内容归一化。full gate 固定运行只读 `--check`，手工改动 managed
 snapshot 或 manifest/config hash 会失败。5 个 Web-only 策略和 admin uploads 不在该 manifest 中，
 不会被发布器覆盖。
+
+这 7 个受管产品的配置都固定为 `panel.source=parquet`，且不保留产品级 `panel.use_signal_hook`
+双路径开关。`codex_chase_dd_control_breakout`、`codex_chase_momentum_breakout`、
+`codex_focus_medium_frontier_ge2` 和 `codex_fresh_accel_chase_breakout` 已补齐按 `stock_code` 分组的
+panel feature/signal hooks；另外 3 个产品复用既有 hooks。Web runtime 只对 manifest 命中的名称加载并
+校验 snapshot descriptor，再以显式 `trade_func=None` 进入上述强制路径；manifest 外目录不受此切换影响。
 
 ### 7.1 Deprecated agent compatibility
 
@@ -246,7 +268,9 @@ run metadata、compiled plan、research audit、robustness 和 artifact manifest
 
 Web strategy cache 已在每个 `web/strategy_library/<name>/web_cache/` 下切换到同一
 `v1-schema-v2` generation 协议。成功、无信号和失败结果都原子发布；reader 固定一次逻辑读取的
-generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。2026-07-16 已完成 14/14
+generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。当前产品运行的 `failed` 或
+`config_failed` generation 会替换 current 指针并遮蔽同配置旧成功 cache，catalog/curve 不再把旧成功
+显示为本次成功。2026-07-16 已完成 14/14
 真实策略全量重建与严格健康检查，耗时 `1085.47s`、generation 总大小 `25,261,630 bytes`、
 进程树峰值 RSS `8,317,964,288 bytes`。READY generation 的显式回切只验证 cache reader/writer
 原语，仍不能替代 D4 的完整旧 release rollback drill。

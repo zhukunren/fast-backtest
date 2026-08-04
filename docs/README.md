@@ -11,9 +11,9 @@ Last verified: 2026-08-04
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
-- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 当前唯一活动的短工期代码计划；仅把
-  manifest 现有 7 个产品的 Web curve/batch 路径切到 panel-only，实际迁移 4 个缺 hook 策略，不处理
-  single、额外 Web 目录、状态台账、证据工具或发布控制。
+- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的短工期代码计划；
+  manifest 现有 7 个产品的 Web curve/batch panel-only 固定实现已完成，实际迁移 4 个缺 hook 策略。
+  该文档仅保留本轮范围与预算，不作为后续改进入口。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证

@@ -6,6 +6,7 @@ from typing import Callable
 
 import pandas as pd
 
+from core.exceptions import DataValidationError
 from core.logging import log_warn
 from strategies.protocol import TradeFunction
 
@@ -21,6 +22,31 @@ class _SignalPipelineDeps:
     run_backtest_all_stocks: Callable[..., object]
     run_signal_pipeline: Callable[..., object]
     build_all_trade_segments: Callable[..., object]
+
+
+def _validate_panel_only_context(ctx: BacktestContext) -> None:
+    descriptor = ctx.strategy_descriptor
+    if descriptor is None:
+        raise DataValidationError(
+            "panel-only signal run requires the loaded strategy descriptor"
+        )
+    strategy = ctx.strategy
+    if strategy is None:
+        raise DataValidationError("panel-only signal run requires an explicit strategy")
+    if getattr(descriptor, "strategy", None) is not strategy:
+        raise DataValidationError(
+            "panel-only signal run requires descriptor and context to own the same strategy"
+        )
+    missing_hooks = [
+        name
+        for name in ("build_panel_features", "build_panel_signals")
+        if not callable(getattr(strategy, name, None))
+    ]
+    if missing_hooks:
+        raise DataValidationError(
+            "panel-only signal run requires callable hooks: "
+            + ", ".join(missing_hooks)
+        )
 
 
 def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
@@ -57,9 +83,11 @@ class SignalDecisionPipeline:
         ctx: BacktestContext,
         start_time: str,
         end_time: str,
-        trade_func: TradeFunction,
+        trade_func: TradeFunction | None,
         timer: StageTimer,
     ) -> None:
+        if trade_func is None:
+            _validate_panel_only_context(ctx)
         self.ctx = ctx
         self.start_time = start_time
         self.end_time = end_time

@@ -48,8 +48,60 @@ from web.library_metadata import (
     _resolve_effective_backtest_window,
     _resolve_library_strategy_file,
 )
+from strategies.api import load_strategy_descriptor
 
 _progress_state = ProgressState(current_key="current", include_task_metadata=True)
+
+
+def _publication_product_entry(name: str) -> dict[str, Any] | None:
+    manifest_path = LIBRARY_ROOT.parent / "strategy_publication_manifest.json"
+    if not manifest_path.is_file():
+        return None
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entries = payload.get("entries")
+    if not isinstance(entries, list):
+        raise ValueError("strategy publication manifest entries must be a list")
+    matches = [
+        entry
+        for entry in entries
+        if isinstance(entry, dict) and str(entry.get("name") or "") == name
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"duplicate strategy publication manifest entry: {name}")
+    return matches[0] if matches else None
+
+
+def _load_publication_product_descriptor(
+    name: str,
+    source_path: Path | None,
+):
+    entry = _publication_product_entry(name)
+    if entry is None:
+        return None
+    if source_path is None:
+        raise ValueError(f"publication product has no local strategy source: {name}")
+    snapshot_relative = str(entry.get("snapshot") or "").strip()
+    expected_snapshot = (LIBRARY_ROOT.parent.parent / snapshot_relative).resolve()
+    if source_path.resolve() != expected_snapshot:
+        raise ValueError(
+            f"publication product strategy source does not match manifest snapshot: {name}"
+        )
+    descriptor = load_strategy_descriptor(
+        str(source_path),
+        engine="v1",
+        reload_module=True,
+    )
+    strategy = descriptor.strategy
+    missing_hooks = [
+        hook
+        for hook in ("build_panel_features", "build_panel_signals")
+        if not callable(getattr(strategy, hook, None))
+    ]
+    if missing_hooks:
+        raise ValueError(
+            f"publication product is missing panel hooks: {name}: {missing_hooks}"
+        )
+    return descriptor
 
 def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -276,8 +328,6 @@ def _write_failure_cache(
         failure_meta["error"] = str(error)
     failure_meta.update(artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION))
     strategy_dir.mkdir(parents=True, exist_ok=True)
-    if _current_success_cache_matches_failure_meta(strategy_dir, failure_meta):
-        return
     with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
         _write_json_atomic(materialized / "meta.json", failure_meta, default=str)
@@ -286,35 +336,6 @@ def _write_failure_cache(
             _cache_generation_id(failure_meta),
             materialized,
         )
-
-
-def _cached_generation_status(meta: dict[str, Any]) -> str:
-    extra = meta.get("extra")
-    if isinstance(extra, dict):
-        status = str(extra.get("status") or "").strip()
-        if status:
-            return status
-    return str(meta.get("status") or "").strip()
-
-
-def _current_success_cache_matches_failure_meta(
-    strategy_dir: Path,
-    failure_meta: dict[str, Any],
-) -> bool:
-    expected_cache_config = failure_meta.get("cache_config")
-    if not isinstance(expected_cache_config, dict):
-        return False
-    try:
-        snapshot = resolve_current_web_cache(strategy_dir)
-        meta_path = snapshot.artifact_path("meta.json")
-        current_meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except Exception:
-        return False
-    if not isinstance(current_meta, dict):
-        return False
-    if _cached_generation_status(current_meta) not in {"completed", "no_signal"}:
-        return False
-    return current_meta.get("cache_config") == expected_cache_config
 
 
 def _normalize_library_cache_meta(
@@ -451,9 +472,16 @@ def _run_single(
             )
         if clear_outputs:
             overrides["run.clear_outputs"] = True
+        product_descriptor = _load_publication_product_descriptor(name, source_path)
         execution = execute_web_backtest(
             base_cfg=base_cfg,
             overrides=overrides,
+            strategy=(
+                product_descriptor.strategy
+                if product_descriptor is not None
+                else None
+            ),
+            strategy_descriptor=product_descriptor,
         )
         if execution.status in {"config_failed", "failed"}:
             result["status"] = execution.status
