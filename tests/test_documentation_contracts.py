@@ -45,6 +45,10 @@ INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
+    ROOT
+    / "docs"
+    / "architecture"
+    / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md",
     ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
@@ -64,12 +68,21 @@ RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
     ROOT / "docs" / "architecture" / "REPOSITORY_SLIM_BOUNDARY_2026-05-26.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
+    ROOT
+    / "docs"
+    / "architecture"
+    / "V1_BREAKING_REFACTOR_EXECUTION_PLAN_2026-07-28.md",
+    ROOT
+    / "docs"
+    / "architecture"
+    / "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "web" / "docs" / "WEB_CACHE_GENERATION_PLAN_2026-07-16.md",
 )
 ACTIVE_AGENT_DOC_NAMES = {
     "AGENT_STRATEGY_BACKTEST_RUNNER.md",
     "CLI_CONTRACT.md",
     "CODEX_ONLY_WORKFLOW.md",
+    "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
     "MCP_CONTRACT.md",
     "README.md",
     "RUNBOOK.md",
@@ -116,6 +129,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     docs_index = _read(ROOT / "docs" / "README.md")
     handbook = _read(ROOT / "docs" / "handbook.md")
     architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
+    current_architecture = _read(ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md")
 
     for token in (
         "`docs/PRODUCT_BOUNDARY.md`",
@@ -130,6 +144,22 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
+    plan_name = "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md"
+    old_plan_names = (
+        "V1_DESIGN_IMPROVEMENT_PLAN_2026-07-28.md",
+        "V1_BREAKING_REFACTOR_EXECUTION_PLAN_2026-07-28.md",
+        "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
+    )
+    assert f"`docs/architecture/{plan_name}`" in docs_index
+    assert f"`docs/architecture/{plan_name}`" in architecture_index
+    assert f"`docs/architecture/{plan_name}`" in current_architecture
+    markdown_docs = sorted((ROOT / "docs").rglob("*.md"), key=lambda path: str(path).casefold())
+    for old_plan_name in old_plan_names:
+        assert old_plan_name not in docs_index
+        assert old_plan_name not in architecture_index
+        assert not (ROOT / "docs" / "architecture" / old_plan_name).exists()
+        for path in markdown_docs:
+            assert old_plan_name not in _read(path), f"stale plan reference in {path}"
     assert "DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md" not in docs_index
     assert "DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md" not in architecture_index
     assert "`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`" in docs_index
@@ -256,6 +286,10 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
         ROOT / "docs" / "handbook.md",
         ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
         ROOT / "docs" / "architecture" / "README.md",
+        ROOT
+        / "docs"
+        / "architecture"
+        / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
         ROOT / "docs" / "validation" / "pydantic.md",
     )
     for path in allowed_files:

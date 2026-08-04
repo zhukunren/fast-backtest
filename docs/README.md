@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-07-27
+Last verified: 2026-08-04
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -11,6 +11,9 @@ Last verified: 2026-07-27
 - `docs/handbook.md` - V1 主项目的运行、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构唯一事实源。
+- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 当前唯一活动的短工期代码计划；仅把
+  manifest 现有 7 个产品的 Web curve/batch 路径切到 panel-only，实际迁移 4 个缺 hook 策略，不处理
+  single、额外 Web 目录、状态台账、证据工具或发布控制。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证
@@ -34,7 +37,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ## 分类索引
 
-- `docs/architecture/README.md` - 当前架构、维护性债务和长期约束。
+- `docs/architecture/README.md` - 当前架构、唯一活动代码计划、维护性债务和长期约束。
 - `docs/validation/README.md` - 数据、策略和长窗口验证协议。
 - `docs/validation/external_validation.md` - 未来外部行情、全引擎配对、券商对账与资源报告的严格状态协议。
 - `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引。

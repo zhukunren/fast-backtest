@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-07-27
+Last verified: 2026-08-04
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
@@ -29,9 +29,8 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据由 Git 历史保存。
 `WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
 `65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
-存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。dirty worktree 的
-即时测量仍不属于 release evidence；改善时同步下调本表和工具常量，恶化时修复代码，不得把
-预算抬到新的实测值。
+存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。上述工作包当时按
+逐提交精确棘轮执行；当前更新节奏以下方现行批量对账规则为准，预算仍不得因恶化而提高。
 
 `WP-30` 将 `build_trades_result_from_signals` 从 C901 `29` 收口为 54 行的四阶段编排，
 复杂度存量同步降至 `40` 个 / excess `200` / max `29`；trade-ops 文件保持低于 500 行，
@@ -57,9 +56,9 @@ execution/netvalue/trading `80.98%`、orchestration/allocation `80.75%`、strate
 `47.86%`、Web backend `76.28%`。15 个代表文件进入不含 `ignore_errors`/批量 `type: ignore`
 的渐进 Mypy；500 行、复杂度和运行时模块棘轮均未变化。
 
-manifest 中的 overall/六组 statement、branch、combined floor 还必须与
-`tools/coverage_grouping.py` 的独立 V1 精确合同逐项一致。单独降低 JSON、提高后遗留旧合同或把
-floor 置零都会 fail closed；有意改善时必须同步收紧两处并保留聚焦证据。
+正式 coverage 对账时，manifest 中的 overall/六组 statement、branch、combined floor 必须与
+`tools/coverage_grouping.py` 的独立 V1 精确合同逐项一致。普通产品改动不主动调整这两处；专门治理时
+必须成对修改，不能单独降低 JSON、保留旧合同或把 floor 置零。
 
 `WP-41` 将 7 个重叠 Web 策略的所有权固定到根 `strategy_library`，以 LF-normalized SHA-256
 manifest、只读 CI check、全条目预检、原子替换和失败逆序回滚消除人工双改。6 个 generated
@@ -120,21 +119,28 @@ python tools/audit_complexity.py
 python -m pytest tests/test_runtime_import_footprint.py -q
 ```
 
-指标改善后，旧预算会被视为过期，必须在同一变更中下调；普通修复不得通过提高预算变绿。
+硬红线不得恶化，普通修复也不得通过提高预算变绿。精确存量预算只在专门债务治理或正式 release
+对账时批量更新；普通产品改动和当前短工期 panel-only 计划不因偶然指标改善同步修改工具常量和本表。
 
 ## 当前优先级
 
 2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划和无新增数据源质量
-改进计划均已完成，历史由 Git 保存，不恢复已完成计划。当前没有活动架构实施计划；在获得新的
-可信外部数据源前，维持现有合同、验证协议和精确棘轮，指标改善时只能同步收紧。
+改进计划均已完成，历史由 Git 保存，不恢复已完成计划。当前唯一活动计划为
+`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`，其范围固定为 manifest 现有 7 个产品的 Web
+curve/batch 与 publication-cache panel-only 切换，实际只迁移 4 个缺少 panel hooks 的策略。
+
+该短工期计划不承担 single/assess、额外 15 个 Web 目录、resolved config、全局 owner、cash/segments、
+前端、release-control、正式 evidence 或生产部署；也不维护工作包状态和逐提交精确棘轮。执行中发现的
+其他债务不自动进入当前计划。计划关闭后，作者模板、diagnostics one-shot、trade segments、typed cash 和
+窄 panel config 只能由用户逐项另行启动，不重开历史 V1 清债，也不纳入独立 V2/V3。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。
 
 ## 延期证据
 
-真实数据偏差审计、正式全引擎 A/B、配对 RSS 和券商成交校准标记为
-`deferred_external_data`。现有离线 fixture 可验证工程不变量，但不能替代这些证据或资金生产认证。
+真实数据偏差审计、全市场容量、正式全引擎 A/B、配对 RSS、生产发布演练和券商成交校准均不属于当前
+短工期代码计划。现有离线 fixture 只用于避免明显代码回归，不构成生产容量或资金认证。
 
 ## 重开规则
 
