@@ -11,7 +11,7 @@ from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 from backtest.netvalue.plot import show_plotly_figure
-from strategies.protocol import StrategyLike, TradeFunction
+from strategies.protocol import SingleSignalStrategyLike
 
 from .engine_one_stock import backtest_one_stock
 
@@ -22,8 +22,7 @@ def run_single_stock(
     spec,
     start_time: str,
     end_time: str,
-    trade_func: TradeFunction,
-    strategy: StrategyLike | None = None,
+    strategy: SingleSignalStrategyLike | None = None,
     execution_policy,
     logger=None,
 ) -> pd.DataFrame | None:
@@ -32,7 +31,6 @@ def run_single_stock(
         stock_code,
         start_time,
         end_time,
-        trade_func,
         strategy=strategy,
         compute_metrics=True,
         return_payload=True,

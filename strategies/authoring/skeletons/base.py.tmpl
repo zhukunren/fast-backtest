@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import create_template_runtime
+from strategies.api import (
+{{RUNTIME_IMPORTS}}
+)
 {{EXTRA_IMPORTS}}
 
 
@@ -33,6 +35,9 @@ STRATEGY_LIMITS = {{STRATEGY_LIMITS}}
 {{PROFILE_HOOKS}}
 
 
+{{PANEL_HOOKS}}
+
+
 {{MARKET_HOOKS}}
 
 
@@ -42,39 +47,4 @@ STRATEGY_LIMITS = {{STRATEGY_LIMITS}}
 {{ADVANCED_HOOKS}}
 
 
-_RUNTIME = create_template_runtime(
-    strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
-    build_index_timing_signal=build_index_timing_signal,
-    build_board_timing_signal=build_board_timing_signal,
-)
-
-
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df)
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
-
-
-def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_time_ok(stock_code)
-
-
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
-
-
-Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-{{PANEL_WIRING}}
-{{ADVANCED_WIRING}}
-)
+{{RUNTIME_WIRING}}

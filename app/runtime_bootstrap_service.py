@@ -220,8 +220,6 @@ class RuntimeBootstrapService:
         self,
         ctx: RuntimeContext,
         strategy,
-        *,
-        panel_only: bool = False,
     ):
         descriptor = ctx.strategy_descriptor
         if descriptor is None or descriptor.strategy is not strategy:
@@ -229,19 +227,10 @@ class RuntimeBootstrapService:
         spec = descriptor.spec
         risk_cfg = descriptor.risk_control
         panel = getattr(ctx.cfg, "panel", None)
-        runtime_environment = RuntimeEnvironment(
-            engine="v1",
-            panel_source=str(getattr(panel, "source", "off") or "off")
+        runtime_environment = RuntimeEnvironment.standard_v1(
+            panel_source=str(getattr(panel, "source", "parquet") or "parquet")
             .strip()
             .casefold(),
-            overrides={
-                "panel": {
-                    "use_signal_hook": bool(
-                        panel_only or getattr(panel, "use_signal_hook", False)
-                    )
-                }
-            },
-            supported_capabilities=frozenset({"cross_section_transforms"}),
         )
         ctx.strategy_runtime_requirements = preflight_strategy_requirements(
             spec=spec,

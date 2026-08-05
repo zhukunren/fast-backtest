@@ -3,7 +3,7 @@ import { ArrowUpRight, Play, Search, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import { fetchLibraryCatalog } from '../../api/library'
-import type { BacktestProgress, LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
+import type { BacktestProgress, BacktestRunResult, LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
 import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
 
@@ -46,6 +46,9 @@ const runDialogPanel = ref<HTMLElement | null>(null)
 let backtestPollTimer: number | null = null
 let backtestStatusRequestPending = false
 let awaitingBacktestCompletion = false
+let trackedBacktestTaskId = ''
+let catalogRefreshedForBacktestTask = false
+const handledBacktestResultKeys = new Set<string>()
 let dialogReturnFocus: HTMLElement | null = null
 let syncingCatalogStateFromHistory = false
 
@@ -381,21 +384,60 @@ function completedBacktestMessage(progress: BacktestProgress): { text: string; t
   return { text: visibleMessage, title: fullMessage }
 }
 
+function backtestResultKey(result: BacktestRunResult, index: number): string {
+  return [
+    index,
+    String(result.name || result.module || '').trim(),
+    String(result.status || '').trim().toLowerCase(),
+    String(result.duration_sec ?? ''),
+    String(result.error || '').trim(),
+  ].join('|')
+}
+
+function beginBacktestResultTracking(progress?: BacktestProgress | null) {
+  trackedBacktestTaskId = String(progress?.task_id || '').trim()
+  catalogRefreshedForBacktestTask = false
+  handledBacktestResultKeys.clear()
+}
+
+function collectNewBacktestResults(progress: BacktestProgress): BacktestRunResult[] {
+  const taskId = String(progress.task_id || '').trim()
+  if (taskId && trackedBacktestTaskId && taskId !== trackedBacktestTaskId) {
+    trackedBacktestTaskId = taskId
+    catalogRefreshedForBacktestTask = false
+    handledBacktestResultKeys.clear()
+  } else if (taskId && !trackedBacktestTaskId) {
+    trackedBacktestTaskId = taskId
+  }
+
+  const results = Array.isArray(progress.results) ? progress.results : []
+  const fresh: BacktestRunResult[] = []
+  results.forEach((result, index) => {
+    const key = backtestResultKey(result, index)
+    if (handledBacktestResultKeys.has(key)) return
+    handledBacktestResultKeys.add(key)
+    fresh.push(result)
+  })
+  return fresh
+}
+
 function resetFilters() {
   searchQuery.value = ''
   familyFilter.value = DEFAULT_FAMILY_FILTER
   statusFilter.value = DEFAULT_STATUS_FILTER
 }
 
-async function loadCatalog() {
+async function loadCatalog(): Promise<boolean> {
   loading.value = true
   error.value = ''
   try {
     catalog.value = await fetchLibraryCatalog()
     normalizeLoadedFilters()
     pruneCompareSelection()
+    return true
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
+    return false
   } finally {
     loading.value = false
   }
@@ -489,6 +531,7 @@ async function submitBacktest() {
         total: names.length,
         completed: 0,
       }
+      beginBacktestResultTracking(backtestProgress.value)
       setBacktestMessage(`已提交 ${names.length} 个策略。`)
       runDialogOpen.value = false
       ensureBacktestPolling()
@@ -498,6 +541,7 @@ async function submitBacktest() {
     if (response.status === 409 && response.data?.progress) {
       awaitingBacktestCompletion = true
       backtestProgress.value = response.data.progress
+      beginBacktestResultTracking(backtestProgress.value)
       runDialogOpen.value = false
       ensureBacktestPolling()
       return
@@ -515,10 +559,16 @@ async function syncBacktestStatus() {
   backtestStatusRequestPending = true
   const wasRunning = backtestProgress.value.running
   try {
-    backtestProgress.value = await fetchBacktestStatus()
+    const progress = await fetchBacktestStatus()
+    const shouldTrackResults = Boolean(progress.running || wasRunning || awaitingBacktestCompletion)
+    const freshResults = shouldTrackResults ? collectNewBacktestResults(progress) : []
+    backtestProgress.value = progress
     if (backtestProgress.value.running) {
       awaitingBacktestCompletion = true
       ensureBacktestPolling()
+      if (freshResults.length) {
+        catalogRefreshedForBacktestTask = (await loadCatalog()) || catalogRefreshedForBacktestTask
+      }
       return
     }
     if (wasRunning || awaitingBacktestCompletion) {
@@ -526,7 +576,9 @@ async function syncBacktestStatus() {
       stopBacktestPolling()
       const completionMessage = completedBacktestMessage(backtestProgress.value)
       setBacktestMessage(completionMessage.text, completionMessage.title)
-      await loadCatalog()
+      if (freshResults.length || !catalogRefreshedForBacktestTask) {
+        catalogRefreshedForBacktestTask = (await loadCatalog()) || catalogRefreshedForBacktestTask
+      }
     }
   } catch {
     if (wasRunning) setBacktestMessage('回测状态同步失败，正在重试。')

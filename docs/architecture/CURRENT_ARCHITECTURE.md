@@ -1,12 +1,12 @@
 # 当前架构
 
-**更新日期**: 2026-08-04
+**更新日期**: 2026-08-05
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
-已关闭的实施范围见 `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。该计划只处理
-manifest 现有 7 个产品的 Web curve/batch panel-only 路径，固定 S1 至 S4 代码结果已在 2026-08-04
-完成并以 `DONE` 关闭。该文件仅作为范围记录保留，当前运行事实以本文为准。
+已关闭的初始实施范围见 `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。
+后续已完成 V1 逐股批量信号路径的破坏性退役；该计划仅作为历史范围记录保留，当前运行事实
+和允许的策略合同以本文为准。
 
 ## 1. 边界
 
@@ -86,13 +86,20 @@ manifest 产品的 Web curve 调用链为：
 web.library_runtime
 -> load manifest-owned Web snapshot descriptor
 -> web.execution.execute_web_backtest(strategy, descriptor)
--> run_backtest_session_with_overrides(trade_func=None)
+-> run_backtest_session_with_overrides(...)
 -> SignalDecisionPipeline
--> mandatory panel signal batch result
+-> complete-panel signal batch result
 ```
 
-Web composition 不读取或传递产品 `trade_function`。通用 backtest 不 import Web manifest；manifest
-外 Web 策略与其他调用者仍由 session loader 解析 callable `trade_function`，行为不变。
+V1 只有三条策略决策路径：
+
+- `curve/assess`：要求同一 descriptor 拥有的 strategy 提供 `build_panel_features(panel)` 和
+  `build_panel_signals(panel)`，一次性处理完整 panel；
+- `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
+- `fixed_rebalance`：只调用 `build_target_weights(context)` 或配置的目标权重，不构建信号。
+
+V1 不存在批量逐股策略 callback、隐式 callable 解析、per-stock market-rank 注入或 panel 失败后的
+回退路径。Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
 
 ### 3.1 会话状态
 
@@ -100,8 +107,7 @@ Web composition 不读取或传递产品 `trade_function`。通用 backtest 不 
   配置和 quiet/tag-log flags，不默认回写进程环境。
 - `BacktestContext` 为每个 session 独立持有 `TradeStateRuntime`、`TradeCalendarCache`、
   `NetValueRuntime` 与 run 级行情/诊断缓存，并通过 `EngineServices` 显式贯通 engine 主链。
-- loky worker task 携带 session token 和 flags snapshot；复用进程遇到新 token 时重建 worker
-  session runtime。第三方策略模块全局状态仍不承诺线程安全。
+- curve/assess 的 panel 执行不创建逐股 worker；第三方策略模块全局状态仍不承诺线程安全。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
@@ -149,7 +155,10 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 
 ```text
 SignalDecisionPipeline
--> engine_batch.backtest_all_stocks()
+-> engine_batch.run_backtest_all_stocks()
+-> build_panel_features(panel)
+-> optional declared cross-sectional rank/aggregate merge
+-> build_panel_signals(panel)
 -> signal.processor.run_signal_pipeline()
 -> SignalDecision
 -> VectorizedPreset | BrokerPreset | FixedRebalancePreset
@@ -167,11 +176,11 @@ SignalDecisionPipeline
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
-- batch orchestration 按 request、price source、market rank、execution、collection 分段。curve/signal
-  收到 `trade_func=None` 时强制使用 panel signal：必须有完整 panel source、同一 strategy/descriptor 和
-  两个 callable panel hooks；缺任一前置条件或传入逐股 price cache 都明确失败，不回退
-  `trade_function`。成功路径复用现有 signal processor、TopN 和 `SignalDecision`，并在 `BatchPlan` 与
-  逐股 worker 计划前返回。callable `trade_func` 的非产品路径保持原选择逻辑。
+- batch orchestration 只有完整 panel 路径：必须有受支持的 panel source、同一
+  strategy/descriptor 和两个 panel hooks；缺任一前置条件或传入逐股 price cache 都明确失败。
+  横截面 rank/aggregate 从 `build_panel_features` 结果一次计算并合并回 panel，之后统一进入
+  `build_panel_signals`、TopN 和 `SignalDecision`。旧 worker、backend plan、逐股收集器和 cache adapter
+  已删除。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
   只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
@@ -208,11 +217,11 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 snapshot 或 manifest/config hash 会失败。5 个 Web-only 策略和 admin uploads 不在该 manifest 中，
 不会被发布器覆盖。
 
-这 7 个受管产品的配置都固定为 `panel.source=parquet`，且不保留产品级 `panel.use_signal_hook`
-双路径开关。`codex_chase_dd_control_breakout`、`codex_chase_momentum_breakout`、
+这 7 个受管产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。
+`codex_chase_dd_control_breakout`、`codex_chase_momentum_breakout`、
 `codex_focus_medium_frontier_ge2` 和 `codex_fresh_accel_chase_breakout` 已补齐按 `stock_code` 分组的
-panel feature/signal hooks；另外 3 个产品复用既有 hooks。Web runtime 只对 manifest 命中的名称加载并
-校验 snapshot descriptor，再以显式 `trade_func=None` 进入上述强制路径；manifest 外目录不受此切换影响。
+panel feature/signal hooks；另外 3 个产品复用既有 hooks。Web runtime 加载并校验 snapshot descriptor
+后直接进入统一 panel 路径。活动 Web 产品源码不暴露逐股批量信号函数。
 
 ### 7.1 Deprecated agent compatibility
 

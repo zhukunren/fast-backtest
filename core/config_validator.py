@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import os
 import re
 from typing import List, Mapping, Tuple
 
@@ -171,15 +170,6 @@ def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> Non
         warnings.append(
             f"mysql.driver contains whitespace or comment markers: {driver!r}; "
             "ensure it is a clean value like 'pymysql' or 'mysqldb'."
-        )
-
-    cpu_cnt = os.cpu_count() or 1
-    if cfg.joblib.n_jobs <= 0:
-        warnings.append(f"n_jobs={cfg.joblib.n_jobs} is non-positive; joblib may fail to start.")
-    elif cfg.joblib.n_jobs > cpu_cnt * 2:
-        warnings.append(
-            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); "
-            "may slow down due to contention."
         )
 
     if cfg.run.build_topn_trade_segments_report:

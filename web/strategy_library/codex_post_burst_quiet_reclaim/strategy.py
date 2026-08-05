@@ -17,11 +17,9 @@ from core.constants import (
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
-    validate_no_duplicate_dates,
     validate_required_columns,
 )
 from strategies.api import create_strategy_class
-from strategies.api import apply_guardrails
 from strategies.api import resolve_main_limit_percent_for_strategy
 from trading.market_rules import infer_limit_percent_series
 
@@ -197,48 +195,6 @@ def _group_shifted_rolling_max(panel: pd.DataFrame, grouped, column: str, window
     )
 
 
-def _prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    out = normalize_columns(out)
-    out = parse_trade_date(out)
-    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    validate_no_duplicate_dates(out)
-    validate_required_columns(out)
-    if "amount" not in out.columns:
-        out["amount"] = out["close"] * out["volume"] / 1000.0
-    for col in ("open", "high", "low", "close", "volume", "amount"):
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    return out
-
-
-def _add_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
-    prev_close = df["close"].shift(1)
-    df["ret_1"] = df["close"] / prev_close - 1.0
-    df["ret_2"] = df["close"].pct_change(2)
-    df["ret_3"] = df["close"].pct_change(3)
-    df["ret_5"] = df["close"].pct_change(5)
-    df["ret_10"] = df["close"].pct_change(10)
-    df["ret_20"] = df["close"].pct_change(20)
-    df["ret_60"] = df["close"].pct_change(60)
-    df["prev_ret_1"] = df["ret_1"].shift(1)
-    df["ma5"] = df["close"].rolling(5, min_periods=5).mean()
-    df["ma10"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
-    df["ma120"] = df["close"].rolling(120, min_periods=120).mean()
-    df["high20_prev"] = df["high"].shift(1).rolling(20, min_periods=20).max()
-    df["high60_prev"] = df["high"].shift(1).rolling(60, min_periods=60).max()
-    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["amount_ma20"] = df["amount"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = (df["volume"] / df["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
-    df["amount_ratio"] = (df["amount"] / df["amount_ma20"]).replace([np.inf, -np.inf], np.nan)
-    _add_candle_features(df)
-    _add_seed_features(df)
-    _add_default_breadth_features(df)
-    _add_research_features(df, add_cross_sectional_ranks=False)
-    return df
-
-
 def _add_candle_features(df: pd.DataFrame) -> None:
     candle_range = (df["high"] - df["low"]).replace(0.0, np.nan)
     prev_close = df["close"].shift(1)
@@ -265,19 +221,6 @@ def _add_seed_features(df: pd.DataFrame) -> None:
     for col in ("ret_1", "ret_3", "ret_5", "close_pos", "vol_ratio"):
         seed_value = df[col].where(df["burst_seed"])
         df[f"seed_{col}"] = seed_value.shift(1).rolling(5, min_periods=1).max()
-
-
-def _add_default_breadth_features(df: pd.DataFrame) -> None:
-    defaults = {
-        "pos_ratio": 0.50,
-        "strong_ratio": 0.05,
-        "limit_ratio": 0.02,
-        "median_ret_5": 0.0,
-        "median_ret_20": 0.0,
-    }
-    for col, value in defaults.items():
-        if col not in df.columns:
-            df[col] = value
 
 
 def _stock_group_key(df: pd.DataFrame) -> pd.Series:
@@ -393,13 +336,6 @@ def _add_panel_breadth_features(out: pd.DataFrame) -> None:
     )
     for col in ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20"):
         out[col] = out["trade_date"].map(breadth[col]).astype(float)
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df)
-    out = _add_single_stock_features(out)
-    _add_market_aggregate_source_features(out)
-    return out.loc[:, ["trade_date", "stock_code", *MARKET_RANK_SOURCE_COLUMNS, *MARKET_FEATURE_SOURCE_COLUMNS]].copy()
 
 
 def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -598,28 +534,11 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    """Post-burst high-flag strategy; all shifts/rolling run after trade_date sorting."""
-    out = _prepare_frame(df)
-    if not all(col in out.columns for col in FEATURE_COLUMNS):
-        out = _add_single_stock_features(out)
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
-    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
-
-    return out
-
-
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
 )

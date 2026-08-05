@@ -4,6 +4,7 @@ import shutil
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -68,7 +69,6 @@ def _with_env(sample_dir: Path):
             "CLEAR_ALL_TABLES": "0",
             "STATE_MACHINE_JIT": "0",
             "NET_VALUE_JIT": "0",
-            "N_JOBS": "1",
             "OFFSET_DAYS": "0",
             "CHECK_TRADE_CALENDAR": "0",
             "PORTFOLIO_ENGINE": "legacy",
@@ -98,7 +98,21 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
                 {"mysql.daily_fields": ()},
             )
             descriptor = load_strategy_descriptor(cfg.strategy.module)
-            strategy = descriptor.strategy
+            def _build_single_signals(frame: pd.DataFrame) -> pd.DataFrame:
+                out = frame.sort_values("trade_date", kind="mergesort").reset_index(drop=True).copy()
+                out["score"] = out["close"].pct_change().fillna(0.0)
+                out["buy_signal_raw"] = False
+                out["sell_signal_raw"] = False
+                if len(out) >= 3:
+                    out.loc[out.index[1], "buy_signal_raw"] = True
+                    out.loc[out.index[-2], "sell_signal_raw"] = True
+                return out
+
+            strategy = SimpleNamespace(build_single_signals=_build_single_signals)
+            single_descriptor = SimpleNamespace(
+                strategy=strategy,
+                contract=descriptor.contract,
+            )
             spec = descriptor.spec
             execution_policy = get_execution_policy(cfg)
             risk_cfg = descriptor.risk_control
@@ -106,13 +120,12 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             result = run_backtest(
                 "20250102",
                 "20250131",
-                trade_func=strategy.trade_function,
                 cfg=cfg,
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
                 strategy=strategy,
-                strategy_descriptor=descriptor,
+                strategy_descriptor=single_descriptor,
             )
             payload = result.payload
             merged_df = payload.frame if isinstance(payload, SinglePayload) else None

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from config import session_config_scope
-from core.dataframe_schema import normalize_trade_output
+from core.dataframe_schema import normalize_signal_output
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
@@ -48,12 +48,12 @@ def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
 
 def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.DataFrame:
     if df is None or df.empty:
-        raise DataValidationError(f"{stock_code}: trade_function 返回空 DataFrame。")
+        raise DataValidationError(f"{stock_code}: build_single_signals 返回空 DataFrame。")
 
     required_cols = {COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close"}
     missing = required_cols - set(df.columns)
     if missing:
-        raise DataValidationError(f"{stock_code}: trade_function 输出缺少价格列 {sorted(missing)}。")
+        raise DataValidationError(f"{stock_code}: build_single_signals 输出缺少价格列 {sorted(missing)}。")
 
     out = df
     td = out[COL_TRADE_DATE]
@@ -65,7 +65,7 @@ def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.D
         bad = out.loc[td.isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）。")
     if not td.is_monotonic_increasing:
-        raise DataValidationError(f"{stock_code}: trade_function 输出必须按 trade_date 升序。")
+        raise DataValidationError(f"{stock_code}: build_single_signals 输出必须按 trade_date 升序。")
     if td.duplicated().any():
         dup = out.loc[td.duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: trade_date 存在重复（示例：{dup}）。")
@@ -142,10 +142,10 @@ def _build_signal_payload(
     return signal_df, signal_payload
 
 
-def _apply_trade_func_and_state_machine(
+def _apply_single_signal_builder(
     df: pd.DataFrame,
     *,
-    trade_func: callable,
+    signal_builder: callable,
     spec,
     execution_policy=None,
     shift_t1_sell: bool | None = None,
@@ -159,14 +159,14 @@ def _apply_trade_func_and_state_machine(
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
     expected_price_frame = capture_price_frame_invariants(df)
-    t_trade_start = time.perf_counter()
+    signal_started = time.perf_counter()
     try:
         with session_config_scope(cfg):
-            df = trade_func(df)
+            df = signal_builder(df)
     except Exception as exc:
-        raise StrategyError(f"{stock_code}: trade_function 执行失败: {exc}") from exc
-    t_trade_func_sec = time.perf_counter() - t_trade_start
-    assert_price_frame_preserved(expected_price_frame, df, source=f"{stock_code}: trade_function")
+        raise StrategyError(f"{stock_code}: build_single_signals 执行失败: {exc}") from exc
+    t_signal_builder_sec = time.perf_counter() - signal_started
+    assert_price_frame_preserved(expected_price_frame, df, source=f"{stock_code}: build_single_signals")
     df = _canonicalize_raw_signal_cols(df)
     df = _validate_trade_frame_contract(df, stock_code=stock_code)
 
@@ -212,15 +212,12 @@ def _apply_trade_func_and_state_machine(
     if eval_mask is not None:
         df = df.loc[eval_mask].copy()
         if df.empty:
-            return None, t_trade_func_sec, t_state_machine_sec, t1_stats, "trade_func_empty"
+            return None, t_signal_builder_sec, t_state_machine_sec, t1_stats, "single_signals_empty"
 
-    df = normalize_trade_output(
+    df = normalize_signal_output(
         df,
         sort_spec=spec.sort_spec,
         assume_signal_normalized=True,
-        apply_timing_in_trade_function=bool(getattr(getattr(cfg, "run", None), "apply_timing_in_trade_function", False)),
-        use_index_timing=bool(getattr(spec, "use_index_timing", False)),
-        use_board_timing=bool(getattr(spec, "use_board_timing", False)),
     )
 
     sort_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() not in {COL_TRADE_DATE}]
@@ -230,10 +227,10 @@ def _apply_trade_func_and_state_machine(
     df.attrs[SIGNAL_NORMALIZED_ATTR] = True
     df.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
 
-    return df, t_trade_func_sec, t_state_machine_sec, t1_stats, None
+    return df, t_signal_builder_sec, t_state_machine_sec, t1_stats, None
 
 
 __all__ = [
-    "_apply_trade_func_and_state_machine",
+    "_apply_single_signal_builder",
     "_build_signal_payload",
 ]

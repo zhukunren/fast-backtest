@@ -144,7 +144,9 @@ def compute_max_drawdown(series: pd.Series) -> float:
     if series.empty:
         return 0.0
     numeric = pd.to_numeric(series, errors="raise")
-    roll_max = numeric.cummax()
+    # Net value is measured from initial capital 1.0, which remains the
+    # starting peak when first-day fees push the first recorded point lower.
+    roll_max = numeric.cummax().clip(lower=1.0)
     drawdown = (numeric - roll_max) / roll_max
     return float(abs(drawdown.min()))
 

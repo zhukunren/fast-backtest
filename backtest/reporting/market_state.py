@@ -18,7 +18,7 @@ def _stddev(values: list[float]) -> float:
     if len(clean) < 2:
         return 0.0
     mean = sum(clean) / len(clean)
-    variance = sum((value - mean) ** 2 for value in clean) / (len(clean) - 1)
+    variance = sum((value - mean) ** 2 for value in clean) / len(clean)
     return math.sqrt(max(variance, 0.0))
 
 
@@ -41,7 +41,7 @@ def _curve_max_drawdown(values: list[float]) -> float:
         if value > peak:
             peak = value
         if peak > 0:
-            max_drawdown = min(max_drawdown, value / peak - 1.0)
+            max_drawdown = max(max_drawdown, 1.0 - value / peak)
     return max_drawdown
 
 

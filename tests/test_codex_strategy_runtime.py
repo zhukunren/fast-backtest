@@ -20,7 +20,7 @@ def test_codex_strategy_top_level_help_lists_all_commands(flag, capsys) -> None:
     captured = capsys.readouterr()
     assert rc == 0
     assert captured.err == ""
-    for command in ("backtest", "validate", "capabilities", "scaffold", "check"):
+    for command in ("backtest", "validate", "capabilities", "fields", "scaffold", "check"):
         assert command in captured.out
 
 
@@ -65,6 +65,7 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
             "profiles": ["rule", "factor"],
             "recipes": ["market_features.md"],
             "registry_version": "1",
+            "runtime": {"id": "v1", "status": "available"},
         },
         "panel": {
             "id": "panel",
@@ -72,22 +73,25 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
             "profiles": ["panel"],
             "recipes": ["panel.md"],
             "registry_version": "1",
+            "runtime": {"id": "v1", "status": "unavailable"},
         },
     }
     calls: list[str | None] = []
 
-    def _payload(capability_id=None):
-        calls.append(capability_id)
+    def _payload(capability_id=None, *, runtime_id=None):
+        calls.append((capability_id, runtime_id))
         if capability_id is None:
             return {
                 "schema_version": "1",
                 "registry_version": "1",
+                "runtime": {"id": runtime_id, "supported_capabilities": []},
                 "profiles": ["rule", "factor", "panel"],
                 "capabilities": list(records.values()),
             }
         return records[capability_id]
 
     api = SimpleNamespace(
+        STANDARD_RUNTIME_ID="v1",
         list_capabilities=lambda: ("market_features", "panel"),
         capability_payload=_payload,
     )
@@ -97,6 +101,7 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
     text_output = capsys.readouterr().out
     assert "capability_count=2" in text_output
     assert "id=market_features" in text_output
+    assert "runtime=v1:available" in text_output
     assert "summary=Cross-sectional market features." in text_output
     assert "recipes=" not in text_output
 
@@ -104,7 +109,64 @@ def test_capabilities_supports_registry_text_and_single_json(monkeypatch, capsys
     json_output = json.loads(capsys.readouterr().out)
     assert json_output["id"] == "panel"
     assert json_output["profiles"] == ["panel"]
-    assert calls == [None, "panel"]
+    assert calls == [(None, "v1"), ("panel", "v1")]
+
+    assert codex_strategy.main(["capabilities", "--available-only", "--json"]) == 0
+    available = json.loads(capsys.readouterr().out)
+    assert [item["id"] for item in available["capabilities"]] == ["market_features"]
+    assert available["available_only"] is True
+
+
+def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, capsys) -> None:
+    from strategies.authoring.fields import StrategyField
+
+    field = StrategyField("volume", "base_input", "float", aliases=("vol",))
+    api = SimpleNamespace(
+        field_definition=lambda name: field if name in {"vol", "volume"} else None,
+        field_catalog_payload=lambda: {
+            "catalog_version": "1",
+            "base_input_fields": ["trade_date", "stock_code", "volume"],
+            "reserved_fields": ["trade_date", "stock_code", "volume", "direction"],
+            "fields": [field.to_dict()],
+        },
+        standard_runtime_payload=lambda: {
+            "id": "v1",
+            "supported_capabilities": ["cross_section_transforms"],
+        },
+    )
+    cfg = SimpleNamespace(
+        panel=SimpleNamespace(source="parquet"),
+        mysql=SimpleNamespace(daily_fields=("amount", "net_mf_amount")),
+    )
+
+    import config
+
+    monkeypatch.setattr(config, "get_config", lambda: cfg)
+    monkeypatch.setattr(codex_strategy, "_authoring_api", lambda: api)
+
+    assert codex_strategy.main(["fields", "--id", "vol", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["name"] == "volume"
+
+    assert codex_strategy.main(["fields", "--configured", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    configured = payload["configured_environment"]
+    assert configured == {
+        "claim": "configured_not_guaranteed_present",
+        "configured_input_fields": [
+            "trade_date",
+            "stock_code",
+            "volume",
+            "amount",
+            "net_mf_amount",
+        ],
+        "mysql_daily_fields": ["amount", "net_mf_amount"],
+        "panel_source": "parquet",
+        "runtime": {
+            "id": "v1",
+            "supported_capabilities": ["cross_section_transforms"],
+        },
+    }
+    assert "password" not in repr(payload).casefold()
 
 
 def test_scaffold_passes_profile_capabilities_and_no_overwrite(monkeypatch, tmp_path, capsys) -> None:
@@ -123,7 +185,7 @@ def test_scaffold_passes_profile_capabilities_and_no_overwrite(monkeypatch, tmp_
             },
         }
 
-    api = SimpleNamespace(scaffold_strategy=_scaffold_strategy)
+    api = SimpleNamespace(STANDARD_RUNTIME_ID="v1", scaffold_strategy=_scaffold_strategy)
     monkeypatch.setattr(codex_strategy, "_authoring_api", lambda: api)
 
     rc = codex_strategy.main(
@@ -151,6 +213,8 @@ def test_scaffold_passes_profile_capabilities_and_no_overwrite(monkeypatch, tmp_
         "excluded_capabilities": (),
         "output_path": output_path,
         "force": False,
+        "runtime_id": "v1",
+        "allow_unavailable_runtime": False,
     }
     assert f"path={output_path}" in output
     assert "profile=factor" in output
@@ -176,7 +240,10 @@ def test_scaffold_passes_optional_capability_exclusions(monkeypatch, capsys) -> 
     monkeypatch.setattr(
         codex_strategy,
         "_authoring_api",
-        lambda: SimpleNamespace(scaffold_strategy=_scaffold_strategy),
+        lambda: SimpleNamespace(
+            STANDARD_RUNTIME_ID="v1",
+            scaffold_strategy=_scaffold_strategy,
+        ),
     )
 
     rc = codex_strategy.main(
@@ -193,6 +260,7 @@ def test_scaffold_passes_optional_capability_exclusions(monkeypatch, capsys) -> 
 
     assert rc == 0
     assert captured["excluded_capabilities"] == ("panel_signals",)
+    assert captured["runtime_id"] == "v1"
     assert "excluded_capabilities=panel_signals" in capsys.readouterr().out
 
 
@@ -203,7 +271,10 @@ def test_scaffold_json_reports_resolved_manifest(monkeypatch, capsys) -> None:
         "module": "strategy_library.generated.demo_panel",
         "manifest": {"profile": "panel", "capabilities": ["panel"]},
     }
-    api = SimpleNamespace(scaffold_strategy=lambda **kwargs: result)
+    api = SimpleNamespace(
+        STANDARD_RUNTIME_ID="v1",
+        scaffold_strategy=lambda **kwargs: result,
+    )
     monkeypatch.setattr(codex_strategy, "_authoring_api", lambda: api)
 
     rc = codex_strategy.main(
@@ -217,10 +288,61 @@ def test_scaffold_json_reports_resolved_manifest(monkeypatch, capsys) -> None:
     assert payload["resolved_capabilities"] == ["panel"]
 
 
+def test_scaffold_passes_explicit_runtime_availability_opt_in(monkeypatch, capsys) -> None:
+    captured: dict[str, object] = {}
+
+    def _scaffold_strategy(**kwargs):
+        captured.update(kwargs)
+        return {
+            "status": "created",
+            "path": "D:/repo/strategy_library/generated/demo_schema.py",
+            "module": "strategy_library.generated.demo_schema",
+            "manifest": {
+                "profile": "rule",
+                "runtime_id": "v1",
+                "runtime_unavailable_capabilities": {
+                    "portfolio_construction": ["portfolio_construction"]
+                },
+                "capabilities": ["portfolio_construction", "time_series_rules"],
+            },
+        }
+
+    monkeypatch.setattr(
+        codex_strategy,
+        "_authoring_api",
+        lambda: SimpleNamespace(
+            STANDARD_RUNTIME_ID="v1",
+            scaffold_strategy=_scaffold_strategy,
+        ),
+    )
+
+    rc = codex_strategy.main(
+        [
+            "scaffold",
+            "--name",
+            "demo_schema",
+            "--capability",
+            "portfolio_construction",
+            "--runtime",
+            "v1",
+            "--allow-unavailable-runtime",
+        ]
+    )
+
+    assert rc == 0
+    assert captured["runtime_id"] == "v1"
+    assert captured["allow_unavailable_runtime"] is True
+    assert "runtime_unavailable_capabilities=" in capsys.readouterr().out
+
+
 def test_check_defaults_to_draft_and_supports_explicit_promotion(monkeypatch, tmp_path, capsys) -> None:
     source = tmp_path / "strategy_library" / "generated" / "demo.py"
     source.parent.mkdir(parents=True)
-    source.write_text("def trade_function(df):\n    return df.copy()\n", encoding="utf-8")
+    source.write_text(
+        "def build_panel_features(panel):\n    return panel.copy()\n\n"
+        "def build_panel_signals(panel):\n    return panel.copy()\n",
+        encoding="utf-8",
+    )
     captured: dict[str, object] = {}
 
     def _fake_check(paths, *, strict_authoring=False, **kwargs):
@@ -376,11 +498,10 @@ def test_script_entrypoint_reports_worker_parameter_errors_without_traceback(mon
     assert "Traceback" not in captured.err
 
 
-def test_codex_strategy_preserves_trusted_environment_and_parallelism(monkeypatch, tmp_path) -> None:
+def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("SAFE_SETTING", "visible")
     monkeypatch.setenv("BROKER_API_TOKEN", "available")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "untrusted_imports"))
-    monkeypatch.delenv("N_JOBS", raising=False)
     monkeypatch.setattr(
         codex_strategy,
         "_trusted_git_identity",
@@ -392,7 +513,6 @@ def test_codex_strategy_preserves_trusted_environment_and_parallelism(monkeypatc
     assert env["BROKER_API_TOKEN"] == "available"
     assert "PYTHONPATH" not in env
     assert env["RUN_META_GIT"] == "0"
-    assert "N_JOBS" not in env
     assert json.loads(env["CODEX_GIT_IDENTITY_JSON"])["commit"] == "a" * 40
 
     captured: dict[str, object] = {}
@@ -421,8 +541,6 @@ def test_codex_strategy_preserves_trusted_environment_and_parallelism(monkeypatc
             "20250102",
             "--end-time",
             "20250131",
-            "--n-jobs",
-            "8",
             "--skip-static-check",
             "--output-dir",
             str(output_root),
@@ -438,8 +556,6 @@ def test_codex_strategy_preserves_trusted_environment_and_parallelism(monkeypatc
     assert captured["entrypoint"] == "backtest"
     assert captured["timeout_sec"] == 12
     assert captured["output_root"] == output_root.resolve()
-    assert args.count("--n-jobs") == 1
-    assert args[args.index("--n-jobs") + 1] == "8"
     assert args.count("--json-out") == 1
     assert Path(args[args.index("--json-out") + 1]) == output_root / "summary-copy.json"
     assert "--skip-static-check" in args

@@ -10,10 +10,12 @@ Common optional source fields include `stock_name`, `amount`, `net_mf_amount`, `
 
 Injected fields exist only when `use_market_features=True` and the corresponding spec is declared:
 
-- `market_rank_specs[].feature_col` is a per-stock source returned by `build_market_features()`.
+- `market_rank_specs[].feature_col` is produced by the selected profile's market-source hook: per-stock
+  `build_panel_feature_sources(df)` for `rule` / `factor`, or direct `build_panel_features(panel)` for `panel`.
 - `rank_col`, `pct_col`, and `count_col` are framework-generated cross-sectional outputs.
 - `market_aggregate_specs[].source_col` is a per-stock source; `output_col` is its framework-generated date aggregate.
-- `market_feature_passthrough_cols` are returned source fields injected unchanged.
+- `market_feature_passthrough_cols` are source fields returned by that same profile-specific hook and injected
+  unchanged.
 
 Use distinct, author-owned names for sources and outputs. `trade_date`, `stock_code`, OHLCV, standard signal
 columns, `next_up_limit_ok`, and framework-internal `__...__` names are reserved in every market declaration.

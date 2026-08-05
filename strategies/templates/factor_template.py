@@ -1,3 +1,10 @@
+"""REFERENCE_ONLY: formula-bearing factor strategy and runtime regression fixture.
+
+Use `strategies/templates/iterative_template.py` as the unique default authoring
+entrypoint. The momentum formula, fixed validation dates, metadata, and section
+layout below are examples, not constraints or defaults to copy. Use optional
+`scaffold --profile factor --runtime v1` only when generated structure is useful.
+"""
 from __future__ import annotations
 
 import pandas as pd
@@ -8,6 +15,7 @@ from strategies.api import create_template_runtime
 # 因子策略模板：通过因子值排序持续持有TopN，无需显式买卖条件
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "name": "template_causal_momentum_factor_topn",
     "hypothesis": "Causally normalized medium-term momentum can rank same-day TopN candidates.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
@@ -53,7 +61,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效 factor_value 的股票进入候选池。",
     "exit": "策略不主动生成因子外退出条件，由 TopN 轮动调仓移出弱势候选。",
     "ranking": "按 factor_rank 升序、factor_value 降序参与 TopN 轮动。",
-    "market_features": "build_market_features 生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
+    "market_features": "单票 build_panel_feature_sources 生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
@@ -70,7 +78,6 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 
 def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
-    # <editable id="factor_calculation">
     # 示例：20日动量因子
     df["mom_20"] = df["close"].pct_change(20)
 
@@ -82,11 +89,10 @@ def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
         upper=rolling_mean + 3.0 * rolling_std,
     )
     df["factor_value"] = (clipped - rolling_mean) / rolling_std.where(rolling_std > 0.0)
-    # </editable>
     return df
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     df = _add_factor_features(df)
     return df.loc[:, ["trade_date", "stock_code", "factor_value"]].copy()
 
@@ -100,19 +106,19 @@ def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
 _RUNTIME = create_template_runtime(
     strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
+    build_signal_frame=build_strategy_signals,
+    build_panel_feature_sources=build_panel_feature_sources,
     build_index_timing_signal=build_index_timing_signal,
     build_board_timing_signal=build_board_timing_signal,
 )
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df)
+def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_features(df)
 
 
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
+def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_signals(df)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -124,11 +130,11 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import os
+import json
 import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = ROOT / "tests_support" / "fixtures" / "offline_smoke"
@@ -33,11 +36,44 @@ def prepare_sample_data(sample_dir: Path) -> None:
     shutil.copytree(FIXTURE_ROOT / "prices", sample_dir / "prices", dirs_exist_ok=True)
 
 
+def build_sample_panel(sample_dir: Path, panel_path: Path) -> None:
+    frames = []
+    for csv_path in sorted((sample_dir / "prices").glob("*.csv"), key=lambda path: path.name.casefold()):
+        frame = pd.read_csv(csv_path)
+        if "stock_code" not in frame.columns:
+            frame["stock_code"] = csv_path.stem
+        frames.append(frame)
+    if not frames:
+        raise FileNotFoundError("offline smoke price fixture is empty")
+    panel = pd.concat(frames, ignore_index=True)
+    panel["trade_date"] = pd.to_datetime(
+        panel["trade_date"].astype(str).str.strip(),
+        format="%Y%m%d",
+        errors="raise",
+    ).dt.normalize()
+    panel["stock_code"] = panel["stock_code"].astype(str).str.strip().str.upper()
+    panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    panel_path.parent.mkdir(parents=True, exist_ok=True)
+    panel.to_parquet(panel_path, index=False)
+    manifest = {
+        "rows": int(len(panel)),
+        "stocks": int(panel["stock_code"].nunique()),
+        "columns": list(panel.columns),
+        "duplicate_keys": int(panel.duplicated(["stock_code", "trade_date"]).sum()),
+        "min_trade_date": panel["trade_date"].min().strftime("%Y-%m-%d"),
+        "max_trade_date": panel["trade_date"].max().strftime("%Y-%m-%d"),
+    }
+    (panel_path.with_suffix(".manifest.json")).write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
 def _build_env_overrides(
     sample_dir: Path,
     *,
     profile_timing: bool = False,
-    panel_source: str = "off",
+    panel_source: str = "parquet",
     panel_path: Path | str | None = None,
     output_root: Path | str | None = None,
 ) -> dict[str, str]:
@@ -62,7 +98,7 @@ def _build_env_overrides(
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
         "N_JOBS": "1",
-        "PRICE_PANEL_SOURCE": str(panel_source or "off"),
+        "PRICE_PANEL_SOURCE": str(panel_source or "parquet"),
         "OFFSET_DAYS": "0",
         "CHECK_TRADE_CALENDAR": "0",
         "PORTFOLIO_ENGINE": "legacy",
@@ -103,7 +139,7 @@ def with_test_env(
     sample_dir: Path,
     *,
     profile_timing: bool = False,
-    panel_source: str = "off",
+    panel_source: str = "parquet",
     panel_path: Path | str | None = None,
     output_root: Path | str | None = None,
 ):
@@ -143,31 +179,15 @@ def _allocate_sample_dir() -> Path:
 
 def _normalize_price_cache_mode(raw: object) -> str:
     value = str(raw or "none").strip().lower().replace("-", "_")
-    if value in {"", "0", "false", "no", "none", "off"}:
+    if value in {"", "0", "false", "no", "none"}:
         return "none"
-    if value in {"1", "true", "yes", "memory", "in_memory", "price_cache"}:
-        return "memory"
-    raise ValueError(f"unsupported offline smoke price_cache_mode: {raw!r}")
-
-
-def _build_memory_price_cache(*, cfg) -> dict[str, object]:
-    from data.market_data import read_ohlcv_from_mysql
-
-    return {
-        OFFLINE_SMOKE_STOCK_CODE: read_ohlcv_from_mysql(
-            OFFLINE_SMOKE_STOCK_CODE,
-            symbol_type="stock",
-            start_date="20250102",
-            end_date="20250331",
-            cfg=cfg,
-        )
-    }
+    raise ValueError("offline smoke only supports panel-backed price data")
 
 
 def run_offline_smoke_backtest(
     *,
     profile_timing: bool = False,
-    panel_source: str = "off",
+    panel_source: str = "parquet",
     panel_path: Path | str | None = None,
     price_cache_mode: str = "none",
 ) -> OfflineSmokeRun:
@@ -176,11 +196,16 @@ def run_offline_smoke_backtest(
     sample_dir = _allocate_sample_dir()
     try:
         prepare_sample_data(sample_dir)
+        if str(panel_source or "parquet").strip().lower() != "parquet":
+            raise ValueError("offline smoke only supports panel_source=parquet")
+        generated_panel_path = sample_dir / "panel.parquet"
+        build_sample_panel(sample_dir, generated_panel_path)
+        effective_panel_path = Path(panel_path).resolve() if panel_path is not None else generated_panel_path
         with with_test_env(
             sample_dir,
             profile_timing=profile_timing,
-            panel_source=panel_source,
-            panel_path=panel_path,
+            panel_source="parquet",
+            panel_path=effective_panel_path,
         ):
             from backtest.orchestration import run_backtest
             from config import apply_config_overrides, get_config
@@ -190,7 +215,11 @@ def run_offline_smoke_backtest(
 
             cfg = apply_config_overrides(
                 get_config(),
-                {"mysql.daily_fields": ()},
+                {
+                    "mysql.daily_fields": (),
+                    "panel.source": "parquet",
+                    "panel.path": str(effective_panel_path),
+                },
             )
             reset_runtime_state(clear_strategy_cache=True)
             descriptor = load_strategy_descriptor(cfg.strategy.module)
@@ -198,22 +227,15 @@ def run_offline_smoke_backtest(
             spec = descriptor.spec
             execution_policy = get_execution_policy(cfg)
             risk_cfg = descriptor.risk_control
-            price_cache = (
-                _build_memory_price_cache(cfg=cfg)
-                if normalized_price_cache_mode == "memory"
-                else None
-            )
             setup_elapsed_sec = perf_counter() - setup_started
             backtest_started = perf_counter()
             result = run_backtest(
                 "20250102",
                 "20250331",
-                trade_func=strategy.trade_function,
                 cfg=cfg,
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
-                price_cache=price_cache,
                 stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
                 strategy_descriptor=descriptor,
                 strategy=strategy,

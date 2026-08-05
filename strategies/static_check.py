@@ -11,8 +11,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-REQUIRED_FUNCTIONS = ("trade_function",)
-OPTIONAL_PANEL_HOOKS = ("build_panel_features", "build_panel_signals")
+EXECUTION_HOOKS = {
+    "panel": ("build_panel_features", "build_panel_signals"),
+    "single": ("build_single_signals",),
+    "fixed_rebalance": (),
+}
+PANEL_HOOKS = EXECUTION_HOOKS["panel"]
 FORBIDDEN_CALLS = ("get_config",)
 ALLOWED_DIRECTIONS = {"", "buy", "sell", "hold"}
 STANDARD_SIGNAL_COLUMNS = {
@@ -64,7 +68,7 @@ LEGACY_SIGNAL_WRITER_FUNCTIONS = {
     "_apply_guardrails",
 }
 CAPABILITY_HOOKS = {
-    "use_market_features": "build_market_features",
+    "use_market_features": "build_panel_features",
     "use_index_timing": "build_time_ok",
     "use_board_timing": "build_board_time_ok",
 }
@@ -682,6 +686,19 @@ def _template_runtime_factory_paths(
     )
 
 
+def _template_runtime_constructor_paths(
+    tree: ast.AST,
+    *,
+    before: ast.AST | None = None,
+) -> set[str]:
+    return _imported_symbol_paths(
+        tree,
+        module="strategies.api",
+        symbol="TemplateRuntime",
+        before=before,
+    )
+
+
 def _base_strategy_paths(
     tree: ast.AST,
     *,
@@ -828,7 +845,7 @@ def _template_runtime_contract_issues(
                 "code": "template_runtime_binding_count_invalid",
                 "message": (
                     f"{path}: _RUNTIME must be assigned exactly once from the imported "
-                    "create_template_runtime()"
+                    "create_template_runtime() or TemplateRuntime()"
                 ),
             }
         ]
@@ -839,34 +856,42 @@ def _template_runtime_contract_issues(
                 "severity": "error",
                 "code": "unverifiable_template_runtime",
                 "message": (
-                    f"{path}: _RUNTIME must come from an imported "
-                    "strategies.api.create_template_runtime()"
+                    f"{path}: _RUNTIME must come from an imported strategies.api "
+                    "create_template_runtime() or TemplateRuntime()"
                 ),
             }
         ]
-    valid_runtime_factory = (
-        _attribute_path(runtime_value.func)
-        in _template_runtime_factory_paths(tree, before=runtime_value)
-    )
-    if not valid_runtime_factory:
+    runtime_path = _attribute_path(runtime_value.func)
+    if runtime_path in _template_runtime_factory_paths(tree, before=runtime_value):
+        runtime_kind = "factory"
+    elif runtime_path in _template_runtime_constructor_paths(tree, before=runtime_value):
+        runtime_kind = "constructor"
+    else:
+        runtime_kind = ""
+    if not runtime_kind:
         return [
             {
                 "severity": "error",
                 "code": "unverifiable_template_runtime",
                 "message": (
-                    f"{path}: _RUNTIME must come from an imported "
-                    "strategies.api.create_template_runtime()"
+                    f"{path}: _RUNTIME must come from an imported strategies.api "
+                    "create_template_runtime() or TemplateRuntime()"
                 ),
             }
         ]
 
+    runtime_label = (
+        "create_template_runtime()"
+        if runtime_kind == "factory"
+        else "TemplateRuntime()"
+    )
     if runtime_value.args or any(keyword.arg is None for keyword in runtime_value.keywords):
         return [
             {
                 "severity": "error",
                 "code": "dynamic_template_runtime_wiring",
                 "message": (
-                    f"{path}: create_template_runtime() requires explicit keyword wiring"
+                    f"{path}: {runtime_label} requires explicit keyword wiring"
                 ),
             }
         ]
@@ -885,13 +910,23 @@ def _template_runtime_contract_issues(
         for keyword in runtime_value.keywords
         if keyword.arg is not None
     }
-    required_bindings = {
-        "strategy_meta",
-        "build_strategy_signals",
-        "build_market_features_hook",
-        "build_index_timing_signal",
-        "build_board_timing_signal",
-    }
+    required_bindings = (
+        {
+            "strategy_meta",
+            "build_signal_frame",
+            "build_panel_feature_sources",
+            "build_index_timing_signal",
+            "build_board_timing_signal",
+        }
+        if runtime_kind == "factory"
+        else {
+            "strategy_meta",
+            "build_signal_frame_hook",
+            "build_panel_feature_sources_hook",
+            "build_index_timing_signal",
+            "build_board_timing_signal",
+        }
+    )
     missing_bindings = sorted(required_bindings - set(keyword_values), key=str.casefold)
     unexpected_bindings = sorted(set(keyword_values) - required_bindings, key=str.casefold)
     if missing_bindings or duplicate_names or unexpected_bindings:
@@ -900,7 +935,7 @@ def _template_runtime_contract_issues(
                 "severity": "error",
                 "code": "template_runtime_hook_not_wired",
                 "message": (
-                    f"{path}: create_template_runtime() wiring must be explicit and exact; "
+                    f"{path}: {runtime_label} wiring must be explicit and exact; "
                     f"missing={missing_bindings}, duplicate={duplicate_names}, "
                     f"unexpected={unexpected_bindings}"
                 ),
@@ -922,40 +957,12 @@ def _template_runtime_contract_issues(
                 "severity": "error",
                 "code": "template_runtime_binding_invalid",
                 "message": (
-                    f"{path}: create_template_runtime() has unverifiable bindings: "
+                    f"{path}: {runtime_label} has unverifiable bindings: "
                     f"{invalid_bindings}"
                 ),
             }
         ]
     return []
-
-
-def _verified_direct_factory_trade_function_name(tree: ast.AST) -> str:
-    export_kind, export_node = _strategy_export(tree)
-    if export_kind != "factory" or not isinstance(export_node, ast.Call):
-        return ""
-    if _strategy_factory_kind(
-        export_node,
-        direct_factory_paths=_direct_factory_paths(tree, before=export_node),
-        template_runtime_verified=False,
-    ) != "direct":
-        return ""
-    if export_node.args or any(keyword.arg is None for keyword in export_node.keywords):
-        return ""
-    keyword_values = {
-        keyword.arg: keyword.value
-        for keyword in export_node.keywords
-        if keyword.arg is not None
-    }
-    trade_value = keyword_values.get("trade_function")
-    meta_value = keyword_values.get("strategy_meta")
-    module_functions = _module_function_defs(tree)
-    if meta_value is None or not _is_named_symbol(meta_value, "STRATEGY_META"):
-        return ""
-    trade_function = _module_function_reference_node(trade_value, module_functions)
-    if trade_function is None:
-        return ""
-    return trade_function.name
 
 
 def _invalid_strategy_meta_schema_issue(*, path: str, message: str) -> dict[str, str]:
@@ -1317,7 +1324,10 @@ def _find_strict_authoring_issues(
             or any(keyword.arg is None for keyword in factory_call.keywords)
         )
     )
-    required_hooks = {"trade_function"}
+    execution_mode = "panel"
+    if meta_status == "ok":
+        execution_mode = str(meta.get("execution_mode", "panel") or "panel").strip().casefold()
+    required_hooks = set(EXECUTION_HOOKS.get(execution_mode, ()))
     if meta_status == "ok":
         for flag, hook_name in CAPABILITY_HOOKS.items():
             if _strategy_meta_flag(meta, flag) is True:
@@ -1354,11 +1364,12 @@ def _find_strict_authoring_issues(
                 }
             )
 
-    required_hooks.update(
-        name
-        for name in OPTIONAL_PANEL_HOOKS
-        if name in functions or name in factory_keyword_names
-    )
+    if execution_mode == "panel":
+        required_hooks.update(
+            name
+            for name in PANEL_HOOKS
+            if name in functions or name in factory_keyword_names
+        )
     required_hook_functions: dict[
         str,
         ast.FunctionDef | ast.AsyncFunctionDef,
@@ -1518,10 +1529,10 @@ def _find_strict_authoring_issues(
         )
 
     if factory_kind == "direct":
-        wired_hooks = {"trade_function", "strategy_meta", *required_hooks}
+        wired_hooks = {"strategy_meta", *required_hooks}
         wired_hooks.update(
             name
-            for name in OPTIONAL_PANEL_HOOKS
+            for name in PANEL_HOOKS
             if name in module_functions or name in factory_keyword_values
         )
         missing_wiring = sorted(wired_hooks - factory_keyword_names, key=str.casefold)
@@ -1559,7 +1570,7 @@ def _find_strict_authoring_issues(
     elif factory_kind == "template_runtime":
         local_panel_hooks = {
             name
-            for name in OPTIONAL_PANEL_HOOKS
+            for name in PANEL_HOOKS
             if name in module_functions
         }
         missing_wiring = sorted(local_panel_hooks - factory_keyword_names, key=str.casefold)
@@ -1572,7 +1583,7 @@ def _find_strict_authoring_issues(
                 }
             )
         panel_bindings = local_panel_hooks | (
-            set(OPTIONAL_PANEL_HOOKS) & set(factory_keyword_values)
+            set(PANEL_HOOKS) & set(factory_keyword_values)
         )
         invalid_bindings = sorted(
             name
@@ -2258,9 +2269,14 @@ def _delegates_to_verified_template_runtime(
     tree: ast.AST,
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
+    hook_name: str,
     path: str,
 ) -> bool:
-    if not isinstance(func, ast.FunctionDef) or func.decorator_list:
+    if (
+        hook_name not in PANEL_HOOKS
+        or not isinstance(func, ast.FunctionDef)
+        or func.decorator_list
+    ):
         return False
     args = func.args
     if (
@@ -2286,7 +2302,7 @@ def _delegates_to_verified_template_runtime(
     parameter_name = args.args[0].arg
     return bool(
         isinstance(call, ast.Call)
-        and _attribute_path(call.func) == "_RUNTIME.trade_function"
+        and _attribute_path(call.func) == f"_RUNTIME.{hook_name}"
         and len(call.args) == 1
         and isinstance(call.args[0], ast.Name)
         and call.args[0].id == parameter_name
@@ -2312,11 +2328,11 @@ def check_strategy_source(
         }
 
     funcs = _function_defs(tree)
-    verified_trade_function_name = (
-        _verified_direct_factory_trade_function_name(tree)
-        if strict_authoring
-        else ""
-    )
+    meta_status, meta = _literal_dict_status(tree, "STRATEGY_META")
+    execution_mode = "panel"
+    if meta_status == "ok":
+        execution_mode = str(meta.get("execution_mode", "panel") or "panel").strip().casefold()
+    required_functions = EXECUTION_HOOKS.get(execution_mode, ())
     issues: list[dict[str, str]] = []
     if expected_editables:
         observed = _editable_ids(source)
@@ -2330,15 +2346,16 @@ def check_strategy_source(
                 }
             )
 
-    if (
-        not any(name in funcs for name in REQUIRED_FUNCTIONS)
-        and not verified_trade_function_name
-    ):
+    missing_functions = [name for name in required_functions if name not in funcs]
+    if missing_functions:
         issues.append(
             {
                 "severity": "error",
                 "code": "missing_function",
-                "message": "missing trade_function()",
+                "message": (
+                    f"missing required {execution_mode} hook(s): "
+                    f"{missing_functions}"
+                ),
             }
         )
 
@@ -2385,21 +2402,15 @@ def check_strategy_source(
         tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]
     ] = []
     seen_hook_nodes: set[int] = set()
-    for name in ("trade_function", *OPTIONAL_PANEL_HOOKS):
+    hook_names = tuple(dict.fromkeys((*required_functions, *PANEL_HOOKS)))
+    for name in hook_names:
         func = funcs.get(name)
         if func is None:
             continue
         hook_functions.append((name, func))
         seen_hook_nodes.add(id(func))
-    if verified_trade_function_name:
-        verified_trade_func = _module_function_defs(tree).get(
-            verified_trade_function_name
-        )
-        if verified_trade_func is not None and id(verified_trade_func) not in seen_hook_nodes:
-            hook_functions.append(("trade_function", verified_trade_func))
-
     for name, func in hook_functions:
-        if not _has_sort_before_time_series_calls(func):
+        if name not in PANEL_HOOKS and not _has_sort_before_time_series_calls(func):
             issues.append(
                 {
                     "severity": "error",
@@ -2411,24 +2422,29 @@ def check_strategy_source(
                 }
             )
         if (
-            name == "trade_function"
+            name in required_functions
             and not _has_input_copy(func)
-            and not _delegates_to_verified_template_runtime(tree, func, path=path)
+            and not _delegates_to_verified_template_runtime(
+                tree,
+                func,
+                hook_name=name,
+                path=path,
+            )
         ):
             issues.append(
                 {
                     "severity": "warning",
-                    "code": "trade_function_without_copy",
-                    "message": "trade_function() should copy the input frame before assigning columns",
+                    "code": "signal_hook_without_copy",
+                    "message": f"{name}() should copy the input frame before assigning columns",
                 }
             )
-        if name == "trade_function":
+        if name in required_functions:
             for cond_name in _find_unfilled_condition_returns(func):
                 issues.append(
                     {
                         "severity": "warning",
                         "code": "condition_without_fillna_false",
-                        "message": f"trade_function() defines {cond_name} without visible fillna(False)",
+                        "message": f"{name}() defines {cond_name} without visible fillna(False)",
                     }
                 )
 

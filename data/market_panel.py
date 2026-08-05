@@ -25,26 +25,12 @@ ConfigLoader = Callable[[], object]
 
 DEFAULT_SUMMARY_TABLE = "stock_daily_all"
 DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily"
-PANEL_SOURCE_OFF = "off"
 PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
 PANEL_SOURCE_PARQUET = "parquet"
 PANEL_SOURCE_AUTO = "auto"
 _PANEL_SOURCE_ALIASES = {
-    "": PANEL_SOURCE_OFF,
-    "0": PANEL_SOURCE_OFF,
-    "false": PANEL_SOURCE_OFF,
-    "no": PANEL_SOURCE_OFF,
-    "off": PANEL_SOURCE_OFF,
-    "none": PANEL_SOURCE_OFF,
-    "1": PANEL_SOURCE_SUMMARY_TABLE,
-    "true": PANEL_SOURCE_SUMMARY_TABLE,
-    "yes": PANEL_SOURCE_SUMMARY_TABLE,
-    "on": PANEL_SOURCE_SUMMARY_TABLE,
-    "summary": PANEL_SOURCE_SUMMARY_TABLE,
     "summary_table": PANEL_SOURCE_SUMMARY_TABLE,
-    "panel": PANEL_SOURCE_SUMMARY_TABLE,
     "parquet": PANEL_SOURCE_PARQUET,
-    "columnar": PANEL_SOURCE_PARQUET,
     "auto": PANEL_SOURCE_AUTO,
 }
 
@@ -67,12 +53,15 @@ def panel_source_from_env(cfg=None) -> str:
     if panel is not None and hasattr(panel, "source"):
         raw = str(getattr(panel, "source", "") or "").strip().lower()
     else:
-        raw = str(os.environ.get("PRICE_PANEL_SOURCE") or "").strip().lower()
-    return _PANEL_SOURCE_ALIASES.get(raw, PANEL_SOURCE_OFF)
-
-
-def panel_enabled_from_env(cfg=None) -> bool:
-    return panel_source_from_env(cfg) != PANEL_SOURCE_OFF
+        raw = str(os.environ.get("PRICE_PANEL_SOURCE") or "parquet").strip().lower()
+    if not raw:
+        raw = PANEL_SOURCE_PARQUET
+    try:
+        return _PANEL_SOURCE_ALIASES[raw]
+    except KeyError:
+        raise DataValidationError(
+            "PRICE_PANEL_SOURCE must be one of: auto, parquet, summary_table"
+        ) from None
 
 
 def summary_table_from_env(default: str = DEFAULT_SUMMARY_TABLE, cfg=None) -> str:
@@ -699,7 +688,16 @@ def read_price_panel(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    panel_source = panel_source_from_env(cfg) if source is None else _PANEL_SOURCE_ALIASES.get(str(source).strip().lower(), PANEL_SOURCE_OFF)
+    if source is None:
+        panel_source = panel_source_from_env(cfg)
+    else:
+        raw_source = str(source).strip().lower()
+        try:
+            panel_source = _PANEL_SOURCE_ALIASES[raw_source]
+        except KeyError:
+            raise DataValidationError(
+                "panel source must be one of: auto, parquet, summary_table"
+            ) from None
     if panel_source == PANEL_SOURCE_PARQUET:
         return read_price_panel_from_parquet(
             stock_codes,
@@ -739,7 +737,7 @@ def read_price_panel(
             batch_codes=batch_codes,
             cfg=cfg,
         )
-    raise DataSourceError(f"未启用 panel source，无法读取 panel: {panel_source}")
+    raise DataSourceError(f"无法读取 panel source: {panel_source}")
 
 
 def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False) -> dict[str, pd.DataFrame]:
@@ -824,13 +822,11 @@ __all__ = [
     "DEFAULT_SUMMARY_TABLE",
     "DEFAULT_PANEL_PARQUET_PATH",
     "PANEL_SOURCE_AUTO",
-    "PANEL_SOURCE_OFF",
     "PANEL_SOURCE_PARQUET",
     "PANEL_SOURCE_SUMMARY_TABLE",
     "PanelPreloadResult",
     "_panel_manifest_path",
     "panel_batch_codes_from_env",
-    "panel_enabled_from_env",
     "panel_path_from_env",
     "panel_read_workers_from_env",
     "panel_source_from_env",

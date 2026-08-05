@@ -18,15 +18,16 @@ pytestmark = pytest.mark.unit
 
 
 GOOD_STRATEGY_SOURCE = '''
-from strategies.api import create_strategy_class
+from strategies.api import create_strategy_class, finalize_signals
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "name": "agent_demo",
     "hypothesis": "Positive close-open momentum can rank short-term continuation.",
     "sort_spec": ["-score"],
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
-    "required_fields": ["trade_date", "stock_code", "open", "close"],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "universe_assumption": {"source": "runtime", "filters": {"exclude_bj": True}},
     "validation": {
         "train_period": ["2020-01-01", "2023-12-31"],
@@ -35,16 +36,20 @@ STRATEGY_META = {
     "expected_market_regimes": ["trend"],
 }
 
-def trade_function(df):
-    df = df.sort_values("trade_date").copy()
-    df["score"] = 1.0
-    buy_cond = (df["close"] > df["open"]).fillna(False)
-    sell_cond = (df["close"] < df["open"]).fillna(False)
-    return df
+def build_panel_features(panel):
+    return panel.copy()
+
+def build_panel_signals(panel):
+    out = panel.copy()
+    out["score"] = 1.0
+    buy_cond = (out["close"] > out["open"]).fillna(False)
+    sell_cond = (out["close"] < out["open"]).fillna(False)
+    return finalize_signals(out, buy_cond, sell_cond)
 
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
 )
 '''
 
@@ -97,7 +102,7 @@ def test_draft_static_diagnostics_do_not_block_framework(tmp_path, monkeypatch) 
     strategy_path = tmp_path / "strategy_library" / "generated" / "bad.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
-        "from config import get_config\n\ndef trade_function(df):\n    get_config()\n    return df\n",
+        "from config import get_config\n\ndef build_panel_features(panel):\n    get_config()\n    return panel.copy()\n\ndef build_panel_signals(panel):\n    return panel.copy()\n",
         encoding="utf-8",
     )
 
@@ -174,7 +179,6 @@ def test_incomplete_candidate_reaches_draft_framework_but_promotion_blocks(tmp_p
         for issue in report["issues"]
     )
     assert request["static_check_profile"] == "promotion"
-    assert request["legacy_static_check"] is False
     assert static_artifact["profile"] == "promotion"
     assert static_artifact["skipped"] is False
 
@@ -203,42 +207,6 @@ def test_allow_outside_generated_keeps_draft_profile(tmp_path, monkeypatch) -> N
     assert result["precheck"]["allow_outside_generated"] is True
     assert result["request"]["static_check_profile"] == "draft"
     assert result["static_check"]["profile"] == "draft"
-
-
-def test_explicit_legacy_static_profile_is_recorded_and_reaches_runtime(tmp_path, monkeypatch) -> None:
-    _patch_roots(monkeypatch, tmp_path)
-    strategy_path = tmp_path / "strategy_library" / "custom" / "legacy_candidate.py"
-    strategy_path.parent.mkdir(parents=True)
-    strategy_path.write_text(MISSING_STRATEGY_EXPORT_SOURCE, encoding="utf-8")
-
-    def _fake_get_config(*, reload=False):
-        return SimpleNamespace(reload=reload)
-
-    def _fake_run(*args, **kwargs):
-        raise RuntimeError("legacy profile reached runtime")
-
-    monkeypatch.setattr(
-        agent_strategy_backtest,
-        "_load_runtime_deps",
-        lambda: (_fake_get_config, _fake_run),
-    )
-
-    result = agent_strategy_backtest.run_agent_strategy_backtest(
-        module_or_path="strategy_library.custom.legacy_candidate",
-        start_time="20240101",
-        end_time="20240131",
-        output_dir=tmp_path / "run",
-        allow_outside_generated=True,
-        legacy_static_check=True,
-    )
-
-    assert result["status"] == "runtime_exception"
-    assert result["reason"] == "legacy profile reached runtime"
-    assert result["request"]["legacy_static_check"] is True
-    assert result["request"]["static_check_profile"] == "legacy"
-    assert result["static_check"]["ok"] is True
-    assert result["static_check"]["profile"] == "legacy"
-    assert result["static_check"]["strict_authoring"] is False
 
 
 def test_skip_static_check_is_a_distinct_recorded_debug_profile(tmp_path, monkeypatch) -> None:
@@ -305,7 +273,7 @@ def test_compile_failure_is_recorded_before_framework(tmp_path, monkeypatch) -> 
     strategy_path = tmp_path / "strategy_library" / "generated" / "compile_bad.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
-        "def trade_function(df):\n    return dict(value=1, value=2)\n",
+        "def build_panel_signals(panel):\n    return dict(value=1, value=2)\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(
@@ -519,7 +487,6 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
         end_time="20240131",
         output_dir=tmp_path / "run",
         panel_source="parquet",
-        n_jobs="2",
         min_return=4.0,
         max_drawdown=0.35,
         min_win_rate=0.55,
@@ -553,7 +520,6 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert "source_code" in result["evidence_policy"]["first_class_evidence"]
     assert result["evidence_policy"]["codex_may_inspect_full_workspace"] is True
     assert seen["overrides"]["panel.source"] == "parquet"
-    assert seen["overrides"]["joblib.n_jobs"] == 2
     assert seen["overrides"]["paths.signal_data"] == "signal_data"
     assert json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))["ok"] is True
     assert (tmp_path / "run" / "overrides.json").exists()
@@ -732,7 +698,7 @@ def test_agent_strategy_backtest_strict_contract_rejects_legacy_meta() -> None:
     assert "next_action" not in suggestion
 
 
-def test_agent_strategy_backtest_cli_exposes_one_explicit_static_profile() -> None:
+def test_agent_strategy_backtest_cli_exposes_current_static_profiles() -> None:
     parser = agent_strategy_backtest.build_arg_parser()
     required = [
         "--module",
@@ -743,18 +709,11 @@ def test_agent_strategy_backtest_cli_exposes_one_explicit_static_profile() -> No
         "20240131",
     ]
 
-    args = parser.parse_args([*required, "--legacy-static-check"])
-
-    assert args.legacy_static_check is True
-    assert args.skip_static_check is False
-    assert args.promotion is False
     promotion_args = parser.parse_args([*required, "--promotion"])
     assert promotion_args.promotion is True
     with pytest.raises(SystemExit) as exc_info:
-        parser.parse_args([*required, "--legacy-static-check", "--skip-static-check"])
+        parser.parse_args([*required, "--promotion", "--skip-static-check"])
     assert exc_info.value.code == 2
-    with pytest.raises(SystemExit):
-        parser.parse_args([*required, "--promotion", "--legacy-static-check"])
 
 
 def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsys) -> None:
@@ -794,7 +753,6 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
         "backtest.start_time=19900101",
         "panel.source=mysql",
         "panel.path=outside.parquet",
-        "joblib.n_jobs=16",
         "paths.output=outside",
     ],
 )

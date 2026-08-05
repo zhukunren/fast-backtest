@@ -6,17 +6,14 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-import pandas as pd
-
 from .protocol import (
     BoardTimingFunction,
     IndexTimingFunction,
-    MarketFeatureFunction,
     PanelFeatureFunction,
     PanelSignalFunction,
     ResetFunction,
+    SingleSignalFunction,
     TargetWeightFunction,
-    TradeFunction,
 )
 
 from .base import BaseStrategy
@@ -47,14 +44,13 @@ def _build_runtime_reset(
 
 def create_strategy_class(
     *,
-    trade_function: TradeFunction,
     strategy_meta: dict[str, Any],
     strategy_semantics: dict[str, Any] | None = None,
     strategy_description: dict[str, Any] | None = None,
     strategy_limits: dict[str, Any] | None = None,
-    build_market_features: MarketFeatureFunction | None = None,
     build_panel_features: PanelFeatureFunction | None = None,
     build_panel_signals: PanelSignalFunction | None = None,
+    build_single_signals: SingleSignalFunction | None = None,
     build_target_weights: TargetWeightFunction | None = None,
     build_time_ok: IndexTimingFunction | None = None,
     build_board_time_ok: BoardTimingFunction | None = None,
@@ -67,8 +63,6 @@ def create_strategy_class(
     This keeps the runtime contract class-based while letting template-style
     modules preserve their existing editable function blocks.
     """
-    if not callable(trade_function):
-        raise TypeError("trade_function must be callable")
     if not isinstance(strategy_meta, dict):
         raise TypeError("strategy_meta must be a dict")
     if strategy_semantics is not None and not isinstance(strategy_semantics, dict):
@@ -78,32 +72,45 @@ def create_strategy_class(
     if strategy_limits is not None and not isinstance(strategy_limits, dict):
         raise TypeError("strategy_limits must be a dict")
 
-    def _trade(self: BaseStrategy, df: pd.DataFrame) -> pd.DataFrame:
-        return trade_function(df)
+    hook_candidates = (
+        build_panel_features,
+        build_panel_signals,
+        build_single_signals,
+        build_target_weights,
+        build_time_ok,
+        build_board_time_ok,
+    )
+    module_name = next(
+        (
+            str(getattr(hook, "__module__", "") or "").strip()
+            for hook in hook_candidates
+            if callable(hook)
+        ),
+        __name__,
+    )
 
     runtime_reset = _build_runtime_reset(
-        module_name=getattr(trade_function, "__module__", __name__),
+        module_name=module_name,
         explicit_reset=reset_runtime_state,
     )
     namespace: dict[str, Any] = {
-        "__module__": getattr(trade_function, "__module__", __name__),
+        "__module__": module_name,
         "STRATEGY_META": strategy_meta,
         "STRATEGY_SEMANTICS": dict(strategy_semantics or {}),
         "STRATEGY_DESCRIPTION": dict(strategy_description or {}),
         "STRATEGY_LIMITS": dict(strategy_limits or {}),
-        "trade_function": _trade,
         "reset_runtime_state": staticmethod(runtime_reset),
     }
     if callable(build_time_ok):
         namespace["build_time_ok"] = staticmethod(build_time_ok)
     if callable(build_board_time_ok):
         namespace["build_board_time_ok"] = staticmethod(build_board_time_ok)
-    if callable(build_market_features):
-        namespace["build_market_features"] = staticmethod(build_market_features)
     if callable(build_panel_features):
         namespace["build_panel_features"] = staticmethod(build_panel_features)
     if callable(build_panel_signals):
         namespace["build_panel_signals"] = staticmethod(build_panel_signals)
+    if callable(build_single_signals):
+        namespace["build_single_signals"] = staticmethod(build_single_signals)
     if callable(build_target_weights):
         namespace["build_target_weights"] = staticmethod(build_target_weights)
     return type(class_name, (BaseStrategy,), namespace)

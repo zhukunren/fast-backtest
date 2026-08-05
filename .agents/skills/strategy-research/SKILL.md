@@ -28,7 +28,7 @@ description: Create or repeatedly improve one V1 daily TopN strategy by editing 
 2. Run the same target command directly after each edit:
 
    ```powershell
-   python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time <yyyymmdd> --end-time <yyyymmdd> --n-jobs auto [fixed options]
+   python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time <yyyymmdd> --end-time <yyyymmdd> [fixed options]
    ```
 
    A separate draft `check` is optional troubleshooting, not a prerequisite.

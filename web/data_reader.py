@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 from pathlib import Path
 from typing import Any
+
+from web.api_request_support import build_aligned_curve_payload
 
 
 def _project_root() -> Path:
@@ -167,6 +170,15 @@ def _build_run_index(output_root: Path) -> dict[str, dict[str, Any]]:
 _SKIP_STEMS = {"__init__", "common", "offline_smoke", "guardrails"}
 
 
+def _normalize_drawdown_metric(value: Any) -> Any:
+    """Keep legacy list/detail responses on the positive drawdown contract."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    return abs(number) if math.isfinite(number) else value
+
+
 def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
     """
     Scan all strategy directories (builtin/generated/custom/validated).
@@ -245,7 +257,7 @@ def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
                     "end_time": backtest.get("end_time", ""),
                     "duration_sec": run_data.get("duration_sec", 0),
                     "cum_return": result.get("cum_return"),
-                    "max_drawdown": result.get("max_drawdown"),
+                    "max_drawdown": _normalize_drawdown_metric(result.get("max_drawdown")),
                     "final_net_value": result.get("final_net_value"),
                     "trade_count": result.get("actual_segment_trade_count"),
                     "avg_trade_return": result.get("actual_segment_avg_trade_return"),
@@ -289,9 +301,20 @@ def get_strategy_detail(module: str, output_root: Path | None = None) -> dict[st
     if not meta_path.is_file():
         return None
     try:
-        return json.loads(meta_path.read_text(encoding="utf-8"))
+        detail = json.loads(meta_path.read_text(encoding="utf-8"))
     except Exception:
         return None
+    if not isinstance(detail, dict):
+        return None
+    if "max_drawdown" in detail:
+        detail["max_drawdown"] = _normalize_drawdown_metric(detail.get("max_drawdown"))
+    result = detail.get("result")
+    if isinstance(result, dict) and "max_drawdown" in result:
+        detail["result"] = {
+            **result,
+            "max_drawdown": _normalize_drawdown_metric(result.get("max_drawdown")),
+        }
+    return detail
 
 
 def get_strategy_net_value(module: str, output_root: Path | None = None) -> dict[str, Any] | None:
@@ -365,21 +388,14 @@ def get_strategy_daily_holdings(module: str, output_root: Path | None = None) ->
 def get_compare_net_values(
     modules: list[str], output_root: Path | None = None
 ) -> dict[str, Any] | None:
-    curves: dict[str, list] = {}
-    dates_ref = None
-
+    payloads: list[tuple[str, dict[str, Any]]] = []
     for module in modules:
         nv = get_strategy_net_value(module, output_root)
-        if nv is None or "net_value" not in nv:
+        if not isinstance(nv, dict):
             continue
         name = _short_name(module)
-        curves[name] = nv["net_value"]
-        if dates_ref is None:
-            dates_ref = nv.get("dates")
-
-    if not curves:
-        return None
-    return {"dates": dates_ref, "curves": curves}
+        payloads.append((name, nv))
+    return build_aligned_curve_payload(payloads)
 
 
 # ---------------------------------------------------------------------------
@@ -400,7 +416,7 @@ def _parse_net_value_csv(path: Path) -> dict[str, Any] | None:
         if "sum_net_value" in df.columns:
             nv = pd.to_numeric(df["sum_net_value"], errors="coerce").fillna(1.0)
             data["net_value"] = [round(float(v), 6) for v in nv]
-            peak = nv.cummax()
+            peak = nv.cummax().clip(lower=1.0)
             dd = (nv - peak) / peak
             data["drawdown"] = [round(float(v), 6) for v in dd]
 

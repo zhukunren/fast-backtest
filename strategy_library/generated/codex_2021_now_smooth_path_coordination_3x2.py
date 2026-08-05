@@ -4,15 +4,12 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import create_strategy_class
-from strategies.api import apply_guardrails
 from strategies.api import finalize_signals
 from strategies.api import PANEL_SORTED_ATTR
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _add_single_stock_features,
-    _prepare_frame,
     build_panel_features as _build_base_panel_features,
 )
 
@@ -97,24 +94,6 @@ def _smooth_score(df: pd.DataFrame) -> pd.Series:
         - 0.70 * pd.to_numeric(df["upper_shadow_pct"], errors="coerce").clip(0.0, 1.0).fillna(1.0)
         - 0.12 * turnover_penalty.fillna(4.0)
     ).replace([np.inf, -np.inf], np.nan).fillna(-1e9)
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = _add_single_stock_features(_prepare_frame(df))
-    out["mf_smooth_score"] = _smooth_score(out)
-    return out.loc[
-        :,
-        [
-            "trade_date",
-            "stock_code",
-            "mf_smooth_score",
-            "mf_growth_is_up",
-            "mf_growth_is_strong",
-            "mf_growth_is_limit_like",
-            "mf_growth_ret_5",
-            "mf_growth_ret_20",
-        ],
-    ].copy()
 
 
 def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -222,25 +201,11 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    out = _add_single_stock_features(_prepare_frame(df.copy()))
-    out["mf_smooth_score"] = _smooth_score(out)
-    if "smooth_rank" not in out.columns:
-        out["smooth_rank"] = 1.0
-    buy_cond, sell_cond, priority = _build_conditions(out)
-    buy_cond = buy_cond.fillna(False)
-    sell_cond = sell_cond.fillna(False)
-    out["smooth_priority"] = pd.to_numeric(priority, errors="coerce").fillna(-1e9).astype(float)
-    return apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-
-
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
 )

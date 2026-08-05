@@ -242,16 +242,12 @@ def test_run_signal_pipeline_skips_strategy_resolution_when_filters_do_not_need_
     spec = _make_spec()
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=AssertionError("resolve_strategy should not be called"),
-        ):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+        result = run_signal_pipeline(
+            signal_frames=_single_signal_frames(),
+            return_data=True,
+            cfg=cfg,
+            spec=spec,
+        )
 
     assert result.topn_df is not None
     assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
@@ -260,48 +256,37 @@ def test_run_signal_pipeline_skips_strategy_resolution_when_filters_do_not_need_
 def test_resolve_index_timing_mask_reuses_precomputed_column_without_strategy_resolution():
     df_temp = pd.DataFrame({"time_ok": ["false"]})
 
-    with patch(
-        "backtest.signal.processor.resolve_strategy",
-        side_effect=AssertionError("resolve_strategy should not be called"),
-    ):
-        timing_ok, strategy_obj = _resolve_index_timing_mask(
-            df_temp,
-            strategy="existing-strategy",
-            trade_func=None,
-            cfg=_make_cfg(),
-        )
+    timing_ok, strategy_obj = _resolve_index_timing_mask(
+        df_temp,
+        strategy="existing-strategy",
+        cfg=_make_cfg(),
+    )
 
     assert timing_ok.tolist() == [False]
     assert strategy_obj == "existing-strategy"
 
 
-def test_resolve_index_timing_mask_builds_time_ok_and_returns_resolved_strategy():
+def test_resolve_index_timing_mask_uses_explicit_strategy():
     df_temp = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")]})
-    resolve_calls: list[str] = []
 
     class _TimingStrategy:
         def build_time_ok(self, _code=None):
             return True
 
+    strategy = _TimingStrategy()
     with patch(
-        "backtest.signal.processor.resolve_strategy",
-        side_effect=lambda **kwargs: resolve_calls.append("resolve") or _TimingStrategy(),
-    ):
-        with patch(
-            "core.market_timing.apply_timing_filter",
-            side_effect=lambda payload, **kwargs: pd.Series(True, index=payload.index),
-        ) as apply_mock:
-            timing_ok, strategy_obj = _resolve_index_timing_mask(
-                df_temp,
-                strategy=None,
-                trade_func=None,
-                cfg=_make_cfg(),
-                timing_cache=create_index_timing_cache(),
-            )
+        "core.market_timing.apply_timing_filter",
+        side_effect=lambda payload, **kwargs: pd.Series(True, index=payload.index),
+    ) as apply_mock:
+        timing_ok, strategy_obj = _resolve_index_timing_mask(
+            df_temp,
+            strategy=strategy,
+            cfg=_make_cfg(),
+            timing_cache=create_index_timing_cache(),
+        )
 
-    assert resolve_calls == ["resolve"]
     assert timing_ok.tolist() == [True]
-    assert isinstance(strategy_obj, _TimingStrategy)
+    assert strategy_obj is strategy
     assert apply_mock.call_count == 1
 
 
@@ -309,52 +294,38 @@ def test_resolve_board_timing_runtime_reuses_single_board_precomputed_flag_witho
     df_temp = pd.DataFrame({"board_time_ok": ["1"]})
     spec = _make_spec(use_board_timing=True, board_index_codes=("BK001",))
 
-    with patch(
-        "backtest.signal.processor.resolve_strategy",
-        side_effect=AssertionError("resolve_strategy should not be called"),
-    ):
-        reuse_precomputed, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
-            df_temp,
-            board_codes=["BK001"],
-            spec=spec,
-            strategy="existing-strategy",
-            trade_func=None,
-            cfg=_make_cfg(),
-        )
+    reuse_precomputed, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
+        df_temp,
+        board_codes=["BK001"],
+        spec=spec,
+        strategy="existing-strategy",
+        cfg=_make_cfg(),
+    )
 
     assert reuse_precomputed is True
     assert strategy_obj == "existing-strategy"
     assert build_board_time_ok is None
 
 
-def test_resolve_board_timing_runtime_warns_and_falls_back_to_precomputed_for_multi_board_without_builder():
+def test_resolve_board_timing_runtime_rejects_multi_board_without_builder():
     df_temp = pd.DataFrame({"board_time_ok": [True]})
     spec = _make_spec(use_board_timing=True, board_index_codes=("BK001", "BK002"))
-    resolve_calls: list[str] = []
     strategy_obj = SimpleNamespace()
 
-    with patch(
-        "backtest.signal.processor.resolve_strategy",
-        side_effect=lambda **kwargs: resolve_calls.append("resolve") or strategy_obj,
-    ):
-        with pytest.raises(DataValidationError, match="build_board_time_ok"):
-            _resolve_board_timing_runtime(
-                df_temp,
-                board_codes=["BK001", "BK002"],
-                spec=spec,
-                strategy=None,
-                trade_func=None,
-                cfg=_make_cfg(),
-            )
-
-    assert resolve_calls == ["resolve"]
+    with pytest.raises(DataValidationError, match="build_board_time_ok"):
+        _resolve_board_timing_runtime(
+            df_temp,
+            board_codes=["BK001", "BK002"],
+            spec=spec,
+            strategy=strategy_obj,
+            cfg=_make_cfg(),
+        )
 
 
-def test_run_signal_pipeline_resolves_strategy_when_index_timing_needs_build_time_ok():
+def test_run_signal_pipeline_uses_explicit_index_timing_strategy():
     trade_days = [pd.Timestamp("2024-01-02")]
     cfg = _make_cfg()
     spec = _make_spec(use_index_timing=True)
-    resolve_calls: list[str] = []
 
     class _TimingStrategy:
         def build_time_ok(self, _code=None):
@@ -362,21 +333,17 @@ def test_run_signal_pipeline_resolves_strategy_when_index_timing_needs_build_tim
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
         with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=lambda **kwargs: resolve_calls.append("resolve") or _TimingStrategy(),
+            "core.market_timing.apply_timing_filter",
+            side_effect=lambda df_temp, **kwargs: pd.Series(True, index=df_temp.index),
         ):
-            with patch(
-                "core.market_timing.apply_timing_filter",
-                side_effect=lambda df_temp, **kwargs: pd.Series(True, index=df_temp.index),
-            ):
-                result = run_signal_pipeline(
-                    signal_frames=_single_signal_frames(),
-                    return_data=True,
-                    cfg=cfg,
-                    spec=spec,
-                )
+            result = run_signal_pipeline(
+                signal_frames=_single_signal_frames(),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+                strategy=_TimingStrategy(),
+            )
 
-    assert resolve_calls == ["resolve"]
     assert result.topn_df is not None
     assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
 
@@ -390,16 +357,12 @@ def test_run_signal_pipeline_reuses_precomputed_board_time_ok_without_strategy_r
     )
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=AssertionError("resolve_strategy should not be called"),
-        ):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(extra_cols={"board_time_ok": [True]}),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+        result = run_signal_pipeline(
+            signal_frames=_single_signal_frames(extra_cols={"board_time_ok": [True]}),
+            return_data=True,
+            cfg=cfg,
+            spec=spec,
+        )
 
     assert result.topn_df is not None
     assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
@@ -411,16 +374,12 @@ def test_run_signal_pipeline_parses_string_time_ok_without_strategy_resolution()
     spec = _make_spec(use_index_timing=True)
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=AssertionError("resolve_strategy should not be called"),
-        ):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(extra_cols={"time_ok": ["false"]}),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+        result = run_signal_pipeline(
+            signal_frames=_single_signal_frames(extra_cols={"time_ok": ["false"]}),
+            return_data=True,
+            cfg=cfg,
+            spec=spec,
+        )
 
     assert result.topn_df is not None
     assert result.topn_df.empty
@@ -435,16 +394,12 @@ def test_run_signal_pipeline_parses_string_board_time_ok_without_strategy_resolu
     )
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=AssertionError("resolve_strategy should not be called"),
-        ):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(extra_cols={"board_time_ok": ["0"]}),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+        result = run_signal_pipeline(
+            signal_frames=_single_signal_frames(extra_cols={"board_time_ok": ["0"]}),
+            return_data=True,
+            cfg=cfg,
+            spec=spec,
+        )
 
     assert result.topn_df is not None
     assert result.topn_df.empty
@@ -483,17 +438,14 @@ def test_run_signal_pipeline_raises_when_all_board_filters_fail():
             raise RuntimeError(f"boom:{board_code}")
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            return_value=_TimingStrategy(),
-        ):
-            with pytest.raises(DataValidationError, match="所有板块代码均无法生成有效的板块择时"):
-                run_signal_pipeline(
-                    signal_frames=_single_signal_frames(),
-                    return_data=True,
-                    cfg=cfg,
-                    spec=spec,
-                )
+        with pytest.raises(DataValidationError, match="所有板块代码均无法生成有效的板块择时"):
+            run_signal_pipeline(
+                signal_frames=_single_signal_frames(),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+                strategy=_TimingStrategy(),
+            )
 
 
 def test_run_signal_pipeline_keeps_running_when_some_boards_fail_but_some_succeed():
@@ -517,17 +469,14 @@ def test_run_signal_pipeline_keeps_running_when_some_boards_fail_but_some_succee
             )
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            return_value=_TimingStrategy(),
-        ):
-            with patch("backtest.signal.processor.get_board_members", return_value={"AAA.SZ"}):
-                result = run_signal_pipeline(
-                    signal_frames=_single_signal_frames(),
-                    return_data=True,
-                    cfg=cfg,
-                    spec=spec,
-                )
+        with patch("backtest.signal.processor.get_board_members", return_value={"AAA.SZ"}):
+            result = run_signal_pipeline(
+                signal_frames=_single_signal_frames(),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+                strategy=_TimingStrategy(),
+            )
 
     assert result.topn_df is not None
     assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
@@ -539,17 +488,13 @@ def test_run_signal_pipeline_rejects_invalid_precomputed_time_ok_value():
     spec = _make_spec(use_index_timing=True)
 
     with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "backtest.signal.processor.resolve_strategy",
-            side_effect=AssertionError("resolve_strategy should not be called"),
-        ):
-            with pytest.raises(DataValidationError, match="time_ok"):
-                run_signal_pipeline(
-                    signal_frames=_single_signal_frames(extra_cols={"time_ok": ["maybe"]}),
-                    return_data=True,
-                    cfg=cfg,
-                    spec=spec,
-                )
+        with pytest.raises(DataValidationError, match="time_ok"):
+            run_signal_pipeline(
+                signal_frames=_single_signal_frames(extra_cols={"time_ok": ["maybe"]}),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+            )
 
 
 if __name__ == "__main__":

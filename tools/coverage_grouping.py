@@ -358,7 +358,10 @@ def collect_tracked_product_files(
             if not raw:
                 continue
             path = _normalized_relative_path(raw.decode("utf-8", errors="surrogateescape"))
-            if path.split("/", 1)[0].casefold() in roots:
+            if (
+                path.split("/", 1)[0].casefold() in roots
+                and (root / Path(path)).is_file()
+            ):
                 paths.append(path)
     return sorted(set(paths), key=lambda value: (value.casefold(), value))
 

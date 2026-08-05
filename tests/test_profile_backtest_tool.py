@@ -67,10 +67,10 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
 
     payload = profile_backtest._profile_offline_smoke()
 
-    assert calls == [{"profile_timing": True, "price_cache_mode": "memory"}]
+    assert calls == [{"profile_timing": True, "price_cache_mode": "none"}]
     assert payload["setup_elapsed_sec"] == 0.03
     assert payload["backtest_elapsed_sec"] == 0.5
-    assert payload["price_cache_mode"] == "memory"
+    assert payload["price_cache_mode"] == "none"
     assert payload["stage_timings_sec"] == {"run_signal_pipeline": 0.2}
 
 
@@ -110,15 +110,13 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     cfg = SimpleNamespace(
         backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
         run=SimpleNamespace(build_topn_trade_segments_report=False),
-        joblib=SimpleNamespace(n_jobs=2),
         performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
         panel=SimpleNamespace(
-            source="off",
+            source="parquet",
             table="stock_daily_all",
             path="data/panel_cache/stock_daily",
             batch_codes=0,
             read_workers=1,
-            inject_market_rank=False,
         ),
         strategy=SimpleNamespace(module="strategy_library.generated.demo"),
         mysql=SimpleNamespace(stock_db="stock_data_qfq"),
@@ -152,7 +150,10 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
         "runtime_lifecycle.reset",
         SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
     )
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     descriptor = SimpleNamespace(
         strategy=strategy,
         spec=SimpleNamespace(name="spec"),
@@ -186,13 +187,11 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
             "stock_codes": "",
             "start_date": "",
             "end_date": "",
-            "n_jobs": "",
             "panel_source": "parquet",
             "panel_table": "stock_daily_all",
             "panel_path": "data/panel_cache/stock_daily",
             "panel_batch_codes": 250,
             "panel_read_workers": 4,
-            "panel_inject_market_rank": True,
             "strategy_module": "",
             "build_topn_trade_segments": True,
             "jit": "",
@@ -204,7 +203,6 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     assert calls["overrides"]["panel.source"] == "parquet"
     assert calls["overrides"]["panel.batch_codes"] == 250
     assert calls["overrides"]["panel.read_workers"] == 4
-    assert calls["overrides"]["panel.inject_market_rank"] is True
     assert calls["reset"] == {"clear_strategy_cache": True}
     assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
     assert calls["run_kwargs"]["strategy_descriptor"] is descriptor

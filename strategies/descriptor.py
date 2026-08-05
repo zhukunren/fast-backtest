@@ -19,13 +19,12 @@ from .spec import (
 
 _HOOK_NAMES = (
     "build_board_time_ok",
-    "build_market_features",
     "build_panel_features",
     "build_panel_signals",
+    "build_single_signals",
     "build_target_weights",
     "build_time_ok",
     "reset_runtime_state",
-    "trade_function",
 )
 
 

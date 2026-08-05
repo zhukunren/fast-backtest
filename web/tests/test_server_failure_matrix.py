@@ -224,7 +224,7 @@ def test_compare_endpoints_reject_bad_inputs_and_missing_data(
     assert missing.status_code == 404
 
 
-def test_compare_returns_partial_curves_with_first_available_dates(monkeypatch) -> None:
+def test_compare_aligns_partial_curves_to_union_of_dates(monkeypatch) -> None:
     payloads = {
         "missing": None,
         "malformed": {"dates": ["ignored"]},
@@ -238,8 +238,31 @@ def test_compare_returns_partial_curves_with_first_available_dates(monkeypatch) 
 
     assert response.status_code == 200
     assert response.get_json() == {
-        "dates": ["2026-01-02"],
-        "curves": {"ready": [1.0], "later": [1.1]},
+        "dates": ["2026-01-02", "2026-01-03"],
+        "curves": {"ready": [1.0, None], "later": [None, 1.1]},
+    }
+
+
+def test_compare_canonicalizes_dates_and_keeps_last_duplicate(monkeypatch) -> None:
+    payloads = {
+        "compact": {
+            "dates": ["20260103", "2026/01/02", "2026-01-03"],
+            "net_value": [1.2, 1.0, 1.3],
+        },
+        "other": {
+            "dates": ["2026-01-02T15:30:00"],
+            "net_value": [0.9],
+        },
+    }
+    monkeypatch.setattr(server, "get_library_net_value", lambda name: payloads[name])
+
+    with server.app.test_client() as client:
+        response = client.get("/api/compare?names=compact,other")
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "dates": ["2026-01-02", "2026-01-03"],
+        "curves": {"compact": [1.0, 1.3], "other": [0.9, None]},
     }
 
 

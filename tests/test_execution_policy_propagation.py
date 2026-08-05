@@ -92,7 +92,6 @@ def test_build_trade_segments_requires_execution_policy():
                 price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
-                trade_func=lambda df: df,
             )
 
 

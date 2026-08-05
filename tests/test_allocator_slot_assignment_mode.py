@@ -29,10 +29,6 @@ class SlotAssignmentStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 @contextmanager
 def _with_env(slot_assignment_mode: str):
     with temporary_env(
@@ -108,7 +104,6 @@ def _run_allocator(slot_assignment_mode: str) -> AllocationBuildResult:
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,

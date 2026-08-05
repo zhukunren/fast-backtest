@@ -246,6 +246,68 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
     assert result["best"]["drawdown"]["name"] == "zero"
 
 
+def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cases = {
+        "early": (
+            ["2024-01-02", "2024-01-03", "2024-01-04"],
+            [1.0, 1.0, 2.0],
+        ),
+        "late": (
+            ["2024-01-03", "2024-01-04", "2024-01-05"],
+            [2.0, 2.0, 2.0],
+        ),
+    }
+    for name, (dates, values) in cases.items():
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True)
+        (strategy_dir / "strategy.py").write_text(
+            "STRATEGY_META = {}\n",
+            encoding="utf-8",
+        )
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n"
+            "[backtest]\nstart_time = 20240101\nend_time = 20240105\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {
+                        "start_time": "20240101",
+                        "end_time": "20240105",
+                    },
+                    "extra": {"status": "completed"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "net_value.json").write_text(
+            json.dumps({"dates": dates, "net_value": values}),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(
+            strategy_dir,
+            flat_cache_dir=cache_dir,
+            generation_id=f"run-{name}",
+        )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    result = library.compute_enhanced_compare(["early", "late"])
+
+    assert result is not None
+    assert result["equal_weight"]["dates"] == ["2024-01-04"]
+    assert result["equal_weight"]["net_value"] == [1.5]
+    assert result["correlation_matrix"]["values"][0][1] is None
+
+
 def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
@@ -514,14 +576,14 @@ def test_build_library_run_overrides_preserves_library_data_source_keys(tmp_path
     overrides = run_config.build_library_run_overrides(
         {
             "strategy.module": "strategy.py",
-            "panel.source": "off",
+            "panel.source": "parquet",
             "mysql.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
             "mysql.password": "do-not-forward",
         },
         output_root=tmp_path,
     )
 
-    assert overrides["panel.source"] == "off"
+    assert overrides["panel.source"] == "parquet"
     assert overrides["mysql.daily_fields"] == "amount,net_mf_amount,pre_close,pct_chg"
     assert "mysql.password" not in overrides
 
@@ -536,12 +598,12 @@ def test_cache_static_signature_tracks_library_data_source_keys():
             "backtest.exclude_st": "1",
             "portfolio.engine": "legacy",
             "transaction_cost.enable": "1",
-            "panel.source": "off",
+            "panel.source": "parquet",
             "mysql.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
         }
     )
 
-    assert signature["panel"] == {"source": "off"}
+    assert signature["panel"] == {"source": "parquet"}
     assert signature["mysql"] == {
         "daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"]
     }

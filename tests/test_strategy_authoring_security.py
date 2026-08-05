@@ -32,7 +32,7 @@ def test_quote_sql_identifier_rejects_unsafe(identifier):
 
 def test_strategy_security_accepts_safe_code():
     code = """
-def trade_function(df):
+def build_panel_signals(df):
     df = df.copy()
     df["signal"] = 0
     return df
@@ -44,7 +44,7 @@ def test_strategy_security_rejects_unsafe_import():
     code = """
 import os
 
-def trade_function(df):
+def build_panel_signals(df):
     return df
 """
     with pytest.raises(ValueError, match="strategy_unsafe_import"):
@@ -57,7 +57,7 @@ b = __builtins__
 imp = b["__import__"] if isinstance(b, dict) else getattr(b, "__import__")
 os_mod = imp("os")
 
-def trade_function(df):
+def build_panel_signals(df):
     return df
 """
     with pytest.raises(ValueError):

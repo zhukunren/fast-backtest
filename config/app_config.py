@@ -21,7 +21,6 @@ from .sections import (
     build_backtest,
     build_diagnostics,
     build_fixed_rebalance,
-    build_joblib,
     build_mysql,
     build_panel,
     build_paths,
@@ -104,7 +103,6 @@ def _iter_section_specs(
     return (
         ("paths", build_paths, {"repo_root": repo_root}),
         ("run", build_run, {}),
-        ("joblib", build_joblib, {}),
         ("performance", build_performance, {}),
         ("panel", build_panel, {}),
         ("strategy", build_strategy, {}),

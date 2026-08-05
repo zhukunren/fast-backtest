@@ -52,7 +52,6 @@ def execute_web_backtest(
             prepared_kwargs = {
                 "prepared_strategy": strategy,
                 "prepared_strategy_descriptor": strategy_descriptor,
-                "trade_func": None,
             }
         outcome = run_backtest_session_with_overrides(
             base_cfg,

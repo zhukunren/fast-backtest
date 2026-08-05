@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 import time
+import warnings
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -37,18 +38,15 @@ os.environ["FAST_PIPELINE"] = "1"
 import config.app_config as app_config_module
 from config import get_config
 from data import compute_trade_date_offset
-from data.shared_price_preload import build_shared_price_frame_cache_from_mysql
 from backtest.engine_batch import resolve_backtest_stock_codes
 from backtest.engines import ENGINE_REGISTRY
 from core.config_validator import validate_config
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
-from core.caching.shared_price_cache import SharedPriceFrameCache
 from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
 from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
-from backtest.engine_batch_worker import _suppress_strategy_module_warnings
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload
 from strategies.api import load_strategy_descriptor
@@ -105,9 +103,6 @@ class StrategyResult:
 @dataclass(frozen=True)
 class BatchSessionPlan:
     stock_code_list: tuple[str, ...]
-    start_time_read: str
-    end_time_read: str
-    preload_prices: bool
 
 
 @dataclass(frozen=True)
@@ -291,37 +286,17 @@ def _resolve_preload_window(cfg) -> tuple[str, str]:
 
 def _build_batch_session_plan(cfg, *, target_count: int) -> BatchSessionPlan:
     stock_code_list = tuple(resolve_backtest_stock_codes(cfg=cfg))
-    start_time_read, end_time_read = _resolve_preload_window(cfg)
-    preload_prices = _bool_env("MULTI_STRATEGY_PRELOAD", True)
-    return BatchSessionPlan(
-        stock_code_list=stock_code_list,
-        start_time_read=start_time_read,
-        end_time_read=end_time_read,
-        preload_prices=preload_prices,
-    )
+    return BatchSessionPlan(stock_code_list=stock_code_list)
 
 
-def _load_price_cache(plan: BatchSessionPlan, *, cfg) -> SharedPriceFrameCache | None:
-    if not plan.preload_prices or not plan.stock_code_list:
-        return None
-    try:
-        cache = build_shared_price_frame_cache_from_mysql(
-            plan.stock_code_list,
-            start_date=plan.start_time_read,
-            end_date=plan.end_time_read,
-            cfg=cfg,
-            allow_missing=True,
-            progress_desc="Preload",
-            show_progress=True,
-        )
-    except (ConfigurationError, DataSourceError, DataValidationError, OSError, PriceDataError) as exc:
-        print(f"[WARN] 批量预加载行情失败，已回退逐股读取: {exc}", file=sys.stderr)
-        return None
-    if len(cache) <= 0:
-        cache.cleanup()
-        print("[WARN] 批量预加载未读取到行情，已回退逐股读取。", file=sys.stderr)
-        return None
-    return cache
+@contextmanager
+def _suppress_strategy_module_warnings(module: str | None):
+    if not _bool_env("MULTI_STRATEGY_SUPPRESS_STRATEGY_WARNINGS", True):
+        yield
+        return
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        yield
 
 
 def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
@@ -577,7 +552,6 @@ def run_one(
     *,
     base_cfg=None,
     base_execution_policy=None,
-    price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
     quiet_console: bool = False,
     base_output: Path | None = None,
@@ -726,12 +700,10 @@ def run_one(
                         result = run_backtest(
                             cfg.backtest.start_time,
                             cfg.backtest.end_time,
-                            trade_func=strategy.trade_function,
                             cfg=cfg,
                             spec=spec,
                             execution_policy=policy,
                             risk_cfg=risk_cfg,
-                            price_cache=price_cache,
                             stock_code_list=stock_code_list,
                             strategy=strategy,
                             strategy_descriptor=descriptor,
@@ -898,7 +870,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     runtime_options = _build_batch_runtime_options(base_cfg, keep_artifacts=keep_artifacts)
     plan = _build_batch_session_plan(base_cfg, target_count=len(targets))
     results: List[StrategyResult] = []
-    price_cache: SharedPriceFrameCache | None = None
     summary_path = output_dir / "summary.csv"
     try:
         with SummaryCsvWriter(output_dir) as summary_writer:
@@ -921,14 +892,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(summary_path)
                 return 1
 
-            price_cache = _load_price_cache(plan, cfg=base_cfg)
             with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
                 for module in progress:
                     res = run_one(
                         module,
                         base_cfg=base_cfg,
                         base_execution_policy=base_execution_policy,
-                        price_cache=price_cache,
                         stock_code_list=plan.stock_code_list,
                         quiet_console=True,
                         base_output=work_output,
@@ -942,8 +911,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(summary_path)
         return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
     finally:
-        if price_cache is not None:
-            price_cache.cleanup()
         if not keep_artifacts:
             _remove_path(work_output)
 

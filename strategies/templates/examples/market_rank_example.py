@@ -1,14 +1,21 @@
-"""Cross-sectional market-rank example for AI strategy authors."""
+"""REFERENCE_ONLY: expert direct full-panel market-rank example.
+
+Use `strategies/templates/iterative_template.py` as the unique default. This
+fixture illustrates direct build_panel_features/build_panel_signals hooks for a
+strategy that genuinely needs complete-market work; its factors and thresholds
+are not defaults or authoring constraints.
+"""
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_strategy_class, preprocess_ohlcv
+from strategies.api import create_strategy_class
 from strategies.api import apply_guardrails
 
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "sort_spec": ["-composite_score", "+mom_rank", "+low_vol_rank", "+volume_rank"],
     "use_market_features": True,
     "market_rank_specs": [
@@ -56,7 +63,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "动量、低波和量能三组横截面排名同时靠前时进入候选池。",
     "exit": "任一核心横截面排名显著转弱或动量转负时退出候选。",
     "ranking": "按 composite_score 降序，并以三组 rank 升序作为稳定次级排序参与 TopN 轮动。",
-    "market_features": "build_market_features 生成 mom_factor/low_vol_factor/volume_factor，框架按 market_rank_specs 注入三组 rank。",
+    "market_features": "build_panel_features 生成 mom_factor/low_vol_factor/volume_factor，框架按 market_rank_specs 注入三组 rank。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
@@ -80,22 +87,8 @@ def _add_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = preprocess_ohlcv(df.copy())
-    features = _add_features(df)
-    return features.loc[
-        :,
-        [
-            "trade_date",
-            "stock_code",
-            "mom_factor",
-            "low_vol_factor",
-            "volume_factor",
-            "mom_20",
-            "vol_20",
-            "vol_ratio",
-        ],
-    ].copy()
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _add_features(panel.copy())
 
 
 def _pct_rank(df: pd.DataFrame, column: str) -> pd.Series:
@@ -104,9 +97,8 @@ def _pct_rank(df: pd.DataFrame, column: str) -> pd.Series:
     return pd.to_numeric(df[column], errors="coerce").fillna(1.0).clip(lower=0.0, upper=1.0)
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    df = preprocess_ohlcv(df.copy())
-    df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    df = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
 
     if "mom_factor" not in df.columns:
         df = _add_features(df)
@@ -142,10 +134,10 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
 
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
 )

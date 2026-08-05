@@ -27,10 +27,6 @@ class MatrixStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 @contextmanager
 def _matrix_env(*, engine: str, buy_timing: str, sell_timing: str):
     with temporary_env(
@@ -39,7 +35,6 @@ def _matrix_env(*, engine: str, buy_timing: str, sell_timing: str):
             "RUN_QUIET": "1",
             "COMPUTE_METRICS": "0",
             "PLOT_NET_VALUE": "0",
-            "N_JOBS": "1",
             "STATE_MACHINE_JIT": "0",
             "NET_VALUE_JIT": "0",
             "CLEAR_OUTPUTS": "0",
@@ -106,7 +101,6 @@ def _slot_final_net_value(*, buy_timing: str, sell_timing: str) -> float:
             signal_df=_signal_df(),
             price_frames=price_frames,
             trade_days=trade_days,
-            trade_func=strategy.trade_function,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,

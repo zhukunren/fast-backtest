@@ -160,6 +160,24 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('uses initial capital as the full-period baseline for return and drawdown cards', async () => {
+    libraryApi.fetchLibraryNetValue.mockResolvedValueOnce({
+      dates: ['2025-01-02', '2025-01-03', '2025-01-06'],
+      net_value: [0.99, 1.01, 0.98],
+    })
+    libraryApi.fetchLibraryMetrics.mockResolvedValueOnce({})
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const summaryText = wrapper.get('.showcase-metric-grid').text()
+    expect(summaryText).toContain('-2.00%')
+    expect(summaryText).toContain('-2.97%')
+    expect(wrapper.find('net-value-chart-panel-stub').attributes('baseline-value')).toBe('1')
+    expect(wrapper.find('drawdown-chart-panel-stub').attributes('baseline-value')).toBe('1')
+    wrapper.unmount()
+  })
+
   it('shows a stable not-found state and recovers through reload', async () => {
     libraryApi.fetchLibraryDetail.mockRejectedValueOnce(new Error('detail unavailable'))
     const wrapper = mountPage()
@@ -207,5 +225,51 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeUndefined()
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
     wrapper.unmount()
+  })
+
+  it('refreshes the current detail as soon as its result arrives in a running batch', async () => {
+    vi.useFakeTimers()
+    backtestApi.startBacktestRun.mockResolvedValueOnce({
+      ok: true,
+      status: 202,
+      data: {
+        progress: { running: true, task_id: 'task-1', total: 2, completed: 0, current: 'alpha' },
+      },
+    })
+    backtestApi.fetchBacktestStatus
+      .mockResolvedValueOnce({
+        running: true,
+        task_id: 'task-1',
+        total: 2,
+        completed: 1,
+        current: 'beta',
+        results: [{ name: 'alpha', status: 'completed' }],
+      })
+      .mockResolvedValueOnce({
+        running: false,
+        task_id: 'task-1',
+        total: 2,
+        completed: 2,
+        results: [
+          { name: 'alpha', status: 'completed' },
+          { name: 'beta', status: 'completed' },
+        ],
+      })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    const initialDetailCalls = libraryApi.fetchLibraryDetail.mock.calls.length
+
+    await wrapper.get('.rerun-command').trigger('click')
+    await flushPromises()
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
+    expect(wrapper.get('.rerun-command').attributes('disabled')).toBeDefined()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
+    expect(wrapper.get('.backtest-action-note').text()).toBe('已加载最新回测结果。')
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 })

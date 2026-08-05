@@ -162,10 +162,12 @@ def test_build_research_audit_combines_static_and_runtime_warnings(tmp_path: Pat
     strategy_path.write_text(
         "\n".join(
             [
-                "STRATEGY_META = {'sort_spec': ['score'], 'portfolio_num_j': 1, 'portfolio_num_i': 1}",
-                "def trade_function(df):",
-                "    df['future'] = df['close'].shift(-1)",
-                "    return df",
+                "STRATEGY_META = {'execution_mode': 'panel', 'sort_spec': ['score'], 'portfolio_num_j': 1, 'portfolio_num_i': 1}",
+                "def build_panel_features(panel):",
+                "    return panel.copy()",
+                "def build_panel_signals(panel):",
+                "    panel['future'] = panel['close'].shift(-1)",
+                "    return panel",
             ]
         ),
         encoding="utf-8",

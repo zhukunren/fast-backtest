@@ -1,125 +1,64 @@
 # Strategy Templates
 
-策略生产的默认目标是维护一个活动策略文件，并重复执行：
-
-```text
-修改同一个策略文件
--> 使用固定条件运行一次 backtest
--> 读取本轮 summary
--> 无效则修复，未达标则继续修改，全部达标则立即停止
-```
-
-操作合同以 `.agents/skills/strategy-research/SKILL.md` 为准。普通循环不要求先运行独立
-`check`、查询全部 capabilities、创建候选池、记录源码 hash 或进入 promotion。
+`iterative_template.py` 是唯一默认作者入口。普通策略只维护一个活动策略文件，固定条件运行回测，
+先读 `summary.json`，无效则修复、有效但未达标则继续，全部目标达标后立即停止。capability、scaffold
+和独立 draft check 都是按需工具，不是开始策略研究的前置步骤。
 
 ## 文件角色
 
-- `iterative_template.py`：简洁渐进披露组。初始实现中性、无 Alpha 公式且为 Top1，整个模块可由
-  Codex 自由重构。
-- `template_legacy_1268.py`：优化后的高上下文组，保留历史文件名用于实验连续性。它最初从
-  `d840205:strategies/templates/template.py` 恢复，原始基线有 1,268 个物理行、Git blob 为
-  `fe9eb189cb89a2889a956cc64a71bd2760ccb5f0`；当前初始实现包含主动公式且为 Top10，并已校正
-  工具、限制、开关和迭代合同。
-- `template.py`：当前 rule-first 可运行参考和回归夹具，不是新策略默认公式。
-- `factor_template.py`：factor 参考和回归夹具，不是新策略默认公式。
-- `runtime.py` / `guardrails.py`：固定框架适配与信号边界；择时统一使用 `strategies.timing`。
-- `AI_STRATEGY_CONTRACT.md`：按需深入参考，不是每轮必读上下文。
-- `examples/`：显式选择的写法示例，不作为默认生成上下文。
-- `../API.md`：策略作者唯一公共 API、合同生命周期、执行阶段和能力边界。
-- `../authoring/`：scaffold、capability 和 recipe；只在需要时使用。
+- `iterative_template.py`：中性、可运行的默认起点。作者编辑单票 hook，`TemplateRuntime` 负责适配
+  `curve` / `assess` 所需的 panel 入口。
+- `runtime.py` / `guardrails.py`：固定装配和信号边界；普通策略不复制或改写这些实现。
+- `template.py`、`factor_template.py`、`examples/`：标有 `REFERENCE_ONLY` 的公式型参考和回归夹具，
+  不是默认起点。文件中的公式、日期和章节边界都不是策略约束。
+- `AI_STRATEGY_CONTRACT.md`：需要完整合同细节时再读取。
 
-## 最小接口
+## 两种 panel 作者路径
 
-策略的主要工作区是：
+`curve` / `assess` 的执行合同始终是 panel，但这不表示普通作者 hook 会直接收到完整市场：
 
-```python
-def build_strategy_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    ...
-    return buy_cond, sell_cond, out
+- 标准 `rule` / `factor` 路径：特征、条件和优先级在单只股票、按 `trade_date` 排序的 frame 上编写；
+  `TemplateRuntime` 将这些 hook 适配为 `build_panel_features()` 和 `build_panel_signals()`。需要市场
+  rank/breadth 时，在单票 `build_panel_feature_sources()` 中产生源列；scaffold 的 rule/factor
+  结构会再提供 `market_feature_sources()` 辅助函数。框架随后按交易日聚合或排名。
+- 专家 full-panel 路径：只在确实需要整市场向量化或跨股票计算时使用 `scaffold --profile panel`，
+  直接实现 `build_panel_features(panel)` 和 `build_panel_signals(panel)`。声明的 market source 列也
+  必须在 `build_panel_features(panel)` 中产生，不存在额外的单票 source hook。
+
+两条路径都可以自由增加因果指标、函数、类、模型和 `strategies.api` 公共工具。profile 决定输入
+形状和装配方式，不是算法、代码体积或复杂度白名单。
+
+## 执行合同
+
+策略必须在 `STRATEGY_META["execution_mode"]` 中明确选择模式：
+
+- `panel`：对外提供 `build_panel_features(panel)` 和 `build_panel_signals(panel)`；这是
+  `curve` / `assess` 的唯一信号入口，标准路径可由 `TemplateRuntime` 生成这两个入口。
+- `single`：提供 `build_single_signals(frame)`，只用于单票运行。
+- `fixed_rebalance`：使用声明式目标权重配置；当前 V1 不调用策略 `build_target_weights()` hook。
+
+panel 阶段顺序固定为：
+
+```text
+读取完整 panel -> build_panel_features -> 声明的市场 rank/breadth ->
+横截面变换 -> build_panel_signals -> 引擎成交和组合处理
 ```
 
-- `buy_cond=True` 表示进入买入候选，不表示一定成交。
-- `sell_cond=True` 表示请求退出，不表示已经卖出。
-- `sort_spec` 引用列只决定同日候选的 TopN 优先级，不表示仓位权重；买入候选行的排序值必须是
-  有限实数，`bool`、数字字符串、`NaN` 和正负无穷都会使本轮无效。
-- Codex 可以添加任意因果指标、函数、类、模型、导入和项目公开 API 调用。
-- 策略必须保持键、行序和原始 OHLCV，并在自定义 `shift`、`rolling`、`pct_change` 前按
-  `trade_date` 排序。
-- 标准信号、T+1、涨跌停、停牌、现金、持仓、费用、组合风控和 NAV 由框架处理。
+标准单票 hook 必须保持其输入 frame 的键、行序和原始 OHLCV。直接 full-panel feature hook 必须
+保持完整 panel 的所有键、行数、行序和 OHLCV；signal hook 可返回完整 panel 或键保持投影，但不能
+删行、重排键或改写返回的 OHLCV。直接 panel signal hook 使用
+`strategies.api.finalize_signals()`；标准路径由 runtime 生成标准信号列。缺少所需输入或 hook 时直接
+失败，不回退到另一条路径。
 
-## 按需能力
-
-普通 OHLCV 策略不需要预先查询能力注册表。只有确实需要可选路径时，Codex 才读取相应源码或运行：
+## 按需发现
 
 ```powershell
-python tools/codex_strategy.py capabilities --id <capability> --json
+python tools/codex_strategy.py fields --configured
+python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
+python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
 ```
 
-现有可选路径包括：
-
-- 横截面排名和市场宽度：`market_rank_specs`、`market_aggregate_specs` 与
-  `build_market_features_hook()`。
-- 指数或板块择时：对应 metadata 开关和 timing hook。
-- 额外行情字段：同时声明运行加载字段和审计依赖字段。
-- 全市场计算：公共 `build_panel_features` / `build_panel_signals` hook。
-- 声明式横截面变换、类型化参数、PIT 辅助数据和参考序列：统一从 `strategies.api` 导入。
-
-策略源码只允许依赖 `strategies.api`。声明 `build_panel_signals` 后必须同时提供完整 panel 数据源并
-启用 `panel.use_signal_hook`；缺少任一前提都会显式失败，不会退回逐股路径。
-声明 PIT 辅助数据或 reference series 同样强制使用完整 panel，并由运行方显式提供
-`StrategyDataInputs`，不会忽略缺失输入或降级到无注入路径。
-
-capability registry 是发现入口，不是指标、函数或模型白名单。
-
-## 回测循环
-
-每轮直接运行相同命令，日期、数据、股票池、engine、费用、组合设置和目标口径保持不变：
-
-```powershell
-python tools/codex_strategy.py backtest `
-  --module strategy_library.generated.<name> `
-  --start-time <yyyymmdd> `
-  --end-time <yyyymmdd> `
-  --n-jobs auto `
-  [固定参数]
-```
-
-先读取命令返回目录中的 `summary.json`。只有无法确定下一步时，再读取静态详情、阶段、净值、
-TopN、交易、持仓或日志。
-
-- compile、import、loader、runtime、因果性、schema、信号归属或行情不变量失败：本轮无效，修复
-  同一个文件。
-- 回测有效但任一用户指标未达标：继续自由修改同一个文件。
-- 回测有效且所有用户指标达标：立即停止并保留当前源码和最终结果。
-
-draft 的 AST 诊断可能不阻断 CLI，但未来数据、保留信号列、schema 或行情不变量 error 仍会使本轮
-绩效无效。
-
-## 模板包端到端 A/B
-
-- A 组：`template_legacy_1268.py`，高上下文、主动公式、Top10 的完整模板包。
-- B 组：`iterative_template.py`，简洁上下文、中性初始逻辑、Top1 的完整模板包。
-- 两组使用同一模型、用户目标、基础 commit、数据、日期、engine、费用、组合参数、工具权限和停止
-  条件。
-- 每组只维护一个策略文件，达标或达到相同迭代/时间预算后停止。
-- 核心结果只记录是否达标、达标迭代数、总耗时、有效/无效回测数、最佳目标差距和最终指标。
-
-由于两组的可执行策略体、`STRATEGY_META`、TopN 和初始行为并不相同，这个实验衡量的是整个模板包
-对端到端策略生产的影响，不能把结果归因于上下文长度或渐进披露本身。
-
-要做上下文长度的因果 A/B，必须让两组的可执行策略体、`STRATEGY_META`、初始信号和初始 TopN
-完全相同，只改变提供给 Codex 的上下文；模型、用户目标、工具、数据和停止预算仍须固定。当前
-`legacy` 文件无需为此重写，因果实验应从一份共同的中性策略体生成两个独立输入。
-
-两个模板都是长期保留的实验资产。单次 A/B 开始后，应固定两份输入的 commit/blob，实验中不再
-改模板；模板可以在不同实验批次之间显式升级。原始 1,268 行基线可随时从上述 commit/blob 恢复，
-无需把当前高上下文组永久冻结为字节不变。
-当前只完成模板合同和工程回归，人工长迭代 A/B 尚未执行；不得把 compile、import、静态检查或
-性能 smoke 通过解释为任一模板已经赢得 A/B。
-
-## 正式验证
-
-campaign、promotion 和 sealed validation 是用户明确要求时才进入的独立流程。它们不属于默认策略
-生产模板，也不是目标窗口反复优化的停止后续步骤。
+只有确实需要横截面、择时、额外字段、PIT 数据或组合扩展时才查询对应能力。标准 V1 不可用的
+能力默认不能 scaffold；`--allow-unavailable-runtime` 只用于 schema 或自备程序化 runtime 工作，
+生成源码不表示它能在标准 V1 session 回测。

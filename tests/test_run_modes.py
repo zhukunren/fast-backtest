@@ -113,6 +113,28 @@ def _make_risk_policy():
     return SimpleNamespace(enabled=False)
 
 
+def _identity_panel(panel: pd.DataFrame) -> pd.DataFrame:
+    return panel
+
+
+_PANEL_STRATEGY = SimpleNamespace(
+    build_panel_features=_identity_panel,
+    build_panel_signals=_identity_panel,
+)
+_PANEL_DESCRIPTOR = SimpleNamespace(
+    strategy=_PANEL_STRATEGY,
+    contract=object(),
+)
+_SINGLE_STRATEGY = SimpleNamespace(build_single_signals=_identity_panel)
+
+
+def _panel_runtime_kwargs() -> dict[str, object]:
+    return {
+        "strategy": _PANEL_STRATEGY,
+        "strategy_descriptor": _PANEL_DESCRIPTOR,
+    }
+
+
 def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> SignalPipelineResult:
     trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
     topn_df = pd.DataFrame(
@@ -173,13 +195,13 @@ def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> No
 
 
 @pytest.mark.parametrize(
-    ("mode", "engine", "spec", "trade_func", "risk_policy", "message"),
+    ("mode", "engine", "spec", "risk_policy", "panel_contract", "message"),
     [
-        ("unknown", "legacy", _make_spec(), lambda frame: frame, _make_risk_policy(), "unsupported run mode"),
-        ("assess", "fixed_rebalance", None, None, _make_risk_policy(), "only supports curve"),
-        ("curve", "legacy", _make_spec(), lambda frame: frame, None, "explicit risk policy"),
-        ("curve", "legacy", None, lambda frame: frame, _make_risk_policy(), "strategy spec"),
-        ("curve", "legacy", _make_spec(), None, _make_risk_policy(), "trade function"),
+        ("unknown", "legacy", _make_spec(), _make_risk_policy(), True, "unsupported run mode"),
+        ("assess", "fixed_rebalance", None, _make_risk_policy(), False, "only supports curve"),
+        ("curve", "legacy", _make_spec(), None, True, "explicit risk policy"),
+        ("curve", "legacy", None, _make_risk_policy(), True, "strategy spec"),
+        ("curve", "legacy", _make_spec(), _make_risk_policy(), False, "loaded strategy descriptor"),
     ],
 )
 def test_orchestrator_validates_route_contracts(
@@ -187,8 +209,8 @@ def test_orchestrator_validates_route_contracts(
     mode: str,
     engine: str,
     spec,
-    trade_func,
     risk_policy,
+    panel_contract: bool,
     message: str,
 ) -> None:
     cfg = _make_cfg(tmp_path, mode=mode, engine=engine)
@@ -197,6 +219,7 @@ def test_orchestrator_validates_route_contracts(
         spec=spec,
         execution_policy=_make_policy(),
         risk_cfg=risk_policy,
+        **(_panel_runtime_kwargs() if panel_contract else {}),
     )
 
     with pytest.raises(DataValidationError, match=message):
@@ -204,7 +227,6 @@ def test_orchestrator_validates_route_contracts(
             ctx=ctx,
             start_time="20240101",
             end_time="20240131",
-            trade_func=trade_func,
         )
 
 
@@ -239,13 +261,13 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
             risk_cfg=risk_policy,
             runtime_cache=runtime_cache,
             run_id="curve-run",
+            **_panel_runtime_kwargs(),
         )
 
     assert compose_mock.call_args.args == ("slot",)
@@ -283,11 +305,11 @@ def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            **_panel_runtime_kwargs(),
         )
 
     assert isinstance(result.payload, CurvePayload)
@@ -360,11 +382,11 @@ def test_assess_mode_passes_strategy_and_risk_fills_explicitly(tmp_path: Path) -
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            **_panel_runtime_kwargs(),
         )
 
     assert isinstance(result.payload, AssessPayload)
@@ -386,11 +408,11 @@ def test_assess_mode_without_topn_does_not_compose_engine(tmp_path: Path) -> Non
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            **_panel_runtime_kwargs(),
         )
 
     assert isinstance(result.payload, AssessPayload)
@@ -414,11 +436,11 @@ def test_single_mode_returns_single_payload_without_composing_portfolio_engine(t
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda data: data,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=None,
+            strategy=_SINGLE_STRATEGY,
         )
 
     assert isinstance(result.payload, SinglePayload)
@@ -475,11 +497,11 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=None,
             cfg=cfg,
             spec=None,
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            **_panel_runtime_kwargs(),
         )
 
     assert isinstance(result.payload, CurvePayload)
@@ -513,11 +535,11 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
         run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            **_panel_runtime_kwargs(),
         )
 
     assert plot_mock.call_args.args == (equity_curve,)
@@ -537,12 +559,11 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
         result = run_backtest(
             "20240101",
             "20240131",
-            trade_func=lambda frame: frame,
             cfg=cfg,
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
-            strategy_descriptor=SimpleNamespace(contract=object()),
+            **_panel_runtime_kwargs(),
         )
 
     assert output_mock.call_args.kwargs == {"cfg": cfg, "result": result}
@@ -558,12 +579,12 @@ def test_summary_metrics_do_not_log_execution_metrics_from_stock_rows(tmp_path: 
         execution_policy=_make_policy(),
         risk_cfg=_make_risk_policy(),
         logger=logger,
+        **_panel_runtime_kwargs(),
     )
     orchestrator = BacktestOrchestrator(
         ctx=ctx,
         start_time="20240101",
         end_time="20240131",
-        trade_func=lambda frame: frame,
     )
     names: list[str] = []
 

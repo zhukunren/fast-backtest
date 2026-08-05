@@ -31,10 +31,12 @@ def _build_sample_df(stock_code: str) -> pd.DataFrame:
 
 def _assert_cluster_column(module_path: str, stock_code: str) -> None:
     strategy = load_strategy(module_path)
-    out = strategy.trade_function(_build_sample_df(stock_code))
+    panel = _build_sample_df(stock_code)
+    out = strategy.build_panel_signals(strategy.build_panel_features(panel))
     assert "cluster_id" in out.columns
     assert out["cluster_id"].astype(str).str.strip().ne("").all()
     assert out["cluster_id"].nunique(dropna=False) >= 2
+    assert not callable(getattr(strategy, "build_single_signals", None))
 
 
 def test_focus_medium_frontier_clustered_strategy_emits_cluster_id() -> None:

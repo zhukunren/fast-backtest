@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date, datetime
+import math
 from typing import Any
 
 
@@ -48,21 +50,81 @@ def build_curve_compare_payload(
     *,
     load_net_value: Callable[[str], dict[str, Any] | None],
 ) -> dict[str, Any] | None:
-    curves: dict[str, list[Any]] = {}
-    dates_ref = None
+    payloads: list[tuple[str, dict[str, Any]]] = []
     for name in names:
         net_value = load_net_value(name)
-        if net_value is None or "net_value" not in net_value:
+        if not isinstance(net_value, dict):
             continue
-        curves[name] = net_value["net_value"]
-        if dates_ref is None:
-            dates_ref = net_value.get("dates")
-    if not curves:
+        payloads.append((name, net_value))
+    return build_aligned_curve_payload(payloads)
+
+
+def _canonical_compare_date(value: object) -> str | None:
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value or "").strip()
+    if not text:
         return None
-    return {"dates": dates_ref, "curves": curves}
+    compact = text.replace("/", "-")
+    if len(compact) == 8 and compact.isdigit():
+        compact = f"{compact[:4]}-{compact[4:6]}-{compact[6:]}"
+    try:
+        return datetime.fromisoformat(compact.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _curve_points(payload: dict[str, Any]) -> dict[str, float] | None:
+    dates = payload.get("dates")
+    values = payload.get("net_value")
+    if not isinstance(dates, list) or not isinstance(values, list):
+        return None
+    if not dates or len(dates) != len(values):
+        return None
+
+    points: dict[str, float] = {}
+    for raw_date, raw_value in zip(dates, values, strict=True):
+        canonical_date = _canonical_compare_date(raw_date)
+        if canonical_date is None:
+            return None
+        try:
+            number = float(raw_value)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(number) or number <= 0:
+            return None
+        # Keep the final record for a duplicated date, matching cache readers.
+        points[canonical_date] = number
+    return points or None
+
+
+def build_aligned_curve_payload(
+    payloads: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any] | None:
+    """Align strategy net-value curves to the sorted union of their dates."""
+    points_by_name: dict[str, dict[str, float]] = {}
+    all_dates: set[str] = set()
+    for name, payload in payloads:
+        points = _curve_points(payload)
+        if points is None:
+            continue
+        points_by_name[name] = points
+        all_dates.update(points)
+    if not points_by_name:
+        return None
+
+    dates = sorted(all_dates)
+    curves = {
+        name: [points.get(trade_date) for trade_date in dates]
+        for name, points in points_by_name.items()
+    }
+    return {"dates": dates, "curves": curves}
 
 
 __all__ = [
+    "build_aligned_curve_payload",
     "build_curve_compare_payload",
     "normalize_client_log_event",
     "parse_bounded_int",

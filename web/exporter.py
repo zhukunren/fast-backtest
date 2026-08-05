@@ -83,7 +83,7 @@ def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
     if "sum_net_value" in df.columns:
         nv = pd.to_numeric(df["sum_net_value"], errors="coerce").fillna(1.0)
         data["net_value"] = [round(_safe_float(v), 6) for v in nv]
-        peak = nv.cummax()
+        peak = nv.cummax().clip(lower=1.0)
         dd = (nv - peak) / peak
         data["drawdown"] = [round(_safe_float(v), 6) for v in dd]
 

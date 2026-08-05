@@ -10,6 +10,7 @@ from strategies.api import validate_sort_spec_columns
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "execution_mode": "single",
         "top_n": 1,
         "sort_spec": ["-score"],
         "portfolio_num_j": 1,
@@ -34,7 +35,7 @@ class Strategy(BaseStrategy):
         },
     }
 
-    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+    def build_single_signals(self, df: pd.DataFrame) -> pd.DataFrame:
         df = preprocess_ohlcv(df.copy())
         df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 

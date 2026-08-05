@@ -263,7 +263,14 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
             ),
         )
         write_run_result_outputs(cfg=output_cfg, result=run_result)
-    except Exception:
+    except Exception as exc:
+        log_event(
+            "WARNING",
+            "backtest_output_persistence",
+            "传统回测产物写盘失败，Web 缓存仍已发布",
+            run_id=getattr(run_result, "run_id", ""),
+            error=str(exc),
+        )
         return
 
 

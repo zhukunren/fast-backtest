@@ -8,6 +8,7 @@ from strategies.api import create_template_runtime
 
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "name": "codex_2021_now_growth_pullback_rebound_3x2",
     "hypothesis": (
         "Moderate growth-board leaders can continue when market-wide opening gaps, "
@@ -196,7 +197,7 @@ def build_strategy_signals(
     return buy_cond, sell_cond, out
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     out = _add_features(df)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
     out["mf_gap"] = out["gap_pct"]
@@ -227,35 +228,32 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 _RUNTIME = create_template_runtime(
     strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
+    build_signal_frame=build_strategy_signals,
+    build_panel_feature_sources=build_panel_feature_sources,
     build_index_timing_signal=build_index_timing_signal,
     build_board_timing_signal=build_board_timing_signal,
 )
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df.copy())
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_features(panel)
 
 
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_signals(panel)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     return _RUNTIME.build_time_ok(stock_code)
 
 
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
 
 
 Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
 )

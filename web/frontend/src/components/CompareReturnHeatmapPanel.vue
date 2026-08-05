@@ -32,7 +32,7 @@ const strategyHeatmaps = computed(() => {
   return props.strategies.map(item => ({
     ...item,
     hasExcessSeries: hasReturnHeatmapExcessSeries(item.data),
-    heatmapData: buildReturnHeatmapData(item.data, granularity.value, metricMode.value),
+    heatmapData: buildReturnHeatmapData(item.data, granularity.value, metricMode.value, 1),
   }))
 })
 const sharedMaxAbs = computed(() => {

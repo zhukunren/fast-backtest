@@ -19,7 +19,7 @@ from backtest.artifacts import ArtifactGenerationError
 from web.server import app
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
-from web.library_analysis import _record_date_key
+from web.library_analysis import _build_period_stats, _record_date_key
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
@@ -318,6 +318,21 @@ def test_build_net_value_payload_sorts_dates_and_keeps_latest_duplicate():
     assert payload["utilization"] == [0.0, 0.2, 0.1]
 
 
+def test_build_net_value_payload_counts_initial_capital_as_drawdown_peak():
+    result = curve_result(
+        equity_curve=pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "sum_net_value": [0.99, 1.01, 0.98],
+        }),
+    )
+
+    payload = build_net_value_payload(result)
+
+    assert payload is not None
+    assert payload["net_value"] == [0.99, 1.01, 0.98]
+    assert payload["drawdown"] == [-0.01, 0.0, -0.029703]
+
+
 def test_compute_derived_metrics_sorts_net_value_and_derives_calmar_without_drawdown(
     tmp_path,
     monkeypatch,
@@ -341,16 +356,61 @@ def test_compute_derived_metrics_sorts_net_value_and_derives_calmar_without_draw
 
     metrics = library.compute_derived_metrics("demo_strategy")
 
-    daily_returns = [0.2, 1.1 / 1.2 - 1.0]
+    daily_returns = [0.0, 0.2, 1.1 / 1.2 - 1.0]
     mean_r = sum(daily_returns) / len(daily_returns)
     variance = sum((value - mean_r) ** 2 for value in daily_returns) / len(daily_returns)
     expected_sharpe = round((mean_r / (variance ** 0.5)) * (250 ** 0.5), 4)
-    expected_ann_raw = (1.1 ** (250 / 2)) - 1.0
+    expected_ann_raw = (1.1 ** (250 / 3)) - 1.0
     assert metrics is not None
     assert metrics["ann_return"] == round(expected_ann_raw, 6)
     assert metrics["sharpe"] == expected_sharpe
     assert metrics["calmar"] == round(expected_ann_raw / 0.08333333333333337, 4)
     assert metrics["max_dd_days"] == 1
+
+
+def test_compute_derived_metrics_includes_first_point_relative_to_initial_capital(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "net_value.json").write_text(
+        json.dumps(
+            {
+                "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+                "net_value": [0.9901, 1.01, 0.98],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    metrics = library.compute_derived_metrics("demo_strategy")
+
+    assert metrics is not None
+    assert metrics["cum_return"] == round(0.98 - 1.0, 6)
+    assert metrics["max_drawdown"] == round(1.0 - 0.98 / 1.01, 6)
+    assert metrics["max_dd_days"] == 1
+
+
+def test_period_stats_use_previous_period_end_as_next_period_baseline():
+    points = [
+        {"date_key": "20241231", "date": "2024-12-31", "net_value": 1.2},
+        {"date_key": "20250102", "date": "2025-01-02", "net_value": 1.1},
+        {"date_key": "20250103", "date": "2025-01-03", "net_value": 1.3},
+    ]
+
+    yearly = _build_period_stats(points, period="year")
+    monthly = _build_period_stats(points, period="month")
+
+    assert [row["return"] for row in yearly] == [0.2, round(1.3 / 1.2 - 1.0, 6)]
+    assert yearly[1]["positive_days"] == 1
+    assert yearly[1]["negative_days"] == 1
+    assert monthly[1]["return"] == round(1.3 / 1.2 - 1.0, 6)
 
 
 def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(
@@ -526,6 +586,39 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
     assert payload["benchmark_label"] == "创业板指 399006.SZ"
     assert payload["benchmark_net_value"] == [1.0, 1.05, 1.1]
     assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
+
+
+def test_get_library_net_value_normalizes_legacy_curve_order_and_duplicates(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "net_value.json").write_text(
+        json.dumps(
+            {
+                "dates": ["20240103", "2024-01-02", "2024-01-03"],
+                "net_value": [1.3, 1.0, 1.2],
+                "drawdown": [-0.1, 0.0, -0.05],
+                "portfolios": {"slot_a": [1.3, 1.0, 1.2]},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    payload = library.get_library_net_value("demo_strategy")
+
+    assert payload is not None
+    assert payload["dates"] == ["2024-01-02", "2024-01-03"]
+    assert payload["net_value"] == [1.0, 1.2]
+    assert payload["drawdown"] == [0.0, -0.05]
+    assert payload["portfolios"] == {"slot_a": [1.0, 1.2]}
 
 
 def test_get_library_net_value_adds_index_timing_regions(tmp_path, monkeypatch):
@@ -729,6 +822,45 @@ def test_cache_with_mismatched_backtest_window_is_ignored(tmp_path, monkeypatch)
     assert entry["status"] == "idle"
     assert entry["cum_return"] is None
     assert library.get_library_detail("demo_strategy") is None
+    assert library.get_library_net_value("demo_strategy") is None
+
+
+def test_legacy_cache_without_end_date_is_ignored_for_closed_config_window(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = strategy_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n"
+        "[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    (cache_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "strategy_module": "strategy.py",
+                "backtest": {"start_time": "20240101"},
+                "extra": {"status": "completed"},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (cache_dir / "net_value.json").write_text(
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.1]}),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "invalid"
+    assert entry["cache_reason"] == "旧缓存缺少回测截止日"
+    assert entry["has_cache"] is False
     assert library.get_library_net_value("demo_strategy") is None
 
 

@@ -43,10 +43,8 @@ strategy_library/generated/<candidate>.py
   这些结果是迭代证据，不是 promotion 证据。
 - `research_contract` 是按需 authoring 能力。准备晋级时必须补齐研究字段并使用 `--promotion`；
   `--strict-contract` 保留为 promotion-grade authoring 与运行期合同检查的兼容别名。
-- `--legacy-static-check` 只用于显式复跑历史策略或配合 `--allow-outside-generated`
-  做兼容审计；它不会由 runner 自动启用，也不应作为新 `generated` 候选的常规入口。
-- `--skip-static-check` 只跳过 AST 诊断，不能跳过 compile 或源码安全检查。它与 `--promotion`、
-  `--legacy-static-check` 互斥。
+- `--skip-static-check` 只跳过 AST 诊断，不能跳过 compile 或源码安全检查。它与 `--promotion`
+  互斥。
 
 ## 推荐命令
 
@@ -56,7 +54,6 @@ python tools/agent_strategy_backtest.py `
   --start-time 20240101 `
   --end-time 20260626 `
   --panel-source parquet `
-  --n-jobs auto `
   --min-return 4.0 `
   --max-drawdown 0.35 `
   --min-win-rate 0.55 `
@@ -73,8 +70,6 @@ python tools/agent_strategy_backtest.py `
   runner 尝试 compile 和真实框架；后续失败按实际阶段报告。
 - `--promotion` 同时启用严格 authoring 与运行期研究合同检查。`--strict-contract` 是兼容别名；
   promotion 合同失败仍保留已生成的诊断产物。
-- 历史兼容复跑必须显式加 `--legacy-static-check`；即使使用
-  `--allow-outside-generated`，runner 也不会静默降级为 legacy profile。
 - 调试时可显式加 `--skip-static-check`。该路径仍会写出 profile 为 `skipped` 的
   `static_check.json`；它只省略 AST 报告，security 与 compile 状态仍必须通过。
 
@@ -86,7 +81,6 @@ python tools/agent_strategy_backtest.py `
   --start-time 20240101 `
   --end-time 20260626 `
   --panel-source parquet `
-  --n-jobs auto `
   --promotion
 ```
 
@@ -114,9 +108,9 @@ output/agent_strategy_runs/<module_slug>_<YYYYMMDD_HHMMSS>/
 核心文件：
 
 - `request.json`：本轮请求、窗口、panel source、目标约束，以及明确的
-  `static_check_profile`、`promotion_check`、`legacy_static_check`、`skip_static_check`。
+  `static_check_profile`、`promotion_check`、`skip_static_check`。
 - `precheck.json`：策略路径、是否存在、是否位于 `generated`。
-- `static_check.json`：分层源码检查结果；profile 为 `draft`、`promotion`、`legacy` 或 `skipped`，
+- `static_check.json`：分层源码检查结果；profile 为 `draft`、`promotion` 或 `skipped`，
   并分别记录 `blocking_ok`、`diagnostics_ok`、`compile`、`security`、`blocking_issues` 和
   `promotion_ready`。draft 的 AST error 可以令 `diagnostics_ok=false`，同时保持 `blocking_ok=true`。
 - `execution_stages.json`：precheck、security、compile、static diagnostics 和 framework 的阶段状态；

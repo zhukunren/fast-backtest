@@ -75,7 +75,7 @@ def _profile_offline_smoke() -> dict[str, object]:
     import pandas  # noqa: F401
     _warm_offline_smoke_imports()
 
-    price_cache_mode = str(os.environ.get("PROFILE_OFFLINE_PRICE_CACHE_MODE") or "memory").strip() or "memory"
+    price_cache_mode = str(os.environ.get("PROFILE_OFFLINE_PRICE_CACHE_MODE") or "none").strip() or "none"
     started = perf_counter()
     run = run_offline_smoke_backtest(
         profile_timing=True,
@@ -244,8 +244,6 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
         overrides["backtest.end_time"] = str(options["end_date"])
     if options.get("strategy_module"):
         overrides["strategy.module"] = str(options["strategy_module"])
-    if options.get("n_jobs"):
-        overrides["joblib.n_jobs"] = int(options["n_jobs"])
     if options.get("offset_days") is not None:
         overrides["backtest.offset_days"] = int(options["offset_days"])
     if options.get("panel_source"):
@@ -258,8 +256,6 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
         overrides["panel.batch_codes"] = int(options["panel_batch_codes"])
     if options.get("panel_read_workers") is not None:
         overrides["panel.read_workers"] = int(options["panel_read_workers"])
-    if options.get("panel_inject_market_rank") is not None:
-        overrides["panel.inject_market_rank"] = bool(options["panel_inject_market_rank"])
     build_topn = options.get("build_topn_trade_segments")
     if build_topn is not None:
         overrides["run.build_topn_trade_segments_report"] = bool(build_topn)
@@ -310,7 +306,6 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     result = run_backtest(
         cfg.backtest.start_time,
         cfg.backtest.end_time,
-        trade_func=strategy.trade_function,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
@@ -331,7 +326,6 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "stock_count": len(stock_codes),
             "stock_codes_sample": list(stock_codes[:10]),
             "stock_limit": stock_limit,
-            "n_jobs": int(cfg.joblib.n_jobs),
             "strategy_module": str(cfg.strategy.module),
             "build_topn_trade_segments_report": bool(cfg.run.build_topn_trade_segments_report),
             "state_machine_jit": bool(cfg.performance.state_machine_jit),
@@ -342,7 +336,6 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "panel_path": str(getattr(cfg.panel, "path", "")),
             "panel_batch_codes": int(getattr(cfg.panel, "batch_codes", 0) or 0),
             "panel_read_workers": int(getattr(cfg.panel, "read_workers", 1) or 1),
-            "panel_inject_market_rank": bool(getattr(cfg.panel, "inject_market_rank", False)),
         },
     )
 
@@ -370,7 +363,6 @@ def _profile_options_from_args(args: argparse.Namespace) -> dict[str, object]:
         "end_date": args.end_date or os.environ.get("PROFILE_MYSQL_END_DATE", ""),
         "stock_limit": args.stock_limit or os.environ.get("PROFILE_MYSQL_STOCK_LIMIT", "200"),
         "stock_codes": args.stock_codes or os.environ.get("PROFILE_MYSQL_STOCK_CODES", ""),
-        "n_jobs": _parse_optional_int(args.n_jobs or os.environ.get("PROFILE_MYSQL_N_JOBS"), minimum=1),
         "offset_days": _parse_optional_int(
             args.offset_days or os.environ.get("PROFILE_MYSQL_OFFSET_DAYS"),
             minimum=0,
@@ -385,9 +377,6 @@ def _profile_options_from_args(args: argparse.Namespace) -> dict[str, object]:
         "panel_read_workers": _parse_optional_int(
             args.panel_read_workers or os.environ.get("PRICE_PANEL_READ_WORKERS"),
             minimum=1,
-        ),
-        "panel_inject_market_rank": _parse_optional_bool(
-            args.panel_inject_market_rank or os.environ.get("PRICE_PANEL_INJECT_MARKET_RANK")
         ),
         "strategy_module": args.strategy_module or os.environ.get("PROFILE_MYSQL_STRATEGY_MODULE", ""),
         "build_topn_trade_segments": build_topn_cli,
@@ -420,14 +409,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--end-date", default="", help="mysql_real: 覆盖回测结束日期 YYYYMMDD。")
     parser.add_argument("--stock-limit", default="", help="mysql_real: 从 MySQL 行情表枚举时最多取多少只股票，默认 200。")
     parser.add_argument("--stock-codes", default="", help="mysql_real: 逗号分隔股票代码；传入后不枚举 MySQL 表。")
-    parser.add_argument("--n-jobs", default="", help="mysql_real: 覆盖 joblib n_jobs。")
     parser.add_argument("--offset-days", default="", help="mysql_real: 覆盖 backtest.offset_days。")
-    parser.add_argument("--panel-source", default="", help="mysql_real: 覆盖 panel.source，支持 off/summary_table/parquet/auto。")
+    parser.add_argument("--panel-source", default="", help="mysql_real: 覆盖 panel.source，支持 summary_table/parquet/auto。")
     parser.add_argument("--panel-table", default="", help="mysql_real: 覆盖 panel.table。")
     parser.add_argument("--panel-path", default="", help="mysql_real: 覆盖 panel.path。")
     parser.add_argument("--panel-batch-codes", default="", help="mysql_real: 覆盖 panel.batch_codes。")
     parser.add_argument("--panel-read-workers", default="", help="mysql_real: 覆盖 panel.read_workers。")
-    parser.add_argument("--panel-inject-market-rank", default="", help="mysql_real: 覆盖 panel.inject_market_rank，0/1。")
     parser.add_argument("--strategy-module", default="", help="mysql_real: 覆盖策略模块路径。")
     parser.add_argument(
         "--build-topn-trade-segments",

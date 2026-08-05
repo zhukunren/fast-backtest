@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pandas as pd
-
 from strategies.api import BaseStrategy
 
 
@@ -50,6 +48,7 @@ class Strategy(BaseStrategy):
     """
 
     STRATEGY_META = {
+        "execution_mode": "fixed_rebalance",
         "top_n": 1,
         "sort_spec": ["-fixed_rebalance"],
         "portfolio_num_j": 1,
@@ -67,11 +66,3 @@ class Strategy(BaseStrategy):
         "execution": "每月首个有行情交易日按目标权重再平衡，默认开盘价成交、收盘价估值。",
         "proxy_rule": "511260.SH 有行情前，将其40%长期国债权重并入 511010.SH；511260.SH 有行情后按月初再平衡切回原权重。",
     }
-
-    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        out = df.copy()
-        out["fixed_rebalance"] = 1.0
-        out["buy_signal_raw"] = False
-        out["sell_signal_raw"] = False
-        out["direction"] = ""
-        return out

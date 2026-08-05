@@ -29,10 +29,6 @@ class ReentryStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 @contextmanager
 def _with_env(
     empty_reentry_mode: str,
@@ -117,7 +113,6 @@ def _run_allocator(empty_reentry_mode: str) -> AllocationBuildResult:
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -182,7 +177,6 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -226,7 +220,6 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -274,7 +267,6 @@ def test_allocator_signal_close_uses_current_bar_tradability_check():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,

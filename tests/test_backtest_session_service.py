@@ -36,11 +36,13 @@ def _make_ctx(cfg: SimpleNamespace) -> SimpleNamespace:
         cfg=cfg,
         start_ts=time.time() - 1.0,
         run_id="session_run",
+        run_meta_dir=Path("output/run_meta"),
         tag_log_path=Path("output/logs/backtest_session_run.log"),
         logger=logging.getLogger("test_backtest_session_service"),
         raw_print=lambda *args, **kwargs: None,
         warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
         strategy_spec=None,
+        strategy_descriptor=None,
         risk_cfg=None,
         execution_policy=None,
         meta=None,
@@ -55,6 +57,9 @@ class _BootstrapStub:
         self.spec = spec
         self.risk_cfg = risk_cfg
         self.execution_policy = execution_policy
+        self.ctx.strategy_descriptor = (
+            None if strategy is None else SimpleNamespace(strategy=strategy)
+        )
 
     def build_runtime(self, cfg, *, raw_print, warn_collector):
         _ = raw_print, warn_collector
@@ -109,7 +114,10 @@ class _SummaryStub:
 def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -161,7 +169,10 @@ def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> 
 def test_run_backtest_session_binds_config_without_mutating_runtime_env(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     bootstrap = _BootstrapStub(
         ctx,
         strategy=strategy,
@@ -208,7 +219,10 @@ def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> N
     ctx = _make_ctx(cfg)
     bootstrap = _BootstrapStub(
         ctx,
-        strategy=SimpleNamespace(trade_function=lambda df: df),
+        strategy=SimpleNamespace(
+            build_panel_features=lambda panel: panel,
+            build_panel_signals=lambda panel: panel,
+        ),
         spec=SimpleNamespace(top_n=3),
         risk_cfg=SimpleNamespace(enabled=False),
         execution_policy=SimpleNamespace(name="policy"),
@@ -314,7 +328,7 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
     assert clear_calls == [ctx]
     assert len(run_calls) == 1
     assert run_calls[0]["kwargs"]["strategy"] is None
-    assert run_calls[0]["kwargs"]["trade_func"] is None
+    assert "trade_func" not in run_calls[0]["kwargs"]
     assert run_calls[0]["kwargs"]["spec"] is None
     assert run_calls[0]["kwargs"]["risk_cfg"].enable_nv is False
 
@@ -323,7 +337,10 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
     ctx.event_logger = JsonlRunEventLogger(path=tmp_path / "events.jsonl", run_id=ctx.run_id)
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -370,7 +387,10 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
     printed: list[str] = []
     ctx = _make_ctx(cfg)
     ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -409,7 +429,10 @@ def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> Non
 def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     spec = SimpleNamespace(top_n=3)
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")
@@ -449,7 +472,8 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
     assert outcome.result is fake_result
     assert len(calls) == 1
     assert calls[0]["args"][:2] == ("20240101", "20240131")
-    assert calls[0]["kwargs"]["trade_func"] is strategy.trade_function
+    assert calls[0]["kwargs"]["strategy_descriptor"] is ctx.strategy_descriptor
+    assert "trade_func" not in calls[0]["kwargs"]
     assert calls[0]["kwargs"]["cfg"] is cfg
     assert calls[0]["kwargs"]["spec"] is spec
     assert calls[0]["kwargs"]["execution_policy"] is execution_policy
@@ -460,7 +484,10 @@ def test_run_backtest_session_uses_v1_orchestrator_directly(monkeypatch) -> None
 def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> None:
     cfg = _make_cfg()
     ctx = _make_ctx(cfg)
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     spec = SimpleNamespace(top_n=3, universe_assumption={"type": "runtime_symbols"})
     risk_cfg = SimpleNamespace(enabled=False)
     execution_policy = SimpleNamespace(name="policy")

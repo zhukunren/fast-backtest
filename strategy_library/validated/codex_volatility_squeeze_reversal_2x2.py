@@ -27,13 +27,10 @@ from core.constants import (
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
-    validate_no_duplicate_dates,
     validate_required_columns,
 )
-from core.market_timing import apply_timing_filter, create_index_timing_cache
-from data.timing_readers import read_board_index_for_timing, read_index_for_timing
+from data.timing_readers import read_index_for_timing
 from strategies.api import create_strategy_class
-from strategies.api import apply_guardrails
 from strategies.api import (
     resolve_backtest_window,
     resolve_main_limit_percent_for_strategy,
@@ -179,33 +176,6 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     return index_df
 
 
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    """保留模板要求的板块择时接口；当前策略不启用板块择时。"""
-    board_code = str(board_code or "").strip()
-    if not board_code:
-        raise ValueError("board_code is required")
-    cfg, start_date, end_date = resolve_backtest_window(board_code)
-    idx_df = read_board_index_for_timing(
-        board_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "open", "high", "low"],
-        cfg=cfg,
-    )
-    if idx_df is None or idx_df.empty:
-        raise ValueError(f"board index data empty: {board_code}")
-    idx_df = idx_df.copy()
-    idx_df["trade_date"] = pd.to_datetime(idx_df["trade_date"], errors="raise").dt.normalize()
-    idx_df = idx_df.sort_values("trade_date", kind="mergesort")
-    idx_df["close"] = pd.to_numeric(idx_df["close"], errors="raise")
-    idx_df["ma20"] = idx_df["close"].rolling(20, min_periods=20).mean()
-    idx_df["ma60"] = idx_df["close"].rolling(60, min_periods=60).mean()
-    idx_df["board_time_ok"] = ((idx_df["close"] > idx_df["ma20"]) & (idx_df["ma20"] > idx_df["ma60"]))
-    idx_df["time_ok"] = idx_df["board_time_ok"].fillna(False).astype(bool)
-    return idx_df[["trade_date", "time_ok", "board_time_ok"]]
-
-
 @lru_cache(maxsize=8)
 def _cached_time_ok_for_panel() -> pd.DataFrame:
     idx = build_time_ok("PANEL")
@@ -270,16 +240,6 @@ def _group_rolling_max(grouped, column: str, window: int) -> pd.Series:
 def _group_shifted_rolling_sum(panel: pd.DataFrame, grouped, column: str, window: int) -> pd.Series:
     shifted = grouped[column].shift(1)
     return shifted.groupby(panel["stock_code"], sort=False).rolling(window, min_periods=1).sum().reset_index(level=0, drop=True)
-
-
-def _prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df = normalize_columns(df)
-    df = parse_trade_date(df)
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-    validate_no_duplicate_dates(df)
-    validate_required_columns(df)
-    return df
 
 
 def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
@@ -401,13 +361,6 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
         int(PARAMS["cooldown_days"]),
     )
     panel.attrs[_PANEL_SORTED_ATTR] = True
-    return panel
-
-
-def _ensure_features(df: pd.DataFrame) -> pd.DataFrame:
-    if all(col in df.columns for col in FEATURE_COLUMNS):
-        return df
-    panel = build_panel_features(df)
     return panel
 
 
@@ -639,37 +592,9 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    """动态宽度过滤的低波动压缩回摆策略；所有 rolling/shift 均在 trade_date 排序后计算。"""
-    df = df.copy()
-    df = _prepare_frame(df)
-    df = _ensure_features(df)
-
-    apply_timing_filter(
-        df,
-        build_time_ok=build_time_ok,
-        use_index_timing=bool(STRATEGY_META.get("use_index_timing", False)),
-        apply_filter=False,
-        timing_cache=create_index_timing_cache(),
-        cache_key_scope=("trade_function", "trade_function", 0),
-    )
-
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(df)
-    buy_cond = buy_cond.fillna(False).astype(bool)
-    sell_cond = sell_cond.fillna(False).astype(bool)
-    df["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
-
-    return df
-
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
 )

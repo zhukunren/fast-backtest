@@ -57,7 +57,7 @@ def test_panel_helpers_prefer_config_object(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "bad-env-value")
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
-            source="panel",
+            source="summary_table",
             table="stock_daily_all_cfg",
             path="data/panel_cache/test_stock_daily",
             batch_codes=300,

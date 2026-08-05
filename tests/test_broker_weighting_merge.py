@@ -30,17 +30,12 @@ class DummyStrategy(BaseStrategy):
         "top_n": 2,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 def _build_env_overrides() -> dict[str, str]:
     return {
         "FAST_PIPELINE": "1",
         "RUN_QUIET": "1",
         "COMPUTE_METRICS": "0",
         "PLOT_NET_VALUE": "0",
-        "N_JOBS": "1",
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
         "CLEAR_OUTPUTS": "0",

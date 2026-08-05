@@ -10,8 +10,7 @@ if TYPE_CHECKING:
     from .portfolio import TargetWeightContext
 
 
-TradeFunction = Callable[[pd.DataFrame], pd.DataFrame]
-MarketFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
+SingleSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
 PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
 PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
 TimingSignalFunction = Callable[[pd.DataFrame], pd.Series]
@@ -25,14 +24,7 @@ TargetWeightFunction = Callable[["TargetWeightContext"], Mapping[str, float]]
 class StrategyLike(Protocol):
     """Minimum strategy contract required by the V1 runtime."""
 
-    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        ...
-
-
-@runtime_checkable
-class MarketFeatureStrategyLike(StrategyLike, Protocol):
-    def build_market_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        ...
+    STRATEGY_META: Mapping[str, object]
 
 
 @runtime_checkable
@@ -44,6 +36,12 @@ class PanelFeatureStrategyLike(StrategyLike, Protocol):
 @runtime_checkable
 class PanelSignalStrategyLike(StrategyLike, Protocol):
     def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+        ...
+
+
+@runtime_checkable
+class SingleSignalStrategyLike(StrategyLike, Protocol):
+    def build_single_signals(self, frame: pd.DataFrame) -> pd.DataFrame:
         ...
 
 
@@ -78,17 +76,16 @@ __all__ = [
     "BoardTimingStrategyLike",
     "IndexTimingFunction",
     "IndexTimingStrategyLike",
-    "MarketFeatureFunction",
-    "MarketFeatureStrategyLike",
     "PanelFeatureFunction",
     "PanelFeatureStrategyLike",
     "PanelSignalFunction",
     "PanelSignalStrategyLike",
     "ResetFunction",
     "ResettableStrategyLike",
+    "SingleSignalFunction",
+    "SingleSignalStrategyLike",
     "StrategyLike",
     "TargetWeightFunction",
     "TargetWeightStrategyLike",
     "TimingSignalFunction",
-    "TradeFunction",
 ]

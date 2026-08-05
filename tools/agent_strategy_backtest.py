@@ -37,13 +37,11 @@ PROTECTED_OVERRIDE_KEYS = frozenset(
         "backtest.end_time",
         "panel.path",
         "panel.source",
-        "joblib.n_jobs",
     }
 )
 PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
 DRAFT_STATIC_CHECK_PROFILE = "draft"
 PROMOTION_STATIC_CHECK_PROFILE = "promotion"
-LEGACY_STATIC_CHECK_PROFILE = "legacy"
 SKIPPED_STATIC_CHECK_PROFILE = "skipped"
 
 
@@ -196,31 +194,16 @@ def run_static_check(path: Path, *, profile: str = DRAFT_STATIC_CHECK_PROFILE) -
 def _resolve_static_check_profile(
     *,
     skip_static_check: bool,
-    legacy_static_check: bool,
     promotion_check: bool = False,
 ) -> str:
-    selected = sum(bool(value) for value in (skip_static_check, legacy_static_check, promotion_check))
+    selected = sum(bool(value) for value in (skip_static_check, promotion_check))
     if selected > 1:
-        raise ValueError(
-            "--promotion, --legacy-static-check, and --skip-static-check are mutually exclusive"
-        )
+        raise ValueError("--promotion and --skip-static-check are mutually exclusive")
     if skip_static_check:
         return SKIPPED_STATIC_CHECK_PROFILE
-    if legacy_static_check:
-        return LEGACY_STATIC_CHECK_PROFILE
     if promotion_check:
         return PROMOTION_STATIC_CHECK_PROFILE
     return DRAFT_STATIC_CHECK_PROFILE
-
-
-def _coerce_n_jobs(raw: str) -> int:
-    text = str(raw or "auto").strip().casefold()
-    if text == "auto":
-        return max(1, os.cpu_count() or 1)
-    value = int(text)
-    if value < 1:
-        raise ValueError("--n-jobs must be >= 1 or auto")
-    return value
 
 
 def build_backtest_overrides(
@@ -231,7 +214,6 @@ def build_backtest_overrides(
     output_dir: Path,
     panel_source: str,
     panel_path: str,
-    n_jobs: str,
     profile_timing: bool,
     extra_overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -255,7 +237,6 @@ def build_backtest_overrides(
         "run.fast_pipeline": True,
         "run.quiet": True,
         "run.profile_timing": bool(profile_timing),
-        "joblib.n_jobs": _coerce_n_jobs(n_jobs),
     }
     if str(panel_path or "").strip():
         overrides["panel.path"] = str(panel_path).strip()
@@ -847,11 +828,9 @@ def _run_agent_strategy_backtest_once(
     output_dir: Path | None = None,
     panel_source: str = "parquet",
     panel_path: str = "",
-    n_jobs: str = "auto",
     profile_timing: bool = False,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
-    legacy_static_check: bool = False,
     promotion_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
     min_return: float | None = None,
@@ -863,7 +842,6 @@ def _run_agent_strategy_backtest_once(
     module, path = resolve_strategy_target(module_or_path)
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check),
-        legacy_static_check=bool(legacy_static_check),
         promotion_check=bool(promotion_check or strict_contract),
     )
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
@@ -878,11 +856,9 @@ def _run_agent_strategy_backtest_once(
         "end_time": str(end_time),
         "panel_source": str(panel_source),
         "panel_path": str(panel_path or ""),
-        "n_jobs": str(n_jobs),
         "profile_timing": bool(profile_timing),
         "allow_outside_generated": bool(allow_outside_generated),
         "skip_static_check": bool(skip_static_check),
-        "legacy_static_check": bool(legacy_static_check),
         "promotion_check": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
         "static_check_profile": static_check_profile,
         "strict_contract_requested": bool(strict_contract),
@@ -1000,7 +976,6 @@ def _run_agent_strategy_backtest_once(
             output_dir=out_dir,
             panel_source=panel_source,
             panel_path=panel_path,
-            n_jobs=n_jobs,
             profile_timing=profile_timing,
             extra_overrides=extra_overrides,
         )
@@ -1206,11 +1181,9 @@ def run_agent_strategy_backtest(
     output_dir: Path | None = None,
     panel_source: str = "parquet",
     panel_path: str = "",
-    n_jobs: str = "auto",
     profile_timing: bool = False,
     allow_outside_generated: bool = False,
     skip_static_check: bool = False,
-    legacy_static_check: bool = False,
     promotion_check: bool = False,
     extra_overrides: Mapping[str, Any] | None = None,
     min_return: float | None = None,
@@ -1224,7 +1197,6 @@ def run_agent_strategy_backtest(
 ) -> dict[str, Any]:
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check),
-        legacy_static_check=bool(legacy_static_check),
         promotion_check=bool(promotion_check or strict_contract),
     )
     campaign_id = str(campaign_id or "").strip()
@@ -1308,11 +1280,9 @@ def run_agent_strategy_backtest(
         output_dir=effective_output_dir,
         panel_source=panel_source,
         panel_path=panel_path,
-        n_jobs=n_jobs,
         profile_timing=profile_timing,
         allow_outside_generated=allow_outside_generated,
         skip_static_check=skip_static_check,
-        legacy_static_check=legacy_static_check,
         promotion_check=promotion_check,
         extra_overrides=extra_overrides,
         min_return=min_return,
@@ -1366,9 +1336,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-time", required=True, help="Backtest start date, YYYYMMDD.")
     parser.add_argument("--end-time", required=True, help="Backtest end date, YYYYMMDD.")
     parser.add_argument("--output-dir", default="", help="Artifact directory; defaults under output/agent_strategy_runs/.")
-    parser.add_argument("--panel-source", default="parquet", choices=["off", "summary_table", "parquet", "auto"])
+    parser.add_argument("--panel-source", default="parquet", choices=["summary_table", "parquet", "auto"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
-    parser.add_argument("--n-jobs", default="auto", help="Worker count or auto.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
     parser.add_argument("--allow-outside-generated", action="store_true", help="Allow non-generated strategy paths.")
     static_profile = parser.add_mutually_exclusive_group()
@@ -1376,11 +1345,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--promotion",
         action="store_true",
         help="Enforce promotion authoring and research-contract checks before the backtest.",
-    )
-    static_profile.add_argument(
-        "--legacy-static-check",
-        action="store_true",
-        help="Use the legacy static-check profile for historical compatibility only.",
     )
     static_profile.add_argument(
         "--skip-static-check",
@@ -1419,11 +1383,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_dir=output_dir,
             panel_source=args.panel_source,
             panel_path=args.panel_path,
-            n_jobs=args.n_jobs,
             profile_timing=bool(args.profile_timing),
             allow_outside_generated=bool(args.allow_outside_generated),
             skip_static_check=bool(args.skip_static_check),
-            legacy_static_check=bool(args.legacy_static_check),
             promotion_check=bool(args.promotion),
             extra_overrides=extra_overrides,
             min_return=args.min_return,

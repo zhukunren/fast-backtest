@@ -106,11 +106,12 @@ def test_validate_strategy_module_passes_full_contract(tmp_path, monkeypatch) ->
     strategy_path = tmp_path / "contract_strategy.py"
     strategy_path.write_text(
         """
-from strategies.api import BaseStrategy
+from strategies.api import BaseStrategy, finalize_signals
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "execution_mode": "single",
         "name": "contract_strategy",
         "hypothesis": "Score ranks stable short-term continuation.",
         "sort_spec": ["-score"],
@@ -125,14 +126,14 @@ class Strategy(BaseStrategy):
         "expected_market_regimes": ["trend"],
     }
 
-    def trade_function(self, df):
+    def build_single_signals(self, df):
         df = df.sort_values("trade_date").copy()
         df["score"] = df["close"].pct_change(20).fillna(0.0)
         buy_cond = df["score"] > 0
         sell_cond = df["score"] < 0
         buy_cond = buy_cond.fillna(False)
         sell_cond = sell_cond.fillna(False)
-        return df
+        return finalize_signals(df, buy_cond, sell_cond)
 """,
         encoding="utf-8",
     )
@@ -150,22 +151,23 @@ def test_validate_strategy_module_strict_fails_minimal_contract(tmp_path, monkey
     strategy_path = tmp_path / "legacy_strategy.py"
     strategy_path.write_text(
         """
-from strategies.api import BaseStrategy
+from strategies.api import BaseStrategy, finalize_signals
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "execution_mode": "single",
         "sort_spec": ["-score"],
         "portfolio_num_j": 1,
         "portfolio_num_i": 1,
     }
 
-    def trade_function(self, df):
+    def build_single_signals(self, df):
         df = df.sort_values("trade_date").copy()
         df["score"] = 1.0
         buy_cond = (df["score"] > 0).fillna(False)
         sell_cond = (df["score"] < 0).fillna(False)
-        return df
+        return finalize_signals(df, buy_cond, sell_cond)
 """,
         encoding="utf-8",
     )

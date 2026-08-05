@@ -40,7 +40,6 @@ def _make_cfg():
             exec_allow_intraday=False,
         ),
         mysql=SimpleNamespace(driver="py mysql"),
-        joblib=SimpleNamespace(n_jobs=0),
         transaction_cost=SimpleNamespace(
             commission_rate=-0.1,
             stamp_duty_rate=0.0,
@@ -92,7 +91,6 @@ def main():
 
     _assert_contains(warnings, "tushare.token is empty")
     _assert_contains(warnings, "mysql.driver contains whitespace")
-    _assert_contains(warnings, "n_jobs=0 is non-positive")
     _assert_contains(warnings, "trade_constraints max_participation_rate")
 
     print("[OK] config_validation basic")
@@ -192,7 +190,6 @@ def test_validate_config_accepts_fixed_rebalance_engine():
     cfg.backtest.end_time = "2024-01-31"
     cfg.run.topn_candidate_factor = 1.0
     cfg.mysql.driver = "pymysql"
-    cfg.joblib.n_jobs = 1
     cfg.transaction_cost.commission_rate = 0.0003
     cfg.transaction_cost.min_commission = 0.0
     cfg.portfolio.engine = "fixed_rebalance"

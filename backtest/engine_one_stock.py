@@ -23,7 +23,7 @@ from core.logging import log_info, log_warn
 from core.normalizers import is_empty_value
 from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.schema import PRICE_NORMALIZED_ATTR
-from strategies.runtime_resolver import resolve_strategy, resolve_trade_callable
+from strategies.runtime_resolver import resolve_single_signal_builder, resolve_strategy
 
 from .metrics.engine_metrics import backtest_results, build_trades_from_signals
 from .reporting.single_stock_outputs import write_single_stock_outputs
@@ -34,7 +34,7 @@ from .engine_one_stock_data import (
     _read_price_df,
     _resolve_trade_window,
 )
-from .engine_one_stock_signals import _apply_trade_func_and_state_machine, _build_signal_payload
+from .engine_one_stock_signals import _apply_single_signal_builder, _build_signal_payload
 
 
 def _skip_payload(
@@ -43,7 +43,7 @@ def _skip_payload(
     reason: str,
     stock_code: str,
     t_read_sec: float,
-    t_trade_func_sec: float,
+    t_signal_builder_sec: float,
     t_state_machine_sec: float,
     warmup_shortfall_info: Any,
     error: Exception | None = None,
@@ -53,8 +53,8 @@ def _skip_payload(
     payload: dict[str, Any] = {"_skip_reason": str(reason), "stock_code": stock_code}
     if t_read_sec > 0:
         payload["_t_read_sec"] = float(t_read_sec)
-    if t_trade_func_sec > 0:
-        payload["_t_trade_func_sec"] = float(t_trade_func_sec)
+    if t_signal_builder_sec > 0:
+        payload["_t_signal_builder_sec"] = float(t_signal_builder_sec)
     if t_state_machine_sec > 0:
         payload["_t_state_machine_sec"] = float(t_state_machine_sec)
     if warmup_shortfall_info is not None:
@@ -134,7 +134,7 @@ def _attach_run_diagnostics(
     *,
     t1_stats: Mapping[str, Any],
     t_read_sec: float,
-    t_trade_func_sec: float,
+    t_signal_builder_sec: float,
     t_state_machine_sec: float,
     warmup_shortfall_info: Any,
 ) -> None:
@@ -142,8 +142,8 @@ def _attach_run_diagnostics(
     summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
     if t_read_sec > 0:
         summary["_t_read_sec"] = float(t_read_sec)
-    if t_trade_func_sec > 0:
-        summary["_t_trade_func_sec"] = float(t_trade_func_sec)
+    if t_signal_builder_sec > 0:
+        summary["_t_signal_builder_sec"] = float(t_signal_builder_sec)
     if t_state_machine_sec > 0:
         summary["_t_state_machine_sec"] = float(t_state_machine_sec)
     if warmup_shortfall_info is not None:
@@ -162,7 +162,7 @@ def _build_metric_result(
     include_detail_outputs: bool,
     t1_stats: Mapping[str, Any],
     t_read_sec: float,
-    t_trade_func_sec: float,
+    t_signal_builder_sec: float,
     t_state_machine_sec: float,
     warmup_shortfall_info: Any,
     trade_state_runtime=None,
@@ -182,7 +182,7 @@ def _build_metric_result(
         summary,
         t1_stats=t1_stats,
         t_read_sec=t_read_sec,
-        t_trade_func_sec=t_trade_func_sec,
+        t_signal_builder_sec=t_signal_builder_sec,
         t_state_machine_sec=t_state_machine_sec,
         warmup_shortfall_info=warmup_shortfall_info,
     )
@@ -217,7 +217,7 @@ def _build_signal_count_result(
     return_payload: bool,
     t1_stats: Mapping[str, Any],
     t_read_sec: float,
-    t_trade_func_sec: float,
+    t_signal_builder_sec: float,
     t_state_machine_sec: float,
     warmup_shortfall_info: Any,
 ) -> Dict[str, Any]:
@@ -242,7 +242,7 @@ def _build_signal_count_result(
         summary,
         t1_stats=t1_stats,
         t_read_sec=t_read_sec,
-        t_trade_func_sec=t_trade_func_sec,
+        t_signal_builder_sec=t_signal_builder_sec,
         t_state_machine_sec=t_state_machine_sec,
         warmup_shortfall_info=warmup_shortfall_info,
     )
@@ -261,7 +261,6 @@ def backtest_one_stock(
     stock_code: str,
     start_time: str,
     end_time: str,
-    trade_func: callable | None,
     strategy=None,
     verbose: bool = False,
     compute_metrics: bool = True,
@@ -277,7 +276,6 @@ def backtest_one_stock(
     spec=None,
     price_cache: object | None = None,
     stock_industry_map: Mapping[str, object] | None = None,
-    market_rank_store: object | None = None,
     trade_state_runtime=None,
     trade_calendar_cache=None,
 ) -> Optional[Dict[str, Any]]:
@@ -287,26 +285,23 @@ def backtest_one_stock(
         raise ConfigurationError("backtest_one_stock 需要显式传入 execution_policy。")
     if spec is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
-    if not callable(trade_func):
-        strategy = resolve_strategy(
-            strategy=strategy,
-            trade_func=trade_func,
-            strategy_module_name=strategy_module_name,
-            cfg=cfg,
-        )
-        trade_func = resolve_trade_callable(
-            trade_func=trade_func,
-            strategy=strategy,
-            strategy_module_name=strategy_module_name,
-            cfg=cfg,
-        )
+    strategy = resolve_strategy(
+        strategy=strategy,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
+    signal_builder = resolve_single_signal_builder(
+        strategy=strategy,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
 
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     collect_warmup_shortfall = bool(offset_days > 0 and not bool(cfg.run.quiet))
     t_read_sec = 0.0
-    t_trade_func_sec = 0.0
+    t_signal_builder_sec = 0.0
     t_state_machine_sec = 0.0
     warmup_shortfall_info = None
     start_time_read, end_time_read, start_eval, end_eval = _resolve_single_stock_window(
@@ -337,7 +332,7 @@ def backtest_one_stock(
             reason="read_fail",
             stock_code=stock_code,
             t_read_sec=t_read_sec,
-            t_trade_func_sec=t_trade_func_sec,
+            t_signal_builder_sec=t_signal_builder_sec,
             t_state_machine_sec=t_state_machine_sec,
             warmup_shortfall_info=warmup_shortfall_info,
             error=exc,
@@ -348,14 +343,10 @@ def backtest_one_stock(
             reason="empty_price_df",
             stock_code=stock_code,
             t_read_sec=t_read_sec,
-            t_trade_func_sec=t_trade_func_sec,
+            t_signal_builder_sec=t_signal_builder_sec,
             t_state_machine_sec=t_state_machine_sec,
             warmup_shortfall_info=warmup_shortfall_info,
         )
-    if market_rank_store is not None:
-        from .market_rank import attach_market_rank_columns
-
-        df = attach_market_rank_columns(df, stock_code=stock_code, rank_store=market_rank_store)
     if bool(cfg.run.check_trade_calendar) and not bool(cfg.run.quiet):
         _check_trade_calendar(
             df,
@@ -374,9 +365,9 @@ def backtest_one_stock(
             start_eval=start_eval,
             offset_days=offset_days,
         )
-    df, t_trade_func_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_trade_func_and_state_machine(
+    df, t_signal_builder_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_single_signal_builder(
         df,
-        trade_func=trade_func,
+        signal_builder=signal_builder,
         execution_policy=execution_policy,
         spec=spec,
         cfg=cfg,
@@ -392,7 +383,7 @@ def backtest_one_stock(
             reason=skip_reason,
             stock_code=stock_code,
             t_read_sec=t_read_sec,
-            t_trade_func_sec=t_trade_func_sec,
+            t_signal_builder_sec=t_signal_builder_sec,
             t_state_machine_sec=t_state_machine_sec,
             warmup_shortfall_info=warmup_shortfall_info,
         )
@@ -410,7 +401,7 @@ def backtest_one_stock(
             reason="no_signal",
             stock_code=stock_code,
             t_read_sec=t_read_sec,
-            t_trade_func_sec=t_trade_func_sec,
+            t_signal_builder_sec=t_signal_builder_sec,
             t_state_machine_sec=t_state_machine_sec,
             warmup_shortfall_info=warmup_shortfall_info,
         )
@@ -434,7 +425,7 @@ def backtest_one_stock(
     diagnostics = {
         "t1_stats": t1_stats,
         "t_read_sec": t_read_sec,
-        "t_trade_func_sec": t_trade_func_sec,
+        "t_signal_builder_sec": t_signal_builder_sec,
         "t_state_machine_sec": t_state_machine_sec,
         "warmup_shortfall_info": warmup_shortfall_info,
     }

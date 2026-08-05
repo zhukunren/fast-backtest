@@ -63,14 +63,18 @@ def _curve_max_drawdown(values: list[float]) -> float:
         if value > peak:
             peak = value
         if peak > 0:
-            max_drawdown = min(max_drawdown, value / peak - 1.0)
+            max_drawdown = max(max_drawdown, 1.0 - value / peak)
     return max_drawdown
 
-def _drawdown_series_from_values(values: list[float]) -> list[float]:
+def _drawdown_series_from_values(
+    values: list[float],
+    *,
+    initial_value: float | None = None,
+) -> list[float]:
     if not values:
         return []
     drawdowns: list[float] = []
-    peak = values[0]
+    peak = initial_value if initial_value is not None and initial_value > 0 else values[0]
     for value in values:
         if value > peak:
             peak = value
@@ -80,8 +84,16 @@ def _drawdown_series_from_values(values: list[float]) -> list[float]:
             drawdowns.append(0.0)
     return drawdowns
 
-def _daily_returns_from_points(points: list[dict[str, Any]]) -> list[float]:
+def _daily_returns_from_points(
+    points: list[dict[str, Any]],
+    *,
+    initial_value: float | None = None,
+) -> list[float]:
     returns: list[float] = []
+    if points and initial_value is not None and initial_value > 0:
+        first = _coerce_finite_float(points[0].get("net_value"))
+        if first is not None:
+            returns.append(first / initial_value - 1.0)
     for index in range(1, len(points)):
         prev = _coerce_finite_float(points[index - 1].get("net_value"))
         cur = _coerce_finite_float(points[index].get("net_value"))
@@ -114,6 +126,7 @@ def _build_period_stats(
         buckets.setdefault(_period_key(date_key, period), []).append(point)
 
     stats: list[dict[str, Any]] = []
+    previous_value = 1.0
     for key in sorted(buckets, key=str.casefold):
         rows = buckets[key]
         if not rows:
@@ -125,10 +138,15 @@ def _build_period_stats(
         ]
         if not values:
             continue
-        start_value = values[0]
+        start_value = previous_value
         end_value = values[-1]
         period_return = end_value / start_value - 1.0 if start_value > 0 else 0.0
-        daily_returns = _daily_returns_from_points(rows)
+        daily_returns = []
+        prior_value = start_value
+        for value in values:
+            if prior_value > 0:
+                daily_returns.append(value / prior_value - 1.0)
+            prior_value = value
         positive_days = sum(1 for value in daily_returns if value > 0)
         negative_days = sum(1 for value in daily_returns if value < 0)
         stats.append({
@@ -137,10 +155,11 @@ def _build_period_stats(
             "end_date": rows[-1]["date"],
             "day_count": len(rows),
             "return": round(period_return, 6),
-            "max_drawdown": round(_curve_max_drawdown(values), 6),
+            "max_drawdown": round(_curve_max_drawdown([start_value, *values]), 6),
             "positive_days": positive_days,
             "negative_days": negative_days,
         })
+        previous_value = end_value
 
     if limit is not None and limit > 0:
         return stats[-limit:]

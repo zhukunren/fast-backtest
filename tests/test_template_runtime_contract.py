@@ -27,9 +27,9 @@ def _frame() -> pd.DataFrame:
 
 def _runtime(
     signal_hook: Callable,
-    market_hook: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
+    feature_source_hook: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
 ):
-    def _market(df: pd.DataFrame) -> pd.DataFrame:
+    def _feature_sources(df: pd.DataFrame) -> pd.DataFrame:
         return df.loc[:, ["trade_date", "stock_code"]].copy()
 
     def _timing(df: pd.DataFrame) -> pd.Series:
@@ -37,8 +37,8 @@ def _runtime(
 
     return create_template_runtime(
         strategy_meta={"sort_spec": ["-score"]},
-        build_strategy_signals=signal_hook,
-        build_market_features_hook=market_hook or _market,
+        build_signal_frame=signal_hook,
+        build_panel_feature_sources=feature_source_hook or _feature_sources,
         build_index_timing_signal=_timing,
         build_board_timing_signal=_timing,
     )
@@ -55,7 +55,7 @@ def test_template_runtime_accepts_feature_columns_without_mutating_prices() -> N
         df["feature"] = df["close"].pct_change()
         return _conditions(df)
 
-    out = _runtime(_hook).trade_function(_frame())
+    out = _runtime(_hook).build_panel_signals(_frame())
 
     assert len(out) == 4
     assert "feature" in out.columns
@@ -66,7 +66,7 @@ def test_template_runtime_rejects_dropped_price_rows() -> None:
         return _conditions(df.iloc[[0, 2]].copy())
 
     with pytest.raises(ValueError, match="preserve input row count"):
-        _runtime(_hook).trade_function(_frame())
+        _runtime(_hook).build_panel_signals(_frame())
 
 
 def test_template_runtime_rejects_rewritten_ohlcv() -> None:
@@ -75,15 +75,24 @@ def test_template_runtime_rejects_rewritten_ohlcv() -> None:
         return _conditions(df)
 
     with pytest.raises(ValueError, match="preserve input OHLCV"):
-        _runtime(_hook).trade_function(_frame())
+        _runtime(_hook).build_panel_signals(_frame())
 
 
 def test_template_runtime_rejects_market_feature_row_filtering() -> None:
     def _signals(df: pd.DataFrame):
         return _conditions(df)
 
-    def _market(df: pd.DataFrame) -> pd.DataFrame:
+    def _feature_sources(df: pd.DataFrame) -> pd.DataFrame:
         return df.loc[df.index[:-1], ["trade_date", "stock_code"]].copy()
 
     with pytest.raises(ValueError, match="preserve input row count"):
-        _runtime(_signals, _market).build_market_features(_frame())
+        _runtime(_signals, _feature_sources).build_panel_features(_frame())
+
+
+def test_template_runtime_strategy_class_has_only_panel_signal_contract() -> None:
+    strategy = _runtime(_conditions).create_strategy_class()()
+
+    assert callable(strategy.build_panel_features)
+    assert callable(strategy.build_panel_signals)
+    assert not hasattr(strategy, "trade_function")
+    assert not hasattr(strategy, "build_market_features")

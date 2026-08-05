@@ -4,12 +4,14 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import BaseStrategy
+from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import validate_sort_spec_columns
 from strategies.api import finalize_signals, preprocess_ohlcv
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "execution_mode": "panel",
         "top_n": 4,
         "sort_spec": ["-score"],
         "portfolio_num_j": 2,
@@ -23,7 +25,7 @@ class Strategy(BaseStrategy):
         },
     }
 
-    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+    def _build_signal_frame(self, df: pd.DataFrame) -> pd.DataFrame:
         df = preprocess_ohlcv(df.copy())
         df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
@@ -54,3 +56,19 @@ class Strategy(BaseStrategy):
         df = finalize_signals(df, buy_cond.fillna(False), sell_cond.fillna(False))
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df
+
+    def _apply_panel(self, panel: pd.DataFrame) -> pd.DataFrame:
+        ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
+        frames = [
+            self._build_signal_frame(group.copy())
+            for _, group in ordered.groupby("stock_code", sort=False)
+        ]
+        out = pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
+        out.attrs[PANEL_SORTED_ATTR] = True
+        return out
+
+    def build_panel_features(self, panel: pd.DataFrame) -> pd.DataFrame:
+        return self._apply_panel(panel)
+
+    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+        return self._apply_panel(panel)

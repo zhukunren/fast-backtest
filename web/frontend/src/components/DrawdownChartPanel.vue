@@ -14,9 +14,11 @@ const props = withDefaults(defineProps<{
   data: NetValuePayload | null
   title?: string
   note?: string
+  baselineValue?: number | null
 }>(), {
   title: '回撤时间线',
   note: '按每日净值相对历史峰值计算；数值越低，代表回撤越深。',
+  baselineValue: null,
 })
 
 const panelRef = ref<HTMLElement | null>(null)
@@ -31,7 +33,10 @@ const drawdownPoints = computed<DrawdownPoint[]>(() => {
   const values = Array.isArray(props.data?.net_value) ? props.data.net_value : []
   const pointCount = Math.min(dates.length, values.length)
   const points: DrawdownPoint[] = []
-  let runningPeak = Number.NEGATIVE_INFINITY
+  const baselineValue = Number(props.baselineValue)
+  let runningPeak = Number.isFinite(baselineValue) && baselineValue > 0
+    ? baselineValue
+    : Number.NEGATIVE_INFINITY
 
   for (let index = 0; index < pointCount; index += 1) {
     const date = String(dates[index] ?? '').trim()

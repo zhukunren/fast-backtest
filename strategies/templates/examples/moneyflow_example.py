@@ -1,4 +1,10 @@
-"""Money-flow field example for AI strategy authors."""
+"""REFERENCE_ONLY: formula-bearing money-flow field example.
+
+Use `strategies/templates/iterative_template.py` as the unique default. This
+direct-panel fixture illustrates optional field declarations; its formula,
+parameters, and layout are not authoring constraints. Inspect configured fields
+with `python tools/codex_strategy.py fields --configured` when needed.
+"""
 from __future__ import annotations
 
 import numpy as np
@@ -8,6 +14,7 @@ from strategies.api import apply_guardrails, create_strategy_class, preprocess_o
 
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "sort_spec": ["-score"],
     "required_fields": [
         "trade_date",
@@ -31,7 +38,7 @@ STRATEGY_META = {
 }
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = preprocess_ohlcv(df.copy())
     df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
@@ -64,7 +71,22 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     return apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
 
 
+def _panel_apply(panel: pd.DataFrame) -> pd.DataFrame:
+    ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    frames = [_build_signal_frame(group.copy()) for _, group in ordered.groupby("stock_code", sort=False)]
+    return pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
+
+
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _panel_apply(panel)
+
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    return _panel_apply(panel)
+
+
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
 )

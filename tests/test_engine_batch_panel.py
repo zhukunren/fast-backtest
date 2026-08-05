@@ -7,15 +7,16 @@ import pandas as pd
 import pytest
 
 import backtest.engine_batch as engine_batch
-from backtest.context import create_backtest_context
 from backtest.engine_batch_panel import build_panel_signal_batch_result
-from backtest.orchestration.signal_pipeline import SignalDecisionPipeline
+from backtest.orchestration.signal_pipeline import (
+    SignalDecisionPipeline,
+    validate_panel_signal_context,
+)
 from backtest.orchestration.timing import StageTimer
 from core.exceptions import ConfigurationError, DataValidationError
 from core.schema import PRICE_NORMALIZED_ATTR
 from data.market_panel import PanelPreloadResult
 from strategies.api import AdvancedStrategySpec
-from tests_support.batch_session_cache_support import _make_cfg, _make_policy, _make_spec
 
 
 def _policy() -> SimpleNamespace:
@@ -29,7 +30,7 @@ def _policy() -> SimpleNamespace:
 
 def _cfg() -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(apply_timing_in_trade_function=False),
+        run=SimpleNamespace(),
         performance=SimpleNamespace(state_machine_jit=False, net_value_jit=False),
     )
 
@@ -291,7 +292,7 @@ def test_panel_signal_path_computes_metrics_when_requested() -> None:
     assert "交易笔数" in summary
 
 
-def test_panel_metric_path_resets_default_trade_runtime_for_compatibility(
+def test_panel_metric_path_resets_default_trade_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     signal_panel = _price_panel()
@@ -325,17 +326,40 @@ def _panel_only_descriptor(strategy: object) -> SimpleNamespace:
     )
 
 
-def test_trade_func_none_forces_panel_signal_path_before_worker_plan(
+def _batch_cfg() -> SimpleNamespace:
+    return SimpleNamespace(
+        panel=SimpleNamespace(
+            source="summary_table",
+            table="stock_daily_all",
+            path="",
+            batch_codes=100,
+        ),
+        backtest=SimpleNamespace(
+            offset_days=0,
+            benchmark_code="399006.SZ",
+            benchmark_name="创业板指",
+        ),
+        run=SimpleNamespace(profile_timing=False, compute_metrics=False),
+        portfolio=SimpleNamespace(
+            enable_group_diversify=False,
+            diversify_group_by="none",
+        ),
+    )
+
+
+def _batch_spec() -> SimpleNamespace:
+    return SimpleNamespace(
+        price_columns=(),
+        use_market_features=False,
+        use_index_timing=False,
+        sort_spec=(("score", False),),
+    )
+
+
+def test_batch_execution_runs_only_panel_strategy_stages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cfg = _make_cfg()
-    cfg.panel = SimpleNamespace(
-        source="summary_table",
-        table="stock_daily_all",
-        path="",
-        batch_codes=100,
-        use_signal_hook=False,
-    )
+    cfg = _batch_cfg()
     raw_panel = _price_panel()
     phases: list[str] = []
 
@@ -356,13 +380,17 @@ def test_trade_func_none_forces_panel_signal_path_before_worker_plan(
         build_panel_signals=_build_panel_signals,
     )
     descriptor = _panel_only_descriptor(strategy)
-    ctx = create_backtest_context(
+    ctx = SimpleNamespace(
         cfg=cfg,
-        spec=_make_spec(),
-        execution_policy=_make_policy(),
+        spec=_batch_spec(),
+        execution_policy=_policy(),
         stock_code_list=("AAA.SZ",),
         strategy=strategy,
         strategy_descriptor=descriptor,
+        price_cache=None,
+        strategy_data_inputs=None,
+        trade_calendar_cache=None,
+        trade_state_runtime=None,
     )
 
     def _fake_preload(stock_codes, **kwargs):
@@ -370,18 +398,10 @@ def test_trade_func_none_forces_panel_signal_path_before_worker_plan(
         assert kwargs["split_frames"] is False
         return PanelPreloadResult(panel=raw_panel, frames_by_stock={})
 
-    monkeypatch.setattr(
-        engine_batch,
-        "_build_batch_plan",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("panel-only path must return before worker planning")
-        ),
-    )
     with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
         result = engine_batch.run_backtest_all_stocks(
             "20240102",
             "20240105",
-            trade_func=None,
             execution_policy=ctx.execution_policy,
             compute_metrics_override=False,
             ctx=ctx,
@@ -393,66 +413,52 @@ def test_trade_func_none_forces_panel_signal_path_before_worker_plan(
 
 
 @pytest.mark.parametrize(
-    ("strategy", "descriptor", "source", "price_cache", "message"),
+    ("strategy", "descriptor", "price_cache", "message"),
     [
         (
             SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel),
             None,
-            "summary_table",
             None,
-            "loaded strategy descriptor",
+            "strategy and descriptor",
         ),
         (
             SimpleNamespace(build_panel_signals=lambda panel: panel),
             "descriptor",
-            "summary_table",
             None,
             "build_panel_features",
         ),
         (
             SimpleNamespace(build_panel_features=lambda panel: panel),
             "descriptor",
-            "summary_table",
             None,
             "build_panel_signals",
         ),
         (
             SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel),
             "descriptor",
-            "off",
-            None,
-            "configured panel source",
-        ),
-        (
-            SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel),
-            "descriptor",
-            "summary_table",
             {"AAA.SZ": _price_panel()},
-            "not a per-stock price cache",
+            "per-stock price_cache is not supported",
         ),
     ],
 )
-def test_panel_only_batch_prerequisites_fail_closed(
+def test_panel_batch_context_rejects_incomplete_or_per_stock_inputs(
     strategy: object,
     descriptor: object | None,
-    source: str,
     price_cache: object | None,
     message: str,
 ) -> None:
     descriptor_obj = None if descriptor is None else _panel_only_descriptor(strategy)
-    state = SimpleNamespace(
-        trade_func=None,
-        cfg=SimpleNamespace(panel=SimpleNamespace(source=source)),
-        serial_strategy=strategy,
+    ctx = SimpleNamespace(
+        strategy=strategy,
         strategy_descriptor=descriptor_obj,
         price_cache=price_cache,
     )
 
     with pytest.raises(ConfigurationError, match=message):
-        engine_batch._prepare_panel_price_source(state)
+        engine_batch._validate_panel_context(ctx)
 
 
-def test_signal_decision_pipeline_requires_complete_panel_only_context() -> None:
+def test_signal_decision_pipeline_requires_complete_panel_context() -> None:
     strategy = SimpleNamespace(
         build_panel_features=lambda panel: panel,
         build_panel_signals=lambda panel: panel,
@@ -467,10 +473,9 @@ def test_signal_decision_pipeline_requires_complete_panel_only_context() -> None
         ctx=ctx,
         start_time="20240102",
         end_time="20240105",
-        trade_func=None,
         timer=StageTimer(enabled=False),
     )
-    assert pipeline.trade_func is None
+    assert pipeline.ctx is ctx
 
     incomplete = SimpleNamespace(
         strategy=SimpleNamespace(build_panel_features=lambda panel: panel),
@@ -478,10 +483,4 @@ def test_signal_decision_pipeline_requires_complete_panel_only_context() -> None
         logger=None,
     )
     with pytest.raises(DataValidationError, match="loaded strategy descriptor"):
-        SignalDecisionPipeline(
-            ctx=incomplete,
-            start_time="20240102",
-            end_time="20240105",
-            trade_func=None,
-            timer=StageTimer(enabled=False),
-        )
+        validate_panel_signal_context(incomplete)

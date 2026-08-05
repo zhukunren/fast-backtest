@@ -106,7 +106,6 @@ python tools/smoke_remote_install.py --version 0.1.0a1
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
 - `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
-- `tools/compare_post_burst_reclaim_paths.py`：`codex_post_burst_quiet_reclaim` 专用路径一致性对比；用同一份 Parquet 行情对比 `source_off_like` 逐股路径和 `panel_signals` 快路径，避免无 MySQL 密码时无法验证迁移。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
 
@@ -118,7 +117,6 @@ python tools/profile_backtest.py --case offline_smoke --json-out output/tools/pr
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
 python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
 python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
-python tools/compare_post_burst_reclaim_paths.py --stock-limit 0 --n-jobs 24
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```
@@ -158,9 +156,8 @@ $env:MYSQL_PASSWORD="..."
 
 ## 策略
 
-- `tools/codex_strategy.py`：Codex 的能力查询、中性 scaffold、默认 draft 诊断、backtest / validate
-  主入口；promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时，并透传
-  `--n-jobs auto` 到现有 Joblib 全核并行。
+- `tools/codex_strategy.py`：Codex 的字段/能力查询、中性 scaffold、默认 draft 诊断、backtest /
+  validate 主入口；promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
@@ -176,8 +173,13 @@ $env:MYSQL_PASSWORD="..."
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
-python tools/codex_strategy.py capabilities
-python tools/codex_strategy.py scaffold --name codex_demo_alpha --profile rule --capability market_rank
+python tools/codex_strategy.py fields
+python tools/codex_strategy.py fields --id net_mf_amount --json
+python tools/codex_strategy.py fields --configured
+python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --id market_rank --json
+python tools/codex_strategy.py scaffold --name codex_demo_alpha --profile rule --runtime v1 --capability market_rank
+python tools/codex_strategy.py scaffold --name codex_demo_panel --profile panel --runtime v1 --capability market_rank
 python tools/codex_strategy.py check --module strategy_library.generated.codex_demo_alpha
 $sealedProtocolSha = (python tools/codex_campaign.py protocol-hash --protocol path\to\sealed_protocol.json | ConvertFrom-Json).protocol_sha256
 python tools/codex_campaign.py init --campaign-id demo_20260714 --max-candidates 10 --sealed-protocol-sha256 $sealedProtocolSha --familywise-alpha 0.05
@@ -195,9 +197,22 @@ python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-art
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
+普通 OHLCV 策略直接从 `strategies/templates/iterative_template.py` 开始并运行固定 backtest，不要求
+先执行上面的 fields、capabilities、scaffold 或独立 check。rule/factor scaffold 生成单票作者 hook，
+由 `TemplateRuntime` 适配 panel 执行；panel scaffold 生成 direct full-panel hooks。两种 profile 选择的
+是输入形状和装配方式，不是算法白名单。市场 rank/breadth 在 rule/factor profile 中由单票
+`build_panel_feature_sources()` 生成 source 列（scaffold 在其内提供 `market_feature_sources()`
+辅助函数），在 panel profile 中则直接由 `build_panel_features(panel)` 生成。
+
+`capabilities --runtime v1` 会返回每项能力对标准 V1 的可用状态和原因，`--available-only` 只过滤
+runtime 不可执行项，不保证数据源完整。scaffold 默认拒绝标准 V1 不可用的能力；仅为 schema 或
+自备程序化 runtime 编写模块时才显式传 `--allow-unavailable-runtime`。该开关允许生成源码，不会
+让标准 V1 session 获得缺失能力。`fields --configured` 同样只表示当前配置请求列，不保证底层列或
+每行值实际存在。
+
 默认 `check` 和 `backtest` 都使用 draft profile。AST authoring 发现不阻断回测；Codex 从
 `static_check.json`、`execution_stages.json`、`summary.json` 以及日志、成交和持仓产物迭代。
-`research_contract` 是 scaffold 的按需能力，晋级前再补齐。draft / legacy / skipped 不是晋级证据；
+`research_contract` 是 scaffold 的按需能力，晋级前再补齐。draft / skipped 不是晋级证据；
 源码安全、敏感 override 拒绝和输出目录隔离始终硬阻断，skip 也不会跳过 security 或 compile。
 `--campaign-db` 及 protocol 中的 `research_governance.campaign_db` 均只能写入
 `output/codex_campaigns/`。

@@ -20,7 +20,6 @@ from core.normalizers import dedup_by_date_code
 from core.output_utils import is_fast_pipeline
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
 from strategies.spec import validate_board_timing_config
-from strategies.runtime_resolver import resolve_strategy
 from strategies.validation import validate_sort_spec_columns
 from core.timing_flags import coerce_timing_flag_series
 from data.timing_readers import get_all_board_codes, get_board_members
@@ -104,13 +103,10 @@ def _precheck_tradable(
 def _resolve_strategy_for_signal_filters(
     *,
     strategy=None,
-    trade_func=None,
-    cfg=None,
 ):
-    strategy_obj = resolve_strategy(strategy=strategy, trade_func=trade_func, cfg=cfg)
-    if strategy_obj is None:
-        raise AttributeError("无法解析策略对象，无法在汇总后应用时序过滤。")
-    return strategy_obj
+    if strategy is None:
+        raise AttributeError("信号过滤需要显式策略对象。")
+    return strategy
 
 
 def _coerce_precomputed_flag_mask(
@@ -129,7 +125,6 @@ def _resolve_index_timing_mask(
     df_temp: pd.DataFrame,
     *,
     strategy=None,
-    trade_func=None,
     cfg=None,
     timing_cache=None,
 ) -> tuple[pd.Series, object | None]:
@@ -144,8 +139,6 @@ def _resolve_index_timing_mask(
 
     strategy_obj = _resolve_strategy_for_signal_filters(
         strategy=strategy,
-        trade_func=trade_func,
-        cfg=cfg,
     )
     build_time_ok = getattr(strategy_obj, "build_time_ok", None)
     if build_time_ok is None:
@@ -177,7 +170,6 @@ def _resolve_board_timing_runtime(
     board_codes: list[str],
     spec,
     strategy=None,
-    trade_func=None,
     cfg=None,
     logger=None,
 ) -> tuple[bool, object | None, object | None]:
@@ -188,8 +180,6 @@ def _resolve_board_timing_runtime(
     if spec.use_board_timing and not reuse_precomputed_board_time:
         strategy_obj = _resolve_strategy_for_signal_filters(
             strategy=strategy,
-            trade_func=trade_func,
-            cfg=cfg,
         )
         build_board_time_ok = getattr(strategy_obj, "build_board_time_ok", None)
         if has_precomputed_board_time and build_board_time_ok is None:
@@ -213,7 +203,6 @@ def _apply_board_filters(
     *,
     spec,
     strategy=None,
-    trade_func=None,
     cfg=None,
     board_time_cache=None,
     board_member_cache=None,
@@ -241,7 +230,6 @@ def _apply_board_filters(
         board_codes=board_codes,
         spec=spec,
         strategy=strategy,
-        trade_func=trade_func,
         cfg=cfg,
         logger=logger,
     )
@@ -406,7 +394,6 @@ def _prepare_buy_signal_pool(
     price_frames: dict[str, pd.DataFrame] | None = None,
     execution_policy=None,
     runtime_cache=None,
-    trade_func=None,
     timing_cache=None,
     board_time_cache=None,
     board_member_cache=None,
@@ -455,7 +442,6 @@ def _prepare_buy_signal_pool(
         timing_ok, strategy_obj = _resolve_index_timing_mask(
             df_temp,
             strategy=strategy_obj,
-            trade_func=trade_func,
             cfg=cfg,
             timing_cache=timing_cache,
         )
@@ -467,7 +453,6 @@ def _prepare_buy_signal_pool(
         df_temp,
         spec=spec,
         strategy=strategy_obj,
-        trade_func=trade_func,
         cfg=cfg,
         board_time_cache=board_time_cache,
         board_member_cache=board_member_cache,
@@ -613,7 +598,6 @@ def run_signal_pipeline(
     return_data: bool = False,
     start_time: str | None = None,
     end_time: str | None = None,
-    trade_func=None,
     allowed_stock_codes: set[str] | None = None,
     ctx: BacktestContext | None = None,
     cfg=None,
@@ -690,7 +674,6 @@ def run_signal_pipeline(
         price_frames=price_frames,
         execution_policy=getattr(ctx, "execution_policy", None),
         runtime_cache=getattr(ctx, "runtime_cache", None),
-        trade_func=trade_func,
         timing_cache=timing_cache,
         board_time_cache=board_time_cache,
         board_member_cache=board_member_cache,

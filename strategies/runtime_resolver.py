@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 from threading import RLock
-from typing import cast
-
 from core.exceptions import StrategyError
 
 from .descriptor import LoadedStrategyDescriptor
-from .protocol import StrategyLike, TradeFunction
+from .protocol import SingleSignalFunction, StrategyLike
 
 
 class LoadedStrategyCache:
@@ -56,11 +54,6 @@ def clear_loaded_strategy_cache(
     (_STRATEGY_CACHE if cache is None else cache).clear(module_name=module_name)
 
 
-def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike | None:
-    owner = getattr(trade_func, "__self__", None)
-    return cast(StrategyLike | None, owner if owner is not None else None)
-
-
 def _load_descriptor(module_name: str) -> LoadedStrategyDescriptor:
     from .strategy_loader import load_strategy_descriptor
 
@@ -86,40 +79,32 @@ def load_strategy_cached(
 def resolve_strategy(
     *,
     strategy: StrategyLike | None = None,
-    trade_func: TradeFunction | None = None,
     strategy_module_name: str | None = None,
     cfg=None,
 ) -> StrategyLike | None:
     if strategy is not None:
         return strategy
-    inferred = strategy_from_trade_func(trade_func)
-    if inferred is not None:
-        return inferred
     module_name = str(
         strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")
     ).strip()
     return load_strategy_cached(module_name) if module_name else None
 
 
-def resolve_trade_callable(
+def resolve_single_signal_builder(
     *,
-    trade_func: TradeFunction | None = None,
     strategy: StrategyLike | None = None,
     strategy_module_name: str | None = None,
     cfg=None,
-) -> TradeFunction:
-    if callable(trade_func):
-        return trade_func
+) -> SingleSignalFunction:
     strategy_obj = resolve_strategy(
         strategy=strategy,
-        trade_func=trade_func,
         strategy_module_name=strategy_module_name,
         cfg=cfg,
     )
-    fn = getattr(strategy_obj, "trade_function", None)
+    fn = getattr(strategy_obj, "build_single_signals", None)
     if not callable(fn):
-        raise StrategyError("unable to resolve callable strategy.trade_function")
-    return cast(TradeFunction, fn)
+        raise StrategyError("single run requires callable strategy.build_single_signals")
+    return fn
 
 
 __all__ = [
@@ -129,6 +114,5 @@ __all__ = [
     "load_strategy_cached",
     "load_strategy_descriptor_cached",
     "resolve_strategy",
-    "resolve_trade_callable",
-    "strategy_from_trade_func",
+    "resolve_single_signal_builder",
 ]

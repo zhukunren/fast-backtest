@@ -147,7 +147,6 @@
         "backtest/engine_batch*.py",
         "backtest/engine_one_stock*.py",
         "backtest/evaluation/**",
-        "backtest/joblib_backend.py",
         "backtest/orchestration/**",
         "backtest/reporting/**",
         "backtest/single_runner.py"

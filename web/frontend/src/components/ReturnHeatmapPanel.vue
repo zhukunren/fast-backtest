@@ -17,13 +17,19 @@ import {
 const props = defineProps<{
   data: NetValuePayload | null
   embedded?: boolean
+  baselineValue?: number | null
 }>()
 
 const granularity = ref<ReturnHeatmapGranularity>(DEFAULT_RETURN_HEATMAP_GRANULARITY)
 const metricMode = ref<ReturnHeatmapMetricMode>(DEFAULT_RETURN_HEATMAP_METRIC_MODE)
 
 const hasExcessSeries = computed(() => hasReturnHeatmapExcessSeries(props.data))
-const heatmapData = computed(() => buildReturnHeatmapData(props.data, granularity.value, metricMode.value))
+const heatmapData = computed(() => buildReturnHeatmapData(
+  props.data,
+  granularity.value,
+  metricMode.value,
+  props.baselineValue ?? null,
+))
 const panelNote = computed(() => {
   return buildReturnHeatmapPanelNote({
     scope: 'detail',

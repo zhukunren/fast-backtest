@@ -274,6 +274,8 @@ STRATEGY_META = {
         assert "valueFormatter: formatChartTooltipValue" in static_text
         assert "alwaysShowContent: true" in static_text
         assert "type: 'showTip'" in static_text
+        assert "const payloadResults = await Promise.allSettled" in static_text
+        assert "const [nvResult, tradesResult, holdingsResult] = await Promise.allSettled" in static_text
         assert "/holdings`)" in static_text
         assert "async function fetchHoldingsPayload(name)" in static_text
         assert "每日持仓缓存缺失或无效，请重新回测该策略以生成新版持仓缓存。" in static_text
@@ -384,6 +386,100 @@ STRATEGY_META = {
 
     assert payload["overview"]["total"] == 2
     assert payload["items"][0]["name"] == "demo_alpha"
+
+
+def test_catalog_and_detail_normalize_legacy_negative_drawdown(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    _write_library_strategy(
+        library_root,
+        name="legacy_drawdown",
+        module="strategy.py",
+        title="Legacy Drawdown",
+        summary="legacy cache",
+        strategy_body="STRATEGY_META = {}",
+        cached_meta={
+            "run_id": "20260314_220000_00002",
+            "strategy_module": "strategy.py",
+            "backtest": {
+                "start_time": "20240101",
+                "end_time": "20241231",
+                "offset_days": 120,
+                "universe_prefixes": ["300", "301"],
+                "exclude_bj": True,
+                "exclude_st": True,
+            },
+            "extra": {"status": "completed"},
+            "result": {
+                "cum_return": 0.2,
+                "max_drawdown": -0.12,
+                "final_net_value": 1.2,
+            },
+        },
+    )
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    entry = library.get_library_catalog()["items"][0]
+    detail = library.get_library_detail("legacy_drawdown")
+
+    assert entry["max_drawdown"] == 0.12
+    assert detail is not None
+    assert detail["result"]["max_drawdown"] == 0.12
+
+
+def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    _write_library_strategy(
+        library_root,
+        name="curve_metrics",
+        module="strategy.py",
+        title="Curve Metrics",
+        summary="curve cache",
+        strategy_body="STRATEGY_META = {}",
+        cached_meta={
+            "run_id": "20260314_220000_00003",
+            "strategy_module": "strategy.py",
+            "backtest": {
+                "start_time": "20240101",
+                "end_time": "20241231",
+                "offset_days": 120,
+                "universe_prefixes": ["300", "301"],
+                "exclude_bj": True,
+                "exclude_st": True,
+            },
+            "extra": {"status": "completed"},
+            "result": {
+                "cum_return": 0.2,
+                "max_drawdown": -0.12,
+                "final_net_value": 1.2,
+            },
+        },
+    )
+    strategy_dir = library_root / "curve_metrics"
+    cache_dir = strategy_dir / "cache"
+    (cache_dir / "net_value.json").write_text(
+        json.dumps({
+            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "net_value": [0.99, 1.01, 0.98],
+        }),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(
+        strategy_dir,
+        flat_cache_dir=cache_dir,
+        generation_id="20260314_220000_00004",
+    )
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    entry = library.get_library_catalog()["items"][0]
+    detail = library.get_library_detail("curve_metrics")
+
+    assert entry["cum_return"] == -0.02
+    assert entry["final_net_value"] == 0.98
+    assert entry["max_drawdown"] == 0.029703
+    assert detail is not None
+    assert detail["result"]["cum_return"] == -0.02
+    assert detail["result"]["final_net_value"] == 0.98
+    assert detail["result"]["max_drawdown"] == 0.029703
 
 
 def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
@@ -563,7 +659,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "inferHoldingDays(buyDate, sellDate)" in detail_source
     assert "readRateValue(returnRateValue)" in detail_source
     assert "ReturnHeatmapPanel" in detail_source
-    assert '<ReturnHeatmapPanel :data="visibleNetValue" embedded />' in detail_source
+    assert ':baseline-value="activeRange === \'all\' ? 1 : null"' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 

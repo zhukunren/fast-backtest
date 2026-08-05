@@ -196,7 +196,6 @@ def test_strategy_descriptor_rejects_invalid_risk_config() -> None:
                 "enable_nv": "invalid_bool",
             },
         },
-        trade_function=lambda df: df,
     )
 
     with pytest.raises(ConfigurationError, match=r"risk\.enable_nv.*bool"):

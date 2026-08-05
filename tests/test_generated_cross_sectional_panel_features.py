@@ -27,36 +27,29 @@ def _panel_fixture() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_build_panel_signals_matches_single_stock_trade_function_raw_signals() -> None:
+def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:
     strategy = Strategy()
     panel = _panel_fixture()
     enriched = strategy.build_panel_features(panel)
-    panel_signals = strategy.build_panel_signals(enriched)
+    first = strategy.build_panel_signals(enriched)
+    second = strategy.build_panel_signals(enriched)
 
-    key_cols = [
+    pd.testing.assert_frame_equal(first, second, check_exact=True)
+    pd.testing.assert_frame_equal(
+        first.loc[:, ["trade_date", "stock_code"]],
+        panel.loc[:, ["trade_date", "stock_code"]],
+        check_exact=True,
+    )
+    assert {
         "score",
         SIGNAL_COL_BUY_RAW,
         SIGNAL_COL_SELL_RAW,
-    ]
-    for code, single in enriched.groupby("stock_code", sort=False):
-        expected = strategy.trade_function(single.reset_index(drop=True))
-        actual = (
-            panel_signals.loc[panel_signals["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
-            .reset_index(drop=True)
-        )
-        pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
-        assert actual[SIGNAL_COL_BUY_RAW].tolist() == expected[SIGNAL_COL_BUY_RAW].tolist()
-        assert actual[SIGNAL_COL_SELL_RAW].tolist() == expected[SIGNAL_COL_SELL_RAW].tolist()
-        np.testing.assert_allclose(
-            actual["score"].to_numpy(dtype=float),
-            expected["score"].to_numpy(dtype=float),
-            rtol=1e-12,
-            atol=1e-12,
-            equal_nan=True,
-        )
+    } <= set(first.columns)
+    assert np.isfinite(first["score"].to_numpy(dtype=float, copy=False)).all()
+    assert not hasattr(strategy, "trade_function")
 
 
-def test_build_panel_features_matches_single_stock_market_features() -> None:
+def test_build_panel_features_keep_stock_groups_isolated() -> None:
     strategy = Strategy()
     panel = _panel_fixture()
     enriched = strategy.build_panel_features(panel)
@@ -71,7 +64,7 @@ def test_build_panel_features_matches_single_stock_market_features() -> None:
         "body_pct",
     ]
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = strategy.trade_function(single.reset_index(drop=True))
+        expected = strategy.build_panel_features(single.reset_index(drop=True))
         actual = (
             enriched.loc[enriched["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
             .reset_index(drop=True)

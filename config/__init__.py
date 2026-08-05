@@ -18,7 +18,6 @@ from .models import (
     BacktestConfig,
     DiagnosticsConfig,
     FixedRebalanceConfig,
-    JoblibConfig,
     MysqlConfig,
     PanelConfig,
     PathConfig,

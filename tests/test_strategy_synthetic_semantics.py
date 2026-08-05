@@ -69,19 +69,40 @@ def _timing_disabled(meta: dict[str, object]) -> Iterator[None]:
         meta.update(original)
 
 
-@pytest.mark.parametrize(
-    "module",
-    [focus_medium, limitup_pullback],
-    ids=["focus-medium", "limitup-pullback"],
-)
-def test_single_stock_strategies_are_order_invariant_and_repeatable(module) -> None:
+def test_panel_strategy_is_order_invariant_and_repeatable() -> None:
     ordered = _price_frame()
     shuffled = ordered.sample(frac=1.0, random_state=20260726).reset_index(drop=True)
 
-    with _timing_disabled(module.STRATEGY_META):
-        first = module.trade_function(shuffled)
-        second = module.trade_function(shuffled)
-        expected = module.trade_function(ordered)
+    with _timing_disabled(focus_medium.STRATEGY_META):
+        first_features = focus_medium.build_panel_features(shuffled)
+        first = focus_medium.build_panel_signals(first_features)
+        second = focus_medium.build_panel_signals(
+            focus_medium.build_panel_features(shuffled)
+        )
+        expected = focus_medium.build_panel_signals(
+            focus_medium.build_panel_features(ordered)
+        )
+
+    pd.testing.assert_frame_equal(first, second)
+    pd.testing.assert_frame_equal(_canonical(first), _canonical(expected))
+    assert first["score"].notna().all()
+    assert set(first[SIGNAL_COL_DIRECTION].unique()) <= {"", "buy", "sell"}
+
+
+def test_limitup_panel_strategy_is_order_invariant_and_repeatable() -> None:
+    ordered = _price_frame()
+    shuffled = ordered.sample(frac=1.0, random_state=20260726).reset_index(drop=True)
+
+    with _timing_disabled(limitup_pullback.STRATEGY_META):
+        first = limitup_pullback.build_panel_signals(
+            limitup_pullback.build_panel_features(shuffled)
+        )
+        second = limitup_pullback.build_panel_signals(
+            limitup_pullback.build_panel_features(shuffled)
+        )
+        expected = limitup_pullback.build_panel_signals(
+            limitup_pullback.build_panel_features(ordered)
+        )
 
     pd.testing.assert_frame_equal(first, second)
     pd.testing.assert_frame_equal(first, expected)
@@ -90,13 +111,14 @@ def test_single_stock_strategies_are_order_invariant_and_repeatable(module) -> N
     assert set(first[SIGNAL_COL_DIRECTION].unique()) <= {"", "buy", "sell"}
 
 
-@pytest.mark.parametrize("module", [focus_medium, limitup_pullback])
-def test_single_stock_strategies_reject_duplicate_trade_dates(module) -> None:
+def test_panel_and_single_strategies_reject_duplicate_keys() -> None:
     frame = _price_frame(rows=80)
     duplicate = pd.concat([frame, frame.iloc[[20]]], ignore_index=True)
 
-    with _timing_disabled(module.STRATEGY_META), pytest.raises(ValueError, match="duplicate"):
-        module.trade_function(duplicate)
+    with _timing_disabled(focus_medium.STRATEGY_META), pytest.raises(ValueError, match="duplicate"):
+        focus_medium.build_panel_features(duplicate)
+    with _timing_disabled(limitup_pullback.STRATEGY_META), pytest.raises(ValueError, match="duplicate"):
+        limitup_pullback.build_panel_features(duplicate)
 
 
 def test_validated_panel_features_are_order_invariant_and_prefix_causal() -> None:
@@ -201,7 +223,7 @@ def test_template_declared_market_features_and_timing_hooks(monkeypatch: pytest.
     monkeypatch.setitem(template.STRATEGY_META, "market_feature_passthrough_cols", ["mf_is_strong"])
     frame = _price_frame(rows=80)
 
-    market = template.build_market_features_hook(frame.copy())
+    market = template.build_panel_feature_sources(frame.copy())
 
     assert list(market.columns) == [
         "trade_date",

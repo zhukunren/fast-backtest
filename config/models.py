@@ -45,7 +45,6 @@ class RunConfig:
     build_topn_trade_segments_report: bool
     profile_timing: bool
     quiet: bool
-    apply_timing_in_trade_function: bool
     precheck_tradable_topn: bool
     topn_candidate_factor: float
     signal_read_fail_ratio: float
@@ -62,17 +61,10 @@ class RunConfig:
 
 
 @dataclass(frozen=True)
-class JoblibConfig:
-    n_jobs: int
-    batch_size: object  # "auto" | int
-
-
-@dataclass(frozen=True)
 class PerformanceConfig:
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
-    source_off_preload: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,8 +74,6 @@ class PanelConfig:
     path: str
     batch_codes: int
     read_workers: int
-    inject_market_rank: bool
-    use_signal_hook: bool = False
 
 
 @dataclass(frozen=True)
@@ -197,7 +187,6 @@ class AppConfig:
     paths: PathConfig
     backtest: BacktestConfig
     run: RunConfig
-    joblib: JoblibConfig
     performance: PerformanceConfig
     panel: PanelConfig
     strategy: StrategyConfig
@@ -215,7 +204,6 @@ __all__ = [
     "BacktestConfig",
     "DiagnosticsConfig",
     "FixedRebalanceConfig",
-    "JoblibConfig",
     "MysqlConfig",
     "PanelConfig",
     "PathConfig",

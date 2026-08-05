@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 def _cfg(tmp_path: Path, **panel_values) -> SimpleNamespace:
     panel = {
-        "source": "off",
+        "source": "parquet",
         "table": "stock_daily_all",
         "path": "panel.parquet",
         "batch_codes": 0,
@@ -61,7 +61,7 @@ def _raw_panel(code: str = "AAA.SZ", date: str = "20240102") -> pd.DataFrame:
     )
 
 
-def test_panel_env_helpers_cover_defaults_clamps_and_enablement(
+def test_panel_env_helpers_cover_defaults_and_clamps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in (
@@ -72,19 +72,18 @@ def test_panel_env_helpers_cover_defaults_clamps_and_enablement(
         "PRICE_PANEL_READ_WORKERS",
     ):
         monkeypatch.delenv(name, raising=False)
-    assert market_panel.panel_source_from_env() == market_panel.PANEL_SOURCE_OFF
-    assert market_panel.panel_enabled_from_env() is False
+    assert market_panel.panel_source_from_env() == market_panel.PANEL_SOURCE_PARQUET
     assert market_panel.summary_table_from_env("fallback") == "fallback"
     assert market_panel.panel_path_from_env("fallback.parquet") == "fallback.parquet"
     assert market_panel.panel_batch_codes_from_env(4) == 4
     assert market_panel.panel_read_workers_from_env(0) == 1
 
-    monkeypatch.setenv("PRICE_PANEL_SOURCE", "YES")
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
     monkeypatch.setenv("PRICE_PANEL_TABLE", " custom_table ")
     monkeypatch.setenv("PRICE_PANEL_PATH", " custom.parquet ")
     monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "-2")
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "0")
-    assert market_panel.panel_enabled_from_env() is True
+    assert market_panel.panel_source_from_env() == market_panel.PANEL_SOURCE_SUMMARY_TABLE
     assert market_panel.summary_table_from_env() == "custom_table"
     assert market_panel.panel_path_from_env() == "custom.parquet"
     assert market_panel.panel_batch_codes_from_env() == 0
@@ -381,10 +380,10 @@ def test_panel_source_dispatch_and_preload_facades(
     assert calls == ["parquet"]
     calls.clear()
     assert not market_panel.read_price_panel(
-        ["AAA.SZ"], source="summary", cfg=cfg
+        ["AAA.SZ"], source="summary_table", cfg=cfg
     ).empty
     assert calls == ["summary"]
-    with pytest.raises(DataSourceError, match="未启用 panel source"):
+    with pytest.raises(DataValidationError, match="must be one of"):
         market_panel.read_price_panel(["AAA.SZ"], source="off", cfg=cfg)
 
     monkeypatch.setattr(market_panel, "read_price_panel", lambda *_args, **_kwargs: _raw_panel())

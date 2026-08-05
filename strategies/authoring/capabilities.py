@@ -4,9 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 
-REGISTRY_VERSION = "1.5"
-SCHEMA_VERSION = "1.2"
+
+REGISTRY_VERSION = "1.6"
+SCHEMA_VERSION = "1.3"
 SUPPORTED_PROFILES = ("factor", "panel", "rule")
 COMMON_FAILURES_RECIPE = "strategies/authoring/recipes/common_failures.md"
 
@@ -20,6 +22,7 @@ class Capability:
     default_profiles: tuple[str, ...] = ()
     hooks: tuple[str, ...] = ()
     author_hooks: tuple[str, ...] = ()
+    author_hooks_by_profile: tuple[tuple[str, tuple[str, ...]], ...] = ()
     framework_surfaces: tuple[str, ...] = ()
     meta_keys: tuple[str, ...] = ()
     depends_on: tuple[str, ...] = ()
@@ -35,12 +38,12 @@ class Capability:
     execution_stage: str = ""
     recipe: str = ""
 
-    def to_payload(self) -> dict[str, Any]:
+    def to_payload(self, *, runtime_id: str | None = None) -> dict[str, Any]:
         recipes = sorted(
             {item for item in (self.recipe, COMMON_FAILURES_RECIPE) if item},
             key=str.casefold,
         )
-        return {
+        payload = {
             "id": self.capability_id,
             "title": self.title,
             "summary": self.summary,
@@ -48,6 +51,10 @@ class Capability:
             "default_profiles": list(self.default_profiles),
             "hooks": list(self.hooks),
             "author_hooks": list(self.author_hooks),
+            "author_hooks_by_profile": {
+                profile: list(hooks)
+                for profile, hooks in self.author_hooks_by_profile
+            },
             "framework_surfaces": list(self.framework_surfaces),
             "meta_keys": list(self.meta_keys),
             "depends_on": list(self.depends_on),
@@ -64,6 +71,9 @@ class Capability:
             "recipe": self.recipe,
             "recipes": recipes,
         }
+        if runtime_id:
+            payload["runtime"] = _runtime_availability(self, runtime_id)
+        return payload
 
 
 _ALL_PROFILES = SUPPORTED_PROFILES
@@ -111,7 +121,6 @@ _CAPABILITIES = (
         ),
         meta_keys=("cross_section_transform_specs",),
         depends_on=("panel_signals",),
-        required_runtime_overrides=(("panel.use_signal_hook", True),),
         accepted_panel_sources=("auto", "parquet", "summary_table"),
         requires_full_panel=True,
         required_input_columns=("trade_date", "stock_code"),
@@ -174,14 +183,21 @@ _CAPABILITIES = (
         title="Market breadth",
         summary="Aggregate per-stock source features by date and inject market-level columns.",
         profiles=_ALL_PROFILES,
-        hooks=("market_feature_sources", "build_market_features"),
-        author_hooks=("market_feature_sources",),
-        framework_surfaces=("build_market_features_hook", "build_market_features"),
+        hooks=("build_panel_features",),
+        author_hooks=("build_panel_features", "market_feature_sources"),
+        author_hooks_by_profile=(
+            ("factor", ("market_feature_sources",)),
+            ("panel", ("build_panel_features",)),
+            ("rule", ("market_feature_sources",)),
+        ),
+        framework_surfaces=("build_panel_features", "build_panel_signals"),
         meta_keys=("use_market_features", "market_aggregate_specs"),
         required_input_columns=("trade_date", "stock_code"),
         execution_stage="market_feature_injection",
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
         prerequisites=(
-            "Each source_col is causal and computable from one stock at a time.",
+            "Each source_col must be causal; rule/factor profiles compute it per stock, while panel profiles produce it in build_panel_features().",
             "Use a derived source name; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
             "Each output_col is unique and is not a source or rank output column.",
             "Choose agg from mean, sum, median, count, min, max, or std.",
@@ -194,15 +210,22 @@ _CAPABILITIES = (
         title="Market feature passthrough",
         summary="Inject declared per-stock market-source columns without ranking or aggregation.",
         profiles=_ALL_PROFILES,
-        hooks=("market_feature_sources", "build_market_features"),
-        author_hooks=("market_feature_sources",),
-        framework_surfaces=("build_market_features_hook", "build_market_features"),
+        hooks=("build_panel_features",),
+        author_hooks=("build_panel_features", "market_feature_sources"),
+        author_hooks_by_profile=(
+            ("factor", ("market_feature_sources",)),
+            ("panel", ("build_panel_features",)),
+            ("rule", ("market_feature_sources",)),
+        ),
+        framework_surfaces=("build_panel_features", "build_panel_signals"),
         meta_keys=("use_market_features", "market_feature_passthrough_cols"),
         required_input_columns=("trade_date", "stock_code"),
         execution_stage="market_feature_injection",
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
         requires_any=("market_breadth", "market_rank"),
         prerequisites=(
-            "Declare only columns returned by market_feature_sources().",
+            "Declare only columns produced by the profile-specific market source hook.",
             "Use author-owned derived names; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
         ),
         recipe="strategies/authoring/recipes/capability_selection.md",
@@ -212,12 +235,19 @@ _CAPABILITIES = (
         title="Cross-sectional market rank",
         summary="Rank causal per-stock source features across the same trade date.",
         profiles=_ALL_PROFILES,
-        hooks=("market_feature_sources", "build_market_features"),
-        author_hooks=("market_feature_sources",),
-        framework_surfaces=("build_market_features_hook", "build_market_features"),
+        hooks=("build_panel_features",),
+        author_hooks=("build_panel_features", "market_feature_sources"),
+        author_hooks_by_profile=(
+            ("factor", ("market_feature_sources",)),
+            ("panel", ("build_panel_features",)),
+            ("rule", ("market_feature_sources",)),
+        ),
+        framework_surfaces=("build_panel_features", "build_panel_signals"),
         meta_keys=("use_market_features", "market_rank_specs"),
         required_input_columns=("trade_date", "stock_code"),
         execution_stage="market_feature_injection",
+        accepted_panel_sources=("auto", "parquet", "summary_table"),
+        requires_full_panel=True,
         prerequisites=(
             "Use a source feature rather than the final TopN priority column.",
             "Use derived source/output names; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
@@ -252,7 +282,7 @@ _CAPABILITIES = (
         default_profiles=("panel",),
         hooks=("build_panel_features",),
         author_hooks=("build_panel_features",),
-        framework_surfaces=("TemplateRuntime.create_strategy_class",),
+        framework_surfaces=("strategies.api.create_strategy_class",),
         accepted_panel_sources=("auto", "parquet", "summary_table"),
         requires_full_panel=True,
         required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
@@ -271,8 +301,7 @@ _CAPABILITIES = (
         default_profiles=("panel",),
         hooks=("build_panel_signals",),
         author_hooks=("build_panel_signals",),
-        framework_surfaces=("TemplateRuntime.create_strategy_class", "strategies.api.finalize_signals"),
-        required_runtime_overrides=(("panel.use_signal_hook", True),),
+        framework_surfaces=("strategies.api.create_strategy_class", "strategies.api.finalize_signals"),
         accepted_panel_sources=("auto", "parquet", "summary_table"),
         requires_full_panel=True,
         required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
@@ -281,7 +310,6 @@ _CAPABILITIES = (
         prerequisites=(
             "Return all key rows in their original order.",
             "Call strategies.api.finalize_signals() instead of writing signal columns.",
-            "Set runtime override panel.use_signal_hook=true (INI: [panel] use_panel_signal_hook=1; environment: PRICE_PANEL_USE_PANEL_SIGNAL_HOOK=1).",
             "Provide a full price-panel source; execution fails when the declared panel path is unavailable.",
         ),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
@@ -412,25 +440,29 @@ _CAPABILITIES = (
     ),
     Capability(
         capability_id="time_series_rules",
-        title="Single-stock time-series rules",
-        summary="Build causal per-stock features, entry/exit intent, and TopN priority.",
+        title="Daily time-series rules",
+        summary="Build causal per-stock or full-panel features and signals according to the selected authoring profile.",
         profiles=_ALL_PROFILES,
         default_profiles=_ALL_PROFILES,
-        hooks=("build_strategy_signals", "trade_function"),
+        hooks=("build_panel_features", "build_panel_signals"),
         author_hooks=(
+            "build_panel_features",
+            "build_panel_signals",
             "feature_engine",
             "entry_exit_rules",
             "priority_score",
             "factor_engine",
             "factor_entry_exit_rules",
-            "stock_feature_engine",
-            "stock_entry_exit_rules",
-            "stock_priority_score",
         ),
-        framework_surfaces=("build_strategy_signals", "trade_function"),
+        author_hooks_by_profile=(
+            ("factor", ("factor_engine", "factor_entry_exit_rules")),
+            ("panel", ("build_panel_features", "build_panel_signals")),
+            ("rule", ("feature_engine", "entry_exit_rules", "priority_score")),
+        ),
+        framework_surfaces=("build_panel_features", "build_panel_signals"),
         required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
         produced_columns=("buy_signal_raw", "sell_signal_raw"),
-        execution_stage="per_stock_signals",
+        execution_stage="panel_signals",
         prerequisites=("Sort by trade_date before shift, rolling, or pct_change operations.",),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
     ),
@@ -467,6 +499,27 @@ _PROFILE_DEFAULTS = {
 }
 
 
+def _runtime_availability(capability: Capability, runtime_id: str) -> dict[str, Any]:
+    runtime = standard_runtime_payload(runtime_id)
+    supported = set(runtime["supported_capabilities"])
+    missing = sorted(
+        set(capability.required_runtime_capabilities) - supported,
+        key=str.casefold,
+    )
+    status = "available" if not missing else "unavailable"
+    reason = (
+        "runtime contract is available; data and configuration prerequisites still apply"
+        if not missing
+        else f"runtime does not provide required capabilities: {missing}"
+    )
+    return {
+        "id": runtime["id"],
+        "status": status,
+        "missing_capabilities": missing,
+        "reason": reason,
+    }
+
+
 def _require_profile(profile: str) -> str:
     normalized = str(profile or "").strip().casefold()
     if normalized not in SUPPORTED_PROFILES:
@@ -496,26 +549,50 @@ def list_capabilities() -> tuple[str, ...]:
     return tuple(sorted(_REGISTRY, key=str.casefold))
 
 
-def capability_payload(capability_id: str | None = None) -> dict[str, Any]:
+def capability_payload(
+    capability_id: str | None = None,
+    *,
+    runtime_id: str | None = None,
+) -> dict[str, Any]:
     """Return a JSON-serializable registry payload or one capability record."""
     if capability_id is None:
-        return {
+        payload = {
             "schema_version": SCHEMA_VERSION,
             "registry_version": REGISTRY_VERSION,
             "profiles": {
                 profile: {"default_capabilities": list(_PROFILE_DEFAULTS[profile])}
                 for profile in SUPPORTED_PROFILES
             },
-            "capabilities": [_REGISTRY[item].to_payload() for item in list_capabilities()],
+            "capabilities": [
+                _REGISTRY[item].to_payload(runtime_id=runtime_id)
+                for item in list_capabilities()
+            ],
         }
+        if runtime_id:
+            payload["runtime"] = standard_runtime_payload(runtime_id)
+        return payload
 
     normalized = str(capability_id or "").strip().casefold()
     capability = _REGISTRY.get(normalized)
     if capability is None:
         raise ValueError(f"Unknown strategy capability: {capability_id!r}")
-    payload = capability.to_payload()
+    payload = capability.to_payload(runtime_id=runtime_id)
     payload["registry_version"] = REGISTRY_VERSION
     return payload
+
+
+def unavailable_runtime_capabilities(
+    capability_ids: Iterable[str] | str | None,
+    *,
+    runtime_id: str = STANDARD_RUNTIME_ID,
+) -> dict[str, tuple[str, ...]]:
+    unavailable: dict[str, tuple[str, ...]] = {}
+    for capability_id in _requested_ids(capability_ids):
+        availability = _runtime_availability(_REGISTRY[capability_id], runtime_id)
+        missing = tuple(availability["missing_capabilities"])
+        if missing:
+            unavailable[capability_id] = missing
+    return dict(sorted(unavailable.items(), key=lambda item: item[0].casefold()))
 
 
 def resolve_capabilities(
@@ -539,13 +616,12 @@ def resolve_capabilities(
             f"{unavailable_exclusions}"
         )
     required_defaults = {"time_series_rules"}
+    if normalized_profile == "panel":
+        required_defaults.update({"panel_features", "panel_signals"})
     required_exclusions = sorted(excluded_ids & required_defaults, key=str.casefold)
     if required_exclusions:
         raise ValueError(f"Cannot exclude required authoring capabilities: {required_exclusions}")
     selected.difference_update(excluded_ids)
-
-    if normalized_profile == "panel" and not selected.intersection({"panel_features", "panel_signals"}):
-        raise ValueError("Panel profile requires panel_features or panel_signals")
 
     changed = True
     while changed:
@@ -592,4 +668,5 @@ __all__ = [
     "capability_payload",
     "list_capabilities",
     "resolve_capabilities",
+    "unavailable_runtime_capabilities",
 ]

@@ -136,7 +136,7 @@ def test_publication_products_expose_stateless_panel_contract(
     [case for case in PRODUCT_CASES if case[0] in MIGRATED_PRODUCTS],
     ids=[name for name, _ in PRODUCT_CASES if name in MIGRATED_PRODUCTS],
 )
-def test_migrated_panel_results_match_isolated_single_stock_results(
+def test_migrated_panel_results_match_isolated_panel_groups(
     product_name: str,
     module_name: str,
 ) -> None:
@@ -149,7 +149,10 @@ def test_migrated_panel_results_match_isolated_single_stock_results(
     assert pd.isna(second_first["ret_1"]), product_name
 
     for stock_code, stock_frame in panel.groupby("stock_code", sort=False):
-        single = module.trade_function(stock_frame.reset_index(drop=True).copy())
+        isolated_features = module.build_panel_features(
+            stock_frame.reset_index(drop=True).copy()
+        )
+        isolated = module.build_panel_signals(isolated_features)
         panel_stock = signals.loc[signals["stock_code"].eq(stock_code)].reset_index(drop=True)
         for column in (
             "score",
@@ -159,7 +162,7 @@ def test_migrated_panel_results_match_isolated_single_stock_results(
         ):
             pd.testing.assert_series_equal(
                 panel_stock[column],
-                single[column],
+                isolated[column],
                 check_names=False,
                 check_exact=False,
                 rtol=1e-12,

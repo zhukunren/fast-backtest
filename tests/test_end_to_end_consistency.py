@@ -26,10 +26,6 @@ class DummyStrategy(BaseStrategy):
         "portfolio_num_i": 1,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 def _build_inputs():
     trade_days = pd.date_range("2024-01-02", periods=3, freq="D")
     signal_df = pd.DataFrame(
@@ -60,7 +56,6 @@ def _build_env_overrides(engine: str) -> dict[str, str]:
         "RUN_QUIET": "1",
         "COMPUTE_METRICS": "0",
         "PLOT_NET_VALUE": "0",
-        "N_JOBS": "1",
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
         "CLEAR_OUTPUTS": "0",
@@ -114,7 +109,6 @@ def _run_once(engine: str) -> pd.DataFrame:
         trading_dfs = build_trade_segments(
             signal_df=signal_df,
             trade_days=list(trade_days),
-            trade_func=strategy.trade_function,
             price_frames=price_frames,
             execution_policy=policy,
             cfg=cfg,

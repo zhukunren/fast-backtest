@@ -46,7 +46,8 @@ def test_moneyflow_example_declares_and_uses_canonical_raw_fields() -> None:
     )
     assert descriptor.requirements.ready is True
 
-    out = descriptor.strategy.trade_function(_moneyflow_frame())
+    features = descriptor.strategy.build_panel_features(_moneyflow_frame())
+    out = descriptor.strategy.build_panel_signals(features)
 
     assert out["direction"].eq("buy").any()
     assert np.isfinite(out.loc[out["direction"].eq("buy"), "score"]).all()
@@ -63,4 +64,4 @@ def test_moneyflow_example_does_not_fallback_to_noncanonical_aliases() -> None:
     frame["net_amount"] = 100.0
 
     with pytest.raises(KeyError, match="net_mf_amount"):
-        descriptor.strategy.trade_function(frame)
+        descriptor.strategy.build_panel_features(frame)

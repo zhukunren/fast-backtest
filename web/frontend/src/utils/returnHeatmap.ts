@@ -57,6 +57,7 @@ export function buildReturnHeatmapData(
   payload: NetValuePayload | null | undefined,
   granularity: ReturnHeatmapGranularity,
   metricMode: ReturnHeatmapMetricMode,
+  initialValue: number | null = null,
 ): ReturnHeatmapData | null {
   const sourcePoints = normalizePoints(payload)
   const valueField = metricMode === 'excess' ? 'excessValue' : 'strategyValue'
@@ -73,6 +74,7 @@ export function buildReturnHeatmapData(
     endDate: string
   }>()
 
+  const normalizedInitialValue = readFiniteNumber(initialValue)
   let previousPointValue: number | null = null
   let previousPointDateText = ''
   for (const point of filteredPoints) {
@@ -82,7 +84,10 @@ export function buildReturnHeatmapData(
     const key = `${meta.year}-${meta.order}`
     const current = groups.get(key)
     if (!current) {
-      const startValue = previousPointValue ?? pointValue
+      const periodStartValue = previousPointValue ?? pointValue
+      const startValue = previousPointValue == null
+        ? normalizedInitialValue ?? periodStartValue
+        : periodStartValue
       const startDate = previousPointValue != null ? previousPointDateText : point.dateText
       groups.set(key, {
         yearLabel: String(meta.year),

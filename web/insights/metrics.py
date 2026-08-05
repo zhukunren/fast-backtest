@@ -56,7 +56,7 @@ def _drawdown_period_metrics(
 
     max_dd_index = min(range(len(dd_arr)), key=lambda index: dd_arr[index])
     peak_index = 0
-    peak_value = nv_arr[0]
+    peak_value = 1.0
     for index in range(max_dd_index + 1):
         if nv_arr[index] >= peak_value:
             peak_index = index
@@ -95,16 +95,16 @@ def _add_return_metrics(
     nv_arr: list[float],
     dd_arr: list[float],
 ) -> None:
-    interval_count = len(nv_arr) - 1
+    interval_count = len(nv_arr)
     if interval_count <= 0 or nv_arr[0] <= 0:
         return
 
-    total_return_ratio = nv_arr[-1] / nv_arr[0]
+    total_return_ratio = nv_arr[-1]
     result["cum_return"] = round(total_return_ratio - 1.0, 6)
     ann_return = (total_return_ratio ** (250.0 / interval_count)) - 1.0
     result["ann_return"] = round(ann_return, 6)
 
-    daily_rets = _daily_returns_from_points(points)
+    daily_rets = _daily_returns_from_points(points, initial_value=1.0)
     if daily_rets:
         mean_r = sum(daily_rets) / len(daily_rets)
         variance = sum((value - mean_r) ** 2 for value in daily_rets) / len(daily_rets)
@@ -114,9 +114,9 @@ def _add_return_metrics(
         else:
             result["sharpe"] = 0.0 if abs(mean_r) <= 1e-12 else None
 
-    max_dd = min(dd_arr) if dd_arr else 0.0
+    max_dd = abs(min(dd_arr)) if dd_arr else 0.0
     result["max_drawdown"] = round(max_dd, 6)
-    result["calmar"] = round(ann_return / abs(max_dd), 4) if max_dd < 0 else None
+    result["calmar"] = round(ann_return / max_dd, 4) if max_dd > 0 else None
     result.update(_drawdown_period_metrics(dates, nv_arr, dd_arr))
 
 
@@ -125,7 +125,7 @@ def _monthly_return_metrics(dates: list[str], nv_arr: list[float]) -> dict[str, 
         return {}
 
     monthly: dict[str, dict[str, float]] = {}
-    previous_nv = nv_arr[0]
+    previous_nv = 1.0
     previous_month = dates[0][:6]
     for index in range(1, len(dates)):
         current_month = dates[index][:6]
@@ -198,7 +198,7 @@ def compute_derived_metrics(
         return None
     dates = [str(point["date_key"]) for point in points]
     nv_arr = [float(point["net_value"]) for point in points]
-    dd_arr = _drawdown_series_from_values(nv_arr)
+    dd_arr = _drawdown_series_from_values(nv_arr, initial_value=1.0)
     result: dict[str, Any] = {}
     pnl_values = _add_trade_metrics(result, trades_data)
     _add_return_metrics(result, points, dates, nv_arr, dd_arr)

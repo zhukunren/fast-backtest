@@ -68,11 +68,17 @@ def _make_policy():
 
 
 def _make_ctx(cfg, spec, policy, risk_cfg):
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
     return create_backtest_context(
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
         risk_cfg=risk_cfg,
+        strategy=strategy,
+        strategy_descriptor=SimpleNamespace(strategy=strategy),
     )
 
 
@@ -140,7 +146,6 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             ctx=ctx,
             start_time="20240101",
             end_time="20240131",
-            trade_func=lambda df: df,
         )
         result = runner.run()
 

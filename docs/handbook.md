@@ -13,7 +13,7 @@ main.py                  # CLI 入口
 app/                     # 会话编排：配置校验、策略加载、执行、摘要、元数据
 config/                  # dataclass 配置、INI/env 解析、显式覆盖
 core/                    # 基础设施：日志、异常、schema、运行元数据、策略协议、缓存基础
-core/caching/            # RuntimeCache / PriceDataCache / SharedPriceFrameCache / Parquet L2
+core/caching/            # RuntimeCache / PriceDataCache / Parquet L2
 runtime_lifecycle/       # 进程级 reset 边界
 trading/                 # 市场规则与策略信号 guardrails
 strategies/              # 策略运行时契约、loader、校验、templates
@@ -52,9 +52,9 @@ main.py
 
 `run_mode` 支持：
 
-- `curve`：批量信号 -> TopN -> 组合净值。
-- `assess`：批量信号 -> 交易段评估。
-- `single`：单票净值和可选图表。
+- `curve`：完整 panel 信号 -> TopN -> 组合净值。
+- `assess`：完整 panel 信号 -> 交易段评估。
+- `single`：`build_single_signals` -> 单票净值和可选图表。
 
 结果统一返回 schema-v2 `backtest.result.RunResult`。读侧先按 `CurvePayload`、`AssessPayload`
 或 `SinglePayload` 收窄，再读取显式 decision/execution 字段；orders、fills、risk fills、daily
@@ -62,32 +62,59 @@ state 和 position snapshots 不再通过可选容器、反射 accessor 或 `Dat
 
 ## 4. 策略契约
 
-策略模块必须导出：
+策略模块必须导出零参数 `Strategy`，并且只实现其执行模式需要的入口。`curve` / `assess` 的
+执行形状始终是 panel，但作者有两条明确路径：
+
+- 默认 rule/factor：从 `strategies/templates/iterative_template.py` 开始，在单票 frame 上实现作者
+  hook，由 `TemplateRuntime` 适配完整 panel 入口。这是普通 OHLCV 策略的标准路径。
+- 专家 full-panel：只在需要整市场向量化或跨股票计算时，使用 `scaffold --profile panel` 并直接
+  实现完整 panel hooks。
+
+下面是专家 direct full-panel 公共合同的中性骨架，不是普通策略的默认模板：
 
 ```python
-from strategies.api import BaseStrategy
+import pandas as pd
+
+from strategies.api import BaseStrategy, finalize_signals
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
-        "top_n": 10,
+        "execution_mode": "panel",
         "sort_spec": ["-score"],
+        "portfolio_num_j": 2,
+        "portfolio_num_i": 2,
     }
 
-    def trade_function(self, df):
-        ...
-        return df
+    def build_panel_features(self, panel):
+        out = panel.copy()
+        out["score"] = 0.0
+        return out
+
+    def build_panel_signals(self, panel):
+        buy = pd.Series(False, index=panel.index, dtype=bool)
+        sell = pd.Series(False, index=panel.index, dtype=bool)
+        return finalize_signals(panel.copy(), buy, sell)
 ```
 
-框架最终合同（draft 可在实际运行中发现并修正）：
+执行模式合同：
 
-- `trade_function(df)` 输出 `buy_signal_raw` / `sell_signal_raw` 或可由模板生成的等价列。
-- rolling / shift 前必须按 `trade_date` 排序。
+- `curve` / `assess` 必须同时提供 `build_panel_features(panel)` 和
+  `build_panel_signals(panel)`；标准路径由 `TemplateRuntime` 提供这两个 public hooks，专家路径由
+  作者直接实现。框架执行阶段只读取完整 panel，不回退到另一条信号路径。
+- `single` 只提供 `build_single_signals(df)`，输出标准原始信号列。
+- `fixed_rebalance` 只读取声明式目标权重配置，不需要信号 hook；当前 V1 不调用策略
+  `build_target_weights(context)`。
+- 三种模式之间没有 fallback、兼容别名或双轨开关。
+- 标准单票 hook 的 rolling / shift 前按 `trade_date` 排序；direct full-panel hook 先按
+  `stock_code`、`trade_date` 稳定排序，并在返回时保持原始键序。
 - `sort_spec` 所需列必须存在且可排序。
 - 交易状态机在引擎内执行，策略只发原始信号。
 
-Codex 不直接复制带公式的示例模板。默认操作合同见 `.agents/skills/strategy-research/SKILL.md`，模板
-角色、策略接口和按需能力见 `strategies/templates/README.md`；普通 OHLCV 策略不要求先查询
-capabilities、运行 scaffold 或独立 draft check。命令入口见本手册“Codex 策略生产”。
+`template.py`、`factor_template.py` 和 `strategies/templates/examples/` 均为 `REFERENCE_ONLY` 公式型
+参考，公式、日期和章节边界不是默认结构或修改边界。默认操作合同见
+`.agents/skills/strategy-research/SKILL.md`，模板角色、两种作者路径和按需能力见
+`strategies/templates/README.md`；普通 OHLCV 策略不要求先查询 capabilities、运行 scaffold 或独立
+draft check。命令入口见本手册“Codex 策略生产”。
 
 Codex 是项目策略生产核心。具体策略、`strategies/authoring/**`、`strategies/templates/**`、
 `strategies/static_check.py`、策略 schema/protocol、canonical 策略工具和专项测试可以完整表达，
@@ -103,9 +130,8 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 
 - `RuntimeCache`：单 run、单进程价格帧与诊断容器，生命周期跟随 `BacktestContext`。
 - `PriceDataCache`：单对象读取 facade，优先显式 frames / runtime cache，其次对象内缓存，再可选 Parquet L2 或数据源读取。
-- `SharedPriceFrameCache`：跨进程共享内存缓存，owner 负责 `cleanup()` / `close()`，worker 只 attach/read slice。
 - `data.market_data` 保留 reader facade 与 MySQL/local 编排；`data.market_data_l2` 独立拥有 Parquet L2 policy、窗口校验、缓存读写和错误分类，避免缓存职责继续堆入大 facade。
-- `runtime_lifecycle.reset`：以固定、延迟导入的函数清单清理 worker/测试进程状态；没有动态 registry 或模块导入期 callback 注册，也不提供同进程多 run 并发安全。
+- `runtime_lifecycle.reset`：以固定、延迟导入的函数清单清理测试进程状态；没有动态 registry 或模块导入期 callback 注册，也不提供同进程多 run 并发安全。
 
 并发运行应依赖独立 `BacktestContext` / `RuntimeCache` / 显式数据对象，而不是在运行中调用进程 reset。
 
@@ -115,7 +141,7 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - `FAST_PIPELINE=1` 默认内存模式，不写 reporting 文件，也不发布 result generation。
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
-- 需要保留 `panel.source=off` 旧表路径时，可用 `SOURCE_OFF_PRELOAD=1` 先构建 `SharedPriceFrameCache`，再执行逐股策略和状态机；真实收益需用 `tools/profile_backtest.py --case mysql_real --panel-source off` 对比。
+- `panel.source` 只支持 `parquet`、`summary_table` 和 `auto`；批量执行始终先读取完整 panel。
 
 ## 7. A 股交易语义
 
@@ -144,7 +170,7 @@ python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
 
 `perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用唯一 fixture 子目录，避免历史临时文件污染；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
 
-`hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/shared_slice/parquet_l2_roundtrip` 四个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
+`hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/parquet_l2_roundtrip` 三个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
 
 ## 8. Artifact generation
 
@@ -256,10 +282,19 @@ RSS `8,317,964,288 bytes`。这只完成 D4 的 Web cache 子项，不替代固�
 Codex 是仓库内唯一主动策略研究 agent：
 
 - `.agents/skills/strategy-research/SKILL.md`：一个策略文件反复修改、回测和停止的默认操作合同。
-- `python tools/codex_strategy.py backtest ... --n-jobs auto`：在可信本地独立进程中使用全部可用 CPU
-  核心执行目标窗口回测，并把 compile、import、loader、config 和 backtest 阶段结果结构化落盘。
-- `python tools/codex_strategy.py capabilities --id ...`：只在策略需要可选市场、择时、板块、额外字段、
-  风控或 panel 路径时查询；scaffold 和独立 draft check 仍可用于定向辅助，但不是普通循环前置步骤。
+- `strategies/templates/iterative_template.py`：唯一默认代码起点；rule/factor 单票作者 hook 由
+  `TemplateRuntime` 适配为 panel 执行入口。
+- `python tools/codex_strategy.py backtest ...`：在可信本地独立进程中执行目标窗口回测，并把
+  compile、import、loader、config 和 backtest 阶段结果结构化落盘。
+- `python tools/codex_strategy.py fields --configured`：按需查看字段目录和当前配置请求的行情列；
+  这不保证底层数据每行都非空。
+- `python tools/codex_strategy.py capabilities --runtime v1 --id ... --json`：只在策略需要可选市场、
+  择时、板块、风控或专家 full-panel 路径时查询，并同时查看标准 runtime 可用状态；
+  `--available-only` 可只列当前 runtime 可执行项。
+- `python tools/codex_strategy.py scaffold --name ... --profile <rule|factor|panel> --runtime v1`：按需生成
+  中性结构。rule/factor 是单票作者 hook + runtime 适配，panel 是 direct full-panel hooks；它不是
+  普通循环前置步骤。`--allow-unavailable-runtime` 只服务 schema 或自备程序化 runtime 工作。
+- 独立 draft check 可用于定向诊断，也不是普通循环前置步骤。
 - `python tools/codex_strategy.py backtest ... --promotion`、`validate ... --promotion` 和
   `python tools/codex_campaign.py ...`：仅在用户明确要求正式验证时进入。
 

@@ -44,10 +44,6 @@ class TwoSlotDeterminismStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 def _normalize_trade_result(result: TradeBuildResult) -> dict[str, object]:
     trades = result.trades_df.loc[:, TRADE_SCHEMA].copy()
     trades["卖出日"] = pd.to_datetime(trades["卖出日"], errors="raise").dt.normalize()
@@ -158,7 +154,6 @@ def _run_allocator(
         signal_df=signal_df,
         price_frames=price_frames,
         trade_days=trade_days,
-        trade_func=strategy.trade_function,
         execution_policy=get_execution_policy(cfg),
         cfg=cfg,
         spec=get_strategy_spec(module=strategy),

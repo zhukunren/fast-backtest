@@ -43,6 +43,21 @@ def test_curve_result_uses_schema_v2_discriminated_payload() -> None:
     assert result.payload.metrics.final_net_value == pytest.approx(1.1)
 
 
+def test_curve_metrics_counts_initial_capital_as_the_first_peak() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "sum_net_value": [0.99, 1.01, 0.98],
+        }
+    )
+
+    metrics = compute_curve_metrics(frame)
+
+    assert metrics is not None
+    assert metrics.final_net_value == pytest.approx(0.98)
+    assert metrics.max_drawdown == pytest.approx(1.0 - 0.98 / 1.01)
+
+
 def test_ledger_artifacts_expose_rejections_and_daily_state_directly() -> None:
     curve = pd.DataFrame(
         {

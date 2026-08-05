@@ -6,7 +6,6 @@ from __future__ import annotations
 from .sections_integrations import build_diagnostics, build_mysql, build_tushare
 from .sections_runtime import (
     build_backtest,
-    build_joblib,
     build_panel,
     build_paths,
     build_performance,
@@ -19,7 +18,6 @@ __all__ = [
     "build_backtest",
     "build_diagnostics",
     "build_fixed_rebalance",
-    "build_joblib",
     "build_mysql",
     "build_panel",
     "build_paths",

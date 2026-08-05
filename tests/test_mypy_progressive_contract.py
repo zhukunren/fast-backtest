@@ -17,7 +17,6 @@ PROGRESSIVE_GROUPS = {
         "backtest/slot_broker_risk_fills.py",
     ),
     "batch_allocation": (
-        "backtest/engine_batch_collect.py",
         "backtest/allocation/allocator.py",
         "backtest/allocation/state.py",
     ),

@@ -6,7 +6,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strategies.api import apply_guardrails
 from strategies.api import create_strategy_class
 from strategies.api import finalize_signals
 from strategies.api import PANEL_SORTED_ATTR
@@ -15,9 +14,6 @@ from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _add_single_stock_features,
-    _prepare_frame,
-    build_market_features,
     build_panel_features,
 )
 
@@ -288,45 +284,17 @@ def build_panel_signals_for_params(
     return result
 
 
-def trade_function_for_params(
-    df: pd.DataFrame,
-    params: AcceptanceParams,
-    strategy_meta: dict[str, Any],
-) -> pd.DataFrame:
-    out = _prepare_frame(df.copy())
-    if not all(col in out.columns for col in FEATURE_COLUMNS):
-        out = _add_single_stock_features(out)
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(out, params)
-    out["score"] = (
-        pd.to_numeric(score, errors="coerce")
-        .replace([np.inf, -np.inf], np.nan)
-        .fillna(-1e9)
-        .astype(float)
-    )
-    return apply_guardrails(
-        out,
-        buy_cond.fillna(False),
-        sell_cond.fillna(False),
-        strategy_meta["sort_spec"],
-    )
-
-
 def make_strategy(params: AcceptanceParams):
     strategy_meta = _base_meta(params)
-
-    def strategy_trade_function(df: pd.DataFrame) -> pd.DataFrame:
-        return trade_function_for_params(df, params, strategy_meta)
 
     def strategy_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         return build_panel_signals_for_params(panel, params)
 
     return create_strategy_class(
-        trade_function=strategy_trade_function,
         strategy_meta=strategy_meta,
         strategy_semantics=_semantics(params),
         strategy_description=_description(params),
         strategy_limits=STRATEGY_LIMITS,
-        build_market_features=build_market_features,
         build_panel_features=build_panel_features,
         build_panel_signals=strategy_panel_signals,
     )

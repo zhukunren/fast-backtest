@@ -21,7 +21,6 @@ if str(ROOT) not in sys.path:
 from core.dataframe_schema import normalize_price_frame
 from core.caching.price_l2 import PriceParquetL2Cache
 from core.caching.price_frame import slice_price_frame_by_date
-from core.caching.shared_price_cache import SharedPriceFrameCache
 from tools.hotpath_protocol import (
     HOTPATH_REPORT_SCHEMA_VERSION,
     _aggregate_benchmark_reports,
@@ -32,7 +31,7 @@ from tools.hotpath_protocol import (
     _validated_tolerance,
 )
 
-DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice", "parquet_l2_roundtrip")
+DEFAULT_CASES = ("price_normalize", "price_slice", "parquet_l2_roundtrip")
 DEFAULT_BASELINE_PATH = ROOT / "tools" / "hotpath_baseline.json"
 DEFAULT_ROWS = 5000
 DEFAULT_REPEAT = 5
@@ -222,58 +221,44 @@ def run_hotpath_cases(
     base = _build_price_frame(rows=rows)
     normalized = normalize_price_frame(base, stock_code="AAA.SZ", source="hotpath_smoke_seed")
     results: dict[str, object] = {}
-    shared_cache: SharedPriceFrameCache | None = None
-    try:
-        for case in cases:
-            if case == "price_normalize":
+    for case in cases:
+        if case == "price_normalize":
+            results[case] = _time_call(
+                lambda: normalize_price_frame(
+                    base.copy(),
+                    stock_code="AAA.SZ",
+                    source="hotpath_smoke",
+                ),
+                repeat=repeat,
+                warmup=warmup,
+                min_sample_ms=min_sample_ms,
+            )
+        elif case == "price_slice":
+            results[case] = _time_call(
+                lambda: slice_price_frame_by_date(
+                    normalized,
+                    stock_code="AAA.SZ",
+                    start_date="20240115",
+                    end_date="20240215",
+                ),
+                repeat=repeat,
+                warmup=warmup,
+                min_sample_ms=min_sample_ms,
+            )
+        elif case == "parquet_l2_roundtrip":
+            temp_root = ROOT / "_pytest_tmp"
+            temp_root.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(prefix="hotpath_l2_", dir=temp_root) as cache_dir:
+                cache = PriceParquetL2Cache(cache_dir)
+                cache.write("AAA.SZ", normalized)
                 results[case] = _time_call(
-                    lambda: normalize_price_frame(
-                        base.copy(),
-                        stock_code="AAA.SZ",
-                        source="hotpath_smoke",
-                    ),
+                    lambda: cache.read_if_fresh("AAA.SZ").frame,
                     repeat=repeat,
                     warmup=warmup,
                     min_sample_ms=min_sample_ms,
                 )
-            elif case == "price_slice":
-                results[case] = _time_call(
-                    lambda: slice_price_frame_by_date(
-                        normalized,
-                        stock_code="AAA.SZ",
-                        start_date="20240115",
-                        end_date="20240215",
-                    ),
-                    repeat=repeat,
-                    warmup=warmup,
-                    min_sample_ms=min_sample_ms,
-                )
-            elif case == "shared_slice":
-                if shared_cache is None:
-                    shared_cache = SharedPriceFrameCache.from_frames({"AAA.SZ": normalized})
-                results[case] = _time_call(
-                    lambda: shared_cache.slice_df("AAA.SZ", "20240115", "20240215"),
-                    repeat=repeat,
-                    warmup=warmup,
-                    min_sample_ms=min_sample_ms,
-                )
-            elif case == "parquet_l2_roundtrip":
-                temp_root = ROOT / "_pytest_tmp"
-                temp_root.mkdir(parents=True, exist_ok=True)
-                with TemporaryDirectory(prefix="hotpath_l2_", dir=temp_root) as cache_dir:
-                    cache = PriceParquetL2Cache(cache_dir)
-                    cache.write("AAA.SZ", normalized)
-                    results[case] = _time_call(
-                        lambda: cache.read_if_fresh("AAA.SZ").frame,
-                        repeat=repeat,
-                        warmup=warmup,
-                        min_sample_ms=min_sample_ms,
-                    )
-            else:
-                raise ValueError(f"unsupported hotpath case: {case!r}")
-    finally:
-        if shared_cache is not None:
-            shared_cache.cleanup()
+        else:
+            raise ValueError(f"unsupported hotpath case: {case!r}")
     return {
         "schema_version": HOTPATH_REPORT_SCHEMA_VERSION,
         "timestamp": datetime.now().isoformat(timespec="seconds"),

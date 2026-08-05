@@ -1,17 +1,17 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-08-04
+Last verified: 2026-08-05
 
-本目录保留当前事实、长期约束和已关闭计划的必要范围记录。manifest 现有 7 个产品的 Web curve/batch
-panel-only 改造已在 2026-08-04 以 `DONE` 关闭；single、额外产品扩面、全仓 owner/config 统一、质量
-认证和生产发布控制均未纳入。2026-07-28 的两份草案不单独保留。外部 engine 插件仍不属于当前产品边界。
+本目录保留当前事实、长期约束和已关闭计划的必要范围记录。V1 批量逐股信号路径已破坏性退役：
+curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
+2026-07-28 的计划只作为初始范围记录，不再描述当前实现。外部 engine 插件仍不属于当前产品边界。
 
 ## 当前文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
-- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的范围记录；四个
-  固定代码阶段迁移了 4 个缺 hook 策略，并切换 manifest 现有 7 个产品的 Web curve/batch 和 cache。
+- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始范围记录；
+  当前执行合同只看 `CURRENT_ARCHITECTURE.md`。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
 - `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` - 独立项目隔离治理；V2 位于 `projects/engine_v2/`，V2/V3 均不属于当前实施范围。

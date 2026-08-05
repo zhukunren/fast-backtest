@@ -21,11 +21,12 @@ from strategies.api import create_template_runtime
 #   +inf/-inf 和数字字符串都会使本轮无效。
 # - top_n 和组合槽位总数由 portfolio_num_j * portfolio_num_i 推导，不要另写 top_n。
 # - 横截面、择时、板块、额外字段、风控或 panel 能力只在策略需要时按需查询：
-#   python tools/codex_strategy.py capabilities --id <capability> --json
+#   python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
 #   详细合同见 strategies/API.md 和 strategies/templates/AI_STRATEGY_CONTRACT.md。
 
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "name": "codex_iterative_strategy",
     "required_fields": [
         "trade_date",
@@ -92,7 +93,7 @@ def build_strategy_signals(
     return buy_cond, sell_cond, out
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """返回相同键行和 metadata 声明的市场特征源。
 
     输入仍是单只股票日线，不是完整市场截面。输出必须保持全部 trade_date/stock_code 键行及
@@ -124,19 +125,19 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 # 复制或重写这些 wrapper、交易状态机或 guardrail。
 _RUNTIME = create_template_runtime(
     strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
+    build_signal_frame=build_strategy_signals,
+    build_panel_feature_sources=build_panel_feature_sources,
     build_index_timing_signal=build_index_timing_signal,
     build_board_timing_signal=build_board_timing_signal,
 )
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df)
+def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_features(df)
 
 
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
+def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_signals(df)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -148,11 +149,11 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

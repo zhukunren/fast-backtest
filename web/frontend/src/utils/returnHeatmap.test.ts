@@ -35,6 +35,16 @@ describe('return heatmap data', () => {
     expect(result?.maxAbs).toBe(10)
   })
 
+  it('uses an explicit initial net-value baseline for the first period', () => {
+    const payload: NetValuePayload = {
+      dates: ['2025-01-02', '2025-01-31'],
+      net_value: [0.99, 1.01],
+    }
+
+    expect(buildReturnHeatmapData(payload, 'month', 'return')?.seriesData[0]?.[2]).toBe(2.02)
+    expect(buildReturnHeatmapData(payload, 'month', 'return', 1)?.seriesData[0]?.[2]).toBe(1)
+  })
+
   it('uses the excess series independently and rejects payloads without finite values', () => {
     const payload: NetValuePayload = {
       dates: ['2025-01-02', '2025-01-31'],

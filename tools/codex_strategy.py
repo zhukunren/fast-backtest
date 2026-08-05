@@ -21,11 +21,12 @@ _VALIDATION_MODULE_PREFIXES = (
     "strategy_library.generated.",
     "strategy_library.validated.",
 )
-_COMMANDS = ("backtest", "validate", "capabilities", "scaffold", "check")
+_COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check")
 _COMMAND_HELP = {
     "backtest": "Run one generated strategy through the protected backtest worker.",
     "validate": "Run one strategy through the protected validation worker.",
     "capabilities": "Inspect authoring profiles and framework capabilities.",
+    "fields": "Inspect strategy fields and configured daily inputs.",
     "scaffold": "Create a neutral generated-strategy scaffold.",
     "check": "Inspect a draft or run promotion checks against repository source.",
 }
@@ -387,6 +388,32 @@ def _build_capabilities_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument("--id", default="", help="Show one capability by id.")
+    parser.add_argument(
+        "--runtime",
+        default="",
+        help="Runtime used to report availability (default: the standard repository runtime).",
+    )
+    parser.add_argument(
+        "--available-only",
+        action="store_true",
+        help="Show only capabilities executable by the selected runtime.",
+    )
+    parser.add_argument("--json", action="store_true", help="Print the complete machine-readable payload.")
+    return parser
+
+
+def _build_fields_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python tools/codex_strategy.py fields",
+        description="Inspect the daily strategy-field catalog without exposing configuration secrets.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--id", default="", help="Show one field by canonical name or alias.")
+    parser.add_argument(
+        "--configured",
+        action="store_true",
+        help="Include configured panel source and daily input columns (not a physical-data guarantee).",
+    )
     parser.add_argument("--json", action="store_true", help="Print the complete machine-readable payload.")
     return parser
 
@@ -411,6 +438,16 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         default=[],
         help="Exclude an optional profile-default capability; repeat as needed.",
     )
+    parser.add_argument(
+        "--runtime",
+        default="",
+        help="Target runtime used to reject unavailable capabilities (default: standard runtime).",
+    )
+    parser.add_argument(
+        "--allow-unavailable-runtime",
+        action="store_true",
+        help="Generate schema/programmatic-runtime scaffolds even when the selected runtime cannot execute them.",
+    )
     parser.add_argument("--output", default="", help="Optional explicit output path inside strategy_library/generated/.")
     parser.add_argument("--json", action="store_true", help="Print the scaffold result as JSON.")
     return parser
@@ -430,7 +467,7 @@ def _build_check_parser() -> argparse.ArgumentParser:
     target.add_argument("--path", default="", help="Repository-relative or absolute .py source path.")
     parser.add_argument(
         "--profile",
-        choices=("draft", "promotion", "legacy"),
+        choices=("draft", "promotion", "skipped"),
         default="draft",
         help="Check profile; draft reports authoring issues without making them a hard gate.",
     )
@@ -474,9 +511,16 @@ def _print_capability_summary(record: dict[str, object], *, prefix: str = "") ->
     profiles = _human_value(record.get("profiles"))
     defaults = _human_value(record.get("default_profiles"))
     summary = str(record.get("summary") or record.get("description") or "").strip()
+    runtime = record.get("runtime")
+    runtime_text = ""
+    if isinstance(runtime, dict):
+        runtime_text = (
+            f" runtime={runtime.get('id', '<unknown>')}:"
+            f"{runtime.get('status', '<unknown>')}"
+        )
     print(
         f"{prefix}id={capability_id} profiles={profiles} "
-        f"defaults={defaults} summary={summary}"
+        f"defaults={defaults}{runtime_text} summary={summary}"
     )
 
 
@@ -488,11 +532,44 @@ def _capabilities_command(args: list[str]) -> int:
     parsed = parser.parse_args(args)
     api = _authoring_api()
     capability_id = str(parsed.id or "").strip()
+    runtime_id = str(parsed.runtime or api.STANDARD_RUNTIME_ID).strip().casefold()
     try:
-        payload = api.capability_payload(capability_id or None)
-        capability_ids = tuple(api.list_capabilities()) if not capability_id else ()
+        payload = api.capability_payload(
+            capability_id or None,
+            runtime_id=runtime_id,
+        )
     except (KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
+
+    if capability_id:
+        runtime = payload.get("runtime") if isinstance(payload, dict) else None
+        if (
+            parsed.available_only
+            and isinstance(runtime, dict)
+            and runtime.get("status") != "available"
+        ):
+            parser.error(
+                f"capability {capability_id!r} is unavailable on runtime {runtime_id!r}"
+            )
+    else:
+        records = payload.get("capabilities", []) if isinstance(payload, dict) else []
+        if parsed.available_only:
+            records = [
+                record
+                for record in records
+                if isinstance(record, dict)
+                and isinstance(record.get("runtime"), dict)
+                and record["runtime"].get("status") == "available"
+            ]
+            payload = dict(payload)
+            payload["capabilities"] = records
+            payload["available_only"] = True
+        capability_ids = tuple(
+            str(record.get("id") or record.get("capability_id") or "")
+            for record in records
+            if isinstance(record, dict)
+            and str(record.get("id") or record.get("capability_id") or "")
+        )
 
     if parsed.json:
         print(_json_text(payload))
@@ -503,6 +580,7 @@ def _capabilities_command(args: list[str]) -> int:
 
     print(f"schema_version={_human_value(payload.get('schema_version'))}")
     print(f"registry_version={_human_value(payload.get('registry_version'))}")
+    print(f"runtime={_human_value(payload.get('runtime'))}")
     print(f"profiles={_human_value(payload.get('profiles'))}")
     records = {
         str(record.get("id") or record.get("capability_id") or ""): record
@@ -521,6 +599,83 @@ def _capabilities_command(args: list[str]) -> int:
     return 0
 
 
+def _configured_field_environment(api: Any) -> dict[str, object]:
+    from config import get_config
+
+    cfg = get_config()
+    base_fields = tuple(api.field_catalog_payload().get("base_input_fields", ()))
+    daily_fields = tuple(str(item).strip() for item in cfg.mysql.daily_fields if str(item).strip())
+    configured_fields = tuple(dict.fromkeys((*base_fields, *daily_fields)))
+    return {
+        "claim": "configured_not_guaranteed_present",
+        "panel_source": str(cfg.panel.source or "").strip().casefold(),
+        "mysql_daily_fields": list(daily_fields),
+        "configured_input_fields": list(configured_fields),
+        "runtime": api.standard_runtime_payload(),
+    }
+
+
+def _print_field_record(record: dict[str, object], *, prefix: str = "") -> None:
+    print(f"{prefix}name={_human_value(record.get('name'))}")
+    for key in sorted((key for key in record if key != "name"), key=str.casefold):
+        print(f"{prefix}{key}={_human_value(record[key])}")
+
+
+def _fields_command(args: list[str]) -> int:
+    from core.exceptions import ConfigurationError
+
+    parser = _build_fields_parser()
+    if _help_requested(args):
+        print(parser.format_help(), end="")
+        return 0
+    parsed = parser.parse_args(args)
+    api = _authoring_api()
+    field_id = str(parsed.id or "").strip()
+    try:
+        if field_id:
+            definition = api.field_definition(field_id)
+            if definition is None:
+                raise ValueError(f"Unknown strategy field: {field_id!r}")
+            payload: dict[str, object] = definition.to_dict()
+        else:
+            payload = dict(api.field_catalog_payload())
+        if parsed.configured:
+            payload["configured_environment"] = _configured_field_environment(api)
+    except (AttributeError, ConfigurationError, KeyError, OSError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+
+    if parsed.json:
+        print(_json_text(payload))
+        return 0
+    if field_id:
+        _print_field_record(payload)
+    else:
+        print(f"catalog_version={_human_value(payload.get('catalog_version'))}")
+        print(f"base_input_fields={_human_value(payload.get('base_input_fields'))}")
+        print(f"reserved_fields={_human_value(payload.get('reserved_fields'))}")
+        records = payload.get("fields", [])
+        print(f"field_count={len(records) if isinstance(records, list) else 0}")
+        if isinstance(records, list):
+            for record in records:
+                if isinstance(record, dict):
+                    print(
+                        "  "
+                        f"name={record.get('name', '<unknown>')} "
+                        f"role={record.get('role', '<unknown>')} "
+                        f"dtype={record.get('dtype', '<unknown>')} "
+                        f"source={record.get('source', '<unknown>')} "
+                        f"description={record.get('description', '')}"
+                    )
+    configured = payload.get("configured_environment")
+    if isinstance(configured, dict):
+        print(f"configured_claim={_human_value(configured.get('claim'))}")
+        print(f"configured_panel_source={_human_value(configured.get('panel_source'))}")
+        print(f"configured_mysql_daily_fields={_human_value(configured.get('mysql_daily_fields'))}")
+        print(f"configured_input_fields={_human_value(configured.get('configured_input_fields'))}")
+        print(f"configured_runtime={_human_value(configured.get('runtime'))}")
+    return 0
+
+
 def _scaffold_command(args: list[str]) -> int:
     parser = _build_scaffold_parser()
     if _help_requested(args):
@@ -528,6 +683,7 @@ def _scaffold_command(args: list[str]) -> int:
         return 0
     parsed = parser.parse_args(args)
     api = _authoring_api()
+    runtime_id = str(parsed.runtime or api.STANDARD_RUNTIME_ID).strip().casefold()
     try:
         result = api.scaffold_strategy(
             name=str(parsed.name).strip(),
@@ -536,6 +692,8 @@ def _scaffold_command(args: list[str]) -> int:
             excluded_capabilities=tuple(parsed.without_capability),
             output_path=(Path(parsed.output) if str(parsed.output).strip() else None),
             force=False,
+            runtime_id=runtime_id,
+            allow_unavailable_runtime=bool(parsed.allow_unavailable_runtime),
         )
     except (FileExistsError, KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))
@@ -554,6 +712,11 @@ def _scaffold_command(args: list[str]) -> int:
     print(f"path={_human_value(result.get('path'))}")
     print(f"module={_human_value(result.get('module'))}")
     print(f"profile={_human_value(manifest.get('profile', parsed.profile))}")
+    print(f"runtime={_human_value(manifest.get('runtime_id', runtime_id))}")
+    print(
+        "runtime_unavailable_capabilities="
+        f"{_human_value(manifest.get('runtime_unavailable_capabilities', {}))}"
+    )
     print(f"resolved_capabilities={_human_value(resolved)}")
     print(f"excluded_capabilities={_human_value(excluded)}")
     return 0
@@ -698,6 +861,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = args.pop(0)
     if command == "capabilities":
         return _capabilities_command(args)
+    if command == "fields":
+        return _fields_command(args)
     if command == "scaffold":
         return _scaffold_command(args)
     if command == "check":

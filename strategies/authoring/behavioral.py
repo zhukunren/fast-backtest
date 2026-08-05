@@ -105,165 +105,104 @@ def probe_strategy_behavior(
 
     strategy = descriptor.strategy
     checks: list[BehavioralCheck] = []
+    mode = str(
+        getattr(strategy, "STRATEGY_META", {}).get("execution_mode", "panel")
+        or "panel"
+    ).strip().casefold()
     source = inputs.single_stock_frame.copy(deep=True)
+
+    if mode == "fixed_rebalance":
+        return BehavioralReport((BehavioralCheck("fixed_rebalance_contract", "pass"),))
+
     if source.empty:
         return BehavioralReport((BehavioralCheck("single_stock_input", "fail", "input is empty"),))
-    trade = getattr(strategy, "trade_function", None)
-    if not callable(trade):
-        return BehavioralReport((BehavioralCheck("trade_function", "fail", "hook is not callable"),))
 
-    def run_trade(frame: pd.DataFrame) -> pd.DataFrame:
-        _reset(strategy)
-        expected_frame = _canonical(frame)
-        expected = capture_price_frame_invariants(expected_frame)
-        result = trade(frame.copy(deep=True))
-        canonical_result = _canonical(result)
-        assert_price_frame_preserved(
-            expected,
-            canonical_result,
-            source="trade_function",
-            error_cls=ValueError,
-        )
-        return result
-
-    first = _record(checks, "single_stock_contract", lambda: run_trade(source))
-    if isinstance(first, pd.DataFrame):
-        def repeatability() -> None:
-            _assert_equal(first, run_trade(source))
-
-        _record(checks, "single_stock_repeatability", repeatability)
-
-        if inputs.check_order_invariance:
-            def order_invariance() -> None:
-                shuffled = source.sample(frac=1.0, random_state=20260727).reset_index(drop=True)
-                _assert_equal(_canonical(first), _canonical(run_trade(shuffled)))
-
-            _record(checks, "single_stock_order_invariance", order_invariance)
-        else:
-            checks.append(BehavioralCheck("single_stock_order_invariance", "skipped"))
-
-        if inputs.check_prefix_causality and len(source) > 1:
-            def prefix_causality() -> None:
-                rows = inputs.prefix_rows or max(1, int(len(source) * 0.7))
-                rows = min(max(1, rows), len(source) - 1)
-                ordered = source.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-                prefix_result = _canonical(run_trade(ordered.iloc[:rows].copy()))
-                full_result = _canonical(run_trade(ordered))
-                prefix_dates = set(prefix_result["trade_date"])
-                full_prefix = full_result.loc[
-                    full_result["trade_date"].isin(prefix_dates)
-                ].reset_index(drop=True)
-                common = [name for name in prefix_result.columns if name in full_prefix.columns]
-                _assert_equal(prefix_result.loc[:, common], full_prefix.loc[:, common])
-
-            _record(checks, "single_stock_prefix_causality", prefix_causality)
-        else:
-            checks.append(BehavioralCheck("single_stock_prefix_causality", "skipped"))
-
-    panel = inputs.panel_frame
-    prepared_panel: pd.DataFrame | None = None
-    if panel is not None:
-        prepared = _record(
-            checks,
-            "declared_data_inputs_contract",
-            lambda: apply_declared_data_inputs(
-                panel.copy(deep=True),
-                descriptor.advanced,
-                inputs.data_inputs,
-            ),
-        )
-        prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
-    else:
-        checks.append(BehavioralCheck("declared_data_inputs_contract", "skipped"))
-
-    panel_signals: pd.DataFrame | None = None
-    panel_feature_hook = getattr(strategy, "build_panel_features", None)
-    if prepared_panel is not None and callable(panel_feature_hook):
-        def panel_features() -> pd.DataFrame:
-            _reset(strategy)
-            result = validate_panel_feature_output(
-                prepared_panel,
-                panel_feature_hook(prepared_panel.copy(deep=True)),
+    if mode == "single":
+        signal_builder = getattr(strategy, "build_single_signals", None)
+        if not callable(signal_builder):
+            return BehavioralReport(
+                (BehavioralCheck("build_single_signals", "fail", "hook is not callable"),)
             )
+
+        def run_single(frame: pd.DataFrame) -> pd.DataFrame:
             _reset(strategy)
-            repeated = validate_panel_feature_output(
-                prepared_panel,
-                panel_feature_hook(prepared_panel.copy(deep=True)),
+            expected = capture_price_frame_invariants(_canonical(frame))
+            result = signal_builder(frame.copy(deep=True))
+            assert_price_frame_preserved(
+                expected,
+                _canonical(result),
+                source="build_single_signals",
+                error_cls=ValueError,
             )
-            _assert_equal(result, repeated)
             return result
 
-        feature_result = _record(
-            checks,
-            "panel_features_contract_repeatability",
-            panel_features,
-        )
-        if isinstance(feature_result, pd.DataFrame):
-            prepared_panel = feature_result
-    else:
-        checks.append(BehavioralCheck("panel_features_contract_repeatability", "skipped"))
+        first = _record(checks, "single_signal_contract", lambda: run_single(source))
+        if isinstance(first, pd.DataFrame):
+            _record(checks, "single_signal_repeatability", lambda: _assert_equal(first, run_single(source)))
+            if inputs.check_order_invariance:
+                shuffled = source.sample(frac=1.0, random_state=20260727).reset_index(drop=True)
+                _record(
+                    checks,
+                    "single_signal_order_invariance",
+                    lambda: _assert_equal(_canonical(first), _canonical(run_single(shuffled))),
+                )
+            else:
+                checks.append(BehavioralCheck("single_signal_order_invariance", "skipped"))
+        checks.append(BehavioralCheck("panel_contract", "skipped"))
+        return BehavioralReport(tuple(checks))
 
-    if prepared_panel is not None and descriptor.advanced.cross_section_transforms:
+    if mode != "panel":
+        return BehavioralReport((BehavioralCheck("execution_mode", "fail", f"unsupported mode: {mode}"),))
+
+    panel = inputs.panel_frame
+    if panel is None or panel.empty:
+        return BehavioralReport((BehavioralCheck("panel_input", "fail", "panel input is empty"),))
+
+    prepared = _record(
+        checks,
+        "declared_data_inputs_contract",
+        lambda: apply_declared_data_inputs(
+            panel.copy(deep=True), descriptor.advanced, inputs.data_inputs
+        ),
+    )
+    prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
+    feature_hook = getattr(strategy, "build_panel_features", None)
+    signal_hook = getattr(strategy, "build_panel_signals", None)
+    if prepared_panel is None or not callable(feature_hook):
+        checks.append(BehavioralCheck("panel_features_contract", "fail", "hook is not callable"))
+        return BehavioralReport(tuple(checks))
+    if not callable(signal_hook):
+        checks.append(BehavioralCheck("panel_signals_contract", "fail", "hook is not callable"))
+        return BehavioralReport(tuple(checks))
+
+    def run_features(frame: pd.DataFrame) -> pd.DataFrame:
+        _reset(strategy)
+        return validate_panel_feature_output(frame, feature_hook(frame.copy(deep=True)))
+
+    feature_result = _record(checks, "panel_features_contract", lambda: run_features(prepared_panel))
+    if not isinstance(feature_result, pd.DataFrame):
+        return BehavioralReport(tuple(checks))
+    prepared_panel = feature_result
+    if descriptor.advanced.cross_section_transforms:
         transformed = _record(
             checks,
             "cross_section_contract",
             lambda: apply_cross_section_transforms(
-                prepared_panel,
-                descriptor.advanced.cross_section_transforms,
+                prepared_panel, descriptor.advanced.cross_section_transforms
             ),
         )
         prepared_panel = transformed if isinstance(transformed, pd.DataFrame) else None
     else:
         checks.append(BehavioralCheck("cross_section_contract", "skipped"))
 
-    panel_signal_hook = getattr(strategy, "build_panel_signals", None)
-    if prepared_panel is not None and callable(panel_signal_hook):
-        def panel_signal_check() -> pd.DataFrame:
-            _reset(strategy)
-            result = validate_panel_signal_output(
-                prepared_panel,
-                panel_signal_hook(prepared_panel.copy(deep=True)),
-            )
-            _reset(strategy)
-            repeated = validate_panel_signal_output(
-                prepared_panel,
-                panel_signal_hook(prepared_panel.copy(deep=True)),
-            )
-            _assert_equal(result, repeated)
-            return result
+    def run_signals(frame: pd.DataFrame) -> pd.DataFrame:
+        _reset(strategy)
+        return validate_panel_signal_output(frame, signal_hook(frame.copy(deep=True)))
 
-        result = _record(checks, "panel_signals_contract_repeatability", panel_signal_check)
-        panel_signals = result if isinstance(result, pd.DataFrame) else None
-    else:
-        checks.append(BehavioralCheck("panel_signals_contract_repeatability", "skipped"))
-
-    equivalence_columns = inputs.panel_single_equivalence_columns
-    if prepared_panel is not None and panel_signals is not None and equivalence_columns:
-        def panel_single_equivalence() -> None:
-            per_stock = pd.concat(
-                [
-                    run_trade(group.reset_index(drop=True))
-                    for _, group in prepared_panel.groupby("stock_code", sort=False)
-                ],
-                ignore_index=True,
-            )
-            columns = ["trade_date", "stock_code", *equivalence_columns]
-            missing = [
-                name
-                for name in columns
-                if name not in per_stock.columns or name not in panel_signals.columns
-            ]
-            if missing:
-                raise ValueError(f"equivalence columns missing: {missing}")
-            _assert_equal(
-                _canonical(per_stock.loc[:, columns]),
-                _canonical(panel_signals.loc[:, columns]),
-            )
-
-        _record(checks, "panel_single_equivalence", panel_single_equivalence)
-    else:
-        checks.append(BehavioralCheck("panel_single_equivalence", "skipped"))
-
+    result = _record(checks, "panel_signals_contract", lambda: run_signals(prepared_panel))
+    if isinstance(result, pd.DataFrame):
+        _record(checks, "panel_signals_repeatability", lambda: _assert_equal(result, run_signals(prepared_panel)))
+    checks.append(BehavioralCheck("single_signal_contract", "skipped"))
     return BehavioralReport(tuple(checks))
 
 

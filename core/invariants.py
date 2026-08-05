@@ -51,7 +51,7 @@ def assert_price_frame_preserved(
     expected: PriceFrameInvariants,
     actual: pd.DataFrame,
     *,
-    source: str = "trade_function",
+    source: str = "strategy_hook",
     allow_price_projection: bool = False,
     error_cls: type[Exception] = DataValidationError,
 ) -> None:

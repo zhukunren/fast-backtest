@@ -29,7 +29,7 @@ def test_qualified_reclaim_chase_strategy_contract() -> None:
     df = _sample_price_frame()
 
     feature_df = strategy.build_panel_features(df)
-    out = strategy.trade_function(df)
+    out = strategy.build_panel_signals(feature_df)
 
     assert strategy.STRATEGY_META["sort_spec"] == ["-score"]
     assert strategy.STRATEGY_META["portfolio_num_j"] >= 1
@@ -40,6 +40,7 @@ def test_qualified_reclaim_chase_strategy_contract() -> None:
     assert "buy_signal_raw" in out.columns
     assert "sell_signal_raw" in out.columns
     assert "direction" in out.columns
+    assert not hasattr(strategy, "trade_function")
 
 
 def test_qualified_reclaim_chase_strategy_spec_contract() -> None:

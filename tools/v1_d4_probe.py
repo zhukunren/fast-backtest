@@ -126,8 +126,6 @@ def _configure_environment(args) -> None:
         "PRICE_PANEL_PATH": str(Path(args.panel_path).resolve()),
         "PRICE_PANEL_BATCH_CODES": "0",
         "PRICE_PANEL_READ_WORKERS": "1",
-        "PRICE_PANEL_INJECT_MARKET_RANK": "1",
-        "N_JOBS": "1",
         "OFFSET_DAYS": "0",
         "RUN_MODE": "curve",
         "RUN_QUIET": "1",
@@ -157,10 +155,8 @@ def _build_config(args):
     overrides: dict[str, object] = {
         "backtest.start_time": args.start_date,
         "backtest.end_time": args.end_date,
-        "joblib.n_jobs": 1,
         "mysql.daily_fields": (),
         "panel.batch_codes": 0,
-        "panel.inject_market_rank": True,
         "panel.path": str(Path(args.panel_path).resolve()),
         "panel.read_workers": 1,
         "panel.source": "parquet",
@@ -221,7 +217,6 @@ def _run_backtest(args, *, cfg: object):
     descriptor = load_strategy_descriptor(cfg.strategy.module)
     strategy = descriptor.strategy
     kwargs = {
-        "trade_func": strategy.trade_function,
         "cfg": cfg,
         "spec": descriptor.spec,
         "execution_policy": get_execution_policy(cfg),

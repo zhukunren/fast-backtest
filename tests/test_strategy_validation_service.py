@@ -36,12 +36,13 @@ pytestmark = pytest.mark.integration
 
 def _strict_generated_strategy_source(name: str = "sealed") -> str:
     return f'''
-from strategies.api import create_strategy_class
+from strategies.api import create_strategy_class, finalize_signals
 
 STRATEGY_META = {{
+    "execution_mode": "panel",
     "name": {name!r},
     "hypothesis": "A causal score can rank eligible daily TopN candidates.",
-    "required_fields": ["trade_date", "stock_code", "open", "close"],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "universe_assumption": {{"source": "runtime", "locked": False}},
     "validation": {{
         "train_period": ["2020-01-01", "2023-12-31"],
@@ -53,14 +54,20 @@ STRATEGY_META = {{
     "portfolio_num_i": 2,
 }}
 
-def trade_function(df):
-    out = df.sort_values("trade_date").copy()
+def build_panel_features(panel):
+    return panel.copy()
+
+def build_panel_signals(panel):
+    out = panel.copy()
     out["score"] = 1.0
-    return out
+    buy_cond = out["close"].notna().fillna(False)
+    sell_cond = out["close"].isna().fillna(False)
+    return finalize_signals(out, buy_cond, sell_cond)
 
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
 )
 '''
 
@@ -541,7 +548,7 @@ def test_validation_security_preflight_skips_strategy_execution(tmp_path: Path) 
     strategy_path = tmp_path / "strategy_library" / "generated" / "unsafe.py"
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
-        "import os\n\ndef trade_function(df):\n    return df.sort_values('trade_date').copy()\n",
+        "import os\n\ndef build_panel_features(panel):\n    return panel.copy()\n\ndef build_panel_signals(panel):\n    return panel.copy()\n",
         encoding="utf-8",
     )
     protocol = StrategyValidationProtocol(
@@ -563,7 +570,7 @@ def test_validation_security_preflight_skips_strategy_execution(tmp_path: Path) 
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
 
     report = StrategyValidationService(
@@ -585,10 +592,13 @@ def test_generated_diagnostic_is_draft_and_explicit_promotion_is_strict(tmp_path
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
         '''
-STRATEGY_META = {"sort_spec": ["-score"], "portfolio_num_j": 2, "portfolio_num_i": 2}
+STRATEGY_META = {"execution_mode": "panel", "sort_spec": ["-score"], "portfolio_num_j": 2, "portfolio_num_i": 2}
 
-def trade_function(df):
-    out = df.sort_values("trade_date").copy()
+def build_panel_features(panel):
+    return panel.copy()
+
+def build_panel_signals(panel):
+    out = panel.copy()
     out["score"] = 1.0
     return out
 
@@ -606,7 +616,7 @@ Strategy = object
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
 
     report = StrategyValidationService().run(
@@ -718,7 +728,7 @@ def test_validation_preflight_rejects_strategy_source_outside_repo(tmp_path: Pat
     repo_root.mkdir()
     external_path = tmp_path / "external.py"
     external_path.write_text(
-        "def trade_function(df):\n    return df.sort_values('trade_date').copy()\n",
+        "def build_panel_features(panel):\n    return panel.copy()\n\ndef build_panel_signals(panel):\n    return panel.copy()\n",
         encoding="utf-8",
     )
     protocol = StrategyValidationProtocol(
@@ -731,7 +741,7 @@ def test_validation_preflight_rejects_strategy_source_outside_repo(tmp_path: Pat
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=repo_root),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
 
     report = StrategyValidationService(
@@ -760,7 +770,7 @@ def test_validation_rejects_protocol_campaign_db_outside_managed_output(tmp_path
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
     output_root = tmp_path / "output" / "validation"
 
@@ -784,7 +794,7 @@ def test_validation_campaign_db_precedence_and_protocol_fallback(tmp_path: Path)
     strategy_path.write_text(_strict_generated_strategy_source("db_paths"), encoding="utf-8")
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
     explicit_db = tmp_path / "output" / "codex_campaigns" / "explicit.sqlite3"
     protocol_db = tmp_path / "output" / "codex_campaigns" / "protocol.sqlite3"
@@ -877,7 +887,7 @@ def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_pa
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
 
     def _sealed_case(**kwargs):
@@ -964,7 +974,7 @@ def test_sealed_holdout_without_frozen_candidate_does_not_execute(tmp_path: Path
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="off", path=""),
+        panel=SimpleNamespace(source="parquet", path=""),
     )
 
     report = StrategyValidationService(

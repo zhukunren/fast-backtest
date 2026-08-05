@@ -8,7 +8,6 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.logging import log_warn
-from strategies.protocol import TradeFunction
 
 from backtest.context import BacktestContext
 from backtest.pipeline_result import SignalPipelineResult
@@ -24,18 +23,18 @@ class _SignalPipelineDeps:
     build_all_trade_segments: Callable[..., object]
 
 
-def _validate_panel_only_context(ctx: BacktestContext) -> None:
+def validate_panel_signal_context(ctx: BacktestContext) -> None:
     descriptor = ctx.strategy_descriptor
     if descriptor is None:
         raise DataValidationError(
-            "panel-only signal run requires the loaded strategy descriptor"
+            "panel signal run requires the loaded strategy descriptor"
         )
     strategy = ctx.strategy
     if strategy is None:
-        raise DataValidationError("panel-only signal run requires an explicit strategy")
+        raise DataValidationError("panel signal run requires an explicit strategy")
     if getattr(descriptor, "strategy", None) is not strategy:
         raise DataValidationError(
-            "panel-only signal run requires descriptor and context to own the same strategy"
+            "panel signal run requires descriptor and context to own the same strategy"
         )
     missing_hooks = [
         name
@@ -44,7 +43,7 @@ def _validate_panel_only_context(ctx: BacktestContext) -> None:
     ]
     if missing_hooks:
         raise DataValidationError(
-            "panel-only signal run requires callable hooks: "
+            "panel signal run requires callable hooks: "
             + ", ".join(missing_hooks)
         )
 
@@ -83,15 +82,12 @@ class SignalDecisionPipeline:
         ctx: BacktestContext,
         start_time: str,
         end_time: str,
-        trade_func: TradeFunction | None,
         timer: StageTimer,
     ) -> None:
-        if trade_func is None:
-            _validate_panel_only_context(ctx)
+        validate_panel_signal_context(ctx)
         self.ctx = ctx
         self.start_time = start_time
         self.end_time = end_time
-        self.trade_func = trade_func
         self.timer = timer
         self.logger = ctx.logger
 
@@ -138,7 +134,6 @@ class SignalDecisionPipeline:
             batch_result = deps.run_backtest_all_stocks(
                 self.start_time,
                 self.end_time,
-                self.trade_func,
                 execution_policy=self.ctx.execution_policy,
                 compute_metrics_override=compute_metrics,
                 ctx=self.ctx,
@@ -177,7 +172,6 @@ class SignalDecisionPipeline:
                 return_data=True,
                 start_time=self.start_time,
                 end_time=self.end_time,
-                trade_func=self.trade_func,
                 allowed_stock_codes=allowed_stock_codes,
                 signal_frames=signal_frames,
                 price_frames=batch_result.price_frames,
@@ -205,7 +199,6 @@ class SignalDecisionPipeline:
             with self.timer.measure("build_topn_trade_segments"):
                 segments = deps.build_all_trade_segments(
                     selection.topn_df,
-                    trade_func=self.trade_func,
                     price_frames=batch_result.price_frames,
                     execution_policy=self.ctx.execution_policy,
                     ctx=self.ctx,
@@ -226,4 +219,4 @@ class SignalDecisionPipeline:
         )
 
 
-__all__ = ["SignalDecisionPipeline"]
+__all__ = ["SignalDecisionPipeline", "validate_panel_signal_context"]

@@ -195,15 +195,6 @@ REPEAT_FAILURE_CODES = frozenset(
 )
 
 
-def _prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
-    out = preprocess_ohlcv(df.copy())
-    if "amount" not in out.columns:
-        out["amount"] = out["close"] * out["volume"] / 1000.0
-    for col in ("open", "high", "low", "close", "volume", "amount"):
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    return out
-
-
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
 
@@ -246,54 +237,6 @@ def _add_market_source_features(df: pd.DataFrame) -> None:
     df["mf_growth_is_limit_like"] = np.where(growth_universe, (ret_1 > 0.095).astype(float), np.nan)
     df["mf_growth_ret_5"] = ret_5.where(growth_universe)
     df["mf_growth_ret_20"] = ret_20.where(growth_universe)
-
-
-def _add_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
-    prev_close = df["close"].shift(1)
-    df["ret_1"] = df["close"] / prev_close - 1.0
-    for window in (2, 3, 5, 10, 20):
-        df[f"ret_{window}"] = df["close"].pct_change(window)
-    df["prev_ret_1"] = df["ret_1"].shift(1)
-    for window in (5, 10, 20, 60):
-        df[f"ma{window}"] = df["close"].rolling(window, min_periods=window).mean()
-    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["amount_ma20"] = df["amount"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = (df["volume"] / df["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
-    df["amount_ratio"] = (df["amount"] / df["amount_ma20"]).replace([np.inf, -np.inf], np.nan)
-    df["ma20_slope5"] = df["ma20"] / df["ma20"].shift(5) - 1.0
-    _add_candle_features(df)
-    _add_acceptance_score(df)
-    _add_market_source_features(df)
-    for col, value in {
-        "accept_rank": np.nan,
-        "accept_pct_rank": np.nan,
-        "market_pos_ratio": 0.50,
-        "market_strong_ratio": 0.05,
-        "market_limit_ratio": 0.02,
-        "market_median_ret_5": 0.0,
-        "market_median_ret_20": 0.0,
-    }.items():
-        if col not in df.columns:
-            df[col] = value
-    return df
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df)
-    out = _add_single_stock_features(out)
-    return out.loc[
-        :,
-        [
-            "trade_date",
-            "stock_code",
-            "mf_acceptance_score",
-            "mf_growth_is_up",
-            "mf_growth_is_strong",
-            "mf_growth_is_limit_like",
-            "mf_growth_ret_5",
-            "mf_growth_ret_20",
-        ],
-    ].copy()
 
 
 def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -475,29 +418,11 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df.copy())
-    if not all(col in out.columns for col in FEATURE_COLUMNS):
-        out = _add_single_stock_features(out)
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
-    buy_cond = buy_cond.fillna(False)
-    sell_cond = sell_cond.fillna(False)
-    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
-
-    return out
-
-
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
 )

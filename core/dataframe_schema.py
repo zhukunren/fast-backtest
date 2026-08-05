@@ -165,16 +165,13 @@ def normalize_price_frame(
     return out
 
 
-def normalize_trade_output(
+def normalize_signal_output(
     df: pd.DataFrame,
     *,
     sort_spec: object,
     assume_signal_normalized: bool = False,
-    apply_timing_in_trade_function: bool = False,
-    use_index_timing: bool = False,
-    use_board_timing: bool = False,
 ) -> pd.DataFrame:
-    """Normalize trade_function output and validate required columns."""
+    """Normalize a strategy signal frame and validate required columns."""
     out = df if assume_signal_normalized else normalize_signal_frame(df)
 
     signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL}
@@ -188,29 +185,12 @@ def normalize_trade_output(
 
     raw_missing = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW} - set(out.columns)
     if raw_missing:
-        raise DataValidationError("trade_function output missing buy_signal_raw/sell_signal_raw")
+        raise DataValidationError("strategy signal output missing buy_signal_raw/sell_signal_raw")
 
     cols = _extract_sort_columns(sort_spec)
     missing = [c for c in cols if c not in out.columns]
     if missing:
-        raise DataValidationError(f"trade_function output missing sort_spec columns: {missing}")
-
-    if bool(apply_timing_in_trade_function) and bool(use_index_timing) and "time_ok" not in out.columns:
-        msg = (
-            "trade_function 未输出 time_ok，但配置 apply_timing_in_trade_function=1 且策略启用 use_index_timing；"
-            "择时将被跳过，请在策略内调用 apply_timing_filter 或写入 time_ok。"
-        )
-        import warnings
-
-        warnings.warn(msg)
-        log_warn(msg)
-    if bool(apply_timing_in_trade_function) and bool(use_board_timing) and "board_time_ok" in out.columns:
-        out = out.copy()
-        out["board_time_ok"] = coerce_timing_flag_series(
-            out["board_time_ok"],
-            column_name="board_time_ok",
-            error_cls=DataValidationError,
-        ).to_numpy(dtype=bool)
+        raise DataValidationError(f"strategy signal output missing sort_spec columns: {missing}")
 
     out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     return out
@@ -223,5 +203,5 @@ __all__ = [
     "normalize_price_frame",
     "normalize_signal_frame",
     "normalize_signal_frame_strict",
-    "normalize_trade_output",
+    "normalize_signal_output",
 ]

@@ -1,123 +1,71 @@
 # Iterative Strategy Template
 
-Status: default interface and end-to-end template-package comparison arm
+`iterative_template.py` 是唯一默认策略起点。`curve` / `assess` 最终按 panel 执行，但默认作者
+接口是单票 frame：策略作者实现因果特征、买卖意图和候选优先级，`TemplateRuntime` 负责组装完整
+panel 入口和标准信号。作者可以自由增加指标、函数、类、模型和 `strategies.api` 公共调用；没有
+editable zone、指标数量、代码体积或复杂度上限。
 
-`iterative_template.py` is the default interface reference for one Codex
-strategy that is repeatedly modified and backtested until it satisfies the
-user's objective. It does not delete or rewrite the existing scaffold and
-reference templates; the long-form arm remains available solely for historical
-A/B experiment continuity and whole-package comparison.
-
-## Design Goals
-
-1. The strategy produces signal intent; the framework owns trading semantics.
-2. Codex can understand the strategy interface and discover the framework's
-   public extension tools from one file.
-3. Codex may freely create indicator functions, helpers, models, imports, and
-   public API calls without editable-zone, indicator-count, condition-count,
-   file-length, or complexity limits.
-4. The active objective is external to the strategy source. Date range, data,
-   universe, engine, costs, metric definitions, and target thresholds remain
-   fixed during iteration.
-
-## Interface
-
-The strategy-logic contract is:
+## 默认 rule/factor 路径
 
 ```python
-def build_strategy_signals(
-    df: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    ...
+STRATEGY_META = {
+    "execution_mode": "panel",
+    "sort_spec": ["-candidate_priority"],
+}
+
+def build_strategy_signals(df: pd.DataFrame):
+    # df 是 runtime 已按 trade_date 稳定排序的单只股票 frame。
+    out = df.copy()
+    buy_cond = pd.Series(False, index=out.index, dtype=bool)
+    sell_cond = pd.Series(False, index=out.index, dtype=bool)
+    out["candidate_priority"] = 0.0
     return buy_cond, sell_cond, out
 ```
 
-The runtime passes a copied, normalized, chronological per-symbol frame. The
-strategy may add columns but must preserve keys, rows, order, and source OHLCV.
-Both conditions must align exactly with `out.index`.
-`candidate_priority`, or another column declared by `sort_spec`, ranks same-day
-buy candidates. It is not a position weight or an execution instruction.
+普通策略只修改作者 hook，不复制 wrapper、guardrail、交易状态机或组合逻辑。需要 market
+rank/breadth 时，默认模板在单票 `build_panel_feature_sources()` 中产生声明的源列；scaffold 的
+rule/factor 结构会提供 `market_feature_sources()` 辅助函数和固定 wrapper。框架拼接完整市场后计算
+同日排名或聚合。
 
-The neutral implementation emits no signals and uses a constant priority. It
-is an interface example, not an Alpha formula.
+## 专家 full-panel 路径
 
-## Framework Ownership
+只有策略确实需要整市场向量化或跨股票计算时，才使用
+`python tools/codex_strategy.py scaffold --profile panel --runtime v1 ...` 并直接实现：
 
-The fixed runtime and engine own:
+```python
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    # 保持输入键、行数、行序和 OHLCV；所有市场 source 列也在这里生成。
+    return panel.copy()
 
-- raw-signal finalization and schema validation;
-- next-bar execution semantics and A-share tradability rules;
-- holdings, cash, allocation, fees, risk state, and NAV;
-- TopN selection after strategy eligibility and priority are produced.
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    buy = pd.Series(False, index=panel.index, dtype=bool)
+    sell = pd.Series(False, index=panel.index)
+    return finalize_signals(panel.copy(), buy, sell)
+```
 
-The strategy must not duplicate or replace these mechanisms to reach a target.
-Causality, schema, signal ownership, and market-invariant failures invalidate a
-run even if its performance numbers satisfy the target.
+直接 full-panel hooks 必须保持 `trade_date`、`stock_code`、行数、行序和原始 OHLCV。所有
+`shift`、`rolling`、`pct_change` 计算前按 `stock_code`、`trade_date` 稳定排序，并在返回时恢复
+输入键序。成交、持仓、现金、费用、涨跌停、T+1、TopN、风险和 NAV 由引擎处理。
 
-## Codex Freedom
+需要单票运行时，显式改为 `execution_mode="single"` 并提供 `build_single_signals(frame)`；
+它不是 panel 模式的隐式回退。`fixed_rebalance` 只读取声明式目标权重配置；当前 V1 不调用策略
+`build_target_weights()` hook。
 
-There are no `<editable>` markers. Codex may rewrite the strategy workspace,
-split logic into any number of functions or classes, import public repository
-helpers, and add optional framework hooks. The runtime adapter is ordinary
-Python; extend its wiring only when a public capability is needed.
+`template.py`、`factor_template.py` 和 `examples/` 都是 `REFERENCE_ONLY` 公式型参考。不要把其中
+的公式、固定日期或章节边界当作默认策略结构。
 
-Available extension paths are described rather than preloaded:
+## 按需工具
 
-- market rank and breadth through metadata specs plus
-  `build_market_features_hook`;
-- index and board timing through their signal hooks;
-- extra source fields through `required_fields` and `price_columns`;
-- whole-market computation through public panel feature/signal hooks;
-- engine-owned NAV and drawdown scaling through `risk_control` metadata.
+```powershell
+python tools/codex_strategy.py fields --configured
+python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
+```
 
-Codex may inspect and call repository authoring tools while working. The
-strategy module itself must not launch backtests, subprocesses, or credentialed
-data pipelines during import or signal evaluation.
+普通 OHLCV 策略无需先运行这些命令。`capabilities` 的 runtime 状态用于区分“合同已定义”和
+“标准 V1 可执行”；`fields --configured` 显示当前配置请求的行情列，不承诺底层数据每行都非空。
 
 ## Iteration Loop
 
-```text
-Maintain one strategy module. Keep the user's measurement conditions fixed.
-Freely modify the strategy, run the framework backtest, read summary.json
-first, and inspect other evidence only as needed. Fix invalid runs, continue
-after valid but unmet runs, and stop immediately when every metric passes.
-```
-
-Candidate registries, source hashes, campaign state, mandatory change notes,
-automatic rollback, promotion, and sealed validation are not part of this
-default loop. They remain separate opt-in workflows.
-
-## Manual Package Comparison
-
-Use these independent authoring inputs:
-
-- New arm: `strategies/templates/iterative_template.py`
-- Optimized high-context arm: `strategies/templates/template_legacy_1268.py`
-- Existing control: `strategies/templates/template.py`
-
-The high-context arm keeps the historical filename for experiment continuity,
-but is intentionally optimized to explain the current tools, constraints,
-metadata switches, panel runtime switches, and fixed single-strategy loop. Its
-recoverable historical baseline is `d840205:strategies/templates/template.py`
-(`fe9eb189cb89a2889a956cc64a71bd2760ccb5f0` for the restored file); the active
-arm is not required to remain byte-identical to that baseline.
-
-These inputs do not form a context-length causal experiment. The iterative arm
-starts from neutral Top1 behavior, while the high-context arm starts from an
-active formula and Top10 metadata. Their comparison measures the end-to-end
-effect of each complete template package. It cannot attribute an outcome to
-context volume or progressive disclosure alone.
-
-For a meaningful comparison, keep the model, user prompt, objective, date
-window, data identity, universe, engine, costs, available tools, stop condition,
-and iteration or time budget identical. Record target attainment, iterations,
-elapsed time, invalid runs, best target gap, and final metrics. Do not require
-either arm to use a particular search method. Freeze both input blobs at the
-start of each trial; revisions between separate trial batches must be recorded
-as a new experiment version.
-
-For a context-only causal A/B, first give both arms identical executable code,
-literal metadata, initial signals, and TopN behavior. Vary only the authoring
-context, while keeping every runtime input and stopping rule above fixed. Build
-that experiment from a shared neutral body instead of rewriting the historical
-high-context asset.
+固定日期、数据、股票池、引擎、费用和指标口径，反复运行同一个 backtest 命令。先读取
+`summary.json`；运行无效就修复同一个文件，有效但未达标就继续，所有目标达标后立即停止。

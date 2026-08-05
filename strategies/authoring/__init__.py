@@ -20,7 +20,6 @@ _EXPORTS = {
         "strategies.authoring.fields",
         "FIELD_CATALOG_VERSION",
     ),
-    "LEGACY_CHECK_PROFILE": ("strategies.authoring.checks", "LEGACY_CHECK_PROFILE"),
     "PANEL_EXECUTION_STAGES": (
         "strategies.authoring.requirements",
         "PANEL_EXECUTION_STAGES",
@@ -32,6 +31,14 @@ _EXPORTS = {
     "RuntimeEnvironment": (
         "strategies.authoring.requirements",
         "RuntimeEnvironment",
+    ),
+    "STANDARD_RUNTIME_CAPABILITIES": (
+        "strategies.authoring.requirements",
+        "STANDARD_RUNTIME_CAPABILITIES",
+    ),
+    "STANDARD_RUNTIME_ID": (
+        "strategies.authoring.requirements",
+        "STANDARD_RUNTIME_ID",
     ),
     "SKIPPED_CHECK_PROFILE": (
         "strategies.authoring.checks",
@@ -76,6 +83,14 @@ _EXPORTS = {
         "resolve_strategy_requirements",
     ),
     "scaffold_strategy": ("strategies.authoring.scaffold", "scaffold_strategy"),
+    "standard_runtime_payload": (
+        "strategies.authoring.requirements",
+        "standard_runtime_payload",
+    ),
+    "unavailable_runtime_capabilities": (
+        "strategies.authoring.capabilities",
+        "unavailable_runtime_capabilities",
+    ),
     "validate_declared_fields": (
         "strategies.authoring.fields",
         "validate_declared_fields",

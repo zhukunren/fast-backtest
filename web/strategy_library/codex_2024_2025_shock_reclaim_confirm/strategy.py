@@ -4,15 +4,8 @@ from strategies.api import (
     resolve_backtest_window,
     resolve_main_limit_percent_for_strategy,
 )
-from data.timing_readers import (
-    create_board_member_cache,
-    get_all_board_codes,
-    get_board_members,
-    read_board_index_for_timing,
-    read_index_for_timing,
-)
+from data.timing_readers import read_index_for_timing
 
-from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -43,16 +36,13 @@ from trading.market_rules import (
     is_st_name,
     is_st_stock,
 )
-from core.market_timing import (
-    align_timing_signal,
-    apply_timing_filter,
-)
-from core.timing_flags import coerce_timing_flag_series
 from strategies.api import create_strategy_class
+from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import validate_sort_spec_columns
 
 
 STRATEGY_META = {
+    "execution_mode": "panel",
     "sort_spec": ["-score"],
     "use_index_timing": True,
     "use_board_timing": False,
@@ -172,47 +162,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     return index_df
 
 
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    board_code = str(board_code or "").strip()
-    if not board_code:
-        raise ValueError("board_code is required")
-
-    cfg, start_date, end_date = resolve_backtest_window(board_code)
-
-    idx_df = read_board_index_for_timing(
-        board_code,
-        pd.DataFrame(),
-        start_date=start_date,
-        end_date=end_date,
-        columns=["trade_date", "close", "volume", "open", "high", "low"],
-        cfg=cfg,
-    )
-    if idx_df is None or idx_df.empty:
-        raise ValueError(f"board index data empty: {board_code}")
-    if "trade_date" not in idx_df.columns or "close" not in idx_df.columns:
-        raise ValueError(f"board index data missing columns: {idx_df.columns.tolist()}")
-
-    idx_df = idx_df.copy()
-    idx_df["trade_date"] = pd.to_datetime(idx_df["trade_date"], errors="raise").dt.normalize()
-    idx_df = idx_df.sort_values("trade_date", kind="mergesort")
-    idx_df["close"] = pd.to_numeric(idx_df["close"], errors="raise")
-    idx_df["ma10"] = idx_df["close"].rolling(10, min_periods=10).mean()
-    idx_df["ma40"] = idx_df["close"].rolling(40, min_periods=40).mean()
-    idx_df["board_time_ok"] = (idx_df["ma10"] > idx_df["ma40"]).fillna(False).astype(bool)
-    idx_df["time_ok"] = idx_df["board_time_ok"]
-    return idx_df[["trade_date", "time_ok", "board_time_ok"]]
-
-
-@lru_cache(maxsize=16)
-def _board_timing_builder(board_code: str):
-    def _fn(_ignored_stock_code: str) -> pd.DataFrame:
-        return build_board_time_ok(board_code)
-
-    _fn._timing_cache_by_stock = False  # type: ignore[attr-defined]
-    return _fn
-
-
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -271,64 +221,6 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     )
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
-    use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
-    use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
-    require_board_member = bool(STRATEGY_META.get("require_board_member", False))
-    apply_now = False
-
-    raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
-    if isinstance(raw_board, str):
-        board_codes = [s.strip() for s in raw_board.split(",") if s.strip()]
-    elif isinstance(raw_board, (list, tuple)):
-        board_codes = [str(s).strip() for s in raw_board if str(s).strip()]
-    else:
-        board_codes = []
-    board_codes = list(dict.fromkeys(board_codes))
-
-    if not board_codes and (use_board_timing or require_board_member):
-        board_codes = list(get_all_board_codes(cache=create_board_member_cache()))
-    if "require_board_member" not in STRATEGY_META:
-        require_board_member = bool(board_codes)
-
-    timing_ok = apply_timing_filter(
-        df,
-        build_time_ok=build_time_ok,
-        use_index_timing=use_index_timing,
-        apply_filter=apply_now,
-    )
-
-    if apply_now and board_codes:
-        board_member_ok = pd.Series(False, index=df.index)
-        board_time_ok = pd.Series(False, index=df.index)
-        for code in board_codes:
-            try:
-                members = get_board_members(code, cache=create_board_member_cache())
-            except Exception as e:
-                raise RuntimeError(f"failed to load board members: {code}: {e}") from e
-            if require_board_member:
-                member_mask = df["stock_code"].astype(str).str.upper().isin(members)
-            else:
-                member_mask = pd.Series(True, index=df.index)
-
-            if use_board_timing:
-                board_df = build_board_time_ok(code)
-                idx_series = pd.Series(
-                    coerce_timing_flag_series(
-                        board_df["board_time_ok"],
-                        column_name="board_time_ok",
-                    ).to_numpy(dtype=bool),
-                    index=board_df["trade_date"],
-                )
-                time_mask = align_timing_signal(idx_series, df)
-            else:
-                time_mask = pd.Series(True, index=df.index)
-
-            board_member_ok |= member_mask
-            board_time_ok |= time_mask
-
-        df["board_member_ok"] = board_member_ok
-        df["board_time_ok"] = board_time_ok
-
     trend_ok = (
         (df["ma20"] > df["ma60"] * 0.995)
         & (df["ma60"] > df["ma120"] * 0.94)
@@ -365,14 +257,31 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
-    _ = timing_ok
-
     return _apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
 
 
+def _apply_panel(panel: pd.DataFrame) -> pd.DataFrame:
+    ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    frames = [
+        _build_signal_frame(group.copy())
+        for _, group in ordered.groupby("stock_code", sort=False)
+    ]
+    out = pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
+    out.attrs[PANEL_SORTED_ATTR] = True
+    return out
+
+
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _apply_panel(panel)
+
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    return _apply_panel(panel)
+
+
 Strategy = create_strategy_class(
-    trade_function=trade_function,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     strategy_meta=STRATEGY_META,
     build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
 )

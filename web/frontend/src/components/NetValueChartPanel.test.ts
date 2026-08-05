@@ -250,9 +250,9 @@ describe('NetValueChartPanel', () => {
     expect(tooltip).not.toContain('基准 <script>')
     expect(option.tooltip.formatter!({ dataIndex: 999 })).toContain('2025-01-04')
     expect(option.tooltip.formatter!(null)).toContain('2025-01-02')
-    expect(option.tooltip.valueFormatter(1.2)).toBe('20.00%')
+    expect(option.tooltip.valueFormatter(1.2)).toBe('1.2000')
     const axes = option.yAxis as Array<{ axisLabel: { formatter: (value: number) => string }; min: number; max: number }>
-    expect(axes[0].axisLabel.formatter(1.2)).toBe('20%')
+    expect(axes[0].axisLabel.formatter(1.2)).toBe('1.20')
     expect(axes[1].axisLabel.formatter(-0.125)).toBe('-12%')
     expect(axes[0].min).toBeLessThan(1)
     expect(axes[0].max).toBeGreaterThan(1.2)
@@ -274,6 +274,31 @@ describe('NetValueChartPanel', () => {
 
     mock.zrHandlers.get('globalout')!({})
     expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'hideTip' })
+  })
+
+  it('uses the explicit initial capital baseline for full-period drawdown and aria return', async () => {
+    const shortDates = ['2025-01-02', '2025-01-03']
+    const mock = createChart(shortDates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      attachTo: document.body,
+      props: {
+        data: { dates: shortDates, net_value: [0.99, 1.01] },
+        focusDate: '',
+        variant: 'workbench',
+        baselineValue: 1,
+        showDataZoom: false,
+        showControls: false,
+      },
+    })
+    await flushPromises()
+
+    const option = fullOption(mock.chart)
+    expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('区间收益1.00%')
+    const drawdownSeries = option.series.find(series => series.id === 'drawdown-risk-series')
+    const drawdownData = (drawdownSeries?.data as number[] | undefined) ?? []
+    expect(drawdownData[0]).toBeCloseTo(-0.01)
+    expect(drawdownData[1]).toBe(0)
   })
 
   it('updates focus and variant without recreating the chart, then disposes all handlers', async () => {

@@ -160,7 +160,7 @@ def test_prepared_web_product_disables_session_trade_callback(
 
     assert calls[0]["prepared_strategy"] is strategy
     assert calls[0]["prepared_strategy_descriptor"] is descriptor
-    assert calls[0]["trade_func"] is None
+    assert "trade_func" not in calls[0]
     assert "prepared_strategy" not in calls[1]
     assert "prepared_strategy_descriptor" not in calls[1]
     assert "trade_func" not in calls[1]
@@ -283,6 +283,30 @@ def test_web_cache_generation_rejects_misaligned_optional_net_value_series(
     net_value_path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(ArtifactGenerationError, match="length mismatch"):
+        publish_web_cache_generation(strategy_dir, "run-a", source)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("dates", ["not-a-date"], "invalid date"),
+        ("net_value", [0.0], "must be positive"),
+        ("net_value", [-0.1], "must be positive"),
+    ],
+)
+def test_web_cache_generation_rejects_invalid_net_value_contract(
+    tmp_path: Path,
+    field: str,
+    value: list[object],
+    message: str,
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source")
+    payload = json.loads((source / "net_value.json").read_text(encoding="utf-8"))
+    payload[field] = value
+    (source / "net_value.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ArtifactGenerationError, match=message):
         publish_web_cache_generation(strategy_dir, "run-a", source)
 
 

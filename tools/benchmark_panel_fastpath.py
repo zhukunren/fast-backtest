@@ -48,14 +48,12 @@ def _strategy_label(strategy: str) -> str:
     return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in stem) or "strategy"
 
 
-def _mode_label(mode: str, *, inject_rank: bool) -> str:
-    if inject_rank and mode == "summary_table":
-        return "summary_table_inject_rank"
-    return mode
+def _mode_label(mode: str) -> str:
+    return str(mode).strip().lower()
 
 
-def _case_output_path(out_dir: Path, *, strategy: str, mode: str, repeat_index: int, inject_rank: bool) -> Path:
-    return out_dir / f"{_strategy_label(strategy)}__{_mode_label(mode, inject_rank=inject_rank)}__run{repeat_index}.json"
+def _case_output_path(out_dir: Path, *, strategy: str, mode: str, repeat_index: int) -> Path:
+    return out_dir / f"{_strategy_label(strategy)}__{_mode_label(mode)}__run{repeat_index}.json"
 
 
 def _profile_command(
@@ -65,7 +63,6 @@ def _profile_command(
     offset_days: int,
     json_out: Path,
     panel_source: str,
-    panel_inject_market_rank: bool,
 ) -> list[str]:
     cmd = [
         sys.executable,
@@ -80,8 +77,6 @@ def _profile_command(
         str(args.start_date),
         "--end-date",
         str(args.end_date),
-        "--n-jobs",
-        str(args.n_jobs),
         "--offset-days",
         str(offset_days),
         "--json-out",
@@ -96,8 +91,6 @@ def _profile_command(
         str(args.panel_batch_codes),
         "--panel-read-workers",
         str(args.panel_read_workers),
-        "--panel-inject-market-rank",
-        "1" if bool(panel_inject_market_rank) else "0",
     ]
     if args.no_build_topn_trade_segments:
         cmd.append("--no-build-topn-trade-segments")
@@ -113,7 +106,6 @@ def _run_profile_case(
     offset_days: int,
     mode: str,
     repeat_index: int,
-    inject_rank: bool,
     out_dir: Path,
 ) -> dict[str, Any]:
     json_out = _case_output_path(
@@ -121,7 +113,6 @@ def _run_profile_case(
         strategy=strategy,
         mode=mode,
         repeat_index=repeat_index,
-        inject_rank=inject_rank,
     )
     env = os.environ.copy()
     env["RUN_QUIET"] = "1"
@@ -132,7 +123,6 @@ def _run_profile_case(
         offset_days=offset_days,
         json_out=json_out,
         panel_source=mode,
-        panel_inject_market_rank=bool(inject_rank),
     )
     started = perf_counter()
     completed = subprocess.run(
@@ -158,7 +148,6 @@ def _run_profile_case(
             "panel_table": args.panel_table,
             "panel_path": args.panel_path,
             "panel_batch_codes": int(args.panel_batch_codes),
-            "panel_inject_market_rank": bool(inject_rank),
             "strategy_label": _strategy_label(strategy),
             "repeat_index": int(repeat_index),
             "profile_wall_sec": float(wall_sec),
@@ -257,26 +246,23 @@ def _summarize_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
 def _first_by_mode(runs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for run in runs:
-        mode = _mode_label(
-            str(run.get("panel_source") or ""),
-            inject_rank=bool(run.get("panel_inject_market_rank")),
-        )
+        mode = _mode_label(str(run.get("panel_source") or ""))
         out.setdefault(mode, run)
     return out
 
 
 def _compare_to_baseline(runs: list[dict[str, Any]], *, tolerance: float) -> dict[str, Any]:
     first = _first_by_mode(runs)
-    baseline = first.get("off")
+    baseline = first.get("parquet") or next(iter(first.values()), None)
     if baseline is None:
-        return {"ok": None, "reason": "no off baseline"}
+        return {"ok": None, "reason": "no panel baseline"}
 
     checks: list[dict[str, Any]] = []
     baseline_count = int(baseline.get("signal_stock_count", 0) or 0)
     baseline_net = baseline.get("final_net_value")
     ok = True
     for mode, run in sorted(first.items()):
-        if mode == "off":
+        if run is baseline:
             continue
         count = int(run.get("signal_stock_count", 0) or 0)
         net = run.get("final_net_value")
@@ -300,21 +286,7 @@ def _compare_to_baseline(runs: list[dict[str, Any]], *, tolerance: float) -> dic
 
 
 def _speedups(summary_by_mode: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    baseline = summary_by_mode.get("off", {}).get("elapsed_sec", {}).get("median")
-    if baseline is None or float(baseline) <= 0:
-        return {}
-    out: dict[str, Any] = {}
-    for mode, summary in sorted(summary_by_mode.items()):
-        if mode == "off":
-            continue
-        median = summary.get("elapsed_sec", {}).get("median")
-        if median is None or float(median) <= 0:
-            continue
-        out[mode] = {
-            "elapsed_median_speedup": float(baseline) / float(median),
-            "elapsed_median_reduction_pct": (1.0 - float(median) / float(baseline)) * 100.0,
-        }
-    return out
+    return {}
 
 
 def _strategy_offset(strategy: str, *, default_offset: int, overrides: dict[str, int]) -> int:
@@ -327,14 +299,12 @@ def _strategy_offset(strategy: str, *, default_offset: int, overrides: dict[str,
     )
 
 
-def _mode_plan(args: argparse.Namespace) -> list[tuple[str, bool]]:
-    modes: list[tuple[str, bool]] = []
+def _mode_plan(args: argparse.Namespace) -> list[str]:
+    modes: list[str] = []
     for mode in _split_csv(args.modes):
         normalized = mode.strip().lower()
-        if normalized in {"off", "summary_table", "parquet", "auto"}:
-            modes.append((normalized, False))
-        elif normalized in {"summary_table_inject_rank", "inject_rank"}:
-            modes.append(("summary_table", True))
+        if normalized in {"summary_table", "parquet", "auto"}:
+            modes.append(normalized)
         else:
             raise ValueError(f"unsupported mode: {mode!r}")
     return modes
@@ -342,11 +312,11 @@ def _mode_plan(args: argparse.Namespace) -> list[tuple[str, bool]]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Benchmark columnar panel fast path against the legacy per-stock read path.",
+        description="Benchmark supported full-panel data sources on real backtest cases.",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  python tools/benchmark_panel_fastpath.py --modes off,parquet --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
+            "  python tools/benchmark_panel_fastpath.py --modes parquet,summary_table --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
             "  python tools/benchmark_panel_fastpath.py --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 120\n"
         ),
     )
@@ -355,10 +325,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-date", default="20260401")
     parser.add_argument("--end-date", default="20260429")
     parser.add_argument("--stock-limit", default="500")
-    parser.add_argument("--n-jobs", default="1")
     parser.add_argument("--offset-days", type=int, default=20)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--modes", default="off,summary_table", help="Comma-separated: off,summary_table,parquet,auto,summary_table_inject_rank.")
+    parser.add_argument("--modes", default="parquet,summary_table", help="Comma-separated panel sources: summary_table,parquet,auto.")
     parser.add_argument("--panel-table", default="stock_daily_all")
     parser.add_argument("--panel-path", default="data/panel_cache/stock_daily")
     parser.add_argument("--panel-batch-codes", type=int, default=0)
@@ -398,10 +367,10 @@ def main(argv: list[str] | None = None) -> int:
         offset_days = _strategy_offset(strategy, default_offset=int(args.offset_days), overrides=offset_overrides)
         strategy_runs: list[dict[str, Any]] = []
         for repeat_index in range(1, repeats + 1):
-            for mode, inject_rank in modes:
+            for mode in modes:
                 print(
                     "[BENCH] "
-                    f"strategy={strategy} mode={_mode_label(mode, inject_rank=inject_rank)} "
+                    f"strategy={strategy} mode={_mode_label(mode)} "
                     f"repeat={repeat_index}/{repeats}"
                 )
                 run = _run_profile_case(
@@ -410,7 +379,6 @@ def main(argv: list[str] | None = None) -> int:
                     offset_days=offset_days,
                     mode=mode,
                     repeat_index=repeat_index,
-                    inject_rank=inject_rank,
                     out_dir=out_dir,
                 )
                 strategy_runs.append(run)
@@ -418,10 +386,7 @@ def main(argv: list[str] | None = None) -> int:
 
         grouped: dict[str, list[dict[str, Any]]] = {}
         for run in strategy_runs:
-            label = _mode_label(
-                str(run.get("panel_source") or ""),
-                inject_rank=bool(run.get("panel_inject_market_rank")),
-            )
+            label = _mode_label(str(run.get("panel_source") or ""))
             grouped.setdefault(label, []).append(run)
         by_mode = {mode: _summarize_runs(runs) for mode, runs in sorted(grouped.items())}
         strategy_summaries[strategy] = {

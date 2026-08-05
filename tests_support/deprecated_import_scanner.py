@@ -437,7 +437,11 @@ def tracked_product_python_files() -> list[Path]:
         for item in completed.stdout.split(b"\0")
         if item
     ]
-    product_paths = [path for path in relative_paths if is_product_python_path(path)]
+    product_paths = [
+        path
+        for path in relative_paths
+        if is_product_python_path(path) and (ROOT / path).is_file()
+    ]
     return [ROOT / path for path in sorted(product_paths, key=lambda item: str(item).casefold())]
 
 

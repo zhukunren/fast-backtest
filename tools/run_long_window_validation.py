@@ -37,14 +37,12 @@ def build_profile_command(args: argparse.Namespace, *, profile_out: Path) -> lis
         ("--end-date", args.end_date),
         ("--stock-limit", args.stock_limit),
         ("--stock-codes", args.stock_codes),
-        ("--n-jobs", args.n_jobs),
         ("--offset-days", args.offset_days),
         ("--panel-source", args.panel_source),
         ("--panel-table", args.panel_table),
         ("--panel-path", args.panel_path),
         ("--panel-batch-codes", args.panel_batch_codes),
         ("--panel-read-workers", args.panel_read_workers),
-        ("--panel-inject-market-rank", args.panel_inject_market_rank),
         ("--strategy-module", args.strategy_module),
         ("--jit", args.jit),
     )
@@ -141,14 +139,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--end-date", default="20251231")
     parser.add_argument("--stock-limit", default="500")
     parser.add_argument("--stock-codes", default="")
-    parser.add_argument("--n-jobs", default="")
     parser.add_argument("--offset-days", default="")
     parser.add_argument("--panel-source", default="")
     parser.add_argument("--panel-table", default="")
     parser.add_argument("--panel-path", default="")
     parser.add_argument("--panel-batch-codes", default="")
     parser.add_argument("--panel-read-workers", default="")
-    parser.add_argument("--panel-inject-market-rank", default="")
     parser.add_argument("--strategy-module", default="")
     parser.add_argument("--build-topn-trade-segments", action="store_true")
     parser.add_argument("--no-build-topn-trade-segments", action="store_true")

@@ -1,8 +1,9 @@
 # Strategy Field Dictionary
 
 本页说明 AI 策略作者在 V1 日线策略中可以依赖的常用字段口径。普通 OHLCV 策略可直接参考
-`strategies/templates/iterative_template.py`；只有需要额外字段或可选框架路径时，才查询
-`tools/codex_strategy.py capabilities` 或使用 scaffold。
+`strategies/templates/iterative_template.py`；需要额外行情列时使用 `tools/codex_strategy.py fields`，
+只有需要可选框架能力时才查询 `capabilities --runtime v1` 或使用 scaffold。这些都不是普通策略
+开始回测的前置步骤。
 
 ## 必备字段
 
@@ -30,10 +31,19 @@
 
 ## 加载配置
 
-默认配置 `config/config.ini` 的 `[mysql] daily_fields` 已包含：
+字段目录和当前配置请求列可直接查询：
 
-```ini
-daily_fields = amount,net_mf_amount,pre_close,pct_chg
+```powershell
+python tools/codex_strategy.py fields
+python tools/codex_strategy.py fields --id net_mf_amount --json
+python tools/codex_strategy.py fields --configured
+```
+
+`fields --configured` 反映当前配置会请求的行情列，不保证底层数据源存在该列或每行都非空；策略仍应
+按自身合同处理缺失值。需要查看某项可选框架能力是否能在标准 session 执行时使用：
+
+```powershell
+python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
 ```
 
 `required_fields` 是研究审计元数据，不控制行情加载。策略需要基础 OHLCV 之外的字段时，应在 `STRATEGY_META["price_columns"]` 中声明运行时加载列，并在 `required_fields` 同步记录真实依赖；也可通过 `MYSQL_DAILY_FIELDS` / `DAILY_FIELDS` 环境变量扩展全局读取字段。不要在策略模块里直接调用 `get_config()`。
@@ -45,14 +55,14 @@ daily_fields = amount,net_mf_amount,pre_close,pct_chg
 - `STRATEGY_LIMITS` 是可选研究备注，scaffold 默认留空。即使显式声明，超过其中预算也只生成
   warning；指标数、模型结构、代码体积和圈复杂度不构成 Codex 策略生产上限。
 - 策略里可自由计算指标、因子、模型分数和中间列；各函数只约束返回格式和生效语义，框架只要求最终输出 `sort_spec` 引用列、`buy_cond`、`sell_cond`。
-- 市场特征层使用 `market_rank_specs` 声明一组或多组横截面排名源列和输出列，使用 `market_aggregate_specs` 声明日级市场宽度/聚合列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于每个 `feature_col` 分别生成对应的 `rank_col/pct_col/count_col` 工具列，并基于每个 `source_col` 按 `trade_date` 生成 `output_col`。
+- 市场特征层使用 `market_rank_specs` 声明一组或多组横截面排名源列和输出列，使用 `market_aggregate_specs` 声明日级市场宽度/聚合列，使用 `market_feature_passthrough_cols` 声明额外透传列；框架基于每个 `feature_col` 分别生成对应的 `rank_col/pct_col/count_col` 工具列，并基于每个 `source_col` 按 `trade_date` 生成 `output_col`。标准 rule/factor 路径在单票 `build_panel_feature_sources()` 中产生 source 列（scaffold 可提供 `market_feature_sources()` 辅助函数）；专家 panel profile 直接在 `build_panel_features(panel)` 中产生这些列。
 - 上述所有市场 source/output/passthrough 必须使用策略派生列名；键、OHLCV、标准信号、
   `next_up_limit_ok` 和框架内部 `__...__` 列为保留列。需要按收盘价排名时先复制为 `mf_close_level`，
   避免市场特征回注覆盖引擎行情。
-- `market_aggregate_specs` 支持 `mean/sum/median/count/min/max/std`。典型宽度写法是在 `build_market_features(df)` 中生成 `mf_is_up`、`mf_is_strong` 等单票 0/1 源列，再声明 `{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}`。
+- `market_aggregate_specs` 支持 `mean/sum/median/count/min/max/std`。典型宽度写法是在标准路径的 `build_panel_feature_sources(df)`（或 scaffold 的 `market_feature_sources(df)` 辅助函数）或 panel profile 的 `build_panel_features(panel)` 中生成 `mf_is_up`、`mf_is_strong` 等单票 0/1 源列，再声明 `{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}`。
 - `signal_strength/entry_gate/score` 只是模板示例写法；AI 可以删除、替换或不用。模板只约束函数输出格式和回测语义，不约束指标和方法。
 - `score` 可以直接由规则、因子、模型输出或横截面特征生成，不需要先生成 `signal_strength`。
-- 不要手写 `direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok`，统一交给 `apply_guardrails()`；涨跌停、停牌、无量和 next-bar 可成交性由引擎处理。
-- 单票信号/交易 hook 与完整 panel 特征结果必须保持输入 `trade_date/stock_code` 行、顺序和原始 OHLCV 不变；键保持的市场特征/信号投影可省略价格列，但不能删除或重排键行，也不能改写任何返回的 OHLCV 列。`buy_cond/sell_cond` 必须与工作 DataFrame 索引严格对齐。
+- 不要手写 `direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok`。标准 rule/factor 路径交给 `TemplateRuntime`，direct full-panel signal hook 调用 `strategies.api.finalize_signals()`；涨跌停、停牌、无量和 next-bar 可成交性由引擎处理。
+- 标准单票作者 hook 必须保持输入 frame 的 `trade_date/stock_code` 行、顺序和原始 OHLCV；直接 full-panel feature hook 必须保持完整输入 panel 的键、行数、行序和 OHLCV。键保持的市场特征/信号投影可省略价格列，但不能删除或重排键行，也不能改写任何返回的 OHLCV 列。`buy_cond/sell_cond` 必须与工作 DataFrame 索引严格对齐。
 - 不要用未来数据：禁止 `shift(-1)`、`pct_change(-n)`、未来窗口或 t+1 价格参与 t 日信号。
 - 使用金额类字段时先确认单位：`amount` 是千元，`net_mf_amount/net_amount` 是万元，比例字段是百分点。

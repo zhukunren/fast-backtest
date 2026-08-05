@@ -26,9 +26,6 @@ from .session_metadata import (
 )
 
 
-_AUTO_TRADE_FUNCTION = object()
-
-
 @dataclass(frozen=True, slots=True)
 class BacktestSessionOutcome:
     ctx: RuntimeContext
@@ -159,7 +156,6 @@ def _run_backtest_execution(
     ctx: RuntimeContext,
     strategy,
     *,
-    trade_func,
     spec,
     execution_policy,
     risk_cfg,
@@ -170,7 +166,6 @@ def _run_backtest_execution(
         return run_backtest(
             ctx.cfg.backtest.start_time,
             ctx.cfg.backtest.end_time,
-            trade_func=trade_func,
             logger=ctx.logger,
             run_id=ctx.run_id,
             cfg=ctx.cfg,
@@ -218,7 +213,6 @@ def run_backtest_session(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
-    trade_func: object = _AUTO_TRADE_FUNCTION,
 ) -> BacktestSessionOutcome:
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
@@ -298,16 +292,7 @@ def run_backtest_session(
                     bootstrap.clear_outputs_if_needed(ctx)
                 contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
                 with contract_span:
-                    spec, risk_cfg = bootstrap.log_strategy_contract(
-                        ctx,
-                        strategy,
-                        panel_only=trade_func is None,
-                    )
-            resolved_trade_func = (
-                getattr(strategy, "trade_function", None)
-                if trade_func is _AUTO_TRADE_FUNCTION
-                else trade_func
-            )
+                    spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
             ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
             resolved_stock_code_list = _bind_runtime_universe(
                 ctx,
@@ -321,7 +306,6 @@ def run_backtest_session(
                 result = _run_backtest_execution(
                     ctx,
                     strategy,
-                    trade_func=resolved_trade_func,
                     spec=spec,
                     execution_policy=execution_policy,
                     risk_cfg=risk_cfg,
@@ -362,7 +346,6 @@ def run_backtest_session_with_overrides(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
-    trade_func: object = _AUTO_TRADE_FUNCTION,
 ) -> BacktestSessionOutcome:
     cfg = apply_config_overrides(base_cfg, overrides or {})
     return run_backtest_session(
@@ -375,7 +358,6 @@ def run_backtest_session_with_overrides(
         diagnostics=diagnostics,
         prepared_strategy=prepared_strategy,
         prepared_strategy_descriptor=prepared_strategy_descriptor,
-        trade_func=trade_func,
     )
 
 __all__ = [

@@ -148,10 +148,14 @@ class _SessionBootstrapStub:
     def __init__(self, ctx: SimpleNamespace, *, exit_path: str) -> None:
         self.ctx = ctx
         self.exit_path = exit_path
-        self.strategy = SimpleNamespace(trade_function=lambda frame: frame)
+        self.strategy = SimpleNamespace(
+            build_panel_features=lambda panel: panel,
+            build_panel_signals=lambda panel: panel,
+        )
         self.spec = SimpleNamespace(top_n=1)
         self.risk_cfg = SimpleNamespace(enabled=False)
         self.execution_policy = SimpleNamespace(name="policy")
+        self.ctx.strategy_descriptor = SimpleNamespace(strategy=self.strategy)
 
     def build_runtime(self, cfg, *, raw_print, warn_collector):
         _ = cfg, raw_print, warn_collector
@@ -200,6 +204,7 @@ def _session_fixture(exit_path: str) -> tuple[SimpleNamespace, _SessionBootstrap
         warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
         execution_policy=None,
         strategy_spec=None,
+        strategy_descriptor=None,
         risk_cfg=None,
         meta=None,
         event_logger=None,

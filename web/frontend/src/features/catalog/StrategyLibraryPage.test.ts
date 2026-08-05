@@ -275,4 +275,69 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(wrapper.text()).toContain('回测完成，结果已更新。')
     wrapper.unmount()
   })
+
+  it('refreshes the catalog for each newly completed strategy while a batch is running', async () => {
+    vi.useFakeTimers()
+    backtestApi.startBacktestRun.mockResolvedValueOnce({
+      ok: true,
+      status: 202,
+      data: {
+        progress: { running: true, task_id: 'task-1', total: 3, completed: 0, current: 'alpha' },
+      },
+    })
+    backtestApi.fetchBacktestStatus
+      .mockResolvedValueOnce({ running: false })
+      .mockResolvedValueOnce({
+        running: true,
+        task_id: 'task-1',
+        total: 3,
+        completed: 1,
+        current: 'beta',
+        results: [{ name: 'alpha', status: 'completed' }],
+      })
+      .mockResolvedValueOnce({
+        running: true,
+        task_id: 'task-1',
+        total: 3,
+        completed: 2,
+        current: 'gamma',
+        results: [
+          { name: 'alpha', status: 'completed' },
+          { name: 'beta', status: 'no_signal' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        running: false,
+        task_id: 'task-1',
+        total: 3,
+        completed: 3,
+        results: [
+          { name: 'alpha', status: 'completed' },
+          { name: 'beta', status: 'no_signal' },
+          { name: 'gamma', status: 'completed' },
+        ],
+      })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.catalog-run-all').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await flushPromises()
+
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(3)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(4)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(4)
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
 })

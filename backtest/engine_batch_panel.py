@@ -429,7 +429,6 @@ def build_panel_signal_batch_result(
         summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0) or 0) if not summaries else 0
         summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0) or 0) if not summaries else 0
         summary["_t_read_sec"] = 0.0
-        summary["_t_trade_func_sec"] = 0.0
         summary["_t_state_machine_sec"] = 0.0
         summaries.append(summary)
 

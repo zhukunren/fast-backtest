@@ -441,26 +441,6 @@ def test_unique_generated_strategies_are_registered_in_web_library(
     assert buy_logic_snippet in entry["buy_logic"]
 
 
-def test_codex_net_mf_amount_pulse_keeps_amount_fields_in_canonical_source():
-    name = "codex_net_mf_amount_pulse"
-    strategy_path = ROOT / "strategy_library" / "generated" / f"{name}.py"
-
-    strategy_meta = library._extract_strategy_meta(strategy_path)
-    assert strategy_meta["price_columns"] == [
-        "trade_date",
-        "stock_code",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "amount",
-        "net_mf_amount",
-        "pre_close",
-        "pct_chg",
-    ]
-
-
 def test_duplicate_generated_strategy_wrapper_is_cleaned_from_library():
     duplicate_name = "codex_v1_dd25_win53_2026_boost"
 

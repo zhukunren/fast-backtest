@@ -194,7 +194,7 @@ class TradeRecord(BaseModel):
 class StrategySignalOutput(BaseModel):
     """策略函数输出的信号数据
 
-    代表 trade_function() 返回的 DataFrame 中的一行
+    代表策略信号 frame 中的一行
     包含基础信号和排序特征
     """
 

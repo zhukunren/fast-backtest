@@ -162,7 +162,7 @@ def test_current_runner_import_error_does_not_trigger_legacy_fallback(monkeypatc
     def fail_current_runner(*_args, **_kwargs):
         raise ImportError("runtime dependency failed")
 
-    strategy = SimpleNamespace(trade_function=object())
+    strategy = object()
     descriptor = SimpleNamespace(
         strategy=strategy,
         spec=object(),

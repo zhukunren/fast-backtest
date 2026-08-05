@@ -45,9 +45,9 @@ def compute_library_strategy_analysis(
         return None
 
     values = [float(point["net_value"]) for point in points]
-    daily_returns = _daily_returns_from_points(points)
-    cum_return = values[-1] / values[0] - 1.0 if values[0] > 0 else 0.0
-    max_drawdown = _curve_max_drawdown(values)
+    daily_returns = _daily_returns_from_points(points, initial_value=1.0)
+    cum_return = values[-1] - 1.0
+    max_drawdown = _curve_max_drawdown([1.0, *values])
     metrics = compute_derived_metrics(name, snapshot=snapshot) or {}
     trades_data = get_library_trades(name, snapshot=snapshot)
     holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
@@ -280,11 +280,15 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         if len(points) < 2:
             continue
         returns_by_date: dict[str, float] = {}
+        # The first observed point has no prior close.  It is a level, not a
+        # daily return; including it would mix a strategy's full warm-up gain
+        # into comparisons when strategies start on different dates.
         for index in range(1, len(points)):
-            prev = float(points[index - 1]["net_value"])
-            cur = float(points[index]["net_value"])
-            if prev > 0:
-                returns_by_date[str(points[index]["date_key"])] = cur / prev - 1.0
+            previous_value = float(points[index - 1]["net_value"])
+            point = points[index]
+            current_value = float(point["net_value"])
+            if previous_value > 0:
+                returns_by_date[str(point["date_key"])] = current_value / previous_value - 1.0
         analysis = compute_library_strategy_analysis(name, snapshot=snapshot) or {}
         score = analysis.get("score") if isinstance(analysis, dict) else {}
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}

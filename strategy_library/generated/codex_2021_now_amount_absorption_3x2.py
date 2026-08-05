@@ -5,10 +5,8 @@ import pandas as pd
 from strategies.api import create_strategy_class
 from strategy_library.generated._codex_2021_now_acceptance_kernel import (
     AcceptanceParams,
-    build_market_features as _build_market_features,
     build_panel_features as _build_panel_features,
     build_panel_signals_for_params,
-    trade_function_for_params,
 )
 
 
@@ -114,14 +112,6 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return trade_function_for_params(df.copy(), PARAMS, STRATEGY_META)
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _build_market_features(df)
-
-
 def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     return _build_panel_features(df)
 
@@ -131,12 +121,10 @@ def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
 
 
 Strategy = create_strategy_class(
-    trade_function=trade_function,
     strategy_meta=STRATEGY_META,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
 )

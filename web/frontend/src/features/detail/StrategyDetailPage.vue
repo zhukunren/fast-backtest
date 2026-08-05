@@ -254,6 +254,7 @@ const DETAIL_RANGE_OPTIONS: ReadonlyArray<DetailRangeOption> = [
   { value: 'all', label: '全部', days: null },
 ]
 
+const TRADING_DAYS_PER_YEAR = 250
 const LEDGER_PAGE_SIZE = 50
 
 const DEFAULT_EXPANDED_PANELS: Record<DetailPanelId, boolean> = {
@@ -400,6 +401,10 @@ const reviewDataError = ref('')
 const coreDataWarning = ref('')
 let detailBacktestPollTimer: number | null = null
 let detailBacktestStatusRequestPending = false
+let detailBacktestTrackingActive = false
+let trackedDetailBacktestTaskId = ''
+const handledDetailBacktestResultKeys = new Set<string>()
+const loadedDetailBacktestResultKeys = new Set<string>()
 let scrollSpyFrame: number | null = null
 let sectionNavigationIntent: SectionNavigationIntent | null = null
 let pendingHashTarget: DetailNavigationTarget | null = null
@@ -592,12 +597,14 @@ const visibleDateRangeText = computed(() => {
   return `${dates[0]} ~ ${dates[dates.length - 1]}`
 })
 const visibleCurveMetrics = computed<CurveMetricSnapshot>(() => computeCurveMetrics(visibleNetValue.value))
-const fullCurveMetrics = computed<CurveMetricSnapshot>(() => computeCurveMetrics(effectiveNetValue.value))
+const fullCurveMetrics = computed<CurveMetricSnapshot>(() => computeCurveMetrics(effectiveNetValue.value, 1))
 const fullMetricSnapshot = computed<MetricSnapshot>(() => ({
   cum_return: fullCurveMetrics.value.cum_return ?? entry.value.cum_return,
-  max_drawdown: readNumber(metrics.value?.max_drawdown) ?? fullCurveMetrics.value.max_drawdown ?? entry.value.max_drawdown,
-  ann_return: readNumber(metrics.value?.ann_return) ?? fullCurveMetrics.value.ann_return,
-  sharpe: readNumber(metrics.value?.sharpe) ?? fullCurveMetrics.value.sharpe,
+  max_drawdown: fullCurveMetrics.value.max_drawdown
+    ?? normalizeDrawdownValue(readNumber(metrics.value?.max_drawdown))
+    ?? normalizeDrawdownValue(entry.value.max_drawdown),
+  ann_return: fullCurveMetrics.value.ann_return ?? readNumber(metrics.value?.ann_return),
+  sharpe: fullCurveMetrics.value.sharpe ?? readNumber(metrics.value?.sharpe),
   win_rate: readNumber(metrics.value?.win_rate) ?? entry.value.win_rate,
   total_trades: readNumber(metrics.value?.total_trades) ?? entry.value.trade_count,
   avg_holding_days: readNumber(metrics.value?.avg_holding_days),
@@ -918,7 +925,7 @@ const researchYearlyRows = computed<TableRow[]>(() => {
 
   const yearIndices = new Map<string, number[]>()
   for (let index = 0; index < usableCount; index += 1) {
-    if (!Number.isFinite(values[index])) continue
+    if (!Number.isFinite(values[index]) || values[index] <= 0) continue
     const dateKey = normalizeDateKey(dates[index])
     const year = dateKey.slice(0, 4)
     if (!/^\d{4}$/.test(year)) continue
@@ -927,36 +934,38 @@ const researchYearlyRows = computed<TableRow[]>(() => {
     yearIndices.set(year, indices)
   }
 
-  return Array.from(yearIndices.entries()).map(([year, indices]) => {
-    const firstIndex = indices[0]
-    const firstValue = values[firstIndex]
-    const baseline = firstValue
-    let peak = baseline
-    let prior = baseline
-    let maxDrawdown = 0
-    let positiveDays = 0
-    let negativeDays = 0
+  let previousValue = 1
+  return Array.from(yearIndices.entries())
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([year, indices]) => {
+      const baseline = previousValue
+      let peak = baseline
+      let prior = baseline
+      let maxDrawdown = 0
+      let positiveDays = 0
+      let negativeDays = 0
 
-    for (const index of indices) {
-      const value = values[index]
-      if (value > prior) positiveDays += 1
-      else if (value < prior) negativeDays += 1
-      peak = Math.max(peak, value)
-      if (peak > 0) maxDrawdown = Math.min(maxDrawdown, value / peak - 1)
-      prior = value
-    }
+      for (const index of indices) {
+        const value = values[index]
+        if (value > prior) positiveDays += 1
+        else if (value < prior) negativeDays += 1
+        peak = Math.max(peak, value)
+        if (peak > 0) maxDrawdown = Math.max(maxDrawdown, 1 - value / peak)
+        prior = value
+      }
 
-    const lastValue = values[indices[indices.length - 1]]
-    const yearlyReturn = baseline > 0 ? lastValue / baseline - 1 : null
-    return {
-      period: year,
-      return: formatPercent(yearlyReturn),
-      max_drawdown: formatDrawdown(maxDrawdown),
-      day_count: formatInteger(indices.length),
-      positive_days: formatInteger(positiveDays),
-      negative_days: formatInteger(negativeDays),
-    }
-  })
+      const lastValue = values[indices[indices.length - 1]]
+      const yearlyReturn = baseline > 0 ? lastValue / baseline - 1 : null
+      previousValue = lastValue
+      return {
+        period: year,
+        return: formatPercent(yearlyReturn),
+        max_drawdown: formatDrawdown(maxDrawdown),
+        day_count: formatInteger(indices.length),
+        positive_days: formatInteger(positiveDays),
+        negative_days: formatInteger(negativeDays),
+      }
+    })
 })
 const scoreComponentRows = computed<TableRow[]>(() => {
   const components = analysis.value?.score?.components ?? {}
@@ -1485,6 +1494,7 @@ async function rerunCurrentStrategy() {
     const response = await startBacktestRun({ names: [props.name] })
     if (response.ok) {
       accepted = true
+      beginDetailBacktestTracking(response.data?.progress)
       backtestActionMessage.value = '回测任务已提交，正在等待执行结果。'
       ensureDetailBacktestPolling()
       await pollDetailBacktestStatus()
@@ -1493,6 +1503,7 @@ async function rerunCurrentStrategy() {
     if (response.status === 409 && response.data?.progress) {
       accepted = true
       const progress = response.data.progress
+      beginDetailBacktestTracking(progress)
       const current = String(progress.current || '').trim()
       backtestActionMessage.value = current
         ? `已有回测任务在运行，正在跟踪：${current}`
@@ -1541,6 +1552,44 @@ function isSuccessfulBacktestResult(result: BacktestRunResult): boolean {
   return status === 'completed' || status === 'cached' || status === 'no_signal'
 }
 
+function detailBacktestResultKey(result: BacktestRunResult, index: number): string {
+  return [
+    index,
+    String(result.name || result.module || '').trim(),
+    String(result.status || '').trim().toLowerCase(),
+    String(result.duration_sec ?? ''),
+    String(result.error || '').trim(),
+  ].join('|')
+}
+
+function beginDetailBacktestTracking(progress?: BacktestProgress | null) {
+  detailBacktestTrackingActive = true
+  trackedDetailBacktestTaskId = String(progress?.task_id || '').trim()
+  handledDetailBacktestResultKeys.clear()
+  loadedDetailBacktestResultKeys.clear()
+}
+
+function collectNewDetailBacktestResults(progress: BacktestProgress): Array<{ result: BacktestRunResult; key: string }> {
+  const taskId = String(progress.task_id || '').trim()
+  if (taskId && trackedDetailBacktestTaskId && taskId !== trackedDetailBacktestTaskId) {
+    trackedDetailBacktestTaskId = taskId
+    handledDetailBacktestResultKeys.clear()
+    loadedDetailBacktestResultKeys.clear()
+  } else if (taskId && !trackedDetailBacktestTaskId) {
+    trackedDetailBacktestTaskId = taskId
+  }
+
+  const results = Array.isArray(progress.results) ? progress.results : []
+  const fresh: Array<{ result: BacktestRunResult; key: string }> = []
+  results.forEach((result, index) => {
+    const key = detailBacktestResultKey(result, index)
+    if (handledDetailBacktestResultKeys.has(key)) return
+    handledDetailBacktestResultKeys.add(key)
+    fresh.push({ result, key })
+  })
+  return fresh
+}
+
 function detailBacktestErrorMessage(result: BacktestRunResult): string {
   const errorText = String(result.error || '').trim()
   if (errorText) return errorText
@@ -1549,8 +1598,39 @@ function detailBacktestErrorMessage(result: BacktestRunResult): string {
     : '回测执行失败，任务未生成可用结果。'
 }
 
+function setDetailBacktestResultMessage(result: BacktestRunResult) {
+  if (isFailedBacktestResult(result)) {
+    backtestActionMessage.value = `回测失败：${detailBacktestErrorMessage(result)}`
+    return
+  }
+
+  if (!isSuccessfulBacktestResult(result)) {
+    const status = String(result.status || '').trim() || '未知状态'
+    backtestActionMessage.value = `回测任务已结束，但未确认成功：${status}`
+    return
+  }
+
+  const noSignal = String(result.status || '').trim().toLowerCase() === 'no_signal'
+  backtestActionMessage.value = noSignal
+    ? (error.value
+      ? '回测完成，但未产生交易信号，因此没有可展示的新结果。'
+      : '回测完成，当前区间未产生交易信号。')
+    : (error.value
+      ? '回测已完成，但最新结果加载失败，请使用“重新加载”重试。'
+      : '已加载最新回测结果。')
+}
+
+async function refreshDetailBacktestResult(result: BacktestRunResult, key: string) {
+  if (!isFailedBacktestResult(result) && !isSuccessfulBacktestResult(result)) return
+  backtestActionMessage.value = '回测已完成，正在刷新结果。'
+  await loadPage()
+  if (!error.value) loadedDetailBacktestResultKeys.add(key)
+  setDetailBacktestResultMessage(result)
+}
+
 async function finishDetailBacktest(progress: BacktestProgress) {
   stopDetailBacktestPolling()
+  detailBacktestTrackingActive = false
   backtestActionPending.value = false
 
   if (progress.cancelled) {
@@ -1562,7 +1642,8 @@ async function finishDetailBacktest(progress: BacktestProgress) {
   }
 
   const results = Array.isArray(progress.results) ? progress.results : []
-  const currentResult = results.find(result => String(result.name || '').trim() === props.name)
+  const currentIndex = results.findIndex(result => String(result.name || '').trim() === props.name)
+  const currentResult = currentIndex >= 0 ? results[currentIndex] : undefined
   if (!currentResult) {
     backtestActionMessage.value = results.length
       ? '运行中的回测任务已结束，但该任务不包含当前策略。'
@@ -1570,29 +1651,12 @@ async function finishDetailBacktest(progress: BacktestProgress) {
     return
   }
 
-  if (isFailedBacktestResult(currentResult)) {
-    backtestActionMessage.value = `回测失败：${detailBacktestErrorMessage(currentResult)}`
+  const key = detailBacktestResultKey(currentResult, currentIndex)
+  if (!loadedDetailBacktestResultKeys.has(key)) {
+    await refreshDetailBacktestResult(currentResult, key)
     return
   }
-
-  if (!isSuccessfulBacktestResult(currentResult)) {
-    const status = String(currentResult.status || '').trim() || '未知状态'
-    backtestActionMessage.value = `回测任务已结束，但未确认成功：${status}`
-    return
-  }
-
-  const noSignal = String(currentResult.status || '').trim().toLowerCase() === 'no_signal'
-  backtestActionMessage.value = '回测已完成，正在刷新结果。'
-  await loadPage()
-  if (noSignal) {
-    backtestActionMessage.value = error.value
-      ? '回测完成，但未产生交易信号，因此没有可展示的新结果。'
-      : '回测完成，当前区间未产生交易信号。'
-    return
-  }
-  backtestActionMessage.value = error.value
-    ? '回测已完成，但最新结果加载失败，请使用“重新加载”重试。'
-    : '已加载最新回测结果。'
+  setDetailBacktestResultMessage(currentResult)
 }
 
 async function pollDetailBacktestStatus() {
@@ -1601,6 +1665,8 @@ async function pollDetailBacktestStatus() {
   try {
     const progress = await fetchBacktestStatus()
     if (progress.running) {
+      if (!detailBacktestTrackingActive) beginDetailBacktestTracking(progress)
+      const freshResults = collectNewDetailBacktestResults(progress)
       const completed = Number(progress.completed || 0)
       const total = Number(progress.total || 0)
       const current = String(progress.current || '').trim()
@@ -1608,8 +1674,12 @@ async function pollDetailBacktestStatus() {
       backtestActionMessage.value = current
         ? `回测中 ${completed}/${total}，当前 ${current}`
         : `回测中 ${completed}/${total}`
+      const currentResult = freshResults.find(({ result }) => String(result.name || '').trim() === props.name)
+      if (currentResult) await refreshDetailBacktestResult(currentResult.result, currentResult.key)
       return
     }
+    if (!detailBacktestTrackingActive) return
+    collectNewDetailBacktestResults(progress)
     await finishDetailBacktest(progress)
   } catch {
     backtestActionMessage.value = '回测状态同步失败，正在重试。'
@@ -1662,9 +1732,12 @@ function sliceNumberArrayEnd(values: number[] | undefined, endExclusive: number)
   return values.slice(0, endExclusive)
 }
 
-function computeCurveMetrics(payload: NetValuePayload | null): CurveMetricSnapshot {
+function computeCurveMetrics(
+  payload: NetValuePayload | null,
+  initialValue: number | null = null,
+): CurveMetricSnapshot {
   const values = Array.isArray(payload?.net_value)
-    ? payload.net_value.map(Number).filter(Number.isFinite)
+    ? payload.net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
     : []
   if (values.length < 2) {
     return {
@@ -1680,35 +1753,42 @@ function computeCurveMetrics(payload: NetValuePayload | null): CurveMetricSnapsh
 
   const first = values[0]
   const last = values[values.length - 1]
-  const cumReturn = first > 0 ? (last / first) - 1 : null
-  let peak = values[0]
+  const normalizedInitialValue = Number(initialValue)
+  const hasInitialValue = Number.isFinite(normalizedInitialValue) && normalizedInitialValue > 0
+  const baseline = hasInitialValue ? normalizedInitialValue : first
+  const cumReturn = baseline > 0 ? (last / baseline) - 1 : null
+  let peak = baseline
   let maxDrawdown = 0
   const dailyReturns: number[] = []
+  let previous = baseline
 
-  for (let index = 1; index < values.length; index += 1) {
-    const current = values[index]
-    const previous = values[index - 1]
+  for (const current of values) {
     if (current > peak) peak = current
     if (peak > 0) {
-      maxDrawdown = Math.min(maxDrawdown, (current / peak) - 1)
+      maxDrawdown = Math.max(maxDrawdown, 1 - (current / peak))
     }
     if (previous > 0) {
       const dailyReturn = (current / previous) - 1
       if (Number.isFinite(dailyReturn)) dailyReturns.push(dailyReturn)
     }
+    previous = current
   }
 
-  const annualReturn = first > 0 && last > 0
-    ? Math.pow(last / first, 252 / Math.max(1, values.length - 1)) - 1
+  const periodCount = hasInitialValue ? values.length : values.length - 1
+  const annualReturn = baseline > 0 && last > 0
+    ? Math.pow(last / baseline, TRADING_DAYS_PER_YEAR / Math.max(1, periodCount)) - 1
     : null
   const sharpe = computeAnnualizedSharpe(dailyReturns)
   const annVolatility = computeAnnualizedVolatility(dailyReturns)
   const sortino = computeAnnualizedSortino(dailyReturns)
   const benchmarkValues = Array.isArray(payload?.benchmark_net_value)
-    ? payload.benchmark_net_value.map(Number).filter(Number.isFinite)
+    ? payload.benchmark_net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
     : []
   const informationRatio = benchmarkValues.length === values.length
-    ? computeAnnualizedInformationRatio(dailyReturns, computeDailyReturns(benchmarkValues))
+    ? computeAnnualizedInformationRatio(
+      dailyReturns,
+      computeDailyReturns(benchmarkValues, hasInitialValue ? normalizedInitialValue : null),
+    )
     : null
 
   return {
@@ -1725,19 +1805,24 @@ function computeCurveMetrics(payload: NetValuePayload | null): CurveMetricSnapsh
 function computeAnnualizedSharpe(values: number[]): number | null {
   if (values.length < 2) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / (values.length - 1)
+  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
   const std = Math.sqrt(variance)
   if (!Number.isFinite(std) || std <= 0) return null
-  return (mean / std) * Math.sqrt(252)
+  return (mean / std) * Math.sqrt(TRADING_DAYS_PER_YEAR)
 }
 
-function computeDailyReturns(values: number[]): number[] {
+function computeDailyReturns(values: number[], initialValue: number | null = null): number[] {
   const returns: number[] = []
-  for (let index = 1; index < values.length; index += 1) {
-    const previous = values[index - 1]
-    if (previous <= 0) continue
-    const value = (values[index] / previous) - 1
-    if (Number.isFinite(value)) returns.push(value)
+  const normalizedInitialValue = Number(initialValue)
+  const hasInitialValue = Number.isFinite(normalizedInitialValue) && normalizedInitialValue > 0
+  let previous = hasInitialValue ? normalizedInitialValue : values[0]
+  const startIndex = hasInitialValue ? 0 : 1
+  for (let index = startIndex; index < values.length; index += 1) {
+    if (previous > 0) {
+      const value = (values[index] / previous) - 1
+      if (Number.isFinite(value)) returns.push(value)
+    }
+    previous = values[index]
   }
   return returns
 }
@@ -1745,8 +1830,8 @@ function computeDailyReturns(values: number[]): number[] {
 function computeAnnualizedVolatility(values: number[]): number | null {
   if (values.length < 2) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / (values.length - 1)
-  const volatility = Math.sqrt(variance) * Math.sqrt(252)
+  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
+  const volatility = Math.sqrt(variance) * Math.sqrt(TRADING_DAYS_PER_YEAR)
   return Number.isFinite(volatility) ? volatility : null
 }
 
@@ -1756,7 +1841,7 @@ function computeAnnualizedSortino(values: number[]): number | null {
   const downsideVariance = values.reduce((sum, value) => sum + (Math.min(0, value) ** 2), 0) / values.length
   const downsideDeviation = Math.sqrt(downsideVariance)
   if (!Number.isFinite(downsideDeviation) || downsideDeviation <= 0) return null
-  return (mean / downsideDeviation) * Math.sqrt(252)
+  return (mean / downsideDeviation) * Math.sqrt(TRADING_DAYS_PER_YEAR)
 }
 
 function computeAnnualizedInformationRatio(strategyReturns: number[], benchmarkReturns: number[]): number | null {
@@ -2920,7 +3005,7 @@ function buildReturnMetricNote(): string {
     const period = String(latest?.period || '').trim()
     return `${period || '最近月'} ${formatPercent(latest?.return)}`
   }
-  return `累计 ${formatPercent(entry.value.cum_return)}`
+  return `累计 ${formatPercent(fullMetricSnapshot.value.cum_return)}`
 }
 
 function buildDrawdownMetricNote(): string {
@@ -2958,6 +3043,11 @@ function formatDrawdown(value: unknown): string {
   const num = readNumber(value)
   if (num == null) return '-'
   return `-${(Math.abs(num) * 100).toFixed(2)}%`
+}
+
+function normalizeDrawdownValue(value: unknown): number | null {
+  const num = readNumber(value)
+  return num == null ? null : Math.abs(num)
 }
 
 function formatMoney(value: unknown): string {
@@ -3206,6 +3296,7 @@ function readRateValue(value: unknown): number | null {
             <NetValueChartPanel
               class="showcase-chart-panel"
               :data="visibleNetValue"
+              :baseline-value="activeRange === 'all' ? 1 : null"
               :focus-date="showcaseFocusDate"
               title="策略净值走势"
               :note="`${activeRangeOption.label} · ${visibleDateRangeText} · 策略、基准、超额与回撤。`"
@@ -3564,7 +3655,10 @@ function readRateValue(value: unknown): number | null {
               class="detail-primary-grid performance-secondary-grid detail-subsection-anchor"
               tabindex="-1"
             >
-              <DrawdownChartPanel :data="visibleNetValue" />
+              <DrawdownChartPanel
+                :data="visibleNetValue"
+                :baseline-value="activeRange === 'all' ? 1 : null"
+              />
 
               <TradeDistributionPanel
                 :trades="visibleTradeRecordsForDistribution"
@@ -3621,7 +3715,11 @@ function readRateValue(value: unknown): number | null {
               :model-value="expandedPanels.returnHeatmap"
               @update:model-value="setPanelExpanded('returnHeatmap', $event)"
             >
-              <ReturnHeatmapPanel :data="visibleNetValue" embedded />
+              <ReturnHeatmapPanel
+                :data="visibleNetValue"
+                :baseline-value="activeRange === 'all' ? 1 : null"
+                embedded
+              />
             </CollapsiblePanel>
 
             <CollapsiblePanel

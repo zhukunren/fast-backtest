@@ -1019,7 +1019,6 @@ def build_trade_segments(
     candidate_df: Optional[pd.DataFrame] = None,
     price_frames: dict[str, pd.DataFrame] | None = None,
     trade_days: Optional[pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame] = None,
-    trade_func=None,
     execution_policy=None,
     cfg=None,
     spec=None,

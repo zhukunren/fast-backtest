@@ -37,20 +37,12 @@ class AllocatorStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 class BrokerStrategy(BaseStrategy):
     STRATEGY_META = {
         "sort_spec": ["stock_code"],
         "portfolio_num_j": 1,
         "portfolio_num_i": 1,
     }
-
-    def trade_function(self, df):
-        return df
-
 
 @contextmanager
 def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str = "0", no_trade_day: str = "0"):
@@ -60,7 +52,6 @@ def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str 
             "RUN_QUIET": "1",
             "COMPUTE_METRICS": "0",
             "PLOT_NET_VALUE": "0",
-            "N_JOBS": "1",
             "STATE_MACHINE_JIT": "0",
             "NET_VALUE_JIT": "0",
             "CLEAR_OUTPUTS": "0",
@@ -139,7 +130,6 @@ def test_allocator_filters_window_end_signals_for_next_open():
                 price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
-                trade_func=lambda df: df,
                 execution_policy=policy,
                 cfg=cfg,
                 spec=spec,
@@ -194,7 +184,6 @@ def test_allocator_preserves_full_trade_window_for_next_open():
                 price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
-                trade_func=lambda df: df,
                 execution_policy=policy,
                 cfg=cfg,
                 spec=spec,
@@ -259,7 +248,6 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -368,7 +356,6 @@ def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=list(trade_days),
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -419,7 +406,6 @@ def test_allocator_forces_signal_close_exit_at_window_end_with_later_prices():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=list(trade_days),
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -490,4 +476,3 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
         assert result.orders_df.empty
         assert result.fills_df is not None
         assert result.fills_df.empty
-

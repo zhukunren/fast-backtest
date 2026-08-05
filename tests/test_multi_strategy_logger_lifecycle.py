@@ -65,7 +65,7 @@ def test_run_one_closes_owned_logger_exactly_once_on_all_result_paths(
     base_policy = get_execution_policy(base_cfg)
     out_root = tmp_path / "alpha"
     owned_logger = object()
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = object()
 
     def _load_descriptor(_module):
         if failure_phase == "descriptor":
@@ -141,7 +141,7 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
     base_policy = get_execution_policy(base_cfg)
     out_root = tmp_path / "alpha"
     owned_logger = object()
-    strategy = SimpleNamespace(trade_function=lambda df: df)
+    strategy = object()
     descriptor = _descriptor(strategy)
 
     class _InvalidResult:

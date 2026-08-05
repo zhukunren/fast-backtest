@@ -12,7 +12,7 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_metric, log_warn
 from core.output_utils import should_write_outputs
-from strategies.protocol import StrategyLike, TradeFunction
+from strategies.protocol import StrategyLike
 
 from backtest.context import BacktestContext, create_backtest_context
 from backtest.decisions import DecisionIdentity, MarketDataView, SignalDecision, SignalDecisionArtifacts
@@ -44,7 +44,7 @@ from backtest.result import (
     compute_curve_metrics,
 )
 
-from .signal_pipeline import SignalDecisionPipeline, _validate_panel_only_context
+from .signal_pipeline import SignalDecisionPipeline, validate_panel_signal_context
 from .timing import StageTimer
 
 
@@ -99,12 +99,10 @@ class BacktestOrchestrator:
         ctx: BacktestContext,
         start_time: str,
         end_time: str,
-        trade_func: TradeFunction | None,
     ) -> None:
         self.ctx = ctx
         self.start_time = start_time
         self.end_time = end_time
-        self.trade_func = trade_func
         self.cfg = ctx.cfg
         self.mode = str(getattr(self.cfg.run, "run_mode", "curve") or "curve").strip().lower()
         self.engine_id = str(getattr(self.cfg.portfolio, "engine", "legacy") or "legacy").strip().lower()
@@ -119,6 +117,13 @@ class BacktestOrchestrator:
         if self.mode not in {"single", "curve", "assess"}:
             raise DataValidationError(f"unsupported run mode: {self.mode!r}")
         if self.mode == "single":
+            strategy = self.ctx.strategy
+            if self.ctx.spec is None or not callable(
+                getattr(strategy, "build_single_signals", None)
+            ):
+                raise DataValidationError(
+                    "single run requires strategy spec and callable build_single_signals"
+                )
             return
         registration = engine_registration(self.engine_id)
         self._engine_registration = registration
@@ -129,10 +134,8 @@ class BacktestOrchestrator:
             raise DataValidationError("portfolio engine requires explicit risk policy")
         if registration.requires_strategy and self.ctx.spec is None:
             raise DataValidationError("signal portfolio engine requires explicit strategy spec")
-        if registration.requires_strategy and self.trade_func is None:
-            if self.mode != "curve" or registration.decision_kind != "signal":
-                raise DataValidationError("signal run requires explicit trade function")
-            _validate_panel_only_context(self.ctx)
+        if registration.requires_strategy:
+            validate_panel_signal_context(self.ctx)
 
     def run(self) -> RunResult:
         started_at = time.time()
@@ -194,14 +197,13 @@ class BacktestOrchestrator:
     def _run_single(self) -> RunResult:
         from backtest.single_runner import run_single_stock
 
-        if self.ctx.spec is None or self.trade_func is None:
-            raise DataValidationError("single run requires strategy spec and trade function")
+        if self.ctx.spec is None:
+            raise DataValidationError("single run requires strategy spec")
         frame = run_single_stock(
             cfg=self.cfg,
             spec=self.ctx.spec,
             start_time=self.start_time,
             end_time=self.end_time,
-            trade_func=self.trade_func,
             strategy=self.ctx.strategy,
             execution_policy=self.ctx.execution_policy,
             logger=self.logger,
@@ -382,7 +384,6 @@ class BacktestOrchestrator:
             ctx=self.ctx,
             start_time=self.start_time,
             end_time=self.end_time,
-            trade_func=self.trade_func,
             timer=self.timer,
         )
         return pipeline.run(
@@ -549,7 +550,6 @@ class BacktestOrchestrator:
 def run_backtest(
     start_time: str,
     end_time: str,
-    trade_func: TradeFunction | None,
     *,
     cfg,
     spec,
@@ -582,7 +582,7 @@ def run_backtest(
         run_id=run_id,
         defer_artifact_publish=defer_artifact_publish,
     )
-    orchestrator = BacktestOrchestrator(ctx=ctx, start_time=start_time, end_time=end_time, trade_func=trade_func)
+    orchestrator = BacktestOrchestrator(ctx=ctx, start_time=start_time, end_time=end_time)
     return orchestrator.run()
 
 

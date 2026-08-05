@@ -76,7 +76,6 @@ def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Pa
     result = build_all_trade_segments(
         signal_df,
         price_frames=price_frames,
-        trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
             sell_timing="signal_close",
@@ -133,7 +132,6 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
     result = build_all_trade_segments(
         signal_df,
         price_frames=price_frames,
-        trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="signal_close",
             sell_timing="signal_close",
@@ -180,7 +178,6 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
     result = build_all_trade_segments(
         signal_df,
         price_frames=price_frames,
-        trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
             sell_timing="signal_close",
@@ -229,7 +226,6 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
     result = build_all_trade_segments(
         signal_df,
         price_frames=price_frames,
-        trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
             sell_timing="signal_close",

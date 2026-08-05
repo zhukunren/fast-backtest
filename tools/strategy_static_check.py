@@ -1,4 +1,4 @@
-"""Compatibility CLI for the strategy static-analysis library."""
+"""CLI entry point for strategy static analysis."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import strategies.static_check as _implementation
-
-build_arg_parser = _implementation.build_arg_parser
-check_strategy_files = _implementation.check_strategy_files
-check_strategy_source = _implementation.check_strategy_source
-main = _implementation.main
+from strategies.static_check import (
+    build_arg_parser,
+    check_strategy_files,
+    check_strategy_source,
+    main,
+)
 
 __all__ = [
     "build_arg_parser",
@@ -22,12 +22,5 @@ __all__ = [
     "check_strategy_source",
     "main",
 ]
-
-
-def __getattr__(name: str):
-    """Keep private helper access working during the compatibility window."""
-    return getattr(_implementation, name)
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

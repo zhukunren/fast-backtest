@@ -49,11 +49,13 @@ const props = withDefaults(defineProps<{
   showControls?: boolean
   showDataZoom?: boolean
   variant?: ChartVariant
+  baselineValue?: number | null
 }>(), {
   title: '净值走势图',
   showControls: true,
   showDataZoom: true,
   variant: 'default',
+  baselineValue: null,
 })
 
 const emit = defineEmits<{
@@ -106,7 +108,11 @@ const chartData = computed(() => {
 })
 
 const hasChartData = computed(() => chartData.value.dates.length > 0)
-const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values))
+const chartBaselineValue = computed(() => {
+  const value = Number(props.baselineValue)
+  return Number.isFinite(value) && value > 0 ? value : null
+})
+const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values, chartBaselineValue.value))
 const chartPalette = computed(() => props.variant === 'workbench'
   ? {
       strategy: '#dc2626',
@@ -144,8 +150,9 @@ const chartAriaLabel = computed(() => {
   if (!dates.length || !values.length) return `${props.title}，暂无可用净值数据。`
   const firstValue = Number(values[0])
   const latestValue = Number(values[values.length - 1])
-  const periodReturn = firstValue > 0 && Number.isFinite(latestValue)
-    ? (latestValue / firstValue) - 1
+  const returnBaseline = chartBaselineValue.value ?? firstValue
+  const periodReturn = returnBaseline > 0 && Number.isFinite(latestValue)
+    ? (latestValue / returnBaseline) - 1
     : null
   const maximumDrawdown = drawdownValues.value.length
     ? Math.min(...drawdownValues.value.filter(Number.isFinite))
@@ -160,6 +167,11 @@ const chartAriaLabel = computed(() => {
 })
 
 watch(chartData, async () => {
+  await nextTick()
+  renderChart()
+})
+
+watch(chartBaselineValue, async () => {
   await nextTick()
   renderChart()
 })
@@ -242,7 +254,7 @@ function buildOption(): EChartsOption {
         silent: true,
         symbol: 'none',
         lineStyle: { color: 'rgba(132, 148, 168, 0.5)', type: 'dashed' },
-        label: { color: '#8494a8', formatter: isWorkbench ? '0%' : '1.00' },
+        label: { color: '#8494a8', formatter: '1.00' },
         data: [{ yAxis: 1 }],
       },
     },
@@ -365,7 +377,7 @@ function buildOption(): EChartsOption {
       valueFormatter: (value: unknown) => {
         const num = Number(value)
         if (!Number.isFinite(num)) return '-'
-        return isWorkbench ? `${((num - 1) * 100).toFixed(2)}%` : num.toFixed(4)
+        return num.toFixed(4)
       },
       position: (point, _params, _dom, _rect, size) => {
         const [x, y] = point as number[]
@@ -464,8 +476,8 @@ function buildTimingMarkAreaData(regions: TimingRegion[], dates: string[]) {
   })
 }
 
-function buildDrawdownValues(values: number[]): number[] {
-  let peak = Number.NEGATIVE_INFINITY
+function buildDrawdownValues(values: number[], initialValue: number | null = null): number[] {
+  let peak = initialValue != null && initialValue > 0 ? initialValue : Number.NEGATIVE_INFINITY
   return values.map(rawValue => {
     const value = Number(rawValue)
     if (!Number.isFinite(value)) return 0
@@ -578,9 +590,7 @@ function buildChartYAxis(range: IndexRange | null = null) {
     axisPointer: props.variant === 'workbench' ? { label: { show: false } } : undefined,
     axisLabel: {
       color: '#8494a8',
-      formatter: (value: number) => props.variant === 'workbench'
-        ? `${Math.round((Number(value) - 1) * 100).toLocaleString('zh-CN')}%`
-        : Number(value).toFixed(2),
+      formatter: (value: number) => Number(value).toFixed(2),
     },
     splitLine: { lineStyle: { color: '#edf2f8' } },
   }
@@ -645,14 +655,14 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
       label: '策略净值',
       value: chartData.value.values[index],
       color: palette.strategy,
-      formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+      formatter: (value: number) => value.toFixed(4),
     },
     ...(chartData.value.benchmarkValues.length
       ? [{
           label: chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, ''),
           value: chartData.value.benchmarkValues[index],
           color: palette.benchmark,
-          formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+          formatter: (value: number) => value.toFixed(4),
         }]
       : []),
     ...(chartData.value.excessValues.length
@@ -660,7 +670,7 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
           label: '超额曲线',
           value: chartData.value.excessValues[index],
           color: palette.excess,
-          formatter: (value: number) => `${((value - 1) * 100).toFixed(2)}%`,
+          formatter: (value: number) => value.toFixed(4),
         }]
       : []),
     {

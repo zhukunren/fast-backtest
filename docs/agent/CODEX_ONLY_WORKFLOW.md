@@ -32,7 +32,6 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.<name> `
   --start-time <yyyymmdd> `
   --end-time <yyyymmdd> `
-  --n-jobs auto `
   [固定参数]
 ```
 
@@ -61,7 +60,7 @@ TopN、现金、持仓、费用、组合风控和 NAV。
 `strategy_library/validated/` 或 `strategy_library/builtin/` 仍遵守现有人工审批边界。
 
 `codex_strategy.py` 面向可信本地 Codex：它在独立 `python -I` 进程中运行底层 worker，保留超时和
-输出隔离，并将 `--n-jobs auto` 交给现有并行路径。它不是不可信代码沙箱。
+输出隔离。它不是不可信代码沙箱。
 
 ## 4. 引擎与可比性合同
 
@@ -107,7 +106,6 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.codex_momentum_001 `
   --start-time 20240102 `
   --end-time 20251231 `
-  --n-jobs auto `
   --campaign-id momentum_20260714 `
   --candidate-id c001 `
   --override portfolio.engine=legacy `
@@ -146,7 +144,6 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.codex_momentum_001 `
   --start-time 20240102 `
   --end-time 20251231 `
-  --n-jobs auto `
   --promotion
 
 python tools/codex_strategy.py validate `

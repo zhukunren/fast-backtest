@@ -8,7 +8,6 @@ import pytest
 
 from core.caching.price_data_cache import PriceDataCache
 from core.caching.runtime_cache import RuntimeCache, clear_runtime_cache, create_runtime_cache
-from core.caching.shared_price_cache import SharedPriceFrameCache
 
 
 pytestmark = pytest.mark.unit
@@ -97,20 +96,3 @@ def test_price_data_cache_frames_are_caller_owned_and_survive_runtime_cache_clea
 
     assert cache.available_codes() == {"AAA.SZ"}
     assert set(frames) == {"aaa.sz", "AAA.SZ"}
-
-
-def test_shared_price_frame_cache_cleanup_is_owner_scoped_and_idempotent() -> None:
-    cache = SharedPriceFrameCache.from_frames({"aaa.sz": _price_frame("aaa.sz")})
-    assert cache.available_codes() == {"AAA.SZ"}
-    assert cache.row_count("aaa.sz") == 3
-
-    sliced = cache.slice_df("AAA.SZ", "20240103", "20240103")
-    assert sliced is not None
-    assert sliced["close"].tolist() == [10.6]
-
-    cache.cleanup()
-    cache.cleanup()
-
-    assert cache.available_codes() == {"AAA.SZ"}
-    with pytest.raises(FileNotFoundError):
-        cache.slice_df("AAA.SZ", "20240103", "20240103")

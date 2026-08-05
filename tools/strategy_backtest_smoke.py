@@ -353,8 +353,8 @@ def _build_env(
         "DATA_MANIFEST_WRITE": "0",
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
-        "N_JOBS": "1",
-        "PRICE_PANEL_SOURCE": "off",
+        "PRICE_PANEL_SOURCE": "parquet",
+        "PRICE_PANEL_PATH": str((sample_dir / "panel.parquet").resolve()),
         "PRICE_L2_CACHE": "0",
         "PRICE_L2_WRITE": "0",
         "PRICE_L2_MYSQL_MODE": "off",
@@ -402,7 +402,8 @@ def _run_target_backtest(
                     "backtest.end_time": end,
                     "backtest.offset_days": 0,
                     "mysql.daily_fields": DAILY_FIELDS,
-                    "panel.source": "off",
+                    "panel.source": "parquet",
+                    "panel.path": str((fixture.sample_dir / "panel.parquet").resolve()),
                     "run.fast_pipeline": True,
                     "run.compute_metrics": True,
                     "run.plot_net_value": False,
@@ -412,7 +413,6 @@ def _run_target_backtest(
                     "run.check_trade_calendar": False,
                     "run.pydantic_validate": True,
                     "run.pydantic_validate_sample": 50,
-                    "joblib.n_jobs": 1,
                     "performance.state_machine_jit": False,
                     "performance.net_value_jit": False,
                     "portfolio.engine": "legacy",
@@ -430,7 +430,6 @@ def _run_target_backtest(
                         result = run_backtest(
                             start,
                             end,
-                            trade_func=strategy.trade_function,
                             cfg=cfg,
                             spec=spec,
                             execution_policy=execution_policy,
@@ -444,7 +443,6 @@ def _run_target_backtest(
                             result = run_backtest(
                                 start,
                                 end,
-                                trade_func=strategy.trade_function,
                                 cfg=cfg,
                                 spec=spec,
                                 execution_policy=execution_policy,
@@ -502,6 +500,8 @@ def run_strategy_smoke(
 
     try:
         fixture = prepare_smoke_fixture(sample_dir, stock_code=stock_code)
+        from tests_support.offline_smoke_support import build_sample_panel
+        build_sample_panel(sample_dir, sample_dir / "panel.parquet")
         results = [
             _run_target_backtest(
                 target,

@@ -45,7 +45,6 @@ def build_all_trade_segments(
     df: pd.DataFrame,
     *,
     price_frames: dict[str, pd.DataFrame] | None = None,
-    trade_func=None,
     execution_policy=None,
     ctx: BacktestContext | None = None,
     cfg=None,

@@ -87,6 +87,27 @@ describe('DrawdownChartPanel', () => {
     expect(chart.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('includes the explicit initial capital baseline in the drawdown series', async () => {
+    const chart = createChart()
+    chartApi.init.mockReturnValue(chart)
+    const wrapper = mount(DrawdownChartPanel, {
+      attachTo: document.body,
+      props: {
+        data: {
+          dates: ['2025-01-02', '2025-01-03'],
+          net_value: [0.99, 1.01],
+        },
+        baselineValue: 1,
+      },
+    })
+    await flushPromises()
+
+    const option = renderedOption(chart)
+    expect(option.series[0].data[0]).toBeCloseTo(-1)
+    expect(option.series[0].data[1]).toBe(0)
+    wrapper.unmount()
+  })
+
   it('fails closed for malformed data and recovers when valid data arrives', async () => {
     const chart = createChart()
     chartApi.init.mockReturnValue(chart)

@@ -4,8 +4,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.market_rank import (
-    attach_market_rank_columns,
-    build_market_rank_store,
+    attach_market_rank_columns_to_panel,
     build_market_rank_store_from_feature_panel,
 )
 from strategies.spec import get_strategy_spec
@@ -14,7 +13,6 @@ from strategy_library.generated.codex_post_burst_quiet_reclaim import (
     Strategy,
     build_panel_features,
     build_panel_signals,
-    trade_function,
 )
 
 
@@ -32,63 +30,41 @@ def _panel_fixture() -> pd.DataFrame:
         for idx, trade_date in enumerate(dates):
             close = base + idx * drift + np.sin(idx / 5.0) * wave
             open_price = close * (0.995 + (idx % 5) * 0.001)
-            high = max(open_price, close) * (1.010 + (idx % 3) * 0.001)
-            low = min(open_price, close) * (0.990 - (idx % 4) * 0.001)
+            volume = vol_base + idx * 1000.0
             rows.append(
                 {
                     "trade_date": trade_date,
                     "stock_code": code,
                     "open": open_price,
-                    "high": high,
-                    "low": low,
+                    "high": max(open_price, close) * (1.010 + (idx % 3) * 0.001),
+                    "low": min(open_price, close) * (0.990 - (idx % 4) * 0.001),
                     "close": close,
-                    "volume": vol_base + idx * 1000.0,
-                    "amount": (vol_base + idx * 1000.0) * close / 1000.0,
+                    "volume": volume,
+                    "amount": volume * close / 1000.0,
                 }
             )
     return pd.DataFrame(rows)
 
 
-def _price_cache(panel: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    return {
-        str(code): group.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        for code, group in panel.groupby("stock_code", sort=False)
-    }
-
-
-def _assert_breadth_matches_panel(store, panel_features: pd.DataFrame, raw_panel: pd.DataFrame) -> None:
-    for code, raw in _price_cache(raw_panel).items():
-        injected = attach_market_rank_columns(raw, stock_code=code, rank_store=store)
-        expected = (
-            panel_features.loc[panel_features["stock_code"].eq(code), ["trade_date", *BREADTH_COLUMNS]]
-            .sort_values("trade_date", kind="mergesort")
-            .reset_index(drop=True)
-        )
-        actual = injected.loc[:, ["trade_date", *BREADTH_COLUMNS]].reset_index(drop=True)
-        pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
-        for col in BREADTH_COLUMNS:
-            np.testing.assert_allclose(
-                actual[col].to_numpy(dtype=float),
-                expected[col].to_numpy(dtype=float),
-                rtol=1e-12,
-                atol=1e-12,
-                equal_nan=True,
-            )
-
-
-def test_post_burst_market_aggregate_store_matches_panel_breadth_from_feature_panel() -> None:
-    panel = _panel_fixture()
-    panel_features = build_panel_features(panel)
+def _ranked_panel() -> tuple[pd.DataFrame, object]:
+    panel_features = build_panel_features(_panel_fixture())
     spec = get_strategy_spec(module=Strategy)
-
     store = build_market_rank_store_from_feature_panel(
         feature_panel=panel_features,
-        stock_code_list=tuple(_price_cache(panel).keys()),
+        stock_code_list=panel_features["stock_code"].drop_duplicates().tolist(),
         spec=spec,
     )
-
     assert store is not None
-    assert tuple(spec.feature_col for spec in store.rank_specs) == ("pbqr_score_xs", "burst_score_xs")
+    return attach_market_rank_columns_to_panel(panel_features, rank_store=store), store
+
+
+def test_post_burst_panel_rank_store_produces_declared_features() -> None:
+    ranked, store = _ranked_panel()
+
+    assert tuple(item.feature_col for item in store.rank_specs) == (
+        "pbqr_score_xs",
+        "burst_score_xs",
+    )
     assert store.rank_output_cols == (
         "pbqr_rank",
         "pbqr_pct_rank",
@@ -99,58 +75,31 @@ def test_post_burst_market_aggregate_store_matches_panel_breadth_from_feature_pa
     )
     assert store.aggregate_output_cols == BREADTH_COLUMNS
     for col in MARKET_FEATURE_SOURCE_COLUMNS:
-        assert col in panel_features.columns
-    _assert_breadth_matches_panel(store, panel_features, panel)
+        assert col in ranked.columns
 
 
-def test_post_burst_source_off_market_aggregate_store_matches_panel_breadth() -> None:
-    panel = _panel_fixture()
-    panel_features = build_panel_features(panel)
-    spec = get_strategy_spec(module=Strategy)
+def test_post_burst_ranked_breadth_matches_panel_features() -> None:
+    raw_features = build_panel_features(_panel_fixture())
+    ranked, _store = _ranked_panel()
 
-    store = build_market_rank_store(
-        stock_code_list=tuple(_price_cache(panel).keys()),
-        start_time_read="20240102",
-        end_time_read="20240530",
-        strategy=Strategy,
-        spec=spec,
-        cfg=None,
-        price_cache=_price_cache(panel),
-    )
-
-    assert store is not None
-    _assert_breadth_matches_panel(store, panel_features, panel)
-
-
-def test_post_burst_panel_signals_match_single_stock_with_injected_breadth() -> None:
-    panel = _panel_fixture()
-    panel_features = build_panel_features(panel)
-    panel_signals = build_panel_signals(panel_features)
-    spec = get_strategy_spec(module=Strategy)
-    store = build_market_rank_store_from_feature_panel(
-        feature_panel=panel_features,
-        stock_code_list=tuple(_price_cache(panel).keys()),
-        spec=spec,
-    )
-
-    for code, raw in _price_cache(panel).items():
-        injected = attach_market_rank_columns(raw, stock_code=code, rank_store=store)
-        expected = (
-            panel_signals.loc[
-                panel_signals["stock_code"].eq(code),
-                ["trade_date", "buy_signal_raw", "sell_signal_raw", "score"],
-            ]
-            .sort_values("trade_date", kind="mergesort")
-            .reset_index(drop=True)
-        )
-        actual = trade_function(injected).loc[:, ["trade_date", "buy_signal_raw", "sell_signal_raw", "score"]]
-        pd.testing.assert_series_equal(actual["trade_date"], expected["trade_date"], check_names=False)
-        assert actual["buy_signal_raw"].tolist() == expected["buy_signal_raw"].tolist()
-        assert actual["sell_signal_raw"].tolist() == expected["sell_signal_raw"].tolist()
+    expected = raw_features.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    actual = ranked.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    for col in BREADTH_COLUMNS:
         np.testing.assert_allclose(
-            actual["score"].to_numpy(dtype=float),
-            expected["score"].to_numpy(dtype=float),
+            actual[col].to_numpy(dtype=float),
+            expected[col].to_numpy(dtype=float),
             rtol=1e-12,
             atol=1e-12,
             equal_nan=True,
         )
+
+
+def test_post_burst_panel_signals_are_deterministic() -> None:
+    ranked, _store = _ranked_panel()
+
+    first = build_panel_signals(ranked)
+    second = build_panel_signals(ranked)
+
+    pd.testing.assert_frame_equal(first, second)
+    assert not first.duplicated(["trade_date", "stock_code"]).any()
+    assert {"buy_signal_raw", "sell_signal_raw", "score", "direction"}.issubset(first.columns)

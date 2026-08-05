@@ -1,22 +1,24 @@
-"""AI_STRATEGY_CONTRACT
+"""REFERENCE_ONLY: formula-bearing rule strategy and runtime regression fixture.
 
 Runnable rule-first reference strategy for V1 daily TopN backtests.
 
-AUTHORING_ENTRYPOINT:
-- Generate real candidates with `python tools/codex_strategy.py scaffold` after
-  querying `python tools/codex_strategy.py capabilities`.
-- This module deliberately contains a complete example for runtime regression;
-  its indicators, hypothesis, and dates are reference values, not defaults to copy.
+AUTHORING_STATUS:
+- `strategies/templates/iterative_template.py` is the unique default entrypoint.
+- This module deliberately contains a complete example for runtime regression.
+  Its indicators, hypothesis, dates, and section boundaries are references, not
+  defaults or restrictions to copy.
+- Capabilities, fields, scaffold, and check are optional discovery/diagnostic
+  tools. An ordinary OHLCV strategy does not need to run them before backtesting.
 
-AI_EDITABLE_LAYOUT: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing
+REFERENCE_NAVIGATION: feature_engine, market_feature_sources, entry_exit_rules, priority_score, index_timing, board_timing
 
 SCOPE:
 - This template is for V1 daily TopN stock strategies.
 - Strategy files generate features, buy candidates, sell intents, and sortable
   priority columns. The engine owns execution, holdings, costs, risk controls,
   TopN allocation, A-share trading rules, and NAV.
-- Codex may read the whole repository and all run artifacts. This template is a
-  high-signal starting point, not a closed interface.
+- Codex may read the whole repository and all run artifacts. This module is a
+  high-signal reference, not a closed interface or required starting point.
 
 CAPABILITY_FREEDOM:
 - Every formula and indicator below is replaceable example scaffolding, not a
@@ -28,8 +30,9 @@ CAPABILITY_FREEDOM:
   project APIs or installed libraries for any causal and reproducible
   computation, including custom indicators, statistics, models, state or
   sequence rules, and event logic.
-- The standard per-stock hooks are not the capability ceiling. Use expert
-  factory or full-panel hooks when they fit the strategy.
+- The standard per-stock hooks are not the capability ceiling. Use
+  `scaffold --profile panel` or direct full-panel public hooks when whole-market
+  vectorization or cross-stock computation materially helps.
 - Research tools belong in the authoring and analysis workflow.
 - Do not launch CLIs or subprocesses or perform external writes from per-symbol
   or panel hot-path hooks.
@@ -56,15 +59,15 @@ CAPABILITY_MAP:
   buy_cond=True means "eligible candidate"; score only ranks same-day
   candidates for TopN selection and is not a position weight.
 - Full-panel expert hooks:
-  TemplateRuntime.create_strategy_class() can expose build_panel_features() and
-  build_panel_signals() for causal whole-market vectorization. Codex may inspect
-  strategies/API.md and engine panel tests before using them. Strategy modules
-  import author-facing tools only from strategies.api. Panel signal hooks should call
-  strategies.api.finalize_signals() with aligned boolean conditions;
-  the standard hooks remain the simpler default.
+  `strategies.api.create_strategy_class()` can expose direct
+  build_panel_features() and build_panel_signals() hooks for causal whole-market
+  vectorization. Codex may inspect strategies/API.md and engine panel tests before
+  using them. Panel signal hooks should call strategies.api.finalize_signals()
+  with aligned boolean conditions; the standard per-stock hooks plus
+  TemplateRuntime remain the simpler default.
 
-TOOL_MAP (common entry points, not a whitelist):
-- codex_strategy.py capabilities/scaffold/check: discover, generate, and gate candidates.
+TOOL_MAP (optional common entry points, not a whitelist or prerequisite):
+- codex_strategy.py fields/capabilities/scaffold/check: inspect, generate, and diagnose.
 - codex_strategy.py backtest/validate: canonical trusted-local execution entry.
 - codex_campaign.py: optional candidate/campaign state and shortlist tooling.
 - strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
@@ -103,7 +106,7 @@ from strategies.api import create_template_runtime
 #   Requires at least one market_rank_specs or market_aggregate_specs entry.
 #   market_feature_sources() must generate every declared feature_col/source_col.
 #   The framework builds the full market panel, then injects rank/pct/count and
-#   market_* aggregate columns back into trade_function().
+#   market_* aggregate columns back into build_panel_signals().
 # - market_rank_specs:
 #   Cross-sectional rank contract. feature_col should normally be mf_* and must
 #   not be the final TopN score. Use pct_col in rules when "top x%" matters.
@@ -111,7 +114,7 @@ from strategies.api import create_template_runtime
 #   Market breadth contract. source_col is a per-stock mf_* numeric/boolean
 #   source; output_col is the per-date market_* aggregate injected later.
 # - market_feature_passthrough_cols:
-#   Extra mf_* columns copied from market_feature_sources() into trade_function()
+#   Extra mf_* columns copied from market_feature_sources() into build_panel_signals()
 #   without rank or aggregation.
 # - use_index_timing:
 #   Enables build_index_timing_signal(index_df). The framework filters new buys
@@ -122,9 +125,10 @@ from strategies.api import create_template_runtime
 # - risk_control:
 #   Engine-level new-position scaling. Do not implement cash, holdings, or NAV
 #   state inside this strategy template. Query nav_risk/drawdown_risk with
-#   `codex_strategy.py capabilities --id ...` for all thresholds and ratios;
+#   `codex_strategy.py capabilities --runtime v1 --id ...` for thresholds and ratios;
 #   parsing truth remains in the strategies.api contract implementation.
 STRATEGY_META = {
+    "execution_mode": "panel",
     "name": "template_rule_first_topn",
     "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
@@ -155,7 +159,7 @@ STRATEGY_META = {
     # Market breadth example:
     # [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
     "market_aggregate_specs": [],
-    # Extra mf_* columns to inject unchanged into trade_function.
+    # Extra mf_* columns to inject unchanged into build_panel_signals.
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "index_code": "399006.SZ",
@@ -196,7 +200,7 @@ STRATEGY_LIMITS = {}
 
 
 def _declared_market_feature_columns() -> list[str]:
-    """Return market feature columns that build_market_features_hook must expose."""
+    """Return market feature columns that build_panel_feature_sources must expose."""
     rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
     if isinstance(rank_specs, dict):
         rank_specs = [rank_specs]
@@ -256,7 +260,6 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     the fixed runtime. Keep this function vectorized; it may run for many
     symbols during search.
     """
-    # AI_EDIT_TASK: feature_engine
     # Input: one stock, sorted by trade_date, no portfolio state.
     # Output: time-series features and intermediate columns.
     # Allowed: rolling/shift/pct_change with non-negative windows, optional
@@ -265,7 +268,6 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     # installed libraries, indicators, statistics, and model features are allowed.
     # Forbidden: buy_cond/sell_cond, final signal columns, cross-sectional
     # groupby rank, cash/holding state, or future data.
-    # <editable id="feature_engine">
     df["ret_1"] = df["close"].pct_change(1)
     df["momentum_20"] = df["close"].pct_change(20)
     df["momentum_60"] = df["close"].pct_change(60)
@@ -281,7 +283,6 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
         df["moneyflow_5"] = net_mf.rolling(5, min_periods=5).sum()
     else:
         df["moneyflow_5"] = 0.0
-    # </editable>
     return df
 
 
@@ -292,7 +293,6 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     framework will stitch all stocks together by trade_date before computing
     ranks or aggregates.
     """
-    # AI_EDIT_TASK: market_feature_sources
     # Input: one stock, already passed through feature_engine().
     # Output: every market_rank_specs[].feature_col,
     # market_aggregate_specs[].source_col, and passthrough column declared in
@@ -301,7 +301,6 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     # breadth after stitching all stocks together by trade_date.
     # Forbidden: final score, buy_cond/sell_cond, standard signal columns, or
     # single-stock groupby("trade_date") cross-sectional calculations.
-    # <editable id="market_feature_sources">
     trend_quality = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
     momentum_quality = (0.6 * df["momentum_20"] + 0.4 * df["momentum_60"]).replace(
         [np.inf, -np.inf],
@@ -320,11 +319,10 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     ret_1 = pd.to_numeric(df["ret_1"], errors="coerce")
     df["mf_is_up"] = (ret_1 > 0).where(ret_1.notna(), np.nan).astype(float)
     df["mf_is_strong"] = (ret_1 >= 0.03).where(ret_1.notna(), np.nan).astype(float)
-    # </editable>
     return df
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     df = feature_engine(df)
     df = market_feature_sources(df)
 
@@ -332,7 +330,7 @@ def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
     missing = [col for col in return_cols if col not in df.columns]
     if missing:
         raise ValueError(
-            "build_market_features_hook missing declared columns: "
+            "build_panel_feature_sources missing declared columns: "
             f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
         )
     return df.loc[:, return_cols].copy()
@@ -340,7 +338,6 @@ def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
 
 def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """Create buy/sell rules; directly generate a first-class rule output."""
-    # AI_EDIT_TASK: entry_exit_rules
     # Input: per-stock features plus optional injected market rank/breadth cols.
     # Output: bool Series buy_cond and sell_cond aligned to df.index.
     # Semantics: buy_cond is candidate eligibility, sell_cond is exit intent.
@@ -348,7 +345,6 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
     # Rules may use any causal indicator, event/state logic, statistical method,
     # or model output; they do not need to be derived from score.
     # End with fillna(False). Do not write standard signal columns directly.
-    # <editable id="entry_exit_rules">
     enough_history = df["ma60"].notna()
     tradable_volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0) > 0
     trend_ok = (df["ma20"] > df["ma60"]) & (df["close"] > df["ma20"])
@@ -373,14 +369,12 @@ def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
 
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
-    # </editable>
     return buy_cond, sell_cond, df
 
 
 def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
     """Create STRATEGY_META["sort_spec"] columns for same-day TopN priority."""
     _ = sell_cond
-    # AI_EDIT_TASK: priority_score
     # Input: features plus buy_cond/sell_cond from entry_exit_rules().
     # Output: numeric sortable columns referenced by STRATEGY_META["sort_spec"].
     # Semantics: score ranks candidates after buy_cond is true; it is not a signal state or weight.
@@ -388,7 +382,6 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     # Priority may be linear, nonlinear, rule-based, rank-based, or model-based;
     # it does not need to be normalized or share the entry-rule calculation.
     # Keep NaN handling explicit so non-candidates sort to the end.
-    # <editable id="priority_score">
     trend_score = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
     momentum_score = df["momentum_20"].clip(lower=-0.5, upper=0.8)
     liquidity_score = (df["volume_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
@@ -409,7 +402,6 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     candidate_mask = pd.Series(buy_cond, index=df.index).fillna(False)
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     df.loc[~candidate_mask, "score"] = -1e9
-    # </editable>
     return df
 
 
@@ -422,49 +414,42 @@ def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
     """Optional market-index timing hook; active only when use_index_timing=True."""
-    # AI_EDIT_TASK: index_timing
     # Input: index OHLCV sorted by trade_date. Active only when
     # STRATEGY_META["use_index_timing"] is True.
     # Output: bool Series aligned to index_df.index. The framework filters new
     # buys when False; existing positions are handled by the engine.
-    # <editable id="index_timing">
     ma60 = index_df["close"].rolling(60, min_periods=60).mean()
     signal = index_df["close"] >= ma60
-    # </editable>
     return signal.fillna(False)
 
 
 def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     """Optional board timing hook; active only when use_board_timing=True."""
-    # AI_EDIT_TASK: board_timing
     # Input: board-index OHLCV sorted by trade_date. Active only when
     # STRATEGY_META["use_board_timing"] is True.
     # Output: bool Series aligned to board_df.index. Configure board_index_codes
     # and require_board_member in STRATEGY_META to control board membership.
-    # <editable id="board_timing">
     ma20 = board_df["close"].rolling(20, min_periods=20).mean()
     ma60 = board_df["close"].rolling(60, min_periods=60).mean()
     signal = ma20 >= ma60
-    # </editable>
     return signal.fillna(False)
 
 
 _RUNTIME = create_template_runtime(
     strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
+    build_signal_frame=build_strategy_signals,
+    build_panel_feature_sources=build_panel_feature_sources,
     build_index_timing_signal=build_index_timing_signal,
     build_board_timing_signal=build_board_timing_signal,
 )
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    # AI_LOCKED_BLOCK: fixed runtime applies preprocessing and guardrails.
-    return _RUNTIME.trade_function(df)
+def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_features(df)
 
 
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
+def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_signals(df)
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -476,11 +461,11 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
 
 
 Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
     strategy_semantics=STRATEGY_SEMANTICS,
     strategy_description=STRATEGY_DESCRIPTION,
     strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

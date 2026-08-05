@@ -413,7 +413,6 @@ def test_strategy_author_modules_use_only_strategies_api() -> None:
         ROOT / "strategies" / "templates" / "factor_template.py",
         ROOT / "strategies" / "templates" / "iterative_template.py",
         ROOT / "strategies" / "templates" / "template.py",
-        ROOT / "strategies" / "templates" / "template_legacy_1268.py",
         *sorted(
             (ROOT / "strategies" / "templates" / "examples").rglob("*.py"),
             key=lambda path: str(path).casefold(),
@@ -433,18 +432,6 @@ def test_strategy_author_modules_use_only_strategies_api() -> None:
             violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
 
     assert violations == []
-
-
-def test_legacy_high_context_template_uses_no_project_internal_imports() -> None:
-    path = ROOT / "strategies" / "templates" / "template_legacy_1268.py"
-    internal_prefixes = ("core", "data", "backtest", "trading")
-    forbidden = sorted(
-        module
-        for module in _absolute_imported_modules(path)
-        if any(_module_matches_prefix(module, prefix) for prefix in internal_prefixes)
-    )
-
-    assert forbidden == []
 
 
 def test_main_project_code_has_no_static_research_imports():
@@ -906,27 +893,6 @@ print(json.dumps({
         "backtest.signal.processor": False,
         "backtest.single_runner": False,
         "strategies.spec": False,
-    }
-
-
-def test_offline_smoke_support_import_stays_lightweight() -> None:
-    payload = _run_python_json(
-        """
-import json
-import sys
-
-import tests_support.offline_smoke_support
-
-print(json.dumps({
-    "numpy": "numpy" in sys.modules,
-    "pandas": "pandas" in sys.modules,
-}))
-"""
-    )
-
-    assert payload == {
-        "numpy": False,
-        "pandas": False,
     }
 
 

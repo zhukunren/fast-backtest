@@ -155,7 +155,6 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
                 price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=dates,
-                trade_func=lambda df: df,
                 execution_policy=policy,
                 cfg=cfg,
                 spec=spec,

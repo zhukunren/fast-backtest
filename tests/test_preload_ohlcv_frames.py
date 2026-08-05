@@ -32,7 +32,7 @@ def _make_df(code: str) -> pd.DataFrame:
     )
 
 
-def test_preload_ohlcv_frames_skips_blank_and_duplicate_codes() -> None:
+def test_non_stock_preload_skips_blank_and_duplicate_codes() -> None:
     calls: list[str] = []
 
     def _fake_read(code: str, **kwargs) -> pd.DataFrame:
@@ -40,7 +40,11 @@ def test_preload_ohlcv_frames_skips_blank_and_duplicate_codes() -> None:
         return _make_df(code)
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
-        cache = preload_ohlcv_frames([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"], cfg=None)
+        cache = preload_ohlcv_frames(
+            [" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+            symbol_type="index",
+            cfg=None,
+        )
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
     assert list(cache) == ["AAA.SZ", "BBB.SZ"]
@@ -53,7 +57,7 @@ def test_iter_unique_nonempty_symbol_codes_preserves_first_seen_order() -> None:
     ) == ["AAA.SZ", "BBB.SZ"]
 
 
-def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled() -> None:
+def test_non_stock_preload_raises_missing_symbol_when_allow_missing_disabled() -> None:
     calls: list[str] = []
 
     def _fake_read(code: str, **kwargs) -> pd.DataFrame:
@@ -64,7 +68,12 @@ def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled(
 
     with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
         with pytest.raises(PriceDataError):
-            preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], allow_missing=False, cfg=None)
+            preload_ohlcv_frames(
+                ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
+                symbol_type="index",
+                allow_missing=False,
+                cfg=None,
+            )
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
 

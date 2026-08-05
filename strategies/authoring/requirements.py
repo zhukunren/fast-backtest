@@ -13,6 +13,8 @@ from .fields import BASE_INPUT_FIELDS, normalize_field_names, validate_declared_
 
 REQUIREMENTS_SCHEMA_VERSION = "1.0"
 FULL_PANEL_SOURCES = ("auto", "parquet", "summary_table")
+STANDARD_RUNTIME_ID = "v1"
+STANDARD_RUNTIME_CAPABILITIES = frozenset({"cross_section_transforms"})
 PANEL_EXECUTION_STAGES = (
     "parameter_resolution",
     "data_load",
@@ -22,7 +24,7 @@ PANEL_EXECUTION_STAGES = (
     "market_feature_injection",
     "cross_section_transforms",
     "panel_signals",
-    "per_stock_signals",
+    "single_signals",
     "signal_filters",
     "position_policy",
     "portfolio_construction",
@@ -50,6 +52,26 @@ class RuntimeEnvironment:
     available_auxiliary_datasets: frozenset[str] | None = None
     available_reference_symbols: frozenset[str] | None = None
     supported_capabilities: frozenset[str] = frozenset()
+
+    @classmethod
+    def standard_v1(
+        cls,
+        *,
+        panel_source: str | None = None,
+        overrides: Mapping[str, Any] | None = None,
+        available_input_columns: frozenset[str] | None = None,
+        available_auxiliary_datasets: frozenset[str] | None = None,
+        available_reference_symbols: frozenset[str] | None = None,
+    ) -> RuntimeEnvironment:
+        return cls(
+            engine=STANDARD_RUNTIME_ID,
+            panel_source=panel_source,
+            overrides=MappingProxyType(dict(overrides or {})),
+            available_input_columns=available_input_columns,
+            available_auxiliary_datasets=available_auxiliary_datasets,
+            available_reference_symbols=available_reference_symbols,
+            supported_capabilities=STANDARD_RUNTIME_CAPABILITIES,
+        )
 
     @classmethod
     def from_value(cls, value: RuntimeEnvironment | Mapping[str, Any] | None) -> RuntimeEnvironment | None:
@@ -94,6 +116,21 @@ class RuntimeEnvironment:
                 if str(item).strip()
             ),
         )
+
+
+def standard_runtime_payload(runtime_id: str = STANDARD_RUNTIME_ID) -> dict[str, Any]:
+    normalized = str(runtime_id or "").strip().casefold()
+    if normalized != STANDARD_RUNTIME_ID:
+        raise ValueError(
+            f"unsupported runtime {runtime_id!r}; expected {STANDARD_RUNTIME_ID!r}"
+        )
+    return {
+        "id": STANDARD_RUNTIME_ID,
+        "supported_capabilities": sorted(
+            STANDARD_RUNTIME_CAPABILITIES,
+            key=str.casefold,
+        ),
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,14 +208,24 @@ def resolve_strategy_requirements(
 ) -> StrategyRequirements:
     raw_meta = _meta_for(strategy, meta)
     advanced = advanced_spec or AdvancedStrategySpec.from_meta(raw_meta)
+    execution_mode = str(raw_meta.get("execution_mode", "panel") or "panel").strip().casefold()
+    if execution_mode not in {"panel", "single", "fixed_rebalance"}:
+        issues = [
+            RequirementIssue(
+                "error",
+                "invalid_execution_mode",
+                f"execution_mode must be panel, single, or fixed_rebalance; got {execution_mode!r}",
+            )
+        ]
+    else:
+        issues = []
     runtime_env = RuntimeEnvironment.from_value(runtime)
-    capabilities = {"time_series_rules"}
+    capabilities = set() if execution_mode == "fixed_rebalance" else {"time_series_rules"}
     hooks: set[str] = set()
     runtime_capabilities: set[str] = set()
     overrides: dict[str, Any] = {}
     stages = {"data_load"}
     produced: set[str] = set()
-    issues: list[RequirementIssue] = []
 
     def require_hook(name: str, capability: str) -> None:
         capabilities.add(capability)
@@ -198,8 +245,16 @@ def resolve_strategy_requirements(
         capabilities.add("board_membership")
         stages.add("signal_filters")
     if bool(getattr(spec, "use_market_features", False)):
-        require_hook("build_market_features", "market_features")
+        capabilities.add("market_features")
         stages.add("market_feature_injection")
+        if execution_mode != "panel":
+            issues.append(
+                RequirementIssue(
+                    "error",
+                    "market_features_require_panel",
+                    "use_market_features requires execution_mode=panel",
+                )
+            )
     rank_specs = tuple(getattr(spec, "market_rank_specs", ()) or ())
     aggregate_specs = tuple(getattr(spec, "market_aggregate_specs", ()) or ())
     passthrough = tuple(getattr(spec, "market_feature_passthrough_cols", ()) or ())
@@ -219,15 +274,14 @@ def resolve_strategy_requirements(
 
     has_panel_features = strategy is not None and callable(getattr(strategy, "build_panel_features", None))
     has_panel_signals = strategy is not None and callable(getattr(strategy, "build_panel_signals", None))
-    if has_panel_features:
-        capabilities.add("panel_features")
-        stages.add("panel_features")
-    if has_panel_signals:
-        capabilities.add("panel_signals")
-        stages.add("panel_signals")
-        overrides["panel.use_signal_hook"] = True
-    else:
-        stages.add("per_stock_signals")
+    has_single_signals = strategy is not None and callable(getattr(strategy, "build_single_signals", None))
+    if execution_mode == "panel":
+        require_hook("build_panel_features", "panel_features")
+        require_hook("build_panel_signals", "panel_signals")
+        stages.update({"panel_features", "panel_signals"})
+    elif execution_mode == "single":
+        require_hook("build_single_signals", "single_signals")
+        stages.add("single_signals")
 
     if _nested_bool(raw_meta, "risk_control", "enable_nv"):
         capabilities.add("nav_risk")
@@ -286,7 +340,6 @@ def resolve_strategy_requirements(
         stages.add("cross_section_transforms")
         produced.update(item.output_col for item in advanced.cross_section_transforms)
         hooks.add("build_panel_signals")
-        overrides["panel.use_signal_hook"] = True
         if not has_panel_signals:
             issues.append(
                 RequirementIssue(
@@ -300,13 +353,21 @@ def resolve_strategy_requirements(
         capabilities.add("typed_parameters")
         stages.add("parameter_resolution")
 
-    requires_full_panel = (
+    requires_full_panel = execution_mode == "panel"
+    if execution_mode == "single" and (
         has_panel_features
         or has_panel_signals
         or bool(advanced.auxiliary_data)
         or bool(advanced.reference_series)
         or bool(advanced.cross_section_transforms)
-    )
+    ):
+        issues.append(
+            RequirementIssue(
+                "error",
+                "single_strategy_declares_panel_stage",
+                "execution_mode=single cannot declare panel execution hooks or stages",
+            )
+        )
     accepted_sources = FULL_PANEL_SOURCES if requires_full_panel else ()
     if runtime_env is not None:
         if requires_full_panel and runtime_env.panel_source not in accepted_sources:
@@ -454,7 +515,10 @@ __all__ = [
     "REQUIREMENTS_SCHEMA_VERSION",
     "RequirementIssue",
     "RuntimeEnvironment",
+    "STANDARD_RUNTIME_CAPABILITIES",
+    "STANDARD_RUNTIME_ID",
     "StrategyRequirements",
     "preflight_strategy_requirements",
     "resolve_strategy_requirements",
+    "standard_runtime_payload",
 ]

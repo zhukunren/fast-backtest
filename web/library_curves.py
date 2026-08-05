@@ -126,9 +126,113 @@ def _round_curve_values(values: Any) -> list[float]:
     return rounded
 
 
-def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
+_ALIGNED_NET_VALUE_KEYS = {
+    "net_value",
+    "drawdown",
+    "utilization",
+    "benchmark_net_value",
+    "excess_net_value",
+}
+
+
+def _normalize_net_value_payload(payload: Any) -> dict[str, Any] | None:
+    """Return one sorted, de-duplicated curve for every Web consumer."""
+    if not isinstance(payload, dict):
+        return None
     dates = payload.get("dates")
-    net_value = payload.get("net_value")
+    raw_values = payload.get("net_value")
+    if not isinstance(dates, list) or not isinstance(raw_values, list):
+        return None
+    if not dates or len(dates) != len(raw_values):
+        return None
+
+    try:
+        import pandas as pd
+
+        # Parse each scalar independently so legacy caches may mix YYYYMMDD
+        # and ISO date strings without pandas format inference dropping rows.
+        parsed_dates = pd.Series(
+            [pd.to_datetime(value, errors="coerce") for value in dates]
+        ).dt.normalize()
+    except Exception:
+        return None
+    if parsed_dates.isna().any():
+        return None
+
+    values: list[float] = []
+    for value in raw_values:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(number) or number <= 0:
+            return None
+        values.append(number)
+
+    # Keep the latest row for a duplicate date, matching the exporter contract.
+    latest_by_date: dict[Any, int] = {}
+    for index, date_value in enumerate(parsed_dates.tolist()):
+        latest_by_date[date_value] = index
+    selected = [
+        latest_by_date[date_value]
+        for date_value in sorted(latest_by_date)
+    ]
+    normalized: dict[str, Any] = dict(payload)
+    normalized["dates"] = [
+        parsed_dates.iloc[index].strftime("%Y-%m-%d")
+        for index in selected
+    ]
+    normalized["net_value"] = [values[index] for index in selected]
+
+    row_count = len(dates)
+    for key in _ALIGNED_NET_VALUE_KEYS - {"net_value"}:
+        raw_series = payload.get(key)
+        if raw_series is None:
+            continue
+        if not isinstance(raw_series, list) or len(raw_series) != row_count:
+            normalized.pop(key, None)
+            continue
+        converted: list[float] = []
+        try:
+            for value in raw_series:
+                number = float(value)
+                if not math.isfinite(number):
+                    raise ValueError
+                converted.append(number)
+        except (TypeError, ValueError):
+            normalized.pop(key, None)
+            continue
+        normalized[key] = [converted[index] for index in selected]
+
+    portfolios = payload.get("portfolios")
+    if isinstance(portfolios, dict):
+        normalized_portfolios: dict[str, list[float]] = {}
+        for key, raw_series in portfolios.items():
+            if not isinstance(raw_series, list) or len(raw_series) != row_count:
+                continue
+            converted: list[float] = []
+            try:
+                for value in raw_series:
+                    number = float(value)
+                    if not math.isfinite(number) or number <= 0:
+                        raise ValueError
+                    converted.append(number)
+            except (TypeError, ValueError):
+                continue
+            normalized_portfolios[str(key)] = [converted[index] for index in selected]
+        normalized["portfolios"] = normalized_portfolios
+    elif portfolios is not None:
+        normalized.pop("portfolios", None)
+
+    return normalized
+
+
+def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
+    normalized = _normalize_net_value_payload(payload)
+    if normalized is None:
+        return {}
+    dates = normalized.get("dates")
+    net_value = normalized.get("net_value")
     if not isinstance(dates, list) or not isinstance(net_value, list):
         return {}
     if not dates or len(dates) != len(net_value):
@@ -423,6 +527,9 @@ def get_library_net_value(
     except Exception:
         return None
     if not isinstance(payload, dict):
+        return None
+    payload = _normalize_net_value_payload(payload)
+    if payload is None:
         return None
     enriched = _build_benchmark_curves(payload)
     timing = (

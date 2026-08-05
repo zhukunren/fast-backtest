@@ -12,14 +12,19 @@ from web.maintenance_service import MaintenanceRequestError
 
 SAFE_STRATEGY = b'''\
 import pandas as pd
+from strategies.api import finalize_signals
 
-STRATEGY_META = {"sort_spec": ["-score"]}
+STRATEGY_META = {"execution_mode": "panel", "sort_spec": ["-score"]}
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    out = out.sort_values("trade_date")
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return panel.copy()
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    out = panel.copy()
     out["score"] = 1.0
-    return out
+    buy_cond = out["close"].notna().fillna(False)
+    sell_cond = out["close"].isna().fillna(False)
+    return finalize_signals(out, buy_cond, sell_cond)
 '''
 
 
@@ -98,7 +103,7 @@ def test_zip_upload_rejects_parent_directory_path(admin_paths):
 
 
 def test_upload_rejects_unsafe_strategy_source(admin_paths):
-    unsafe = b"import os\n\ndef trade_function(df):\n    return df\n"
+    unsafe = b"import os\n\ndef build_panel_features(panel):\n    return panel.copy()\n\ndef build_panel_signals(panel):\n    return panel.copy()\n"
 
     with pytest.raises(MaintenanceRequestError, match="unsafe_import"):
         strategy_admin_service.install_uploaded_strategy(

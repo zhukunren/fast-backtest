@@ -163,7 +163,7 @@ def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
     """
     Validate the static strategy contract exposed by ``STRATEGY_META``.
 
-    This loader intentionally does not execute ``trade_function()``. Behavioral
+    This loader intentionally does not execute strategy signal hooks. Behavioral
     validation stays in the dedicated strategy-validation flow so ordinary
     imports and worker warmup do not become heavier or more side-effect-prone.
     """

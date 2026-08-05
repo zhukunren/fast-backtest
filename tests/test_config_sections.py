@@ -13,7 +13,6 @@ if str(ROOT) not in sys.path:
 from config.sections import (
     build_backtest,
     build_diagnostics,
-    build_joblib,
     build_mysql,
     build_panel,
     build_paths,
@@ -287,62 +286,36 @@ def test_build_tushare_honors_custom_env_alias_names(monkeypatch) -> None:
     assert cfg.token == "token-from-custom-primary"
 
 
-def test_build_joblib_reads_env_override_and_keeps_auto_batch_size(monkeypatch) -> None:
-    monkeypatch.setenv("N_JOBS", "3")
-    monkeypatch.setenv("JOBLIB_BATCH_SIZE", "auto")
-
-    cfg = build_joblib(_parser({"joblib": {"n_jobs": "1", "batch_size": "8"}}))
-
-    assert cfg.n_jobs == 3
-    assert cfg.batch_size == "auto"
-
-
 def test_build_performance_honors_env_override(monkeypatch) -> None:
     monkeypatch.setenv("DEBUG_STOCK_LIST", "1")
     monkeypatch.setenv("NET_VALUE_JIT", "0")
-    monkeypatch.setenv("SOURCE_OFF_PRELOAD", "1")
 
     cfg = build_performance(_parser({"performance": {"debug_stock_list": "0", "net_value_jit": "1"}}))
 
     assert cfg.debug_stock_list is True
     assert cfg.net_value_jit is False
-    assert cfg.source_off_preload is True
 
 
 def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
-    monkeypatch.setenv("PRICE_PANEL_SOURCE", "panel")
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
     monkeypatch.setenv("PRICE_PANEL_TABLE", "stock_daily_all_test")
     monkeypatch.setenv("PRICE_PANEL_PATH", "data/panel_cache/test_stock_daily")
     monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
-    monkeypatch.setenv("PRICE_PANEL_INJECT_MARKET_RANK", "1")
-    monkeypatch.delenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", raising=False)
-    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
 
-    cfg = build_panel(_parser({"panel": {"source": "off", "table": "stock_daily_all"}}))
+    cfg = build_panel(_parser({"panel": {"source": "parquet", "table": "stock_daily_all"}}))
 
     assert cfg.source == "summary_table"
     assert cfg.table == "stock_daily_all_test"
     assert cfg.path == "data/panel_cache/test_stock_daily"
     assert cfg.batch_codes == 500
     assert cfg.read_workers == 4
-    assert cfg.inject_market_rank is True
-    assert cfg.use_signal_hook is True
 
 
-def test_build_panel_accepts_clear_panel_signal_hook_alias(monkeypatch) -> None:
-    cfg = build_panel(
-        _parser({"panel": {"use_signal_hook": "0", "use_panel_signal_hook": "1"}})
-    )
-
-    assert cfg.use_signal_hook is True
-
-    monkeypatch.setenv("PRICE_PANEL_USE_SIGNAL_HOOK", "1")
-    monkeypatch.setenv("PRICE_PANEL_USE_PANEL_SIGNAL_HOOK", "0")
-
-    cfg = build_panel(_parser({"panel": {"use_panel_signal_hook": "1"}}))
-
-    assert cfg.use_signal_hook is False
+@pytest.mark.parametrize("source", ["off", "panel", "mysql"])
+def test_build_panel_rejects_removed_source_aliases(source: str) -> None:
+    with pytest.raises(ValueError, match="panel.source must be one of"):
+        build_panel(_parser({"panel": {"source": source}}))
 
 
 def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
@@ -351,10 +324,6 @@ def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_PATH" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_INJECT_MARKET_RANK" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_USE_SIGNAL_HOOK" in TRACKED_CONFIG_ENV_KEYS
-    assert "SOURCE_OFF_PRELOAD" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_panel_accepts_parquet_source() -> None:
@@ -362,7 +331,6 @@ def test_build_panel_accepts_parquet_source() -> None:
 
     assert cfg.source == "parquet"
     assert cfg.path == "data/panel_cache/stock_daily"
-    assert cfg.use_signal_hook is False
 
 
 def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:

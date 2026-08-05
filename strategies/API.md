@@ -8,28 +8,55 @@ Status: active
 
 ## 最小策略合同
 
-类式策略从公共 API 导入基类：
+`execution_mode` 决定引擎的唯一信号入口：`panel` 只接受完整行情 panel，`single` 只接受单票
+frame，`fixed_rebalance` 只走声明式目标权重配置。panel 是 `curve` / `assess` 的执行形状，不等于
+所有作者 hook 都直接接收完整市场。
+
+普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点：作者在
+单只股票 frame 上实现特征、条件和优先级，`TemplateRuntime` 适配出引擎要求的 panel hooks。只有
+确实需要整市场向量化或跨股票计算时才使用专家 `scaffold --profile panel`，直接实现下面的完整
+panel 公共合同。profile 只选择作者输入和装配方式，不限制算法、模型、辅助代码或公开 API。
+
+类式 direct full-panel 策略从公共 API 导入基类：
 
 ```python
-from strategies.api import BaseStrategy
+import pandas as pd
+
+from strategies.api import BaseStrategy, finalize_signals
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "execution_mode": "panel",
         "name": "my_daily_strategy",
         "sort_spec": ["-score"],
         "portfolio_num_j": 2,
         "portfolio_num_i": 2,
     }
 
-    def trade_function(self, df):
-        out = df.sort_values("trade_date", kind="mergesort").copy()
+    def build_panel_features(self, panel):
+        work = panel.copy()
+        work["__author_row_order__"] = range(len(work))
+        work = work.sort_values(["stock_code", "trade_date"], kind="mergesort")
+        work["momentum"] = work.groupby("stock_code", sort=False)["close"].pct_change(20)
+        return (
+            work.sort_values("__author_row_order__", kind="mergesort")
+            .drop(columns="__author_row_order__")
+        )
+
+    def build_panel_signals(self, panel):
+        out = panel.copy()
         out["score"] = 0.0
-        return out
+        return finalize_signals(
+            out,
+            pd.Series(False, index=out.index),
+            pd.Series(False, index=out.index),
+        )
 ```
 
-模板式策略使用 `create_template_runtime()` 或 `create_strategy_class()`，也只从
-`strategies.api` 导入。模块必须导出一个零参数 `Strategy` 类。标准信号列只能由
+标准 rule/factor 路径使用 `create_template_runtime()`；direct full-panel 路径可使用
+`create_strategy_class()`，二者都只从 `strategies.api` 导入。模块必须导出一个零参数 `Strategy`
+类。标准信号列只能由
 `finalize_signals()` 或模板 runtime 写入；策略不得直接写
 `direction`、`buy_signal_raw`、`sell_signal_raw`、`buy_signal`、`sell_signal` 或
 `next_up_limit_ok`。
@@ -59,7 +86,7 @@ import module
 
 ## Panel 阶段
 
-声明全市场能力时，阶段顺序固定为：
+引擎看到的 panel 阶段顺序固定为：
 
 ```text
 read and normalize price panel
@@ -75,9 +102,16 @@ read and normalize price panel
 返回完整 panel 或键保持投影，但仍须保留全部 `trade_date + stock_code` 行及顺序。横截面变换
 由 `cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
 
-panel signals 与逐股 signals 是互斥执行阶段。策略一旦声明 `build_panel_signals`，运行配置必须
-启用 `panel.use_signal_hook`，并提供 `auto`、`parquet` 或 `summary_table` 完整 panel 数据源。
-缺少任一前提都会在执行前失败，不会退回逐股 `trade_function()`。
+在标准 rule/factor 路径中，上述两个 public hooks 由 `TemplateRuntime` 提供：单票作者 hook 只处理
+runtime 已按 `trade_date` 排序的单只证券 frame；需要 market rank/breadth 时，在
+`build_panel_feature_sources()` 中产生声明的单票源列（scaffold 会在其内提供
+`market_feature_sources()` 辅助函数）。专家 panel profile 直接处理完整 panel，并在
+`build_panel_features()` 中同时产生所有声明的 rank/aggregate/passthrough 源列，不再定义单票
+market-source hook。
+
+panel、single、fixed_rebalance 是互斥执行阶段。panel 和 `use_market_features` 策略固定读取
+`auto`、`parquet` 或 `summary_table` 的完整 panel；缺少 panel 或所需 hook 会在执行前失败，
+不会回退到另一条路径。single 只解析 `build_single_signals(frame)`，fixed_rebalance 不解析信号 hook。
 
 ## 类型化参数
 
@@ -142,7 +176,7 @@ preflight 显式失败，而不是忽略数据合同。
 | 能力 | 标准 V1 session | 程序化工具 | 行为 |
 | --- | --- | --- | --- |
 | 单票时序、TopN、择时、市场 rank/breadth | 支持 | 支持 | 现有 signal engines 执行 |
-| panel features / panel signals | 支持 | 支持 | 强制完整 panel 和显式开关 |
+| panel features / panel signals | 支持 | 支持 | 强制完整 panel 和 `execution_mode=panel` |
 | cross-section transforms | 支持 | 支持 | 在 panel signals 前执行 |
 | typed parameters | 支持 | 支持 | 加载时解析并写入合同 hash |
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
@@ -152,18 +186,32 @@ preflight 显式失败，而不是忽略数据合同。
 时序特征、市场 rank/breadth、panel、择时、类型化参数和引擎风控覆盖；只有策略确实需要新的
 数据所有权或执行语义时，才应增加高级工具。
 
+查询时显式传 `--runtime v1`，使每项记录同时返回当前标准 runtime 的 `status`、缺失能力和原因。
+`--available-only` 只隐藏当前 runtime 不可执行的注册项，不代表底层数据一定完整。字段目录与当前
+配置请求列分别通过 `fields` 和 `fields --configured` 查看：
+
+```powershell
+python tools/codex_strategy.py capabilities --runtime v1 --available-only
+python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
+python tools/codex_strategy.py fields --id <field> --json
+python tools/codex_strategy.py fields --configured
+```
+
 ## 验证入口
 
 ```powershell
-python tools/codex_strategy.py capabilities --id <capability> --json
-python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel>
-python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time <yyyymmdd> --end-time <yyyymmdd> --n-jobs auto
+python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
+python tools/codex_strategy.py fields --configured
+python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|panel> --runtime v1
+python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time <yyyymmdd> --end-time <yyyymmdd>
 python tools/codex_strategy.py check --module strategy_library.generated.<name>
 python tools/validate_strategy_spec.py strategy_library.generated.<name>
 ```
 
 普通单策略循环直接运行固定的 `backtest` 命令；独立 `check` 和 spec validator 是按需诊断，不是
-前置门禁。
+前置门禁。capability 和 scaffold 同样不是普通 OHLCV 策略的前置步骤。scaffold 默认拒绝标准 V1
+不可用的能力；`--allow-unavailable-runtime` 只允许为 schema 或自备程序化 runtime 生成源码，
+不会使该模块在标准 V1 session 中变为可执行。
 
 `validate_strategy_module()`、`probe_strategy_behavior()` 和 runtime preflight 均从
 `strategies.api` 暴露。不存在第二套 spec validator 或可选 loader fallback。

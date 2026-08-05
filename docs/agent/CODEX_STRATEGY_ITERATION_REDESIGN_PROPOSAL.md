@@ -4,6 +4,12 @@ Status: implemented; manual A/B pending
 
 Date: 2026-07-27
 
+> Historical implementation record. The current authoring contract is defined by
+> `.agents/skills/strategy-research/SKILL.md`, `strategies/templates/README.md`, and
+> `strategies/API.md`. The former `template_legacy_1268.py` A/B asset is no longer in the
+> active tree and is available only from the Git blob recorded below. Do not use the
+> historical file list or phase boundaries in this document as current instructions.
+
 本计划只调整 Codex 默认操作合同、策略模板和文档入口，不新增或修改回测框架能力。
 
 ## 1. 目标
@@ -60,7 +66,6 @@ python tools/codex_strategy.py backtest `
   --module strategy_library.generated.<name> `
   --start-time <yyyymmdd> `
   --end-time <yyyymmdd> `
-  --n-jobs auto `
   [固定参数]
 ```
 

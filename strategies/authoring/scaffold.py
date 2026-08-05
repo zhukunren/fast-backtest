@@ -14,7 +14,9 @@ from .capabilities import (
     SUPPORTED_PROFILES,
     capability_payload,
     resolve_capabilities,
+    unavailable_runtime_capabilities,
 )
+from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 
 
 SCAFFOLD_SCHEMA_VERSION = "1.0"
@@ -70,12 +72,9 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
     required_fields = list(_BASE_FIELDS)
     meta: dict[str, Any] = {
         "strategy_contract_version": "1.0",
+        "execution_mode": "panel",
         "name": name,
-        "hypothesis": "",
         "required_fields": required_fields,
-        "universe_assumption": {},
-        "validation": {},
-        "expected_market_regimes": [],
         "sort_spec": [f"-{sort_column}"],
         "portfolio_num_j": 1,
         "portfolio_num_i": 1,
@@ -282,21 +281,17 @@ def _strategy_limits() -> dict[str, int]:
 
 
 def _market_hooks(selected: set[str], profile: str) -> str:
+    if profile == "panel":
+        return ""
     market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
     if not market_enabled:
-        return '''def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+        return '''def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ["trade_date", "stock_code"]].copy()'''
 
     profile_enricher = {
         "rule": "feature_engine",
         "factor": "factor_engine",
-        "panel": "stock_feature_engine",
     }[profile]
-    panel_note = (
-        "    # The framework calls this market-feature hook once per stock, even for a panel profile.\n"
-        if profile == "panel"
-        else ""
-    )
     return f'''def _declared_market_source_columns() -> list[str]:
     columns: list[str] = []
     for item in STRATEGY_META.get("market_rank_specs", []) or []:
@@ -319,8 +314,8 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     # </editable>
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
-{panel_note}    out = {profile_enricher}(df)
+def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+    out = {profile_enricher}(df)
     out = market_feature_sources(out)
     columns = ["trade_date", "stock_code", *_declared_market_source_columns()]
     missing = sorted(set(columns) - set(out.columns), key=str.casefold)
@@ -374,6 +369,97 @@ def _extra_imports(selected: set[str]) -> str:
     return f"from strategies.api import {', '.join(names)}"
 
 
+def _panel_hooks(profile: str) -> str:
+    if profile == "panel":
+        return "\n\n\n".join(
+            (
+                _read_skeleton("panel_features.py.tmpl"),
+                _read_skeleton("panel_signals.py.tmpl"),
+            )
+        )
+    return ""
+
+
+def _runtime_imports(profile: str) -> str:
+    names = (
+        (
+            "build_board_time_ok as _build_board_time_ok",
+            "build_index_time_ok",
+            "create_strategy_class",
+        )
+        if profile == "panel"
+        else ("create_template_runtime",)
+    )
+    return "\n".join(f"    {name}," for name in names)
+
+
+def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
+    if profile == "panel":
+        return f'''def build_time_ok(stock_code: str) -> pd.DataFrame:
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
+    )
+
+
+def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    return _build_board_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
+
+
+Strategy = create_strategy_class(
+    strategy_meta=STRATEGY_META,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
+    build_time_ok=build_time_ok,
+    build_board_time_ok=build_board_time_ok,
+{advanced_wiring}
+)'''
+
+    return f'''_RUNTIME = create_template_runtime(
+    strategy_meta=STRATEGY_META,
+    build_signal_frame=build_strategy_signals,
+    build_panel_feature_sources=build_panel_feature_sources,
+    build_index_timing_signal=build_index_timing_signal,
+    build_board_timing_signal=build_board_timing_signal,
+)
+
+
+def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_features(df)
+
+
+def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
+    return _RUNTIME.build_panel_signals(df)
+
+
+def build_time_ok(stock_code: str) -> pd.DataFrame:
+    return _RUNTIME.build_time_ok(stock_code)
+
+
+def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    return _RUNTIME.build_board_time_ok(board_code)
+
+
+Strategy = _RUNTIME.create_strategy_class(
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
+    build_time_ok=build_time_ok,
+    build_board_time_ok=build_board_time_ok,
+{advanced_wiring}
+)'''
+
+
 def _parameter_binding(selected: set[str]) -> str:
     if "typed_parameters" not in selected:
         return ""
@@ -388,15 +474,7 @@ def _read_skeleton(name: str) -> str:
 def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> str:
     selected = set(capabilities)
     base = _read_skeleton("base.py.tmpl")
-    profile_hooks = _read_skeleton(f"{profile}.py.tmpl")
-    panel_profile = profile == "panel"
-    panel_features_enabled = "panel_features" in selected
-    panel_signals_enabled = "panel_signals" in selected
-    panel_wiring = []
-    if panel_features_enabled:
-        panel_wiring.append("    build_panel_features=build_panel_features,")
-    if panel_signals_enabled:
-        panel_wiring.append("    build_panel_signals=build_panel_signals,")
+    profile_hooks = "" if profile == "panel" else _read_skeleton(f"{profile}.py.tmpl")
     advanced_wiring = (
         "    build_target_weights=build_target_weights,"
         if "target_weight_decision" in selected
@@ -413,17 +491,15 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         "{{STRATEGY_DESCRIPTION}}": _literal(_strategy_description(selected)),
         "{{STRATEGY_LIMITS}}": _literal(_strategy_limits()),
         "{{PROFILE_HOOKS}}": profile_hooks,
-        "{{PANEL_FEATURE_HOOK}}": (
-            _read_skeleton("panel_features.py.tmpl") if panel_features_enabled else ""
-        ),
-        "{{PANEL_SIGNAL_HOOK}}": (
-            _read_skeleton("panel_signals.py.tmpl") if panel_signals_enabled else ""
-        ),
+        "{{PANEL_HOOKS}}": _panel_hooks(profile),
         "{{MARKET_HOOKS}}": _market_hooks(selected, profile),
         "{{TIMING_HOOKS}}": _timing_hooks(selected),
         "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
-        "{{PANEL_WIRING}}": "\n".join(panel_wiring) if panel_profile else "",
-        "{{ADVANCED_WIRING}}": advanced_wiring,
+        "{{RUNTIME_IMPORTS}}": _runtime_imports(profile),
+        "{{RUNTIME_WIRING}}": _runtime_wiring(
+            profile,
+            advanced_wiring=advanced_wiring,
+        ),
     }
     rendered = base
     for token, value in replacements.items():
@@ -459,6 +535,8 @@ def scaffold_strategy(
     excluded_capabilities: Iterable[str] | str | None = (),
     output_path: str | Path | None = None,
     force: bool = False,
+    runtime_id: str = STANDARD_RUNTIME_ID,
+    allow_unavailable_runtime: bool = False,
 ) -> dict[str, Any]:
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
@@ -468,6 +546,18 @@ def scaffold_strategy(
         capabilities,
         excluded_capabilities,
     )
+    normalized_runtime_id = str(standard_runtime_payload(runtime_id)["id"])
+    unavailable = unavailable_runtime_capabilities(
+        resolved_capabilities,
+        runtime_id=normalized_runtime_id,
+    )
+    if not isinstance(allow_unavailable_runtime, bool):
+        raise TypeError("allow_unavailable_runtime must be a bool")
+    if unavailable and not allow_unavailable_runtime:
+        raise ValueError(
+            f"runtime {normalized_runtime_id!r} cannot execute selected capabilities: {unavailable}; "
+            "set allow_unavailable_runtime=True only for schema or programmatic-runtime work"
+        )
     target = _resolve_output_path(strategy_name, output_path)
     source = _render_strategy(strategy_name, normalized_profile, resolved_capabilities)
 
@@ -488,6 +578,11 @@ def scaffold_strategy(
         "registry_version": REGISTRY_VERSION,
         "name": strategy_name,
         "profile": normalized_profile,
+        "runtime_id": normalized_runtime_id,
+        "runtime_unavailable_capabilities": {
+            key: list(value)
+            for key, value in unavailable.items()
+        },
         "module": module_name,
         "capabilities": list(resolved_capabilities),
         "excluded_capabilities": list(

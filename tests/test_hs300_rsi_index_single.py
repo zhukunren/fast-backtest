@@ -87,7 +87,7 @@ def test_hs300_rsi_index_single_matches_original_script_logic() -> None:
     )
 
     expected = _original_rsi_strategy(raw_df)
-    actual = Strategy().trade_function(raw_df)
+    actual = Strategy().build_single_signals(raw_df)
 
     for col in ("rsi", "ma60"):
         np.testing.assert_allclose(

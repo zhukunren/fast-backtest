@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from web.cache_generation import (
     resolve_current_web_cache,
     web_cache_current_pointer_path,
 )
+from web.library_analysis import _curve_max_drawdown, _extract_net_value_points
 from web.library_metadata import (
     LIBRARY_ROOT,
     _FAMILY_FILTER_ORDER,
@@ -46,6 +48,32 @@ from web.library_metadata import (
 )
 
 get_library_net_value: Any = None
+
+
+def _normalize_drawdown_metric(value: Any) -> Any:
+    """Expose scalar drawdown metrics as positive magnitudes at the API boundary."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    return abs(number) if math.isfinite(number) else value
+
+
+def _derive_curve_metrics(nv_data: Any) -> dict[str, float]:
+    if not isinstance(nv_data, dict):
+        return {}
+    points = _extract_net_value_points(nv_data)
+    if not points:
+        return {}
+    values = [float(point["net_value"]) for point in points]
+    derived = {
+        "final_net_value": round(values[-1], 6),
+        "cum_return": round(values[-1] - 1.0, 6),
+    }
+    if len(values) >= 2:
+        derived["max_drawdown"] = round(_curve_max_drawdown([1.0, *values]), 6)
+    return derived
+
 
 def _resolve_library_cache_context(
     name: str,
@@ -343,8 +371,9 @@ def _legacy_cache_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict
 
     cached_end = _normalize_yyyymmdd_text(backtest.get("end_time"))
     expected_end = expected_window["end_time"]
-    if expected_end and expected_end <= _today_yyyymmdd() and cached_end and cached_end != expected_end:
-        return False
+    if expected_end and expected_end <= _today_yyyymmdd():
+        if not cached_end or cached_end != expected_end:
+            return False
 
     expected_offset = _parse_int_text(strat_cfg.get("backtest.offset_days"))
     cached_offset = _parse_int_text(backtest.get("offset_days"))
@@ -508,7 +537,9 @@ def _cache_incompatibility_reason(
             f"缓存 {cached_start}，配置 {expected_window['start_time']}"
         )
     expected_end = expected_window["end_time"]
-    if expected_end and expected_end <= _today_yyyymmdd() and cached_end and cached_end != expected_end:
+    if expected_end and expected_end <= _today_yyyymmdd() and not cached_end:
+        return "旧缓存缺少回测截止日"
+    if expected_end and expected_end <= _today_yyyymmdd() and cached_end != expected_end:
         return f"回测截止日不一致：缓存 {cached_end}，配置 {expected_end}"
     return "关键配置不一致"
 
@@ -680,6 +711,12 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
 
     result = cached_meta.get("result", {}) if cached_meta is not None else {}
+    if not isinstance(result, dict):
+        result = {}
+    cached_nv_data = None
+    if cached_meta is not None and callable(get_library_net_value):
+        cached_nv_data = get_library_net_value(directory.name, snapshot=snapshot)
+        result = {**result, **_derive_curve_metrics(cached_nv_data)}
     status = "idle"
     if cached_meta is not None:
         status = _cached_status(cached_meta) or "cached"
@@ -689,7 +726,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     if cached_meta is not None and "sparkline" in cached_meta:
         sparkline = cached_meta["sparkline"]
     elif cached_meta is not None:
-        nv_data = get_library_net_value(directory.name)
+        nv_data = cached_nv_data
         if nv_data and "net_value" in nv_data:
             arr = nv_data["net_value"]
             step = max(1, len(arr) // 60)
@@ -763,7 +800,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "use_board_timing": bool(strategy_meta.get("use_board_timing", False)),
         "require_board_member": bool(strategy_meta.get("require_board_member", False)),
         "cum_return": result.get("cum_return"),
-        "max_drawdown": result.get("max_drawdown"),
+        "max_drawdown": _normalize_drawdown_metric(result.get("max_drawdown")),
         "final_net_value": result.get("final_net_value"),
         "trade_count": result.get("actual_segment_trade_count"),
         "avg_trade_return": result.get("actual_segment_avg_trade_return"),
@@ -919,6 +956,25 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     if meta is None or (strat_cfg and not _cached_meta_config_compatible(meta, strat_cfg, directory=directory)):
         return None
     detail = dict(meta)
+    curve_metrics = {}
+    if callable(get_library_net_value):
+        curve_metrics = _derive_curve_metrics(
+            get_library_net_value(name, snapshot=snapshot)
+        )
+        if curve_metrics:
+            detail.update(curve_metrics)
+    if "max_drawdown" in detail:
+        detail["max_drawdown"] = _normalize_drawdown_metric(detail.get("max_drawdown"))
+    result = detail.get("result")
+    if isinstance(result, dict):
+        normalized_result = dict(result)
+        if "max_drawdown" in normalized_result:
+            normalized_result["max_drawdown"] = _normalize_drawdown_metric(
+                normalized_result.get("max_drawdown")
+            )
+        if curve_metrics:
+            normalized_result.update(curve_metrics)
+        detail["result"] = normalized_result
     if directory.is_dir() and cfg_path.is_file():
         detail["catalog_entry"] = _build_library_entry(directory)
     return detail

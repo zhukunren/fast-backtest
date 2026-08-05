@@ -4,11 +4,10 @@ Runtime-oriented config section loaders.
 from __future__ import annotations
 
 import configparser
-import os
 from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
-from .models import BacktestConfig, JoblibConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
+from .models import BacktestConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
 from .parsing import parse_bool, parse_int, resolve_path
 
 
@@ -45,19 +44,6 @@ def _pick_section_bool(
     return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
 
 
-def _pick_panel_signal_hook(parser: configparser.ConfigParser) -> bool:
-    if parser.has_option("panel", "use_panel_signal_hook"):
-        fallback = parser.get("panel", "use_panel_signal_hook", fallback="0")
-    else:
-        fallback = parser.get("panel", "use_signal_hook", fallback="0")
-    raw = pick_env_aliases(
-        "PRICE_PANEL_USE_PANEL_SIGNAL_HOOK",
-        "PRICE_PANEL_USE_SIGNAL_HOOK",
-        fallback=fallback,
-    )
-    return parse_bool(raw, False)
-
-
 def _pick_section_int(
     parser: configparser.ConfigParser,
     section: str,
@@ -80,26 +66,6 @@ def _pick_section_float(
     default: float,
 ) -> float:
     return pick_float(parser, section, option, env=env, fallback=fallback, default=default)
-
-
-def _pick_auto_or_int(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default_int: int,
-    auto_value: int | str,
-    minimum: int | None = None,
-) -> int | str:
-    raw = pick_text(parser, section, option, env=env, fallback=fallback, default="auto", lower=True)
-    if raw == "auto":
-        return auto_value
-    value = parse_int(raw, default_int)
-    if minimum is not None:
-        value = max(value, minimum)
-    return value
 
 
 def _pick_path_text(
@@ -229,14 +195,6 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
             parser, "run", "profile_timing", env="PROFILE_TIMING", fallback="0", default=False
         ),
         quiet=_pick_section_bool(parser, "run", "quiet", env="RUN_QUIET", fallback="0", default=False),
-        apply_timing_in_trade_function=_pick_section_bool(
-            parser,
-            "run",
-            "apply_timing_in_trade_function",
-            env="APPLY_TIMING_IN_TRADE_FUNCTION",
-            fallback="0",
-            default=False,
-        ),
         precheck_tradable_topn=_pick_section_bool(
             parser, "run", "precheck_tradable_topn", env="PRECHECK_TRADABLE_TOPN", fallback="0", default=False
         ),
@@ -287,32 +245,6 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
     )
 
 
-def build_joblib(parser: configparser.ConfigParser) -> JoblibConfig:
-    cpu_count = os.cpu_count() or 1
-    n_jobs = _pick_auto_or_int(
-        parser,
-        "joblib",
-        "n_jobs",
-        env="N_JOBS",
-        fallback="auto",
-        default_int=cpu_count,
-        auto_value=cpu_count,
-        minimum=1,
-    )
-    batch_size = _pick_auto_or_int(
-        parser,
-        "joblib",
-        "batch_size",
-        env="JOBLIB_BATCH_SIZE",
-        fallback="auto",
-        default_int=1,
-        auto_value="auto",
-        minimum=1,
-    )
-
-    return JoblibConfig(n_jobs=n_jobs, batch_size=batch_size)
-
-
 def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
     return PerformanceConfig(
         debug_stock_list=_pick_section_bool(
@@ -324,38 +256,23 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
         net_value_jit=_pick_section_bool(
             parser, "performance", "net_value_jit", env="NET_VALUE_JIT", fallback="1", default=True
         ),
-        source_off_preload=_pick_section_bool(
-            parser,
-            "performance",
-            "source_off_preload",
-            env="SOURCE_OFF_PRELOAD",
-            fallback="0",
-            default=False,
-        ),
     )
 
 
 def _normalize_panel_source(raw: str) -> str:
     value = str(raw or "").strip().lower()
     aliases = {
-        "": "off",
-        "0": "off",
-        "false": "off",
-        "no": "off",
-        "off": "off",
-        "none": "off",
-        "1": "summary_table",
-        "true": "summary_table",
-        "yes": "summary_table",
-        "on": "summary_table",
-        "summary": "summary_table",
         "summary_table": "summary_table",
-        "panel": "summary_table",
         "parquet": "parquet",
-        "columnar": "parquet",
         "auto": "auto",
     }
-    return aliases.get(value, "off")
+    if not value:
+        return "parquet"
+    if value not in aliases:
+        raise ValueError(
+            "panel.source must be one of: auto, parquet, summary_table"
+        )
+    return aliases[value]
 
 
 def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
@@ -365,7 +282,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             "panel",
             "source",
             env="PRICE_PANEL_SOURCE",
-            fallback="off",
+            fallback="parquet",
             lower=True,
         )
     )
@@ -407,15 +324,6 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
         path=path,
         batch_codes=max(0, int(batch_codes)),
         read_workers=max(1, int(read_workers)),
-        inject_market_rank=_pick_section_bool(
-            parser,
-            "panel",
-            "inject_market_rank",
-            env="PRICE_PANEL_INJECT_MARKET_RANK",
-            fallback="0",
-            default=False,
-        ),
-        use_signal_hook=_pick_panel_signal_hook(parser),
     )
 
 
@@ -434,7 +342,6 @@ def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
 
 __all__ = [
     "build_backtest",
-    "build_joblib",
     "build_panel",
     "build_paths",
     "build_performance",

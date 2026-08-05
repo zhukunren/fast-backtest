@@ -37,10 +37,6 @@ class OneSlotStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 class TwoSlotStrategy(BaseStrategy):
     STRATEGY_META = {
         "sort_spec": ["-score"],
@@ -51,10 +47,6 @@ class TwoSlotStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 class ThreeSlotStrategy(BaseStrategy):
     STRATEGY_META = {
         "sort_spec": ["-score"],
@@ -64,10 +56,6 @@ class ThreeSlotStrategy(BaseStrategy):
         "use_board_timing": False,
         "require_board_member": False,
     }
-
-    def trade_function(self, df):
-        return df
-
 
 @contextmanager
 def _allocator_env(**overrides: str):
@@ -130,7 +118,6 @@ def _allocate(
         signal_df=signal_df,
         price_frames=price_frames,
         trade_days=trade_days,
-        trade_func=strategy.trade_function,
         execution_policy=get_execution_policy(cfg),
         cfg=cfg,
         spec=get_strategy_spec(module=strategy),

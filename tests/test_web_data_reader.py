@@ -89,6 +89,7 @@ def test_list_strategies_prefers_latest_completed_stem_fallback(monkeypatch, tmp
     assert entry["strategy_module"] == "strategy_library.custom.demo"
     assert entry["run_id"] == latest["run_id"]
     assert entry["cum_return"] == latest["result"]["cum_return"]
+    assert entry["max_drawdown"] == 0.1
     assert entry["strategy_semantics"]["strategy_type"] == "trend_following"
     assert entry["holding_period"] == "medium"
     assert entry["strategy_description"]["ranking"] == "rank by score"
@@ -121,6 +122,52 @@ def test_get_strategy_detail_uses_same_latest_stem_fallback(monkeypatch, tmp_pat
     assert detail is not None
     assert detail["run_id"] == latest["run_id"]
     assert detail["strategy_module"] == latest["strategy_module"]
+    assert detail["result"]["max_drawdown"] == 0.1
+
+
+def test_parse_legacy_net_value_csv_keeps_initial_capital_as_drawdown_peak(tmp_path: Path) -> None:
+    csv_path = tmp_path / "merged_net_value_with_sum.csv"
+    csv_path.write_text(
+        "trade_date,sum_net_value\n"
+        "2024-01-02,0.99\n"
+        "2024-01-03,1.01\n"
+        "2024-01-04,0.98\n",
+        encoding="utf-8",
+    )
+
+    payload = data_reader._parse_net_value_csv(csv_path)
+
+    assert payload is not None
+    assert payload["net_value"] == [0.99, 1.01, 0.98]
+    assert payload["drawdown"] == [-0.01, 0.0, -0.029703]
+
+
+def test_compare_net_values_aligns_curves_to_union_dates(monkeypatch) -> None:
+    payloads = {
+        "strategy_library.custom.early": {
+            "dates": ["2026-01-02"],
+            "net_value": [1.0],
+        },
+        "strategy_library.custom.late": {
+            "dates": ["20260103"],
+            "net_value": [1.1],
+        },
+    }
+    monkeypatch.setattr(
+        data_reader,
+        "get_strategy_net_value",
+        lambda module, output_root=None: payloads.get(module),
+    )
+
+    assert data_reader.get_compare_net_values(
+        list(payloads), output_root=Path("unused")
+    ) == {
+        "dates": ["2026-01-02", "2026-01-03"],
+        "curves": {
+            "early": [1.0, None],
+            "late": [None, 1.1],
+        },
+    }
 
 
 def test_get_strategy_daily_holdings_reads_web_export(monkeypatch, tmp_path: Path) -> None:

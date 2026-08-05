@@ -90,9 +90,6 @@ def build_protocol_payload(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.panel_source:
         overrides["panel.source"] = str(args.panel_source)
-    if args.n_jobs:
-        overrides["joblib.n_jobs"] = args.n_jobs
-
     cases = build_walk_forward_cases(
         start=args.start,
         end=args.end,
@@ -178,7 +175,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-window-trades", type=float, default=5.0)
     parser.add_argument("--min-pass-fraction", type=float, default=0.70)
     parser.add_argument("--panel-source", default="", help="Optional panel.source override.")
-    parser.add_argument("--n-jobs", default="", help="Optional joblib.n_jobs override.")
     parser.add_argument("--out", default="", help="Output JSON path. Defaults to stdout.")
     return parser
 

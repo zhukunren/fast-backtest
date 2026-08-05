@@ -54,7 +54,6 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
     monkeypatch.setattr(app_config, "build_backtest", lambda parser: backtest_cfg)
     monkeypatch.setattr(app_config, "build_paths", lambda parser, *, repo_root: ("paths", repo_root))
     monkeypatch.setattr(app_config, "build_run", lambda parser: "run")
-    monkeypatch.setattr(app_config, "build_joblib", lambda parser: "joblib")
     monkeypatch.setattr(app_config, "build_performance", lambda parser: "performance")
     monkeypatch.setattr(app_config, "build_panel", lambda parser: "panel")
     monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
@@ -289,7 +288,7 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[panel]\nsource = summary\npath = data/panel_cache/test_stock_daily\nbatch_codes = 250\ninject_market_rank = 0\nuse_panel_signal_hook = 1\n",
+        "[panel]\nsource = summary_table\npath = data/panel_cache/test_stock_daily\nbatch_codes = 250\n",
         encoding="utf-8",
     )
 
@@ -303,5 +302,3 @@ def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path)
     assert cfg.panel.table == "stock_daily_all_env"
     assert cfg.panel.path == "data/panel_cache/test_stock_daily"
     assert cfg.panel.batch_codes == 250
-    assert cfg.panel.inject_market_rank is False
-    assert cfg.panel.use_signal_hook is True

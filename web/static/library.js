@@ -23,6 +23,9 @@
   let backtestState = null;
   let backtestPollTimer = null;
   let backtestAuthStatus = 0;
+  let trackedBacktestTaskId = '';
+  let backtestTaskObserved = false;
+  const handledBacktestResultKeys = new Set();
   const COMPARE_STORAGE_KEY = 'strategy-library-compare-selection';
   const BACKTEST_WINDOW_STORAGE_KEY = 'strategy-library-backtest-window';
   let backtestWindowByName = new Map();
@@ -58,6 +61,41 @@
 
   function isBacktestRunning() {
     return Boolean(backtestState?.running);
+  }
+
+  function backtestResultKey(result, index) {
+    return [
+      index,
+      String(result?.name || result?.module || '').trim(),
+      String(result?.status || '').trim().toLowerCase(),
+      String(result?.duration_sec ?? ''),
+      String(result?.error || '').trim(),
+    ].join('|');
+  }
+
+  function beginBacktestResultTracking(progress) {
+    trackedBacktestTaskId = String(progress?.task_id || '').trim();
+    backtestTaskObserved = true;
+    handledBacktestResultKeys.clear();
+  }
+
+  function collectNewBacktestResults(progress) {
+    const taskId = String(progress?.task_id || '').trim();
+    if (taskId && trackedBacktestTaskId && taskId !== trackedBacktestTaskId) {
+      trackedBacktestTaskId = taskId;
+      handledBacktestResultKeys.clear();
+    } else if (taskId && !trackedBacktestTaskId) {
+      trackedBacktestTaskId = taskId;
+    }
+    const results = Array.isArray(progress?.results) ? progress.results : [];
+    const fresh = [];
+    results.forEach((result, index) => {
+      const key = backtestResultKey(result, index);
+      if (handledBacktestResultKeys.has(key)) return;
+      handledBacktestResultKeys.add(key);
+      fresh.push({ result, key });
+    });
+    return fresh;
   }
 
   function currentBacktestName() {
@@ -430,6 +468,10 @@
     const payload = response.data;
 
     const wasRunning = isBacktestRunning();
+    const taskWasObserved = backtestTaskObserved;
+    if (payload.running && !backtestTaskObserved) beginBacktestResultTracking(payload);
+    const shouldTrackResults = Boolean(payload.running || wasRunning || backtestTaskObserved);
+    const freshResults = shouldTrackResults ? collectNewBacktestResults(payload) : [];
     backtestState = payload;
 
     if (isBacktestRunning()) {
@@ -445,8 +487,23 @@
       renderBacktestToolbar();
     }
 
-    if (wasRunning && !isBacktestRunning()) {
-      await refreshCatalog({ render: onListRoute });
+    let refreshedForResult = false;
+    if (freshResults.length) {
+      if (onListRoute) {
+        await refreshCatalog({ render: true });
+        refreshedForResult = true;
+      } else {
+        const currentName = getDetailRouteName();
+        if (currentName && freshResults.some(({ result }) => String(result?.name || '').trim() === currentName)) {
+          await renderDetailPage(currentName);
+          refreshedForResult = true;
+        }
+      }
+    }
+
+    if ((wasRunning || taskWasObserved) && !isBacktestRunning()) {
+      backtestTaskObserved = false;
+      if (!refreshedForResult) await refreshCatalog({ render: onListRoute });
     }
 
     return backtestState;
@@ -478,6 +535,7 @@
     if (response.ok) {
       backtestAuthStatus = 0;
       backtestState = response.data?.progress || { running: true, total: normalized.length, completed: 0, current: '' };
+      beginBacktestResultTracking(backtestState);
       renderCards();
       ensureBacktestPolling();
       await refreshBacktestStatus();
@@ -493,6 +551,7 @@
 
     if (response.status === 409 && response.data?.progress) {
       backtestState = response.data.progress;
+      beginBacktestResultTracking(backtestState);
       renderCards();
       ensureBacktestPolling();
       window.alert('已有回测任务在运行，请稍候。');
@@ -3737,10 +3796,34 @@
     compare.innerHTML = buildComparePageShell(validEntries);
     document.title = `${validEntries.map(item => item.title || prettyName(item.name)).join(' / ')} - 策略对比`;
 
-    const payloads = await Promise.all(validEntries.map(item => api(`/api/library/${encodeURIComponent(item.name)}/net_value`)));
+    const payloadResults = await Promise.allSettled(
+      validEntries.map(item => api(`/api/library/${encodeURIComponent(item.name)}/net_value`)),
+    );
     if (token !== compareToken) return;
 
-    renderCompareCharts(buildCompareCurves(validEntries, payloads));
+    const loadedEntries = [];
+    const payloads = [];
+    payloadResults.forEach((result, index) => {
+      if (result.status !== 'fulfilled') return;
+      const payload = result.value;
+      const dates = Array.isArray(payload?.dates) ? payload.dates : [];
+      const values = Array.isArray(payload?.net_value) ? payload.net_value : [];
+      if (dates.length < 2 || dates.length !== values.length) return;
+      if (!values.every(value => Number.isFinite(Number(value)))) return;
+      loadedEntries.push(validEntries[index]);
+      payloads.push(payload);
+    });
+    if (loadedEntries.length < 2) {
+      compare.innerHTML = buildMissingCompare(names);
+      document.title = '策略对比';
+      return;
+    }
+
+    compareSelection = new Set(loadedEntries.map(item => item.name));
+    saveCompareSelection();
+    compare.innerHTML = buildComparePageShell(loadedEntries);
+    document.title = `${loadedEntries.map(item => item.title || prettyName(item.name)).join(' / ')} - 策略对比`;
+    renderCompareCharts(buildCompareCurves(loadedEntries, payloads));
   }
 
   function buildMissingDetail(name) {
@@ -3782,20 +3865,26 @@
 
     detail.innerHTML = buildDetailPageShell(entry);
     document.title = `${entry.title || prettyName(entry.name)} - 策略详情`;
-    const [nvData, tradesData, holdingsResult] = await Promise.all([
+    const [nvResult, tradesResult, holdingsResult] = await Promise.allSettled([
       api(`/api/library/${encodeURIComponent(name)}/net_value`),
       api(`/api/library/${encodeURIComponent(name)}/trades`),
       fetchHoldingsPayload(name),
     ]);
     if (token !== detailToken) return;
 
+    const nvData = nvResult.status === 'fulfilled' ? nvResult.value : null;
+    const tradesData = tradesResult.status === 'fulfilled' ? tradesResult.value : null;
+    const holdingsPayload = holdingsResult.status === 'fulfilled'
+      ? holdingsResult.value
+      : { payload: null, statusMessage: '每日持仓缓存缺失或无效，请重新回测该策略以生成新版持仓缓存。' };
+
     const metrics = document.getElementById('detail-metrics');
     if (metrics) metrics.innerHTML = buildDetailMetrics(entry, nvData);
     renderLatestSignals(tradesData);
     renderTrades(tradesData);
     renderNetValueChart(entry, nvData);
-    currentDailyHoldingsStatusMessage = String(holdingsResult?.statusMessage || '').trim();
-    renderDailyHoldings(holdingsResult?.payload || null);
+    currentDailyHoldingsStatusMessage = String(holdingsPayload?.statusMessage || '').trim();
+    renderDailyHoldings(holdingsPayload?.payload || null);
   }
 
   async function load() {

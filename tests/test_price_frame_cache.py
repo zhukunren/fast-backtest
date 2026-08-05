@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_support import MappingPriceFrameCacheAdapter, SlicePriceFrameCacheAdapter
 from core.exceptions import DataValidationError
 from core.caching.price_data_cache import PriceDataCache
 from core.caching.price_l2 import PriceParquetL2Cache
@@ -15,7 +14,6 @@ from core.caching.price_frame import (
     normalized_price_cache_codes,
     slice_price_frame_by_date,
 )
-from core.caching.shared_price_cache import SharedPriceFrameCache
 
 
 pytestmark = pytest.mark.unit
@@ -123,97 +121,3 @@ def test_price_data_cache_writes_and_reads_parquet_l2_cache(tmp_path: Path) -> N
     assert restored["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240104"]
     assert warm_cache.cache_hits == 1
     assert warm_cache.row_count("AAA.SZ") == 3
-
-
-def test_shared_price_frame_cache_exposes_available_codes_and_casefold_slice() -> None:
-    cache = SharedPriceFrameCache.from_frames({"aaa.sz": _price_frame("aaa.sz")})
-    try:
-        sliced = cache.slice_df("AAA.SZ", "20240103", "20240104")
-
-        assert cache.available_codes() == {"AAA.SZ"}
-        assert cache.row_count("AAA.SZ") == 3
-        assert sliced is not None
-        assert sliced["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
-        assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103", "20240104"]
-    finally:
-        cache.cleanup()
-
-
-def test_shared_price_frame_cache_preserves_extra_numeric_price_fields() -> None:
-    frame = _price_frame("AAA.SZ").assign(
-        amount=[900000.0, 950000.0, 980000.0],
-        net_amount=[1200.0, 1500.0, 900.0],
-        net_amount_rate=[11.0, 12.0, 8.0],
-    )
-    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
-    try:
-        sliced = cache.slice_df("AAA.SZ", "20240103", "20240103")
-
-        assert sliced is not None
-        assert sliced["amount"].tolist() == [950000.0]
-        assert sliced["net_amount"].tolist() == [1500.0]
-        assert sliced["net_amount_rate"].tolist() == [12.0]
-        assert "net_amount_rate" in cache.columns_for("AAA.SZ")
-    finally:
-        cache.cleanup()
-
-
-def test_shared_price_frame_cache_preserves_all_nan_numeric_feature_fields() -> None:
-    frame = _price_frame("AAA.SZ").assign(
-        ma_fast=[None, 10.2, 10.4],
-        ma_mid=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
-        ma_slow=pd.Series([float("nan"), float("nan"), float("nan")], dtype="float64"),
-    )
-    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
-    try:
-        sliced = cache.slice_df("AAA.SZ", "20240102", "20240104")
-
-        assert sliced is not None
-        assert str(sliced["ma_mid"].dtype) == "float64"
-        assert str(sliced["ma_slow"].dtype) == "float64"
-        assert sliced["ma_mid"].isna().all()
-        assert sliced["ma_slow"].isna().all()
-        assert sliced["ma_mid"].tolist() != [None, None, None]
-    finally:
-        cache.cleanup()
-
-
-def test_shared_price_frame_cache_preserves_extra_object_price_fields() -> None:
-    frame = _price_frame("AAA.SZ").assign(
-        sector=["growth", "value", "growth"],
-        regime=["risk_on", None, "risk_off"],
-    )
-    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
-    try:
-        sliced = cache.slice_df("AAA.SZ", "20240103", "20240104")
-
-        assert sliced is not None
-        assert sliced["sector"].tolist() == ["value", "growth"]
-        assert sliced["regime"].tolist() == [None, "risk_off"]
-        assert "sector" in cache.columns_for("AAA.SZ")
-        assert "regime" in cache.columns_for("AAA.SZ")
-    finally:
-        cache.cleanup()
-
-
-def test_price_slice_contract_is_consistent_across_cache_surfaces(tmp_path: Path) -> None:
-    cfg = SimpleNamespace(paths=SimpleNamespace(stock_data=tmp_path))
-    frame = _price_frame("AAA.SZ")
-    price_cache = PriceDataCache(cfg=cfg, frames={"AAA.SZ": frame})
-    mapping_adapter = MappingPriceFrameCacheAdapter({"AAA.SZ": frame})
-    shared_cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
-    slice_adapter = SlicePriceFrameCacheAdapter(shared_cache)
-    try:
-        caches = (price_cache, mapping_adapter, shared_cache, slice_adapter)
-        for cache in caches:
-            sliced = cache.slice_df("aaa.sz", "20240103", "20240104")
-            assert sliced is not None
-            assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103", "20240104"]
-            assert sliced["close"].tolist() == [10.6, 11.1]
-
-        assert price_cache.available_codes() == {"AAA.SZ"}
-        assert mapping_adapter.available_codes() == {"AAA.SZ"}
-        assert shared_cache.available_codes() == {"AAA.SZ"}
-        assert slice_adapter.available_codes() == {"AAA.SZ"}
-    finally:
-        shared_cache.cleanup()

@@ -5,6 +5,7 @@ import json
 import math
 import shutil
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -155,12 +156,28 @@ def _require_object(
     return value
 
 
+def _normalize_cache_date(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
 def _validate_numeric_series(
     values: list[Any],
     *,
     filename: str,
     key: str,
     expected_length: int,
+    strictly_positive: bool = False,
 ) -> None:
     if len(values) != expected_length:
         raise ArtifactGenerationError(
@@ -177,6 +194,11 @@ def _validate_numeric_series(
         if not math.isfinite(number):
             raise ArtifactGenerationError(
                 f"Web cache {filename} field contains a non-finite value: "
+                f"{key}={value!r}"
+            )
+        if strictly_positive and number <= 0:
+            raise ArtifactGenerationError(
+                f"Web cache {filename} field must be positive: "
                 f"{key}={value!r}"
             )
 
@@ -199,15 +221,23 @@ def _validate_payload_contract(
             raise ArtifactGenerationError(
                 "Web cache net_value dates and values must be non-empty and aligned"
             )
-        if any(not str(value or "").strip() for value in dates):
-            raise ArtifactGenerationError("Web cache net_value contains an empty date")
+        if any(_normalize_cache_date(value) is None for value in dates):
+            raise ArtifactGenerationError(
+                "Web cache net_value contains an invalid date"
+            )
         _validate_numeric_series(
             values,
             filename=filename,
             key="net_value",
             expected_length=len(dates),
+            strictly_positive=True,
         )
-        for key in ("drawdown", "utilization"):
+        for key in (
+            "drawdown",
+            "utilization",
+            "benchmark_net_value",
+            "excess_net_value",
+        ):
             if key in payload:
                 series = _require_list(payload, key, filename=filename)
                 _validate_numeric_series(
@@ -232,6 +262,7 @@ def _validate_payload_contract(
                     filename=filename,
                     key=f"portfolios.{key}",
                     expected_length=len(dates),
+                    strictly_positive=True,
                 )
         return
 

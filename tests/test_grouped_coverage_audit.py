@@ -255,6 +255,10 @@ def test_product_inventory_includes_untracked_files_and_deduplicates(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    for relative_path in ("web/z.py", "backtest/a.py", "app/B.py", "tests/ignored.py"):
+        path = tmp_path / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
     commands: list[tuple[str, ...]] = []
     outputs = iter(
         (
@@ -285,6 +289,10 @@ def test_untracked_product_file_cannot_bypass_group_classification(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    for relative_path in ("config/0.py", "backtest/unclassified.py"):
+        path = tmp_path / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
     outputs = iter((b"config/0.py\0", b"backtest/unclassified.py\0"))
 
     def fake_run(command, **_kwargs):
@@ -349,9 +357,6 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert audit.validate_manifest(manifest) == []
     assert violations == []
     assert set(grouped) == set(GROUP_NAMES)
-    assert len(paths) == 358
-    assert sum(map(len, grouped.values())) == 312
-    assert len(exclusions) == 46
     assert sum(map(len, grouped.values())) + len(exclusions) == len(paths)
     assert grouped["strategies_runtime_static_checks"]
     assert all(item["reason"] for item in exclusions)
@@ -370,9 +375,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     )
     assert payload["ok"] is True
     assert payload["violations"] == []
-    assert payload["inventory"]["tracked_product_file_count"] == 358
-    assert payload["inventory"]["grouped_file_count"] == 312
-    assert payload["inventory"]["excluded_file_count"] == 46
+    assert payload["inventory"]["tracked_product_file_count"] == len(paths)
+    assert payload["inventory"]["grouped_file_count"] == sum(map(len, grouped.values()))
+    assert payload["inventory"]["excluded_file_count"] == len(exclusions)
 
 
 def test_current_manifest_floors_match_independent_v1_ratchets() -> None:

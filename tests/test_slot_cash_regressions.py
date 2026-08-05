@@ -33,10 +33,6 @@ class RegressionStrategy(BaseStrategy):
         "require_board_member": False,
     }
 
-    def trade_function(self, df):
-        return df
-
-
 @contextmanager
 def _with_env(**overrides: str):
     defaults = {
@@ -66,7 +62,6 @@ def _with_env(**overrides: str):
         "EXEC_ALLOW_INTRADAY": "0",
         "STATE_MACHINE_JIT": "0",
         "NET_VALUE_JIT": "0",
-        "N_JOBS": "1",
     }
     defaults.update({k: str(v) for k, v in overrides.items()})
     with temporary_env(defaults):
@@ -431,7 +426,6 @@ def test_allocator_caps_segments_within_explicit_trade_window():
             price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
-            trade_func=lambda df: df,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,

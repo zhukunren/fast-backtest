@@ -10,12 +10,10 @@ from strategies.code_security import validate_strategy_code_security
 
 DRAFT_CHECK_PROFILE = "draft"
 PROMOTION_CHECK_PROFILE = "promotion"
-LEGACY_CHECK_PROFILE = "legacy"
 SKIPPED_CHECK_PROFILE = "skipped"
 CHECK_PROFILES = (
     DRAFT_CHECK_PROFILE,
     PROMOTION_CHECK_PROFILE,
-    LEGACY_CHECK_PROFILE,
     SKIPPED_CHECK_PROFILE,
 )
 
@@ -99,7 +97,7 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
             }
         )
 
-    static_is_blocking = selected in {PROMOTION_CHECK_PROFILE, LEGACY_CHECK_PROFILE}
+    static_is_blocking = selected == PROMOTION_CHECK_PROFILE
     if static_is_blocking:
         for report in static_payload.get("reports", []) or []:
             if not isinstance(report, dict):
@@ -111,7 +109,7 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
                 ):
                     blocking_issues.append(dict(issue))
 
-    if selected in {PROMOTION_CHECK_PROFILE, LEGACY_CHECK_PROFILE} and not compile_check["ok"]:
+    if selected == PROMOTION_CHECK_PROFILE and not compile_check["ok"]:
         blocking_issues.append(
             {
                 "severity": "error",
@@ -146,7 +144,6 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
 __all__ = [
     "CHECK_PROFILES",
     "DRAFT_CHECK_PROFILE",
-    "LEGACY_CHECK_PROFILE",
     "PROMOTION_CHECK_PROFILE",
     "SKIPPED_CHECK_PROFILE",
     "check_strategy_path",

@@ -147,9 +147,9 @@ def test_data_loading() -> None:
         print("   Data loading OK!")
 
 
-def test_trade_function() -> None:
-    """测试交易策略函数"""
-    print("5. Testing trade function...")
+def test_strategy_signals() -> None:
+    """测试当前策略信号入口"""
+    print("5. Testing strategy signals...")
     from data import read_ohlcv_from_mysql
     from strategies.api import load_strategy
 
@@ -163,7 +163,8 @@ def test_trade_function() -> None:
             end_date="20240628",
             cfg=cfg,
         )
-        df_result = strategy.trade_function(df)
+        features = strategy.build_panel_features(df)
+        df_result = strategy.build_panel_signals(features)
 
         assert "direction" in df_result.columns, "Should have 'direction' column"
         assert "buy_signal_raw" in df_result.columns, "Should have 'buy_signal_raw' column"
@@ -174,7 +175,7 @@ def test_trade_function() -> None:
         sell_count = int((df_result["direction"] == "sell").sum())
         assert buy_count >= 0 and sell_count >= 0
         print(f"   Trade signals: buy={buy_count}, sell={sell_count}")
-        print("   Trade function OK!")
+        print("   Strategy signals OK!")
 
 
 def test_repo_hygiene() -> None:
@@ -223,7 +224,7 @@ def main() -> bool:
         ("Config", test_config),
         ("Strategy", test_strategy_loading),
         ("Data", test_data_loading),
-        ("Trade Function", test_trade_function),
+        ("Strategy Signals", test_strategy_signals),
         ("Repo Hygiene", test_repo_hygiene),
     ]
 
