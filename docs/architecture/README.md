@@ -10,6 +10,11 @@ curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-r
 ## 当前文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
+- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` - 当前唯一活动代码
+  计划；破坏性统一策略和内部数据合同，以位置对齐数组、共享 QuoteStore 和单一生产路径消除 panel 热路径
+  的 DataFrame 往返。
+- `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` - 状态为 `ABANDONED` 的
+  混合执行历史方案；其中逐股多进程、兼容 adapter 和多模式配置不得实施。
 - `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始范围记录；
   当前执行合同只看 `CURRENT_ARCHITECTURE.md`。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
@@ -22,6 +27,8 @@ curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-r
 ## 维护规则
 
 - 当前代码事实变化时更新 `CURRENT_ARCHITECTURE.md`。
+- panel 性能改造按 `V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 的单路径合同、
+  原子切换、删除清单和配对 A/B 门禁实施；完成前不得把候选行为写成当前事实。
 - 日常债务治理按 `MAINTAINABILITY_DEBT_REGISTER.md` 执行；不得从已关闭计划自动追加治理工作。
 - 实施进度由 Git 历史保存，不在计划中维护状态台账、commit SHA 或证据 hash。
 - 已关闭计划只在仍需说明当前代码边界时保留终态记录，不复制到 `docs/archive/`，也不作为活动入口。

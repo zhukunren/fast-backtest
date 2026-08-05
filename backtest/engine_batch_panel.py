@@ -20,8 +20,10 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
+from core.dataframe_schema import normalize_signal_frame
 from core.exceptions import ConfigurationError
 from core.invariants import ensure_trade_date_normalized
+from core.schema import SIGNAL_NORMALIZED_ATTR
 from backtest.raw_signal_events import filter_raw_signal_events
 
 from .engine_batch_support import _normalized_nonempty_stock_codes
@@ -397,6 +399,8 @@ def build_panel_signal_batch_result(
         buy_frame = frame.loc[frame_buy_mask].copy().reset_index(drop=True)
         buy_frame[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
         buy_frame = _attach_panel_signal_industry(buy_frame, stock_industry_map=stock_industry_map)
+        buy_frame.attrs.pop(SIGNAL_NORMALIZED_ATTR, None)
+        buy_frame = normalize_signal_frame(buy_frame)
         signal_frames[code] = buy_frame
         price_df = _price_frame_with_panel_directions(price_frames_lookup[code], frame)
         price_frames[code] = price_df

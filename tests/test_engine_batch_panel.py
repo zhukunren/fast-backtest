@@ -7,14 +7,17 @@ import pandas as pd
 import pytest
 
 import backtest.engine_batch as engine_batch
+import backtest.engine_batch_panel as engine_batch_panel
 from backtest.engine_batch_panel import build_panel_signal_batch_result
+from backtest.signal import inputs as signal_inputs
+from core import dataframe_schema
 from backtest.orchestration.signal_pipeline import (
     SignalDecisionPipeline,
     validate_panel_signal_context,
 )
 from backtest.orchestration.timing import StageTimer
 from core.exceptions import ConfigurationError, DataValidationError
-from core.schema import PRICE_NORMALIZED_ATTR
+from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR
 from data.market_panel import PanelPreloadResult
 from strategies.api import AdvancedStrategySpec
 
@@ -146,6 +149,88 @@ def test_panel_raw_signals_keep_consecutive_buy_candidates_before_topn() -> None
     ]
     assert result.price_frames["AAA.SZ"]["direction"].tolist() == ["buy", "buy", "", "sell"]
     assert result.price_frames["AAA.SZ"].attrs[PRICE_NORMALIZED_ATTR] is True
+
+
+def test_panel_signal_frames_validate_before_propagating_normalized_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signal_panel = _price_panel()
+    signal_panel["direction"] = ["buy", "", "sell", ""]
+    signal_panel.attrs[SIGNAL_NORMALIZED_ATTR] = True
+    normalize_calls: list[bool] = []
+    validation_calls: list[str] = []
+    canonical_normalize = dataframe_schema.normalize_signal_frame
+
+    def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
+        normalize_calls.append(bool(frame.attrs.get(SIGNAL_NORMALIZED_ATTR, False)))
+        return canonical_normalize(frame)
+
+    monkeypatch.setattr(engine_batch_panel, "normalize_signal_frame", _normalize)
+    monkeypatch.setattr(
+        dataframe_schema,
+        "_maybe_validate_signal_frame",
+        lambda _frame, *, source: validation_calls.append(source),
+    )
+
+    result = engine_batch_panel.build_panel_signal_batch_result(
+        signal_panel,
+        price_frames_by_stock={"AAA.SZ": _price_panel()},
+        stock_code_list=["AAA.SZ"],
+        stock_industry_map=None,
+        compute_metrics=False,
+        execution_policy=_policy(),
+        resolved_window=None,
+        spec=SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)]),
+        cfg=_cfg(),
+    )
+
+    assert normalize_calls == [False]
+    assert validation_calls == ["normalize_signal_frame"]
+    assert result.signal_frames is not None
+    signal_frame = result.signal_frames["AAA.SZ"]
+    assert signal_frame.attrs[SIGNAL_NORMALIZED_ATTR] is True
+
+    monkeypatch.setattr(
+        signal_inputs,
+        "normalize_signal_frame",
+        lambda _frame: pytest.fail("normalized producer frame was revalidated"),
+    )
+    combined, report = signal_inputs.read_and_concat_signal_dict(
+        result.signal_frames,
+        build_report=False,
+    )
+    assert combined["stock_code"].tolist() == ["AAA.SZ"]
+    assert report.empty
+
+
+def test_panel_signal_frames_do_not_propagate_marker_when_validation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signal_panel = _price_panel()
+    signal_panel["direction"] = ["buy", "", "sell", ""]
+    signal_panel.attrs[SIGNAL_NORMALIZED_ATTR] = True
+
+    def _reject_validation(_frame: pd.DataFrame, *, source: str) -> None:
+        raise DataValidationError(f"forced validation failure: {source}")
+
+    monkeypatch.setattr(
+        dataframe_schema,
+        "_maybe_validate_signal_frame",
+        _reject_validation,
+    )
+
+    with pytest.raises(DataValidationError, match="forced validation failure"):
+        engine_batch_panel.build_panel_signal_batch_result(
+            signal_panel,
+            price_frames_by_stock={"AAA.SZ": _price_panel()},
+            stock_code_list=["AAA.SZ"],
+            stock_industry_map=None,
+            compute_metrics=False,
+            execution_policy=_policy(),
+            resolved_window=None,
+            spec=SimpleNamespace(use_index_timing=False, sort_spec=[("score", False)]),
+            cfg=_cfg(),
+        )
 
 
 def test_panel_raw_signals_do_not_require_strategy_authored_direction() -> None:

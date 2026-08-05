@@ -11,6 +11,11 @@ Last verified: 2026-08-05
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构和 panel/single/fixed-rebalance 唯一执行合同。
+- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
+  `READY_FOR_IMPLEMENTATION` 的 V1 panel-native 性能破坏性重构计划；统一策略合同、位置对齐执行、旧路径
+  删除、原子切换和真实配对 A/B 验收。
+- `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` - `ABANDONED` 的混合执行
+  历史方案，仅记录被否决的逐股多进程和兼容路径设计。
 - `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始短工期
   代码计划，仅保留历史范围与预算，不描述当前执行合同，也不作为后续改进入口。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。

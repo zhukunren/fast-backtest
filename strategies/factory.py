@@ -4,6 +4,7 @@ Helpers for exporting the class-based strategy runtime contract.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from .protocol import (
@@ -55,6 +56,8 @@ def create_strategy_class(
     build_time_ok: IndexTimingFunction | None = None,
     build_board_time_ok: BoardTimingFunction | None = None,
     reset_runtime_state: ResetFunction | None = None,
+    trade_function: Callable[[Any], Any] | None = None,
+    build_market_features: Callable[[Any], Any] | None = None,
     class_name: str = "Strategy",
 ) -> type[BaseStrategy]:
     """
@@ -71,8 +74,14 @@ def create_strategy_class(
         raise TypeError("strategy_description must be a dict")
     if strategy_limits is not None and not isinstance(strategy_limits, dict):
         raise TypeError("strategy_limits must be a dict")
+    if trade_function is not None and not callable(trade_function):
+        raise TypeError("trade_function must be callable")
+    if build_market_features is not None and not callable(build_market_features):
+        raise TypeError("build_market_features must be callable")
 
     hook_candidates = (
+        trade_function,
+        build_market_features,
         build_panel_features,
         build_panel_signals,
         build_single_signals,
@@ -101,6 +110,13 @@ def create_strategy_class(
         "STRATEGY_LIMITS": dict(strategy_limits or {}),
         "reset_runtime_state": staticmethod(runtime_reset),
     }
+    if callable(trade_function):
+        def _trade(self: BaseStrategy, df: Any) -> Any:
+            return trade_function(df)
+
+        namespace["trade_function"] = _trade
+    if callable(build_market_features):
+        namespace["build_market_features"] = staticmethod(build_market_features)
     if callable(build_time_ok):
         namespace["build_time_ok"] = staticmethod(build_time_ok)
     if callable(build_board_time_ok):

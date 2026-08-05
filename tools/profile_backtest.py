@@ -32,7 +32,14 @@ def _warm_offline_smoke_imports() -> None:
     from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
+    from core.models import SignalRecord  # noqa: F401
     from strategies.api import load_strategy_descriptor  # noqa: F401
+
+    try:
+        import pyarrow.dataset  # noqa: F401
+    except ImportError:
+        # Keep profiling usable with pandas-supported Parquet backends.
+        pass
 
     _load_signal_pipeline_deps()
     compose_engine("legacy")

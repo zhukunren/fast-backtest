@@ -118,5 +118,9 @@ python tools/run_curated_regression.py --group gate
 - `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
   source 配置 hash 和逐股票覆盖摘要；CLI 还会重算当前 Parquet 实际 SHA-256。
   panel/manifest 缺失、`file_sha256` 缺失或实际内容不匹配都是 hard failure，不是 warning。
+- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 定义的是尚待
+  实施的破坏性框架合同和 A/B 协议，不改变当前 Pydantic 行级开关。候选实现必须在计时范围外对 keys、
+  行位置、dtype、OHLCV、特征、rank、信号、TopN、成交、账本和净值生成 canonical digest；任一不一致
+  都是 hard failure，不能通过打开/关闭 Pydantic、提高性能基线或放宽现有门禁处理。
 - `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等
   非价格数据的可见时间检查；缺少 `available_at` 或出现未来可见时间会失败。

@@ -1,0 +1,261 @@
+"""Market-repair dislocation strategy for moderate STAR/ChiNext leaders."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from strategies.api import PANEL_SORTED_ATTR, create_strategy_class, finalize_signals
+from strategy_library.generated._codex_2021_now_panel_utils import (
+    date_level_frame,
+    group_rolling_mean,
+    prepare_panel,
+    restore_panel_order,
+)
+
+
+STRATEGY_META = {
+    "name": "codex_2021_now_growth_pullback_rebound_3x2",
+    "hypothesis": (
+        "Moderate growth-board leaders can continue when market-wide opening gaps, "
+        "intraday repair, close location, and lagged breadth identify a dislocation "
+        "between recent stress and current demand."
+    ),
+    "required_fields": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+    ],
+    "price_columns": [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+    ],
+    "universe_assumption": {
+        "source": "config.backtest",
+        "locked": True,
+        "prefixes": ["300", "301", "688"],
+        "filters": {"exclude_bj": True, "exclude_st": True},
+    },
+    "validation": {
+        "train_period": ["2021-01-01", "2024-12-31"],
+        "test_period": ["2025-01-01", "2026-07-27"],
+        "canonical_engine": "legacy",
+        "evidence_role": "same-period strategy research",
+    },
+    "expected_market_regimes": [
+        "deeply oversold tape with muted recent intraday repair",
+        "broad opening repricing after stable participation",
+        "market-wide strong-close thrust without limit chasing",
+    ],
+    "sort_spec": ["-candidate_priority"],
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 2,
+    "use_market_features": True,
+    "market_rank_specs": [],
+    "market_aggregate_specs": [
+        {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
+        {
+            "source_col": "mf_gap",
+            "output_col": "market_median_gap",
+            "agg": "median",
+        },
+        {
+            "source_col": "mf_intraday_ret",
+            "output_col": "market_median_intraday_ret",
+            "agg": "median",
+        },
+        {
+            "source_col": "mf_ret_20",
+            "output_col": "market_median_ret_20",
+            "agg": "median",
+        },
+        {
+            "source_col": "mf_close_pos",
+            "output_col": "market_median_close_pos",
+            "agg": "median",
+        },
+    ],
+    "market_feature_passthrough_cols": [],
+    "use_index_timing": False,
+    "use_board_timing": False,
+    "require_board_member": False,
+    "board_index_codes": [],
+    "risk_control": {"enable_nv": False, "enable_dd": False},
+}
+
+STRATEGY_SEMANTICS = {
+    "strategy_type": "rule",
+    "market": "A_share_growth_boards",
+    "timeframe": "daily",
+    "style": "market_repair_dislocation",
+    "holding_period": "three trading days",
+}
+
+STRATEGY_DESCRIPTION = {
+    "entry": (
+        "Selects 2%-11.9% moderate leaders only when market-wide opening, intraday, "
+        "close-location, and lagged breadth states align; the 12%-18.5% impulse band "
+        "is explicitly excluded."
+    ),
+    "exit": "Exits three trading days after the signal.",
+    "ranking": "Ranks eligible stocks by same-day moderate leadership strength.",
+}
+STRATEGY_LIMITS: dict[str, int] = {}
+
+
+def _safe_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
+    ratio = numerator / denominator.replace(0.0, np.nan)
+    return ratio.replace([np.inf, -np.inf], np.nan)
+
+
+def _build_panel_features_core(panel: pd.DataFrame) -> pd.DataFrame:
+    out, source_marked_sorted = prepare_panel(panel)
+    grouped = out.groupby("stock_code", sort=False)
+    close = out["close"]
+    open_ = out["open"]
+    low = out["low"]
+    volume = out["volume"]
+    amount = out["amount"]
+    prev_close = grouped["close"].shift(1)
+    out["ret_1"] = close / prev_close - 1.0
+    for window in (5, 10, 20, 60, 120):
+        out[f"ret_{window}"] = close / grouped["close"].shift(window) - 1.0
+    out["ma5"] = group_rolling_mean(grouped, "close", 5)
+    out["ma10"] = group_rolling_mean(grouped, "close", 10)
+    out["ma20"] = group_rolling_mean(grouped, "close", 20)
+    shifted_amount = amount.groupby(out["stock_code"], sort=False).shift(1)
+    shifted_volume = volume.groupby(out["stock_code"], sort=False).shift(1)
+    out["amount_base_20"] = (
+        shifted_amount.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    out["volume_base_20"] = (
+        shifted_volume.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    out["volume_ratio"] = _safe_ratio(volume, out["volume_base_20"])
+    out["ma5_10"] = _safe_ratio(out["ma5"], out["ma10"]) - 1.0
+    candle_range = (out["high"] - low).replace(0.0, np.nan)
+    out["gap_pct"] = _safe_ratio(open_, prev_close) - 1.0
+    out["intraday_ret"] = _safe_ratio(close, open_) - 1.0
+    out["close_pos"] = _safe_ratio(close - low, candle_range)
+    out["candidate_priority"] = out["ret_1"].replace(
+        [np.inf, -np.inf], np.nan
+    ).fillna(-1.0e9)
+    _add_market_source_features(out)
+    return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+
+
+def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
+    if name not in out.columns:
+        return pd.Series(np.nan, index=out.index, dtype=float)
+    dates = date_level_frame(out, (name,))
+    values = pd.to_numeric(dates.set_index("trade_date")[name], errors="coerce")
+    return out["trade_date"].map(values)
+
+
+def _regime_signal(out: pd.DataFrame) -> pd.Series:
+    dates = date_level_frame(
+        out,
+        (
+            "market_pos_ratio",
+            "market_median_gap",
+            "market_median_intraday_ret",
+            "market_median_ret_20",
+            "market_median_close_pos",
+        ),
+    )
+    pos = pd.to_numeric(dates["market_pos_ratio"], errors="coerce")
+    median_gap = pd.to_numeric(dates["market_median_gap"], errors="coerce")
+    median_intraday = pd.to_numeric(dates["market_median_intraday_ret"], errors="coerce")
+    median_20 = pd.to_numeric(dates["market_median_ret_20"], errors="coerce")
+    median_close_pos = pd.to_numeric(dates["market_median_close_pos"], errors="coerce")
+
+    intraday_ma10_prior = median_intraday.shift(1).rolling(10, min_periods=10).mean()
+    pos_ma10_prior = pos.shift(1).rolling(10, min_periods=10).mean()
+    ret20_ma10_prior = median_20.shift(1).rolling(10, min_periods=10).mean()
+
+    deep_stress_repair = (
+        (median_close_pos <= 0.914174)
+        & (intraday_ma10_prior <= 0.005265)
+        & (median_gap <= 0.008031)
+        & (ret20_ma10_prior <= -0.119555)
+    )
+    opening_repricing = (
+        (median_close_pos <= 0.914174)
+        & (intraday_ma10_prior <= 0.005265)
+        & (median_gap > 0.008031)
+        & (pos_ma10_prior > 0.463505)
+    )
+    broad_strong_close = median_close_pos > 0.914174
+    regime = (deep_stress_repair | opening_repricing | broad_strong_close).fillna(False)
+    lookup = pd.Series(regime.to_numpy(dtype=bool), index=dates["trade_date"])
+    return out["trade_date"].map(lookup).fillna(False)
+
+
+def _build_raw_signal_conditions(
+    out: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series]:
+    moderate_leader = (
+        out["ret_1"].between(0.020, 0.119)
+        & out["ret_20"].between(-0.08, 1.00)
+        & (out["close"] >= out["ma20"] * 0.95)
+        & out["volume_ratio"].between(0.50, 6.00)
+        & (out["amount_base_20"] >= 2500.0)
+    )
+    buy_cond = (_regime_signal(out) & moderate_leader).fillna(False)
+    sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(3, fill_value=False).fillna(False)
+    return buy_cond, sell_cond
+
+
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    out = _build_panel_features_core(panel)
+    out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
+    out["mf_gap"] = out["gap_pct"]
+    out["mf_intraday_ret"] = out["intraday_ret"]
+    out["mf_ret_20"] = out["ret_20"]
+    out["mf_close_pos"] = out["close_pos"]
+    return out
+
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    required = {
+        "ret_1",
+        "ret_20",
+        "ma20",
+        "volume_ratio",
+        "amount_base_20",
+        "gap_pct",
+        "intraday_ret",
+        "close_pos",
+    }
+    if not required.issubset(panel.columns):
+        panel = build_panel_features(panel)
+    out, source_marked_sorted = prepare_panel(panel)
+    buy_cond, sell_cond = _build_raw_signal_conditions(out)
+    result = finalize_signals(out, buy_cond.fillna(False), sell_cond.fillna(False))
+    return restore_panel_order(result, source_marked_sorted=source_marked_sorted)
+
+
+Strategy = create_strategy_class(
+    strategy_meta=STRATEGY_META,
+    strategy_semantics=STRATEGY_SEMANTICS,
+    strategy_description=STRATEGY_DESCRIPTION,
+    strategy_limits=STRATEGY_LIMITS,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
+)
