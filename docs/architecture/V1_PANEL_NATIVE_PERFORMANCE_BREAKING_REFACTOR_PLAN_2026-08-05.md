@@ -1,16 +1,48 @@
 # V1 Panel-Native 性能破坏性重构实施计划
 
-Status: READY_FOR_IMPLEMENTATION
+Status: CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING
 Document ID: V1-PNPBRP-2026-08-05
 Opened: 2026-08-05
 Supersedes: `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md`
 Scope: V1 curve/assess panel 决策、TopN、行情访问、组合执行、策略作者合同、共享 fixed-rebalance
 行情传输和性能验收
-Authority: 候选实施计划；落地前不描述当前运行事实
+Authority: 破坏性重构实施记录；当前运行事实仍以 `CURRENT_ARCHITECTURE.md` 为准
 
 当前运行事实仍以 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准。本文允许破坏策略 API、内部结果合同、
 配置和模块边界，目标是在一次发布切换中用唯一的 panel-native 路径替换当前实现。本文不提供兼容期、
 双写、shadow、fallback 或运行时后端选择。
+
+## 0. 2026-08-06 候选实施状态
+
+候选代码已完成 S1-S5 的一次性切换：生产 curve/assess 使用 `PricePanel`、`ColumnStore`、`PanelView`、
+`FeatureBatch`、`SignalBatch`、`SelectionBatch` 和 `QuoteStore`；旧 runtime、factory adapter、逐股
+行情/信号字典、旧 market-rank/signal processor/precheck 与热路径 selector 已删除。策略合同版本为
+`2.0`，受管 Web 快照由 canonical strategy source 重新发布。`ArtifactPolicy.NONE` 不构造报告
+DataFrame，`FULL` 只在组合执行完成后投影，二者由财务不变量测试约束。
+
+第 12 节工具和固定输入已经落地。2026-08-06 本地校验得到：
+
+- panel SHA-256：`204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e`；
+- spec SHA-256：`b0159150d669fc3e6f3eb2f18d27cbe14d9f7aff0aa8f71f32e56e07d7f9f83e`；
+- P0 单次 candidate digest：`b2c1ba82b3afca6a747c5b1c9ed6a5900f95f7e82051528c5372dd231f8b70a9`；
+- 最终本地 P0 报告：`output/tools/v1_panel_native_candidate_final_20260806/report.json`；
+- P0 单次 candidate：`panel_load=0.0705516s`、`decision_build=0.0840237s`、
+  `engine_run=0.0218569s`、kernel `0.1058806s`、end-to-end `0.2765706s`、
+  process-tree peak RSS `109268992` bytes；
+- 报告明确记录 `formal_eligible=false`、`acceptance_status=candidate_only_dirty_worktree`；
+- `paired` 命令在采样前以
+  `formal paired A/B requires two clean worktrees; baseline_dirty=True candidate_dirty=True` 拒绝当前工作树。
+
+候选实现最终本地门禁：`2248 tests collected`、`2248 passed`；offline smoke、LLM authoring gate
+（`91 passed` 加真实 offline 回测）、固定日期 TopN slice、`perf_smoke`、`hotpath_smoke` 和 7 个受管 Web
+snapshot 校验均通过。`perf_smoke` 的 kernel compare 为 `0.048s`、process-tree peak RSS 为 `110.1MiB`；
+TopN slice 在 `2025-05-16` 返回 3 行。上述数字是 dirty worktree 候选校验，不具备正式 release 或性能
+验收资格。
+
+上述单次 P0 数据只证明候选工具可运行、阶段映射和 digest 产物有效，不是性能改善结论，也不能替代
+P1-P5 的 15 对正式样本。当前工作树包含本轮及用户既有修改，不能生成 clean baseline；S0 的正式
+baseline 身份、S6 配对 wall/RSS 门槛和最终关闭状态仍待独立 clean worktree A/B。因此本文不得标为
+`DONE`。
 
 ## 1. 决策与完成定义
 
@@ -50,11 +82,11 @@ Authority: 候选实施计划；落地前不描述当前运行事实
 它还把单区间切换条件依赖到未来多区间调度，扩大了范围。新方案不实现多区间，不在单次回测内部创建
 进程池，也不保留任何运行时兼容入口。
 
-## 3. 当前实现与证据
+## 3. 重构前实现与方向性证据
 
-### 3.1 已核对的调用链
+### 3.1 切换前已核对的调用链
 
-当前 curve/assess 信号主链为：
+切换前 curve/assess 信号主链为：
 
 ```text
 backtest/orchestration/signal_pipeline.py
@@ -411,6 +443,32 @@ class Strategy:
 策略业务公式、阈值、排序、metadata 和交易语义不得借迁移改变。每个策略迁移前后保存 feature/signal/TopN
 canonical digest；任何差异先修策略迁移，不能进入性能调优。
 
+### 9.1 LLM 策略生产能力保持门禁
+
+唯一作者合同的切换不能以降低 LLM 根据模板生成策略或调用工具的能力为代价。仓库提供固定入口：
+
+```powershell
+python tools/llm_authoring_gate.py
+```
+
+该门禁是后续版本的永久工程合同，至少同时验证：
+
+1. rule、factor、panel 三种 scaffold 只生成 `compute_features` / `compute_signals` 新合同，且作者依赖
+   只从 `strategies.api` 导入；
+2. scaffold 可 compile、通过 draft check，并由真实作者合同测试执行逐股和 full-panel 计算；
+3. 权威模板、骨架、capability registry、作者 API、handbook、工具说明和 strategy-research skill 不教授
+   已退役 hook/runtime；
+4. `backtest`、`validate`、`capabilities`、`fields`、`scaffold`、`check` 六个
+   `tools/codex_strategy.py` canonical 命令持续可调用，JSON 输出合同由专项测试约束；
+5. agent backtest worker 继续生成可解析的 `summary.json`、`static_check.json` 和
+   `execution_stages.json`，失败阶段和迭代反馈不能退化为无结构异常；
+6. 至少一个真实 panel-native 策略通过 loader 和 deterministic offline V1 回测链。
+
+`tools/full_quality_gate.py` 必须保留该步骤；release audit 必须把门禁工具列为必需文件。任何模板、
+scaffold、authoring capability、策略公共 API、静态检查、Codex 策略 CLI 或作者文档变更都必须运行此
+门禁。不得通过删除测试、缩小 profile/命令集合、只验证 `--help`、mock 掉 offline engine 或恢复旧兼容
+合同使其通过。新增命令和能力可以扩展集合，但不能移除上述既有能力。
+
 ## 10. 实施阶段与原子切换
 
 实施在独立分支完成。S1-S4 的新模块只能由聚焦测试直接调用，不能通过生产配置选择；该分支在 S5 前
@@ -452,6 +510,7 @@ canonical digest；任何差异先修策略迁移，不能进入性能调优。
 - 迁移 S0 清单中的全部仓库策略；
 - 发布并校验 7 个受管 Web snapshot；
 - 删除策略侧标准信号 finalization 和旧 runtime/factory panel adapter。
+- 接入并通过第 9.1 节 LLM 策略生产能力保持门禁。
 
 退出条件：真实 loader 的全部活动策略只暴露新 hook；逐策略 feature/raw-signal digest 精确一致；旧 API
 引用扫描为零。
@@ -523,6 +582,8 @@ Numba 数值循环；不引入新的 DataFrame engine 或单次回测进程池�
 - `tests/test_panel_native_fixed_rebalance_parity.py`：共享 QuoteStore 切换前后的权重、成交、费用和净值；
 - `tests/test_strategy_panel_contract_inventory.py`：全部活动策略加载和旧 hook 为零；
 - `tests/test_retired_panel_paths.py`：旧符号、配置和生产 import 为零。
+- `tests/test_strategy_authoring_llm_gate.py`：作者材料、scaffold profile、公共导入、canonical CLI 和
+  full-gate 接线保持不退化。
 
 canonical digest 固定为 schema v1：
 
@@ -552,6 +613,7 @@ digest 生成、首差异定位和报告写入均在性能计时外，但输入�
 
 ```powershell
 python tests/test_offline_smoke.py
+python tools/llm_authoring_gate.py
 python tools/perf_smoke.py
 python tools/hotpath_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
@@ -673,15 +735,16 @@ digest 不同会使整组 A/B 无效，不能当作慢样本丢弃。
 
 计划关闭前逐项确认：
 
-- [ ] S0 输入、代码和环境身份完整且可复现；
-- [ ] 所有活动策略和 Web snapshot 已迁移到唯一合同；
-- [ ] panel seal 后没有 row-key merge；
-- [ ] 生产 import 图没有逐股 frame 字典路径；
-- [ ] 旧 runtime、hook、config 和 fallback 引用为零；
-- [ ] 两种 signal engine 和 fixed-rebalance 的完整金融产物精确一致；
+- [ ] S0 输入、代码和环境身份完整且可复现；固定输入与 hash 已完成，独立 clean baseline 身份待补；
+- [x] 所有活动策略和 Web snapshot 已迁移到唯一合同；
+- [x] panel seal 后没有 row-key merge；
+- [x] 生产 import 图没有逐股 frame 字典路径；
+- [x] 旧 runtime、hook、config 和 fallback 引用为零；
+- [x] 两种 signal engine、fixed-rebalance 和 ArtifactPolicy 的候选财务不变量测试通过；
 - [ ] 正式配对 wall/RSS 门槛全部通过；
-- [ ] 离线、perf、hotpath、TopN slice 和完整质量门禁通过；
-- [ ] 当前事实、使用、策略 API、模板、验证和索引文档已同步；
+- [x] 离线、perf、hotpath、TopN slice、snapshot publication 和完整 pytest 门禁通过；
+- [x] LLM 策略生产能力门禁通过，且仍由 full quality gate 和 release audit 强制执行；
+- [x] 当前事实、使用、策略 API、模板、验证、benchmark 用法和索引文档已同步；
 - [ ] 本文状态改为 `DONE`，被替代计划继续保持 `ABANDONED`。
 
 本文是该重构的唯一活动实施依据。任何需要兼容模式、逐股进程池或第二条 panel 路径的需求必须另立方案，

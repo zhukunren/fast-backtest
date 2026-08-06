@@ -8,11 +8,13 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
-from strategies.api import create_strategy_class
-from strategies.api import finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_star_chinext_3x2",
     "hypothesis": (
         "High-quality impulse acceptance days on the STAR Market and ChiNext, "
@@ -242,7 +244,7 @@ def _add_market_source_features(df: pd.DataFrame) -> None:
     df["mf_growth_ret_20"] = ret_20.where(growth_universe)
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     out = panel.copy()
     out = normalize_columns(out)
@@ -371,16 +373,17 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out = finalize_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -391,24 +394,25 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "score",
-        "buy_signal_raw",
-        "sell_signal_raw",
-        "buy_signal",
-        "sell_signal",
-        "direction",
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[_PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

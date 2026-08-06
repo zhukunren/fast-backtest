@@ -4,10 +4,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_template_runtime
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import build_board_time_ok as _build_board_time_ok
+from strategies.api import build_index_time_ok
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_growth_pullback_rebound_3x2",
     "hypothesis": (
         "Moderate growth-board leaders can continue when market-wide opening gaps, "
@@ -180,7 +185,7 @@ def _regime_signal(out: pd.DataFrame) -> pd.Series:
     return (deep_stress_repair | opening_repricing | broad_strong_close).fillna(False)
 
 
-def build_strategy_signals(
+def _compute_stock_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = _add_features(df)
@@ -196,7 +201,7 @@ def build_strategy_signals(
     return buy_cond, sell_cond, out
 
 
-def build_market_features_hook(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     out = _add_features(df)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
     out["mf_gap"] = out["gap_pct"]
@@ -225,37 +230,27 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=board_df.index, dtype=bool)
 
 
-_RUNTIME = create_template_runtime(
-    strategy_meta=STRATEGY_META,
-    build_strategy_signals=build_strategy_signals,
-    build_market_features_hook=build_market_features_hook,
-    build_index_timing_signal=build_index_timing_signal,
-    build_board_timing_signal=build_board_timing_signal,
-)
-
-
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.trade_function(df.copy())
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_market_features(df)
-
-
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_time_ok(stock_code)
+    return build_index_time_ok(strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code)
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
+    return _build_board_time_ok(strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code)
 
 
-Strategy = _RUNTIME.create_strategy_class(
-    trade_function=trade_function,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)
+    build_board_time_ok = staticmethod(build_board_time_ok)

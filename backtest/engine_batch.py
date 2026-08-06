@@ -3,14 +3,21 @@ from __future__ import annotations
 
 import time
 
+import numpy as np
 import pandas as pd
 
+from backtest.panel_native import (
+    ColumnStore,
+    PanelView,
+    PricePanel,
+    apply_cross_section_transforms,
+    apply_market_features,
+)
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
 from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
 
-from .engine_batch_panel import build_panel_signal_batch_result
 from .engine_batch_support import (
     _backtest_stock_code_list,
     _load_stock_industry_map,
@@ -151,61 +158,31 @@ def _validate_panel_context(ctx):
         )
     missing_hooks = [
         name
-        for name in ("build_panel_features", "build_panel_signals")
+        for name in ("compute_features", "compute_signals")
         if not callable(getattr(strategy, name, None))
     ]
     if missing_hooks:
         raise ConfigurationError(
             "panel batch execution requires callable hooks: " + ", ".join(missing_hooks)
         )
-    if getattr(ctx, "price_cache", None) is not None:
-        raise ConfigurationError(
-            "panel batch execution reads its configured full panel source; "
-            "per-stock price_cache is not supported"
-        )
     return descriptor, strategy
 
 
 def _apply_strategy_panel_stages(
-    panel: pd.DataFrame,
+    panel: PricePanel,
     *,
     descriptor,
     strategy,
-    strategy_data_inputs,
-    stock_code_list: list[str],
     spec,
     profile_timing: bool,
     timings: dict[str, float],
-) -> pd.DataFrame:
-    from backtest.market_rank import (
-        attach_market_rank_columns_to_panel,
-        build_market_rank_store_from_feature_panel,
-    )
-    from data.market_panel import _normalize_panel_frame
-    from strategies.api import (
-        apply_cross_section_stage,
-        apply_declared_data_inputs,
-        apply_panel_features,
-        apply_panel_signals,
-    )
-
+) -> tuple[ColumnStore, np.ndarray, np.ndarray]:
     advanced = descriptor.advanced
-    if advanced.auxiliary_data or advanced.reference_series:
-        started = time.perf_counter()
-        panel = apply_declared_data_inputs(panel, advanced, strategy_data_inputs)
-        _record_stage(
-            timings,
-            enabled=profile_timing,
-            name="batch_panel_apply_declared_data_inputs",
-            started=started,
-        )
+    store = ColumnStore(panel)
 
     started = time.perf_counter()
-    panel = apply_panel_features(
-        panel,
-        strategy=strategy,
-        normalize_panel=_normalize_panel_frame,
-    )
+    feature_batch = strategy.compute_features(PanelView(panel, store))
+    store.register_features(feature_batch)
     _record_stage(
         timings,
         enabled=profile_timing,
@@ -215,17 +192,7 @@ def _apply_strategy_panel_stages(
 
     if bool(getattr(spec, "use_market_features", False)):
         started = time.perf_counter()
-        rank_store = build_market_rank_store_from_feature_panel(
-            feature_panel=panel,
-            stock_code_list=stock_code_list,
-            spec=spec,
-        )
-        if rank_store is None:
-            raise DataValidationError(
-                "panel strategy declares market features but build_panel_features "
-                "did not produce the declared source columns"
-            )
-        panel = attach_market_rank_columns_to_panel(panel, rank_store=rank_store)
+        apply_market_features(panel, store, spec=spec)
         _record_stage(
             timings,
             enabled=profile_timing,
@@ -235,10 +202,10 @@ def _apply_strategy_panel_stages(
 
     if advanced.cross_section_transforms:
         started = time.perf_counter()
-        panel = apply_cross_section_stage(
+        apply_cross_section_transforms(
             panel,
-            specs=advanced.cross_section_transforms,
-            normalize_panel=_normalize_panel_frame,
+            store,
+            advanced.cross_section_transforms,
         )
         _record_stage(
             timings,
@@ -248,18 +215,15 @@ def _apply_strategy_panel_stages(
         )
 
     started = time.perf_counter()
-    signal_panel = apply_panel_signals(
-        panel,
-        strategy=strategy,
-        normalize_panel=_normalize_panel_frame,
-    )
+    signal_batch = strategy.compute_signals(PanelView(panel, store))
+    buy_raw, sell_raw = store.register_signals(signal_batch)
     _record_stage(
         timings,
         enabled=profile_timing,
         name="batch_panel_build_signals",
         started=started,
     )
-    return signal_panel
+    return store, buy_raw, sell_raw
 
 
 def run_backtest_all_stocks(
@@ -301,33 +265,57 @@ def run_backtest_all_stocks(
             universe_df=universe_df,
         )
 
+    from data.market_panel import read_price_panel
+
     preload_started = time.perf_counter()
-    preload = preload_panel_ohlcv_result(
+    panel_frame = read_price_panel(
         requested_codes,
         start_date=start_read,
         end_date=end_read,
         columns=getattr(ctx.spec, "price_columns", None),
         table_name=summary_table_from_env(cfg=cfg),
         batch_codes=panel_batch_codes_from_env(cfg=cfg),
-        split_frames=False,
         cfg=cfg,
     )
     _record_stage(
         timings,
         enabled=profile_timing,
-        name="batch_panel_preload_call",
+        name="panel_load",
         started=preload_started,
     )
-    _merge_stage_timings(
-        timings,
-        getattr(preload, "stage_timings_sec", None),
-        enabled=profile_timing,
-    )
-
-    panel = preload.panel
-    if panel is None or panel.empty:
+    if panel_frame is None or panel_frame.empty:
         raise DataValidationError(f"panel.source={source} 未读取到任何行情")
-    panel_codes = _normalized_nonempty_stock_codes(panel["stock_code"].dropna().unique())
+
+    advanced = descriptor.advanced
+    if advanced.auxiliary_data or advanced.reference_series:
+        from strategies.point_in_time import apply_declared_data_inputs
+
+        started = time.perf_counter()
+        panel_frame = apply_declared_data_inputs(
+            panel_frame,
+            advanced,
+            getattr(ctx, "strategy_data_inputs", None),
+        )
+        _record_stage(
+            timings,
+            enabled=profile_timing,
+            name="panel_align_declared_inputs",
+            started=started,
+        )
+
+    if stock_industry_map is not None and "industry" not in panel_frame.columns:
+        panel_frame = panel_frame.copy()
+        panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
+
+    seal_started = time.perf_counter()
+    panel = PricePanel.from_frame(panel_frame)
+    _record_stage(
+        timings,
+        enabled=profile_timing,
+        name="panel_seal",
+        started=seal_started,
+    )
+    panel_codes = list(panel.index.stock_codes)
     if not panel_codes:
         raise DataValidationError(f"panel.source={source} 未读取到任何股票")
     missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
@@ -345,37 +333,25 @@ def run_backtest_all_stocks(
 
     log_info(
         f"panel.source={source} 已加载批量行情: "
-        f"stocks={len(panel_codes)} rows={len(panel)}"
+        f"stocks={len(panel_codes)} rows={panel.row_count}"
     )
-    signal_panel = _apply_strategy_panel_stages(
+    column_store, buy_raw, sell_raw = _apply_strategy_panel_stages(
         panel,
         descriptor=descriptor,
         strategy=strategy,
-        strategy_data_inputs=getattr(ctx, "strategy_data_inputs", None),
-        stock_code_list=panel_codes,
         spec=ctx.spec,
         profile_timing=profile_timing,
         timings=timings,
     )
-    return build_panel_signal_batch_result(
-        signal_panel,
-        price_frames_by_stock=None,
+    return BatchBacktestResult(
+        summaries=[],
         price_panel=panel,
-        stock_code_list=panel_codes,
-        stock_industry_map=stock_industry_map,
-        compute_metrics=(
-            bool(cfg.run.compute_metrics)
-            if compute_metrics_override is None
-            else bool(compute_metrics_override)
-        ),
-        execution_policy=(
-            execution_policy if execution_policy is not None else ctx.execution_policy
-        ),
+        column_store=column_store,
+        buy_raw=buy_raw,
+        sell_raw=sell_raw,
         resolved_window=resolved_window,
-        spec=ctx.spec,
-        cfg=cfg,
-        base_stage_timings=timings,
-        trade_state_runtime=getattr(ctx, "trade_state_runtime", None),
+        summary_df=None,
+        stage_timings_sec=timings or None,
     )
 
 

@@ -12,19 +12,39 @@ from web.maintenance_service import MaintenanceRequestError
 
 SAFE_STRATEGY = b'''\
 import pandas as pd
-from strategies.api import finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
 
-STRATEGY_META = {"execution_mode": "panel", "sort_spec": ["-score"]}
+STRATEGY_META = {
+    "strategy_contract_version": "2.0",
+    "execution_mode": "panel",
+    "sort_spec": ["-score"],
+    "portfolio_num_j": 1,
+    "portfolio_num_i": 1,
+}
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_features(panel: pd.DataFrame) -> pd.DataFrame:
     return panel.copy()
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_signals(panel: pd.DataFrame):
     out = panel.copy()
     out["score"] = 1.0
     buy_cond = out["close"].notna().fillna(False)
     sell_cond = out["close"].isna().fillna(False)
-    return finalize_signals(out, buy_cond, sell_cond)
+    return buy_cond, sell_cond, out
+
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_signals)
 '''
 
 

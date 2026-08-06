@@ -43,6 +43,14 @@ def _candidate_default_paths() -> list[Path]:
             Path("output/_compare_results/clean/merged_signals.csv"),
         ]
     )
+    candidates.extend(
+        sorted(
+            Path("output/tools").glob(
+                "*/current/strategies/*/signal_data/merged_signals.csv"
+            ),
+            key=lambda path: str(path).casefold(),
+        )
+    )
 
     unique: list[Path] = []
     seen: set[str] = set()

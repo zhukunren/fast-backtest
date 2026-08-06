@@ -12,23 +12,20 @@ import numpy as np
 import pandas as pd
 
 from core.constants import (
-    COL_STOCK_CODE,
     COL_TRADE_DATE,
     DEFAULT_LOT_SIZE,
 )
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import close_run_logger_safely, get_run_logger, log_warn
-from core.output_utils import is_fast_pipeline
-from core.caching.price_data_cache import PriceDataCache
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..force_close import resolve_force_close_mode
-from ..portfolio_signals import prepare_portfolio_signals
+from ..panel_native import QuoteStore, SelectionBatch
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
 from .engine import BrokerConfig, SimpleBroker
-from .plan import TradePlan, build_trade_plan, load_price_df
-from .portfolio_allocator import allocate_weights
+from .plan import TradePlan, build_trade_plan, ordered_selection_rows
+from .portfolio_allocator import allocate_code_weights
 from .risk_fills import build_synthetic_risk_fill_result as _build_synthetic_risk_fill_result
 from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
 from .risk_overlay import risk_execution_flags as _risk_execution_flags
@@ -49,22 +46,22 @@ def _require_fraction(value: object, *, name: str) -> float:
     return pct
 
 
-def _build_price_meta(df_price: pd.DataFrame) -> dict[str, Any]:
-    df_price = ensure_trade_date_normalized(df_price, col=COL_TRADE_DATE)
-    dates = df_price[COL_TRADE_DATE].to_numpy(dtype="datetime64[ns]")
+def _build_price_meta(quotes: QuoteStore, code: str) -> dict[str, Any]:
+    stock_slice = quotes.stock_slice(code)
+    dates = quotes.index.trade_dates[stock_slice]
     meta: dict[str, Any] = {
         "dates": dates,
-        "open": pd.to_numeric(df_price["open"], errors="coerce").to_numpy(dtype="float64", copy=False),
-        "high": pd.to_numeric(df_price["high"], errors="coerce").to_numpy(dtype="float64", copy=False),
-        "low": pd.to_numeric(df_price["low"], errors="coerce").to_numpy(dtype="float64", copy=False),
-        "close": pd.to_numeric(df_price["close"], errors="coerce").to_numpy(dtype="float64", copy=False),
+        "open": np.asarray(quotes.column("open")[stock_slice], dtype=np.float64),
+        "high": np.asarray(quotes.column("high")[stock_slice], dtype=np.float64),
+        "low": np.asarray(quotes.column("low")[stock_slice], dtype=np.float64),
+        "close": np.asarray(quotes.column("close")[stock_slice], dtype=np.float64),
         "volume": None,
         "stock_name": None,
     }
-    if "volume" in df_price.columns:
-        meta["volume"] = pd.to_numeric(df_price["volume"], errors="coerce").to_numpy(dtype="float64", copy=False)
-    if "stock_name" in df_price.columns:
-        meta["stock_name"] = df_price["stock_name"].astype(str).to_numpy(copy=False)
+    if "volume" in quotes.columns:
+        meta["volume"] = np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
+    if "stock_name" in quotes.columns:
+        meta["stock_name"] = quotes.column("stock_name")[stock_slice]
     return meta
 
 
@@ -134,23 +131,6 @@ def _build_price_map_for_codes(
     return out_map
 
 
-def _assert_sorted_with_direction(
-    df: pd.DataFrame,
-    *,
-    sort_cols: list[str],
-    sort_asc: list[bool],
-    name: str,
-) -> None:
-    if len(sort_cols) != len(sort_asc):
-        raise DataValidationError(f"{name} sort_cols/sort_asc 长度不一致: {len(sort_cols)} vs {len(sort_asc)}")
-    if df.empty:
-        return
-    expected_index = df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").index.to_numpy()
-    if not np.array_equal(expected_index, df.index.to_numpy()):
-        sample = df.loc[:, sort_cols].head(5).to_dict(orient="records")
-        raise AssertionError(f"{name} 未按 {list(zip(sort_cols, sort_asc))} 排序，sample={sample}")
-
-
 @dataclass(slots=True)
 class _BrokerExecution:
     cfg: Any
@@ -158,11 +138,10 @@ class _BrokerExecution:
     execution_policy: Any
     risk_cfg: Any
     logger: Any
-    signal_df: pd.DataFrame
+    quote_store: QuoteStore
     trade_days: list[pd.Timestamp]
     trade_days_np: np.ndarray
     last_trade_date: pd.Timestamp
-    signals_by_date: dict[pd.Timestamp, pd.DataFrame]
     entries_by_date: dict[pd.Timestamp, list[TradePlan]]
     exits_by_date: dict[pd.Timestamp, list[TradePlan]]
     intraday_exits_by_date: dict[pd.Timestamp, list[TradePlan]]
@@ -170,6 +149,7 @@ class _BrokerExecution:
     lot_size: int
     broker: SimpleBroker
     score_col: str | None
+    score_values: np.ndarray | None
     price_meta: dict[str, dict[str, Any]]
     constraints: Any
     force_close_mode: str
@@ -204,17 +184,25 @@ def _empty_broker_result(trade_days: list[pd.Timestamp], *, initial_capital: flo
     )
 
 
-def _log_signal_preparation(prepared, *, logger: Any, last_trade_date: pd.Timestamp) -> None:
+def _log_signal_preparation(
+    *,
+    signal_rows: int,
+    trade_days: int,
+    dropped_selected: int,
+    dropped_candidate: int,
+    logger: Any,
+    last_trade_date: pd.Timestamp,
+) -> None:
     if logger:
         logger.info(
             "broker signals loaded rows=%d trade_days=%d",
-            len(prepared.signal_df),
-            len(prepared.trade_days_idx),
+            signal_rows,
+            trade_days,
         )
-    if prepared.end_day_filtered_topn:
+    if dropped_selected:
         log_warn(
             "broker 窗口末日信号无法 next_open 执行："
-            f"已过滤 {prepared.end_day_filtered_topn} 条 "
+            f"已过滤 {dropped_selected} 条 "
             f"trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
             logger,
         )
@@ -222,24 +210,15 @@ def _log_signal_preparation(prepared, *, logger: Any, last_trade_date: pd.Timest
             logger.info(
                 "broker_end_day_filtered trade_date=%s dropped=%d",
                 last_trade_date.strftime("%Y-%m-%d"),
-                prepared.end_day_filtered_topn,
+                dropped_selected,
             )
-    if prepared.end_day_filtered_candidate:
+    if dropped_candidate:
         log_warn(
             "broker 窗口末日候补信号无法 next_open 执行："
-            f"已过滤 {prepared.end_day_filtered_candidate} 条 "
+            f"已过滤 {dropped_candidate} 条 "
             f"trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
             logger,
         )
-
-
-def _build_rank_map(signal_df: pd.DataFrame) -> dict[tuple[str, pd.Timestamp], int]:
-    rank_map: dict[tuple[str, pd.Timestamp], int] = {}
-    for idx, row in enumerate(signal_df.itertuples(index=False)):
-        code = str(getattr(row, "stock_code")).strip()
-        trade_date = pd.Timestamp(getattr(row, "trade_date")).normalize()
-        rank_map[(code, trade_date)] = idx
-    return rank_map
 
 
 def _group_trade_plans(
@@ -273,12 +252,10 @@ def _resolve_max_positions(cfg: Any, spec: Any) -> int:
 
 
 def _prepare_broker_execution(
-    signal_df: pd.DataFrame,
+    selection: SelectionBatch,
+    quote_store: QuoteStore,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp],
     *,
-    candidate_df: pd.DataFrame | None,
-    price_frames: dict[str, pd.DataFrame] | None,
-    runtime_cache: object | None,
     cfg: Any,
     spec: Any,
     execution_policy: Any,
@@ -288,44 +265,26 @@ def _prepare_broker_execution(
     buy_timing = str(
         getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", ""))
     ).strip().lower()
-    prepared = prepare_portfolio_signals(
-        signal_df,
-        trade_days,
-        spec=spec,
-        cfg=cfg,
-        candidate_df=candidate_df,
-        fast_pipeline=is_fast_pipeline(cfg),
+    signal_rows, trade_days_idx, dropped_selected, dropped_candidate = ordered_selection_rows(
+        selection,
+        quote_store,
+        trade_days=trade_days,
         buy_timing=buy_timing,
     )
-    signal_df = prepared.signal_df
-    trade_days_list = prepared.trade_days_idx.to_list()
+    trade_days_list = trade_days_idx.to_list()
     last_trade_date = trade_days_list[-1]
-    _log_signal_preparation(prepared, logger=logger, last_trade_date=last_trade_date)
-    _assert_sorted_with_direction(
-        signal_df,
-        sort_cols=prepared.sort_cols,
-        sort_asc=prepared.sort_asc,
-        name="broker signal_df",
-    )
-    rank_map = _build_rank_map(signal_df)
-    signals_by_date = {
-        pd.Timestamp(date).normalize(): group.reset_index(drop=True)
-        for date, group in signal_df.groupby(COL_TRADE_DATE, sort=False)
-    }
-    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
-    price_cache = PriceDataCache(
-        cfg=cfg,
-        runtime_cache=runtime_cache,
-        frames=price_frames,
-        use_runtime_cache=True,
-        allow_missing=allow_missing_stock_data,
+    _log_signal_preparation(
+        signal_rows=len(signal_rows),
+        trade_days=len(trade_days_list),
+        dropped_selected=dropped_selected,
+        dropped_candidate=dropped_candidate,
+        logger=logger,
+        last_trade_date=last_trade_date,
     )
     plans = build_trade_plan(
-        signal_df,
+        selection,
+        quote_store,
         trade_days=trade_days_list,
-        price_frames=price_frames,
-        price_cache=price_cache,
-        rank_map=rank_map,
         execution_policy=execution_policy,
         cfg=cfg,
     )
@@ -355,21 +314,22 @@ def _prepare_broker_execution(
         cost_cfg=cfg.transaction_cost,
     )
     score_col = spec.sort_spec[0][0] if spec.sort_spec else None
+    score_values = None
+    if score_col and score_col in quote_store.columns:
+        score_values = np.asarray(quote_store.column(score_col))
     price_meta: dict[str, dict[str, Any]] = {}
     for code in sorted({str(plan.stock_code).strip() for plan in plans}, key=str.casefold):
-        price_df = load_price_df(code, cfg=cfg, price_frames=price_frames, price_cache=price_cache)
-        price_meta[code] = _build_price_meta(price_df)
+        price_meta[code] = _build_price_meta(quote_store, code)
     return _BrokerExecution(
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
         logger=logger,
-        signal_df=signal_df,
+        quote_store=quote_store,
         trade_days=trade_days_list,
         trade_days_np=np.array(trade_days_list, dtype="datetime64[ns]"),
         last_trade_date=last_trade_date,
-        signals_by_date=signals_by_date,
         entries_by_date=entries_by_date,
         exits_by_date=exits_by_date,
         intraday_exits_by_date=intraday_exits_by_date,
@@ -377,6 +337,7 @@ def _prepare_broker_execution(
         lot_size=lot_size,
         broker=broker,
         score_col=score_col,
+        score_values=score_values,
         price_meta=price_meta,
         constraints=cfg.trade_constraints,
         force_close_mode=resolve_force_close_mode(cfg, default="force"),
@@ -496,24 +457,19 @@ def _process_regular_exits(
         _execute_exit_plans(run, exit_plans, date=date, date_np=date_np)
 
 
-def _build_entry_signals(run: _BrokerExecution, entries: list[TradePlan]) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
-    for plan in entries:
-        row: dict[str, Any] = {COL_STOCK_CODE: plan.stock_code}
-        signal_frame = run.signals_by_date.get(plan.signal_date)
-        if signal_frame is not None and not signal_frame.empty:
-            match = signal_frame.loc[
-                signal_frame[COL_STOCK_CODE].astype(str) == str(plan.stock_code),
-                :,
-            ]
-            if not match.empty and run.score_col and run.score_col in match.columns:
-                row[run.score_col] = match.iloc[0][run.score_col]
-        rows.append(row)
-    signals_today = pd.DataFrame(rows)
-    if run.score_col and run.score_col in signals_today.columns:
-        if pd.to_numeric(signals_today[run.score_col], errors="coerce").isna().any():
-            signals_today = signals_today.drop(columns=[run.score_col])
-    return signals_today
+def _build_entry_scores(
+    run: _BrokerExecution,
+    entries: list[TradePlan],
+) -> np.ndarray | None:
+    if not run.score_col or run.score_values is None:
+        return None
+    rows = np.asarray([plan.signal_row for plan in entries], dtype=np.int64)
+    if len(rows) and (rows.min() < 0 or rows.max() >= len(run.score_values)):
+        return None
+    converted = pd.to_numeric(pd.Series(run.score_values[rows]), errors="coerce")
+    if converted.isna().any():
+        return None
+    return converted.to_numpy(dtype=np.float64, copy=False)
 
 
 def _entry_price_context(
@@ -589,7 +545,7 @@ def _process_entries(
     if not entries:
         return
     broker = run.broker
-    signals_today = _build_entry_signals(run, entries)
+    scores_today = _build_entry_scores(run, entries)
     positions_left = run.max_positions - len(broker.positions) if run.max_positions > 0 else None
     if positions_left is not None and positions_left <= 0:
         return
@@ -600,12 +556,13 @@ def _process_entries(
         positions_left = run.max_positions - len(broker.positions) if run.max_positions > 0 else None
         if (positions_left is not None and positions_left <= 0) or remaining_buy_budget <= 0:
             break
-        remaining_signals = signals_today.iloc[entry_idx:].reset_index(drop=True)
-        slots_for_weights = positions_left if positions_left is not None else len(remaining_signals)
-        weights = allocate_weights(
-            remaining_signals,
+        remaining_entries = entries[entry_idx:]
+        slots_for_weights = positions_left if positions_left is not None else len(remaining_entries)
+        remaining_scores = scores_today[entry_idx:] if scores_today is not None else None
+        weights = allocate_code_weights(
+            (item.stock_code for item in remaining_entries),
             method=run.cfg.portfolio.position_size_method,
-            score_col=run.score_col,
+            scores=remaining_scores,
             max_positions=slots_for_weights if slots_for_weights > 0 else 0,
         )
         current_weight = float(weights[0][1]) if weights else 0.0
@@ -910,11 +867,10 @@ def _apply_risk_overlay(
 
 
 def run_broker_portfolio(
-    signal_df: pd.DataFrame,
+    selection: SelectionBatch,
+    quote_store: QuoteStore,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp],
     *,
-    candidate_df: pd.DataFrame | None = None,
-    price_frames: dict[str, pd.DataFrame] | None = None,
     logger=None,
     run_id: str | None = None,
     log_dir=None,
@@ -922,7 +878,6 @@ def run_broker_portfolio(
     spec=None,
     execution_policy=None,
     risk_cfg=None,
-    runtime_cache=None,
 ) -> BrokerPortfolioResult:
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
@@ -933,16 +888,16 @@ def run_broker_portfolio(
         logger = get_run_logger(run_id, log_dir)
         owned_logger = logger
     try:
-        if signal_df is None or signal_df.empty:
-            raise DataValidationError("signal_df 为空，无法执行 broker 回测。")
+        if not isinstance(selection, SelectionBatch) or not len(selection.selected_rows):
+            raise DataValidationError("SelectionBatch.selected_rows 为空，无法执行 broker 回测。")
+        if not isinstance(quote_store, QuoteStore):
+            raise DataValidationError("broker requires QuoteStore")
         if trade_days is None or len(trade_days) == 0:
             raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
         prepared = _prepare_broker_execution(
-            signal_df,
+            selection,
+            quote_store,
             trade_days,
-            candidate_df=candidate_df,
-            price_frames=price_frames,
-            runtime_cache=runtime_cache,
             cfg=cfg,
             spec=spec,
             execution_policy=execution_policy,

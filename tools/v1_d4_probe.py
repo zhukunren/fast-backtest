@@ -130,7 +130,6 @@ def _configure_environment(args) -> None:
         "RUN_MODE": "curve",
         "RUN_QUIET": "1",
         "PROFILE_TIMING": "1",
-        "FAST_PIPELINE": "1",
         "PLOT_NET_VALUE": "0",
         "CLEAR_OUTPUTS": "0",
         "CLEAR_ALL_TABLES": "0",
@@ -161,7 +160,6 @@ def _build_config(args):
         "panel.read_workers": 1,
         "panel.source": "parquet",
         "portfolio.engine": args.engine,
-        "run.fast_pipeline": True,
         "run.plot_net_value": False,
         "run.profile_timing": True,
         "run.quiet": True,
@@ -379,9 +377,6 @@ def _average_profiles(
 
 
 def _write_probe_artifacts(args, *, cfg: object, result: object) -> float:
-    from config import apply_config_overrides
-
-    artifact_cfg = apply_config_overrides(cfg, {"run.fast_pipeline": False})
     output_root = Path(args.run_output_root).resolve()
     before_hash = _tree_hash(output_root)
     started = time.perf_counter()
@@ -389,7 +384,7 @@ def _write_probe_artifacts(args, *, cfg: object, result: object) -> float:
         from backtest.artifacts import write_run_result_artifacts
 
         snapshot = write_run_result_artifacts(
-            cfg=artifact_cfg,
+            cfg=cfg,
             result=result,
             defer_publish=False,
         )
@@ -398,7 +393,7 @@ def _write_probe_artifacts(args, *, cfg: object, result: object) -> float:
     else:
         from backtest.reporting.artifact_outputs import write_portfolio_artifact_outputs
 
-        write_portfolio_artifact_outputs(cfg=artifact_cfg, artifacts=getattr(result, "artifacts", None))
+        write_portfolio_artifact_outputs(cfg=cfg, artifacts=getattr(result, "artifacts", None))
     elapsed = time.perf_counter() - started
     if _tree_hash(output_root) == before_hash:
         raise RuntimeError("artifact writer did not change the isolated output tree")

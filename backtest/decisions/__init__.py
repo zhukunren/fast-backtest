@@ -2,7 +2,6 @@
 from .contracts import (
     Decision,
     DecisionIdentity,
-    MarketDataView,
     SignalDecision,
     SignalDecisionArtifacts,
     TargetWeightDecision,
@@ -12,7 +11,6 @@ from .contracts import (
 __all__ = [
     "Decision",
     "DecisionIdentity",
-    "MarketDataView",
     "SignalDecision",
     "SignalDecisionArtifacts",
     "TargetWeightDecision",

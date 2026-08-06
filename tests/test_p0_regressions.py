@@ -17,10 +17,11 @@ from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
-from backtest.signal.precheck import precheck_tradable
+from backtest.panel_native import PricePanel, precheck_tradable_rows
 from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
 from core.execution_policy import ExecutionPolicy
 from config import get_config
+from tests_support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import limit_price
 
 
@@ -36,6 +37,27 @@ def _price_df() -> pd.DataFrame:
             "volume": [1000.0, 1200.0, 1100.0, 1300.0],
         }
     )
+
+
+def _precheck_rows(
+    price_frame: pd.DataFrame,
+    *,
+    signal_date: object,
+    cfg,
+    policy: ExecutionPolicy,
+) -> np.ndarray:
+    panel = PricePanel.from_frame(price_frame)
+    code = str(price_frame["stock_code"].iloc[0])
+    row = panel.quote_store().position(code, signal_date)
+    assert row >= 0
+    kept, _ = precheck_tradable_rows(
+        panel.quote_store(),
+        np.array([row], dtype=np.int64),
+        cfg=cfg,
+        execution_policy=policy,
+        end_eval=price_frame["trade_date"].max(),
+    )
+    return kept
 
 
 def test_metrics_return_numeric() -> None:
@@ -146,14 +168,16 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
         shift_t1_sell=False,
         allow_intraday=False,
     )
+    panel, selection = make_panel_selection(price_frames, signal_df)
+    quote_store = panel.quote_store()
 
     exit_dates = {}
     for engine in ("legacy", "slot"):
         with temporary_env({**common_env, "PORTFOLIO_ENGINE": engine}):
             cfg = get_config()
             allocation = build_trade_segments(
-                price_frames=price_frames,
-                signal_df=signal_df,
+                selection=selection,
+                quote_store=quote_store,
                 trade_days=dates,
                 execution_policy=policy,
                 cfg=cfg,
@@ -174,9 +198,9 @@ def test_signal_close_entry_day_conflict_uses_same_exit_date_across_engines() ->
     with temporary_env({**common_env, "PORTFOLIO_ENGINE": "broker"}):
         cfg = get_config()
         broker_result = run_broker_portfolio(
-            signal_df,
+            selection,
+            quote_store,
             dates,
-            price_frames=price_frames,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
@@ -266,12 +290,13 @@ def test_broker_window_end_mark_to_market_does_not_emit_forced_sell() -> None:
         shift_t1_sell=True,
         allow_intraday=False,
     )
+    panel, selection = make_panel_selection(price_frames, signal_df)
 
     with temporary_env(env):
         result = run_broker_portfolio(
-            signal_df,
+            selection,
+            panel.quote_store(),
             dates,
-            price_frames=price_frames,
             cfg=get_config(),
             spec=spec,
             execution_policy=policy,
@@ -353,30 +378,6 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
         assert pd.isna(out["sell_price"].iloc[2]), "limit-locked signal_close day should not record a close-price sell"
 
 
-def test_precheck_exception_keeps_signals() -> None:
-    with temporary_env({"PRECHECK_TRADABLE_TOPN": "1", "FAST_PIPELINE": "1"}):
-        dates = pd.date_range("2024-01-01", periods=2, freq="D")
-        df = pd.DataFrame(
-            {
-                "trade_date": dates[:1],
-                "stock_code": ["000001"],
-                "direction": ["buy"],
-            }
-        )
-        price_frames = {
-            "000001": pd.DataFrame(
-            {
-                "trade_date": dates,
-                "stock_code": ["000001", "000001"],
-                "close": [10.0, 10.5],
-                "direction": ["", ""],
-            }
-            )
-        }
-        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames)
-        assert len(out) == len(df), "precheck should keep signals on exception"
-
-
 def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> None:
     with temporary_env(
         {
@@ -389,15 +390,7 @@ def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> Non
         }
     ):
         dates = pd.date_range("2024-01-01", periods=2, freq="D")
-        df = pd.DataFrame(
-            {
-                "trade_date": [dates[-1]],
-                "stock_code": ["000001.SZ"],
-                "direction": ["buy"],
-            }
-        )
-        price_frames = {
-            "000001.SZ": pd.DataFrame(
+        price_frame = pd.DataFrame(
                 {
                     "trade_date": dates,
                     "stock_code": ["000001.SZ"] * 2,
@@ -409,9 +402,18 @@ def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> Non
                     "direction": ["", "buy"],
                 }
             )
-        }
-
-        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames)
+        policy = ExecutionPolicy(
+            buy_timing="signal_close",
+            sell_timing="signal_close",
+            shift_t1_sell=False,
+            allow_intraday=False,
+        )
+        out = _precheck_rows(
+            price_frame,
+            signal_date=dates[-1],
+            cfg=get_config(),
+            policy=policy,
+        )
 
         assert len(out) == 1
 
@@ -428,15 +430,7 @@ def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
         }
     ):
         date = pd.Timestamp("2024-01-02")
-        df = pd.DataFrame(
-            {
-                "trade_date": [date],
-                "stock_code": ["000001.SZ"],
-                "direction": ["buy"],
-            }
-        )
-        price_frames = {
-            "000001.SZ": pd.DataFrame(
+        price_frame = pd.DataFrame(
                 {
                     "trade_date": [date],
                     "stock_code": ["000001.SZ"],
@@ -448,7 +442,6 @@ def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
                     "direction": [""],
                 }
             )
-        }
         policy = ExecutionPolicy(
             buy_timing="signal_close",
             sell_timing="signal_close",
@@ -456,7 +449,12 @@ def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
             allow_intraday=False,
         )
 
-        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames, execution_policy=policy)
+        out = _precheck_rows(
+            price_frame,
+            signal_date=date,
+            cfg=get_config(),
+            policy=policy,
+        )
 
         assert len(out) == 1
 
@@ -475,15 +473,7 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
     ):
         dates = pd.date_range("2024-01-01", periods=2, freq="D")
         limit_up_price = limit_price(10.0, 0.098, side="up")
-        df = pd.DataFrame(
-            {
-                "trade_date": [dates[-1]],
-                "stock_code": ["000001.SZ"],
-                "direction": ["buy"],
-            }
-        )
-        price_frames = {
-            "000001.SZ": pd.DataFrame(
+        price_frame = pd.DataFrame(
                 {
                     "trade_date": dates,
                     "stock_code": ["000001.SZ"] * 2,
@@ -495,11 +485,20 @@ def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
                     "direction": ["", "buy"],
                 }
             )
-        }
+        policy = ExecutionPolicy(
+            buy_timing="signal_close",
+            sell_timing="signal_close",
+            shift_t1_sell=False,
+            allow_intraday=False,
+        )
+        out = _precheck_rows(
+            price_frame,
+            signal_date=dates[-1],
+            cfg=get_config(),
+            policy=policy,
+        )
 
-        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames)
-
-        assert out.empty
+        assert len(out) == 0
 
 
 def main() -> int:
@@ -510,7 +509,6 @@ def main() -> int:
         test_broker_window_end_mark_to_market_does_not_emit_forced_sell()
         test_signal_close_failed_sell_retries_on_next_open()
         test_signal_close_limit_locked_sell_retries_on_next_open()
-        test_precheck_exception_keeps_signals()
         test_signal_close_precheck_keeps_window_end_signal_without_next_bar()
         test_precheck_uses_execution_policy_over_cfg_buy_timing()
         test_signal_close_precheck_filters_current_day_limit_locked_buy()

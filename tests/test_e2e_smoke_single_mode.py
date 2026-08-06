@@ -87,7 +87,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
 
         with _with_env(sample_dir):
             from backtest.orchestration import run_backtest
-            from backtest.artifacts import resolve_current_generation
+            from backtest.artifacts import ArtifactPolicy, resolve_current_generation
             from backtest.result import SinglePayload
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
@@ -126,6 +126,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
                 risk_cfg=risk_cfg,
                 strategy=strategy,
                 strategy_descriptor=single_descriptor,
+                artifact_policy=ArtifactPolicy.FULL,
             )
             payload = result.payload
             merged_df = payload.frame if isinstance(payload, SinglePayload) else None

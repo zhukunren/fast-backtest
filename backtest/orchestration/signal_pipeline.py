@@ -1,17 +1,21 @@
-"""Signal decision pipeline; portfolio engines never call strategy code."""
+"""Panel-native signal decision pipeline; engines never call strategy code."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
-from core.exceptions import DataValidationError
-from core.logging import log_warn
-
 from backtest.context import BacktestContext
+from backtest.panel_native import (
+    PanelView,
+    build_selection,
+)
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.trade_calendar import normalize_trade_days_index
+from core.exceptions import DataValidationError
+from core.logging import log_warn
 
 from .timing import StageTimer
 
@@ -19,8 +23,6 @@ from .timing import StageTimer
 @dataclass(frozen=True, slots=True)
 class _SignalPipelineDeps:
     run_backtest_all_stocks: Callable[..., object]
-    run_signal_pipeline: Callable[..., object]
-    build_all_trade_segments: Callable[..., object]
 
 
 def validate_panel_signal_context(ctx: BacktestContext) -> None:
@@ -38,41 +40,22 @@ def validate_panel_signal_context(ctx: BacktestContext) -> None:
         )
     missing_hooks = [
         name
-        for name in ("build_panel_features", "build_panel_signals")
+        for name in ("compute_features", "compute_signals")
         if not callable(getattr(strategy, name, None))
     ]
     if missing_hooks:
         raise DataValidationError(
-            "panel signal run requires callable hooks: "
+            "unsupported panel contract; required callable hooks: "
             + ", ".join(missing_hooks)
         )
 
 
 def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
-    from backtest.allocation.trade_extraction import build_all_trade_segments
     from backtest.engine_batch import run_backtest_all_stocks
-    from backtest.signal.processor import run_signal_pipeline
 
     return _SignalPipelineDeps(
         run_backtest_all_stocks=run_backtest_all_stocks,
-        run_signal_pipeline=run_signal_pipeline,
-        build_all_trade_segments=build_all_trade_segments,
     )
-
-
-def _extract_signal_codes(items: list[object]) -> list[str]:
-    codes: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        value = item.get("stock_code") or item.get("代码")
-        code = str(value or "").strip()
-        if not code or code in seen:
-            continue
-        seen.add(code)
-        codes.append(code)
-    return codes
 
 
 class SignalDecisionPipeline:
@@ -91,131 +74,162 @@ class SignalDecisionPipeline:
         self.timer = timer
         self.logger = ctx.logger
 
+    def _trade_days(self) -> pd.DatetimeIndex:
+        from backtest.signal.inputs import get_trade_days
+
+        cfg = self.ctx.cfg
+        days = get_trade_days(
+            self.start_time,
+            self.end_time,
+            exchange=cfg.tushare.exchange or "",
+            cfg=cfg,
+            calendar_cache=getattr(self.ctx, "trade_calendar_cache", None),
+        )
+        return normalize_trade_days_index(days, name="trade_days")
+
+    def _ensure_index_timing(self, batch) -> None:
+        spec = self.ctx.spec
+        if not bool(getattr(spec, "use_index_timing", False)):
+            return
+        timing_cache = getattr(self.ctx, "timing_cache", None)
+        if timing_cache is None:
+            from core.market_timing import create_index_timing_cache
+
+            timing_cache = create_index_timing_cache()
+        from backtest.panel_native.filters import resolve_index_timing_mask
+
+        mask = resolve_index_timing_mask(
+            batch.price_panel,
+            batch.column_store,
+            strategy=self.ctx.strategy,
+            cfg=self.ctx.cfg,
+            timing_cache=timing_cache,
+        )
+        if "time_ok" not in PanelView(batch.price_panel, batch.column_store).column_names:
+            batch.column_store.register(
+                "time_ok",
+                mask,
+                owner="framework_timing",
+            )
+
+    def _board_keep_mask(self, batch) -> np.ndarray | None:
+        spec = self.ctx.spec
+        if not bool(
+            getattr(spec, "use_board_timing", False)
+            or getattr(spec, "require_board_member", False)
+        ):
+            return None
+        from backtest.signal.board_cache import create_board_time_cache
+        from backtest.panel_native.filters import resolve_board_keep_mask
+        from data.timing_readers import create_board_member_cache
+        board_time_cache = getattr(self.ctx, "board_time_cache", None)
+        if board_time_cache is None and bool(getattr(spec, "use_board_timing", False)):
+            board_time_cache = create_board_time_cache()
+        board_member_cache = getattr(self.ctx, "board_member_cache", None)
+        if board_member_cache is None:
+            board_member_cache = create_board_member_cache()
+        return resolve_board_keep_mask(
+            batch.price_panel,
+            batch.column_store,
+            spec=spec,
+            strategy=self.ctx.strategy,
+            cfg=self.ctx.cfg,
+            board_time_cache=board_time_cache,
+            board_member_cache=board_member_cache,
+            logger=self.logger,
+        )
+
+    def _evaluation_window(self, batch) -> tuple[pd.Timestamp, pd.Timestamp]:
+        if batch.resolved_window is not None:
+            return (
+                pd.Timestamp(batch.resolved_window[2]).normalize(),
+                pd.Timestamp(batch.resolved_window[3]).normalize(),
+            )
+        return (
+            pd.to_datetime(self.start_time, format="%Y%m%d", errors="raise").normalize(),
+            pd.to_datetime(self.end_time, format="%Y%m%d", errors="raise").normalize(),
+        )
+
     def _empty_result(
         self,
         *,
         warning: str,
         event: str | None,
         log_empty_info: bool,
-        stock_results: list[object],
-        backtest_summary_df: pd.DataFrame | None,
-        signal_frames: dict[str, pd.DataFrame] | None = None,
-        price_frames: dict[str, pd.DataFrame] | None = None,
-        signal_input_report_df: pd.DataFrame | None = None,
-        candidate_df: pd.DataFrame | None = None,
-        daily_summary_df: pd.DataFrame | None = None,
-        diagnostics: dict[str, object] | None = None,
+        batch,
+        selection,
+        trade_days: pd.DatetimeIndex,
     ) -> SignalPipelineResult:
         log_warn(warning, self.logger)
         if log_empty_info and event and self.logger is not None:
             self.logger.info("%s run_id=%s", event, self.ctx.run_id)
-        return SignalPipelineResult.without_topn(
-            stock_results=stock_results,
-            backtest_summary_df=backtest_summary_df,
-            signal_input_report_df=signal_input_report_df,
-            candidate_df=candidate_df,
-            daily_summary_df=daily_summary_df,
-            signal_frames=signal_frames,
-            price_frames=price_frames,
-            diagnostics=diagnostics,
+        return SignalPipelineResult(
+            selection=selection,
+            price_panel=batch.price_panel,
+            column_store=batch.column_store,
+            trade_days=trade_days,
+            diagnostics=dict(selection.diagnostics),
         )
 
     def run(
         self,
         *,
-        compute_metrics: bool,
-        build_topn_trade_segments: bool,
         no_signal_warning: str,
         topn_empty_warning: str,
         log_empty_info: bool,
     ) -> SignalPipelineResult:
         deps = _load_signal_pipeline_deps()
         with self.timer.measure("backtest_all_stocks"):
-            batch_result = deps.run_backtest_all_stocks(
+            batch = deps.run_backtest_all_stocks(
                 self.start_time,
                 self.end_time,
                 execution_policy=self.ctx.execution_policy,
-                compute_metrics_override=compute_metrics,
+                compute_metrics_override=False,
                 ctx=self.ctx,
             )
-        stock_results = list(batch_result.summaries)
-        self.timer.add_many(getattr(batch_result, "stage_timings_sec", None))
-        signal_frames = batch_result.signal_frames
-        backtest_summary_df = batch_result.summary_df
-
-        allowed_stock_codes = None
-        if self.ctx.fast_pipeline:
-            if not signal_frames:
-                return self._empty_result(
-                    warning=no_signal_warning,
-                    event="no_signal",
-                    log_empty_info=log_empty_info,
-                    stock_results=stock_results,
-                    backtest_summary_df=backtest_summary_df,
-                    signal_frames=signal_frames,
-                    price_frames=batch_result.price_frames,
-                )
-        else:
-            signal_codes = _extract_signal_codes(stock_results)
-            if not signal_codes:
-                return self._empty_result(
-                    warning=no_signal_warning,
-                    event="no_signal",
-                    log_empty_info=log_empty_info,
-                    stock_results=stock_results,
-                    backtest_summary_df=backtest_summary_df,
-                )
-            allowed_stock_codes = set(signal_codes)
-
-        with self.timer.measure("run_signal_pipeline"):
-            selection = deps.run_signal_pipeline(
-                return_data=True,
-                start_time=self.start_time,
-                end_time=self.end_time,
-                allowed_stock_codes=allowed_stock_codes,
-                signal_frames=signal_frames,
-                price_frames=batch_result.price_frames,
-                ctx=self.ctx,
-                logger=self.logger,
+        self.timer.add_many(getattr(batch, "stage_timings_sec", None))
+        self._ensure_index_timing(batch)
+        board_keep = self._board_keep_mask(batch)
+        trade_days = self._trade_days()
+        start_eval, end_eval = self._evaluation_window(batch)
+        with self.timer.measure("panel_selection"):
+            selection = build_selection(
+                batch.price_panel,
+                batch.column_store,
+                buy_raw=batch.buy_raw,
+                sell_raw=batch.sell_raw,
+                spec=self.ctx.spec,
+                cfg=self.ctx.cfg,
+                execution_policy=self.ctx.execution_policy,
+                start_eval=start_eval,
+                end_eval=end_eval,
+                trade_days=trade_days,
+                board_keep_mask=board_keep,
             )
-        if selection.topn_df is None or selection.topn_df.empty:
+        if not len(selection.buy_rows):
+            return self._empty_result(
+                warning=no_signal_warning,
+                event="no_signal",
+                log_empty_info=log_empty_info,
+                batch=batch,
+                selection=selection,
+                trade_days=trade_days,
+            )
+        if not len(selection.selected_rows):
             return self._empty_result(
                 warning=topn_empty_warning,
                 event="top10_empty",
                 log_empty_info=log_empty_info,
-                stock_results=stock_results,
-                backtest_summary_df=backtest_summary_df,
-                signal_input_report_df=selection.input_report_df,
-                candidate_df=selection.candidate_df,
-                daily_summary_df=selection.daily_summary_df,
-                signal_frames=signal_frames,
-                price_frames=batch_result.price_frames,
-                diagnostics=selection.diagnostics,
+                batch=batch,
+                selection=selection,
+                trade_days=trade_days,
             )
-
-        trade_days = normalize_trade_days_index(selection.trade_days, name="trade_days")
-        segments = None
-        if build_topn_trade_segments:
-            with self.timer.measure("build_topn_trade_segments"):
-                segments = deps.build_all_trade_segments(
-                    selection.topn_df,
-                    price_frames=batch_result.price_frames,
-                    execution_policy=self.ctx.execution_policy,
-                    ctx=self.ctx,
-                    trade_days=trade_days,
-                )
-        return SignalPipelineResult.with_topn(
-            stock_results=stock_results,
-            topn_df=selection.topn_df,
+        return SignalPipelineResult(
+            selection=selection,
+            price_panel=batch.price_panel,
+            column_store=batch.column_store,
             trade_days=trade_days,
-            backtest_summary_df=backtest_summary_df,
-            signal_input_report_df=selection.input_report_df,
-            candidate_df=selection.candidate_df,
-            daily_summary_df=selection.daily_summary_df,
-            trade_segments_result=segments,
-            signal_frames=signal_frames,
-            price_frames=batch_result.price_frames,
-            diagnostics=selection.diagnostics,
+            diagnostics=dict(selection.diagnostics),
         )
 
 

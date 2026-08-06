@@ -36,9 +36,11 @@ pytestmark = pytest.mark.integration
 
 def _strict_generated_strategy_source(name: str = "sealed") -> str:
     return f'''
-from strategies.api import create_strategy_class, finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
 
 STRATEGY_META = {{
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "name": {name!r},
     "hypothesis": "A causal score can rank eligible daily TopN candidates.",
@@ -54,21 +56,28 @@ STRATEGY_META = {{
     "portfolio_num_i": 2,
 }}
 
-def build_panel_features(panel):
+def _compute_features(panel):
     return panel.copy()
 
-def build_panel_signals(panel):
+def _compute_signals(panel):
     out = panel.copy()
     out["score"] = 1.0
     buy_cond = out["close"].notna().fillna(False)
     sell_cond = out["close"].isna().fillna(False)
-    return finalize_signals(out, buy_cond, sell_cond)
+    return buy_cond, sell_cond, out
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_signals)
 '''
 
 
@@ -141,7 +150,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
                 "promotion_target": "strategy_library.validated",
                 "defaults": {
                     "overrides": {
-                        "run.fast_pipeline": True,
+                        "run.compute_metrics": False,
                     }
                 },
                 "cases": [
@@ -382,7 +391,7 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
         version="v1",
         description="",
         promotion_target="strategy_library.validated",
-        defaults={"overrides": {"run.fast_pipeline": True}},
+        defaults={"overrides": {"run.compute_metrics": False}},
         cases=(),
         gates=(),
     )
@@ -439,7 +448,7 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
         version="v1",
         description="",
         promotion_target="strategy_library.validated",
-        defaults={"overrides": {"run.fast_pipeline": True}},
+        defaults={"overrides": {"run.compute_metrics": False}},
         cases=(),
         gates=(),
     )
@@ -592,17 +601,39 @@ def test_generated_diagnostic_is_draft_and_explicit_promotion_is_strict(tmp_path
     strategy_path.parent.mkdir(parents=True)
     strategy_path.write_text(
         '''
-STRATEGY_META = {"execution_mode": "panel", "sort_spec": ["-score"], "portfolio_num_j": 2, "portfolio_num_i": 2}
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy, compute_feature_batch, compute_signal_batch
 
-def build_panel_features(panel):
+STRATEGY_META = {
+    "strategy_contract_version": "2.0",
+    "execution_mode": "panel",
+    "sort_spec": ["-score"],
+    "portfolio_num_j": 2,
+    "portfolio_num_i": 2,
+}
+
+def _compute_features(panel):
     return panel.copy()
 
-def build_panel_signals(panel):
+def _compute_signals(panel):
     out = panel.copy()
     out["score"] = 1.0
-    return out
+    buy_cond = out["close"].notna().fillna(False)
+    sell_cond = out["close"].isna().fillna(False)
+    return buy_cond, sell_cond, out
 
-Strategy = object
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_signals)
 ''',
         encoding="utf-8",
     )

@@ -41,7 +41,6 @@ def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300"
         cfg=SimpleNamespace(
             run=SimpleNamespace(
                 quiet=quiet,
-                fast_pipeline=True,
                 compute_metrics=False,
                 build_topn_trade_segments_report=False,
             ),
@@ -201,7 +200,7 @@ def test_log_run_start_uses_raw_print_when_not_quiet() -> None:
 
     service.log_run_start(ctx)
 
-    assert emitted == ["[RUN] fast_pipeline=True compute_metrics=False topn_trade_segments_report=False"]
+    assert emitted == ["[RUN] compute_metrics=False topn_trade_segments_report=False"]
 
 
 def test_clear_outputs_if_needed_emits_scoped_messages(monkeypatch) -> None:

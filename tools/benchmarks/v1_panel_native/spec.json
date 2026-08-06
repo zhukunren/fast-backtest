@@ -1,0 +1,145 @@
+{
+  "benchmark": "v1_panel_native_breaking_refactor",
+  "bootstrap_seed": 20260805,
+  "cases": [
+    {
+      "config": {
+        "artifact_policy": "none",
+        "end_time": "20250331",
+        "engine": "legacy",
+        "full_artifacts": false,
+        "offset_days": 0,
+        "start_time": "20250102",
+        "universe": "offline_fixture"
+      },
+      "config_sha256": "aaf1a424d5578418f9a26f27e0075a65d52f40908df0c1cc91c5a13e767bace1",
+      "id": "P0",
+      "strategy_module": "strategy_library.builtin.offline_smoke",
+      "strategy_path": "strategy_library/builtin/offline_smoke.py",
+      "strategy_sha256": "874a6eae7e9235a1ced937f9165545fa9224386d488f5431ccb51542c3038914"
+    },
+    {
+      "config": {
+        "artifact_policy": "none",
+        "end_time": "20260623",
+        "engine": "legacy",
+        "full_artifacts": false,
+        "offset_days": 250,
+        "start_time": "20240102",
+        "universe": "growth_1952"
+      },
+      "config_sha256": "d232317028207819be166e736348dd2c68b1023d85fba234cd034dc8f890ceb1",
+      "id": "P1",
+      "strategy_module": "strategy_library.builtin.offline_smoke",
+      "strategy_path": "strategy_library/builtin/offline_smoke.py",
+      "strategy_sha256": "874a6eae7e9235a1ced937f9165545fa9224386d488f5431ccb51542c3038914"
+    },
+    {
+      "config": {
+        "artifact_policy": "none",
+        "end_time": "20260623",
+        "engine": "legacy",
+        "full_artifacts": false,
+        "offset_days": 250,
+        "start_time": "20240102",
+        "universe": "growth_1952"
+      },
+      "config_sha256": "d232317028207819be166e736348dd2c68b1023d85fba234cd034dc8f890ceb1",
+      "id": "P2",
+      "strategy_module": "strategy_library.generated.codex_post_burst_quiet_reclaim",
+      "strategy_path": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
+      "strategy_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c"
+    },
+    {
+      "config": {
+        "artifact_policy": "none",
+        "end_time": "20260623",
+        "engine": "legacy",
+        "full_artifacts": false,
+        "offset_days": 250,
+        "start_time": "20210104",
+        "universe": "growth_1952"
+      },
+      "config_sha256": "caa9c53bf10863a811d4f5979953cf9720aed0a335a8b76bf91f4b50855bd390",
+      "id": "P3",
+      "strategy_module": "strategy_library.generated.codex_post_burst_quiet_reclaim",
+      "strategy_path": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
+      "strategy_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c"
+    },
+    {
+      "config": {
+        "artifact_policy": "none",
+        "end_time": "20260623",
+        "engine": "broker",
+        "full_artifacts": false,
+        "offset_days": 250,
+        "start_time": "20240102",
+        "universe": "growth_1952"
+      },
+      "config_sha256": "a0c112a1a53a3fff05a4c6f119ca0fad708fa5dc9be01014dc61f23e39a00af3",
+      "id": "P4",
+      "strategy_module": "strategy_library.generated.codex_post_burst_quiet_reclaim",
+      "strategy_path": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
+      "strategy_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c"
+    },
+    {
+      "config": {
+        "artifact_policy": "full",
+        "end_time": "20260623",
+        "engine": "legacy",
+        "full_artifacts": true,
+        "offset_days": 250,
+        "start_time": "20240102",
+        "universe": "growth_1952"
+      },
+      "config_sha256": "6e5d9c5fab9e4140b8ac61e738d215ef630f4bf20003964c63147f9e7ab0f9fd",
+      "id": "P5",
+      "strategy_module": "strategy_library.generated.codex_post_burst_quiet_reclaim",
+      "strategy_path": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
+      "strategy_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c"
+    }
+  ],
+  "dependencies": {
+    "numba": "0.65.1",
+    "numpy": "2.4.6",
+    "pandas": "2.3.1",
+    "psutil": "6.1.1",
+    "pyarrow": "23.0.1",
+    "python": "3.12.5"
+  },
+  "digest_schema_version": 1,
+  "inputs": {
+    "industry_board": {
+      "consumed_by_cases": [],
+      "path": "industry_board_snapshot_20260805.parquet",
+      "row_count": 0,
+      "sha256": "f0c68c19f75f820b6a53221730375059b32ef4ecb18dd979d990bdd20a27727a"
+    },
+    "panel": {
+      "path": "../../../data/panel_cache/stock_daily.parquet",
+      "sha256": "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e"
+    },
+    "panel_manifest": {
+      "path": "../../../data/panel_cache/stock_daily.manifest.json",
+      "sha256": "e9d8b6772d3977eaba653569b86e23c3ca5408eab5ccca4dd9210d0a27f5b4fe"
+    },
+    "trade_calendar": {
+      "path": "trade_calendar_20210104_20260623.parquet",
+      "row_count": 1323,
+      "sha256": "a3bc384fcae774cd10983fadf5eaa01cff6c32c29aa73a401628efecbac470d5"
+    },
+    "universe": {
+      "path": "universe_growth_1952_20260805.txt",
+      "row_count": 1952,
+      "sha256": "310f9eeba80ba53437e08444d8eac411d22fdeca046d54d54ae5273ea43c5084",
+      "sort": "str.casefold"
+    }
+  },
+  "schema_version": 1,
+  "source_provenance": {
+    "compiled_plan": "output/pipeline/run_meta/20260805_210409_725786_37440_64544b42026294991cf1fcf5124d7802_compiled_plan.json",
+    "compiled_plan_sha256": "56c9886712155261ac639d9d309db80a3dd07b1d0874e97e93fdf4c2f09dd360",
+    "run_id": "20260805_210409_725786_37440_64544b42026294991cf1fcf5124d7802"
+  },
+  "universe_count": 1952
+}

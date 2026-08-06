@@ -39,7 +39,7 @@ def test_clear_output_files_accepts_none_output_sink(tmp_path: Path) -> None:
         (folder / "keep.txt").write_text("keep", encoding="utf-8")
         (folder / "sample.csv").write_text("a,b\n1,2\n", encoding="utf-8")
 
-    clear_output_files(cfg, output_sink=None, printer=lambda *_args, **_kwargs: None)
+    clear_output_files(cfg, printer=lambda *_args, **_kwargs: None)
 
     for folder in targets:
         assert (folder / "keep.txt").exists()

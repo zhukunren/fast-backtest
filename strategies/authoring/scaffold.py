@@ -19,7 +19,7 @@ from .capabilities import (
 from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 
 
-SCAFFOLD_SCHEMA_VERSION = "1.0"
+SCAFFOLD_SCHEMA_VERSION = "2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GENERATED_STRATEGY_DIR = PROJECT_ROOT / "strategy_library" / "generated"
 SKELETON_DIR = Path(__file__).resolve().parent / "skeletons"
@@ -71,7 +71,7 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
     sort_column = "factor_value" if profile == "factor" else "candidate_priority"
     required_fields = list(_BASE_FIELDS)
     meta: dict[str, Any] = {
-        "strategy_contract_version": "1.0",
+        "strategy_contract_version": "2.0",
         "execution_mode": "panel",
         "name": name,
         "required_fields": required_fields,
@@ -285,7 +285,7 @@ def _market_hooks(selected: set[str], profile: str) -> str:
         return ""
     market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
     if not market_enabled:
-        return '''def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+        return '''def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ["trade_date", "stock_code"]].copy()'''
 
     profile_enricher = {
@@ -314,7 +314,7 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     # </editable>
 
 
-def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     out = {profile_enricher}(df)
     out = market_feature_sources(out)
     columns = ["trade_date", "stock_code", *_declared_market_source_columns()]
@@ -360,8 +360,6 @@ def _advanced_hooks(selected: set[str]) -> str:
 
 def _extra_imports(selected: set[str]) -> str:
     names: list[str] = []
-    if "panel_signals" in selected:
-        names.append("finalize_signals")
     if "typed_parameters" in selected:
         names.append("resolve_declared_parameters")
     if not names:
@@ -380,22 +378,22 @@ def _panel_hooks(profile: str) -> str:
     return ""
 
 
-def _runtime_imports(profile: str) -> str:
-    names = (
-        (
-            "build_board_time_ok as _build_board_time_ok",
-            "build_index_time_ok",
-            "create_strategy_class",
-        )
-        if profile == "panel"
-        else ("create_template_runtime",)
-    )
-    return "\n".join(f"    {name}," for name in names)
-
-
 def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
-    if profile == "panel":
-        return f'''def build_time_ok(stock_code: str) -> pd.DataFrame:
+    feature_body = (
+        "        return _compute_features(panel)"
+        if profile == "panel"
+        else '''        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )'''
+    )
+    signal_body = (
+        "        return _compute_signals(panel)"
+        if profile == "panel"
+        else "        return compute_signal_batch(panel, _compute_stock_signals)"
+    )
+    return f'''def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(
         strategy_meta=STRATEGY_META,
         build_index_timing_signal=build_index_timing_signal,
@@ -411,53 +409,21 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     )
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-{advanced_wiring}
-)'''
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
 
-    return f'''_RUNTIME = create_template_runtime(
-    strategy_meta=STRATEGY_META,
-    build_signal_frame=build_strategy_signals,
-    build_panel_feature_sources=build_panel_feature_sources,
-    build_index_timing_signal=build_index_timing_signal,
-    build_board_timing_signal=build_board_timing_signal,
-)
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+{feature_body}
 
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+{signal_body}
 
-def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_features(df)
-
-
-def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_signals(df)
-
-
-def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_time_ok(stock_code)
-
-
-def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
-
-
-Strategy = _RUNTIME.create_strategy_class(
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-{advanced_wiring}
-)'''
+    build_time_ok = staticmethod(build_time_ok)
+    build_board_time_ok = staticmethod(build_board_time_ok)
+{advanced_wiring}'''
 
 
 def _parameter_binding(selected: set[str]) -> str:
@@ -476,7 +442,7 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
     base = _read_skeleton("base.py.tmpl")
     profile_hooks = "" if profile == "panel" else _read_skeleton(f"{profile}.py.tmpl")
     advanced_wiring = (
-        "    build_target_weights=build_target_weights,"
+        "    build_target_weights = staticmethod(build_target_weights)"
         if "target_weight_decision" in selected
         else ""
     )
@@ -495,7 +461,6 @@ def _render_strategy(name: str, profile: str, capabilities: tuple[str, ...]) -> 
         "{{MARKET_HOOKS}}": _market_hooks(selected, profile),
         "{{TIMING_HOOKS}}": _timing_hooks(selected),
         "{{ADVANCED_HOOKS}}": _advanced_hooks(selected),
-        "{{RUNTIME_IMPORTS}}": _runtime_imports(profile),
         "{{RUNTIME_WIRING}}": _runtime_wiring(
             profile,
             advanced_wiring=advanced_wiring,

@@ -1,7 +1,7 @@
 """Lazy quote lookup for cash-accounted slot positions."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,6 +10,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import ConfigurationError
+from backtest.panel_native import QuoteStore
 
 if TYPE_CHECKING:
     from .cash_execution import _CashExecutionContext
@@ -162,10 +163,43 @@ def restore_scheduled_quote(
         ctx.stock_name_arr[idx] = scheduled_stock_name
 
 
+def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
+    stock_slice = quotes.stock_slice(code)
+    dates = quotes.index.trade_dates[stock_slice]
+    closes = np.asarray(quotes.column("close")[stock_slice], dtype=np.float64)
+    previous_closes = np.empty(len(closes), dtype=np.float64)
+    if len(closes):
+        previous_closes[0] = np.nan
+    if len(closes) > 1:
+        previous_closes[1:] = closes[:-1]
+    if "pre_close" in quotes.columns:
+        supplied = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
+        previous_closes = np.where(np.isfinite(supplied), supplied, previous_closes)
+    names = quotes.columns.get("stock_name")
+    return _PriceFrameIndex(
+        dates=dates,
+        open=np.asarray(quotes.column("open")[stock_slice], dtype=np.float64),
+        high=np.asarray(quotes.column("high")[stock_slice], dtype=np.float64),
+        low=np.asarray(quotes.column("low")[stock_slice], dtype=np.float64),
+        close=closes,
+        previous_close=previous_closes,
+        volume=(
+            np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
+            if "volume" in quotes.columns
+            else None
+        ),
+        stock_name=(
+            str(names[int(stock_slice.start or 0)]).strip()
+            if names is not None and len(dates)
+            else ""
+        ),
+    )
+
+
 def build_cash_quote_resolver(
-    price_frames: Mapping[str, pd.DataFrame] | None,
+    quote_store: QuoteStore | None,
 ) -> CashQuoteResolver | None:
-    if not price_frames:
+    if quote_store is None:
         return None
 
     cache: dict[str, _PriceFrameIndex | None] = {}
@@ -173,12 +207,10 @@ def build_cash_quote_resolver(
     def load(code: str) -> _PriceFrameIndex | None:
         if code in cache:
             return cache[code]
-        frame = price_frames.get(code)
-        indexed = (
-            None
-            if frame is None or frame.empty or COL_TRADE_DATE not in frame.columns
-            else _index_price_frame(code, frame)
-        )
+        try:
+            indexed = _index_quote_store(code, quote_store)
+        except KeyError:
+            indexed = None
         cache[code] = indexed
         return indexed
 

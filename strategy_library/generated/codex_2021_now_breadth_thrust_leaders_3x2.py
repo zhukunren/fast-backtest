@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import create_strategy_class, finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_panel_utils import (
     date_level_frame,
     prepare_panel,
@@ -111,25 +113,40 @@ def _build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
     return ((regular | stress) & moderate_leader).fillna(False)
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair.build_panel_features(panel)
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _market_repair._compute_stock_features(panel)
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if "ret_1" not in panel.columns or "market_pos_ratio" not in panel.columns:
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond = _build_breadth_buy_condition(out).fillna(False)
     sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(3, fill_value=False)
-    result = finalize_signals(out, buy_cond, sell_cond.fillna(False))
-    return restore_panel_order(result, source_marked_sorted=source_marked_sorted)
+    out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.fillna(False).to_numpy(
+        dtype=bool,
+        copy=False,
+    )
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

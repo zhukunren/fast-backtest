@@ -11,12 +11,12 @@ from backtest.broker.result import BrokerPortfolioResult
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.decisions import (
     DecisionIdentity,
-    MarketDataView,
     SignalDecision,
     SignalDecisionArtifacts,
 )
 from backtest.engines.broker import BrokerPreset
 from core.exceptions import DataValidationError
+from tests_support.panel_native_fixtures import make_panel_selection
 
 
 pytestmark = pytest.mark.integration
@@ -139,13 +139,29 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
 ) -> None:
     broker_result, cost_cfg = _broker_result_with_partial_strategy_exit()
     dates = pd.DatetimeIndex(broker_result.merged_df["trade_date"])
-    market_data = MarketDataView.from_frames(trade_days=dates, price_frames={})
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": ["AAA.SZ"] * len(dates),
+            "open": [10.0] * len(dates),
+            "high": [10.0] * len(dates),
+            "low": [10.0] * len(dates),
+            "close": [10.0] * len(dates),
+            "volume": [100.0] * len(dates),
+        }
+    )
+    selected = pd.DataFrame(
+        {"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}
+    )
+    panel, selection = make_panel_selection(
+        {"AAA.SZ": price_frame},
+        selected,
+    )
     decision = SignalDecision(
         identity=DecisionIdentity(source="test"),
-        selected_df=pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
-        candidate_df=None,
-        market_data=market_data,
-        artifacts=SignalDecisionArtifacts(),
+        selection=selection,
+        quote_store=panel.quote_store(),
+        trade_days=dates,
     )
     runtime_config = SimpleNamespace(
         portfolio=SimpleNamespace(initial_capital=1000.0),
@@ -158,14 +174,13 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
             runtime_config=runtime_config,
         ),
         decision=decision,
-        market_data=market_data,
         execution_policy=object(),
         risk_policy=object(),
         services=SimpleNamespace(
             logger=None,
             run_id=None,
             output_root=tmp_path,
-            runtime_cache=None,
+            net_value_runtime=None,
         ),
     )
     monkeypatch.setattr(

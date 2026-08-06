@@ -14,15 +14,7 @@ import numpy as np
 import pandas as pd
 
 from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
     RISK_COL_NEXT_UP_LIMIT_OK,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
 )
 from core.dataframe_utils import (
     normalize_columns,
@@ -30,7 +22,9 @@ from core.dataframe_utils import (
     validate_required_columns,
 )
 from data.timing_readers import read_index_for_timing
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import (
     resolve_backtest_window,
     resolve_main_limit_percent_for_strategy,
@@ -112,6 +106,7 @@ PARAMS = {
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "use_index_timing": False,
@@ -247,7 +242,7 @@ def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
     return pd.Series(~ym.isin(_BAD_REGIME_MONTHS), index=dates.index).fillna(False).astype(bool)
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
@@ -514,9 +509,7 @@ def _next_open_array(out: pd.DataFrame) -> np.ndarray:
     return next_open
 
 
-def _finalize_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
+def _next_up_limit_mask(out: pd.DataFrame) -> np.ndarray:
     next_open = _next_open_array(out)
     close_arr = out["close"].to_numpy(dtype="float64", copy=True)
     close_arr[close_arr == 0.0] = np.nan
@@ -527,36 +520,14 @@ def _finalize_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Seri
         base_main_pct=resolve_main_limit_percent_for_strategy(),
         name_series=name_series,
     ).to_numpy(dtype="float64", copy=False)
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    out[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
-    out[SIGNAL_COL_BUY_RAW] = buy_raw
-    out[SIGNAL_COL_SELL_RAW] = sell_raw
-    out[SIGNAL_COL_BUY] = buy_trade
-    out[SIGNAL_COL_SELL] = sell_raw
-    direction_arr = np.full(len(out), DIRECTION_NONE, dtype=object)
-    direction_arr[buy_trade] = DIRECTION_BUY
-    direction_arr[sell_raw] = DIRECTION_SELL
-    out[SIGNAL_COL_DIRECTION] = direction_arr
-    return out
+    return next_open_chg_pct < limit_pct
 
 
-def _merge_panel_time_ok(out: pd.DataFrame) -> pd.DataFrame:
-    if not bool(STRATEGY_META.get("use_index_timing", False)):
-        return out
-    time_df = _cached_time_ok_for_panel()
-    if time_df.empty:
-        out["time_ok"] = False
-        return out
-    merged = out.merge(time_df, on="trade_date", how="left", sort=False)
-    merged["time_ok"] = merged["time_ok"].fillna(False).astype(bool)
-    return merged
-
-
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -564,8 +535,7 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
 
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out = _finalize_signals(out, buy_cond, sell_cond)
-    out = _merge_panel_time_ok(out)
+    out[RISK_COL_NEXT_UP_LIMIT_OK] = _next_up_limit_mask(out)
 
     keep_cols = [
         "trade_date",
@@ -577,24 +547,24 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "score",
-        "time_ok",
         RISK_COL_NEXT_UP_LIMIT_OK,
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-        SIGNAL_COL_BUY,
-        SIGNAL_COL_SELL,
-        SIGNAL_COL_DIRECTION,
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[_PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

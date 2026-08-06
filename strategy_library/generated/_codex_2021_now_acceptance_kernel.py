@@ -6,15 +6,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_strategy_class
-from strategies.api import finalize_signals
 from strategies.api import PANEL_SORTED_ATTR
 
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    build_panel_features,
+    _compute_stock_features,
 )
 
 
@@ -235,12 +233,12 @@ def _build_raw_signal_conditions(
     return buy_bool, sell_cond, score
 
 
-def build_panel_signals_for_params(
+def compute_raw_signals_for_params(
     panel: pd.DataFrame,
     params: AcceptanceParams,
-) -> pd.DataFrame:
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -255,7 +253,6 @@ def build_panel_signals_for_params(
         .fillna(-1e9)
         .astype(float)
     )
-    out = finalize_signals(out, buy_cond.fillna(False), sell_cond.fillna(False))
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -267,34 +264,11 @@ def build_panel_signals_for_params(
         "amount",
         "score",
     ]
-    signal_cols = [
-        "buy_signal_raw",
-        "sell_signal_raw",
-        "buy_signal",
-        "sell_signal",
-        "direction",
-    ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[
         :,
-        [col for col in [*keep_cols, *signal_cols] if col in out.columns],
+        [col for col in keep_cols if col in out.columns],
     ]
     result.attrs[PANEL_SORTED_ATTR] = True
-    return result
-
-
-def make_strategy(params: AcceptanceParams):
-    strategy_meta = _base_meta(params)
-
-    def strategy_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-        return build_panel_signals_for_params(panel, params)
-
-    return create_strategy_class(
-        strategy_meta=strategy_meta,
-        strategy_semantics=_semantics(params),
-        strategy_description=_description(params),
-        strategy_limits=STRATEGY_LIMITS,
-        build_panel_features=build_panel_features,
-        build_panel_signals=strategy_panel_signals,
-    )
+    return buy_cond.fillna(False), sell_cond.fillna(False), result

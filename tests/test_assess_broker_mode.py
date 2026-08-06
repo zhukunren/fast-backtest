@@ -21,7 +21,9 @@ from backtest.engines import EngineResult, LedgerAssessmentSource
 from core.exceptions import DataValidationError
 from backtest.orchestration.runner import BacktestOrchestrator, _build_assess_stock_scope
 from backtest.pipeline_result import SignalPipelineResult
+from backtest.panel_native import ColumnStore
 from backtest.result import AssessPayload
+from tests_support.panel_native_fixtures import make_panel_selection
 from tests_support.run_result_factory import ledger_execution
 
 
@@ -34,7 +36,6 @@ def _make_cfg():
         run=SimpleNamespace(
             run_mode="assess",
             profile_timing=False,
-            fast_pipeline=True,
             build_topn_trade_segments_report=False,
             clear_outputs=False,
             plot_net_value=False,
@@ -69,8 +70,8 @@ def _make_policy():
 
 def _make_ctx(cfg, spec, policy, risk_cfg):
     strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
+        compute_features=lambda panel: None,
+        compute_signals=lambda panel: None,
     )
     return create_backtest_context(
         cfg=cfg,
@@ -113,9 +114,25 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             "utilization_rate": [1.0, 0.0],
         }
     )
-    pipeline_result = SignalPipelineResult.with_topn(
-        stock_results=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}],
-        topn_df=top10_df,
+    prices = {
+        code: pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": [code] * len(trade_days),
+                "open": [10.0] * len(trade_days),
+                "high": [10.0] * len(trade_days),
+                "low": [10.0] * len(trade_days),
+                "close": [10.0] * len(trade_days),
+                "volume": [1000.0] * len(trade_days),
+            }
+        )
+        for code in ("000001.SZ", "000002.SZ")
+    }
+    panel, selection = make_panel_selection(prices, top10_df)
+    pipeline_result = SignalPipelineResult(
+        selection=selection,
+        price_panel=panel,
+        column_store=ColumnStore(panel),
         trade_days=pd.DatetimeIndex(trade_days),
     )
     execution = ledger_execution(equity_curve=merged_df, fills_df=fills_df)
@@ -167,13 +184,29 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
 
 
 def test_build_assess_stock_scope_normalizes_unique_codes():
-    top10_df = pd.DataFrame(
+    dates = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
+    prices = {
+        code: pd.DataFrame(
+            {
+                "trade_date": dates,
+                "open": [10.0, 10.0],
+                "high": [10.0, 10.0],
+                "low": [10.0, 10.0],
+                "close": [10.0, 10.0],
+                "volume": [100.0, 100.0],
+            }
+        )
+        for code in ("000001.SZ", "000002.SZ")
+    }
+    selected = pd.DataFrame(
         {
-            "stock_code": ["000001.SZ", " 000002.SZ ", "000001.SZ", "", None],
+            "trade_date": [dates[0], dates[0], dates[0]],
+            "stock_code": ["000001.SZ", "000002.SZ", "000001.SZ"],
         }
     )
+    panel, selection = make_panel_selection(prices, selected)
 
-    codes, count = _build_assess_stock_scope(top10_df)
+    codes, count = _build_assess_stock_scope(selection, panel.quote_store())
 
     assert codes == {"000001.SZ", "000002.SZ"}
     assert count == 2

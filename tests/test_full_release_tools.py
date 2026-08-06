@@ -44,9 +44,11 @@ def test_full_quality_gate_dry_run_contains_expected_steps() -> None:
     assert "ci_constraints_audit" in names
     assert "python_dependency_audit" in names
     assert "research_trust_tests" in names
+    assert "llm_authoring_gate" in names
     assert "active_source_lint" in names
     assert "complexity_audit" in names
     assert "strategy_snapshot_publication" in names
+    assert "llm_authoring_gate" in names
     assert "web_backend_regressions" in names
     assert "offline_smoke" in names
     assert "perf_smoke" not in names

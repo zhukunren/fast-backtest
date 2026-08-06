@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
+import numpy as np
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
@@ -35,12 +36,19 @@ _PANEL_SOURCE_ALIASES = {
 }
 
 _BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
+_PARQUET_FILTERED_ATTR = "_codex_parquet_filter_applied"
 
 
 @dataclass(frozen=True)
 class PanelPreloadResult:
     panel: pd.DataFrame
     frames_by_stock: dict[str, pd.DataFrame]
+    stage_timings_sec: dict[str, float] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PanelNativePreloadResult:
+    price_panel: object
     stage_timings_sec: dict[str, float] | None = None
 
 
@@ -228,10 +236,36 @@ def _available_panel_columns(
     return out, has_volume
 
 
-def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _stock_date_keys_are_sorted_unique(df: pd.DataFrame) -> bool:
+    """Check canonical stock-major keys without pandas hash/sort overhead."""
+    if len(df) < 2:
+        return True
+    try:
+        codes = df["stock_code"].to_numpy(copy=False)
+        dates = df["trade_date"].to_numpy(dtype="datetime64[ns]", copy=False)
+        same_stock = codes[1:] == codes[:-1]
+        if bool(np.any(same_stock & (dates[1:] <= dates[:-1]))):
+            return False
+        # Canonical symbols are upper-case strings, so their normal lexical
+        # order is the same as the documented case-folded order.
+        if bool(np.any(codes[1:] < codes[:-1])):
+            return False
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _normalize_panel_frame(
+    df: pd.DataFrame,
+    *,
+    copy_frame: bool = True,
+) -> pd.DataFrame:
     if df.empty:
         return df
-    out = df.copy()
+    # Readers pass newly materialized frames that are owned by this module, so
+    # they can opt out of a second full-column copy.  The default remains a
+    # detached copy for direct callers and compatibility helpers.
+    out = df.copy() if copy_frame else df
     if "stock_code" not in out.columns and "ts_code" in out.columns:
         out["stock_code"] = out["ts_code"]
     required = {"trade_date", "stock_code"}
@@ -239,7 +273,28 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     if missing:
         raise DataValidationError(f"panel 行情缺少列: {missing}")
 
-    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    stock_codes = out["stock_code"]
+    # Parquet panels are emitted with canonical upper-case symbols.  Validate
+    # that invariant over the distinct values first; this avoids applying two
+    # pandas string kernels to every row on the hot path.  Non-canonical input
+    # still takes the full normalization path below, including mixed-case and
+    # whitespace handling used by legacy/fixture sources.
+    canonical_codes = True
+    for value in pd.unique(stock_codes):
+        normalized = str(value).strip().upper()
+        if not isinstance(value, str) or value != normalized:
+            canonical_codes = False
+            break
+    if not canonical_codes:
+        values = stock_codes.to_numpy(copy=False)
+        out["stock_code"] = np.asarray(
+            [str(value).strip().upper() for value in values],
+            dtype=object,
+        )
+    elif not pd.api.types.is_object_dtype(stock_codes.dtype):
+        # Keep the historical object-backed public frame shape while avoiding
+        # the per-row string normalization work above.
+        out["stock_code"] = stock_codes.to_numpy(dtype=object, copy=False)
     try:
         out["trade_date"] = _coerce_trade_date_series(out["trade_date"])
     except (TypeError, ValueError) as exc:
@@ -247,21 +302,28 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
     if out["trade_date"].isna().any():
         bad = out.loc[out["trade_date"].isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"panel 行情 trade_date 存在 NaT: {bad}")
-    duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
-    if bool(duplicate_mask.any()):
-        duplicates = (
-            out.loc[duplicate_mask, ["stock_code", "trade_date"]]
-            .drop_duplicates()
-            .head(5)
-            .to_dict(orient="records")
-        )
-        raise DataValidationError(
-            f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}"
-        )
+    keys_are_sorted = _stock_date_keys_are_sorted_unique(out)
+    if not keys_are_sorted:
+        duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
+        if bool(duplicate_mask.any()):
+            duplicates = (
+                out.loc[duplicate_mask, ["stock_code", "trade_date"]]
+                .drop_duplicates()
+                .head(5)
+                .to_dict(orient="records")
+            )
+            raise DataValidationError(
+                f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}"
+            )
 
     if "volume" not in out.columns and "vol" in out.columns:
         out["volume"] = out["vol"]
-    numeric_cols = [col for col in ("open", "high", "low", "close", "volume", "vol", "amount") if col in out.columns]
+    numeric_cols = [
+        col
+        for col in ("open", "high", "low", "close", "volume", "vol", "amount")
+        if col in out.columns
+        and not pd.api.types.is_numeric_dtype(out[col].dtype)
+    ]
     for col in numeric_cols:
         out[col] = pd.to_numeric(out[col], errors="coerce")
     out = _drop_incomplete_ohlcv_rows(out)
@@ -269,7 +331,8 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
         out.attrs[_PANEL_SORTED_ATTR] = True
         return out.reset_index(drop=True)
 
-    out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
+    if not keys_are_sorted:
+        out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
     out = out.reset_index(drop=True)
     out.attrs[_PANEL_SORTED_ATTR] = True
     return out
@@ -355,7 +418,10 @@ def read_price_panel_from_summary_table(
 
     if not frames:
         return pd.DataFrame(columns=query_cols)
-    return _normalize_panel_frame(pd.concat(frames, ignore_index=True))
+    return _normalize_panel_frame(
+        pd.concat(frames, ignore_index=True),
+        copy_frame=False,
+    )
 
 
 def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
@@ -461,7 +527,7 @@ def _read_parquet_with_pyarrow_dataset(
     dataset = ds.dataset(str(panel_path), format="parquet", partitioning="hive")
     schema_names = set(dataset.schema.names)
     requested = _resolve_pyarrow_requested_columns(columns, schema_names=schema_names)
-    filter_expr = _build_pyarrow_dataset_filter(
+    filter_expr, filter_complete = _build_pyarrow_dataset_filter(
         dataset=dataset,
         schema_names=schema_names,
         stock_codes=stock_codes,
@@ -474,7 +540,13 @@ def _read_parquet_with_pyarrow_dataset(
     table = dataset.to_table(columns=requested, filter=filter_expr)
     if table.num_rows == 0:
         return pd.DataFrame(columns=columns)
-    return table.to_pandas()
+    frame = table.to_pandas()
+    # The dataset scanner already applied the complete stock/date predicate.
+    # Keep a private marker so the caller does not scan and allocate the same
+    # million-row boolean masks a second time.
+    if filter_complete:
+        frame.attrs[_PARQUET_FILTERED_ATTR] = True
+    return frame
 
 
 def _resolve_pyarrow_requested_columns(columns: list[str], *, schema_names: set[str]) -> list[str]:
@@ -496,23 +568,27 @@ def _build_pyarrow_dataset_filter(
     end_date: Optional[str],
     pa: Any,
     ds: Any,
-) -> Any:
+) -> tuple[Any, bool]:
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
     filters = _pyarrow_year_filters(schema_names, start_ts=start_ts, end_ts=end_ts, ds=ds)
-    filters.extend(
-        _pyarrow_trade_date_filters(
-            dataset,
-            schema_names=schema_names,
-            start_ts=start_ts,
-            end_ts=end_ts,
-            pa=pa,
-            ds=ds,
-        )
+    date_filters = _pyarrow_trade_date_filters(
+        dataset,
+        schema_names=schema_names,
+        start_ts=start_ts,
+        end_ts=end_ts,
+        pa=pa,
+        ds=ds,
     )
+    filters.extend(date_filters)
     if "stock_code" in schema_names and stock_codes:
         filters.append(ds.field("stock_code").isin(_stock_code_filter_values(stock_codes)))
-    return _combine_pyarrow_filters(filters)
+    requested_date_filters = int(start_ts is not None) + int(end_ts is not None)
+    filter_complete = (
+        (not stock_codes or "stock_code" in schema_names)
+        and len(date_filters) == requested_date_filters
+    )
+    return _combine_pyarrow_filters(filters), filter_complete
 
 
 def _pyarrow_year_filters(
@@ -662,16 +738,20 @@ def read_price_panel_from_parquet(
 
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
-    panel = _normalize_panel_frame(raw)
-    filtered = _filter_panel_frame(
-        panel,
-        stock_codes=codes,
-        start_date=start_date,
-        end_date=end_date,
+    panel = _normalize_panel_frame(raw, copy_frame=False)
+    filtered = (
+        panel
+        if bool(raw.attrs.get(_PARQUET_FILTERED_ATTR, False))
+        else _filter_panel_frame(
+            panel,
+            stock_codes=codes,
+            start_date=start_date,
+            end_date=end_date,
+        )
     )
     if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
         filtered = filtered.reset_index(drop=True)
-    return filtered.copy()
+    return filtered
 
 
 def read_price_panel(
@@ -794,6 +874,41 @@ def preload_panel_ohlcv_result(
     return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)
 
 
+def preload_price_panel_result(
+    stock_codes: Iterable[str],
+    *,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    columns: Iterable[str] | None = None,
+    table_name: str | None = None,
+    batch_codes: int | None = None,
+    cfg,
+    config_loader: ConfigLoader | None = None,
+) -> PanelNativePreloadResult:
+    from backtest.panel_native import PricePanel
+
+    timings: dict[str, float] = {}
+    started = time.perf_counter()
+    frame = read_price_panel(
+        stock_codes,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+        table_name=table_name,
+        batch_codes=batch_codes,
+        cfg=cfg,
+        config_loader=config_loader,
+    )
+    timings["panel_read_price_panel"] = time.perf_counter() - started
+    started = time.perf_counter()
+    price_panel = PricePanel.from_frame(frame)
+    timings["panel_seal"] = time.perf_counter() - started
+    return PanelNativePreloadResult(
+        price_panel=price_panel,
+        stage_timings_sec=timings,
+    )
+
+
 def preload_panel_ohlcv_frames(
     stock_codes: Iterable[str],
     *,
@@ -825,6 +940,7 @@ __all__ = [
     "PANEL_SOURCE_PARQUET",
     "PANEL_SOURCE_SUMMARY_TABLE",
     "PanelPreloadResult",
+    "PanelNativePreloadResult",
     "_panel_manifest_path",
     "panel_batch_codes_from_env",
     "panel_path_from_env",
@@ -832,6 +948,7 @@ __all__ = [
     "panel_source_from_env",
     "preload_panel_ohlcv_frames",
     "preload_panel_ohlcv_result",
+    "preload_price_panel_result",
     "read_price_panel",
     "read_price_panel_from_parquet",
     "read_price_panel_from_summary_table",

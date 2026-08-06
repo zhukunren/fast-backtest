@@ -92,8 +92,8 @@ def test_web_product_composition_is_panel_only_for_manifest_entries(
     )
 
     strategy = SimpleNamespace(
-        build_panel_features=lambda panel: panel,
-        build_panel_signals=lambda panel: panel,
+        compute_features=lambda panel: panel,
+        compute_signals=lambda panel: panel,
     )
     descriptor = SimpleNamespace(strategy=strategy)
     loaded_paths: list[str] = []

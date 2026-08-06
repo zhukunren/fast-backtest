@@ -17,6 +17,7 @@ from backtest.static_allocation import (
     run_static_allocation_backtest,
 )
 from core.exceptions import DataValidationError
+from tests_support.panel_native_fixtures import make_quote_store
 
 
 pytestmark = pytest.mark.unit
@@ -53,7 +54,7 @@ def test_static_allocation_rebalances_month_start_to_target_weights() -> None:
     }
 
     result = run_static_allocation_backtest(
-        frames,
+        make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 0.5, "BBB.SH": 0.5},
             initial_capital=10_000.0,
@@ -83,7 +84,7 @@ def test_static_allocation_applies_double_side_commission_cost() -> None:
     }
 
     result = run_static_allocation_backtest(
-        frames,
+        make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 1.0},
             initial_capital=10_000.0,
@@ -121,7 +122,7 @@ def test_static_allocation_custom_rebalance_dates_roll_to_next_trade_day() -> No
     }
 
     result = run_static_allocation_backtest(
-        frames,
+        make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 1.0},
             initial_capital=10_000.0,
@@ -157,7 +158,7 @@ def test_static_allocation_supports_effective_dated_target_weight_schedule() -> 
     }
 
     result = run_static_allocation_backtest(
-        frames,
+        make_quote_store(frames),
         StaticAllocationConfig(
             target_weights={"AAA.SH": 1.0},
             target_weight_schedule={

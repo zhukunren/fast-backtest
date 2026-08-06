@@ -19,6 +19,7 @@ from backtest.fixed_rebalance_runner import (
     parse_fixed_rebalance_dates,
     parse_fixed_rebalance_weights,
 )
+from tests_support.panel_native_fixtures import make_quote_store
 
 
 pytestmark = pytest.mark.unit
@@ -98,9 +99,9 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
         captured["symbol_type"] = symbol_type
         captured["start_date"] = start_date
         captured["end_date"] = end_date
-        return {code: _price_frame(code) for code in codes}
+        return make_quote_store({code: _price_frame(code) for code in codes})
 
-    monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_price_frames", _fake_loader)
+    monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_quote_store", _fake_loader)
 
     decision = build_target_weight_decision(
         cfg=_cfg(tmp_path),
@@ -112,10 +113,10 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
     assert captured["symbol_type"] == "etf"
     assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
     assert decision.symbol_type == "etf"
-    assert decision.market_data.trade_days.tolist() == pd.to_datetime(
+    assert decision.quote_store.trade_days.tolist() == pd.to_datetime(
         ["2024-01-02", "2024-01-03", "2024-02-01"]
     ).tolist()
-    assert tuple(decision.market_data.price_frames) == ("AAA.SH", "BBB.SH")
+    assert decision.quote_store.stock_codes == ("AAA.SH", "BBB.SH")
 
 
 def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_path: Path) -> None:
@@ -135,7 +136,7 @@ def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_p
 
     monkeypatch.setattr(market_panel, "preload_panel_ohlcv_frames", _fake_panel_loader)
 
-    frames = fixed_runner.load_fixed_rebalance_price_frames(
+    quotes = fixed_runner.load_fixed_rebalance_quote_store(
         ["AAA.SH", "BBB.SH"],
         cfg=cfg,
         symbol_type="stock",
@@ -143,7 +144,8 @@ def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_p
         end_date="20240201",
     )
 
-    assert frames == expected
+    assert quotes.stock_codes == ("AAA.SH", "BBB.SH")
+    assert quotes.index.row_count == 6
     assert captured["codes"] == ("AAA.SH", "BBB.SH")
     assert captured["start_date"] == "20240101"
     assert captured["end_date"] == "20240201"

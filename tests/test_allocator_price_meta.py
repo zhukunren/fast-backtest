@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.allocation.allocator import _build_price_meta
+from backtest.panel_native import PricePanel
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 
@@ -26,17 +23,15 @@ def _price_df(dates: list[str]) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "dates",
+    ("dates", "message"),
     [
-        ["2024-01-03", "2024-01-02"],
-        ["2024-01-02", "2024-01-02"],
+        (["2024-01-03", "2024-01-02"], "strictly increasing"),
+        (["2024-01-02", "2024-01-02"], "duplicate stock_code\\+trade_date"),
     ],
 )
-def test_build_price_meta_rejects_dates_that_break_searchsorted(dates: list[str]) -> None:
-    with pytest.raises(DataValidationError, match="searchsorted"):
-        _build_price_meta(
-            "AAA.SZ",
-            _price_df(dates),
-            full_window_end_np=np.datetime64("2024-01-03", "ns"),
-            cons_cfg=SimpleNamespace(limit_up_pct=0.1, limit_down_pct=0.1),
-        )
+def test_price_panel_rejects_dates_that_break_positional_lookup(
+    dates: list[str],
+    message: str,
+) -> None:
+    with pytest.raises(DataValidationError, match=message):
+        PricePanel.from_frame(_price_df(dates))

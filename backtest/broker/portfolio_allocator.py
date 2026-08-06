@@ -52,3 +52,40 @@ def allocate_weights(
     for code, w in zip(temp["stock_code"].astype(str).tolist(), weights.tolist()):
         out.append((code, float(w)))
     return out
+
+
+def allocate_code_weights(
+    codes: Iterable[str],
+    *,
+    method: str = "equal",
+    scores: Iterable[float] | None = None,
+    max_positions: int = 0,
+) -> list[Tuple[str, float]]:
+    code_list = [str(code) for code in codes]
+    if max_positions and max_positions > 0:
+        code_list = code_list[: int(max_positions)]
+    if not code_list:
+        return []
+
+    normalized_method = str(method or "equal").strip().lower()
+    if normalized_method == "score_weighted" and scores is not None:
+        score_values = list(scores)[: len(code_list)]
+        if len(score_values) != len(code_list):
+            raise DataValidationError("scores length does not match stock codes")
+        weights = np.clip(_safe_series(score_values), a_min=0.0, a_max=None)
+        if weights.sum() <= 0:
+            weights = np.ones(len(code_list))
+    else:
+        weights = np.ones(len(code_list))
+
+    total = float(weights.sum())
+    if total <= 0:
+        weights = np.ones(len(code_list))
+        total = float(weights.sum())
+    return [
+        (code, float(weight))
+        for code, weight in zip(code_list, (weights / total).tolist())
+    ]
+
+
+__all__ = ["allocate_code_weights", "allocate_weights"]

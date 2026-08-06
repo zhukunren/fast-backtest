@@ -33,7 +33,6 @@ os.environ["CLEAR_OUTPUTS"] = "0"
 os.environ["PLOT_NET_VALUE"] = "0"
 os.environ["RUN_QUIET"] = "1"
 os.environ["DATA_MANIFEST_WRITE"] = "0"
-os.environ["FAST_PIPELINE"] = "1"
 
 import config.app_config as app_config_module
 from config import get_config
@@ -44,7 +43,6 @@ from core.config_validator import validate_config
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
-from core.caching.runtime_cache import clear_runtime_cache, create_runtime_cache
 from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from backtest.orchestration import run_backtest
@@ -461,7 +459,6 @@ def prepare_env(module: str, base_output: Path) -> Path:
         "PLOT_NET_VALUE": "0",
         "RUN_QUIET": "1",
         "DATA_MANIFEST_WRITE": "0",
-        "FAST_PIPELINE": "1",
     }
     for k, v in env_map.items():
         os.environ[k] = str(v)
@@ -570,7 +567,6 @@ def run_one(
     )
     stable_output = _metadata_output_root(base_output, cleanup_output=cleanup_output)
 
-    runtime_cache = create_runtime_cache()
     cfg = None
     policy = None
     meta = None
@@ -596,7 +592,6 @@ def run_one(
             run_id=run_id,
             start_time=cfg.backtest.start_time,
             end_time=cfg.backtest.end_time,
-            fast_pipeline=cfg.run.fast_pipeline,
             strategy_module=module,
             strategy_meta=strategy_meta,
             execution_policy=policy,
@@ -765,7 +760,6 @@ def run_one(
         try:
             close_run_logger_safely(owned_logger)
         finally:
-            clear_runtime_cache(runtime_cache=runtime_cache)
             if cleanup_output:
                 _remove_path(out_root)
 

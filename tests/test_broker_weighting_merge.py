@@ -16,7 +16,9 @@ from config import get_config
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_spec
 from strategies.api import BaseStrategy
-from backtest.broker.runner import run_broker_portfolio
+from tests_support.panel_native_fixtures import (
+    run_broker_portfolio_from_frames as run_broker_portfolio,
+)
 
 
 pytestmark = pytest.mark.integration

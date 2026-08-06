@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
-from core.caching.runtime_cache import RuntimeCache
 from core.run_events import JsonlRunEventLogger
 from strategies.spec import RiskControlSpec, StrategySpec
 from core.universe import UniverseResolution
@@ -24,7 +23,6 @@ class RuntimeContext:
     cfg: AppConfig
     start_ts: float
     run_id: str
-    runtime_cache: RuntimeCache
     output_root: Path
     run_meta_dir: Path
     tag_log_path: Path
@@ -41,4 +39,3 @@ class RuntimeContext:
     diagnostic_report: dict[str, Any] | None = None
     diagnostic_path: Path | None = None
     event_logger: JsonlRunEventLogger | None = None
-

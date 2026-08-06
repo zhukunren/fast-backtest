@@ -180,7 +180,6 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
             "exclude_st": _parse_bool_text(strat_cfg.get("backtest.exclude_st")),
         },
         "run": {
-            "fast_pipeline": _parse_bool_text(strat_cfg.get("run.fast_pipeline", "1")),
             "compute_metrics": _parse_bool_text(strat_cfg.get("run.compute_metrics")),
             "build_topn_trade_segments_report": _parse_bool_text(segment_flag),
             "exec_buy_timing": str(strat_cfg.get("run.exec_buy_timing") or "").strip(),

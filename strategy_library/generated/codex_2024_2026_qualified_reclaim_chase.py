@@ -30,7 +30,9 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from trading.market_rules import infer_limit_percent_series
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 
 
 def _env_float(name: str, default: float) -> float:
@@ -100,6 +102,7 @@ PARAMS = {
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "use_index_timing": True,
@@ -222,7 +225,7 @@ def _group_shifted_rolling_max(
     )
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
@@ -383,9 +386,9 @@ def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: p
     return out
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(panel: pd.DataFrame) -> pd.DataFrame:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -418,9 +421,15 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

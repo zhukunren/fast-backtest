@@ -43,26 +43,6 @@ def read_session_meta_reason(meta: dict[str, Any] | None, *, default: str = "bac
     return str(read_session_meta_extra(meta).get("reason") or default)
 
 
-def _runtime_cache_diagnostics(ctx: RuntimeContext) -> dict[str, Any] | None:
-    runtime_cache = getattr(ctx, "runtime_cache", None)
-    snapshot_fn = getattr(runtime_cache, "diagnostics_snapshot", None)
-    if callable(snapshot_fn):
-        try:
-            snapshot = snapshot_fn()
-        except Exception:
-            return None
-        return snapshot if isinstance(snapshot, dict) else None
-    diagnostics = getattr(runtime_cache, "diagnostics", None)
-    snapshot_fn = getattr(diagnostics, "snapshot", None)
-    if callable(snapshot_fn):
-        try:
-            snapshot = snapshot_fn()
-        except Exception:
-            return None
-        return snapshot if isinstance(snapshot, dict) else None
-    return None
-
-
 def _run_event_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
     return build_run_event_snapshot(getattr(ctx, "event_logger", None))
 
@@ -168,7 +148,6 @@ def _ensure_session_metadata(
         run_id=ctx.run_id,
         start_time=ctx.cfg.backtest.start_time,
         end_time=ctx.cfg.backtest.end_time,
-        fast_pipeline=ctx.cfg.run.fast_pipeline,
         strategy_module=ctx.cfg.strategy.module,
         strategy_meta=strategy_meta,
         execution_policy=ctx.execution_policy,
@@ -249,11 +228,6 @@ def write_completed_metadata(
         extra["stage_timings_sec"] = stage_timings
     else:
         extra.pop("stage_timings_sec", None)
-    runtime_cache = _runtime_cache_diagnostics(ctx)
-    if runtime_cache:
-        extra["runtime_cache"] = runtime_cache
-    else:
-        extra.pop("runtime_cache", None)
     run_events = _run_event_snapshot(ctx)
     if run_events:
         extra["run_events"] = run_events

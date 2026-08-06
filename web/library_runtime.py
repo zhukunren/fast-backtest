@@ -94,12 +94,12 @@ def _load_publication_product_descriptor(
     strategy = descriptor.strategy
     missing_hooks = [
         hook
-        for hook in ("build_panel_features", "build_panel_signals")
+        for hook in ("compute_features", "compute_signals")
         if not callable(getattr(strategy, hook, None))
     ]
     if missing_hooks:
         raise ValueError(
-            f"publication product is missing panel hooks: {name}: {missing_hooks}"
+            f"publication product is missing panel-native hooks: {name}: {missing_hooks}"
         )
     return descriptor
 
@@ -249,7 +249,6 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
 
         output_cfg = SimpleNamespace(
             run=SimpleNamespace(
-                fast_pipeline=False,
                 topn_candidate_factor=float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0),
             ),
             portfolio=SimpleNamespace(

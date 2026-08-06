@@ -1,8 +1,6 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
-
 import pandas as pd
 import pytest
 
@@ -11,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.broker.plan import build_trade_plan
+from tests_support.panel_native_fixtures import (
+    build_trade_plan_from_frames as build_trade_plan,
+)
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import DataValidationError
 
@@ -36,8 +36,9 @@ def _make_price_df():
 
 def _make_cfg():
     return SimpleNamespace(
-        run=SimpleNamespace(fast_pipeline=True),
+        run=SimpleNamespace(),
         portfolio=SimpleNamespace(force_close_mode="force"),
+        performance=SimpleNamespace(state_machine_jit=False),
         paths=SimpleNamespace(stock_data=Path(".")),
     )
 
@@ -66,8 +67,8 @@ def _run_case(
     expected_exit_date: str,
     expected_exit_type: str,
 ) -> None:
-    price_frames: dict[str, pd.DataFrame] = {}
     price_df = _make_price_df()
+    price_frames = {"AAA.SZ": price_df}
     signal_df = pd.DataFrame(
         {
             "trade_date": [price_df.loc[0, "trade_date"]],
@@ -78,14 +79,13 @@ def _run_case(
     cfg = _make_cfg()
     policy = _make_policy(buy_timing=buy_timing, sell_timing=sell_timing)
 
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
-        plans = build_trade_plan(
-            signal_df,
-            trade_days=trade_days,
-            price_frames=price_frames,
-            execution_policy=policy,
-            cfg=cfg,
-        )
+    plans = build_trade_plan(
+        signal_df,
+        trade_days=trade_days,
+        price_frames=price_frames,
+        execution_policy=policy,
+        cfg=cfg,
+    )
 
     if len(plans) != 1:
         raise AssertionError(f"expected 1 plan, got {len(plans)}")
@@ -129,7 +129,6 @@ def test_build_trade_plan_supports_signal_close_entry() -> None:
 
 
 def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
-    price_frames: dict[str, pd.DataFrame] = {}
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tz_localize(None),
@@ -147,14 +146,13 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
             "stock_code": ["AAA.SZ", "AAA.SZ"],
         }
     )
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
-        plans = build_trade_plan(
-            signal_df,
-            trade_days=price_df["trade_date"].tolist(),
-            price_frames=price_frames,
-            execution_policy=_make_policy(),
-            cfg=_make_cfg(),
-        )
+    plans = build_trade_plan(
+        signal_df,
+        trade_days=price_df["trade_date"].tolist(),
+        price_frames={"AAA.SZ": price_df},
+        execution_policy=_make_policy(),
+        cfg=_make_cfg(),
+    )
 
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].signal_date) == pd.Timestamp("2024-01-02")
@@ -163,7 +161,6 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
 
 
 def test_build_trade_plan_invalid_buy_timing_raises() -> None:
-    price_frames: dict[str, pd.DataFrame] = {}
     price_df = _make_price_df()
     signal_df = pd.DataFrame(
         {
@@ -172,21 +169,21 @@ def test_build_trade_plan_invalid_buy_timing_raises() -> None:
         }
     )
 
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df), pytest.raises(DataValidationError):
+    with pytest.raises(DataValidationError):
         build_trade_plan(
             signal_df,
             trade_days=price_df["trade_date"].tolist(),
-            price_frames=price_frames,
+            price_frames={"AAA.SZ": price_df},
             execution_policy=_make_policy(buy_timing="bad"),
             cfg=_make_cfg(),
         )
 
 
 def test_build_trade_plan_rejects_signal_dates_outside_trade_days() -> None:
-    price_frames: dict[str, pd.DataFrame] = {}
+    price_df = _make_price_df()
     signal_df = pd.DataFrame(
         {
-            "trade_date": [pd.Timestamp("2024-01-05")],
+            "trade_date": [pd.Timestamp("2024-01-04")],
             "stock_code": ["AAA.SZ"],
         }
     )
@@ -194,15 +191,14 @@ def test_build_trade_plan_rejects_signal_dates_outside_trade_days() -> None:
     with pytest.raises(DataValidationError):
         build_trade_plan(
             signal_df,
-            trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist(),
-            price_frames=price_frames,
+            trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
+            price_frames={"AAA.SZ": price_df},
             execution_policy=_make_policy(),
             cfg=_make_cfg(),
         )
 
 
 def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
-    price_frames: dict[str, pd.DataFrame] = {}
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tz_localize(None),
@@ -221,14 +217,13 @@ def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
         }
     )
 
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
-        plans = build_trade_plan(
-            signal_df,
-            trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
-            price_frames=price_frames,
-            execution_policy=_make_policy(),
-            cfg=_make_cfg(),
-        )
+    plans = build_trade_plan(
+        signal_df,
+        trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
+        price_frames={"AAA.SZ": price_df},
+        execution_policy=_make_policy(),
+        cfg=_make_cfg(),
+    )
 
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")
@@ -256,14 +251,13 @@ def test_build_trade_plan_marks_forced_window_exit_as_open_when_mark_to_market()
     cfg = _make_cfg()
     cfg.portfolio.force_close_mode = "mark_to_market"
 
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
-        plans = build_trade_plan(
-            signal_df,
-            trade_days=price_df["trade_date"].tolist(),
-            price_frames={},
-            execution_policy=_make_policy(),
-            cfg=cfg,
-        )
+    plans = build_trade_plan(
+        signal_df,
+        trade_days=price_df["trade_date"].tolist(),
+        price_frames={"AAA.SZ": price_df},
+        execution_policy=_make_policy(),
+        cfg=cfg,
+    )
 
     assert len(plans) == 1
     assert pd.Timestamp(plans[0].entry_date) == pd.Timestamp("2024-01-03")

@@ -19,12 +19,15 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import resolve_main_limit_percent_for_strategy
 from trading.market_rules import infer_limit_percent_series
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "use_index_timing": False,
@@ -338,7 +341,7 @@ def _add_panel_breadth_features(out: pd.DataFrame) -> None:
         out[col] = out["trade_date"].map(breadth[col]).astype(float)
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     out = panel.copy()
     out = normalize_columns(out)
@@ -500,9 +503,9 @@ def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: p
     return out
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(panel: pd.DataFrame) -> pd.DataFrame:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -534,11 +537,18 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+            panel_mode=True,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals, panel_mode=True)

@@ -9,16 +9,31 @@ import pytest
 from backtest.broker import runner
 from backtest.broker.result import BrokerPortfolioResult
 import core.logging as core_logging
+from tests_support.panel_native_fixtures import make_panel_selection
 
 
 def _run_kwargs(tmp_path: Path) -> dict[str, object]:
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["000001.SZ"],
+        }
+    )
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["000001.SZ"],
+            "open": [10.0],
+            "high": [10.0],
+            "low": [10.0],
+            "close": [10.0],
+            "volume": [1000.0],
+        }
+    )
+    panel, selection = make_panel_selection({"000001.SZ": price_frame}, signal_df)
     return {
-        "signal_df": pd.DataFrame(
-            {
-                "trade_date": [pd.Timestamp("2024-01-02")],
-                "stock_code": ["000001.SZ"],
-            }
-        ),
+        "selection": selection,
+        "quote_store": panel.quote_store(),
         "trade_days": [pd.Timestamp("2024-01-02")],
         "run_id": "broker-lifecycle",
         "log_dir": tmp_path,

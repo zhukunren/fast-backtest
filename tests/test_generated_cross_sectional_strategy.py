@@ -4,6 +4,7 @@ import pandas as pd
 
 from strategies.spec import get_strategy_spec
 from strategies.api import load_strategy
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 MODULE_NAME = "strategy_library.generated.codex_2024_2026_qualified_reclaim_chase"
 
@@ -28,8 +29,10 @@ def test_qualified_reclaim_chase_strategy_contract() -> None:
     strategy = load_strategy(MODULE_NAME)
     df = _sample_price_frame()
 
-    feature_df = strategy.build_panel_features(df)
-    out = strategy.build_panel_signals(feature_df)
+    spec = get_strategy_spec(module=strategy)
+    run = run_panel_strategy(strategy, df, spec=spec)
+    feature_df = run.feature_frame()
+    out = run.signal_frame()
 
     assert strategy.STRATEGY_META["sort_spec"] == ["-score"]
     assert strategy.STRATEGY_META["portfolio_num_j"] >= 1

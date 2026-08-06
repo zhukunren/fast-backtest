@@ -79,7 +79,6 @@ def build_walk_forward_cases(
 
 def build_protocol_payload(args: argparse.Namespace) -> dict[str, Any]:
     overrides: dict[str, Any] = {
-        "run.fast_pipeline": True,
         "run.clear_outputs": True,
         "run.clear_all_tables": False,
         "run.plot_net_value": False,

@@ -67,13 +67,14 @@ def build_audit_command(*, target: str) -> list[str]:
             "tests/test_read_ohlcv_fallback.py",
             "-q",
         ]
-    if normalized == "price-cache-normalization":
+    if normalized == "panel-native-storage":
         return [
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_price_frame_cache.py",
-            "tests/test_runtime_cache_diagnostics.py",
+            "tests/test_market_panel.py",
+            "tests/test_panel_native_index.py",
+            "tests/test_panel_native_quote_store.py",
             "-q",
         ]
     if normalized == "price-frame-quality":
@@ -375,7 +376,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "trade-calendar",
             "stock-basic",
             "mysql-boundary-dry-run",
-            "price-cache-normalization",
+            "panel-native-storage",
             "price-frame-quality",
             "panel-manifest",
             "point-in-time",

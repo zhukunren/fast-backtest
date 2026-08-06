@@ -1,153 +1,129 @@
-"""
-Lightweight TopN signal trade-segment evaluation.
-"""
+"""Lightweight TopN trade-segment evaluation over panel-native rows."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
-from core.caching.price_data_cache import PriceDataCache
 
-from ..allocation.segment import build_trade_windows_from_signals
+from backtest.panel_native import QuoteStore, SelectionBatch
+
+from ..broker.plan import build_trade_plan
 from ..topn_trade_segments import (
     build_topn_trade_segments_summary_df,
     empty_topn_trade_segments_df,
     empty_topn_trade_segments_summary_df,
     finalize_topn_trade_segments_df,
-    normalize_topn_signal_df,
 )
 from ..trade_calendar import normalize_trade_days_index
+
 _DETAIL_COLS = empty_topn_trade_segments_df().columns.tolist()
 
 
+def _trade_return(entry_price: object, exit_price: object) -> float:
+    try:
+        entry = float(entry_price)
+        exit_value = float(exit_price)
+    except (TypeError, ValueError):
+        return 0.0
+    if not np.isfinite(entry) or not np.isfinite(exit_value) or abs(entry) <= 1e-12:
+        return 0.0
+    return float(exit_value / entry - 1.0)
+
+
 def evaluate_topn_signal_trade_segments(
-    signal_df: pd.DataFrame,
+    selection: SelectionBatch,
+    quote_store: QuoteStore,
     *,
-    price_frames: dict[str, pd.DataFrame] | None = None,
     execution_policy=None,
     cfg=None,
     logger=None,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     if cfg is None:
-        raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 cfg。")
+        raise DataValidationError(
+            "evaluate_topn_signal_trade_segments 需要显式传入 cfg。"
+        )
     if execution_policy is None:
-        raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。")
-
-    topn_df = normalize_topn_signal_df(signal_df, drop_empty_codes=True)
-    if topn_df.empty:
-        details_df = empty_topn_trade_segments_df()
-        summary_df = empty_topn_trade_segments_summary_df()
-        return details_df, summary_df
-
-    total = int(len(topn_df))
-    eval_df = topn_df
-    window_end: pd.Timestamp | None = None
-    skipped = 0
-    if trade_days is not None:
+        raise DataValidationError(
+            "evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。"
+        )
+    if not isinstance(selection, SelectionBatch):
+        raise DataValidationError("TopN evaluation requires SelectionBatch")
+    if not isinstance(quote_store, QuoteStore):
+        raise DataValidationError("TopN evaluation requires QuoteStore")
+    if not len(selection.selected_rows):
+        return empty_topn_trade_segments_df(), empty_topn_trade_segments_summary_df()
+    if trade_days is None:
+        trade_days_idx = quote_store.trade_days
+    else:
         trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-        signal_days_idx = pd.DatetimeIndex(eval_df[COL_TRADE_DATE]).normalize()
-        missing_signal_days = signal_days_idx.difference(trade_days_idx)
-        if len(missing_signal_days) > 0:
-            sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
-            raise DataValidationError(f"signal_df 存在不在 trade_days 中的日期：{sample}")
-        window_end = pd.Timestamp(trade_days_idx[-1]).normalize()
-        buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower()
-        if buy_timing == "next_open":
-            last_mask = eval_df[COL_TRADE_DATE].eq(window_end)
-            skipped += int(last_mask.sum())
-            if skipped:
-                eval_df = eval_df.loc[~last_mask].reset_index(drop=True)
+    if trade_days_idx.empty:
+        raise DataValidationError("trade_days 为空，无法评估 TopN 交易段。")
 
-    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
-    price_cache = PriceDataCache(
+    selected_dates = quote_store.index.trade_dates[selection.selected_rows]
+    allowed_days = trade_days_idx.to_numpy(dtype="datetime64[ns]", copy=False)
+    outside = np.unique(selected_dates[~np.isin(selected_dates, allowed_days)])
+    if len(outside):
+        sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in outside[:5]]
+        raise DataValidationError(f"selected rows contain dates outside trade_days: {sample}")
+
+    timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower()
+    skipped = int(np.count_nonzero(selected_dates == allowed_days[-1])) if timing == "next_open" else 0
+    plans = build_trade_plan(
+        selection,
+        quote_store,
+        trade_days=trade_days_idx,
+        execution_policy=execution_policy,
         cfg=cfg,
-        frames=price_frames,
-        allow_missing=allow_missing_stock_data,
+        include_candidates=False,
     )
-
     rows: list[dict[str, object]] = []
-    failures: list[dict[str, object]] = []
-    suppressed = 0
-    grouped = eval_df.groupby(COL_STOCK_CODE, sort=False)
-    for stock_code, grp in sorted(grouped, key=lambda kv: str(kv[0]).casefold()):
-        code = str(stock_code).strip()
-        if not code:
-            continue
-        price_df = price_cache.get(code, allow_missing=allow_missing_stock_data)
-        if price_df is None or price_df.empty:
-            skipped += int(len(grp))
-            continue
-
-        signal_dates = grp[COL_TRADE_DATE].tolist()
-        try:
-            windows_df, missing_dates, no_next_bar_dates, suppressed_dates = build_trade_windows_from_signals(
-                price_df,
-                signal_dates,
-                execution_policy=execution_policy,
-                stock_code=code,
-                preprocessed=True,
-                window_end=window_end,
-                cfg=cfg,
-            )
-        except Exception as exc:
-            for signal_date in signal_dates:
-                failures.append(
-                    {
-                        COL_TRADE_DATE: pd.Timestamp(signal_date).normalize(),
-                        COL_STOCK_CODE: code,
-                        "reason": str(exc),
-                    }
-                )
-            continue
-
-        suppressed += int(len(suppressed_dates))
-        for signal_date in missing_dates:
-            failures.append(
-                {
-                    COL_TRADE_DATE: pd.Timestamp(signal_date).normalize(),
-                    COL_STOCK_CODE: code,
-                    "reason": f"{code}: 未找到 TopN 信号日期 {pd.Timestamp(signal_date).date()}。",
-                }
-            )
-        for signal_date in no_next_bar_dates:
-            failures.append(
-                {
-                    COL_TRADE_DATE: pd.Timestamp(signal_date).normalize(),
-                    COL_STOCK_CODE: code,
-                    "reason": f"{code}: 买入信号位于样本最后一天，无法 next_open 成交。",
-                }
-            )
-        for row in windows_df.itertuples(index=False):
-            rows.append(
-                {
-                    COL_TRADE_DATE: pd.Timestamp(getattr(row, "signal_date")).normalize(),
-                    COL_STOCK_CODE: str(getattr(row, COL_STOCK_CODE)).strip(),
-                    "buy_date": pd.Timestamp(getattr(row, "entry_date")).normalize(),
-                    "sell_date": pd.Timestamp(getattr(row, "exit_date")).normalize(),
-                    "trade_return": float(getattr(row, "trade_return")),
-                    "segment_rows": int(getattr(row, "segment_rows")),
-                }
-            )
-
-    details_df = finalize_topn_trade_segments_df(pd.DataFrame(rows, columns=_DETAIL_COLS))
-    summary_df = build_topn_trade_segments_summary_df(details_df)
-
-    ok = int(len(details_df))
-    log_info(f"TopN后交易段评估：总数 {total}，成功 {ok}，失败 {len(failures)}，跳过 {skipped}", logger)
-    if suppressed > 0:
-        log_info(f"TopN后交易段评估：忽略 {suppressed} 条持仓内重复 TopN 信号。", logger)
-    if skipped > 0:
-        log_warn(f"TopN后交易段评估：跳过 {skipped} 条信号（缺行情或窗口末日无法 next_open）。", logger)
-    if failures:
-        sample = failures[:5]
-        log_warn(
-            f"TopN后交易段评估：跳过 {len(failures)} 条不可评估信号，已保留成功结果。示例：{sample}",
-            logger,
+    for plan in plans:
+        entry_column = quote_store.column(plan.entry_price_type)
+        exit_column = quote_store.column(plan.exit_price_type)
+        rows.append(
+            {
+                COL_TRADE_DATE: pd.Timestamp(
+                    quote_store.index.trade_dates[plan.signal_row]
+                ).normalize(),
+                COL_STOCK_CODE: plan.stock_code,
+                "buy_date": pd.Timestamp(
+                    quote_store.index.trade_dates[plan.entry_row]
+                ).normalize(),
+                "sell_date": pd.Timestamp(
+                    quote_store.index.trade_dates[plan.exit_row]
+                ).normalize(),
+                "trade_return": _trade_return(
+                    entry_column[plan.entry_row],
+                    exit_column[plan.exit_row],
+                ),
+                "segment_rows": int(plan.exit_row - plan.signal_row + 1),
+            }
         )
 
+    details_df = finalize_topn_trade_segments_df(
+        pd.DataFrame(rows, columns=_DETAIL_COLS)
+    )
+    summary_df = build_topn_trade_segments_summary_df(details_df)
+    total = int(len(selection.selected_rows))
+    suppressed = max(total - skipped - len(plans), 0)
+    log_info(
+        f"TopN后交易段评估：总数 {total}，成功 {len(details_df)}，失败 0，跳过 {skipped}",
+        logger,
+    )
+    if suppressed:
+        log_info(
+            f"TopN后交易段评估：忽略 {suppressed} 条持仓内重复 TopN 信号。",
+            logger,
+        )
+    if skipped:
+        log_warn(
+            f"TopN后交易段评估：跳过 {skipped} 条窗口末日无法 next_open 的信号。",
+            logger,
+        )
     return details_df, summary_df
 
 

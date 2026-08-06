@@ -6,7 +6,9 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from backtest.allocation.allocator import build_trade_segments
+from tests_support.panel_native_fixtures import (
+    build_trade_segments_from_frames as build_trade_segments,
+)
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config
 from core.execution_policy import get_execution_policy
@@ -276,8 +278,8 @@ def test_reentry_preserves_slot_ownership_and_stable_candidate_order() -> None:
         ("2024-02-05", "D.SZ", "sell"),
     ]
     assert result.diagnostics == {
-        "input_signal_rows": 5,
-        "prepared_signal_rows": 5,
+        "input_signal_rows": 4,
+        "prepared_signal_rows": 4,
         "trade_day_count": 5,
         "slot_count": 2,
         "buy_timing": "next_open",

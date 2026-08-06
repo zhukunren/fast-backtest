@@ -67,7 +67,6 @@ def _with_local_test_env():
             "LOCAL_DATA_DIR": str(_get_sample_dir()),
             "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
             "OFFSET_DAYS": "0",
-            "FAST_PIPELINE": "1",
         }
     ):
         yield
@@ -87,8 +86,7 @@ def test_imports() -> None:
     print("1. Testing imports...")
     from config import get_config  # noqa: F401
     from strategies.spec import get_strategy_spec  # noqa: F401
-    from core.caching.runtime_cache import clear_runtime_cache  # noqa: F401
-    import core.caching.runtime_cache as runtime_cache_module  # noqa: F401
+    from backtest.panel_native import PricePanel, SelectionBatch  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies.api import BaseStrategy, load_strategy  # noqa: F401
     from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
@@ -152,6 +150,8 @@ def test_strategy_signals() -> None:
     print("5. Testing strategy signals...")
     from data import read_ohlcv_from_mysql
     from strategies.api import load_strategy
+    from strategies.spec import get_strategy_spec
+    from tests_support.panel_native_fixtures import run_panel_strategy
 
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
@@ -163,12 +163,18 @@ def test_strategy_signals() -> None:
             end_date="20240628",
             cfg=cfg,
         )
-        features = strategy.build_panel_features(df)
-        df_result = strategy.build_panel_signals(features)
+        if "stock_code" not in df.columns:
+            df = df.assign(stock_code="300001.SZ")
+        run = run_panel_strategy(
+            strategy,
+            df,
+            spec=get_strategy_spec(module=strategy),
+        )
+        df_result = run.signal_frame()
 
         assert "direction" in df_result.columns, "Should have 'direction' column"
-        assert "buy_signal_raw" in df_result.columns, "Should have 'buy_signal_raw' column"
-        assert "sell_signal_raw" in df_result.columns, "Should have 'sell_signal_raw' column"
+        assert "buy_signal_raw" in df_result.columns, "Should have raw buy signals"
+        assert "sell_signal_raw" in df_result.columns, "Should have raw sell signals"
         assert "score" in df_result.columns, "Should have 'score' column"
 
         buy_count = int((df_result["direction"] == "buy").sum())

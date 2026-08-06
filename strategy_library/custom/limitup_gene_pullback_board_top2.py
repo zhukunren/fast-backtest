@@ -14,11 +14,14 @@ from core.dataframe_utils import (
     validate_required_columns,
 )
 from strategies.api import apply_guardrails
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import PANEL_SORTED_ATTR
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "sort_spec": ["-score"],
     "use_index_timing": True,
@@ -110,7 +113,9 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     return index_df
 
 
-def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _build_signal_frame(
+    df: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -225,31 +230,47 @@ def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     )
     sell_cond = (time_exit | take_profit | stop_loss).fillna(False)
 
-    df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    return df
+    return apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
 
 
-def _apply_panel(panel: pd.DataFrame) -> pd.DataFrame:
+def _apply_panel(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    frames = [
+    results = [
         _build_signal_frame(group.copy())
         for _, group in ordered.groupby("stock_code", sort=False)
     ]
-    out = pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
+    if not results:
+        empty = pd.Series(dtype=bool)
+        out = ordered.iloc[0:0].copy()
+        out.attrs[PANEL_SORTED_ATTR] = True
+        return empty, empty.copy(), out
+    buy_raw = pd.concat([result[0] for result in results], ignore_index=True)
+    sell_raw = pd.concat([result[1] for result in results], ignore_index=True)
+    out = pd.concat([result[2] for result in results], ignore_index=True)
     out.attrs[PANEL_SORTED_ATTR] = True
-    return out
+    return buy_raw, sell_raw, out
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _apply_panel(panel)[2]
+
+
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return _apply_panel(panel)
 
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    return _apply_panel(panel)
-
-Strategy = create_strategy_class(
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    strategy_meta=STRATEGY_META,
-    build_time_ok=build_time_ok,
-)
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

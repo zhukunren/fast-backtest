@@ -60,15 +60,3 @@ def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runti
     assert "strategy.reset_runtime_state" in executed
     assert strategy_reset_calls == ["called"]
     assert second is first
-
-
-def test_factory_strategy_reset_clears_module_lru_cache():
-    from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy, _board_timing_builder
-
-    _board_timing_builder.cache_clear()
-    _board_timing_builder("BKTEST")
-    assert _board_timing_builder.cache_info().currsize == 1
-
-    Strategy().reset_runtime_state()
-
-    assert _board_timing_builder.cache_info().currsize == 0

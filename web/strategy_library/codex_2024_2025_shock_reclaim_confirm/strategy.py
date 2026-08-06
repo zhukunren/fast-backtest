@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from strategies.api import (
     resolve_backtest_window,
-    resolve_main_limit_percent_for_strategy,
 )
 from data.timing_readers import read_index_for_timing
 
@@ -10,38 +9,21 @@ from data.timing_readers import read_index_for_timing
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    LIMIT_UP_PERCENT_BEIJING,
-    LIMIT_UP_PERCENT_CYTECH,
-    LIMIT_UP_PERCENT_ST,
-    RISK_COL_NEXT_UP_LIMIT_OK,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
-)
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
     validate_no_duplicate_dates,
     validate_required_columns,
 )
-from trading.market_rules import (
-    infer_limit_percent_series,
-    is_st_name,
-    is_st_stock,
-)
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import validate_sort_spec_columns
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "sort_spec": ["-score"],
     "use_index_timing": True,
@@ -69,64 +51,6 @@ STRATEGY_META = {
         "dd_ratio_lock": 0.22,
     },
 }
-
-
-def _finalize_signals(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=df.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-
-    open_arr = df["open"].to_numpy(dtype="float64", copy=False)
-    close_arr = df["close"].to_numpy(dtype="float64", copy=False)
-    next_open_arr = np.empty(len(df), dtype="float64")
-    if len(df) > 0:
-        next_open_arr[:-1] = open_arr[1:]
-        next_open_arr[-1] = np.nan
-    prev_close_arr = close_arr.copy()
-    prev_close_arr[prev_close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open_arr / prev_close_arr - 1.0) * 100.0
-
-    code_series = df[COL_STOCK_CODE]
-    name_series = df["stock_name"] if "stock_name" in df.columns else None
-    base_main_pct = resolve_main_limit_percent_for_strategy()
-    single_stock = len(df) <= 1 or code_series.eq(code_series.iloc[0]).all()
-    if single_stock:
-        code_val = str(code_series.iloc[0]).strip().upper() if len(code_series) else ""
-        code_no_suffix = code_val.split(".")[0]
-        name_val = str(name_series.iloc[0]) if name_series is not None and len(name_series) else None
-        if code_val.endswith(".BJ") or code_no_suffix.startswith("BJ"):
-            limit_pct = LIMIT_UP_PERCENT_BEIJING
-        elif code_no_suffix.startswith(("688", "689", "300", "301")):
-            limit_pct = LIMIT_UP_PERCENT_CYTECH
-        elif code_val and (is_st_stock(code_val) or is_st_name(name_val)):
-            limit_pct = LIMIT_UP_PERCENT_ST
-        else:
-            limit_pct = float(base_main_pct)
-    else:
-        limit_pct = infer_limit_percent_series(
-            code_series.astype(str),
-            base_main_pct=base_main_pct,
-            name_series=name_series,
-        ).to_numpy(dtype="float64", copy=False)
-
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    df[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
-    df[SIGNAL_COL_BUY_RAW] = buy_raw
-    df[SIGNAL_COL_SELL_RAW] = sell_raw
-    df[SIGNAL_COL_BUY] = buy_trade
-    df[SIGNAL_COL_SELL] = sell_raw
-    direction_arr = np.full(len(df), DIRECTION_NONE, dtype=object)
-    direction_arr[buy_trade] = DIRECTION_BUY
-    direction_arr[sell_raw] = DIRECTION_SELL
-    df[SIGNAL_COL_DIRECTION] = direction_arr
-    return df
-
-
-def _apply_guardrails(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series, sort_spec) -> pd.DataFrame:
-    df = _finalize_signals(df, buy_cond, sell_cond)
-    validate_sort_spec_columns(df, sort_spec)
-    return df
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -162,7 +86,9 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     return index_df
 
 
-def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_frame(
+    df: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -257,31 +183,33 @@ def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
 
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
-    return _apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
+    validate_sort_spec_columns(df, STRATEGY_META["sort_spec"])
+    return df, buy_cond, sell_cond
 
 
-def _apply_panel(panel: pd.DataFrame) -> pd.DataFrame:
-    ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    frames = [
-        _build_signal_frame(group.copy())
-        for _, group in ordered.groupby("stock_code", sort=False)
-    ]
-    out = pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
-    out.attrs[PANEL_SORTED_ATTR] = True
-    return out
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+    frame, _buy_raw, _sell_raw = _compute_frame(panel)
+    frame.attrs[PANEL_SORTED_ATTR] = True
+    return frame
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _apply_panel(panel)
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    frame, buy_raw, sell_raw = _compute_frame(panel)
+    frame.attrs[PANEL_SORTED_ATTR] = True
+    return buy_raw, sell_raw, frame
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    return _apply_panel(panel)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
 
-
-Strategy = create_strategy_class(
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    strategy_meta=STRATEGY_META,
-    build_time_ok=build_time_ok,
-)
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

@@ -29,6 +29,7 @@ pydantic_validate_sample = 200
 ```powershell
 python tools/data_quality_audit.py --target offline-smoke
 python tools/data_quality_audit.py --target local-source
+python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input output/features.csv --available-at-col available_at
 python tools/run_curated_regression.py --group gate
@@ -63,6 +64,14 @@ python tools/run_curated_regression.py --group gate
 - Artifact schema/generation 校验同样不依赖 Pydantic 开关。frozen `ArtifactSpec` 在 staging/reader
   边界校验显式 catalog key、正向 path rule、cardinality、owner/schema、size 和 SHA-256；这不新增
   行级 Pydantic 模型，也不改变 `v1-schema-v2` manifest 协议。
+- panel-native 合同也不依赖 Pydantic 开关。`PricePanel`/`PanelIndex` 在 seal 时验证唯一键、确定性
+  排序和 next-row 边界，`ColumnStore`/`FeatureBatch`/`SignalBatch` 验证长度、dtype、列所有权和
+  写保护，`QuoteStore` 验证位置与日期 lookup。`ArtifactPolicy.NONE` 不物化报告 DataFrame，`FULL`
+  只在 portfolio 完成后投影；两者的财务结果必须完全一致。
+- `tools/benchmark_v1_panel_native.py` 的 canonical financial digest schema v1、输入/source SHA-256、
+  有限浮点 bit comparison、NaN payload normalization 和 first-difference 报告是独立性能/财务证据
+  合同，不受 Pydantic 抽样开关影响。dirty worktree 只能生成 `formal_eligible=false` 的 candidate，
+  不能建立正式 baseline 或完成 paired A/B。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
   `deferred_external_data` 或 `not_production_capital_certification`。
@@ -80,10 +89,9 @@ python tools/run_curated_regression.py --group gate
   和 regimes 保持空值。用户明确要求晋级时才补齐对应字段，首次及后续目标窗口回测都不以此为
   前置条件。
   `required_fields` 只记录研究审计依赖；基础 OHLCV 之外的运行时加载列由 `price_columns`
-  声明。TemplateRuntime、V1 单票入口和 panel 入口会校验完整行情结果保持
-  `trade_date/stock_code` 行、顺序和原始 OHLCV；键保持的特征/信号投影可省略价格列，
-  但不能删改键行或改写返回的价格列。字符串信号与错位条件索引也会被拒绝；这些 fail-fast 契约不受
-  `PYDANTIC_VALIDATE` 开关影响。
+  声明。V1 单票公式必须保持 `trade_date/stock_code` 行、顺序和原始 OHLCV；panel 策略返回的
+  `FeatureBatch` / `SignalBatch` 必须与 sealed panel 等长且不得覆盖基础列。字符串信号、错位条件
+  索引、错误 dtype 和共享可写数组都会被拒绝；这些 fail-fast 契约不受 `PYDANTIC_VALIDATE` 开关影响。
   `sort_spec` 引用列在买入候选行上必须是非布尔的有限实数；数字字符串、`NaN` 和正负无穷不会
   隐式转换。策略 guardrail 与 TopN 汇总层执行同一校验，任一层失败都会使本轮回测无效。
   `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
@@ -101,6 +109,10 @@ python tools/run_curated_regression.py --group gate
   backtest 已包含检查并把 security、compile、import、loader、config 和运行结果分阶段落盘。
   draft 中报告的未来数据、标准信号归属、schema、保留列或行情不变量 error 仍会使该轮绩效无效，
   即使回测命令继续执行或指标达标也不能保存为合格策略。
+- `python tools/llm_authoring_gate.py` 是独立于 Pydantic 行级开关的长期作者能力门禁。它固定检查
+  rule/factor/panel scaffold、权威模板与作者文档、capability 公共表面、`backtest`、`validate`、
+  `capabilities`、`fields`、`scaffold`、`check` 六个 canonical 命令、结构化 backtest 产物和 offline
+  引擎链。模板、authoring、策略公共 API、静态检查或 Codex 工具变更不得跳过或删除该门禁。
 - `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
   研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy
   和 skipped 报告都不是 promotion 证据。`--skip-static-check` 只省略 AST 诊断，仍执行 compile 与

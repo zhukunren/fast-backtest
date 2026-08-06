@@ -3,18 +3,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_strategy_class
-from strategies.api import finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import PANEL_SORTED_ATTR
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    build_panel_features as _build_base_panel_features,
+    _compute_stock_features as _build_base_panel_features,
 )
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_smooth_path_coordination_3x2",
     "hypothesis": (
         "Growth-board leaders whose 3/5/10/20-day advances are coordinated and whose daily range remains "
@@ -96,7 +98,7 @@ def _smooth_score(df: pd.DataFrame) -> pd.Series:
     ).replace([np.inf, -np.inf], np.nan).fillna(-1e9)
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _build_base_panel_features(panel)
     out["mf_smooth_score"] = _smooth_score(out)
     grouped = out.groupby("trade_date", sort=False)["mf_smooth_score"]
@@ -167,17 +169,18 @@ def _build_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series
     return buy_bool, sell_cond, priority
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = (*FEATURE_COLUMNS, "mf_smooth_score", "smooth_rank")
     if not all(col in panel.columns for col in required):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, priority = _build_conditions(out)
     out["smooth_priority"] = pd.to_numeric(priority, errors="coerce").fillna(-1e9).astype(float)
-    out = finalize_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -188,24 +191,25 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "smooth_priority",
-        "buy_signal_raw",
-        "sell_signal_raw",
-        "buy_signal",
-        "sell_signal",
-        "direction",
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

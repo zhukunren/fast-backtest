@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
+from tests_support.panel_native_fixtures import (
+    evaluate_topn_signal_trade_segments_from_frames as evaluate_topn_signal_trade_segments,
+)
 
 
 pytestmark = pytest.mark.integration

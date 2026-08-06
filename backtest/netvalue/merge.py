@@ -232,7 +232,7 @@ def _build_single_merged_df(name: str, df: pd.DataFrame) -> pd.DataFrame:
 def _process_trading_frames(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
-    price_frames,
+    quote_store,
     cfg,
     spec,
     execution_policy,
@@ -260,7 +260,7 @@ def _process_trading_frames(
                 portfolio_initial_capital=float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0),
                 execution_policy=execution_policy,
                 cfg=cfg,
-                price_frames=price_frames,
+                quote_store=quote_store,
             )
         else:
             accounting_result = build_position_and_returns_close_result(
@@ -751,7 +751,7 @@ def merge_net_value_result_from_trading_dfs(
     *,
     accounting_mode: Literal["close", "cash"],
     collect_ledger_artifacts: bool = False,
-    price_frames=None,
+    quote_store=None,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
     execution_policy=None,
     cfg=None,
@@ -772,7 +772,7 @@ def merge_net_value_result_from_trading_dfs(
 
     processed, raw_processed, accounting_results = _process_trading_frames(
         trading_dfs,
-        price_frames=price_frames,
+        quote_store=quote_store,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,

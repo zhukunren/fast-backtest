@@ -33,14 +33,12 @@ class VectorizedPreset:
 
         decision = request.decision
         allocation = build_trade_segments(
-            signal_df=decision.selected_df,
-            candidate_df=decision.candidate_df,
-            price_frames=dict(request.market_data.price_frames),
-            trade_days=request.market_data.trade_days,
+            selection=decision.selection,
+            quote_store=decision.quote_store,
+            trade_days=decision.trade_days,
             execution_policy=request.execution_policy,
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,
-            runtime_cache=request.services.runtime_cache,
         )
         diagnostics = dict(allocation.diagnostics or {})
         assessment_source = SegmentAssessmentSource(
@@ -65,8 +63,8 @@ class VectorizedPreset:
             allocation.trading_dfs,
             accounting_mode=assessment_source.accounting_mode,
             collect_ledger_artifacts=self.engine_id == "slot_broker",
-            price_frames=request.market_data.price_frames,
-            trade_days=request.market_data.trade_days,
+            quote_store=decision.quote_store,
+            trade_days=decision.trade_days,
             execution_policy=request.execution_policy,
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,

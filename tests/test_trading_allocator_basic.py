@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.allocation.allocator import build_trade_segments
+from tests_support.panel_native_fixtures import (
+    build_trade_segments_from_frames as build_trade_segments,
+)
 from backtest.pipeline_result import AllocationBuildResult
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_spec

@@ -26,6 +26,7 @@ from .generation import (
     resolve_current_generation,
     stage_artifact_generation,
 )
+from .policy import ArtifactPolicy
 from .runtime import stage_run_result_artifacts, write_run_result_artifacts
 from .sources import artifact_source_from_output_path, sources_from_output_paths
 
@@ -36,6 +37,7 @@ __all__ = [
     "ArtifactCatalogEntry",
     "ArtifactGenerationError",
     "ArtifactPathRule",
+    "ArtifactPolicy",
     "ArtifactSource",
     "ArtifactSpec",
     "GenerationSnapshot",

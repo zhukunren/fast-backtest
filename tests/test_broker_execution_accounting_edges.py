@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.broker.runner import run_broker_portfolio
+from tests_support.panel_native_fixtures import (
+    run_broker_portfolio_from_frames as run_broker_portfolio,
+)
 from backtest.evaluation.assess import load_assess_broker_fills
 from tests_support.broker_fixtures import (
     make_broker_cfg as _make_cfg,
@@ -332,11 +334,10 @@ def test_broker_continuous_topn_same_stock_does_not_rebuy_while_holding(tmp_path
     assert int(buy_fills.iloc[0]["qty"]) == 60
 
 
-def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: Path):
-    cfg = _make_cfg(tmp_path, enable_no_trade_day=True, fast_pipeline=False)
+def test_assess_broker_uses_in_memory_empty_fills_when_stale_file_exists(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()
     policy = _make_policy()
-    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -362,7 +363,7 @@ def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: 
             }
         ]
     ).to_csv(stale_path, index=False)
-    pd.DataFrame(
+    price_frame = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ", "AAA.SZ"],
@@ -373,12 +374,12 @@ def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: 
             "volume": [1000.0, 0.0],
             "direction": ["buy", "sell"],
         }
-    ).to_csv(cfg.paths.stock_data / "AAA.SZ_data.csv", index=False)
+    )
 
     result = run_broker_portfolio(
         signal_df,
         trade_days,
-        price_frames=price_frames,
+        price_frames={"AAA.SZ": price_frame},
         cfg=cfg,
         spec=spec,
         execution_policy=policy,

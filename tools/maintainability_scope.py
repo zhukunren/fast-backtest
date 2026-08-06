@@ -30,6 +30,7 @@ CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS = (
     "tools/benchmark_panel_fastpath.py",
     "tools/codex_campaign.py",
     "tools/codex_strategy.py",
+    "tools/llm_authoring_gate.py",
     "tools/multi_strategy_backtest.py",
     "tools/strategy_backtest_smoke.py",
     "tools/strategy_static_check.py",

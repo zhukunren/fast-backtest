@@ -21,7 +21,6 @@ from core.constants import (
 from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
 from core.normalizers import is_empty_value
-from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.schema import PRICE_NORMALIZED_ATTR
 from strategies.runtime_resolver import resolve_single_signal_builder, resolve_strategy
 
@@ -91,7 +90,7 @@ def _resolve_single_stock_window(
         raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {exc}") from exc
 
 
-def _prepare_price_projection(df: pd.DataFrame, *, fast_pipeline: bool) -> pd.DataFrame:
+def _prepare_price_projection(df: pd.DataFrame) -> pd.DataFrame:
     price_cols = [
         col
         for col in (
@@ -111,20 +110,19 @@ def _prepare_price_projection(df: pd.DataFrame, *, fast_pipeline: bool) -> pd.Da
         )
         if col in df.columns
     ]
-    df_price = df.loc[:, price_cols]
+    df_price = df.loc[:, price_cols].copy()
     if not isinstance(df_price.index, pd.RangeIndex):
         df_price = df_price.reset_index(drop=True)
-    if fast_pipeline:
-        if COL_STOCK_CODE in df_price.columns and not isinstance(
-            df_price[COL_STOCK_CODE].dtype,
-            pd.CategoricalDtype,
-        ):
-            df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
-        if SIGNAL_COL_DIRECTION in df_price.columns and not isinstance(
-            df_price[SIGNAL_COL_DIRECTION].dtype,
-            pd.CategoricalDtype,
-        ):
-            df_price[SIGNAL_COL_DIRECTION] = df_price[SIGNAL_COL_DIRECTION].astype("category")
+    if COL_STOCK_CODE in df_price.columns and not isinstance(
+        df_price[COL_STOCK_CODE].dtype,
+        pd.CategoricalDtype,
+    ):
+        df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
+    if SIGNAL_COL_DIRECTION in df_price.columns and not isinstance(
+        df_price[SIGNAL_COL_DIRECTION].dtype,
+        pd.CategoricalDtype,
+    ):
+        df_price[SIGNAL_COL_DIRECTION] = df_price[SIGNAL_COL_DIRECTION].astype("category")
     df_price.attrs[PRICE_NORMALIZED_ATTR] = True
     return df_price
 
@@ -157,7 +155,6 @@ def _build_metric_result(
     stock_code: str,
     execution_policy: Any,
     cfg: Any,
-    fast_pipeline: bool,
     return_payload: bool,
     include_detail_outputs: bool,
     t1_stats: Mapping[str, Any],
@@ -171,7 +168,7 @@ def _build_metric_result(
     summary, trades_df, equity_curve = backtest_results(
         df_price,
         initial_capital=1,
-        stock_code=None if fast_pipeline else stock_code,
+        stock_code=None,
         execution_policy=execution_policy,
         return_details=return_details,
         cfg=cfg,
@@ -213,7 +210,6 @@ def _build_signal_count_result(
     signal_df: pd.DataFrame,
     signal_payload: pd.DataFrame,
     stock_code: str,
-    fast_pipeline: bool,
     return_payload: bool,
     t1_stats: Mapping[str, Any],
     t_read_sec: float,
@@ -246,7 +242,7 @@ def _build_signal_count_result(
         t_state_machine_sec=t_state_machine_sec,
         warmup_shortfall_info=warmup_shortfall_info,
     )
-    if fast_pipeline and return_payload:
+    if return_payload:
         has_buy = bool(buy_count > 0 and not signal_payload.empty)
         return {
             "summary": summary,
@@ -278,6 +274,7 @@ def backtest_one_stock(
     stock_industry_map: Mapping[str, object] | None = None,
     trade_state_runtime=None,
     trade_calendar_cache=None,
+    write_outputs: bool = False,
 ) -> Optional[Dict[str, Any]]:
     if cfg is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 cfg。")
@@ -296,8 +293,6 @@ def backtest_one_stock(
         cfg=cfg,
     )
 
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     collect_warmup_shortfall = bool(offset_days > 0 and not bool(cfg.run.quiet))
     t_read_sec = 0.0
@@ -406,7 +401,7 @@ def backtest_one_stock(
             warmup_shortfall_info=warmup_shortfall_info,
         )
 
-    df_price = _prepare_price_projection(df, fast_pipeline=fast_pipeline)
+    df_price = _prepare_price_projection(df)
     if write_outputs:
         trades_df = build_trades_from_signals(
             df_price,
@@ -436,7 +431,6 @@ def backtest_one_stock(
             stock_code=stock_code,
             execution_policy=execution_policy,
             cfg=cfg,
-            fast_pipeline=fast_pipeline,
             return_payload=return_payload,
             include_detail_outputs=include_detail_outputs,
             trade_state_runtime=trade_state_runtime,
@@ -448,7 +442,6 @@ def backtest_one_stock(
         signal_df=signal_df,
         signal_payload=signal_payload,
         stock_code=stock_code,
-        fast_pipeline=fast_pipeline,
         return_payload=return_payload,
         **diagnostics,
     )

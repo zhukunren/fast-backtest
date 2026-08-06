@@ -16,7 +16,7 @@ def priority_score(df: pd.DataFrame) -> pd.Series:
     # </editable>
 
 
-def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = feature_engine(df)
     buy_cond, sell_cond = entry_exit_rules(out)
     out["candidate_priority"] = pd.to_numeric(priority_score(out), errors="coerce")

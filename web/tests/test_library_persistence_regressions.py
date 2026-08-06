@@ -187,7 +187,7 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
         encoding="utf-8",
     )
 
-    cfg = SimpleNamespace(run=SimpleNamespace(fast_pipeline=True))
+    cfg = SimpleNamespace(run=SimpleNamespace())
     fake_result = curve_result(
         equity_curve=pd.DataFrame({"sum_net_value": [1.0]}),
         duration_sec=1.0,
@@ -256,7 +256,7 @@ def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
         ),
     )
     cfg = SimpleNamespace(
-        run=SimpleNamespace(fast_pipeline=True, topn_candidate_factor=1.0),
+        run=SimpleNamespace(topn_candidate_factor=1.0),
         portfolio=SimpleNamespace(engine="broker"),
         paths=SimpleNamespace(
             signal_data=tmp_path / "signal_data",

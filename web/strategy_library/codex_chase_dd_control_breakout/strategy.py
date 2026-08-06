@@ -11,12 +11,15 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import apply_guardrails
 from strategies.api import PANEL_SORTED_ATTR
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "sort_spec": ["-score"],
     "price_columns": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "use_index_timing": True,
@@ -140,6 +143,24 @@ def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd
     return out
 
 
+def _restore_signal_order(
+    buy_raw: pd.Series,
+    sell_raw: pd.Series,
+    out: pd.DataFrame,
+    *,
+    source_marked_sorted: bool,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    positions = np.argsort(
+        out[_PANEL_ROW_ORDER].to_numpy(copy=False),
+        kind="stable",
+    )
+    return (
+        buy_raw.iloc[positions].reset_index(drop=True),
+        sell_raw.iloc[positions].reset_index(drop=True),
+        _restore_panel_order(out, source_marked_sorted=source_marked_sorted),
+    )
+
+
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     return (
         grouped[column]
@@ -164,7 +185,7 @@ def _group_shifted_rolling_max(
     )
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = _prepare_panel_frame(panel)
     grouped = out.groupby("stock_code", sort=False)
     close = out["close"]
@@ -211,9 +232,11 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 
@@ -301,13 +324,29 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         | (out["close"] < out["ma_fast"])
     )
     sell_cond = (pull_exit | chase_exit | take_profit | stop_loss).fillna(False)
-    out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw, sell_raw, out = apply_guardrails(
+        out,
+        buy_cond,
+        sell_cond,
+        STRATEGY_META["sort_spec"],
+    )
+    return _restore_signal_order(
+        buy_raw,
+        sell_raw,
+        out,
+        source_marked_sorted=source_marked_sorted,
+    )
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

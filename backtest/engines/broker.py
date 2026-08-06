@@ -34,10 +34,9 @@ class BrokerPreset:
         decision = request.decision
         output_root = request.services.output_root
         broker_result = run_broker_portfolio(
-            decision.selected_df,
-            request.market_data.trade_days,
-            candidate_df=decision.candidate_df,
-            price_frames=dict(request.market_data.price_frames),
+            decision.selection,
+            decision.quote_store,
+            decision.trade_days,
             logger=request.services.logger,
             run_id=request.services.run_id,
             log_dir=(Path(output_root) / "logs") if output_root is not None else None,
@@ -45,7 +44,6 @@ class BrokerPreset:
             spec=strategy_spec,
             execution_policy=request.execution_policy,
             risk_cfg=request.risk_policy,
-            runtime_cache=request.services.runtime_cache,
         )
         trade_segments_df = build_actual_trade_segments_from_broker(
             fills_df=broker_result.fills_df,

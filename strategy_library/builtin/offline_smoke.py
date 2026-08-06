@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import pandas as pd
+import numpy as np
 
-from data.market_panel import _normalize_panel_frame
-from strategies.api import BaseStrategy, finalize_signals
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "top_n": 1,
     "sort_spec": ["-score"],
@@ -15,22 +15,21 @@ STRATEGY_META = {
 }
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    out = _normalize_panel_frame(panel.copy())
-    out["score"] = 1.0
-    return out
-
-
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    out = build_panel_features(panel) if "score" not in panel.columns else panel.copy()
-    out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-    grouped = out.groupby("stock_code", sort=False)
-    positions = grouped.cumcount()
-    last_positions = grouped["trade_date"].transform("size") - 1
-    return finalize_signals(out, positions.eq(0), positions.eq(last_positions))
-
-
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
-    build_panel_features = staticmethod(build_panel_features)
-    build_panel_signals = staticmethod(build_panel_signals)
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return FeatureBatch(
+            columns={"score": np.ones(panel.row_count, dtype=np.float64)}
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        buy = np.zeros(panel.row_count, dtype=bool)
+        sell = np.zeros(panel.row_count, dtype=bool)
+        for stock_id in range(int(panel.stock_id_by_row[-1]) + 1 if panel.row_count else 0):
+            stock_slice = panel.stock_slice(stock_id)
+            if stock_slice.start == stock_slice.stop:
+                continue
+            buy[stock_slice.start] = True
+            sell[stock_slice.stop - 1] = True
+        return SignalBatch(buy_raw=buy, sell_raw=sell, columns={})

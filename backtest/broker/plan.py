@@ -1,29 +1,28 @@
-"""
-Broker trade plan building and price data loading.
-"""
+"""Broker trade-plan construction from panel-native row positions."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
 
+import numpy as np
 import pandas as pd
 
-from core.constants import (
-    COL_STOCK_CODE,
-    COL_TRADE_DATE,
-)
-from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
-from core.invariants import ensure_trade_date_normalized
-from core.caching.price_data_cache import PriceDataCache
+from core.exceptions import ConfigurationError, DataValidationError
 
-from ..allocation.segment import build_trade_windows_from_signals
+from backtest.panel_native import QuoteStore, SelectionBatch
+
+from ..execution_semantics import (
+    iterate_trade_windows_from_flags,
+    resolve_execution_semantics,
+)
 from ..force_close import resolve_force_close_mode
 from ..trade_calendar import normalize_trade_days_index
+from ..trade_state_machine import apply_trade_state_machine
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class TradePlan:
     stock_code: str
     signal_date: pd.Timestamp
@@ -32,139 +31,171 @@ class TradePlan:
     entry_price_type: str
     exit_price_type: str
     exit_is_forced: bool = False
+    signal_row: int = -1
+    entry_row: int = -1
+    exit_row: int = -1
 
 
-def load_price_df(
-    code: str,
+def ordered_selection_rows(
+    selection: SelectionBatch,
+    quotes: QuoteStore,
     *,
-    cfg=None,
-    price_frames: dict[str, pd.DataFrame] | None = None,
-    price_cache: PriceDataCache | None = None,
-    runtime_cache=None,
-) -> pd.DataFrame:
-    if cfg is None:
-        raise ConfigurationError("load_price_df 需要显式传入 cfg。")
-    cache = price_cache or PriceDataCache(
-        cfg=cfg,
-        runtime_cache=runtime_cache,
-        frames=price_frames,
-        use_runtime_cache=True,
-        allow_missing=False,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
+    buy_timing: str,
+    include_candidates: bool = True,
+) -> tuple[np.ndarray, pd.DatetimeIndex, int, int]:
+    """Merge selected and candidate rows per date while preserving stable rank."""
+    if not isinstance(selection, SelectionBatch):
+        raise DataValidationError("broker requires SelectionBatch")
+    if not isinstance(quotes, QuoteStore):
+        raise DataValidationError("broker requires QuoteStore")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
+    if trade_days_idx.empty:
+        raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
+
+    allowed_days = trade_days_idx.to_numpy(dtype="datetime64[ns]", copy=False)
+    last_day = allowed_days[-1]
+    by_date: dict[np.datetime64, list[int]] = {}
+    seen: set[int] = set()
+    dropped_selected = 0
+    dropped_candidate = 0
+
+    sources = [("selected", selection.selected_rows)]
+    if include_candidates:
+        sources.append(("candidate", selection.candidate_rows))
+    for source_name, source_rows in sources:
+        rows = np.asarray(source_rows, dtype=np.int64)
+        if rows.ndim != 1:
+            raise DataValidationError(f"{source_name} rows must be one-dimensional")
+        if len(rows) and (rows.min() < 0 or rows.max() >= quotes.index.row_count):
+            raise DataValidationError(f"{source_name} rows contain an out-of-range position")
+        dates = quotes.index.trade_dates[rows]
+        outside = np.unique(dates[~np.isin(dates, allowed_days)])
+        if len(outside):
+            sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in outside[:5]]
+            raise DataValidationError(
+                f"{source_name} rows contain dates outside trade_days: {sample}"
+            )
+        for row, date in zip(rows.tolist(), dates):
+            position = int(row)
+            if position in seen:
+                continue
+            if buy_timing == "next_open" and date == last_day:
+                if source_name == "selected":
+                    dropped_selected += 1
+                else:
+                    dropped_candidate += 1
+                seen.add(position)
+                continue
+            seen.add(position)
+            by_date.setdefault(date, []).append(position)
+
+    ordered = [
+        row
+        for date in allowed_days
+        for row in by_date.get(date, ())
+    ]
+    return (
+        np.asarray(ordered, dtype=np.int64),
+        trade_days_idx,
+        dropped_selected,
+        dropped_candidate,
     )
-    df = cache.get(str(code).strip(), allow_missing=False)
-    if df is None:
-        raise PriceDataError(f"{code}: stock_data 缺失")
-    return df
 
 
 def build_trade_plan(
-    signal_df: pd.DataFrame,
+    selection: SelectionBatch,
+    quotes: QuoteStore,
     *,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
-    price_frames: dict[str, pd.DataFrame] | None = None,
-    price_cache: PriceDataCache | None = None,
-    runtime_cache=None,
-    rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
     execution_policy=None,
     cfg=None,
+    include_candidates: bool = True,
 ) -> list[TradePlan]:
     if cfg is None:
         raise ConfigurationError("build_trade_plan 需要显式传入 cfg。")
     if execution_policy is None:
         raise ConfigurationError("build_trade_plan 需要显式传入 execution_policy。")
-    policy = execution_policy
-    if signal_df is None or signal_df.empty:
+    semantics = resolve_execution_semantics(execution_policy)
+    signal_rows, trade_days_idx, _, _ = ordered_selection_rows(
+        selection,
+        quotes,
+        trade_days=trade_days,
+        buy_timing=semantics.buy_timing,
+        include_candidates=include_candidates,
+    )
+    if not len(signal_rows):
         return []
 
-    signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
-    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-    trade_days = trade_days_idx.to_list()
-    trade_day_set = set(trade_days)
-    signal_days_idx = pd.DatetimeIndex(signal_df[COL_TRADE_DATE]).normalize()
-    missing_signal_days = signal_days_idx.difference(trade_days_idx)
-    if len(missing_signal_days) > 0:
-        sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
-        raise DataValidationError(f"signal_df 存在不在 trade_days 中的日期：{sample}")
-    window_end = pd.Timestamp(trade_days[-1]).normalize()
+    window_end = np.datetime64(pd.Timestamp(trade_days_idx[-1]).normalize(), "ns")
+    rank_by_row = {int(row): rank for rank, row in enumerate(signal_rows.tolist())}
+    signal_mask = np.zeros(quotes.index.row_count, dtype=bool)
+    signal_mask[signal_rows] = True
+    stock_ids = np.unique(quotes.index.stock_id_by_row[signal_rows])
     force_close_mode = resolve_force_close_mode(cfg, default="force")
+    opens_all = quotes.column("open")
+    closes_all = quotes.column("close")
 
     plans: list[TradePlan] = []
-    grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
-    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
-    price_cache = price_cache or PriceDataCache(
-        cfg=cfg,
-        runtime_cache=runtime_cache,
-        frames=price_frames,
-        use_runtime_cache=True,
-        allow_missing=allow_missing_stock_data,
-    )
-    for code, df_code in grouped:
-        code = str(code).strip()
-        if not code:
+    for stock_id in stock_ids:
+        stock_id_int = int(stock_id)
+        code = quotes.stock_codes[stock_id_int]
+        stock_slice = quotes.index.stock_slice(stock_id_int)
+        stock_start = int(stock_slice.start or 0)
+        dates_all = quotes.index.trade_dates[stock_slice]
+        stop = int(np.searchsorted(dates_all, window_end, side="right"))
+        if stop <= 0:
             continue
-        try:
-            price_df = load_price_df(code, cfg=cfg, price_frames=price_frames, price_cache=price_cache)
-        except PriceDataError as exc:
-            if allow_missing_stock_data:
-                logger.warning("broker_missing_stock_data_skip code=%s error=%s", code, exc)
-                continue
-            raise
-        signal_dates = [
-            pd.Timestamp(d).normalize()
-            for d in pd.to_datetime(df_code[COL_TRADE_DATE], errors="raise").tolist()
-            if pd.Timestamp(d).normalize() in trade_day_set
-        ]
-        windows_df, missing_dates, no_next_bar_dates, _suppressed_dates = build_trade_windows_from_signals(
-            price_df,
-            signal_dates,
-            execution_policy=policy,
+        dates = dates_all[:stop]
+        buy_raw = signal_mask[stock_slice][:stop]
+        sell_raw = selection.final_sell[stock_slice][:stop]
+        buy_trade, sell_trade = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=None,
             stock_code=code,
-            preprocessed=True,
-            window_end=window_end,
+            print_on_shift=False,
+            shift_t1_sell=semantics.shift_t1_sell,
+            allow_terminal_buy=semantics.allow_terminal_buy,
             cfg=cfg,
         )
-
-        for signal_date in missing_dates:
-            logger.warning(
-                "build_trade_windows_missing_signal code=%s date=%s",
-                code,
-                str(pd.Timestamp(signal_date).date()),
-            )
-        for signal_date in no_next_bar_dates:
-            logger.warning(
-                "build_trade_windows_no_next_bar code=%s date=%s",
-                code,
-                str(pd.Timestamp(signal_date).date()),
-            )
-
-        for row in windows_df.itertuples(index=False):
-            exit_is_forced = bool(getattr(row, "exit_is_forced", False))
+        windows = iterate_trade_windows_from_flags(
+            buy_trade=buy_trade,
+            sell_trade=sell_trade,
+            dates=dates,
+            opens=np.asarray(opens_all[stock_slice][:stop], dtype=np.float64),
+            closes=np.asarray(closes_all[stock_slice][:stop], dtype=np.float64),
+            execution_policy=execution_policy,
+            stock_code=code,
+        )
+        for window in windows:
+            signal_row = stock_start + int(window.signal_pos)
             exit_date = None
-            if not (force_close_mode == "mark_to_market" and exit_is_forced):
-                exit_date = pd.Timestamp(getattr(row, "exit_date")).normalize()
+            if not (force_close_mode == "mark_to_market" and window.exit_is_forced):
+                exit_date = pd.Timestamp(window.exit_date).normalize()
             plans.append(
                 TradePlan(
                     stock_code=code,
-                    signal_date=pd.Timestamp(getattr(row, "signal_date")).normalize(),
-                    entry_date=pd.Timestamp(getattr(row, "entry_date")).normalize(),
+                    signal_date=pd.Timestamp(dates[window.signal_pos]).normalize(),
+                    entry_date=pd.Timestamp(window.entry_date).normalize(),
                     exit_date=exit_date,
-                    entry_price_type=str(getattr(row, "entry_price_type")),
-                    exit_price_type=str(getattr(row, "exit_price_type")),
-                    exit_is_forced=exit_is_forced,
+                    entry_price_type=window.entry_price_type,
+                    exit_price_type=window.exit_price_type,
+                    exit_is_forced=bool(window.exit_is_forced),
+                    signal_row=signal_row,
+                    entry_row=stock_start + int(window.entry_idx),
+                    exit_row=stock_start + int(window.exit_idx),
                 )
             )
 
-    def _rank(code: str, date: pd.Timestamp) -> int:
-        if rank_map is None:
-            return 0
-        return rank_map.get((code, pd.Timestamp(date).normalize()), 10**9)
-
-    plans.sort(key=lambda x: (x.entry_date, _rank(x.stock_code, x.signal_date), x.stock_code))
+    plans.sort(
+        key=lambda item: (
+            item.entry_date,
+            rank_by_row.get(item.signal_row, 10**9),
+            item.stock_code,
+        )
+    )
     return plans
 
 
-__all__ = [
-    "TradePlan",
-    "build_trade_plan",
-    "load_price_df",
-]
+__all__ = ["TradePlan", "build_trade_plan", "ordered_selection_rows"]

@@ -3,14 +3,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import apply_guardrails
-from strategies.api import create_strategy_class
-from strategies.api import finalize_signals
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import preprocess_ohlcv
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_gap_repair_impulse_3x2",
     "hypothesis": (
         "Growth-board stocks that open weak or flat and then repair the gap with a strong intraday body "
@@ -295,7 +296,7 @@ def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
     ].copy()
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
     out = panel.copy()
     out.columns = out.columns.astype(str).str.lower()
@@ -446,16 +447,17 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out = finalize_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -466,42 +468,25 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "score",
-        "buy_signal_raw",
-        "sell_signal_raw",
-        "buy_signal",
-        "sell_signal",
-        "direction",
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df.copy())
-    if not all(col in out.columns for col in FEATURE_COLUMNS):
-        out = _add_single_stock_features(out)
-    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
-    buy_cond = buy_cond.fillna(False)
-    sell_cond = sell_cond.fillna(False)
-    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
 
-    # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    # === SIGNAL BLOCK END ===
-
-    return out
-
-
-Strategy = create_strategy_class(
-    trade_function=trade_function,
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_market_features=build_market_features,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

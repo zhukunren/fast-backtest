@@ -14,7 +14,6 @@ _LAZY_IMPORTS = {
     "Side": (".order", "Side"),
     "TradePlan": (".plan", "TradePlan"),
     "build_trade_plan": (".plan", "build_trade_plan"),
-    "load_price_df": (".plan", "load_price_df"),
     "BrokerPortfolioResult": (".result", "BrokerPortfolioResult"),
     "run_broker_portfolio": (".runner", "run_broker_portfolio"),
 }
@@ -43,6 +42,5 @@ __all__ = [
     "Position",
     "TradePlan",
     "build_trade_plan",
-    "load_price_df",
     "run_broker_portfolio",
 ]

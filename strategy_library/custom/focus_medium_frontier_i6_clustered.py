@@ -3,14 +3,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy
-from strategies.api import PANEL_SORTED_ATTR
-from strategies.api import validate_sort_spec_columns
-from strategies.api import finalize_signals, preprocess_ohlcv
+from strategies.api import BaseStrategy, validate_sort_spec_columns
+from strategies.api import preprocess_ohlcv
+from strategies.api import FeatureBatch, PanelView, SignalBatch
+from strategies.api import compute_feature_batch, compute_signal_batch
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "panel",
         "top_n": 4,
         "sort_spec": ["-score"],
@@ -25,7 +26,10 @@ class Strategy(BaseStrategy):
         },
     }
 
-    def _build_signal_frame(self, df: pd.DataFrame) -> pd.DataFrame:
+    def _compute_frame(
+        self,
+        df: pd.DataFrame,
+    ) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
         df = preprocess_ohlcv(df.copy())
         df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
@@ -53,22 +57,26 @@ class Strategy(BaseStrategy):
         buy_cond = close.gt(ma20) & ma20.gt(ma60) & ret20.gt(0.02)
         sell_cond = close.lt(ma20) | ret20.lt(-0.06)
 
-        df = finalize_signals(df, buy_cond.fillna(False), sell_cond.fillna(False))
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
-        return df
+        return df, buy_cond.fillna(False), sell_cond.fillna(False)
 
-    def _apply_panel(self, panel: pd.DataFrame) -> pd.DataFrame:
-        ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
-        frames = [
-            self._build_signal_frame(group.copy())
-            for _, group in ordered.groupby("stock_code", sort=False)
-        ]
-        out = pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
-        out.attrs[PANEL_SORTED_ATTR] = True
-        return out
+    def _build_feature_frame(self, df: pd.DataFrame) -> pd.DataFrame:
+        frame, _buy_raw, _sell_raw = self._compute_frame(df)
+        return frame
 
-    def build_panel_features(self, panel: pd.DataFrame) -> pd.DataFrame:
-        return self._apply_panel(panel)
+    def _build_signal_frame(
+        self,
+        df: pd.DataFrame,
+    ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+        frame, buy_raw, sell_raw = self._compute_frame(df)
+        return buy_raw, sell_raw, frame
 
-    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
-        return self._apply_panel(panel)
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            self._build_feature_frame,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, self._build_signal_frame)

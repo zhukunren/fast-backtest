@@ -31,6 +31,10 @@
 
 - 修改合并/交易逻辑后，必须提供**可复现验证**
 - generated 策略源码的普通迭代以本轮真实目标回测为验证，不要求额外运行性能 smoke
+- 修改策略模板、scaffold、authoring capability、策略公共 API、静态检查、Codex 策略工具或作者文档时，
+  必须运行 `python tools/llm_authoring_gate.py`。该门禁必须持续覆盖 rule/factor/panel scaffold、六个
+  canonical `codex_strategy` 命令、结构化 backtest 产物和 offline 引擎链，不得在未来版本中删除、
+  跳过或用单个策略 compile/backtest 替代
 - 修改模板、authoring 公共实现、框架代码或架构后必须运行性能测试：
   ```
   python tools/perf_smoke.py

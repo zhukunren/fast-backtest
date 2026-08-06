@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from .advanced import ADVANCED_CONTRACT_VERSION
 from .base import BaseStrategy
 from .descriptor import LoadedStrategyDescriptor
 from .spec import CompleteStrategySpec, get_complete_strategy_spec
@@ -170,6 +171,14 @@ def validate_strategy(strategy: BaseStrategy) -> CompleteStrategySpec:
     meta = strategy.STRATEGY_META
     if not isinstance(meta, dict):
         raise ValueError("STRATEGY_META 必须为 dict。")
+    contract_version = str(meta.get("strategy_contract_version") or "").strip()
+    if contract_version != ADVANCED_CONTRACT_VERSION:
+        mode = str(meta.get("execution_mode", "panel") or "panel").strip().casefold()
+        label = "panel contract" if mode == "panel" else "strategy contract"
+        raise ValueError(
+            f"unsupported {label}: expected {ADVANCED_CONTRACT_VERSION!r}, "
+            f"got {contract_version or '<missing>'!r}"
+        )
     semantics = getattr(strategy, "STRATEGY_SEMANTICS", {})
     if semantics is not None and not isinstance(semantics, dict):
         raise ValueError("STRATEGY_SEMANTICS 必须为 dict。")

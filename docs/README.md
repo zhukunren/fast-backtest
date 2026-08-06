@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-05
+Last verified: 2026-08-06
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -12,8 +12,8 @@ Last verified: 2026-08-05
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构和 panel/single/fixed-rebalance 唯一执行合同。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
-  `READY_FOR_IMPLEMENTATION` 的 V1 panel-native 性能破坏性重构计划；统一策略合同、位置对齐执行、旧路径
-  删除、原子切换和真实配对 A/B 验收。
+  `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
+  门禁已落地，独立 clean-worktree 正式配对 A/B 仍待完成。
 - `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` - `ABANDONED` 的混合执行
   历史方案，仅记录被否决的逐股多进程和兼容路径设计。
 - `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始短工期
@@ -26,7 +26,9 @@ Last verified: 2026-08-05
 python main.py
 python -m web
 python tests/test_offline_smoke.py
+python tools/llm_authoring_gate.py
 python tools/perf_smoke.py
+python tools/benchmark_v1_panel_native.py verify-inputs
 ```
 
 涉及热路径、行情切片、缓存、状态机、净值、批量调度或 panel 路径时追加：
@@ -52,7 +54,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/README.md` - 工具脚本速查。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
-- `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor 单票适配路径、专家
+- `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor 单票 batch 路径、专家
   full-panel 路径、按需能力和严格输出合同。
 - `strategies/API.md` - 策略作者唯一公共 API、descriptor 生命周期、panel/PIT/参数工具与运行时能力边界。
 

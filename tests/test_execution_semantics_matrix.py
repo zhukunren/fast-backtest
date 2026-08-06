@@ -7,9 +7,11 @@ import pytest
 
 from tests_support import temporary_env
 
-from backtest.allocation.allocator import build_trade_segments
+from tests_support.panel_native_fixtures import (
+    build_trade_segments_from_frames as build_trade_segments,
+    run_broker_portfolio_from_frames as run_broker_portfolio,
+)
 from backtest.allocation.segment import build_trade_windows_from_signals
-from backtest.broker.runner import run_broker_portfolio
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from config import get_config
 from core.execution_policy import get_execution_policy

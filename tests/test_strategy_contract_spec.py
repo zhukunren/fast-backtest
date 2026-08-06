@@ -108,9 +108,8 @@ def test_validate_strategy_module_passes_full_contract(tmp_path, monkeypatch) ->
         """
 from strategies.api import BaseStrategy, finalize_signals
 
-
-class Strategy(BaseStrategy):
-    STRATEGY_META = {
+STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "single",
         "name": "contract_strategy",
         "hypothesis": "Score ranks stable short-term continuation.",
@@ -124,7 +123,11 @@ class Strategy(BaseStrategy):
             "test_period": ["2024-01-01", "2025-12-31"],
         },
         "expected_market_regimes": ["trend"],
-    }
+}
+
+
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
 
     def build_single_signals(self, df):
         df = df.sort_values("trade_date").copy()
@@ -153,14 +156,17 @@ def test_validate_strategy_module_strict_fails_minimal_contract(tmp_path, monkey
         """
 from strategies.api import BaseStrategy, finalize_signals
 
-
-class Strategy(BaseStrategy):
-    STRATEGY_META = {
+STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "single",
         "sort_spec": ["-score"],
         "portfolio_num_j": 1,
         "portfolio_num_i": 1,
-    }
+}
+
+
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
 
     def build_single_signals(self, df):
         df = df.sort_values("trade_date").copy()

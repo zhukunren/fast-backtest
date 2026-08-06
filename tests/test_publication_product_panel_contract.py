@@ -14,6 +14,8 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from strategies.api import PANEL_SORTED_ATTR
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,20 +106,24 @@ def test_publication_products_expose_stateless_panel_contract(
 ) -> None:
     module = importlib.import_module(module_name)
     strategy = module.Strategy()
-    assert callable(getattr(strategy, "build_panel_features", None))
-    assert callable(getattr(strategy, "build_panel_signals", None))
+    assert callable(getattr(strategy, "compute_features", None))
+    assert callable(getattr(strategy, "compute_signals", None))
+    assert not hasattr(strategy, "build_panel_features")
+    assert not hasattr(strategy, "build_panel_signals")
 
     panel = _panel()
-    first_features = strategy.build_panel_features(panel)
+    spec = get_strategy_spec(module=strategy)
+    first_run = run_panel_strategy(strategy, panel, spec=spec)
+    first_features = first_run.feature_frame()
     _assert_price_contract(panel, first_features)
 
     changed_panel = panel.copy()
     changed_panel.loc[:, ["open", "high", "low", "close"]] *= 1.01
-    strategy.build_panel_features(changed_panel)
-    repeated_features = strategy.build_panel_features(panel)
+    run_panel_strategy(strategy, changed_panel, spec=spec)
+    repeated_features = run_panel_strategy(strategy, panel, spec=spec).feature_frame()
     pd.testing.assert_frame_equal(first_features, repeated_features, check_exact=True)
 
-    signals = strategy.build_panel_signals(first_features)
+    signals = first_run.signal_frame()
     _assert_price_contract(panel, signals)
     assert {
         "score",
@@ -141,18 +147,22 @@ def test_migrated_panel_results_match_isolated_panel_groups(
     module_name: str,
 ) -> None:
     module = importlib.import_module(module_name)
+    strategy = module.Strategy()
+    spec = get_strategy_spec(module=strategy)
     panel = _panel()
-    features = module.build_panel_features(panel)
-    signals = module.build_panel_signals(features)
+    panel_run = run_panel_strategy(strategy, panel, spec=spec)
+    features = panel_run.feature_frame()
+    signals = panel_run.signal_frame()
 
     second_first = features.loc[features["stock_code"].eq("301001.SZ")].iloc[0]
     assert pd.isna(second_first["ret_1"]), product_name
 
     for stock_code, stock_frame in panel.groupby("stock_code", sort=False):
-        isolated_features = module.build_panel_features(
-            stock_frame.reset_index(drop=True).copy()
-        )
-        isolated = module.build_panel_signals(isolated_features)
+        isolated = run_panel_strategy(
+            strategy,
+            stock_frame.reset_index(drop=True).copy(),
+            spec=spec,
+        ).signal_frame()
         panel_stock = signals.loc[signals["stock_code"].eq(stock_code)].reset_index(drop=True)
         for column in (
             "score",

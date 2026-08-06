@@ -147,17 +147,16 @@ conditions fixed, revise one module under `strategy_library/generated/`, run
 `tools/codex_strategy.py backtest ...`, and stop when every target
 passes. `strategies/templates/iterative_template.py` is the unique default code
 entrypoint. Its ordinary rule/factor hooks operate on one stock at a time and
-`TemplateRuntime` adapts them to the mandatory panel execution surface. Use the
+batch helpers write their results into the mandatory panel-native array contract. Use the
 expert `scaffold --profile panel` path only for genuine whole-market
 vectorization or cross-stock computation. Formula-bearing templates and examples
 marked `REFERENCE_ONLY` are regression references, not structures to copy.
 Capabilities, scaffold, fields inspection, and a separate draft check are optional.
 Campaign, promotion, and sealed validation are explicit formal workflows
 documented in `docs/agent/CODEX_ONLY_WORKFLOW.md`.
-Per-stock author hooks preserve each input frame's keys, row order, and original
-OHLCV. Direct full-panel feature hooks preserve every panel key, row, order, and
-OHLCV; key-preserving feature/signal projections may omit price columns but
-cannot filter or reorder rows or rewrite returned prices. Strategies emit aligned
+Per-stock author formulas preserve each input frame's keys, row order, and original
+OHLCV. Direct full-panel hooks return immutable row-aligned `FeatureBatch` and
+`SignalBatch` arrays without replacing panel keys or prices. Strategies emit aligned
 boolean raw intent only; the V1 engine owns
 next-bar tradability, A-share limits, execution, costs, holdings, and NAV.
 Strategy modules import author-facing contracts and tools only from
@@ -221,8 +220,10 @@ creating `manifest.json` and `READY.json`, renaming into `generations/<run_id>`,
 and atomically replacing `current.json`. Readers reject invalid versions,
 identities, paths, catalog keys, key/path mismatches, cardinality, sizes, and
 hashes. Paths no longer infer semantic keys in the production chain. `run_log` and `run_events`
-remain `external_append_only` because they can grow after completion. The
-in-memory `FAST_PIPELINE=1` path does not publish a result generation.
+remain `external_append_only` because they can grow after completion.
+`ArtifactPolicy.NONE` does not materialize report DataFrames or publish a result
+generation; `ArtifactPolicy.FULL` projects and publishes artifacts only after
+portfolio execution. Both policies use the same selection and financial engine.
 
 ```powershell
 python tools\inspect_run_artifacts.py --generation-root output current
@@ -387,12 +388,32 @@ python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
+python tools/llm_authoring_gate.py
 python -m mypy --config-file mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
 $fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
 python tools/full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
 python tools/validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
+
+The V1 panel-native breaking refactor has a separate reproducible benchmark.
+Fixed inputs and hashes live under `tools/benchmarks/v1_panel_native/`; the
+candidate command is local evidence only and always reports
+`formal_eligible=false`:
+
+```powershell
+python tools/benchmark_v1_panel_native.py verify-inputs
+python tools/benchmark_v1_panel_native.py candidate --cases P0 --warmups 0 --repeats 1
+python tools/benchmark_v1_panel_native.py paired `
+  --baseline-worktree <baseline-clean-worktree> `
+  --candidate-worktree <candidate-clean-worktree>
+```
+
+Formal P1-P5 acceptance requires two independent clean worktrees, exact
+canonical financial digest equality, paired wall-time samples, and process-tree
+peak RSS measurements. A dirty-worktree run fails closed and cannot establish a
+baseline. See the refactor plan's section 12 and `tools/README.md` for the full
+protocol.
 
 Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
 schema, benchmark parameters, and complete four-case set to match

@@ -5,7 +5,9 @@ from data.timing_readers import (
     read_index_for_timing,
 )
 
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 
 import numpy as np
 import pandas as pd
@@ -22,7 +24,7 @@ from strategies.api import PANEL_SORTED_ATTR
 # 作用：
 # - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
 # 约束：
-# - sort_spec 必填；必须在 build_panel_signals 返回的 panel 中存在
+# - sort_spec 必填；必须在 _compute_stock_signals 返回的 panel 中存在
 # - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
 # - sort_spec 支持三种写法：
 #     1) "-a, b"（逗号分隔字符串）
@@ -30,6 +32,7 @@ from strategies.api import PANEL_SORTED_ATTR
 #     3) [("a", False), ("b", True)]（二元组列表，False=降序）
 # ==========================================================
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "sort_spec": ["-score"],
     "use_index_timing": True,
     "use_board_timing": False,
@@ -166,6 +169,24 @@ def _restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd
     return out
 
 
+def _restore_signal_order(
+    buy_raw: pd.Series,
+    sell_raw: pd.Series,
+    out: pd.DataFrame,
+    *,
+    source_marked_sorted: bool,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    positions = np.argsort(
+        out[_PANEL_ROW_ORDER].to_numpy(copy=False),
+        kind="stable",
+    )
+    return (
+        buy_raw.iloc[positions].reset_index(drop=True),
+        sell_raw.iloc[positions].reset_index(drop=True),
+        _restore_panel_order(out, source_marked_sorted=source_marked_sorted),
+    )
+
+
 def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     return (
         grouped[column]
@@ -175,7 +196,7 @@ def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     )
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = _prepare_panel_frame(panel)
     grouped = out.groupby("stock_code", sort=False)
     close = out["close"]
@@ -218,9 +239,11 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 
@@ -264,16 +287,32 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         | (out["close"] < out["ma_fast"])
     )
     sell_cond = (time_exit | take_profit | stop_loss).fillna(False)
-    out = apply_guardrails(out, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
-    return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw, sell_raw, out = apply_guardrails(
+        out,
+        buy_cond,
+        sell_cond,
+        STRATEGY_META["sort_spec"],
+    )
+    return _restore_signal_order(
+        buy_raw,
+        sell_raw,
+        out,
+        source_marked_sorted=source_marked_sorted,
+    )
 
 
 # ==========================================================
 # 主策略函数
 # ==========================================================
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

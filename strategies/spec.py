@@ -29,7 +29,7 @@ from .advanced import (
 )
 
 
-COMPLETE_SPEC_SCHEMA_VERSION = "2.0"
+COMPLETE_SPEC_SCHEMA_VERSION = "3.0"
 
 
 @dataclass(frozen=True)
@@ -1099,4 +1099,3 @@ __all__ = [
     "validate_strategy_contract",
     "write_complete_strategy_spec",
 ]
-

@@ -12,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.allocation.allocator import build_trade_segments
+from tests_support.panel_native_fixtures import (
+    build_trade_segments_from_frames as build_trade_segments,
+    make_quote_store,
+)
 from backtest.evaluation.trade_segment_summary import build_trade_segments_from_processed_df
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash, build_position_and_returns_cash_result
@@ -278,7 +281,7 @@ def test_slot_pending_sell_preserves_owner_until_partial_sell_completes(monkeypa
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
-            price_frames={"AAA.SZ": held_prices},
+            quote_store=make_quote_store({"AAA.SZ": held_prices}),
         )
 
     out = result.frame
@@ -327,7 +330,7 @@ def test_slot_pending_sell_carries_last_close_across_missing_held_quote():
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
-            price_frames={"AAA.SZ": held_prices},
+            quote_store=make_quote_store({"AAA.SZ": held_prices}),
         )
 
     out = result.frame
@@ -380,7 +383,7 @@ def test_slot_pending_sell_attempts_at_most_once_per_trade_date():
             initial_capital=100.0,
             execution_policy=policy,
             cfg=cfg,
-            price_frames={"AAA.SZ": held_prices},
+            quote_store=make_quote_store({"AAA.SZ": held_prices}),
         )
 
     sell_fills = result.fills_df[result.fills_df["side"] == "sell"]

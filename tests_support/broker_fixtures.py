@@ -11,7 +11,6 @@ def make_broker_cfg(
     max_gross_exposure: float = 1.0,
     max_single_position_pct: float = 1.0,
     enable_no_trade_day: bool = False,
-    fast_pipeline: bool = True,
 ):
     paths = SimpleNamespace(
         stock_data=tmp_path / "stock_data",
@@ -24,7 +23,6 @@ def make_broker_cfg(
 
     return SimpleNamespace(
         run=SimpleNamespace(
-            fast_pipeline=fast_pipeline,
             allow_missing_stock_data=allow_missing_stock_data,
             topn_candidate_factor=1.0,
         ),

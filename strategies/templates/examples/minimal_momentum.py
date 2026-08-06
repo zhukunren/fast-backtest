@@ -9,11 +9,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_strategy_class, preprocess_ohlcv
-from strategies.api import apply_guardrails
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    apply_guardrails,
+    compute_feature_batch,
+    compute_signal_batch,
+    preprocess_ohlcv,
+)
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "sort_spec": ["-score"],
     "use_market_features": False,
@@ -26,7 +35,9 @@ STRATEGY_META = {
 }
 
 
-def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _build_signal_frame(
+    df: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = preprocess_ohlcv(df.copy())
     df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
@@ -48,22 +59,42 @@ def _build_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     return apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
 
 
-def _panel_apply(panel: pd.DataFrame) -> pd.DataFrame:
+def _panel_apply(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    frames = [_build_signal_frame(group.copy()) for _, group in ordered.groupby("stock_code", sort=False)]
-    return pd.concat(frames, ignore_index=True) if frames else ordered.iloc[0:0].copy()
+    results = [
+        _build_signal_frame(group.copy())
+        for _, group in ordered.groupby("stock_code", sort=False)
+    ]
+    if not results:
+        empty = pd.Series(index=ordered.index, dtype=bool)
+        return empty, empty.copy(), ordered.iloc[0:0].copy()
+    return (
+        pd.concat([result[0] for result in results], ignore_index=True),
+        pd.concat([result[1] for result in results], ignore_index=True),
+        pd.concat([result[2] for result in results], ignore_index=True),
+    )
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _panel_apply(panel)[2]
+
+
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return _panel_apply(panel)
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    return _panel_apply(panel)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
 
-
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

@@ -7,11 +7,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from core.constants import SIGNAL_COL_BUY, SIGNAL_COL_DIRECTION
+from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION
+from strategies.spec import get_strategy_spec
 from strategies.templates import template
 from strategy_library.builtin import codex_focus_medium_frontier_ge2 as focus_medium
 from strategy_library.custom import limitup_gene_pullback_board_top2 as limitup_pullback
 from strategy_library.validated import codex_volatility_squeeze_reversal_2x2 as squeeze_reversal
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 pytestmark = pytest.mark.unit
@@ -50,6 +52,15 @@ def _canonical(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
 
 
+def _run_strategy(module: object, frame: pd.DataFrame):
+    strategy = module.Strategy()
+    return run_panel_strategy(
+        strategy,
+        frame,
+        spec=get_strategy_spec(module=strategy),
+    )
+
+
 @contextmanager
 def _timing_disabled(meta: dict[str, object]) -> Iterator[None]:
     original = {
@@ -74,14 +85,9 @@ def test_panel_strategy_is_order_invariant_and_repeatable() -> None:
     shuffled = ordered.sample(frac=1.0, random_state=20260726).reset_index(drop=True)
 
     with _timing_disabled(focus_medium.STRATEGY_META):
-        first_features = focus_medium.build_panel_features(shuffled)
-        first = focus_medium.build_panel_signals(first_features)
-        second = focus_medium.build_panel_signals(
-            focus_medium.build_panel_features(shuffled)
-        )
-        expected = focus_medium.build_panel_signals(
-            focus_medium.build_panel_features(ordered)
-        )
+        first = _run_strategy(focus_medium, shuffled).signal_frame()
+        second = _run_strategy(focus_medium, shuffled).signal_frame()
+        expected = _run_strategy(focus_medium, ordered).signal_frame()
 
     pd.testing.assert_frame_equal(first, second)
     pd.testing.assert_frame_equal(_canonical(first), _canonical(expected))
@@ -94,15 +100,9 @@ def test_limitup_panel_strategy_is_order_invariant_and_repeatable() -> None:
     shuffled = ordered.sample(frac=1.0, random_state=20260726).reset_index(drop=True)
 
     with _timing_disabled(limitup_pullback.STRATEGY_META):
-        first = limitup_pullback.build_panel_signals(
-            limitup_pullback.build_panel_features(shuffled)
-        )
-        second = limitup_pullback.build_panel_signals(
-            limitup_pullback.build_panel_features(shuffled)
-        )
-        expected = limitup_pullback.build_panel_signals(
-            limitup_pullback.build_panel_features(ordered)
-        )
+        first = _run_strategy(limitup_pullback, shuffled).signal_frame()
+        second = _run_strategy(limitup_pullback, shuffled).signal_frame()
+        expected = _run_strategy(limitup_pullback, ordered).signal_frame()
 
     pd.testing.assert_frame_equal(first, second)
     pd.testing.assert_frame_equal(first, expected)
@@ -116,22 +116,22 @@ def test_panel_and_single_strategies_reject_duplicate_keys() -> None:
     duplicate = pd.concat([frame, frame.iloc[[20]]], ignore_index=True)
 
     with _timing_disabled(focus_medium.STRATEGY_META), pytest.raises(ValueError, match="duplicate"):
-        focus_medium.build_panel_features(duplicate)
+        _run_strategy(focus_medium, duplicate)
     with _timing_disabled(limitup_pullback.STRATEGY_META), pytest.raises(ValueError, match="duplicate"):
-        limitup_pullback.build_panel_features(duplicate)
+        _run_strategy(limitup_pullback, duplicate)
 
 
 def test_validated_panel_features_are_order_invariant_and_prefix_causal() -> None:
     panel = _two_stock_panel()
     shuffled = panel.sample(frac=1.0, random_state=20260726).reset_index(drop=True)
 
-    ordered_features = squeeze_reversal.build_panel_features(panel)
-    shuffled_features = squeeze_reversal.build_panel_features(shuffled)
+    ordered_features = _run_strategy(squeeze_reversal, panel).feature_frame()
+    shuffled_features = _run_strategy(squeeze_reversal, shuffled).feature_frame()
     pd.testing.assert_frame_equal(_canonical(shuffled_features), _canonical(ordered_features))
 
     prefix_dates = sorted(panel["trade_date"].unique())[:110]
     prefix = panel.loc[panel["trade_date"].isin(prefix_dates)].copy()
-    prefix_features = _canonical(squeeze_reversal.build_panel_features(prefix))
+    prefix_features = _canonical(_run_strategy(squeeze_reversal, prefix).feature_frame())
     full_prefix = _canonical(
         ordered_features.loc[ordered_features["trade_date"].isin(prefix_dates)].copy()
     )
@@ -144,16 +144,17 @@ def test_validated_panel_features_are_order_invariant_and_prefix_causal() -> Non
 
 def test_validated_panel_signals_are_stable_and_reject_duplicate_keys() -> None:
     panel = _two_stock_panel()
-    first = squeeze_reversal.build_panel_signals(panel)
-    second = squeeze_reversal.build_panel_signals(panel)
+    with _timing_disabled(squeeze_reversal.STRATEGY_META):
+        first = _run_strategy(squeeze_reversal, panel).signal_frame()
+        second = _run_strategy(squeeze_reversal, panel).signal_frame()
 
     pd.testing.assert_frame_equal(first, second)
     assert first["score"].notna().all()
-    assert not first.groupby("stock_code", sort=False).tail(1)[SIGNAL_COL_BUY].any()
+    assert not first.groupby("stock_code", sort=False).tail(1)[SIGNAL_COL_BUY_RAW].any()
 
     duplicate = pd.concat([panel, panel.iloc[[0]]], ignore_index=True)
     with pytest.raises(ValueError, match=r"duplicate stock_code\+trade_date"):
-        squeeze_reversal.build_panel_features(duplicate)
+        _run_strategy(squeeze_reversal, duplicate)
 
 
 def test_template_features_are_prefix_causal_and_warmup_is_not_a_candidate() -> None:
@@ -176,9 +177,10 @@ def test_template_features_are_prefix_causal_and_warmup_is_not_a_candidate() -> 
     ]
     pd.testing.assert_frame_equal(prefix[feature_columns], full_prefix[feature_columns])
 
-    buy_cond, sell_cond, result = template.build_strategy_signals(frame.iloc[:20].copy())
-    assert not buy_cond.any()
-    assert len(sell_cond) == len(result) == 20
+    warmup = _run_strategy(template, frame.iloc[:20].copy())
+    result = warmup.signal_frame()
+    assert not warmup.buy_raw.any()
+    assert len(warmup.sell_raw) == len(result) == 20
     assert (result["score"] == -1e9).all()
 
 
@@ -223,7 +225,14 @@ def test_template_declared_market_features_and_timing_hooks(monkeypatch: pytest.
     monkeypatch.setitem(template.STRATEGY_META, "market_feature_passthrough_cols", ["mf_is_strong"])
     frame = _price_frame(rows=80)
 
-    market = template.build_panel_feature_sources(frame.copy())
+    strategy = template.Strategy()
+    market = run_panel_strategy(
+        strategy,
+        frame.copy(),
+        spec=get_strategy_spec(module=strategy),
+    ).feature_frame().loc[
+        :, ["trade_date", "stock_code", "mf_rank_score", "mf_is_up", "mf_is_strong"]
+    ]
 
     assert list(market.columns) == [
         "trade_date",

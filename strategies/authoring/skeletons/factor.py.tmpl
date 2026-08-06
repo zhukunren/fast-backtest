@@ -10,7 +10,7 @@ def factor_entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     # </editable>
 
 
-def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = factor_engine(df)
     if "factor_value" not in out.columns:
         raise ValueError("factor_engine() must produce factor_value")

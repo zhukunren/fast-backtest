@@ -9,13 +9,13 @@ import pandas as pd
 from backtest.allocation.allocator import (
     _apply_assigned_candidate,
     _build_trade_day_runtime,
-    _prepare_allocator_signal_runtime,
     _resolve_assignable_segment,
     _resolve_assignable_price_meta,
     _resolve_segment_end,
+    _selection_records_by_date,
     _should_show_progress,
 )
-from core.exceptions import PriceDataError
+from tests_support.panel_native_fixtures import make_panel_selection
 
 
 def _make_cfg(*, quiet: bool):
@@ -50,8 +50,7 @@ def test_resolve_assignable_price_meta_returns_assignment_indexes_for_valid_next
         date_np=dates[0],
         buy_timing="next_open",
         allow_missing_stock_data=True,
-        load_price_df=lambda _code: object(),
-        get_price_meta=lambda _code, _price_df: meta,
+        get_price_meta=lambda _code: meta,
     )
 
     assert resolved_meta is meta
@@ -69,8 +68,7 @@ def test_resolve_assignable_price_meta_marks_last_bar_next_open_as_no_next_bar()
         date_np=dates[1],
         buy_timing="next_open",
         allow_missing_stock_data=True,
-        load_price_df=lambda _code: object(),
-        get_price_meta=lambda _code, _price_df: meta,
+        get_price_meta=lambda _code: meta,
     )
 
     assert resolved_meta is None
@@ -86,10 +84,9 @@ def test_resolve_assignable_price_meta_keeps_fail_fast_when_missing_data_disallo
             date_np=np.datetime64("2024-01-02", "ns"),
             buy_timing="next_open",
             allow_missing_stock_data=False,
-            load_price_df=lambda _code: None,
-            get_price_meta=lambda _code, _price_df: {},
+            get_price_meta=lambda _code: (_ for _ in ()).throw(KeyError(_code)),
         )
-    except PriceDataError as exc:
+    except KeyError as exc:
         assert "AAA.SZ" in str(exc)
     else:
         raise AssertionError("missing stock data should still raise when allow_missing_stock_data is disabled")
@@ -101,8 +98,7 @@ def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data
         date_np=np.datetime64("2024-01-02", "ns"),
         buy_timing="next_open",
         allow_missing_stock_data=True,
-        load_price_df=lambda _code: (_ for _ in ()).throw(PriceDataError("missing")),
-        get_price_meta=lambda _code, _price_df: {},
+        get_price_meta=lambda _code: (_ for _ in ()).throw(KeyError("missing")),
     )
 
     assert resolved_meta is None
@@ -136,8 +132,7 @@ def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() 
         sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
-        load_price_df=lambda _code: object(),
-        get_price_meta=lambda _code, _price_df: meta,
+        get_price_meta=lambda _code: meta,
         check_meta=lambda **_kwargs: (True, "missing_price"),
         resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (
             last_allowed_idx,
@@ -164,8 +159,7 @@ def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
         sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
-        load_price_df=lambda _code: object(),
-        get_price_meta=lambda _code, _price_df: meta,
+        get_price_meta=lambda _code: meta,
         check_meta=lambda **_kwargs: (False, "limit_locked"),
         resolve_segment_end=lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("should not resolve segment")),
     )
@@ -189,8 +183,7 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
         sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
-        load_price_df=lambda _code: object(),
-        get_price_meta=lambda _code, _price_df: meta,
+        get_price_meta=lambda _code: meta,
         check_meta=lambda **_kwargs: (True, "ok"),
         resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (idx - 1, False),
     )
@@ -276,33 +269,55 @@ def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_mark
     assert avail_by_day_idx == [[], [], []]
 
 
-def test_prepare_allocator_signal_runtime_warns_about_filtered_end_day_signals() -> None:
-    prepared_signals = SimpleNamespace(
-        signal_df="prepared-signal-df",
-        trade_days_idx=pd.DatetimeIndex([pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05")]),
-        end_day_filtered_topn=2,
-        end_day_filtered_candidate=1,
+def test_selection_records_warns_about_filtered_end_day_rows() -> None:
+    trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-05"])
+    price_frames = {
+        code: pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "open": [10.0, 10.1],
+                "high": [10.2, 10.3],
+                "low": [9.9, 10.0],
+                "close": [10.1, 10.2],
+                "volume": [100.0, 100.0],
+            }
+        )
+        for code in ("AAA.SZ", "BBB.SZ", "CCC.SZ")
+    }
+    selected = pd.DataFrame(
+        {
+            "trade_date": [trade_days[-1], trade_days[-1]],
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+        }
+    )
+    candidates = pd.DataFrame(
+        {
+            "trade_date": [trade_days[-1]],
+            "stock_code": ["CCC.SZ"],
+        }
+    )
+    panel, selection = make_panel_selection(
+        price_frames,
+        selected,
+        candidate_df=candidates,
     )
 
-    with patch(
-        "backtest.allocation.allocator.prepare_portfolio_signals",
-        return_value=prepared_signals,
-    ) as prepare_mock:
-        with patch("backtest.allocation.allocator.log_warn") as warn_mock:
-            stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
-                signal_df=pd.DataFrame(),
-                trade_days=None,
-                spec=object(),
-                cfg=object(),
-                candidate_df=None,
-                fast_pipeline=True,
+    with patch("backtest.allocation.allocator.log_warn") as warn_mock:
+        records, normalized_days, selected_dropped, candidate_dropped = (
+            _selection_records_by_date(
+                selection,
+                panel.quote_store(),
+                trade_days=trade_days,
                 buy_timing="next_open",
+                use_group_cap=False,
+                diversify_group_by="none",
             )
+        )
 
-    assert prepare_mock.call_count == 1
-    assert stock_df == "prepared-signal-df"
-    assert trade_days == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05")]
-    assert full_window_end_ts == pd.Timestamp("2024-01-05")
+    assert records == {}
+    assert normalized_days == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05")]
+    assert selected_dropped == 2
+    assert candidate_dropped == 1
     assert warn_mock.call_count == 2
     assert "trade_date=2024-01-05" in str(warn_mock.call_args_list[0].args[0])
     assert "trade_date=2024-01-05" in str(warn_mock.call_args_list[1].args[0])

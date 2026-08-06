@@ -50,7 +50,7 @@ def _normalize_net_value_records(df: pd.DataFrame) -> list[dict[str, object]]:
 
 def test_offline_smoke_curve_baseline_is_stable():
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-    run = run_offline_smoke_backtest()
+    run = run_offline_smoke_backtest(artifact_policy="full")
     payload = run.result.payload
     assert isinstance(payload, CurvePayload)
     signals = payload.decision_artifacts

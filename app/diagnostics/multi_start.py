@@ -34,7 +34,6 @@ def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
             clear_outputs=False,
             plot_net_value=False,
             compute_metrics=False,
-            fast_pipeline=True,
             build_topn_trade_segments_report=False,
             profile_timing=False,
             quiet=True,

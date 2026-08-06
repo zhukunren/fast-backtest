@@ -248,6 +248,30 @@ def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows
     assert all_invalid.attrs[market_panel._PANEL_SORTED_ATTR] is True
 
 
+def test_panel_normalization_fast_path_keeps_canonical_codes_and_fallback_normalizes_values() -> None:
+    canonical = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "close": [10.0, 10.5],
+        }
+    )
+    normalized = market_panel._normalize_panel_frame(canonical, copy_frame=False)
+    assert normalized["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+    assert normalized.attrs[market_panel._PANEL_SORTED_ATTR] is True
+
+    dirty = pd.DataFrame(
+        {
+            "trade_date": ["20240103", "20240102"],
+            "stock_code": [" aaa.sz ", "AAA.SZ"],
+            "close": [10.5, 10.0],
+        }
+    )
+    cleaned = market_panel._normalize_panel_frame(dirty)
+    assert cleaned["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+    assert cleaned["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+
+
 @pytest.mark.parametrize(
     ("changes", "message"),
     [

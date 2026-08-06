@@ -10,6 +10,7 @@ from strategies.api import validate_sort_spec_columns
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "single",
         "top_n": 1,
         "sort_spec": ["-score"],

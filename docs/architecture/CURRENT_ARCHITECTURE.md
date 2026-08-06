@@ -1,12 +1,16 @@
 # 当前架构
 
-**更新日期**: 2026-08-05
+**更新日期**: 2026-08-06
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
 已关闭的初始实施范围见 `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。
 后续已完成 V1 逐股批量信号路径的破坏性退役；该计划仅作为历史范围记录保留，当前运行事实
 和允许的策略合同以本文为准。
+
+当前代码 surface 已切换为 panel-native 数组合同；
+`docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节要求的
+独立 clean-worktree 正式配对性能 A/B 仍是发布验收项，不能用本文、单元测试或 smoke 结果替代。
 
 ## 1. 边界
 
@@ -22,7 +26,8 @@
 main.py
 -> app/                         session/application orchestration
    -> backtest/orchestration/   mode router and composition root
-      -> backtest/decisions/    immutable decision contracts
+      -> backtest/panel_native/ sealed panel, aligned arrays and selection
+      -> backtest/decisions/    immutable decision and quote contracts
       -> backtest/engines/      five statically composed presets
       -> backtest/result/       schema-v2 run result contracts
       -> backtest/reporting/    artifact projection and explicit sources
@@ -39,7 +44,11 @@ main.py
 - `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层；也是 manifest
   管理的 Web 策略快照的 canonical source。
 - `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
-- `backtest/decisions/`：`SignalDecision`、`TargetWeightDecision` 和只读 `MarketDataView`。
+- `backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
+  `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
+  最终 DataFrame 投影。
+- `backtest/decisions/`：由 `SelectionBatch + QuoteStore` 构成的 `SignalDecision`，以及共享
+  `QuoteStore` 的 `TargetWeightDecision`。
 - `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset 与不可变内置
   registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
 - `backtest/result/`：schema-v2 `RunResult`、discriminated payload 和显式 execution artifacts。
@@ -71,6 +80,10 @@ main.py
 -> backtest.orchestration.run_backtest()
 -> BacktestOrchestrator
    -> SignalDecisionPipeline
+      -> read_price_panel() -> PricePanel + ColumnStore
+      -> strategy.compute_features(PanelView) -> FeatureBatch
+      -> strategy.compute_signals(PanelView) -> SignalBatch
+      -> build_selection() -> SelectionBatch
    -> SignalDecision | TargetWeightDecision
    -> compose_engine(engine_id).run(EngineRequest)
    -> EngineResult
@@ -93,20 +106,24 @@ web.library_runtime
 
 V1 只有三条策略决策路径：
 
-- `curve/assess`：要求同一 descriptor 拥有的 strategy 提供 `build_panel_features(panel)` 和
-  `build_panel_signals(panel)`，一次性处理完整 panel；
+- `curve/assess`：要求同一 descriptor 拥有的 strategy 提供
+  `compute_features(PanelView) -> FeatureBatch` 和
+  `compute_signals(PanelView) -> SignalBatch`，返回与 sealed panel 逐行对齐的一维数组；
 - `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
 - `fixed_rebalance`：只调用 `build_target_weights(context)` 或配置的目标权重，不构建信号。
 
-V1 不存在批量逐股策略 callback、隐式 callable 解析、per-stock market-rank 注入或 panel 失败后的
-回退路径。Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
+rule/factor scaffold 可在单股有序 frame 上表达 rolling/shift 公式，但生成的 batch helper 会直接写入
+与 panel 对齐的 `FeatureBatch` / `SignalBatch`；panel scaffold 直接读取 `PanelView`。V1 不存在批量逐股
+策略 callback、完整 panel DataFrame 返回、隐式 callable 解析、per-stock market-rank 注入或 panel
+失败后的回退路径。Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
 
 ### 3.1 会话状态
 
 - `config.session_config_scope()` 与 `core.runtime_flags` 通过 `ContextVar` 分别绑定当前 session
   配置和 quiet/tag-log flags，不默认回写进程环境。
-- `BacktestContext` 为每个 session 独立持有 `TradeStateRuntime`、`TradeCalendarCache`、
-  `NetValueRuntime` 与 run 级行情/诊断缓存，并通过 `EngineServices` 显式贯通 engine 主链。
+- `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
+  `TradeStateRuntime` 和 `NetValueRuntime`；不存在通用 `RuntimeCache` 或逐股 price-frame cache。
+  engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
 - curve/assess 的 panel 执行不创建逐股 worker；第三方策略模块全局状态仍不承诺线程安全。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
@@ -119,15 +136,15 @@ V1 不存在批量逐股策略 callback、隐式 callable 解析、per-stock mar
 
 - `RunSpec`：mode 和日期范围；
 - `EngineSpec`：engine id、受限 runtime config 和可选策略合同；
-- `Decision`：信号选择或目标权重；
+- `Decision`：信号选择或目标权重；信号决策直接携带 `SelectionBatch + QuoteStore`，目标权重决策
+  也携带同一种只读 `QuoteStore`；
 - execution/risk policy；
-- 只读 market-data view；
 - run-scoped services。
 
 `backtest.engines.registry.ENGINE_REGISTRY` 是五个 engine id、惰性 factory、supported modes、
 requires-strategy、decision kind 和 execution kind 的唯一事实源；registry 由代码内固定声明构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
-把同一只读 view 传给 `core.config_validator`，D4 工具和编排层不维护第二份 ID 白名单。
+把同一冻结 registry 元数据传给 `core.config_validator`，D4 工具和编排层不维护第二份 ID 白名单。
 
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
 只接受 `curve`；非法 mode/engine 组合在运行前失败。`legacy/slot/slot_broker` 使用 vectorized preset，
@@ -156,31 +173,41 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 ```text
 SignalDecisionPipeline
 -> engine_batch.run_backtest_all_stocks()
--> build_panel_features(panel)
--> optional declared cross-sectional rank/aggregate merge
--> build_panel_signals(panel)
--> signal.processor.run_signal_pipeline()
--> SignalDecision
+-> data.market_panel.read_price_panel()
+-> PricePanel.from_frame() + PanelIndex + ColumnStore
+-> strategy.compute_features(PanelView) -> FeatureBatch
+-> optional array-native market features / cross-section transforms
+-> strategy.compute_signals(PanelView) -> SignalBatch
+-> build_selection() -> SelectionBatch
+-> SignalDecision(SelectionBatch, QuoteStore)
 -> VectorizedPreset | BrokerPreset | FixedRebalancePreset
 -> netvalue / ledger execution
 -> RunResult
--> reporting
+-> result/artifact DataFrame projection
 ```
 
 - 数据源、交易日历和股票池函数显式接收 `cfg`。
 - engine 只接收受限 `EngineRuntimeConfig`，不调用 `get_config()`。
-- `FAST_PIPELINE=1` 下结果通过 dataclass 传递，不把结果镜像进缓存，也不发布 result generation。
+- 配置中没有旧/新热路径选择器；curve/assess 只有 panel-native 生产路径。
 - mode-specific 重依赖延迟导入。
-- `RuntimeCache` 为单 run 容器；共享行情缓存有明确 owner/cleanup 生命周期。
+- 初次 DataFrame 规范化和声明式外部数据对齐后，策略、市场特征、信号 finalization、可成交预检、
+  TopN 和组合执行通过只读数组及行位置传递；热路径不构造逐股 `price_frames` / `signal_frames`，
+  不做 split/concat/merge 往返。DataFrame 只在结果、指标和 artifact 边界按需投影。
+- `ArtifactPolicy.NONE` 不创建 daily summary、selected、candidate 或 backtest-summary DataFrame；
+  `ArtifactPolicy.FULL` 在组合执行完成后才做这些投影和写盘。是否执行引擎只检查
+  `SelectionBatch` 长度，两种 policy 的成交、费用、现金、持仓和净值必须完全一致。
+- panel 行情在单次 run 内由 `PricePanel` 持有；`ColumnStore` 拒绝覆盖 key、OHLCV、框架信号列或
+  已登记派生列，并把数组封为只读。`QuoteStore` 复用同一 `PanelIndex` 提供 stock/date/next-row
+  位置查询，vectorized、broker、allocator、netvalue 与 fixed-rebalance 不再接收逐股行情字典。
 - metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
-- batch orchestration 只有完整 panel 路径：必须有受支持的 panel source、同一
-  strategy/descriptor 和两个 panel hooks；缺任一前置条件或传入逐股 price cache 都明确失败。
-  横截面 rank/aggregate 从 `build_panel_features` 结果一次计算并合并回 panel，之后统一进入
-  `build_panel_signals`、TopN 和 `SignalDecision`。旧 worker、backend plan、逐股收集器和 cache adapter
-  已删除。
+- batch orchestration 必须有受支持的 panel source、同一 strategy/descriptor 和两个 panel-native
+  hooks；缺任一前置条件会明确失败。横截面 rank/aggregate 在已登记 feature 数组上按位置计算，之后
+  统一进入 `SignalBatch`、`SelectionBatch`、TopN 和 `SignalDecision`。旧 worker、backend plan、
+  `MarketDataView`、逐股收集器、通用 runtime/price cache adapter 和旧 panel runtime 已删除，并由
+  `test_retired_panel_paths.py` 防止恢复。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
   只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
@@ -193,7 +220,7 @@ SignalDecisionPipeline
 - 可选 engine 的包级公开 API 使用惰性导出；共享模块只允许在确认进入对应行为分支后导入
   可选实现，不能通过 `__init__.py` 重导出把整套实现带入默认路径。
 - `tests/test_runtime_import_footprint.py` 运行真实离线回测并检查禁入模块，同时把 V1 本地模块
-  数量门禁为 `117`。该预算只允许降低；提高预算必须先记录新增产品职责和不可复用现有边界的原因。
+  数量门禁为 `123`。该预算只允许降低；提高预算必须先记录新增产品职责和不可复用现有边界的原因。
 
 ## 7. Web 与输出
 
@@ -292,8 +319,19 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 
 ## 8. 验证边界
 
-- 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、`test_runtime_cache_boundaries.py`、`test_artifact_generation.py`、`test_engine_registry.py` 和 `test_run_protocol_artifacts.py`。
+- 架构：`test_import_boundaries.py`、`test_layer_ownership_boundaries.py`、
+  `test_panel_native_contracts.py`、`test_panel_native_index.py`、`test_panel_native_selection.py`、
+  `test_panel_native_quote_store.py`、`test_retired_panel_paths.py`、`test_artifact_generation.py`、
+  `test_engine_registry.py` 和 `test_run_protocol_artifacts.py`。
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
+- LLM 策略生产能力：`tools/llm_authoring_gate.py` 是永久门禁，以确定性自动化代理验证 rule、factor、
+  panel scaffold/template 仍能生成并执行当前 `strategies.api` 合同，capability 与作者文档不教授已退役
+  surface，`backtest/validate/capabilities/fields/scaffold/check` 六个 canonical 命令和结构化 worker
+  artifacts 保持可用，并至少完成一轮真实 offline V1 回测。它不依赖外部模型的随机输出；验证的是 LLM
+  所依赖的模板、契约、反馈和工具闭环。`run_curated_regression.py --group gate` 与
+  `full_quality_gate.py` 必须持续包含该步骤；full gate 只在该步骤使用 `--skip-offline-smoke`，因为随后
+  固定单独运行同一真实 offline smoke。未来版本可以增加 profile、命令或能力，但不得删除既有集合、
+  缩小测试面、用 mock 替代真实引擎阶段或恢复旧兼容合同来使门禁通过。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
   `config/coverage-groups-v1.json` 另审计 342 个 tracked 或未忽略 untracked 产品文件，其中 309 个唯一归入
   六组，33 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
@@ -307,7 +345,7 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
   由 `tools/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
   行情不变量、coverage、性能和研究治理仍是硬门禁。
-- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 baseline。另有可选固定 TopN slice。离线门禁不替代真实数据旧/新候选的配对 RSS 验收。
+- 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`benchmark_v1_panel_native.py` 另行固定真实 panel/universe/calendar/strategy/config hash、canonical financial digest schema v1、首差异报告、交替顺序配对 wall/RSS 与 bootstrap 协议；dirty worktree 只能运行 `formal_eligible=false` 的 candidate。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 smoke baseline。另有可选固定 TopN slice。离线门禁和 smoke 均不替代 panel-native 计划第 12 节要求的真实数据、独立 clean worktree 旧/新候选配对 wall/RSS 验收。
 - 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
   strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
   固定先运行单测，再构建和审计 bundle。固定 TopN 作为报告证据时，执行端
@@ -319,5 +357,6 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 主命令：
 
 ```powershell
+python tools/llm_authoring_gate.py
 python tools/full_quality_gate.py --profile ci --include-web-build
 ```

@@ -1,11 +1,12 @@
 """用途:
 - 按预先整理好的分组运行回归测试，减少每次手写长串 `pytest` 命令的成本。
-- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 research trust/debt/audit/maintainability/perf/gate 守卫组。
+- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 llm authoring/research trust/debt/audit/maintainability/perf/gate 守卫组。
 
 用法:
 - 跑全部 curated 回归：`python tools/run_curated_regression.py --group all`
 - 仅查看底层命令：`python tools/run_curated_regression.py --group integration --dry-run`
 - 跑研究可信度回归：`python tools/run_curated_regression.py --group research_trust`
+- 跑 LLM 策略生产能力门禁：`python tools/run_curated_regression.py --group llm_authoring`
 - 跑债务守卫组：`python tools/run_curated_regression.py --group gate`"""
 from __future__ import annotations
 
@@ -21,7 +22,15 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
-SPECIAL_GROUP_ORDER = ("debt", "research_trust", "audit", "maintainability", "perf", "hotpath")
+SPECIAL_GROUP_ORDER = (
+    "debt",
+    "llm_authoring",
+    "research_trust",
+    "audit",
+    "maintainability",
+    "perf",
+    "hotpath",
+)
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -50,10 +59,8 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "web/tests/test_library_regressions.py",
         "tests/test_import_boundaries.py",
         "tests/test_runtime_import_footprint.py",
-        "tests/test_runtime_cache_boundaries.py",
         "tests/test_application_diagnostics.py",
         "tests/test_signal_processor_topn.py",
-        "tests/test_no_signals.py",
         "tests/test_trading_allocator_basic.py",
         "tests/test_topn_signal_segments.py",
         "tests/test_net_value_merge.py",
@@ -70,8 +77,8 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "debt": (
         "tests/test_documentation_contracts.py",
         "tests/test_runtime_reset.py",
-        "tests/test_runtime_cache_boundaries.py",
-        "tests/test_runtime_cache_diagnostics.py",
+        "tests/test_panel_native_contracts.py",
+        "tests/test_panel_native_index.py",
         "tests/test_engine_batch_support.py",
         "tests/test_web_progress_state.py",
         "tests/test_local_source.py",
@@ -119,6 +126,14 @@ def build_pytest_command(group: str) -> list[str]:
 
 
 def _build_command(group: str) -> CuratedCommand:
+    if group == "llm_authoring":
+        command = (sys.executable, "tools/llm_authoring_gate.py")
+        return CuratedCommand(
+            command=command,
+            display_command="python tools/llm_authoring_gate.py",
+            env={},
+            kind="command",
+        )
     if group == "perf":
         command = (sys.executable, "tools/perf_smoke.py")
         return CuratedCommand(

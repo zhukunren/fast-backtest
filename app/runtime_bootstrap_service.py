@@ -8,7 +8,6 @@ from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.logging import close_run_logger, get_run_logger, log_kv
 from core.output_utils import clear_output_files
-from core.caching.runtime_cache import create_runtime_cache
 from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
 from backtest.engines import ENGINE_REGISTRY
@@ -71,8 +70,7 @@ def _strategy_contract_summary(spec) -> str:
 
 
 def _run_flag_summary(cfg: AppConfig) -> str:
-    return "[RUN] fast_pipeline=%s compute_metrics=%s topn_trade_segments_report=%s" % (
-        bool(cfg.run.fast_pipeline),
+    return "[RUN] compute_metrics=%s topn_trade_segments_report=%s" % (
         bool(cfg.run.compute_metrics),
         bool(cfg.run.build_topn_trade_segments_report),
     )
@@ -125,7 +123,6 @@ class RuntimeBootstrapService:
         warn_collector: WarningCollector,
     ) -> RuntimeContext:
         run_id = create_run_id()
-        runtime_cache = create_runtime_cache()
         output_root, run_meta_dir, log_path = _build_runtime_layout(cfg, run_id=run_id)
         logger = get_run_logger(run_id, output_root / "logs")
         try:
@@ -141,7 +138,6 @@ class RuntimeBootstrapService:
                 cfg=cfg,
                 start_ts=time.time(),
                 run_id=run_id,
-                runtime_cache=runtime_cache,
                 output_root=output_root,
                 run_meta_dir=run_meta_dir,
                 tag_log_path=log_path,
@@ -194,12 +190,12 @@ class RuntimeBootstrapService:
     def clear_outputs_if_needed(self, ctx: RuntimeContext) -> None:
         if ctx.cfg.run.clear_all_tables:
             self.print_info(ctx, "开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
-            clear_output_files(ctx.cfg, output_sink=ctx.runtime_cache)
+            clear_output_files(ctx.cfg)
             self.print_info(ctx, "清理完成")
             return
         if ctx.cfg.run.clear_outputs:
             self.print_info(ctx, "开始清理输出目录...")
-            clear_output_files(ctx.cfg, output_sink=ctx.runtime_cache)
+            clear_output_files(ctx.cfg)
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:

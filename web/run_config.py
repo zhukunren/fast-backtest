@@ -14,7 +14,6 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "backtest.exclude_bj",
         "backtest.exclude_st",
         "run.run_mode",
-        "run.fast_pipeline",
         "run.compute_metrics",
         "run.build_topn_trade_segments_report",
         "run.exec_buy_timing",
@@ -58,12 +57,10 @@ def build_batch_run_overrides(
     module: str,
     *,
     output_root: Path,
-    fast_pipeline: bool,
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {
         "strategy.module": module,
         "run.quiet": True,
-        "run.fast_pipeline": bool(fast_pipeline),
         "run.plot_net_value": False,
         "run.clear_outputs": False,
         "run.clear_all_tables": False,
@@ -92,7 +89,6 @@ def build_library_run_overrides(
         if end_time:
             overrides["backtest.end_time"] = end_time
 
-    overrides.setdefault("run.fast_pipeline", True)
     overrides["run.run_mode"] = "curve"
     overrides["run.quiet"] = True
     overrides["run.plot_net_value"] = False

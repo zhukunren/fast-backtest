@@ -6,7 +6,9 @@ from collections.abc import Iterator
 import pandas as pd
 import pytest
 
-from backtest.allocation.allocator import build_trade_segments
+from tests_support.panel_native_fixtures import (
+    build_trade_segments_from_frames as build_trade_segments,
+)
 from backtest.metrics.engine_metrics_trade_ops import TradeBuildResult, build_trades_result_from_signals
 from backtest.pipeline_result import AllocationBuildResult
 from config import get_config

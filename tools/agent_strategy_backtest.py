@@ -234,7 +234,6 @@ def build_backtest_overrides(
         "run.clear_all_tables": False,
         "run.plot_net_value": False,
         "run.compute_metrics": True,
-        "run.fast_pipeline": True,
         "run.quiet": True,
         "run.profile_timing": bool(profile_timing),
     }

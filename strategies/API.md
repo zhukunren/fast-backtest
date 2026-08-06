@@ -8,25 +8,19 @@ Status: active
 
 ## 最小策略合同
 
-`execution_mode` 决定引擎的唯一信号入口：`panel` 只接受完整行情 panel，`single` 只接受单票
-frame，`fixed_rebalance` 只走声明式目标权重配置。panel 是 `curve` / `assess` 的执行形状，不等于
-所有作者 hook 都直接接收完整市场。
-
-普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点：作者在
-单只股票 frame 上实现特征、条件和优先级，`TemplateRuntime` 适配出引擎要求的 panel hooks。只有
-确实需要整市场向量化或跨股票计算时才使用专家 `scaffold --profile panel`，直接实现下面的完整
-panel 公共合同。profile 只选择作者输入和装配方式，不限制算法、模型、辅助代码或公开 API。
-
-类式 direct full-panel 策略从公共 API 导入基类：
+`execution_mode` 决定引擎入口：`panel` 用于 V1 `curve` / `assess`，`single` 只接受单票 frame，
+`fixed_rebalance` 只走声明式目标权重配置。所有 panel 策略都导出零参数 `Strategy`，并实现同一对
+公共 hook：
 
 ```python
-import pandas as pd
+import numpy as np
 
-from strategies.api import BaseStrategy, finalize_signals
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "panel",
         "name": "my_daily_strategy",
         "sort_spec": ["-score"],
@@ -34,32 +28,31 @@ class Strategy(BaseStrategy):
         "portfolio_num_i": 2,
     }
 
-    def build_panel_features(self, panel):
-        work = panel.copy()
-        work["__author_row_order__"] = range(len(work))
-        work = work.sort_values(["stock_code", "trade_date"], kind="mergesort")
-        work["momentum"] = work.groupby("stock_code", sort=False)["close"].pct_change(20)
-        return (
-            work.sort_values("__author_row_order__", kind="mergesort")
-            .drop(columns="__author_row_order__")
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        close = panel.series("close")
+        momentum = close.groupby(panel.stock_id_by_row, sort=False).pct_change(20)
+        return FeatureBatch(
+            columns={"momentum": momentum.to_numpy(copy=False)}
         )
 
-    def build_panel_signals(self, panel):
-        out = panel.copy()
-        out["score"] = 0.0
-        return finalize_signals(
-            out,
-            pd.Series(False, index=out.index),
-            pd.Series(False, index=out.index),
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        momentum = np.asarray(panel.column("momentum"), dtype=float)
+        return SignalBatch(
+            buy_raw=np.asarray(momentum > 0.1, dtype=bool),
+            sell_raw=np.asarray(momentum < 0.0, dtype=bool),
+            columns={"score": momentum.copy()},
         )
 ```
 
-标准 rule/factor 路径使用 `create_template_runtime()`；direct full-panel 路径可使用
-`create_strategy_class()`，二者都只从 `strategies.api` 导入。模块必须导出一个零参数 `Strategy`
-类。标准信号列只能由
-`finalize_signals()` 或模板 runtime 写入；策略不得直接写
-`direction`、`buy_signal_raw`、`sell_signal_raw`、`buy_signal`、`sell_signal` 或
-`next_up_limit_ok`。
+普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点。作者仍可在
+单只股票、已按 `trade_date` 排序的 DataFrame 上编写 rolling、shift、指标和条件；
+`compute_feature_batch()` / `compute_signal_batch()` 把这些公式写入位置对齐数组。只有确实需要整市场
+向量化或跨股票计算时才使用 `scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者
+输入形状和装配方式，不限制算法、模型或辅助代码。
+
+策略只返回原始买卖意图，不写 `direction`、最终信号、下一根行情或成交状态。框架统一拥有窗口、
+择时、板块、冲突、T+1、可成交预检、TopN、费用、持仓和净值。所有作者合同只从
+`strategies.api` 导入；框架实现模块不是稳定作者接口。
 
 `sort_spec` 只能引用策略生成的数值优先级列。所有买入候选行上的排序值必须是非布尔的有限实数；
 数字字符串、`NaN` 和正负无穷不会被转换或降级处理。`stock_code` 由框架自动追加为确定性并列键，
@@ -91,23 +84,29 @@ import module
 ```text
 read and normalize price panel
 -> inject declared PIT auxiliary data and reference series
--> build_panel_features
+-> compute_features(PanelView) -> FeatureBatch
 -> inject market rank and breadth columns
 -> apply declared cross-section transforms
--> build_panel_signals
--> engine signal processing and execution
+-> compute_signals(PanelView) -> SignalBatch
+-> framework signal finalization, precheck and stable TopN
+-> portfolio engine and result projection
 ```
 
-`build_panel_features()` 必须保留全部键、行数、行序和 OHLCV。`build_panel_signals()` 可以
-返回完整 panel 或键保持投影，但仍须保留全部 `trade_date + stock_code` 行及顺序。横截面变换
-由 `cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
+`FeatureBatch` 的每列和 `SignalBatch.buy_raw/sell_raw` 必须是一维、长度等于 panel 行数的位置对齐
+数组。基础键、OHLCV 和框架列不可覆盖，共享可写底层数组会被拒绝。横截面变换由
+`cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
 
-在标准 rule/factor 路径中，上述两个 public hooks 由 `TemplateRuntime` 提供：单票作者 hook 只处理
-runtime 已按 `trade_date` 排序的单只证券 frame；需要 market rank/breadth 时，在
-`build_panel_feature_sources()` 中产生声明的单票源列（scaffold 会在其内提供
-`market_feature_sources()` 辅助函数）。专家 panel profile 直接处理完整 panel，并在
-`build_panel_features()` 中同时产生所有声明的 rank/aggregate/passthrough 源列，不再定义单票
-market-source hook。
+rule/factor profile 的单票公式由 batch helper 按 stock slice 执行，并直接写入一次分配的全 panel
+buffer；panel profile 直接读取 `PanelView`。两种 profile 最终都走同一个 `FeatureBatch`、
+`SignalBatch`、`SelectionBatch` 和 `QuoteStore` 执行链，不存在第二条运行时路径。
+
+`apply_guardrails(frame, buy_cond, sell_cond, sort_spec)` 只校验条件对齐、boolean-compatible 值和买入
+候选排序值，返回 `(buy_raw, sell_raw, frame)`；它不写 `direction` 或任何标准 signal 列。
+`compute_signal_batch()` 将该 tuple 写入一次分配的 panel buffer，之后的 finalization 完全属于框架。
+
+`ArtifactPolicy` 不是策略能力，也不能改变策略或组合执行。程序化 `run_backtest()` 调用可选择 `none`
+或 `full`：`none` 不物化报告 DataFrame，`full` 在组合完成后投影并写盘；两者共享同一
+`SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
 
 panel、single、fixed_rebalance 是互斥执行阶段。panel 和 `use_market_features` 策略固定读取
 `auto`、`parquet` 或 `summary_table` 的完整 panel；缺少 panel 或所需 hook 会在执行前失败，

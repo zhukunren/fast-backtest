@@ -6,7 +6,7 @@ Status: optional deep reference
 
 | 模式 | 必需入口 | 适用运行 |
 | --- | --- | --- |
-| `panel` | `build_panel_features(panel)`、`build_panel_signals(panel)` | `curve`、`assess` |
+| `panel` | `compute_features(PanelView)`、`compute_signals(PanelView)` | `curve`、`assess` |
 | `single` | `build_single_signals(frame)` | `single` |
 | `fixed_rebalance` | 无策略信号 hook | 声明式目标权重再平衡 |
 
@@ -14,11 +14,12 @@ Status: optional deep reference
 
 panel 是 `curve` / `assess` 的执行形状，不是唯一的作者输入形状：
 
-- 默认 `rule` / `factor`：从 `iterative_template.py` 开始，在单票 frame 上实现作者 hook，交给
-  `TemplateRuntime` 生成必需的 panel 入口。市场 rank/breadth 的单票 source 列由
-  `build_panel_feature_sources()` 产生；scaffold 可在其内提供 `market_feature_sources()` 辅助函数。
+- 默认 `rule` / `factor`：从 `iterative_template.py` 开始，在单票 frame 上实现作者公式，由
+  `compute_feature_batch()` / `compute_signal_batch()` 写入对齐数组。市场 rank/breadth 的单票
+  source 列由 `market_feature_sources()` 产生。
 - 专家 full-panel：只在需要整市场向量化或跨股票计算时使用 `scaffold --profile panel`，直接实现
-  `build_panel_features(panel)` 和 `build_panel_signals(panel)`；所有声明的市场 source 列在前者中产生。
+  `compute_features(PanelView) -> FeatureBatch` 和 `compute_signals(PanelView) -> SignalBatch`；所有声明的
+  市场 source 列在 feature batch 中产生。
 
 `template.py`、`factor_template.py` 和 `examples/` 是 `REFERENCE_ONLY` 公式型参考，不是默认模板；
 其中的公式、日期和章节边界都不限制真实策略实现。
@@ -28,17 +29,16 @@ panel 是 `curve` / `assess` 的执行形状，不是唯一的作者输入形状
 ```text
 完整行情 panel
 -> 声明的辅助数据
--> build_panel_features
+-> compute_features -> FeatureBatch
 -> market rank/breadth
 -> cross_section_transform_specs
--> build_panel_signals
--> signal processor / TopN / broker
+-> compute_signals -> SignalBatch
+-> framework finalization / precheck / TopN / broker
 ```
 
-直接 `build_panel_features` 必须保留所有 `trade_date + stock_code` 键行、行序和 OHLCV。市场 rank
-和 breadth 由完整 panel 计算；策略不要在单票 frame 中伪造横截面结果。`build_panel_signals`
-返回完整 panel 或键保持投影，并使用 `strategies.api.finalize_signals(panel, buy, sell)`。
-默认 `TemplateRuntime` 路径会自行完成 panel 装配和标准信号生成，普通作者不重写这些 wrapper。
+feature 和 signal batch 中的每个数组都必须与 sealed panel 等长，不得覆盖键、OHLCV 或框架列，
+也不得共享可写的基础存储。市场 rank 和 breadth 由完整 panel 计算；策略不要在单票 frame 中伪造
+横截面结果。策略返回 raw bool 意图，框架统一完成最终信号生成，普通作者不重写该阶段。
 
 ## Signal contract
 

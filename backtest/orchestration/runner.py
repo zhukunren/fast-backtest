@@ -7,15 +7,16 @@ import time
 from types import MappingProxyType
 from typing import Mapping
 
+import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_metric, log_warn
-from core.output_utils import should_write_outputs
 from strategies.protocol import StrategyLike
 
+from backtest.artifacts import ArtifactPolicy
 from backtest.context import BacktestContext, create_backtest_context
-from backtest.decisions import DecisionIdentity, MarketDataView, SignalDecision, SignalDecisionArtifacts
+from backtest.decisions import DecisionIdentity, SignalDecision, SignalDecisionArtifacts
 from backtest.engines import (
     EngineRequest,
     EngineRuntimeConfig,
@@ -48,21 +49,6 @@ from .signal_pipeline import SignalDecisionPipeline, validate_panel_signal_conte
 from .timing import StageTimer
 
 
-def _signal_artifacts(
-    pipeline: SignalPipelineResult,
-    *,
-    topn_segments: TradeSegmentsBuildResult | None = None,
-) -> SignalDecisionArtifacts:
-    return SignalDecisionArtifacts(
-        backtest_summary_df=pipeline.backtest_summary_df,
-        input_report_df=pipeline.signal_input_report_df,
-        selected_df=pipeline.topn_df,
-        candidate_df=pipeline.candidate_df,
-        daily_summary_df=pipeline.daily_summary_df,
-        topn_segments=topn_segments if topn_segments is not None else pipeline.trade_segments_result,
-    )
-
-
 def _execution_equity_curve(execution) -> pd.DataFrame | None:
     if isinstance(
         execution,
@@ -78,17 +64,12 @@ def _execution_trade_summary(execution) -> pd.DataFrame | None:
     return None
 
 
-def _build_assess_stock_scope(topn_df: pd.DataFrame) -> tuple[set[str] | None, int]:
-    if "stock_code" not in topn_df.columns:
+def _build_assess_stock_scope(selection, quote_store) -> tuple[set[str] | None, int]:
+    rows = np.asarray(selection.selected_rows, dtype=np.int64)
+    if not len(rows):
         return None, 0
-    codes: set[str] = set()
-    for raw_code in topn_df["stock_code"].tolist():
-        if pd.isna(raw_code):
-            continue
-        code = str(raw_code).strip()
-        if not code or code.casefold() in {"nan", "none", "null"}:
-            continue
-        codes.add(code)
+    stock_ids = np.unique(quote_store.index.stock_id_by_row[rows])
+    codes = {quote_store.stock_codes[int(stock_id)] for stock_id in stock_ids}
     return codes or None, len(codes)
 
 
@@ -108,7 +89,7 @@ class BacktestOrchestrator:
         self.engine_id = str(getattr(self.cfg.portfolio, "engine", "legacy") or "legacy").strip().lower()
         self.logger = ctx.logger
         self.output_root = Path(self.cfg.paths.signal_data).parent
-        self.write_outputs = should_write_outputs(self.cfg)
+        self.write_outputs = self.ctx.artifact_policy.writes_outputs
         self.timer = StageTimer(enabled=bool(self.cfg.run.profile_timing))
         self._engine_registration = None
         self._validate_route()
@@ -163,8 +144,127 @@ class BacktestOrchestrator:
                     result=result,
                     defer_publish=self.ctx.defer_artifact_publish,
                 )
+            result = replace(
+                result,
+                timings_sec=MappingProxyType(self.timer.times),
+                duration_sec=time.time() - started_at,
+            )
         self._print_timing_summary()
         return result
+
+    @staticmethod
+    def _quote_store(pipeline: SignalPipelineResult):
+        return pipeline.price_panel.quote_store(pipeline.column_store.columns)
+
+    @staticmethod
+    def _signal_stock_count(pipeline: SignalPipelineResult) -> int:
+        rows = np.asarray(pipeline.selection.buy_rows, dtype=np.int64)
+        if not len(rows):
+            return 0
+        stock_ids = pipeline.price_panel.index.stock_id_by_row[rows]
+        return int(len(np.unique(stock_ids)))
+
+    def _project_stock_results(self, pipeline: SignalPipelineResult) -> list[object]:
+        from backtest.metrics.engine_metrics import backtest_results
+        from backtest.panel_native import (
+            build_basic_stock_summaries,
+            project_selection_from_quotes,
+        )
+
+        selection = pipeline.selection
+        quote_store = self._quote_store(pipeline)
+        summaries = build_basic_stock_summaries(pipeline.price_panel, selection)
+        if not bool(self.cfg.run.compute_metrics):
+            return summaries
+
+        output: list[object] = []
+        for summary in summaries:
+            code = str(summary["stock_code"])
+            stock_slice = quote_store.stock_slice(code)
+            rows = np.arange(stock_slice.start, stock_slice.stop, dtype=np.int64)
+            price_frame = project_selection_from_quotes(
+                quote_store,
+                selection,
+                rows,
+            )
+            metrics, _trades, _equity = backtest_results(
+                price_frame,
+                initial_capital=1,
+                stock_code=None,
+                execution_policy=self.ctx.execution_policy,
+                return_details=False,
+                cfg=self.cfg,
+                trade_state_runtime=self.ctx.trade_state_runtime,
+            )
+            metrics.update(summary)
+            output.append(metrics)
+        return output
+
+    def _project_signal_artifacts(
+        self,
+        pipeline: SignalPipelineResult,
+        *,
+        topn_segments: TradeSegmentsBuildResult | None = None,
+    ) -> SignalDecisionArtifacts:
+        if not self.write_outputs:
+            return SignalDecisionArtifacts()
+
+        from backtest.panel_native import project_daily_summary, project_selection_frame
+
+        with self.timer.measure("decision_artifact_projection"):
+            stock_results = self._project_stock_results(pipeline)
+            if bool(self.cfg.run.compute_metrics):
+                self._print_backtest_summary_stats(stock_results)
+            candidate_factor = float(
+                getattr(self.cfg.run, "topn_candidate_factor", 1.0) or 1.0
+            )
+            return SignalDecisionArtifacts(
+                backtest_summary_df=(
+                    pd.DataFrame(stock_results) if stock_results else None
+                ),
+                selected_df=project_selection_frame(
+                    pipeline.price_panel,
+                    pipeline.column_store,
+                    pipeline.selection,
+                    pipeline.selection.selected_rows,
+                ),
+                candidate_df=(
+                    project_selection_frame(
+                        pipeline.price_panel,
+                        pipeline.column_store,
+                        pipeline.selection,
+                        pipeline.selection.candidate_rows,
+                    )
+                    if candidate_factor > 1.0
+                    else None
+                ),
+                daily_summary_df=project_daily_summary(
+                    pipeline.price_panel,
+                    pipeline.selection,
+                ),
+                topn_segments=topn_segments,
+            )
+
+    def _build_topn_artifact_segments(
+        self,
+        pipeline: SignalPipelineResult,
+    ) -> TradeSegmentsBuildResult | None:
+        if not (
+            self.write_outputs
+            and bool(self.cfg.run.build_topn_trade_segments_report)
+            and len(pipeline.selection.selected_rows)
+        ):
+            return None
+        from backtest.allocation.trade_extraction import build_all_trade_segments
+
+        with self.timer.measure("build_topn_trade_segments"):
+            return build_all_trade_segments(
+                pipeline.selection,
+                self._quote_store(pipeline),
+                execution_policy=self.ctx.execution_policy,
+                ctx=self.ctx,
+                trade_days=pipeline.trade_days,
+            )
 
     def _base_result(
         self,
@@ -206,6 +306,7 @@ class BacktestOrchestrator:
             end_time=self.end_time,
             strategy=self.ctx.strategy,
             execution_policy=self.ctx.execution_policy,
+            write_outputs=self.write_outputs,
             logger=self.logger,
         )
         count = 1 if isinstance(frame, pd.DataFrame) and not frame.empty else 0
@@ -247,16 +348,13 @@ class BacktestOrchestrator:
     def _run_curve(self) -> RunResult:
         with self.timer.measure("decision_build"):
             pipeline = self._run_signal_pipeline(
-                compute_metrics=bool(self.cfg.run.compute_metrics),
-                build_topn_segments=bool(self.cfg.run.build_topn_trade_segments_report),
                 no_signal_warning="本次回测未产生任何信号，跳过后续流程",
                 topn_empty_warning="Top10 信号为空，跳过组合净值计算",
                 log_empty_info=True,
             )
-            if self.cfg.run.compute_metrics:
-                self._print_backtest_summary_stats(pipeline.stock_results)
-            artifacts = _signal_artifacts(pipeline)
-            if pipeline.topn_df is None or pipeline.trade_days is None:
+            signal_stock_count = self._signal_stock_count(pipeline)
+            if not len(pipeline.selection.selected_rows):
+                artifacts = self._project_signal_artifacts(pipeline)
                 payload = CurvePayload(
                     engine_id=self.engine_id,
                     decision_artifacts=artifacts,
@@ -264,8 +362,11 @@ class BacktestOrchestrator:
                     metrics=None,
                     execution=None,
                 )
-                return self._base_result(payload=payload, signal_stock_count=len(pipeline.stock_results))
-            decision = self._signal_decision(pipeline, artifacts)
+                return self._base_result(
+                    payload=payload,
+                    signal_stock_count=signal_stock_count,
+                )
+            decision = self._signal_decision(pipeline)
 
         with self.timer.measure("engine_run"):
             engine_result = compose_engine(self.engine_id).run(self._engine_request(decision))
@@ -278,6 +379,11 @@ class BacktestOrchestrator:
             )
             self._maybe_plot(equity_curve)
             self._log_curve_metrics(metrics)
+            topn_segments = self._build_topn_artifact_segments(pipeline)
+            artifacts = self._project_signal_artifacts(
+                pipeline,
+                topn_segments=topn_segments,
+            )
             payload = CurvePayload(
                 engine_id=self.engine_id,
                 decision_artifacts=artifacts,
@@ -287,84 +393,85 @@ class BacktestOrchestrator:
             )
         return self._base_result(
             payload=payload,
-            signal_stock_count=len(pipeline.stock_results),
+            signal_stock_count=signal_stock_count,
             diagnostics=engine_result.diagnostics,
         )
 
     def _run_assess(self) -> RunResult:
-        pipeline = self._run_signal_pipeline(
-            compute_metrics=False,
-            build_topn_segments=False,
-            no_signal_warning="assess: 未产生任何信号，无法评估平均每笔收益率",
-            topn_empty_warning="assess: TopN 信号为空，无法评估平均每笔收益率",
-            log_empty_info=False,
-        )
-        artifacts = _signal_artifacts(pipeline)
-        if pipeline.topn_df is None or pipeline.trade_days is None:
+        with self.timer.measure("decision_build"):
+            pipeline = self._run_signal_pipeline(
+                no_signal_warning="assess: 未产生任何信号，无法评估平均每笔收益率",
+                topn_empty_warning="assess: TopN 信号为空，无法评估平均每笔收益率",
+                log_empty_info=False,
+            )
+            if not len(pipeline.selection.selected_rows):
+                payload = AssessPayload(
+                    engine_id=self.engine_id,
+                    summary_df=None,
+                    decision_artifacts=self._project_signal_artifacts(pipeline),
+                    execution=None,
+                )
+                return self._base_result(payload=payload, signal_stock_count=0)
+            decision = self._signal_decision(pipeline)
+
+        with self.timer.measure("engine_run"):
+            engine_result = compose_engine(self.engine_id).run(self._engine_request(decision))
+
+        with self.timer.measure("result_projection"):
+            topn_segments_df, topn_segments_summary_df = self._evaluate_topn_segments(pipeline)
+            topn_segments = TradeSegmentsBuildResult.from_frames(
+                topn_trade_segments_df=topn_segments_df,
+                topn_trade_segments_summary_df=topn_segments_summary_df,
+            )
+            artifacts = self._project_signal_artifacts(
+                pipeline,
+                topn_segments=topn_segments,
+            )
+            _assess_stock_codes, assess_stock_count = _build_assess_stock_scope(
+                pipeline.selection,
+                self._quote_store(pipeline),
+            )
+
+            from backtest.evaluation.assess import (
+                attach_topn_trade_segments_summary,
+                build_assess_summary_from_broker,
+                build_assess_summary_from_segments,
+            )
+
+            assessment_source = engine_result.assessment_source
+            if isinstance(assessment_source, SegmentAssessmentSource):
+                summary_df = build_assess_summary_from_segments(
+                    self.ctx,
+                    dict(assessment_source.trading_frames),
+                    assess_stock_count=assess_stock_count,
+                    accounting_mode=assessment_source.accounting_mode,
+                )
+            elif isinstance(assessment_source, LedgerAssessmentSource):
+                summary_df = build_assess_summary_from_broker(
+                    self.ctx,
+                    merged_df=assessment_source.equity_curve,
+                    assess_stock_count=assess_stock_count,
+                    fills_df=assessment_source.fills_df,
+                    risk_fills_df=assessment_source.risk_fills_df,
+                )
+            else:
+                raise DataValidationError(
+                    f"engine {engine_result.engine_id!r} did not provide an assessment source"
+                )
+            summary_df = attach_topn_trade_segments_summary(
+                summary_df,
+                topn_segments.topn_trade_segments_summary_df,
+            )
             payload = AssessPayload(
                 engine_id=self.engine_id,
-                summary_df=None,
+                summary_df=(
+                    summary_df
+                    if isinstance(summary_df, pd.DataFrame) and not summary_df.empty
+                    else None
+                ),
                 decision_artifacts=artifacts,
-                execution=None,
+                execution=engine_result.execution,
             )
-            return self._base_result(payload=payload, signal_stock_count=0)
-
-        topn_segments_df, topn_segments_summary_df = self._evaluate_topn_segments(pipeline)
-        topn_segments = TradeSegmentsBuildResult.from_frames(
-            all_trade_dates_df=(
-                pipeline.trade_segments_result.all_trade_dates_df
-                if pipeline.trade_segments_result is not None
-                else None
-            ),
-            report_df=(
-                pipeline.trade_segments_result.report_df
-                if pipeline.trade_segments_result is not None
-                else None
-            ),
-            topn_trade_segments_df=topn_segments_df,
-            topn_trade_segments_summary_df=topn_segments_summary_df,
-        )
-        artifacts = _signal_artifacts(pipeline, topn_segments=topn_segments)
-        decision = self._signal_decision(pipeline, artifacts)
-        engine_result = compose_engine(self.engine_id).run(self._engine_request(decision))
-        assess_stock_codes, assess_stock_count = _build_assess_stock_scope(pipeline.topn_df)
-
-        from backtest.evaluation.assess import (
-            attach_topn_trade_segments_summary,
-            build_assess_summary_from_broker,
-            build_assess_summary_from_segments,
-        )
-
-        assessment_source = engine_result.assessment_source
-        if isinstance(assessment_source, SegmentAssessmentSource):
-            summary_df = build_assess_summary_from_segments(
-                self.ctx,
-                dict(assessment_source.trading_frames),
-                assess_stock_count=assess_stock_count,
-                accounting_mode=assessment_source.accounting_mode,
-            )
-        elif isinstance(assessment_source, LedgerAssessmentSource):
-            summary_df = build_assess_summary_from_broker(
-                self.ctx,
-                merged_df=assessment_source.equity_curve,
-                assess_stock_count=assess_stock_count,
-                fills_df=assessment_source.fills_df,
-                risk_fills_df=assessment_source.risk_fills_df,
-            )
-        else:
-            raise DataValidationError(
-                f"engine {engine_result.engine_id!r} did not provide an assessment source"
-            )
-        summary_df = attach_topn_trade_segments_summary(
-            summary_df,
-            topn_segments.topn_trade_segments_summary_df,
-        )
-        payload = AssessPayload(
-            engine_id=self.engine_id,
-            summary_df=summary_df if isinstance(summary_df, pd.DataFrame) and not summary_df.empty else None,
-            decision_artifacts=artifacts,
-            execution=engine_result.execution,
-        )
         return self._base_result(
             payload=payload,
             signal_stock_count=assess_stock_count,
@@ -374,8 +481,6 @@ class BacktestOrchestrator:
     def _run_signal_pipeline(
         self,
         *,
-        compute_metrics: bool,
-        build_topn_segments: bool,
         no_signal_warning: str,
         topn_empty_warning: str,
         log_empty_info: bool,
@@ -387,8 +492,6 @@ class BacktestOrchestrator:
             timer=self.timer,
         )
         return pipeline.run(
-            compute_metrics=compute_metrics,
-            build_topn_trade_segments=build_topn_segments,
             no_signal_warning=no_signal_warning,
             topn_empty_warning=topn_empty_warning,
             log_empty_info=log_empty_info,
@@ -397,22 +500,15 @@ class BacktestOrchestrator:
     def _signal_decision(
         self,
         pipeline: SignalPipelineResult,
-        artifacts: SignalDecisionArtifacts,
     ) -> SignalDecision:
-        if pipeline.topn_df is None or pipeline.trade_days is None:
+        if not len(pipeline.selection.selected_rows):
             raise DataValidationError("SignalDecision requires selected signals and trade days")
-        market_data = MarketDataView.from_frames(
-            trade_days=pipeline.trade_days,
-            price_frames=pipeline.price_frames,
-        )
         source = type(self.ctx.strategy).__name__ if self.ctx.strategy is not None else "strategy"
         return SignalDecision(
             identity=DecisionIdentity(source=source),
-            selected_df=pipeline.topn_df,
-            candidate_df=pipeline.candidate_df,
-            market_data=market_data,
-            artifacts=artifacts,
-            stock_results=tuple(pipeline.stock_results),
+            selection=pipeline.selection,
+            quote_store=self._quote_store(pipeline),
+            trade_days=pipeline.trade_days,
         )
 
     def _engine_request(self, decision) -> EngineRequest:
@@ -432,9 +528,7 @@ class BacktestOrchestrator:
             decision=decision,
             execution_policy=self.ctx.execution_policy,
             risk_policy=self.ctx.risk_cfg,
-            market_data=decision.market_data,
             services=EngineServices(
-                runtime_cache=self.ctx.runtime_cache,
                 net_value_runtime=self.ctx.net_value_runtime,
                 logger=self.logger,
                 run_id=self.ctx.run_id,
@@ -450,8 +544,8 @@ class BacktestOrchestrator:
 
         try:
             return evaluate_topn_signal_trade_segments(
-                pipeline.topn_df,
-                price_frames=pipeline.price_frames,
+                pipeline.selection,
+                self._quote_store(pipeline),
                 execution_policy=self.ctx.execution_policy,
                 cfg=self.cfg,
                 logger=self.logger,
@@ -463,6 +557,8 @@ class BacktestOrchestrator:
 
     def _maybe_plot(self, equity_curve: pd.DataFrame | None) -> None:
         if not (
+            self.write_outputs
+            and
             bool(self.cfg.run.plot_net_value)
             and isinstance(equity_curve, pd.DataFrame)
             and not equity_curve.empty
@@ -555,8 +651,7 @@ def run_backtest(
     spec,
     execution_policy,
     risk_cfg,
-    runtime_cache=None,
-    price_cache=None,
+    artifact_policy: ArtifactPolicy | str = ArtifactPolicy.NONE,
     stock_code_list: list[str] | tuple[str, ...] | None = None,
     universe_resolution=None,
     strategy: StrategyLike | None = None,
@@ -571,8 +666,7 @@ def run_backtest(
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
-        runtime_cache=runtime_cache,
-        price_cache=price_cache,
+        artifact_policy=artifact_policy,
         stock_code_list=tuple(stock_code_list) if stock_code_list is not None else None,
         universe_resolution=universe_resolution,
         strategy=strategy,

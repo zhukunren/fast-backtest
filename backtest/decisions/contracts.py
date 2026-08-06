@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Mapping, TypeAlias
 
 import pandas as pd
 
 from backtest.pipeline_result import TradeSegmentsBuildResult
+from backtest.panel_native import QuoteStore, SelectionBatch
 
-DECISION_SCHEMA_VERSION = 2
+DECISION_SCHEMA_VERSION = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,28 +17,6 @@ class DecisionIdentity:
     source: str
     source_hash: str | None = None
     schema_version: int = DECISION_SCHEMA_VERSION
-
-
-@dataclass(frozen=True, slots=True)
-class MarketDataView:
-    trade_days: pd.DatetimeIndex
-    price_frames: Mapping[str, pd.DataFrame]
-
-    @classmethod
-    def from_frames(
-        cls,
-        *,
-        trade_days: pd.DatetimeIndex,
-        price_frames: Mapping[str, pd.DataFrame] | None,
-    ) -> MarketDataView:
-        ordered = {
-            str(code): frame
-            for code, frame in sorted((price_frames or {}).items(), key=lambda item: str(item[0]).casefold())
-        }
-        return cls(
-            trade_days=pd.DatetimeIndex(trade_days),
-            price_frames=MappingProxyType(ordered),
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,11 +38,9 @@ class TargetWeightDecisionArtifacts:
 @dataclass(frozen=True, slots=True)
 class SignalDecision:
     identity: DecisionIdentity
-    selected_df: pd.DataFrame
-    candidate_df: pd.DataFrame | None
-    market_data: MarketDataView
-    artifacts: SignalDecisionArtifacts
-    stock_results: tuple[object, ...] = ()
+    selection: SelectionBatch
+    quote_store: QuoteStore
+    trade_days: pd.DatetimeIndex
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +54,7 @@ class TargetWeightDecision:
     sell_price_col: str
     mark_price_col: str
     normalize_weights: bool
-    market_data: MarketDataView
+    quote_store: QuoteStore
     artifacts: TargetWeightDecisionArtifacts
 
 
@@ -89,7 +65,6 @@ __all__ = [
     "DECISION_SCHEMA_VERSION",
     "Decision",
     "DecisionIdentity",
-    "MarketDataView",
     "SignalDecision",
     "SignalDecisionArtifacts",
     "TargetWeightDecision",

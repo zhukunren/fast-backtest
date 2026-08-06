@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from core.execution_policy import ExecutionPolicy
     from strategies.spec import RiskControlSpec, StrategySpec
 
-from backtest.decisions import Decision, MarketDataView
+from backtest.decisions import Decision
 from backtest.result import ExecutionArtifacts
 
 
@@ -61,7 +61,6 @@ class EngineSpec:
 
 @dataclass(frozen=True, slots=True)
 class EngineServices:
-    runtime_cache: object | None
     net_value_runtime: object | None = None
     logger: Any = None
     run_id: str | None = None
@@ -91,7 +90,6 @@ class EngineRequest:
     decision: Decision
     execution_policy: ExecutionPolicy
     risk_policy: RiskControlSpec
-    market_data: MarketDataView
     services: EngineServices
 
 

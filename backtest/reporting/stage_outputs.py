@@ -7,7 +7,6 @@ from typing import Mapping
 import pandas as pd
 
 from core.logging import log_info
-from core.output_utils import should_write_outputs
 
 from backtest.artifacts.generation import ArtifactSource
 from backtest.result import (
@@ -115,7 +114,7 @@ def _fixed_source(path: Path, *, catalog_key: str) -> ArtifactSource:
 
 
 def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tuple[ArtifactSource, ...]:
-    if not should_write_outputs(cfg) or execution is None:
+    if execution is None:
         return ()
 
     written: list[ArtifactSource] = []

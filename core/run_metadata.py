@@ -357,7 +357,6 @@ def build_run_metadata(
     run_id: str,
     start_time: str | None = None,
     end_time: str | None = None,
-    fast_pipeline: bool | None = None,
     strategy_module: str | None = None,
     strategy_meta: Any | None = None,
     execution_policy: Any | None = None,
@@ -368,7 +367,6 @@ def build_run_metadata(
     meta_level = _run_meta_level()
     env_keys = [
         "STRATEGY_MODULE",
-        "FAST_PIPELINE",
         "CLEAR_OUTPUTS",
         "CLEAR_ALL_TABLES",
         "COMPUTE_METRICS",
@@ -468,7 +466,6 @@ def build_run_metadata(
         "backtest": {
             "start_time": start_time,
             "end_time": end_time,
-            "fast_pipeline": fast_pipeline,
             "offset_days": cfg.backtest.offset_days,
         },
         "config": _config_snapshot(cfg),

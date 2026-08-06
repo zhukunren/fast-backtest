@@ -88,7 +88,6 @@ def _build_env_overrides(
         "RETURN_DATE_WITH_RETURNS_DIR": str(isolated_output_root / "return_date_with_returns"),
         "NET_VALUE_UNIQUE_DATE_DIR": str(isolated_output_root / "net_value_unique_date"),
         "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
-        "FAST_PIPELINE": "1",
         "COMPUTE_METRICS": "1",
         "RUN_QUIET": "1",
         "PROFILE_TIMING": "1" if profile_timing else "0",
@@ -190,6 +189,7 @@ def run_offline_smoke_backtest(
     panel_source: str = "parquet",
     panel_path: Path | str | None = None,
     price_cache_mode: str = "none",
+    artifact_policy: str = "none",
 ) -> OfflineSmokeRun:
     setup_started = perf_counter()
     normalized_price_cache_mode = _normalize_price_cache_mode(price_cache_mode)
@@ -239,6 +239,7 @@ def run_offline_smoke_backtest(
                 stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
                 strategy_descriptor=descriptor,
                 strategy=strategy,
+                artifact_policy=artifact_policy,
             )
             return OfflineSmokeRun(
                 result=result,

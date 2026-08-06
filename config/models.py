@@ -41,7 +41,6 @@ class RunConfig:
     clear_all_tables: bool
     plot_net_value: bool
     compute_metrics: bool
-    fast_pipeline: bool
     build_topn_trade_segments_report: bool
     profile_timing: bool
     quiet: bool

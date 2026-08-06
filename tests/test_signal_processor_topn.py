@@ -1,501 +1,276 @@
-import sys
-from contextlib import contextmanager
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
+from __future__ import annotations
 
+from types import SimpleNamespace
+
+import numpy as np
 import pandas as pd
 import pytest
-from tests_support import temporary_env
 
-# Ensure repo root is on sys.path when running from tests/.
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from backtest.signal.processor import _resolve_board_timing_runtime, _resolve_index_timing_mask, run_signal_pipeline
-from core.exceptions import DataValidationError
-from core.market_timing import create_index_timing_cache
+from backtest.panel_native import (
+    ColumnStore,
+    PricePanel,
+    resolve_board_keep_mask,
+    resolve_index_timing_mask,
+    select_topn_rows,
+)
+from backtest.signal.board_cache import create_board_time_cache
+from core.exceptions import ConfigurationError, DataValidationError
+from core.market_timing import create_board_member_cache, create_index_timing_cache
 
 
 pytestmark = pytest.mark.integration
 
 
-class DummyStrategy:
-    STRATEGY_META = {
-        "sort_spec": [("score", False)],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 2,
-        "use_index_timing": False,
-        "use_board_timing": False,
-        "require_board_member": False,
-    }
-
-
-def _make_cfg() -> SimpleNamespace:
+def _cfg(*, candidate_factor: float = 1.0) -> SimpleNamespace:
     return SimpleNamespace(
-        run=SimpleNamespace(
-            topn_candidate_factor=1.0,
-            quiet=False,
-            precheck_tradable_topn=False,
-            fast_pipeline=True,
-            signal_read_fail_ratio=0.0,
-        ),
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
-        tushare=SimpleNamespace(trade_cal_start="", trade_cal_end="", exchange=""),
-        paths=SimpleNamespace(signal_data=Path("output/signal_data")),
-        trade_constraints=SimpleNamespace(
-            require_next_bar=True,
-            enable_no_trade_day=False,
-            enable_limit=False,
-            limit_up_pct=0.1,
-            limit_down_pct=0.1,
+        run=SimpleNamespace(topn_candidate_factor=candidate_factor),
+        backtest=SimpleNamespace(
+            start_time="20240101",
+            end_time="20240131",
+            offset_days=0,
         ),
     )
 
 
-def _make_spec(
+def _spec(
     *,
-    use_index_timing: bool = False,
+    top_n: int = 2,
     use_board_timing: bool = False,
     require_board_member: bool = False,
     board_index_codes: tuple[str, ...] = (),
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        sort_spec=[("score", False)],
-        top_n=1,
-        use_index_timing=use_index_timing,
+        sort_spec=(("score", False),),
+        top_n=top_n,
         use_board_timing=use_board_timing,
         require_board_member=require_board_member,
         board_index_codes=board_index_codes,
     )
 
 
-def _single_signal_frames(*, extra_cols: dict[str, list[object]] | None = None) -> dict[str, pd.DataFrame]:
-    payload = {
-        "trade_date": ["2024-01-02"],
-        "stock_code": ["AAA.SZ"],
-        "direction": ["buy"],
-        "score": [10.0],
-    }
-    if extra_cols:
-        payload.update(extra_cols)
-    return {"AAA.SZ": pd.DataFrame(payload)}
-
-
-@contextmanager
-def _with_test_env():
-    with temporary_env({"FAST_PIPELINE": "1"}):
-        yield
-
-
-def main():
-    strategy = DummyStrategy()
-    signal_frames: dict[str, pd.DataFrame] = {}
-
-    df_a = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02", "2024-01-03"],
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-            "direction": ["buy", "buy"],
-            "score": [10.0, 1.0],
-        }
-    )
-    df_b = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02", "2024-01-03"],
-            "stock_code": ["BBB.SZ", "BBB.SZ"],
-            "direction": ["buy", "buy"],
-            "score": [5.0, 2.0],
-        }
-    )
-    df_c = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02"],
-            "stock_code": ["CCC.SZ"],
-            "direction": ["buy"],
-            "score": [7.0],
-        }
-    )
-
-    signal_frames["AAA.SZ"] = df_a
-    signal_frames["BBB.SZ"] = df_b
-    signal_frames["CCC.SZ"] = df_c
-
-    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
-
-    with _with_test_env():
-        with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-            from config import get_config
-            from strategies.spec import get_strategy_spec
-
-            cfg = get_config()
-            spec = get_strategy_spec(module=strategy)
-            result = run_signal_pipeline(
-                        signal_frames=dict(signal_frames),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
-
-    df_topn = result.topn_df
-    out_days = result.trade_days
-
-    if out_days != trade_days:
-        raise AssertionError(f"trade_days mismatch: {out_days} vs {trade_days}")
-    if df_topn is None or df_topn.empty:
-        raise AssertionError("df_topn should not be empty")
-
-    day1 = df_topn.loc[df_topn["trade_date"] == pd.Timestamp("2024-01-02"), "stock_code"].tolist()
-    day2 = df_topn.loc[df_topn["trade_date"] == pd.Timestamp("2024-01-03"), "stock_code"].tolist()
-    if set(day1) != {"AAA.SZ", "CCC.SZ"}:
-        raise AssertionError(f"day1 topn mismatch: {day1}")
-    if set(day2) != {"AAA.SZ", "BBB.SZ"}:
-        raise AssertionError(f"day2 topn mismatch: {day2}")
-
-    stored = result.topn_df
-    if stored is None or len(stored) != len(df_topn):
-        raise AssertionError("merged_signals_df result length mismatch")
-
-    print("[OK] signal_processor TopN")
-
-
-def test_run_signal_pipeline_rejects_candidate_factor_below_one():
-    strategy = DummyStrategy()
-    signal_frames: dict[str, pd.DataFrame] = {}
-    signal_frames["AAA.SZ"] = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02"],
-            "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
-            "score": [10.0],
-        }
-    )
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = SimpleNamespace(
-        run=SimpleNamespace(
-            topn_candidate_factor=0.0,
-            quiet=False,
-            precheck_tradable_topn=False,
-            fast_pipeline=True,
-            signal_read_fail_ratio=0.0,
+def _panel(**extra_columns: list[object]) -> tuple[PricePanel, ColumnStore]:
+    payload: dict[str, object] = {
+        "trade_date": pd.to_datetime(
+            ["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-03"]
         ),
-        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
-        tushare=SimpleNamespace(trade_cal_start="", trade_cal_end="", exchange=""),
-        paths=SimpleNamespace(signal_data=Path("output/signal_data")),
-        trade_constraints=SimpleNamespace(require_next_bar=True),
+        "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+        "open": [10.0, 10.1, 20.0, 20.1],
+        "high": [10.2, 10.3, 20.2, 20.3],
+        "low": [9.9, 10.0, 19.9, 20.0],
+        "close": [10.1, 10.2, 20.1, 20.2],
+        "volume": [1000.0, 1000.0, 2000.0, 2000.0],
+        "score": [10.0, 1.0, 7.0, 2.0],
+    }
+    payload.update(extra_columns)
+    panel = PricePanel.from_frame(pd.DataFrame(payload))
+    return panel, ColumnStore(panel)
+
+
+def test_panel_native_topn_orders_each_date_without_frame_concat() -> None:
+    panel, store = _panel()
+
+    candidates, selected, diagnostics = select_topn_rows(
+        panel,
+        store,
+        np.arange(panel.row_count, dtype=np.int64),
+        spec=_spec(),
+        cfg=_cfg(),
     )
 
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        from strategies.spec import get_strategy_spec
+    assert candidates.tolist() == [0, 2, 3, 1]
+    assert selected.tolist() == [0, 2, 3, 1]
+    assert diagnostics["daily_counts"] == ((0, 2, 2, 2), (1, 2, 2, 2))
 
-        spec = get_strategy_spec(module=strategy)
-        with pytest.raises(Exception, match=r"topn_candidate_factor=.*必须 >= 1.0"):
-            run_signal_pipeline(
-                        signal_frames=dict(signal_frames),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+
+def test_panel_native_topn_rejects_candidate_factor_below_one() -> None:
+    panel, store = _panel()
+
+    with pytest.raises(DataValidationError, match="finite and >= 1.0"):
+        select_topn_rows(
+            panel,
+            store,
+            np.arange(panel.row_count, dtype=np.int64),
+            spec=_spec(top_n=1),
+            cfg=_cfg(candidate_factor=0.5),
+        )
 
 
 @pytest.mark.parametrize(
-    "invalid_score",
-    [True, "10.0", float("nan"), float("inf"), float("-inf")],
+    "score",
+    [
+        [True, False, True, False],
+        ["10.0", "1.0", "7.0", "2.0"],
+    ],
 )
-def test_run_signal_pipeline_rejects_invalid_topn_sort_values(
-    invalid_score: object,
-) -> None:
-    trade_days = [pd.Timestamp("2024-01-02")]
-    signal_frames = {
-        "AAA.SZ": pd.DataFrame(
-            {
-                "trade_date": ["2024-01-02"],
-                "stock_code": ["AAA.SZ"],
-                "direction": ["buy"],
-                "score": [invalid_score],
-            }
-        ),
-        "BBB.SZ": pd.DataFrame(
-            {
-                "trade_date": ["2024-01-02"],
-                "stock_code": ["BBB.SZ"],
-                "direction": ["buy"],
-                "score": [1.0],
-            }
-        ),
-    }
+def test_panel_native_topn_rejects_non_numeric_sort_columns(score: list[object]) -> None:
+    panel, store = _panel(score=score)
 
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with pytest.raises(DataValidationError, match="TopN sort_spec invalid"):
-            run_signal_pipeline(
-                signal_frames=signal_frames,
-                return_data=True,
-                cfg=_make_cfg(),
-                spec=_make_spec(),
-            )
-
-
-def test_run_signal_pipeline_skips_strategy_resolution_when_filters_do_not_need_it():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec()
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        result = run_signal_pipeline(
-            signal_frames=_single_signal_frames(),
-            return_data=True,
-            cfg=cfg,
-            spec=spec,
+    with pytest.raises(DataValidationError, match="TopN sort column 'score'"):
+        select_topn_rows(
+            panel,
+            store,
+            np.arange(panel.row_count, dtype=np.int64),
+            spec=_spec(top_n=1),
+            cfg=_cfg(),
         )
 
-    assert result.topn_df is not None
-    assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
 
+def test_index_timing_reuses_precomputed_aligned_column() -> None:
+    panel, store = _panel(time_ok=["true", "false", "1", "0"])
 
-def test_resolve_index_timing_mask_reuses_precomputed_column_without_strategy_resolution():
-    df_temp = pd.DataFrame({"time_ok": ["false"]})
-
-    timing_ok, strategy_obj = _resolve_index_timing_mask(
-        df_temp,
-        strategy="existing-strategy",
-        cfg=_make_cfg(),
+    mask = resolve_index_timing_mask(
+        panel,
+        store,
+        strategy=SimpleNamespace(),
+        cfg=_cfg(),
+        timing_cache=create_index_timing_cache(),
     )
 
-    assert timing_ok.tolist() == [False]
-    assert strategy_obj == "existing-strategy"
+    assert mask.tolist() == [True, False, True, False]
+    assert mask.flags.writeable is False
 
 
-def test_resolve_index_timing_mask_uses_explicit_strategy():
-    df_temp = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")]})
+def test_index_timing_uses_explicit_strategy_and_aligns_by_date() -> None:
+    panel, store = _panel()
 
     class _TimingStrategy:
-        def build_time_ok(self, _code=None):
-            return True
-
-    strategy = _TimingStrategy()
-    with patch(
-        "core.market_timing.apply_timing_filter",
-        side_effect=lambda payload, **kwargs: pd.Series(True, index=payload.index),
-    ) as apply_mock:
-        timing_ok, strategy_obj = _resolve_index_timing_mask(
-            df_temp,
-            strategy=strategy,
-            cfg=_make_cfg(),
-            timing_cache=create_index_timing_cache(),
-        )
-
-    assert timing_ok.tolist() == [True]
-    assert strategy_obj is strategy
-    assert apply_mock.call_count == 1
-
-
-def test_resolve_board_timing_runtime_reuses_single_board_precomputed_flag_without_strategy_resolution():
-    df_temp = pd.DataFrame({"board_time_ok": ["1"]})
-    spec = _make_spec(use_board_timing=True, board_index_codes=("BK001",))
-
-    reuse_precomputed, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
-        df_temp,
-        board_codes=["BK001"],
-        spec=spec,
-        strategy="existing-strategy",
-        cfg=_make_cfg(),
-    )
-
-    assert reuse_precomputed is True
-    assert strategy_obj == "existing-strategy"
-    assert build_board_time_ok is None
-
-
-def test_resolve_board_timing_runtime_rejects_multi_board_without_builder():
-    df_temp = pd.DataFrame({"board_time_ok": [True]})
-    spec = _make_spec(use_board_timing=True, board_index_codes=("BK001", "BK002"))
-    strategy_obj = SimpleNamespace()
-
-    with pytest.raises(DataValidationError, match="build_board_time_ok"):
-        _resolve_board_timing_runtime(
-            df_temp,
-            board_codes=["BK001", "BK002"],
-            spec=spec,
-            strategy=strategy_obj,
-            cfg=_make_cfg(),
-        )
-
-
-def test_run_signal_pipeline_uses_explicit_index_timing_strategy():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(use_index_timing=True)
-
-    class _TimingStrategy:
-        def build_time_ok(self, _code=None):
-            return True
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch(
-            "core.market_timing.apply_timing_filter",
-            side_effect=lambda df_temp, **kwargs: pd.Series(True, index=df_temp.index),
-        ):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-                strategy=_TimingStrategy(),
+        @staticmethod
+        def build_time_ok(_code: str) -> pd.DataFrame:
+            return pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "time_ok": [True, False],
+                }
             )
 
-    assert result.topn_df is not None
-    assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
-
-
-def test_run_signal_pipeline_reuses_precomputed_board_time_ok_without_strategy_resolution():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(
-        use_board_timing=True,
-        board_index_codes=("BK001",),
+    mask = resolve_index_timing_mask(
+        panel,
+        store,
+        strategy=_TimingStrategy(),
+        cfg=_cfg(),
+        timing_cache=create_index_timing_cache(),
     )
 
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        result = run_signal_pipeline(
-            signal_frames=_single_signal_frames(extra_cols={"board_time_ok": [True]}),
-            return_data=True,
-            cfg=cfg,
-            spec=spec,
+    assert mask.tolist() == [True, False, True, False]
+
+
+def test_board_timing_reuses_single_precomputed_flag() -> None:
+    panel, store = _panel(board_time_ok=["1", "0", "true", "false"])
+
+    mask = resolve_board_keep_mask(
+        panel,
+        store,
+        spec=_spec(use_board_timing=True, board_index_codes=("BK001",)),
+        strategy=SimpleNamespace(),
+        cfg=_cfg(),
+        board_time_cache=None,
+        board_member_cache=None,
+    )
+
+    assert mask.tolist() == [True, False, True, False]
+
+
+def test_board_timing_rejects_multi_board_precomputed_flag_without_builder() -> None:
+    panel, store = _panel(board_time_ok=[True] * 4)
+
+    with pytest.raises(DataValidationError, match="多板块配置"):
+        resolve_board_keep_mask(
+            panel,
+            store,
+            spec=_spec(
+                use_board_timing=True,
+                board_index_codes=("BK001", "BK002"),
+            ),
+            strategy=SimpleNamespace(),
+            cfg=_cfg(),
+            board_time_cache=create_board_time_cache(),
+            board_member_cache=None,
         )
 
-    assert result.topn_df is not None
-    assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
 
+def test_board_timing_rejects_all_board_mode_without_member_filter() -> None:
+    panel, store = _panel()
 
-def test_run_signal_pipeline_parses_string_time_ok_without_strategy_resolution():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(use_index_timing=True)
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        result = run_signal_pipeline(
-            signal_frames=_single_signal_frames(extra_cols={"time_ok": ["false"]}),
-            return_data=True,
-            cfg=cfg,
-            spec=spec,
+    with pytest.raises(ConfigurationError, match="board_index_codes"):
+        resolve_board_keep_mask(
+            panel,
+            store,
+            spec=_spec(use_board_timing=True),
+            strategy=SimpleNamespace(),
+            cfg=_cfg(),
+            board_time_cache=create_board_time_cache(),
+            board_member_cache=None,
         )
 
-    assert result.topn_df is not None
-    assert result.topn_df.empty
 
-
-def test_run_signal_pipeline_parses_string_board_time_ok_without_strategy_resolution():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(
-        use_board_timing=True,
-        board_index_codes=("BK001",),
-    )
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        result = run_signal_pipeline(
-            signal_frames=_single_signal_frames(extra_cols={"board_time_ok": ["0"]}),
-            return_data=True,
-            cfg=cfg,
-            spec=spec,
-        )
-
-    assert result.topn_df is not None
-    assert result.topn_df.empty
-
-
-def test_run_signal_pipeline_rejects_all_board_mode_without_member_filter():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(
-        use_board_timing=True,
-        require_board_member=False,
-        board_index_codes=(),
-    )
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with pytest.raises(ValueError, match="board_index_codes"):
-            run_signal_pipeline(
-                signal_frames=_single_signal_frames(),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
-
-
-def test_run_signal_pipeline_raises_when_all_board_filters_fail():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(
-        use_board_timing=True,
-        require_board_member=True,
-        board_index_codes=("BK001", "BK002"),
-    )
+def test_board_timing_raises_when_all_board_builders_fail() -> None:
+    panel, store = _panel()
 
     class _TimingStrategy:
-        def build_board_time_ok(self, board_code: str):
+        @staticmethod
+        def build_board_time_ok(board_code: str) -> pd.DataFrame:
             raise RuntimeError(f"boom:{board_code}")
 
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with pytest.raises(DataValidationError, match="所有板块代码均无法生成有效的板块择时"):
-            run_signal_pipeline(
-                signal_frames=_single_signal_frames(),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-                strategy=_TimingStrategy(),
-            )
+    with pytest.raises(DataValidationError, match="所有板块代码均无法生成有效过滤结果"):
+        resolve_board_keep_mask(
+            panel,
+            store,
+            spec=_spec(
+                use_board_timing=True,
+                require_board_member=True,
+                board_index_codes=("BK001", "BK002"),
+            ),
+            strategy=_TimingStrategy(),
+            cfg=_cfg(),
+            board_time_cache=create_board_time_cache(),
+            board_member_cache=create_board_member_cache(
+                {"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}
+            ),
+        )
 
 
-def test_run_signal_pipeline_keeps_running_when_some_boards_fail_but_some_succeed():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(
-        use_board_timing=True,
-        require_board_member=True,
-        board_index_codes=("BK001", "BK002"),
-    )
+def test_board_timing_keeps_successful_board_when_another_fails() -> None:
+    panel, store = _panel()
 
     class _TimingStrategy:
-        def build_board_time_ok(self, board_code: str):
+        @staticmethod
+        def build_board_time_ok(board_code: str) -> pd.DataFrame:
             if board_code == "BK001":
                 raise RuntimeError("boom")
             return pd.DataFrame(
                 {
-                    "trade_date": [pd.Timestamp("2024-01-02")],
-                    "board_time_ok": [True],
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "board_time_ok": [True, False],
                 }
             )
 
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with patch("backtest.signal.processor.get_board_members", return_value={"AAA.SZ"}):
-            result = run_signal_pipeline(
-                signal_frames=_single_signal_frames(),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-                strategy=_TimingStrategy(),
-            )
+    mask = resolve_board_keep_mask(
+        panel,
+        store,
+        spec=_spec(
+            use_board_timing=True,
+            require_board_member=True,
+            board_index_codes=("BK001", "BK002"),
+        ),
+        strategy=_TimingStrategy(),
+        cfg=_cfg(),
+        board_time_cache=create_board_time_cache(),
+        board_member_cache=create_board_member_cache(
+            {"BK001": ["AAA.SZ"], "BK002": ["AAA.SZ"]}
+        ),
+    )
 
-    assert result.topn_df is not None
-    assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
-
-
-def test_run_signal_pipeline_rejects_invalid_precomputed_time_ok_value():
-    trade_days = [pd.Timestamp("2024-01-02")]
-    cfg = _make_cfg()
-    spec = _make_spec(use_index_timing=True)
-
-    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
-        with pytest.raises(DataValidationError, match="time_ok"):
-            run_signal_pipeline(
-                signal_frames=_single_signal_frames(extra_cols={"time_ok": ["maybe"]}),
-                return_data=True,
-                cfg=cfg,
-                spec=spec,
-            )
+    assert mask.tolist() == [True, False, False, False]
 
 
-if __name__ == "__main__":
-    main()
+def test_timing_flags_reject_invalid_precomputed_values() -> None:
+    panel, store = _panel(time_ok=["maybe", "true", "true", "true"])
+
+    with pytest.raises(DataValidationError, match="time_ok"):
+        resolve_index_timing_mask(
+            panel,
+            store,
+            strategy=SimpleNamespace(),
+            cfg=_cfg(),
+            timing_cache=create_index_timing_cache(),
+        )

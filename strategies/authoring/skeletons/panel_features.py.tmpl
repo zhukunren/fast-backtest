@@ -1,12 +1,8 @@
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    out = panel.copy()
-    # Work on the complete panel. Before grouped time-series operations, use a
-    # stable stock_code/trade_date sort and restore the original key order.
-    # Also produce every source column declared by market_rank_specs,
-    # market_aggregate_specs, and market_feature_passthrough_cols here.
+def _compute_features(panel: PanelView) -> FeatureBatch:
+    # Read immutable aligned arrays with panel.column(). Use stock_id_by_row for
+    # grouped time-series work and return only newly owned feature columns.
     # <editable id="panel_features">
     raise NotImplementedError(
-        "__REQUIRED__: add causal panel features without changing keys, rows, order, or prices"
+        "__REQUIRED__: return causal aligned feature arrays without changing the panel"
     )
     # </editable>
-    return out

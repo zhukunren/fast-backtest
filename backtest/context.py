@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING
 
-from core.caching.runtime_cache import create_runtime_cache
 from core.run_metadata import create_run_id
 
 if TYPE_CHECKING:
@@ -16,7 +15,7 @@ if TYPE_CHECKING:
     from config.models import AppConfig
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
-    from core.caching.runtime_cache import RuntimeCache
+    from backtest.artifacts import ArtifactPolicy
     from strategies.protocol import StrategyLike
     from strategies.descriptor import LoadedStrategyDescriptor
     from strategies.point_in_time import StrategyDataInputs
@@ -32,14 +31,13 @@ class BacktestContext:
     spec: StrategySpec | None
     execution_policy: ExecutionPolicy
     risk_cfg: RiskControlSpec | None
-    runtime_cache: RuntimeCache
+    artifact_policy: ArtifactPolicy
     timing_cache: IndexTimingCache
     board_member_cache: BoardMemberCache
     board_time_cache: BoardTimeCache
     trade_state_runtime: TradeStateRuntime
     trade_calendar_cache: TradeCalendarCache
     net_value_runtime: NetValueRuntime
-    price_cache: object | None = None
     stock_code_list: tuple[str, ...] | None = None
     universe_resolution: UniverseResolution | None = None
     strategy: StrategyLike | None = None
@@ -49,25 +47,19 @@ class BacktestContext:
     run_id: str | None = None
     defer_artifact_publish: bool = False
 
-    @property
-    def fast_pipeline(self) -> bool:
-        return bool(self.cfg.run.fast_pipeline)
-
-
 def create_backtest_context(
     *,
     cfg: AppConfig,
     spec: StrategySpec | None,
     execution_policy: ExecutionPolicy,
     risk_cfg: RiskControlSpec | None = None,
-    runtime_cache: RuntimeCache | None = None,
+    artifact_policy: ArtifactPolicy | str = "none",
     timing_cache: IndexTimingCache | None = None,
     board_member_cache: BoardMemberCache | None = None,
     board_time_cache: BoardTimeCache | None = None,
     trade_state_runtime: TradeStateRuntime | None = None,
     trade_calendar_cache: TradeCalendarCache | None = None,
     net_value_runtime: NetValueRuntime | None = None,
-    price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
     universe_resolution: UniverseResolution | None = None,
     strategy: StrategyLike | None = None,
@@ -84,13 +76,14 @@ def create_backtest_context(
     from data.trade_calendar import create_trade_calendar_cache
     from data.timing_readers import create_board_member_cache
 
-    resolved_runtime_cache = runtime_cache if runtime_cache is not None else create_runtime_cache()
+    from backtest.artifacts import ArtifactPolicy
+
     return BacktestContext(
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
-        runtime_cache=resolved_runtime_cache,
+        artifact_policy=ArtifactPolicy.coerce(artifact_policy),
         timing_cache=timing_cache if timing_cache is not None else create_index_timing_cache(),
         board_member_cache=board_member_cache if board_member_cache is not None else create_board_member_cache(),
         board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
@@ -101,7 +94,6 @@ def create_backtest_context(
             trade_calendar_cache if trade_calendar_cache is not None else create_trade_calendar_cache()
         ),
         net_value_runtime=net_value_runtime if net_value_runtime is not None else create_net_value_runtime(),
-        price_cache=price_cache,
         stock_code_list=stock_code_list,
         universe_resolution=universe_resolution,
         strategy=strategy,

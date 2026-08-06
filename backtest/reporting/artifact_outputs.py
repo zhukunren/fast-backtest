@@ -9,7 +9,6 @@ import pandas as pd
 
 from core.artifact_schema import MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
 from core.logging import log_info
-from core.output_utils import should_write_outputs
 
 from backtest.artifacts.generation import ArtifactSource
 from backtest.decisions import SignalDecisionArtifacts
@@ -242,7 +241,7 @@ def _ordered_unique_sources(sources: list[ArtifactSource]) -> tuple[ArtifactSour
 
 
 def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource, ...]:
-    if not should_write_outputs(cfg) or not isinstance(result, RunResult):
+    if not isinstance(result, RunResult):
         return ()
     written: list[ArtifactSource] = []
     payload = result.payload

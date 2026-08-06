@@ -27,7 +27,6 @@ from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from tests_support.run_result_factory import curve_result
 from config import apply_config_overrides, get_config
-from core.caching.runtime_cache import create_runtime_cache
 
 
 pytestmark = pytest.mark.integration
@@ -50,7 +49,6 @@ def _make_ctx(tmp_path: Path):
         ),
         start_ts=time.time() - 1,
         run_id="diag_run",
-        runtime_cache=create_runtime_cache(),
         output_root=tmp_path,
         run_meta_dir=tmp_path / "run_meta",
         logger=logging.getLogger("test_application_diagnostics"),
@@ -184,7 +182,7 @@ def test_multi_start_rerun_cfg_disables_nested_diagnostics(tmp_path: Path) -> No
 
     assert rerun_cfg.run.clear_outputs is False
     assert rerun_cfg.run.compute_metrics is False
-    assert rerun_cfg.run.fast_pipeline is True
+    assert not hasattr(rerun_cfg.run, "fast_pipeline")
     assert rerun_cfg.run.quiet is True
     assert rerun_cfg.diagnostics.enabled is False
     assert rerun_cfg.diagnostics.multi_start_enabled is False

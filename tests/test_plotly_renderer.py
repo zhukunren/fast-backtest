@@ -68,3 +68,15 @@ def test_show_plotly_figure_swallows_show_errors():
     assert renderer == "browser"
     mocked.assert_called_once_with("browser")
     fig.show.assert_called_once_with()
+
+
+def test_show_plotly_figure_skips_display_when_headless(monkeypatch):
+    fig = Mock()
+    monkeypatch.setenv("PLOTLY_SHOW", "0")
+
+    with patch("backtest.netvalue.plot.configure_plotly_renderer", return_value="json") as mocked:
+        renderer = show_plotly_figure(fig)
+
+    assert renderer == "json"
+    mocked.assert_called_once_with("browser")
+    fig.show.assert_not_called()

@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.market_rank import (
-    attach_market_rank_columns_to_panel,
-    build_market_rank_store_from_feature_panel,
-)
+from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_market_features
 from strategies.authoring import (
     capability_payload,
     check_strategy_path,
@@ -65,8 +62,12 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
     assert [item["id"] for item in payload["capabilities"]] == list(capability_ids)
 
     combined = repr(payload)
-    assert "build_panel_features" in combined
-    assert "build_panel_signals" in combined
+    assert "compute_features" in combined
+    assert "compute_signals" in combined
+    assert "FeatureBatch" in combined
+    assert "SignalBatch" in combined
+    assert "build_panel_features" not in combined
+    assert "build_panel_signals" not in combined
     assert "build_market_features" not in combined
     assert "panel.use_signal_hook" not in combined
     assert "stock_feature_engine" not in combined
@@ -115,21 +116,25 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
     source = path.read_text(encoding="utf-8")
 
     assert result["manifest"]["profile"] == profile
+    assert result["manifest"]["registry_version"] == "2.0"
+    assert "'strategy_contract_version': '2.0'" in source
     assert "'execution_mode': 'panel'" in source
-    assert "def build_panel_features(" in source
-    assert "def build_panel_signals(" in source
+    assert "class Strategy(BaseStrategy):" in source
+    assert "def compute_features(" in source
+    assert "def compute_signals(" in source
     assert "trade_function" not in source
     assert "build_market_features" not in source
+    assert "create_template_runtime" not in source
+    assert "create_strategy_class" not in source
+    assert "_RUNTIME" not in source
     if profile == "panel":
-        assert "_RUNTIME" not in source
         assert "market_feature_sources" not in source
         assert "stock_feature_engine" not in source
-        assert "Strategy = create_strategy_class(" in source
-        assert "build_panel_feature_sources=" not in source
+        assert "return _compute_features(panel)" in source
+        assert "return _compute_signals(panel)" in source
     else:
-        assert "_RUNTIME = create_template_runtime(" in source
-        assert "build_panel_feature_sources=" in source
-        assert "Strategy = _RUNTIME.create_strategy_class(" in source
+        assert "compute_feature_batch(" in source
+        assert "compute_signal_batch(" in source
     compile(source, str(path), "exec")
 
 
@@ -217,17 +222,25 @@ def _execute_scaffold(source: str, *, module_name: str) -> dict[str, object]:
 
 def _rank_completed_features(
     namespace: dict[str, object],
-    features: pd.DataFrame,
-) -> pd.DataFrame:
+    frame: pd.DataFrame,
+) -> tuple[pd.DataFrame, ColumnStore]:
     meta = namespace["STRATEGY_META"]
-    spec = get_strategy_spec(module=SimpleNamespace(STRATEGY_META=meta))
-    store = build_market_rank_store_from_feature_panel(
-        feature_panel=features,
-        stock_code_list=["000001.SZ", "000002.SZ"],
+    strategy_type = namespace["Strategy"]
+    spec = get_strategy_spec(module=strategy_type)
+    normalized = frame.sort_values(
+        ["stock_code", "trade_date"],
+        kind="mergesort",
+    ).reset_index(drop=True)
+    panel = PricePanel.from_frame(normalized)
+    store = ColumnStore(panel)
+    strategy = strategy_type()
+    store.register_features(strategy.compute_features(PanelView(panel, store)))
+    apply_market_features(
+        panel,
+        store,
         spec=spec,
     )
-    assert store is not None
-    return attach_market_rank_columns_to_panel(features, rank_store=store)
+    return panel.quote_store(store.columns).to_frame(), store
 
 
 def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> None:
@@ -235,38 +248,45 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
     source = scaffold_module._render_strategy("candidate_panel_rank", "panel", capabilities)
     source = source.replace(
         '''    raise NotImplementedError(
-        "__REQUIRED__: add causal panel features without changing keys, rows, order, or prices"
+        "__REQUIRED__: return causal aligned feature arrays without changing the panel"
     )''',
-        '''    out["alpha"] = pd.to_numeric(out["close"], errors="coerce")''',
+        '''    return FeatureBatch(
+        columns={"alpha": np.asarray(panel.column("close"), dtype=float).copy()}
+    )''',
     ).replace(
         '''    raise NotImplementedError(
-        "__REQUIRED__: define aligned buy_cond, sell_cond, and candidate_priority"
+        "__REQUIRED__: return aligned raw buy/sell arrays and candidate-priority columns"
     )''',
-        '''    buy_cond = out["alpha_rank"].eq(1)
-    sell_cond = pd.Series(False, index=out.index, dtype=bool)
-    candidate_priority = -out["alpha_rank"]''',
+        '''    rank = np.asarray(panel.column("alpha_rank"), dtype=float)
+    return SignalBatch(
+        buy_raw=rank == 1,
+        sell_raw=np.zeros(panel.row_count, dtype=bool),
+        columns={"candidate_priority": -rank.copy()},
+    )''',
     )
     namespace = _execute_scaffold(source, module_name="candidate_panel_rank")
     strategy = namespace["Strategy"]()
     panel = _market_rank_panel().sample(frac=1.0, random_state=20260805).reset_index(drop=True)
-    expected_keys = panel.loc[:, ["trade_date", "stock_code"]]
+    expected_keys = panel.sort_values(
+        ["stock_code", "trade_date"],
+        kind="mergesort",
+    ).reset_index(drop=True).loc[:, ["trade_date", "stock_code"]]
 
-    features = strategy.build_panel_features(panel)
-    ranked = _rank_completed_features(namespace, features)
-    signals = strategy.build_panel_signals(ranked)
+    ranked, store = _rank_completed_features(namespace, panel)
+    price_panel = PricePanel.from_frame(ranked.loc[:, list(_market_rank_panel().columns)])
+    signal_store = ColumnStore(price_panel)
+    for name in ("alpha", "alpha_rank", "alpha_pct_rank", "alpha_rank_count"):
+        signal_store.register(name, ranked[name].to_numpy(copy=True), owner="test")
+    signals = strategy.compute_signals(PanelView(price_panel, signal_store))
 
     pd.testing.assert_frame_equal(
-        features.loc[:, ["trade_date", "stock_code"]],
+        ranked.loc[:, ["trade_date", "stock_code"]],
         expected_keys,
     )
-    pd.testing.assert_frame_equal(
-        signals.loc[:, ["trade_date", "stock_code"]],
-        expected_keys,
-    )
-    assert "alpha" in features.columns
+    assert "alpha" in store.names
     assert set(ranked["alpha_rank"]) == {1, 2}
-    assert signals.loc[signals["alpha_rank"].eq(1), "buy_signal_raw"].all()
-    assert not signals.loc[signals["alpha_rank"].eq(2), "buy_signal_raw"].any()
+    assert signals.buy_raw[ranked["alpha_rank"].eq(1).to_numpy()].all()
+    assert not signals.buy_raw[ranked["alpha_rank"].eq(2).to_numpy()].any()
 
 
 @pytest.mark.parametrize("profile", ["rule", "factor"])
@@ -293,17 +313,15 @@ def test_adapter_profiles_execute_per_stock_market_sources_before_rank(
         "    return df.copy()",
     )
     namespace = _execute_scaffold(source, module_name=f"candidate_{profile}_rank")
-    strategy = namespace["Strategy"]()
-
-    features = strategy.build_panel_features(_market_rank_panel())
-    ranked = _rank_completed_features(namespace, features)
+    ranked, store = _rank_completed_features(namespace, _market_rank_panel())
 
     assert "market_feature_sources" in source
-    assert "build_panel_feature_sources=" in source
-    assert features.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {
+    assert "compute_feature_batch(" in source
+    assert ranked.groupby("stock_code", sort=False)["alpha"].count().to_dict() == {
         "000001.SZ": 2,
         "000002.SZ": 2,
     }
+    assert "alpha" in store.names
     assert set(ranked["alpha_rank"]) == {1, 2}
 
 

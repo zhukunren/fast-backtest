@@ -117,7 +117,6 @@ def test_run_one_preserves_result_and_cleanup_when_logger_close_raises(tmp_path)
             "tools.multi_strategy_backtest.load_strategy_descriptor",
             side_effect=ValueError("load failed"),
         ),
-        patch("tools.multi_strategy_backtest.clear_runtime_cache") as clear_cache,
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,
     ):
         result = run_one(
@@ -132,7 +131,6 @@ def test_run_one_preserves_result_and_cleanup_when_logger_close_raises(tmp_path)
     assert result.status == "load_failed"
     assert result.error == "load failed"
     close_logger.assert_called_once_with(owned_logger)
-    clear_cache.assert_called_once()
     remove_path.assert_called_once_with(out_root)
 
 
@@ -159,7 +157,6 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
         ) as close_logger,
         patch("tools.multi_strategy_backtest.load_strategy_descriptor", return_value=descriptor),
         patch("tools.multi_strategy_backtest.run_backtest", return_value=_InvalidResult()),
-        patch("tools.multi_strategy_backtest.clear_runtime_cache") as clear_cache,
         patch("tools.multi_strategy_backtest._remove_path") as remove_path,
     ):
         with pytest.raises(ValueError, match="invalid result payload"):
@@ -173,5 +170,4 @@ def test_run_one_does_not_mask_unhandled_error_when_logger_close_raises(tmp_path
             )
 
     close_logger.assert_called_once_with(owned_logger)
-    clear_cache.assert_called_once()
     remove_path.assert_called_once_with(out_root)

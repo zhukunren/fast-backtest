@@ -160,16 +160,18 @@ def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(mon
     lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert lines == [
         run_curated_regression.format_curated_command("debt"),
+        run_curated_regression.format_curated_command("llm_authoring"),
         run_curated_regression.format_curated_command("research_trust"),
         run_curated_regression.format_curated_command("audit"),
         run_curated_regression.format_curated_command("maintainability"),
         run_curated_regression.format_curated_command("perf"),
         run_curated_regression.format_curated_command("hotpath"),
     ]
-    assert "tests/test_strategy_validation_service.py" in lines[1]
-    assert "tools/data_quality_audit.py" in lines[2]
-    assert "tools/audit_maintainability.py" in lines[3]
-    assert "tools/hotpath_smoke.py" in lines[5]
+    assert "tools/llm_authoring_gate.py" in lines[1]
+    assert "tests/test_strategy_validation_service.py" in lines[2]
+    assert "tools/data_quality_audit.py" in lines[3]
+    assert "tools/audit_maintainability.py" in lines[4]
+    assert "tools/hotpath_smoke.py" in lines[6]
 
 
 def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) -> None:

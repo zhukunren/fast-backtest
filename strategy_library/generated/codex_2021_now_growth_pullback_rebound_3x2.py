@@ -4,7 +4,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import PANEL_SORTED_ATTR, create_strategy_class, finalize_signals
+from strategies.api import PANEL_SORTED_ATTR
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_panel_utils import (
     date_level_frame,
     group_rolling_mean,
@@ -14,6 +17,7 @@ from strategy_library.generated._codex_2021_now_panel_utils import (
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_growth_pullback_rebound_3x2",
     "hypothesis": (
         "Moderate growth-board leaders can continue when market-wide opening gaps, "
@@ -118,7 +122,7 @@ def _safe_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     return ratio.replace([np.inf, -np.inf], np.nan)
 
 
-def _build_panel_features_core(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = prepare_panel(panel)
     grouped = out.groupby("stock_code", sort=False)
     close = out["close"]
@@ -222,8 +226,8 @@ def _build_raw_signal_conditions(
     return buy_cond, sell_cond
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    out = _build_panel_features_core(panel)
+def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+    out = _compute_panel_formula_features(panel)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
     out["mf_gap"] = out["gap_pct"]
     out["mf_intraday_ret"] = out["intraday_ret"]
@@ -232,7 +236,9 @@ def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
         "ret_1",
         "ret_20",
@@ -244,18 +250,34 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "close_pos",
     }
     if not required.issubset(panel.columns):
-        panel = build_panel_features(panel)
+        panel = _compute_stock_features(panel)
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond, sell_cond = _build_raw_signal_conditions(out)
-    result = finalize_signals(out, buy_cond.fillna(False), sell_cond.fillna(False))
-    return restore_panel_order(result, source_marked_sorted=source_marked_sorted)
+    out["__panel_buy_raw__"] = buy_cond.fillna(False).to_numpy(
+        dtype=bool,
+        copy=False,
+    )
+    out["__panel_sell_raw__"] = sell_cond.fillna(False).to_numpy(
+        dtype=bool,
+        copy=False,
+    )
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

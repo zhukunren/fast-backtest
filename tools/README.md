@@ -29,6 +29,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
+- `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个 Codex 策略命令、结构化
+  backtest 工具产物和 offline 引擎链，防止未来版本降低 LLM 策略生产能力。
 
 ```powershell
 python tools/audit_full_release.py
@@ -42,7 +44,9 @@ python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
+python tools/run_curated_regression.py --group llm_authoring
 python tools/run_curated_regression.py --group gate --dry-run
+python tools/llm_authoring_gate.py
 ```
 
 固定 TopN 只在本地数据可用时加入 final evidence；执行和校验开关必须配对：
@@ -67,7 +71,8 @@ python tools/manage_artifact_generations.py --output-root output activate <gener
 ```
 
 direct run 的 inspector scope 为 `run_result_only`，完整 application session 为 `session_complete`。
-`FAST_PIPELINE=1` 不发布 result generation；`run_log`/`run_events` 是 `external_append_only`，不受
+`ArtifactPolicy.NONE` 不物化或发布 result generation；`ArtifactPolicy.FULL` 在组合执行后投影并发布。
+`run_log`/`run_events` 是 `external_append_only`，不受
 immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作为真实 release rollback drill
 的替代证据。Web 固定路径 cache 仍待 D4 integration/full rebuild。
 
@@ -105,7 +110,9 @@ python tools/smoke_remote_install.py --version 0.1.0a1
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
-- `tools/benchmark_panel_fastpath.py`：真实回测 panel fast path 对比。
+- `tools/benchmark_v1_panel_native.py`：固定输入 hash、canonical financial digest schema v1、首差异报告、
+  candidate wall/RSS 和独立 clean-worktree 正式配对 A/B。
+- `tools/benchmark_panel_fastpath.py`：旧的探索性 panel profile；不构成本轮 breaking refactor 正式证据。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
 
@@ -116,10 +123,28 @@ python tools/hotpath_smoke.py --update-baseline  # 仅在明确重冻结完整 c
 python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
 python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
-python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500
+python tools/benchmark_v1_panel_native.py verify-inputs
+python tools/benchmark_v1_panel_native.py candidate --cases P0 --warmups 0 --repeats 1
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```
+
+`candidate` 永远写出 `formal_eligible=false`，只验证当前实现、阶段计时、完整子进程树 peak RSS 和 digest
+生成。正式协议固定 P1-P5，默认每边预热 3 次并采集 15 个交替顺序 pair；两个路径必须是独立 clean
+worktree，任一 dirty 状态、输入/source hash 变化或 digest 差异都会 fail closed：
+
+```powershell
+python tools/benchmark_v1_panel_native.py paired `
+  --baseline-worktree <baseline-clean-worktree> `
+  --candidate-worktree <candidate-clean-worktree>
+python tools/benchmark_v1_panel_native.py compare-digests `
+  --baseline <baseline-manifest.json> `
+  --candidate <candidate-manifest.json>
+```
+
+固定输入位于 `tools/benchmarks/v1_panel_native/`。正式验收阈值、计时边界和 bootstrap 定义见
+`docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节；单次
+candidate 或 smoke 不能替代该协议。
 
 CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普通用户安装仍使用 `requirements.txt`/`pyproject.toml` 的兼容下界；复现 CI 时追加 `-c constraints-ci.txt`。
 
@@ -137,6 +162,7 @@ python tools/build_panel_parquet.py --db stock_data --verify
 python tools/build_panel_parquet.py --workers 4 --verify
 python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --dry-run
 python tools/data_quality_audit.py --target local-source
+python tools/data_quality_audit.py --target panel-native-storage
 python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 python tools/data_quality_audit.py --target point-in-time --input data/factors.csv --available-at-col available_at
 ```
@@ -170,7 +196,7 @@ $env:MYSQL_PASSWORD="..."
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
 - `tools/multi_strategy_backtest.py`：多策略顺序回测。
-- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
+- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找主流程、compare 结果及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
 python tools/codex_strategy.py fields
@@ -199,10 +225,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 普通 OHLCV 策略直接从 `strategies/templates/iterative_template.py` 开始并运行固定 backtest，不要求
 先执行上面的 fields、capabilities、scaffold 或独立 check。rule/factor scaffold 生成单票作者 hook，
-由 `TemplateRuntime` 适配 panel 执行；panel scaffold 生成 direct full-panel hooks。两种 profile 选择的
-是输入形状和装配方式，不是算法白名单。市场 rank/breadth 在 rule/factor profile 中由单票
-`build_panel_feature_sources()` 生成 source 列（scaffold 在其内提供 `market_feature_sources()`
-辅助函数），在 panel profile 中则直接由 `build_panel_features(panel)` 生成。
+由 batch helper 写入 panel-native 数组；panel scaffold 直接生成 `PanelView -> FeatureBatch/SignalBatch`
+hooks。三种 profile 选择的是作者输入形状和装配方式，不是算法白名单。市场 rank/breadth 在
+rule/factor profile 中由 `market_feature_sources()` 生成因果 source 列，在 panel profile 中由
+`compute_features(panel)` 生成，最终都进入同一执行链。
 
 `capabilities --runtime v1` 会返回每项能力对标准 V1 的可用状态和原因，`--available-only` 只过滤
 runtime 不可执行项，不保证数据源完整。scaffold 默认拒绝标准 V1 不可用的能力；仅为 schema 或

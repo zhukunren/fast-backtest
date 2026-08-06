@@ -26,7 +26,6 @@ from backtest.artifacts import (
     stage_artifact_generation,
 )
 from config import get_config
-from core.caching.runtime_cache import create_runtime_cache
 from strategies.spec import RiskControlSpec, StrategySpec
 from core.universe import UniverseResolution, UniverseSpec
 from tools.inspect_run_artifacts import inspect_artifact_generation, inspect_run_artifacts
@@ -83,7 +82,6 @@ def _ctx(tmp_path: Path, *, strategy_file: Path | None = None):
             net_value_unique_date=net_value_dir,
         ),
         strategy=replace(cfg.strategy, module=strategy_module),
-        run=replace(cfg.run, fast_pipeline=True),
         diagnostics=replace(cfg.diagnostics, enabled=True, multi_start_enabled=False),
         transaction_cost=replace(cfg.transaction_cost, enable=False),
     )
@@ -91,7 +89,6 @@ def _ctx(tmp_path: Path, *, strategy_file: Path | None = None):
         cfg=cfg,
         start_ts=time.time() - 1.0,
         run_id="run_protocol_test",
-        runtime_cache=create_runtime_cache(),
         output_root=output_root,
         run_meta_dir=output_root / "run_meta",
         tag_log_path=output_root / "logs" / "backtest_run_protocol_test.log",

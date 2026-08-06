@@ -14,7 +14,12 @@ from core.constants import (
 )
 
 
-def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
+def validate_sort_spec_columns(
+    df: pd.DataFrame,
+    sort_spec: object,
+    *,
+    candidate_mask: pd.Series | None = None,
+) -> None:
     """Validate sort columns and finite real values on buy-candidate rows."""
     if sort_spec is None:
         raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
@@ -48,17 +53,26 @@ def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
     if missing:
         raise ValueError(f"sort_spec columns missing: {missing}")
 
-    candidate_mask = pd.Series(True, index=df.index, dtype=bool)
-    if SIGNAL_COL_DIRECTION in df.columns:
-        candidate_mask = (
+    if candidate_mask is not None:
+        if not isinstance(candidate_mask, pd.Series):
+            raise ValueError("candidate_mask must be a pandas Series")
+        if not candidate_mask.index.equals(df.index):
+            raise ValueError("candidate_mask index must exactly match the DataFrame index")
+        if not pd.api.types.is_bool_dtype(candidate_mask.dtype):
+            raise ValueError("candidate_mask must have boolean dtype")
+        validated_candidate_mask = candidate_mask.fillna(False).astype(bool)
+    elif SIGNAL_COL_DIRECTION in df.columns:
+        validated_candidate_mask = (
             df[SIGNAL_COL_DIRECTION]
             .eq(DIRECTION_BUY)
             .fillna(False)
             .astype(bool)
         )
+    else:
+        validated_candidate_mask = pd.Series(True, index=df.index, dtype=bool)
 
     for col in cols:
-        values = df.loc[candidate_mask, col]
+        values = df.loc[validated_candidate_mask, col]
         if values.empty:
             continue
         if (

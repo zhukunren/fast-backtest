@@ -6,7 +6,13 @@ import json
 import pandas as pd
 import pytest
 
-from tools.check_topn_slice import _build_slice, _resolve_input_path, build_slice_report, main
+from tools.check_topn_slice import (
+    _build_slice,
+    _candidate_default_paths,
+    _resolve_input_path,
+    build_slice_report,
+    main,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -77,6 +83,46 @@ def test_resolve_input_path_uses_compare_results_fallback_when_primary_missing(t
     )
 
     assert _resolve_input_path(None) == compare_current
+
+
+def test_default_paths_discover_sorted_multi_strategy_comparison_outputs(
+    tmp_path,
+    monkeypatch,
+):
+    first = (
+        tmp_path
+        / "output"
+        / "tools"
+        / "a_compare"
+        / "current"
+        / "strategies"
+        / "z_strategy"
+        / "signal_data"
+        / "merged_signals.csv"
+    )
+    second = (
+        tmp_path
+        / "output"
+        / "tools"
+        / "z_compare"
+        / "current"
+        / "strategies"
+        / "a_strategy"
+        / "signal_data"
+        / "merged_signals.csv"
+    )
+    for path in (second, first):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("trade_date,stock_code\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    discovered = [
+        path
+        for path in _candidate_default_paths()
+        if path.parts[:2] == ("output", "tools")
+    ]
+
+    assert discovered == [first.relative_to(tmp_path), second.relative_to(tmp_path)]
 
 
 def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, monkeypatch):

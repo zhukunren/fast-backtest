@@ -108,14 +108,17 @@ def test_apply_guardrails_only_validates_sort_values_on_buy_candidates() -> None
     frame = _frame(2)
     frame["score"] = [float("nan"), 1.0]
 
-    out = apply_guardrails(
+    buy_raw, sell_raw, out = apply_guardrails(
         frame,
         pd.Series([False, True], index=frame.index),
         pd.Series(False, index=frame.index),
         ["-score"],
     )
 
-    assert out["direction"].tolist() == ["", "buy"]
+    assert buy_raw.tolist() == [False, True]
+    assert sell_raw.tolist() == [False, False]
+    assert out is frame
+    assert not {"direction", "buy_signal_raw", "sell_signal_raw"} & set(out.columns)
 
 
 def test_apply_guardrails_rejects_stock_code_as_sort_priority() -> None:

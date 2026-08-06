@@ -7,8 +7,14 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import pandas as pd
 
+from backtest.panel_native import (
+    ColumnStore,
+    PanelView,
+    PricePanel,
+    apply_cross_section_transforms,
+    apply_market_features,
+)
 from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
-from strategies.cross_section import apply_cross_section_transforms
 from strategies.point_in_time import StrategyDataInputs, apply_declared_data_inputs
 
 if TYPE_CHECKING:
@@ -60,6 +66,13 @@ class BehavioralReport:
         }
 
 
+@dataclass(slots=True)
+class _PanelProbeState:
+    panel: PricePanel
+    store: ColumnStore
+    features: pd.DataFrame
+
+
 def _reset(strategy: object) -> None:
     reset = getattr(strategy, "reset_runtime_state", None)
     if callable(reset):
@@ -71,6 +84,32 @@ def _canonical(frame: pd.DataFrame) -> pd.DataFrame:
     if not keys:
         return frame.reset_index(drop=True)
     return frame.sort_values(keys, kind="mergesort").reset_index(drop=True)
+
+
+def _normalized_panel(frame: pd.DataFrame) -> pd.DataFrame:
+    out = frame.copy(deep=True)
+    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise")
+    return _canonical(out)
+
+
+def _project_panel_state(
+    panel: PricePanel,
+    store: ColumnStore,
+    *,
+    buy_raw: object | None = None,
+    sell_raw: object | None = None,
+) -> pd.DataFrame:
+    columns: dict[str, object] = {
+        "trade_date": panel.index.trade_dates,
+        "stock_code": panel.stock_code_by_row,
+    }
+    columns.update(store.columns)
+    if buy_raw is not None:
+        columns["buy_raw"] = buy_raw
+    if sell_raw is not None:
+        columns["sell_raw"] = sell_raw
+    return pd.DataFrame(columns)
 
 
 def _assert_equal(left: pd.DataFrame, right: pd.DataFrame) -> None:
@@ -101,8 +140,6 @@ def probe_strategy_behavior(
     descriptor: LoadedStrategyDescriptor,
     inputs: BehavioralProbeInputs,
 ) -> BehavioralReport:
-    from strategies.panel import validate_panel_feature_output, validate_panel_signal_output
-
     strategy = descriptor.strategy
     checks: list[BehavioralCheck] = []
     mode = str(
@@ -166,8 +203,8 @@ def probe_strategy_behavior(
         ),
     )
     prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
-    feature_hook = getattr(strategy, "build_panel_features", None)
-    signal_hook = getattr(strategy, "build_panel_signals", None)
+    feature_hook = getattr(strategy, "compute_features", None)
+    signal_hook = getattr(strategy, "compute_signals", None)
     if prepared_panel is None or not callable(feature_hook):
         checks.append(BehavioralCheck("panel_features_contract", "fail", "hook is not callable"))
         return BehavioralReport(tuple(checks))
@@ -175,33 +212,61 @@ def probe_strategy_behavior(
         checks.append(BehavioralCheck("panel_signals_contract", "fail", "hook is not callable"))
         return BehavioralReport(tuple(checks))
 
-    def run_features(frame: pd.DataFrame) -> pd.DataFrame:
+    def run_features(frame: pd.DataFrame) -> _PanelProbeState:
         _reset(strategy)
-        return validate_panel_feature_output(frame, feature_hook(frame.copy(deep=True)))
+        price_panel = PricePanel.from_frame(_normalized_panel(frame))
+        store = ColumnStore(price_panel)
+        store.register_features(feature_hook(PanelView(price_panel, store)))
+        if bool(getattr(descriptor.spec, "use_market_features", False)):
+            apply_market_features(price_panel, store, spec=descriptor.spec)
+        if descriptor.advanced.cross_section_transforms:
+            apply_cross_section_transforms(
+                price_panel,
+                store,
+                descriptor.advanced.cross_section_transforms,
+            )
+        return _PanelProbeState(
+            panel=price_panel,
+            store=store,
+            features=_project_panel_state(price_panel, store),
+        )
 
     feature_result = _record(checks, "panel_features_contract", lambda: run_features(prepared_panel))
-    if not isinstance(feature_result, pd.DataFrame):
+    if not isinstance(feature_result, _PanelProbeState):
         return BehavioralReport(tuple(checks))
-    prepared_panel = feature_result
-    if descriptor.advanced.cross_section_transforms:
-        transformed = _record(
-            checks,
+    checks.append(
+        BehavioralCheck(
             "cross_section_contract",
-            lambda: apply_cross_section_transforms(
-                prepared_panel, descriptor.advanced.cross_section_transforms
-            ),
+            "pass" if descriptor.advanced.cross_section_transforms else "skipped",
         )
-        prepared_panel = transformed if isinstance(transformed, pd.DataFrame) else None
-    else:
-        checks.append(BehavioralCheck("cross_section_contract", "skipped"))
+    )
+
+    def finish_signals(state: _PanelProbeState) -> pd.DataFrame:
+        buy_raw, sell_raw = state.store.register_signals(
+            signal_hook(PanelView(state.panel, state.store))
+        )
+        return _project_panel_state(
+            state.panel,
+            state.store,
+            buy_raw=buy_raw,
+            sell_raw=sell_raw,
+        )
 
     def run_signals(frame: pd.DataFrame) -> pd.DataFrame:
-        _reset(strategy)
-        return validate_panel_signal_output(frame, signal_hook(frame.copy(deep=True)))
+        return finish_signals(run_features(frame))
 
-    result = _record(checks, "panel_signals_contract", lambda: run_signals(prepared_panel))
+    result = _record(checks, "panel_signals_contract", lambda: finish_signals(feature_result))
     if isinstance(result, pd.DataFrame):
         _record(checks, "panel_signals_repeatability", lambda: _assert_equal(result, run_signals(prepared_panel)))
+        if inputs.check_order_invariance:
+            shuffled = prepared_panel.sample(frac=1.0, random_state=20260727).reset_index(drop=True)
+            _record(
+                checks,
+                "panel_signal_order_invariance",
+                lambda: _assert_equal(_canonical(result), _canonical(run_signals(shuffled))),
+            )
+        else:
+            checks.append(BehavioralCheck("panel_signal_order_invariance", "skipped"))
     checks.append(BehavioralCheck("single_signal_contract", "skipped"))
     return BehavioralReport(tuple(checks))
 

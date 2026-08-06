@@ -11,7 +11,16 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import create_template_runtime
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    build_board_time_ok as _build_board_time_ok,
+    build_index_time_ok,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 
 # 最小 metadata 合同：
@@ -26,6 +35,7 @@ from strategies.api import create_template_runtime
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "name": "codex_iterative_strategy",
     "required_fields": [
@@ -72,7 +82,7 @@ STRATEGY_LIMITS: dict[str, int] = {}
 # - trade_date 是无缺失的 pandas datetime 类型；stock_code 是非空证券代码。
 # - open/high/low/close/volume 是无缺失数值列；还可能包含 price_columns 请求的额外行情列。
 #
-# build_strategy_signals 返回：
+# _compute_stock_signals 返回：
 # - buy_cond：bool Series，index 必须完全等于 out.index；True 仅表示进入买入候选。
 # - sell_cond：bool Series，index 必须完全等于 out.index；True 仅表示退出意图。
 # - out：与输入保持相同行数、trade_date/stock_code 键值、行序和原始 OHLCV，可新增派生列。
@@ -82,7 +92,7 @@ STRATEGY_LIMITS: dict[str, int] = {}
 # 必须显式按 stock_code/trade_date 稳定排序并遵循对应公共协议。
 
 
-def build_strategy_signals(
+def _compute_stock_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """生成对齐的买入候选、退出意图和候选优先级；当前中性实现不产生任何信号。"""
@@ -93,7 +103,7 @@ def build_strategy_signals(
     return buy_cond, sell_cond, out
 
 
-def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     """返回相同键行和 metadata 声明的市场特征源。
 
     输入仍是单只股票日线，不是完整市场截面。输出必须保持全部 trade_date/stock_code 键行及
@@ -123,37 +133,35 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 # 框架装配：回测引擎调用下列入口。普通策略只修改上方作者 hooks，不应在策略逻辑中主动调用、
 # 复制或重写这些 wrapper、交易状态机或 guardrail。
-_RUNTIME = create_template_runtime(
-    strategy_meta=STRATEGY_META,
-    build_signal_frame=build_strategy_signals,
-    build_panel_feature_sources=build_panel_feature_sources,
-    build_index_timing_signal=build_index_timing_signal,
-    build_board_timing_signal=build_board_timing_signal,
-)
-
-
-def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_features(df)
-
-
-def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_signals(df)
-
-
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_time_ok(stock_code)
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
+    )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
+    return _build_board_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
 
 
-Strategy = _RUNTIME.create_strategy_class(
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)
+    build_board_time_ok = staticmethod(build_board_time_ok)

@@ -17,7 +17,6 @@ from config import (
     get_session_config,
     session_config_scope,
 )
-from core.caching.runtime_cache import create_runtime_cache
 from tests_support.run_result_factory import vectorized_execution
 from web import library_curves, run_config
 
@@ -34,7 +33,7 @@ _OUTPUT_PATHS = (
 
 def _output_cfg(base_cfg, root: Path, *, clear_outputs: bool = False):
     overrides = run_config.build_library_run_overrides(
-        {"run.fast_pipeline": "0"},
+        {},
         output_root=root,
     )
     overrides["run.clear_outputs"] = clear_outputs
@@ -156,7 +155,6 @@ def test_web_output_overrides_claim_all_session_directories(tmp_path: Path) -> N
     batch_overrides = run_config.build_batch_run_overrides(
         "strategy_library.builtin.demo",
         output_root=tmp_path,
-        fast_pipeline=False,
     )
     library_overrides = run_config.build_library_run_overrides(
         {},
@@ -166,8 +164,8 @@ def test_web_output_overrides_claim_all_session_directories(tmp_path: Path) -> N
     assert run_config.build_output_path_overrides(tmp_path) == expected
     assert expected.items() <= batch_overrides.items()
     assert expected.items() <= library_overrides.items()
-    assert batch_overrides["run.fast_pipeline"] is False
-    assert library_overrides["run.fast_pipeline"] is True
+    assert "run.fast_pipeline" not in batch_overrides
+    assert "run.fast_pipeline" not in library_overrides
 
 
 def test_clear_outputs_only_removes_fixed_files_owned_by_one_session(tmp_path: Path) -> None:
@@ -198,7 +196,6 @@ def test_clear_outputs_only_removes_fixed_files_owned_by_one_session(tmp_path: P
     RuntimeBootstrapService().clear_outputs_if_needed(
         SimpleNamespace(
             cfg=alpha_cfg,
-            runtime_cache=create_runtime_cache(),
             raw_print=lambda *_args, **_kwargs: None,
         )
     )

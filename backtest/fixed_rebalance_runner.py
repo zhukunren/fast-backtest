@@ -16,10 +16,10 @@ from core.exceptions import DataValidationError
 
 from .decisions import (
     DecisionIdentity,
-    MarketDataView,
     TargetWeightDecision,
     TargetWeightDecisionArtifacts,
 )
+from backtest.panel_native import PricePanel, QuoteStore
 
 
 def _coerce_weight_mapping(payload: Mapping[object, object]) -> dict[str, float]:
@@ -113,17 +113,20 @@ def parse_fixed_rebalance_dates(raw: object) -> tuple[str, ...]:
     return tuple(str(item).strip() for item in payload if str(item).strip())
 
 
-def load_fixed_rebalance_price_frames(
+def load_fixed_rebalance_quote_store(
     codes: list[str],
     *,
     cfg,
     symbol_type: str,
-    start_date: str,
-    end_date: str,
-) -> dict[str, pd.DataFrame]:
+    start_date: str | None,
+    end_date: str | None,
+) -> QuoteStore:
     from data.market_data import preload_ohlcv_frames
 
-    requested = [str(code).strip().upper() for code in codes if str(code).strip()]
+    requested = sorted(
+        {str(code).strip().upper() for code in codes if str(code).strip()},
+        key=str.casefold,
+    )
     frames = preload_ohlcv_frames(
         requested,
         symbol_type=symbol_type,
@@ -137,7 +140,20 @@ def load_fixed_rebalance_price_frames(
     missing = [code for code in requested if code not in by_code or by_code[code] is None or by_code[code].empty]
     if missing:
         raise DataValidationError(f"fixed_rebalance missing price data: {missing}")
-    return {code: by_code[code] for code in requested}
+    normalized_frames: list[pd.DataFrame] = []
+    for code in requested:
+        frame = by_code[code].copy()
+        if "stock_code" not in frame.columns:
+            frame["stock_code"] = code
+        else:
+            frame["stock_code"] = code
+        normalized_frames.append(frame)
+    from data.market_panel import _normalize_panel_frame
+
+    panel_frame = _normalize_panel_frame(
+        pd.concat(normalized_frames, ignore_index=True)
+    )
+    return PricePanel.from_frame(panel_frame).quote_store()
 
 
 def build_target_weight_decision(
@@ -157,22 +173,14 @@ def build_target_weight_decision(
     if symbol_type not in {"stock", "index", "etf"}:
         raise DataValidationError(f"fixed_rebalance.symbol_type must be stock/index/etf, got {symbol_type!r}")
 
-    price_frames = load_fixed_rebalance_price_frames(
-        list(weights),
+    quote_store = load_fixed_rebalance_quote_store(
+        sorted(weights, key=str.casefold),
         cfg=cfg,
         symbol_type=symbol_type,
         start_date=start_time,
         end_date=end_time,
     )
-    trade_date_values = np.unique(
-        np.concatenate(
-            [
-                frame["trade_date"].to_numpy(dtype="datetime64[D]", copy=False)
-                for frame in price_frames.values()
-            ]
-        )
-    ).astype("datetime64[ns]")
-    trade_days = pd.DatetimeIndex(trade_date_values)
+    trade_days = quote_store.trade_days
     if logger is not None:
         logger.info(
             "fixed_rebalance decision built symbols=%d trade_days=%d",
@@ -180,10 +188,6 @@ def build_target_weight_decision(
             len(trade_days),
         )
     immutable_weights = MappingProxyType(dict(weights))
-    market_data = MarketDataView.from_frames(
-        trade_days=trade_days,
-        price_frames=price_frames,
-    )
     return TargetWeightDecision(
         identity=DecisionIdentity(source="config.fixed_rebalance"),
         target_weights=immutable_weights,
@@ -196,14 +200,14 @@ def build_target_weight_decision(
         sell_price_col=str(getattr(fixed_cfg, "sell_price_col", "open") or "open"),
         mark_price_col=str(getattr(fixed_cfg, "mark_price_col", "close") or "close"),
         normalize_weights=bool(getattr(fixed_cfg, "normalize_weights", False)),
-        market_data=market_data,
+        quote_store=quote_store,
         artifacts=TargetWeightDecisionArtifacts(target_weights=immutable_weights),
     )
 
 
 __all__ = [
     "build_target_weight_decision",
-    "load_fixed_rebalance_price_frames",
+    "load_fixed_rebalance_quote_store",
     "parse_fixed_rebalance_dates",
     "parse_fixed_rebalance_weights",
 ]

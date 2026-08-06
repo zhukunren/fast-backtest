@@ -5,25 +5,20 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from backtest.panel_native import ColumnStore, PricePanel, SelectionBatch
+
 
 @dataclass(frozen=True, slots=True)
 class BatchBacktestResult:
     summaries: list[object]
+    price_panel: PricePanel
+    column_store: ColumnStore
+    buy_raw: object
+    sell_raw: object
+    resolved_window: tuple[object, object, object, object] | None = None
     summary_df: pd.DataFrame | None = None
-    signal_frames: dict[str, pd.DataFrame] | None = None
-    price_frames: dict[str, pd.DataFrame] | None = None
     skipped: list[dict[str, object]] | None = None
     stage_timings_sec: dict[str, float] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SignalSelectionResult:
-    topn_df: pd.DataFrame | None
-    trade_days: list[pd.Timestamp] | None
-    input_report_df: pd.DataFrame | None = None
-    candidate_df: pd.DataFrame | None = None
-    daily_summary_df: pd.DataFrame | None = None
-    diagnostics: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,87 +68,22 @@ class TradeSegmentsBuildResult:
 
 @dataclass(frozen=True, slots=True)
 class SignalPipelineResult:
-    stock_results: list[object]
-    topn_df: pd.DataFrame | None
-    trade_days: pd.DatetimeIndex | None
-    backtest_summary_df: pd.DataFrame | None = None
-    signal_input_report_df: pd.DataFrame | None = None
-    candidate_df: pd.DataFrame | None = None
-    daily_summary_df: pd.DataFrame | None = None
-    trade_segments_result: TradeSegmentsBuildResult | None = None
-    signal_frames: dict[str, pd.DataFrame] | None = None
-    price_frames: dict[str, pd.DataFrame] | None = None
+    """Panel-native decision state before portfolio execution.
+
+    Report DataFrames deliberately do not belong to this contract. They are
+    projected from these arrays only at the result/artifact boundary.
+    """
+
+    selection: SelectionBatch
+    price_panel: PricePanel
+    column_store: ColumnStore
+    trade_days: pd.DatetimeIndex
     diagnostics: dict[str, object] | None = None
-
-    @classmethod
-    def without_topn(
-        cls,
-        *,
-        stock_results: list[object],
-        backtest_summary_df: pd.DataFrame | None = None,
-        signal_input_report_df: pd.DataFrame | None = None,
-        candidate_df: pd.DataFrame | None = None,
-        daily_summary_df: pd.DataFrame | None = None,
-        signal_frames: dict[str, pd.DataFrame] | None = None,
-        price_frames: dict[str, pd.DataFrame] | None = None,
-        diagnostics: dict[str, object] | None = None,
-    ) -> SignalPipelineResult:
-        return cls(
-            stock_results=list(stock_results),
-            topn_df=None,
-            trade_days=None,
-            backtest_summary_df=backtest_summary_df if isinstance(backtest_summary_df, pd.DataFrame) else None,
-            signal_input_report_df=(
-                signal_input_report_df if isinstance(signal_input_report_df, pd.DataFrame) else None
-            ),
-            candidate_df=candidate_df if isinstance(candidate_df, pd.DataFrame) else None,
-            daily_summary_df=daily_summary_df if isinstance(daily_summary_df, pd.DataFrame) else None,
-            signal_frames=signal_frames if isinstance(signal_frames, dict) else None,
-            price_frames=price_frames if isinstance(price_frames, dict) else None,
-            diagnostics=dict(diagnostics) if isinstance(diagnostics, dict) else None,
-        )
-
-    @classmethod
-    def with_topn(
-        cls,
-        *,
-        stock_results: list[object],
-        topn_df: pd.DataFrame,
-        trade_days: pd.DatetimeIndex,
-        backtest_summary_df: pd.DataFrame | None = None,
-        signal_input_report_df: pd.DataFrame | None = None,
-        candidate_df: pd.DataFrame | None = None,
-        daily_summary_df: pd.DataFrame | None = None,
-        trade_segments_result: TradeSegmentsBuildResult | None = None,
-        signal_frames: dict[str, pd.DataFrame] | None = None,
-        price_frames: dict[str, pd.DataFrame] | None = None,
-        diagnostics: dict[str, object] | None = None,
-    ) -> SignalPipelineResult:
-        return cls(
-            stock_results=list(stock_results),
-            topn_df=topn_df,
-            trade_days=pd.DatetimeIndex(trade_days),
-            backtest_summary_df=backtest_summary_df if isinstance(backtest_summary_df, pd.DataFrame) else None,
-            signal_input_report_df=(
-                signal_input_report_df if isinstance(signal_input_report_df, pd.DataFrame) else None
-            ),
-            candidate_df=candidate_df if isinstance(candidate_df, pd.DataFrame) else None,
-            daily_summary_df=daily_summary_df if isinstance(daily_summary_df, pd.DataFrame) else None,
-            trade_segments_result=(
-                trade_segments_result
-                if isinstance(trade_segments_result, TradeSegmentsBuildResult)
-                else None
-            ),
-            signal_frames=signal_frames if isinstance(signal_frames, dict) else None,
-            price_frames=price_frames if isinstance(price_frames, dict) else None,
-            diagnostics=dict(diagnostics) if isinstance(diagnostics, dict) else None,
-        )
 
 
 __all__ = [
     "AllocationBuildResult",
     "BatchBacktestResult",
     "SignalPipelineResult",
-    "SignalSelectionResult",
     "TradeSegmentsBuildResult",
 ]

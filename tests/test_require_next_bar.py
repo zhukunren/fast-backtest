@@ -11,13 +11,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.constraints import HardRuleConstraint, is_limit_locked, is_tradable
-from backtest.signal.processor import _precheck_tradable
-from core.constants import DIRECTION_BUY
+from backtest.panel_native import PricePanel, precheck_tradable_rows
 from trading.market_rules import register_st_codes
 
 
 def _fake_cfg(stock_data_dir: str | Path, *, require_next_bar: bool):
-    run = SimpleNamespace(precheck_tradable_topn=True, fast_pipeline=False)
+    run = SimpleNamespace(precheck_tradable_topn=True)
     trade_constraints = SimpleNamespace(
         require_next_bar=require_next_bar,
         enable_no_trade_day=False,
@@ -92,24 +91,40 @@ def test_is_tradable_nan_prices():
     assert reason == "missing_price"
 
 
-def test_precheck_allows_missing_price_file_when_require_next_bar_false(tmp_path):
-    df = pd.DataFrame(
+def test_precheck_allows_missing_next_row_when_require_next_bar_false(tmp_path):
+    frame = pd.DataFrame(
         {
             "trade_date": ["2024-01-02"],
             "stock_code": ["000001.SZ"],
-            "direction": [DIRECTION_BUY],
+            "open": [10.0],
+            "high": [10.1],
+            "low": [9.9],
+            "close": [10.0],
+            "volume": [100.0],
         }
     )
+    panel = PricePanel.from_frame(frame)
+    rows = pd.Series([0], dtype="int64").to_numpy()
+    policy = SimpleNamespace(buy_timing="next_open")
 
-    stock_data_dir = tmp_path / "stock_data"
-    stock_data_dir.mkdir(parents=True, exist_ok=True)
-
-    cfg_allow = _fake_cfg(stock_data_dir, require_next_bar=False)
-    out = _precheck_tradable(df, cfg=cfg_allow)
+    cfg_allow = _fake_cfg(tmp_path, require_next_bar=False)
+    out, _ = precheck_tradable_rows(
+        panel.quote_store(),
+        rows,
+        cfg=cfg_allow,
+        execution_policy=policy,
+        end_eval="2024-01-02",
+    )
     assert len(out) == 1
 
-    cfg_block = _fake_cfg(stock_data_dir, require_next_bar=True)
-    out = _precheck_tradable(df, cfg=cfg_block)
+    cfg_block = _fake_cfg(tmp_path, require_next_bar=True)
+    out, _ = precheck_tradable_rows(
+        panel.quote_store(),
+        rows,
+        cfg=cfg_block,
+        execution_policy=policy,
+        end_eval="2024-01-02",
+    )
     assert len(out) == 0
 
 

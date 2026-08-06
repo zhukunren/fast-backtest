@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import pandas as pd
 
 if TYPE_CHECKING:
+    from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
     from .portfolio import TargetWeightContext
 
 
 SingleSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
-PanelSignalFunction = Callable[[pd.DataFrame], pd.DataFrame]
+PanelFeatureFunction = Callable[["PanelView"], "FeatureBatch"]
+PanelSignalFunction = Callable[["PanelView"], "SignalBatch"]
 TimingSignalFunction = Callable[[pd.DataFrame], pd.Series]
 IndexTimingFunction = Callable[[str], pd.DataFrame]
 BoardTimingFunction = Callable[[str], pd.DataFrame]
@@ -29,13 +30,13 @@ class StrategyLike(Protocol):
 
 @runtime_checkable
 class PanelFeatureStrategyLike(StrategyLike, Protocol):
-    def build_panel_features(self, panel: pd.DataFrame) -> pd.DataFrame:
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
         ...
 
 
 @runtime_checkable
 class PanelSignalStrategyLike(StrategyLike, Protocol):
-    def build_panel_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
         ...
 
 

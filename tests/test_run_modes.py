@@ -14,9 +14,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.context import create_backtest_context
+from backtest.artifacts import ArtifactPolicy
 from backtest.decisions import (
     DecisionIdentity,
-    MarketDataView,
     TargetWeightDecision,
     TargetWeightDecisionArtifacts,
 )
@@ -34,6 +34,8 @@ from backtest.result import (
     SinglePayload,
 )
 from core.exceptions import DataValidationError
+from backtest.panel_native import ColumnStore
+from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
 
 
@@ -45,13 +47,11 @@ def _make_cfg(
     *,
     mode: str = "curve",
     engine: str = "legacy",
-    fast_pipeline: bool = True,
 ):
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode=mode,
             profile_timing=False,
-            fast_pipeline=fast_pipeline,
             build_topn_trade_segments_report=False,
             plot_net_value=False,
             quiet=True,
@@ -118,8 +118,8 @@ def _identity_panel(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 _PANEL_STRATEGY = SimpleNamespace(
-    build_panel_features=_identity_panel,
-    build_panel_signals=_identity_panel,
+    compute_features=lambda panel: None,
+    compute_signals=lambda panel: None,
 )
 _PANEL_DESCRIPTOR = SimpleNamespace(
     strategy=_PANEL_STRATEGY,
@@ -145,21 +145,73 @@ def _pipeline_with_topn(*, stock_codes: tuple[object, ...] = ("000001.SZ",)) -> 
             "score": list(range(len(stock_codes), 0, -1)),
         }
     )
-    return SignalPipelineResult.with_topn(
-        stock_results=[{"stock_code": str(code)} for code in stock_codes],
-        topn_df=topn_df,
+    valid_codes = sorted(
+        {
+            str(code).strip().upper()
+            for code in stock_codes
+            if code is not None and str(code).strip()
+        },
+        key=str.casefold,
+    )
+    price_frames = {
+        code: pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": [code] * len(trade_days),
+                "open": [10.0, 10.1],
+                "high": [10.2, 10.3],
+                "low": [9.9, 10.0],
+                "close": [10.1, 10.2],
+                "volume": [1000.0, 1000.0],
+            }
+        )
+        for code in valid_codes
+    }
+    native_selected = topn_df.loc[
+        topn_df["stock_code"].notna()
+        & topn_df["stock_code"].astype(str).str.strip().ne("")
+    ].drop_duplicates(["trade_date", "stock_code"])
+    panel, selection = make_panel_selection(price_frames, native_selected)
+    return SignalPipelineResult(
+        selection=selection,
+        price_panel=panel,
+        column_store=ColumnStore(panel),
         trade_days=trade_days,
-        backtest_summary_df=pd.DataFrame({"metric": ["signal_count"], "value": [len(stock_codes)]}),
-        candidate_df=topn_df.copy(),
-        price_frames={},
         diagnostics={"pipeline": "ok"},
     )
 
 
 def _pipeline_without_topn() -> SignalPipelineResult:
-    return SignalPipelineResult.without_topn(
-        stock_results=[{"stock_code": "000001.SZ"}],
-        backtest_summary_df=pd.DataFrame({"metric": ["signal_count"], "value": [1]}),
+    trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": trade_days,
+            "stock_code": ["000001.SZ"] * len(trade_days),
+            "open": [10.0, 10.1],
+            "high": [10.2, 10.3],
+            "low": [9.9, 10.0],
+            "close": [10.1, 10.2],
+            "volume": [1000.0, 1000.0],
+        }
+    )
+    empty = pd.DataFrame(columns=["trade_date", "stock_code", "score"])
+    candidate = pd.DataFrame(
+        {
+            "trade_date": [trade_days[0]],
+            "stock_code": ["000001.SZ"],
+            "score": [1.0],
+        }
+    )
+    panel, selection = make_panel_selection(
+        {"000001.SZ": price_frame},
+        empty,
+        candidate_df=candidate,
+    )
+    return SignalPipelineResult(
+        selection=selection,
+        price_panel=panel,
+        column_store=ColumnStore(panel),
+        trade_days=trade_days,
         diagnostics={"pipeline": "empty"},
     )
 
@@ -249,7 +301,6 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
         processed_frames={"df_1_1": pd.DataFrame({"trade_date": pipeline.trade_days})},
     )
     engine = _RecordingEngine(engine_id="slot", execution=execution)
-    runtime_cache = object()
 
     with patch(
         "backtest.orchestration.runner.SignalDecisionPipeline.run",
@@ -265,7 +316,6 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
             spec=spec,
             execution_policy=policy,
             risk_cfg=risk_policy,
-            runtime_cache=runtime_cache,
             run_id="curve-run",
             **_panel_runtime_kwargs(),
         )
@@ -280,7 +330,7 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     assert result.request.engine_id == "slot"
     assert result.request.signal_stock_count == 1
     assert result.identity.run_id == "curve-run"
-    assert result.payload.decision_artifacts.backtest_summary_df is pipeline.backtest_summary_df
+    assert result.payload.decision_artifacts.backtest_summary_df is None
     assert {"decision_build", "engine_run", "result_projection"}.issubset(result.timings_sec)
     assert all(result.timings_sec[name] > 0 for name in ("decision_build", "engine_run", "result_projection"))
 
@@ -290,8 +340,9 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     assert request.engine_spec.strategy_spec is spec
     assert request.execution_policy is policy
     assert request.risk_policy is risk_policy
-    assert request.services.runtime_cache is runtime_cache
-    assert request.market_data.trade_days.tolist() == pipeline.trade_days.tolist()
+    assert request.services.net_value_runtime is not None
+    assert request.decision.trade_days.tolist() == pipeline.trade_days.tolist()
+    assert request.decision.quote_store.trade_days.tolist() == pipeline.trade_days.tolist()
 
 
 def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_path: Path) -> None:
@@ -317,7 +368,7 @@ def test_curve_mode_returns_explicit_empty_payload_without_composing_engine(tmp_
     assert result.payload.metrics is None
     assert result.payload.execution is None
     assert result.request.signal_stock_count == 1
-    assert result.payload.decision_artifacts.backtest_summary_df is pipeline.backtest_summary_df
+    assert result.payload.decision_artifacts.backtest_summary_df is None
     compose_mock.assert_not_called()
 
 
@@ -452,9 +503,20 @@ def test_single_mode_returns_single_payload_without_composing_portfolio_engine(t
 
 def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, engine="fixed_rebalance")
-    market_data = MarketDataView.from_frames(
-        trade_days=pd.DatetimeIndex(["2024-01-02", "2024-01-03"]),
-        price_frames={},
+    trade_days = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
+    quote_store = make_quote_store(
+        {
+            "510300.SH": pd.DataFrame(
+                {
+                    "trade_date": trade_days,
+                    "open": [10.0, 10.1],
+                    "high": [10.2, 10.3],
+                    "low": [9.9, 10.0],
+                    "close": [10.1, 10.2],
+                    "volume": [1000.0, 1000.0],
+                }
+            )
+        }
     )
     decision = TargetWeightDecision(
         identity=DecisionIdentity(source="fixed_rebalance"),
@@ -466,12 +528,12 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
         sell_price_col="open",
         mark_price_col="close",
         normalize_weights=True,
-        market_data=market_data,
+        quote_store=quote_store,
         artifacts=TargetWeightDecisionArtifacts(target_weights={"510300.SH": 1.0}),
     )
     equity_curve = pd.DataFrame(
         {
-            "trade_date": market_data.trade_days,
+            "trade_date": quote_store.trade_days,
             "sum_net_value": [1.0, 1.02],
         }
     )
@@ -531,6 +593,10 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
     ), patch(
         "backtest.orchestration.runner.compose_engine",
         return_value=engine,
+    ), patch(
+        "strategies.spec.write_complete_strategy_spec",
+    ), patch(
+        "backtest.artifacts.write_run_result_artifacts",
     ), patch("backtest.netvalue.plot.plot_net_value") as plot_mock:
         run_backtest(
             "20240101",
@@ -539,6 +605,7 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            artifact_policy=ArtifactPolicy.FULL,
             **_panel_runtime_kwargs(),
         )
 
@@ -546,7 +613,7 @@ def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:
 
 
 def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
-    cfg = _make_cfg(tmp_path, fast_pipeline=False)
+    cfg = _make_cfg(tmp_path)
     cfg.run.profile_timing = True
     pipeline = _pipeline_without_topn()
 
@@ -563,11 +630,90 @@ def test_output_boundary_receives_only_run_result(tmp_path: Path) -> None:
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=_make_risk_policy(),
+            artifact_policy=ArtifactPolicy.FULL,
             **_panel_runtime_kwargs(),
         )
 
-    assert output_mock.call_args.kwargs == {"cfg": cfg, "result": result}
+    assert output_mock.call_args.kwargs["cfg"] is cfg
+    assert isinstance(output_mock.call_args.kwargs["result"], type(result))
     assert result.timings_sec["artifact_projection"] > 0
+
+
+def test_artifact_policy_none_and_full_preserve_financial_results(
+    tmp_path: Path,
+) -> None:
+    cfg = _make_cfg(tmp_path)
+    pipeline = _pipeline_with_topn()
+    equity_curve = pd.DataFrame(
+        {"trade_date": pipeline.trade_days, "sum_net_value": [1.0, 1.075]}
+    )
+    execution = vectorized_execution(
+        equity_curve=equity_curve,
+        trading_frames={"df_1_1": pd.DataFrame({"trade_date": pipeline.trade_days})},
+        processed_frames={"df_1_1": pd.DataFrame({"trade_date": pipeline.trade_days})},
+    )
+    engine = _RecordingEngine(engine_id="legacy", execution=execution)
+
+    common = {
+        "cfg": cfg,
+        "spec": _make_spec(),
+        "execution_policy": _make_policy(),
+        "risk_cfg": _make_risk_policy(),
+        **_panel_runtime_kwargs(),
+    }
+    with patch(
+        "backtest.orchestration.runner.SignalDecisionPipeline.run",
+        return_value=pipeline,
+    ), patch(
+        "backtest.orchestration.runner.compose_engine",
+        return_value=engine,
+    ), patch(
+        "backtest.panel_native.projection.project_selection_frame",
+        side_effect=AssertionError("ArtifactPolicy.NONE projected selected signals"),
+    ), patch(
+        "backtest.panel_native.projection.project_daily_summary",
+        side_effect=AssertionError("ArtifactPolicy.NONE projected daily summary"),
+    ):
+        none_result = run_backtest(
+            "20240101",
+            "20240131",
+            artifact_policy=ArtifactPolicy.NONE,
+            **common,
+        )
+
+    with patch(
+        "backtest.orchestration.runner.SignalDecisionPipeline.run",
+        return_value=pipeline,
+    ), patch(
+        "backtest.orchestration.runner.compose_engine",
+        return_value=engine,
+    ), patch(
+        "strategies.spec.write_complete_strategy_spec",
+    ), patch(
+        "backtest.artifacts.write_run_result_artifacts",
+    ):
+        full_result = run_backtest(
+            "20240101",
+            "20240131",
+            artifact_policy=ArtifactPolicy.FULL,
+            **common,
+        )
+
+    assert isinstance(none_result.payload, CurvePayload)
+    assert isinstance(full_result.payload, CurvePayload)
+    pd.testing.assert_frame_equal(
+        none_result.payload.equity_curve,
+        full_result.payload.equity_curve,
+        check_exact=True,
+    )
+    assert none_result.payload.metrics == full_result.payload.metrics
+    assert none_result.payload.execution is full_result.payload.execution
+    assert none_result.request.signal_stock_count == full_result.request.signal_stock_count
+    assert none_result.payload.decision_artifacts.selected_df is None
+    assert none_result.payload.decision_artifacts.daily_summary_df is None
+    assert isinstance(full_result.payload.decision_artifacts.selected_df, pd.DataFrame)
+    assert isinstance(full_result.payload.decision_artifacts.daily_summary_df, pd.DataFrame)
+    assert "artifacts" not in engine.requests[0].decision.__dataclass_fields__
 
 
 def test_summary_metrics_do_not_log_execution_metrics_from_stock_rows(tmp_path: Path) -> None:

@@ -11,7 +11,7 @@ from strategies.advanced import AdvancedStrategySpec
 from .fields import BASE_INPUT_FIELDS, normalize_field_names, validate_declared_fields
 
 
-REQUIREMENTS_SCHEMA_VERSION = "1.0"
+REQUIREMENTS_SCHEMA_VERSION = "2.0"
 FULL_PANEL_SOURCES = ("auto", "parquet", "summary_table")
 STANDARD_RUNTIME_ID = "v1"
 STANDARD_RUNTIME_CAPABILITIES = frozenset({"cross_section_transforms"})
@@ -272,12 +272,12 @@ def resolve_strategy_requirements(
         capabilities.add("market_passthrough")
         produced.update(str(item).strip() for item in passthrough)
 
-    has_panel_features = strategy is not None and callable(getattr(strategy, "build_panel_features", None))
-    has_panel_signals = strategy is not None and callable(getattr(strategy, "build_panel_signals", None))
+    has_panel_features = strategy is not None and callable(getattr(strategy, "compute_features", None))
+    has_panel_signals = strategy is not None and callable(getattr(strategy, "compute_signals", None))
     has_single_signals = strategy is not None and callable(getattr(strategy, "build_single_signals", None))
     if execution_mode == "panel":
-        require_hook("build_panel_features", "panel_features")
-        require_hook("build_panel_signals", "panel_signals")
+        require_hook("compute_features", "panel_features")
+        require_hook("compute_signals", "panel_signals")
         stages.update({"panel_features", "panel_signals"})
     elif execution_mode == "single":
         require_hook("build_single_signals", "single_signals")
@@ -339,13 +339,13 @@ def resolve_strategy_requirements(
         runtime_capabilities.add("cross_section_transforms")
         stages.add("cross_section_transforms")
         produced.update(item.output_col for item in advanced.cross_section_transforms)
-        hooks.add("build_panel_signals")
+        hooks.add("compute_signals")
         if not has_panel_signals:
             issues.append(
                 RequirementIssue(
                     "error",
                     "cross_section_stage_unavailable",
-                    "declared cross-section transforms require callable build_panel_signals",
+                    "declared cross-section transforms require callable compute_signals",
                 )
             )
 

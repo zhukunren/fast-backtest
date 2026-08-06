@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from backtest.reporting.fills_ledger import build_fills_ledger_payload
-from backtest.signal.precheck import precheck_tradable_result
+from backtest.panel_native import PricePanel, precheck_tradable_rows
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 
 
@@ -20,18 +20,30 @@ def test_precheck_tradable_attaches_filter_diagnostics() -> None:
         ),
         paths=SimpleNamespace(stock_data="."),
     )
-    df = pd.DataFrame(
+    frame = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02"]),
             "stock_code": ["AAA.SZ"],
-            "direction": ["buy"],
+            "open": [10.0],
+            "high": [10.1],
+            "low": [9.9],
+            "close": [10.0],
+            "volume": [100.0],
         }
     )
+    panel = PricePanel.from_frame(frame)
 
-    result = precheck_tradable_result(df, cfg=cfg, price_frames={})
+    rows, diagnostics = precheck_tradable_rows(
+        panel.quote_store(),
+        pd.Series([0], dtype="int64").to_numpy(),
+        cfg=cfg,
+        execution_policy=SimpleNamespace(buy_timing="next_open"),
+        end_eval="2024-01-02",
+    )
 
-    assert result.frame.empty
-    assert result.diagnostics == {
+    assert len(rows) == 0
+    assert diagnostics == {
+        "enabled": True,
         "input_rows": 1,
         "output_rows": 0,
         "buy_timing": "next_open",
@@ -40,7 +52,6 @@ def test_precheck_tradable_attaches_filter_diagnostics() -> None:
         "drop_missing_price": 1,
         "drop_no_trade": 0,
         "drop_limit": 0,
-        "warn_exception": 0,
     }
 
 

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_acceptance_kernel import (
     AcceptanceParams,
-    build_panel_features as _build_panel_features,
-    build_panel_signals_for_params,
+    _compute_stock_features as _compute_acceptance_features,
+    compute_raw_signals_for_params,
 )
 
 
@@ -43,6 +45,7 @@ PARAMS = AcceptanceParams(
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "name": "codex_2021_now_amount_absorption_3x2",
     "hypothesis": (
         "Growth-board leaders with expanding traded amount, a high close location, and broad-tape "
@@ -112,19 +115,27 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
 
 
-def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _build_panel_features(df)
+def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _compute_acceptance_features(df)
 
 
-def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
-    return build_panel_signals_for_params(df, PARAMS)
+def _compute_stock_signals(
+    df: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    return compute_raw_signals_for_params(df, PARAMS)
 
 
-Strategy = create_strategy_class(
-    strategy_meta=STRATEGY_META,
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)

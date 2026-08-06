@@ -21,6 +21,7 @@ _EXPORTS: dict[str, str] = {
     "preload_ohlcv_frames": ".market_data",
     "preload_panel_ohlcv_frames": ".market_panel",
     "preload_panel_ohlcv_result": ".market_panel",
+    "preload_price_panel_result": ".market_panel",
     "probe_ohlcv_availability": ".market_data",
     "panel_batch_codes_from_env": ".market_panel",
     "panel_path_from_env": ".market_panel",

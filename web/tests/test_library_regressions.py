@@ -667,7 +667,6 @@ def test_get_library_net_value_adds_index_timing_regions(tmp_path, monkeypatch):
                             "exclude_st": False,
                         },
                         "run": {
-                            "fast_pipeline": True,
                             "compute_metrics": False,
                             "build_topn_trade_segments_report": False,
                             "exec_buy_timing": "",

@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.broker.runner import run_broker_portfolio
+from tests_support.panel_native_fixtures import (
+    run_broker_portfolio_from_frames as run_broker_portfolio,
+)
 from tests_support.broker_fixtures import (
     make_broker_cfg,
     make_broker_spec,

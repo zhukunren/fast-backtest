@@ -59,29 +59,27 @@ CAPABILITY_MAP:
   buy_cond=True means "eligible candidate"; score only ranks same-day
   candidates for TopN selection and is not a position weight.
 - Full-panel expert hooks:
-  `strategies.api.create_strategy_class()` can expose direct
-  build_panel_features() and build_panel_signals() hooks for causal whole-market
-  vectorization. Codex may inspect strategies/API.md and engine panel tests before
-  using them. Panel signal hooks should call strategies.api.finalize_signals()
-  with aligned boolean conditions; the standard per-stock hooks plus
-  TemplateRuntime remain the simpler default.
+  use `scaffold --profile panel` and implement `compute_features(PanelView)` plus
+  `compute_signals(PanelView)` directly. Return aligned `FeatureBatch` and
+  `SignalBatch` arrays; the framework owns final signal filtering and execution.
+  The standard per-stock formula helpers remain the simpler default.
 
 TOOL_MAP (optional common entry points, not a whitelist or prerequisite):
 - codex_strategy.py fields/capabilities/scaffold/check: inspect, generate, and diagnose.
 - codex_strategy.py backtest/validate: canonical trusted-local execution entry.
 - codex_campaign.py: optional candidate/campaign state and shortlist tooling.
 - strategy_static_check.py / strategy_backtest_smoke.py: fast authoring checks.
-- benchmark_panel_fastpath.py / inspect_run_artifacts.py: performance and evidence.
+- benchmark_v1_panel_native.py / inspect_run_artifacts.py: performance and evidence.
 
 FLOW:
-- feature_engine -> entry_exit_rules -> priority_score -> fixed runtime guardrails
+- feature_engine -> entry_exit_rules -> priority_score -> raw-mask guardrails -> SignalBatch
 
 HARD_RULES:
 - Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok.
 - Return boolean buy_cond/sell_cond Series with exactly the working DataFrame index.
-- Signal/trade hooks preserve every input trade_date/stock_code row, its order,
-  and original OHLCV. Framework market-feature projections may return keys plus
-  declared features; full-panel feature hooks preserve the complete price panel.
+- Per-stock formulas preserve every input trade_date/stock_code row, its order,
+  and original OHLCV. Panel hooks return only row-aligned FeatureBatch/SignalBatch
+  arrays and cannot replace keys, OHLCV, or framework-owned columns.
 - Do not implement a portfolio state machine, cash curve, matching engine, or
   fee model inside a strategy file.
 - Do not use future data: no shift(-1), negative pct_change, centered rolling,
@@ -95,7 +93,16 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import create_template_runtime
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    build_board_time_ok as _build_board_time_ok,
+    build_index_time_ok,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 
 # SWITCH_GUIDE:
@@ -106,7 +113,7 @@ from strategies.api import create_template_runtime
 #   Requires at least one market_rank_specs or market_aggregate_specs entry.
 #   market_feature_sources() must generate every declared feature_col/source_col.
 #   The framework builds the full market panel, then injects rank/pct/count and
-#   market_* aggregate columns back into build_panel_signals().
+#   market_* aggregate columns back into _compute_stock_signals().
 # - market_rank_specs:
 #   Cross-sectional rank contract. feature_col should normally be mf_* and must
 #   not be the final TopN score. Use pct_col in rules when "top x%" matters.
@@ -114,7 +121,7 @@ from strategies.api import create_template_runtime
 #   Market breadth contract. source_col is a per-stock mf_* numeric/boolean
 #   source; output_col is the per-date market_* aggregate injected later.
 # - market_feature_passthrough_cols:
-#   Extra mf_* columns copied from market_feature_sources() into build_panel_signals()
+#   Extra mf_* columns copied from market_feature_sources() into _compute_stock_signals()
 #   without rank or aggregation.
 # - use_index_timing:
 #   Enables build_index_timing_signal(index_df). The framework filters new buys
@@ -128,6 +135,7 @@ from strategies.api import create_template_runtime
 #   `codex_strategy.py capabilities --runtime v1 --id ...` for thresholds and ratios;
 #   parsing truth remains in the strategies.api contract implementation.
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "name": "template_rule_first_topn",
     "hypothesis": "Rule-based trend, momentum, liquidity, and risk filters can produce auditable TopN candidates.",
@@ -159,7 +167,7 @@ STRATEGY_META = {
     # Market breadth example:
     # [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
     "market_aggregate_specs": [],
-    # Extra mf_* columns to inject unchanged into build_panel_signals.
+    # Extra mf_* columns to inject unchanged into _compute_stock_signals.
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "index_code": "399006.SZ",
@@ -200,7 +208,7 @@ STRATEGY_LIMITS = {}
 
 
 def _declared_market_feature_columns() -> list[str]:
-    """Return market feature columns that build_panel_feature_sources must expose."""
+    """Return market feature columns that _compute_stock_features must expose."""
     rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
     if isinstance(rank_specs, dict):
         rank_specs = [rank_specs]
@@ -322,7 +330,7 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     df = feature_engine(df)
     df = market_feature_sources(df)
 
@@ -330,7 +338,7 @@ def build_panel_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     missing = [col for col in return_cols if col not in df.columns]
     if missing:
         raise ValueError(
-            "build_panel_feature_sources missing declared columns: "
+            "_compute_stock_features missing declared columns: "
             f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
         )
     return df.loc[:, return_cols].copy()
@@ -405,7 +413,7 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     return df
 
 
-def build_strategy_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = feature_engine(df)
     buy_cond, sell_cond, df = entry_exit_rules(df)
     df = priority_score(df, buy_cond, sell_cond)
@@ -435,37 +443,35 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
     return signal.fillna(False)
 
 
-_RUNTIME = create_template_runtime(
-    strategy_meta=STRATEGY_META,
-    build_signal_frame=build_strategy_signals,
-    build_panel_feature_sources=build_panel_feature_sources,
-    build_index_timing_signal=build_index_timing_signal,
-    build_board_timing_signal=build_board_timing_signal,
-)
-
-
-def build_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_features(df)
-
-
-def build_panel_signals(df: pd.DataFrame) -> pd.DataFrame:
-    return _RUNTIME.build_panel_signals(df)
-
-
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_time_ok(stock_code)
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
+    )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _RUNTIME.build_board_time_ok(board_code)
+    return _build_board_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
 
 
-Strategy = _RUNTIME.create_strategy_class(
-    strategy_semantics=STRATEGY_SEMANTICS,
-    strategy_description=STRATEGY_DESCRIPTION,
-    strategy_limits=STRATEGY_LIMITS,
-    build_panel_features=build_panel_features,
-    build_panel_signals=build_panel_signals,
-    build_time_ok=build_time_ok,
-    build_board_time_ok=build_board_time_ok,
-)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
+    STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
+    STRATEGY_LIMITS = STRATEGY_LIMITS
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)
+    build_board_time_ok = staticmethod(build_board_time_ok)

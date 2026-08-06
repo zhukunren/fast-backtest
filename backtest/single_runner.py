@@ -24,6 +24,7 @@ def run_single_stock(
     end_time: str,
     strategy: SingleSignalStrategyLike | None = None,
     execution_policy,
+    write_outputs: bool = False,
     logger=None,
 ) -> pd.DataFrame | None:
     stock_code = cfg.backtest.default_stock_code
@@ -38,6 +39,7 @@ def run_single_stock(
         strategy_module_name=str(cfg.strategy.module),
         cfg=cfg,
         spec=spec,
+        write_outputs=write_outputs,
     )
     if payload is None or not isinstance(payload, dict):
         return None

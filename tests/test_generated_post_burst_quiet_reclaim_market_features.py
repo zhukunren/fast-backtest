@@ -3,17 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from backtest.market_rank import (
-    attach_market_rank_columns_to_panel,
-    build_market_rank_store_from_feature_panel,
-)
 from strategies.spec import get_strategy_spec
 from strategy_library.generated.codex_post_burst_quiet_reclaim import (
     MARKET_FEATURE_SOURCE_COLUMNS,
     Strategy,
-    build_panel_features,
-    build_panel_signals,
 )
+from tests_support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
 
 
 BREADTH_COLUMNS = ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20")
@@ -46,26 +41,24 @@ def _panel_fixture() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _ranked_panel() -> tuple[pd.DataFrame, object]:
-    panel_features = build_panel_features(_panel_fixture())
+def _ranked_panel() -> tuple[StrategyPanelRun, object]:
     spec = get_strategy_spec(module=Strategy)
-    store = build_market_rank_store_from_feature_panel(
-        feature_panel=panel_features,
-        stock_code_list=panel_features["stock_code"].drop_duplicates().tolist(),
-        spec=spec,
-    )
-    assert store is not None
-    return attach_market_rank_columns_to_panel(panel_features, rank_store=store), store
+    return run_panel_strategy(Strategy(), _panel_fixture(), spec=spec), spec
 
 
 def test_post_burst_panel_rank_store_produces_declared_features() -> None:
-    ranked, store = _ranked_panel()
+    run, spec = _ranked_panel()
+    ranked = run.signal_frame()
 
-    assert tuple(item.feature_col for item in store.rank_specs) == (
+    assert tuple(item.feature_col for item in spec.market_rank_specs) == (
         "pbqr_score_xs",
         "burst_score_xs",
     )
-    assert store.rank_output_cols == (
+    assert tuple(
+        name
+        for item in spec.market_rank_specs
+        for name in (item.rank_col, item.pct_col, item.count_col)
+    ) == (
         "pbqr_rank",
         "pbqr_pct_rank",
         "pbqr_rank_count",
@@ -73,21 +66,24 @@ def test_post_burst_panel_rank_store_produces_declared_features() -> None:
         "burst_pct_rank",
         "burst_rank_count",
     )
-    assert store.aggregate_output_cols == BREADTH_COLUMNS
+    assert tuple(item.output_col for item in spec.market_aggregate_specs) == BREADTH_COLUMNS
     for col in MARKET_FEATURE_SOURCE_COLUMNS:
         assert col in ranked.columns
+    for col in (*BREADTH_COLUMNS, "pbqr_rank", "burst_rank"):
+        assert col in run.pre_signal_names
 
 
 def test_post_burst_ranked_breadth_matches_panel_features() -> None:
-    raw_features = build_panel_features(_panel_fixture())
-    ranked, _store = _ranked_panel()
-
-    expected = raw_features.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    actual = ranked.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    for col in BREADTH_COLUMNS:
+    run, spec = _ranked_panel()
+    actual = run.signal_frame()
+    for aggregate in spec.market_aggregate_specs:
+        expected = pd.to_numeric(actual[aggregate.source_col], errors="coerce").groupby(
+            actual["trade_date"],
+            sort=False,
+        ).transform(aggregate.agg)
         np.testing.assert_allclose(
-            actual[col].to_numpy(dtype=float),
-            expected[col].to_numpy(dtype=float),
+            actual[aggregate.output_col].to_numpy(dtype=float),
+            expected.to_numpy(dtype=float),
             rtol=1e-12,
             atol=1e-12,
             equal_nan=True,
@@ -95,11 +91,13 @@ def test_post_burst_ranked_breadth_matches_panel_features() -> None:
 
 
 def test_post_burst_panel_signals_are_deterministic() -> None:
-    ranked, _store = _ranked_panel()
+    first, _spec = _ranked_panel()
+    second, _spec = _ranked_panel()
+    first_frame = first.signal_frame()
+    second_frame = second.signal_frame()
 
-    first = build_panel_signals(ranked)
-    second = build_panel_signals(ranked)
-
-    pd.testing.assert_frame_equal(first, second)
-    assert not first.duplicated(["trade_date", "stock_code"]).any()
-    assert {"buy_signal_raw", "sell_signal_raw", "score", "direction"}.issubset(first.columns)
+    pd.testing.assert_frame_equal(first_frame, second_frame)
+    assert not first_frame.duplicated(["trade_date", "stock_code"]).any()
+    assert {"buy_signal_raw", "sell_signal_raw", "score"}.issubset(first_frame.columns)
+    assert first.buy_raw.dtype == bool
+    assert first.sell_raw.dtype == bool

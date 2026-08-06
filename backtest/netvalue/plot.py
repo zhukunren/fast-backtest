@@ -30,6 +30,13 @@ def configure_plotly_renderer(default_renderer: str = DEFAULT_PLOTLY_RENDERER) -
 
 def show_plotly_figure(fig: Any, default_renderer: str = DEFAULT_PLOTLY_RENDERER) -> str | None:
     renderer = configure_plotly_renderer(default_renderer)
+    # Benchmark and other explicitly headless callers still need the figure
+    # to be built, but must not open a browser or emit a large renderer payload
+    # into a captured worker pipe.  The default remains the historical display
+    # behavior unless the caller opts out through the environment.
+    show_env = os.environ.get("PLOTLY_SHOW", "").strip().casefold()
+    if show_env in {"0", "false", "no", "off"}:
+        return renderer
     try:
         fig.show()
     except Exception:

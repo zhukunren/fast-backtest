@@ -7,7 +7,8 @@ import json
 import pandas as pd
 import pytest
 
-from core.exceptions import DataValidationError, StrategyError
+import data.market_panel as market_panel
+from core.exceptions import DataValidationError
 from data.market_panel import (
     _normalize_panel_frame,
     _panel_manifest_path,
@@ -16,14 +17,9 @@ from data.market_panel import (
     panel_path_from_env,
     panel_read_workers_from_env,
     panel_source_from_env,
-    preload_panel_ohlcv_result,
+    preload_price_panel_result,
     read_price_panel_from_parquet,
-    split_panel_by_stock,
     summary_table_from_env,
-)
-from strategies.api import (
-    apply_panel_features as _apply_panel_features,
-    apply_panel_signals as _apply_panel_signals,
 )
 
 
@@ -104,6 +100,121 @@ def test_read_price_panel_from_parquet_filters_and_normalizes(tmp_path) -> None:
     assert out["stock_code"].tolist() == ["BBB.SZ"]
     assert out["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
     assert out["volume"].tolist() == [30]
+
+
+def test_pyarrow_filtered_panel_skips_redundant_pandas_filter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 2.0],
+            "high": [1.1, 2.1],
+            "low": [0.9, 1.9],
+            "close": [1.0, 2.0],
+            "volume": [10, 20],
+        }
+    ).to_parquet(path, index=False)
+    _write_manifest(path)
+
+    def unexpected_filter(*_args, **_kwargs):
+        raise AssertionError("pyarrow results must not be filtered a second time")
+
+    monkeypatch.setattr(market_panel, "_filter_panel_frame", unexpected_filter)
+    out = market_panel.read_price_panel_from_parquet(
+        ["AAA.SZ"],
+        start_date="20240102",
+        end_date="20240102",
+        path=path,
+        cfg=_cfg_for_panel_path(path),
+    )
+
+    assert out["stock_code"].tolist() == ["AAA.SZ"]
+
+
+def test_pandas_fallback_still_applies_panel_filter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 2.0],
+            "high": [1.1, 2.1],
+            "low": [0.9, 1.9],
+            "close": [1.0, 2.0],
+            "volume": [10, 20],
+        }
+    ).to_parquet(path, index=False)
+    _write_manifest(path)
+
+    monkeypatch.setattr(
+        market_panel,
+        "_read_parquet_with_pyarrow_dataset",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("force pandas fallback")),
+    )
+    calls = 0
+    original_filter = market_panel._filter_panel_frame
+
+    def count_filter(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original_filter(*args, **kwargs)
+
+    monkeypatch.setattr(market_panel, "_filter_panel_frame", count_filter)
+    out = market_panel.read_price_panel_from_parquet(
+        ["AAA.SZ"],
+        start_date="20240102",
+        end_date="20240102",
+        path=path,
+        cfg=_cfg_for_panel_path(path),
+    )
+
+    assert calls == 1
+    assert out["stock_code"].tolist() == ["AAA.SZ"]
+
+
+def test_pyarrow_reader_keeps_pandas_date_filter_for_unsupported_date_dtype(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": [20240102, 20240103],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [1.0, 2.0],
+            "high": [1.1, 2.1],
+            "low": [0.9, 1.9],
+            "close": [1.0, 2.0],
+            "volume": [10, 20],
+        }
+    ).to_parquet(path, index=False)
+    _write_manifest(path)
+    calls = 0
+    original_filter = market_panel._filter_panel_frame
+
+    def count_filter(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original_filter(*args, **kwargs)
+
+    monkeypatch.setattr(market_panel, "_filter_panel_frame", count_filter)
+    out = market_panel.read_price_panel_from_parquet(
+        ["AAA.SZ"],
+        start_date="20240102",
+        end_date="20240102",
+        path=path,
+        cfg=_cfg_for_panel_path(path),
+    )
+
+    assert calls == 1
+    assert out["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
 
 
 def test_read_price_panel_from_parquet_drops_incomplete_ohlcv_rows(tmp_path) -> None:
@@ -283,23 +394,6 @@ def test_panel_read_workers_from_env_rejects_invalid_value(monkeypatch: pytest.M
         panel_read_workers_from_env()
 
 
-def test_split_panel_by_stock_normalizes_and_sorts() -> None:
-    panel = pd.DataFrame(
-        {
-            "trade_date": ["20240103", "20240102", "20240102"],
-            "stock_code": ["bbb.sz", "AAA.SZ", "bbb.sz"],
-            "close": [2.0, 1.0, 3.0],
-            "vol": [20, 10, 30],
-        }
-    )
-
-    out = split_panel_by_stock(panel)
-
-    assert sorted(out) == ["AAA.SZ", "BBB.SZ"]
-    assert out["BBB.SZ"]["trade_date"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
-    assert out["BBB.SZ"]["volume"].tolist() == [30, 20]
-
-
 def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None:
     panel = pd.DataFrame(
         {
@@ -317,37 +411,7 @@ def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None
         _normalize_panel_frame(panel)
 
 
-def test_build_panel_features_hook_runs_before_split() -> None:
-    panel = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "close": [10.0, 20.0],
-            "volume": [100.0, 300.0],
-        }
-    )
-
-    def _build_panel_features(raw: pd.DataFrame) -> pd.DataFrame:
-        out = raw.copy()
-        out["volume_rank_pct"] = out.groupby("trade_date")["volume"].rank(
-            ascending=False,
-            pct=True,
-            method="min",
-        )
-        return out
-
-    enriched = _apply_panel_features(
-        panel,
-        strategy=SimpleNamespace(build_panel_features=_build_panel_features),
-        normalize_panel=_normalize_panel_frame,
-    )
-    split = split_panel_by_stock(enriched)
-
-    assert split["BBB.SZ"]["volume_rank_pct"].tolist() == [0.5]
-    assert split["AAA.SZ"]["volume_rank_pct"].tolist() == [1.0]
-
-
-def test_preload_panel_ohlcv_result_can_skip_split(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preload_price_panel_result_seals_native_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     panel = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
@@ -365,144 +429,13 @@ def test_preload_panel_ohlcv_result_can_skip_split(monkeypatch: pytest.MonkeyPat
         lambda *args, **kwargs: panel,
     )
 
-    result = preload_panel_ohlcv_result(
+    result = preload_price_panel_result(
         ["AAA.SZ", "BBB.SZ"],
-        split_frames=False,
         cfg=SimpleNamespace(),
     )
 
-    assert result.panel is panel
-    assert result.frames_by_stock == {}
-    assert result.stage_timings_sec["panel_split_by_stock"] == 0.0
-
-
-def test_build_panel_features_hook_rejects_missing_keys() -> None:
-    def _bad_hook(raw: pd.DataFrame) -> pd.DataFrame:
-        return pd.DataFrame({"close": [1.0]})
-
-    with pytest.raises(StrategyError, match="missing key columns"):
-        _apply_panel_features(
-            pd.DataFrame({"trade_date": ["20240102"], "stock_code": ["AAA.SZ"]}),
-            strategy=SimpleNamespace(build_panel_features=_bad_hook),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-
-def test_build_panel_features_hook_rejects_filtered_rows_and_rewritten_prices() -> None:
-    panel = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-            "close": [10.0, 11.0],
-            "volume": [100.0, 120.0],
-        }
-    )
-
-    with pytest.raises(StrategyError, match="preserve input row count"):
-        _apply_panel_features(
-            panel,
-            strategy=SimpleNamespace(build_panel_features=lambda raw: raw.iloc[:1].copy()),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-    def _rewrite_close(raw: pd.DataFrame) -> pd.DataFrame:
-        out = raw.copy()
-        out["close"] = 999.0
-        return out
-
-    with pytest.raises(StrategyError, match="preserve input OHLCV"):
-        _apply_panel_features(
-            panel,
-            strategy=SimpleNamespace(build_panel_features=_rewrite_close),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-
-def test_build_panel_signals_hook_defers_signal_column_validation_to_engine() -> None:
-    def _projection(raw: pd.DataFrame) -> pd.DataFrame:
-        return raw.loc[:, ["trade_date", "stock_code"]].copy()
-
-    out = _apply_panel_signals(
-        pd.DataFrame({"trade_date": ["20240102"], "stock_code": ["AAA.SZ"]}),
-        strategy=SimpleNamespace(build_panel_signals=_projection),
-        normalize_panel=_normalize_panel_frame,
-    )
-
-    assert out is not None
-    assert out.columns.tolist() == ["trade_date", "stock_code"]
-
-
-def test_build_panel_signals_hook_accepts_raw_projection_and_preserves_rows() -> None:
-    panel = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-            "close": [10.0, 11.0],
-        }
-    )
-
-    def _raw_projection(raw: pd.DataFrame) -> pd.DataFrame:
-        out = raw.loc[:, ["trade_date", "stock_code"]].copy()
-        out["buy_signal_raw"] = [True, False]
-        out["sell_signal_raw"] = [False, True]
-        return out
-
-    out = _apply_panel_signals(
-        panel,
-        strategy=SimpleNamespace(build_panel_signals=_raw_projection),
-        normalize_panel=_normalize_panel_frame,
-    )
-
-    assert out is not None
-    assert "direction" not in out.columns
-    assert out["buy_signal_raw"].tolist() == [True, False]
-
-    with pytest.raises(StrategyError, match="preserve input row count"):
-        _apply_panel_signals(
-            panel,
-            strategy=SimpleNamespace(
-                build_panel_signals=lambda raw: _raw_projection(raw).iloc[:1].copy()
-            ),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-    with pytest.raises(StrategyError, match="preserve input trade_date/stock_code"):
-        _apply_panel_signals(
-            panel,
-            strategy=SimpleNamespace(
-                build_panel_signals=lambda raw: _raw_projection(raw.iloc[::-1])
-            ),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-    def _rewrite_projected_close(raw: pd.DataFrame) -> pd.DataFrame:
-        projected = _raw_projection(raw)
-        projected["close"] = 999.0
-        return projected
-
-    with pytest.raises(StrategyError, match="preserve input OHLCV"):
-        _apply_panel_signals(
-            panel,
-            strategy=SimpleNamespace(build_panel_signals=_rewrite_projected_close),
-            normalize_panel=_normalize_panel_frame,
-        )
-
-
-def test_build_panel_signals_hook_normalizes_result() -> None:
-    def _hook(raw: pd.DataFrame) -> pd.DataFrame:
-        return raw.assign(direction=["buy", ""])
-
-    out = _apply_panel_signals(
-        pd.DataFrame(
-            {
-                "trade_date": ["20240103", "20240102"],
-                "stock_code": ["bbb.sz", "AAA.SZ"],
-            }
-        ),
-        strategy=SimpleNamespace(build_panel_signals=_hook),
-        normalize_panel=_normalize_panel_frame,
-    )
-
-    assert out is not None
-    assert out["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
-    assert out["direction"].tolist() == ["", "buy"]
+    assert result.price_panel.row_count == 2
+    assert result.price_panel.index.stock_codes == ("AAA.SZ", "BBB.SZ")
+    assert result.price_panel.columns["close"].flags.writeable is False
+    assert result.stage_timings_sec["panel_read_price_panel"] >= 0.0
+    assert result.stage_timings_sec["panel_seal"] >= 0.0

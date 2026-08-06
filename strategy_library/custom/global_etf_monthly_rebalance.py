@@ -48,6 +48,7 @@ class Strategy(BaseStrategy):
     """
 
     STRATEGY_META = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "fixed_rebalance",
         "top_n": 1,
         "sort_spec": ["-fixed_rebalance"],

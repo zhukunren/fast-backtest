@@ -7,8 +7,8 @@ Use this recipe to decide what a strategy hook should produce and what must stay
 1. Build causal features from information available at the signal timestamp.
 2. Produce aligned boolean entry and exit conditions.
 3. Produce every numeric column referenced by `sort_spec`. A buy condition means candidate eligibility; a sort value controls same-day TopN priority, not position weight.
-4. Pass conditions to the fixed runtime. A panel strategy calls `strategies.api.finalize_signals()`;
-   a single strategy returns its completed frame from `build_single_signals(frame)`.
+4. Return raw entry and exit conditions through `SignalBatch`; a single strategy returns its completed frame
+   from `build_single_signals(frame)`.
 
 Return the condition Series unchanged. Do not use `.astype(bool)` or rebuild them with a replacement index before the public guardrail: arbitrary strings can become truthy and an index rebuild can hide a misaligned signal. The guardrail accepts only bool, 0/1, or null values and requires the exact working-frame index.
 
@@ -26,9 +26,11 @@ Do not write `direction`, `buy_signal_raw`, `sell_signal_raw`, `buy_signal`, `se
 
 ## Panel contract
 
-`build_panel_features()` receives the complete price panel and returns the same keys, row count, row order, and OHLCV values with feature columns added. It may sort a working copy for grouped calculations, but it must restore original order before returning.
+`compute_features(PanelView)` returns a `FeatureBatch` whose arrays align one-for-one with the immutable panel.
+Use `stock_id_by_row`, stock slices, or equivalent grouping for time-series calculations. Do not return a full
+DataFrame or replace keys and OHLCV.
 
-`build_panel_signals()` may return the complete enriched panel or a key-preserving projection. Conditions must
-align exactly to the returned frame. Use `strategies.api.finalize_signals()` for signal columns. A panel
-strategy requires a full price-panel source; missing prerequisites are configuration errors and execution
-never silently switches to the single-stock stage.
+`compute_signals(PanelView)` returns a `SignalBatch` with bool `buy_raw` and `sell_raw` arrays of the same
+length. The framework owns final signal columns and execution filters. A panel strategy requires a full
+price-panel source; missing prerequisites are configuration errors and execution never silently switches to
+the single-stock stage.

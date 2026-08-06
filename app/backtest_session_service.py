@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides, session_config_scope
+from backtest.artifacts import ArtifactPolicy
 from backtest.engines import engine_registration
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
@@ -159,6 +160,7 @@ def _run_backtest_execution(
     spec,
     execution_policy,
     risk_cfg,
+    artifact_policy: ArtifactPolicy,
     stock_code_list: Sequence[str] | None = None,
 ) -> RunResult:
     failure_stage = "run_backtest"
@@ -172,7 +174,7 @@ def _run_backtest_execution(
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
-            runtime_cache=getattr(ctx, "runtime_cache", None),
+            artifact_policy=artifact_policy,
             stock_code_list=stock_code_list,
             universe_resolution=getattr(ctx, "universe_resolution", None),
             strategy=strategy,
@@ -213,10 +215,12 @@ def run_backtest_session(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
+    artifact_policy: ArtifactPolicy | str = ArtifactPolicy.NONE,
 ) -> BacktestSessionOutcome:
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
     diagnostics = diagnostics or BacktestDiagnosticsService()
+    artifact_policy = ArtifactPolicy.coerce(artifact_policy)
 
     warn_collector = WarningCollector()
     ctx = bootstrap.build_runtime(
@@ -239,7 +243,7 @@ def run_backtest_session(
                     status="starting",
                     start_time=cfg.backtest.start_time,
                     end_time=cfg.backtest.end_time,
-                    fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
+                    artifact_policy=artifact_policy.value,
                     run_mode=getattr(cfg.run, "run_mode", None),
                     engine="v1",
                 )
@@ -309,6 +313,7 @@ def run_backtest_session(
                     spec=spec,
                     execution_policy=execution_policy,
                     risk_cfg=risk_cfg,
+                    artifact_policy=artifact_policy,
                     stock_code_list=resolved_stock_code_list,
                 )
             diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
@@ -346,6 +351,7 @@ def run_backtest_session_with_overrides(
     diagnostics: BacktestDiagnosticsService | None = None,
     prepared_strategy: object | None = None,
     prepared_strategy_descriptor: object | None = None,
+    artifact_policy: ArtifactPolicy | str = ArtifactPolicy.NONE,
 ) -> BacktestSessionOutcome:
     cfg = apply_config_overrides(base_cfg, overrides or {})
     return run_backtest_session(
@@ -358,6 +364,7 @@ def run_backtest_session_with_overrides(
         diagnostics=diagnostics,
         prepared_strategy=prepared_strategy,
         prepared_strategy_descriptor=prepared_strategy_descriptor,
+        artifact_policy=artifact_policy,
     )
 
 __all__ = [

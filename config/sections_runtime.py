@@ -182,7 +182,6 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         compute_metrics=_pick_section_bool(
             parser, "run", "compute_metrics", env="COMPUTE_METRICS", fallback="1", default=True
         ),
-        fast_pipeline=_pick_section_bool(parser, "run", "fast_pipeline", env="FAST_PIPELINE", fallback="1", default=True),
         build_topn_trade_segments_report=_pick_section_bool(
             parser,
             "run",

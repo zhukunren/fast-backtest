@@ -91,18 +91,18 @@ def test_get_config_caches_until_reload(monkeypatch) -> None:
 
 def test_get_config_auto_reloads_when_tracked_env_changes(monkeypatch) -> None:
     cache = app_config.create_config_cache()
-    monkeypatch.setattr(app_config, "load_config", lambda: {"fast_pipeline": os.environ.get("FAST_PIPELINE", "")})
+    monkeypatch.setattr(app_config, "load_config", lambda: {"profile_timing": os.environ.get("PROFILE_TIMING", "")})
 
-    monkeypatch.setenv("FAST_PIPELINE", "0")
+    monkeypatch.setenv("PROFILE_TIMING", "0")
     first = app_config.get_config(cache=cache)
 
-    monkeypatch.setenv("FAST_PIPELINE", "1")
+    monkeypatch.setenv("PROFILE_TIMING", "1")
     second = app_config.get_config(cache=cache)
     third = app_config.get_config(reload=True, cache=cache)
 
-    assert first == {"fast_pipeline": "0"}
-    assert second == {"fast_pipeline": "1"}
-    assert third == {"fast_pipeline": "1"}
+    assert first == {"profile_timing": "0"}
+    assert second == {"profile_timing": "1"}
+    assert third == {"profile_timing": "1"}
 
 
 def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
@@ -235,16 +235,16 @@ def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_p
     repo_root = tmp_path / "repo"
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
-    (config_dir / "config.ini").write_text("[run]\nfast_pipeline = 0\n", encoding="utf-8")
-    (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
+    (config_dir / "config.ini").write_text("[run]\nprofile_timing = 0\n", encoding="utf-8")
+    (config_dir / "config.local.ini").write_text("[run]\nprofile_timing = 1\n", encoding="utf-8")
 
-    monkeypatch.delenv("FAST_PIPELINE", raising=False)
+    monkeypatch.delenv("PROFILE_TIMING", raising=False)
     app_config.clear_config_cache()
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
 
     cfg = app_config.get_config(reload=True)
 
-    assert cfg.run.fast_pipeline is True
+    assert cfg.run.profile_timing is True
 
 
 def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Path) -> None:
@@ -252,16 +252,16 @@ def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Pa
     repo_root = tmp_path / "repo"
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
-    (config_dir / "config.ini").write_text("[run]\nfast_pipeline = 0\n", encoding="utf-8")
-    (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
+    (config_dir / "config.ini").write_text("[run]\nprofile_timing = 0\n", encoding="utf-8")
+    (config_dir / "config.local.ini").write_text("[run]\nprofile_timing = 1\n", encoding="utf-8")
 
-    monkeypatch.setenv("FAST_PIPELINE", "0")
+    monkeypatch.setenv("PROFILE_TIMING", "0")
     app_config.clear_config_cache()
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
 
     cfg = app_config.get_config(reload=True)
 
-    assert cfg.run.fast_pipeline is False
+    assert cfg.run.profile_timing is False
 
 
 def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) -> None:

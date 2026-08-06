@@ -106,7 +106,6 @@ def test_build_run_metadata_includes_git_even_when_run_quiet_enabled():
                 run_id="test_run",
                 start_time="20240101",
                 end_time="20241231",
-                fast_pipeline=True,
                 strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
@@ -125,7 +124,6 @@ def test_build_run_metadata_respects_explicit_run_meta_git_disable():
                 run_id="test_run",
                 start_time="20240101",
                 end_time="20241231",
-                fast_pipeline=True,
                 strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
@@ -149,7 +147,6 @@ def test_build_run_metadata_uses_provided_git_snapshot_without_collecting_again(
             run_id="test_run",
             start_time="20240101",
             end_time="20241231",
-            fast_pipeline=True,
             strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=fake_git,
@@ -167,7 +164,6 @@ def test_build_run_metadata_accepts_explicit_none_git_snapshot():
             run_id="test_run",
             start_time="20240101",
             end_time="20241231",
-            fast_pipeline=True,
             strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=None,
@@ -191,7 +187,6 @@ def test_build_run_metadata_does_not_import_joblib_for_version_snapshot():
             run_id="test_run",
             start_time="20240101",
             end_time="20241231",
-            fast_pipeline=True,
             strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
         )
@@ -209,7 +204,6 @@ def test_build_run_metadata_skips_data_manifest_by_default():
                 run_id="test_run",
                 start_time="20240101",
                 end_time="20241231",
-                fast_pipeline=True,
                 strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
@@ -232,7 +226,6 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
                 run_id="test_run",
                 start_time="20240101",
                 end_time="20241231",
-                fast_pipeline=True,
                 strategy_module="strategy_library.builtin.breakout_20",
                 strategy_meta=None,
             )
@@ -271,7 +264,6 @@ def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_pa
             run_id="test_run",
             start_time="20240101",
             end_time="20241231",
-            fast_pipeline=True,
             strategy_module="strategy_library.builtin.breakout_20",
             strategy_meta=None,
             git_snapshot=None,
@@ -294,7 +286,6 @@ def test_build_run_metadata_masks_sensitive_nested_config_values():
         run_id="test_run",
         start_time="20240101",
         end_time="20241231",
-        fast_pipeline=True,
         strategy_module="strategy_library.builtin.breakout_20",
         strategy_meta=None,
     )

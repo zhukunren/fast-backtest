@@ -3,11 +3,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from data.market_panel import _normalize_panel_frame
-from strategies.api import BaseStrategy, finalize_signals, validate_sort_spec_columns
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
 
 
 STRATEGY_META = {
+    "strategy_contract_version": "2.0",
     "execution_mode": "panel",
     "top_n": 10,
     "sort_spec": ["-score"],
@@ -16,56 +16,62 @@ STRATEGY_META = {
 }
 
 
-def _group_rolling(grouped, column: str, window: int, operation: str):
-    return grouped[column].transform(
+def _group_rolling(values: pd.Series, groups: np.ndarray, window: int, operation: str):
+    return values.groupby(groups, sort=False).transform(
         lambda values: getattr(values.rolling(window, min_periods=window), operation)()
     )
 
 
-def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    out = _normalize_panel_frame(panel.copy())
-    grouped = out.groupby("stock_code", sort=False)
-    close = pd.to_numeric(out["close"], errors="raise")
-    volume = pd.to_numeric(out["volume"], errors="raise")
-    out["prior_high_20"] = _group_rolling(grouped, "close", 20, "max").groupby(
-        out["stock_code"], sort=False
-    ).shift(1)
-    out["prior_low_10"] = _group_rolling(grouped, "close", 10, "min").groupby(
-        out["stock_code"], sort=False
-    ).shift(1)
-    out["ma20"] = _group_rolling(grouped, "close", 20, "mean")
-    out["avg_volume_20"] = _group_rolling(grouped, "volume", 20, "mean")
-    out["momentum_5"] = grouped["close"].pct_change(5)
-    out["breakout_strength"] = (
-        close / out["prior_high_20"] - 1.0
-    ).replace([np.inf, -np.inf], np.nan)
-    out["liquidity"] = (
-        volume / out["avg_volume_20"]
-    ).replace([np.inf, -np.inf], np.nan)
-    return out
-
-
-def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    required = {"prior_high_20", "prior_low_10", "ma20", "avg_volume_20"}
-    out = build_panel_features(panel) if not required.issubset(panel.columns) else panel.copy()
-    out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-    close = pd.to_numeric(out["close"], errors="raise")
-    volume = pd.to_numeric(out["volume"], errors="raise")
-    buy_cond = (close > out["prior_high_20"]) & (close >= out["ma20"]) & (
-        volume >= out["avg_volume_20"].fillna(0.0)
-    )
-    sell_cond = (close < out["prior_low_10"]) | (close < out["ma20"])
-    out["score"] = (
-        out["breakout_strength"].fillna(-1.0) * 0.6
-        + out["momentum_5"].fillna(-1.0) * 0.3
-        + out["liquidity"].fillna(0.0).clip(lower=0.0, upper=5.0) * 0.1
-    ).astype(float)
-    out = finalize_signals(out, buy_cond, sell_cond)
-    validate_sort_spec_columns(out, STRATEGY_META["sort_spec"])
-    return out
-
-
 class Strategy(BaseStrategy):
     STRATEGY_META = STRATEGY_META
-    build_panel_features = staticmethod(build_panel_features)
-    build_panel_signals = staticmethod(build_panel_signals)
+
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        groups = panel.stock_id_by_row
+        close = pd.to_numeric(panel.series("close"), errors="raise")
+        volume = pd.to_numeric(panel.series("volume"), errors="raise")
+        prior_high_20 = _group_rolling(close, groups, 20, "max").groupby(
+            groups, sort=False
+        ).shift(1)
+        prior_low_10 = _group_rolling(close, groups, 10, "min").groupby(
+            groups, sort=False
+        ).shift(1)
+        ma20 = _group_rolling(close, groups, 20, "mean")
+        avg_volume_20 = _group_rolling(volume, groups, 20, "mean")
+        momentum_5 = close.groupby(groups, sort=False).pct_change(5)
+        breakout_strength = (close / prior_high_20 - 1.0).replace(
+            [np.inf, -np.inf], np.nan
+        )
+        liquidity = (volume / avg_volume_20).replace([np.inf, -np.inf], np.nan)
+        return FeatureBatch(
+            columns={
+                "prior_high_20": prior_high_20.to_numpy(copy=False),
+                "prior_low_10": prior_low_10.to_numpy(copy=False),
+                "ma20": ma20.to_numpy(copy=False),
+                "avg_volume_20": avg_volume_20.to_numpy(copy=False),
+                "momentum_5": momentum_5.to_numpy(copy=False),
+                "breakout_strength": breakout_strength.to_numpy(copy=False),
+                "liquidity": liquidity.to_numpy(copy=False),
+            }
+        )
+
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        close = pd.to_numeric(panel.series("close"), errors="raise")
+        volume = pd.to_numeric(panel.series("volume"), errors="raise")
+        prior_high_20 = panel.series("prior_high_20")
+        prior_low_10 = panel.series("prior_low_10")
+        ma20 = panel.series("ma20")
+        avg_volume_20 = panel.series("avg_volume_20")
+        buy = (close > prior_high_20) & (close >= ma20) & (
+            volume >= avg_volume_20.fillna(0.0)
+        )
+        sell = (close < prior_low_10) | (close < ma20)
+        score = (
+            panel.series("breakout_strength").fillna(-1.0) * 0.6
+            + panel.series("momentum_5").fillna(-1.0) * 0.3
+            + panel.series("liquidity").fillna(0.0).clip(lower=0.0, upper=5.0) * 0.1
+        ).astype(float)
+        return SignalBatch(
+            buy_raw=buy.fillna(False).to_numpy(dtype=bool, copy=False),
+            sell_raw=sell.fillna(False).to_numpy(dtype=bool, copy=False),
+            columns={"score": score.to_numpy(copy=False)},
+        )

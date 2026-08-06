@@ -9,10 +9,18 @@ allocation, costs, tradability, portfolio state, and NAV remain outside this mod
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from strategies.api import (
-{{RUNTIME_IMPORTS}}
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    build_board_time_ok as _build_board_time_ok,
+    build_index_time_ok,
+    compute_feature_batch,
+    compute_signal_batch,
 )
 {{EXTRA_IMPORTS}}
 

@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from strategies.strategy_loader import load_strategy_descriptor
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 pytestmark = pytest.mark.unit
@@ -46,11 +47,16 @@ def test_moneyflow_example_declares_and_uses_canonical_raw_fields() -> None:
     )
     assert descriptor.requirements.ready is True
 
-    features = descriptor.strategy.build_panel_features(_moneyflow_frame())
-    out = descriptor.strategy.build_panel_signals(features)
+    run = run_panel_strategy(
+        descriptor.strategy,
+        _moneyflow_frame(),
+        spec=descriptor.spec,
+        cross_section_specs=descriptor.advanced.cross_section_transforms,
+    )
+    out = run.signal_frame()
 
-    assert out["direction"].eq("buy").any()
-    assert np.isfinite(out.loc[out["direction"].eq("buy"), "score"]).all()
+    assert out["buy_signal_raw"].any()
+    assert np.isfinite(out.loc[out["buy_signal_raw"], "score"]).all()
     assert "net_mf_rate" in out.columns
     assert "net_amount" not in out.columns
     assert "net_amount_rate" not in out.columns
@@ -64,4 +70,9 @@ def test_moneyflow_example_does_not_fallback_to_noncanonical_aliases() -> None:
     frame["net_amount"] = 100.0
 
     with pytest.raises(KeyError, match="net_mf_amount"):
-        descriptor.strategy.build_panel_features(frame)
+        run_panel_strategy(
+            descriptor.strategy,
+            frame,
+            spec=descriptor.spec,
+            cross_section_specs=descriptor.advanced.cross_section_transforms,
+        )

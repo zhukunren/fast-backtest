@@ -5,9 +5,9 @@ import pandas as pd
 
 from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import (
     FEATURE_COLUMNS,
-    build_panel_features,
-    build_panel_signals,
+    Strategy,
 )
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 def _panel_fixture() -> pd.DataFrame:
@@ -36,10 +36,13 @@ def _panel_fixture() -> pd.DataFrame:
 
 def test_build_panel_features_is_stock_group_isolated() -> None:
     panel = _panel_fixture()
-    enriched = build_panel_features(panel)
+    enriched = run_panel_strategy(Strategy(), panel).feature_frame()
 
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = build_panel_features(single.reset_index(drop=True))
+        expected = run_panel_strategy(
+            Strategy(),
+            single.reset_index(drop=True),
+        ).feature_frame()
         actual = enriched.loc[
             enriched["stock_code"].eq(code),
             ["trade_date", "stock_code", *FEATURE_COLUMNS],
@@ -60,13 +63,13 @@ def test_build_panel_features_is_stock_group_isolated() -> None:
 
 
 def test_build_panel_signals_is_deterministic_and_keyed() -> None:
-    features = build_panel_features(_panel_fixture())
-
-    first = build_panel_signals(features)
-    second = build_panel_signals(features)
+    first_run = run_panel_strategy(Strategy(), _panel_fixture())
+    second_run = run_panel_strategy(Strategy(), _panel_fixture())
+    first = first_run.signal_frame()
+    second = second_run.signal_frame()
 
     pd.testing.assert_frame_equal(first, second)
     assert not first.duplicated(["trade_date", "stock_code"]).any()
-    assert {"buy_signal_raw", "sell_signal_raw", "score", "direction"}.issubset(first.columns)
-    assert first["buy_signal_raw"].dtype == bool
-    assert first["sell_signal_raw"].dtype == bool
+    assert {"buy_signal_raw", "sell_signal_raw", "score"}.issubset(first.columns)
+    assert first_run.buy_raw.dtype == bool
+    assert first_run.sell_raw.dtype == bool

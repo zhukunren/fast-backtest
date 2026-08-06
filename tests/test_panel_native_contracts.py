@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
+from core.exceptions import StrategyError
+
+
+def _price_panel() -> PricePanel:
+    return PricePanel.from_frame(
+        pd.DataFrame(
+            {
+                "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ"],
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-02"]),
+                "open": [10.0, 11.0, 20.0],
+                "high": [11.0, 12.0, 21.0],
+                "low": [9.0, 10.0, 19.0],
+                "close": [10.5, 11.5, 20.5],
+                "volume": [100.0, 110.0, 200.0],
+            }
+        )
+    )
+
+
+def test_feature_and_signal_batches_register_readonly_aligned_columns() -> None:
+    panel = _price_panel()
+    store = ColumnStore(panel)
+    view = PanelView(panel, store)
+
+    momentum = np.array([0.0, 0.1, 0.2], dtype=np.float64)
+    store.register_features(FeatureBatch(columns={"momentum": momentum}))
+    assert view.column_names[-1] == "momentum"
+    assert view.column("momentum").tolist() == [0.0, 0.1, 0.2]
+    assert view.column("momentum").flags.writeable is False
+    assert view.series("momentum").tolist() == [0.0, 0.1, 0.2]
+
+    buy, sell = store.register_signals(
+        SignalBatch(
+            buy_raw=np.array([False, True, True], dtype=bool),
+            sell_raw=np.array([False, False, True], dtype=bool),
+            columns={"score": np.array([1.0, 2.0, 3.0])},
+        )
+    )
+    assert buy.tolist() == [False, True, True]
+    assert sell.tolist() == [False, False, True]
+    assert buy.flags.writeable is False
+    assert store.column("score").flags.writeable is False
+    with pytest.raises(ValueError):
+        store.column("score")[0] = 99.0
+
+
+@pytest.mark.parametrize("name", ["close", "trade_date", "buy_signal_raw", "momentum"])
+def test_column_store_rejects_owned_or_duplicate_columns(name: str) -> None:
+    panel = _price_panel()
+    store = ColumnStore(panel)
+    if name == "momentum":
+        store.register("momentum", np.arange(3.0), owner="compute_features")
+    with pytest.raises(StrategyError, match="cannot overwrite"):
+        store.register(name, np.arange(3.0), owner="compute_features")
+
+
+def test_column_store_rejects_bad_shape_dtype_and_shared_base_storage() -> None:
+    panel = _price_panel()
+    store = ColumnStore(panel)
+
+    with pytest.raises(StrategyError, match="shape"):
+        store.register_features(FeatureBatch(columns={"short": np.array([1.0])}))
+    with pytest.raises(StrategyError, match="bool dtype"):
+        store.register_signals(
+            SignalBatch(
+                buy_raw=np.array([0, 1, 0], dtype=np.int8),
+                sell_raw=np.zeros(3, dtype=bool),
+                columns={},
+            )
+        )
+    with pytest.raises(StrategyError, match="shares writable storage"):
+        store.register("alias", panel.columns["close"], owner="compute_features")
+
+
+def test_strategy_view_does_not_expose_mutable_panel_columns() -> None:
+    panel = _price_panel()
+    view = PanelView(panel, ColumnStore(panel))
+
+    assert view.stock_id_by_row.tolist() == [0, 0, 1]
+    assert view.date_id_by_row.tolist() == [0, 1, 0]
+    with pytest.raises(ValueError):
+        view.column("close")[0] = 0.0
+    with pytest.raises(KeyError, match="unknown panel column"):
+        view.column("missing")

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pandas as pd
+import numpy as np
 import pytest
 
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from core.exceptions import ConfigurationError
-from strategies.api import create_strategy_class
+from strategies.base import BaseStrategy
 from strategies.spec import get_strategy_spec
 
 
@@ -15,6 +16,7 @@ pytestmark = pytest.mark.unit
 
 def _base_meta(**overrides):
     meta = {
+        "strategy_contract_version": "2.0",
         "execution_mode": "panel",
         "sort_spec": ["-score"],
         "portfolio_num_j": 1,
@@ -23,10 +25,6 @@ def _base_meta(**overrides):
     }
     meta.update(overrides)
     return meta
-
-
-def _identity(panel: pd.DataFrame) -> pd.DataFrame:
-    return panel.copy()
 
 
 @pytest.mark.parametrize(
@@ -50,16 +48,24 @@ def test_strategy_spec_rejects_removed_market_metadata(removed_key: str) -> None
         get_strategy_spec(module=module)
 
 
-def test_factory_builds_panel_only_strategy_class() -> None:
-    strategy_class = create_strategy_class(
-        strategy_meta=_base_meta(),
-        build_panel_features=_identity,
-        build_panel_signals=_identity,
-    )
-    strategy = strategy_class()
+def test_explicit_class_builds_panel_only_strategy_contract() -> None:
+    class Strategy(BaseStrategy):
+        STRATEGY_META = _base_meta()
 
-    assert callable(strategy.build_panel_features)
-    assert callable(strategy.build_panel_signals)
+        def compute_features(self, panel: PanelView) -> FeatureBatch:
+            return FeatureBatch(columns={})
+
+        def compute_signals(self, panel: PanelView) -> SignalBatch:
+            return SignalBatch(
+                buy_raw=np.zeros(panel.row_count, dtype=bool),
+                sell_raw=np.zeros(panel.row_count, dtype=bool),
+                columns={"score": np.zeros(panel.row_count, dtype=float)},
+            )
+
+    strategy = Strategy()
+
+    assert callable(strategy.compute_features)
+    assert callable(strategy.compute_signals)
     assert not hasattr(strategy, "trade_function")
     assert not hasattr(strategy, "build_market_features")
 

@@ -12,7 +12,7 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 
-ADVANCED_CONTRACT_VERSION = "1.0"
+ADVANCED_CONTRACT_VERSION = "2.0"
 _PARAMETER_KINDS = frozenset({"bool", "choice", "float", "int", "str"})
 _REBALANCE_FREQUENCIES = frozenset({"calendar", "daily", "month_end", "month_start", "weekly"})
 _CROSS_SECTION_METHODS = frozenset(
@@ -739,11 +739,12 @@ class AdvancedStrategySpec:
         )
         if duplicates:
             raise ValueError(f"advanced strategy output columns must be unique: {duplicates}")
-        contract_version = str(
-            raw.get("strategy_contract_version", ADVANCED_CONTRACT_VERSION) or ""
-        ).strip()
-        if not contract_version:
-            raise ValueError("strategy_contract_version must not be empty")
+        contract_version = str(raw.get("strategy_contract_version") or "").strip()
+        if contract_version != ADVANCED_CONTRACT_VERSION:
+            raise ValueError(
+                "unsupported strategy contract: "
+                f"expected {ADVANCED_CONTRACT_VERSION!r}, got {contract_version or '<missing>'!r}"
+            )
         return cls(
             contract_version=contract_version,
             index_timing=IndexTimingSpec.from_meta(raw),

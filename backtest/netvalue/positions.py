@@ -552,7 +552,7 @@ def build_position_and_returns_cash_result(
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
-    price_frames: Mapping[str, pd.DataFrame] | None = None,
+    quote_store=None,
 ) -> PositionAccountingResult:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
@@ -580,7 +580,7 @@ def build_position_and_returns_cash_result(
         max_single_position_pct=max_single_position_pct,
     )
 
-    quote_resolver = build_cash_quote_resolver(price_frames)
+    quote_resolver = build_cash_quote_resolver(quote_store)
     copy_quotes = quote_resolver is not None
     open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)
     close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=copy_quotes)

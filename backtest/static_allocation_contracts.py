@@ -6,12 +6,7 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
-from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
-
-
-_REQUIRED_PRICE_COLUMNS = (COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close")
 _WEIGHT_SUM_TOL = 1e-8
 
 
@@ -155,79 +150,12 @@ def _normalize_bound(value: str | pd.Timestamp | None) -> pd.Timestamp | None:
     return pd.Timestamp(value).normalize()
 
 
-def _normalize_price_frame(
-    stock_code: str,
-    frame: pd.DataFrame,
-    *,
-    start_date: pd.Timestamp | None,
-    end_date: pd.Timestamp | None,
-) -> pd.DataFrame:
-    if frame is None or frame.empty:
-        raise DataValidationError(f"{stock_code}: price frame is empty.")
-    missing = [col for col in _REQUIRED_PRICE_COLUMNS if col not in frame.columns]
-    if missing:
-        raise DataValidationError(f"{stock_code}: price frame missing columns: {missing}")
-
-    out = ensure_trade_date_normalized(frame.copy(), col=COL_TRADE_DATE)
-    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip().str.upper()
-    if start_date is not None:
-        out = out.loc[out[COL_TRADE_DATE].ge(start_date)].copy()
-    if end_date is not None:
-        out = out.loc[out[COL_TRADE_DATE].le(end_date)].copy()
-    if out.empty:
-        raise DataValidationError(f"{stock_code}: no price rows inside requested window.")
-
-    for col in ("open", "high", "low", "close", "volume"):
-        if col in out.columns:
-            out[col] = pd.to_numeric(out[col], errors="coerce")
-    for col in ("open", "high", "low", "close"):
-        values = out[col].to_numpy(dtype="float64", copy=False)
-        bad_mask = out[col].isna() | ~np.isfinite(values) | (out[col] <= 0)
-        if bool(bad_mask.any()):
-            sample = out.loc[bad_mask, [COL_TRADE_DATE, COL_STOCK_CODE]].head(5)
-            raise DataValidationError(
-                f"{stock_code}: invalid {col} values, sample={sample.to_dict(orient='records')}"
-            )
-
-    out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-    duplicated = out[COL_TRADE_DATE].duplicated()
-    if duplicated.any():
-        sample = out.loc[duplicated, [COL_TRADE_DATE]].head(5).to_dict(orient="records")
-        raise DataValidationError(f"{stock_code}: duplicate trade_date rows, sample={sample}")
-    return out
-
-
-def _prepare_price_frames(
-    price_frames: Mapping[str, pd.DataFrame],
-    *,
-    target_weights: Mapping[str, float],
-    start_date: pd.Timestamp | None,
-    end_date: pd.Timestamp | None,
-) -> dict[str, pd.DataFrame]:
-    frames: dict[str, pd.DataFrame] = {}
-    source_by_code = {
-        str(code).strip().upper(): frame for code, frame in price_frames.items()
-    }
-    for code in target_weights:
-        frame = source_by_code.get(code)
-        if frame is None:
-            raise DataValidationError(f"missing price frame for target asset: {code}")
-        frames[code] = _normalize_price_frame(
-            code,
-            frame,
-            start_date=start_date,
-            end_date=end_date,
-        )
-    return frames
-
-
 __all__ = [
     "StaticAllocationConfig",
     "StaticAllocationCostConfig",
     "StaticAllocationResult",
     "_collect_target_codes",
     "_normalize_bound",
-    "_prepare_price_frames",
     "_target_weights_for_date",
     "normalize_target_weight_schedule",
     "normalize_target_weights",

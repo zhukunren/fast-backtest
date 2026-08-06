@@ -1,24 +1,16 @@
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
-
-# Ensure repo root is on sys.path when running from tests/.
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from backtest.signal.precheck import precheck_tradable
-from core.constants import DIRECTION_BUY
+from backtest.panel_native import PricePanel, precheck_tradable_rows
 
 
 pytestmark = pytest.mark.unit
 
 
 def _fake_cfg():
-    run = SimpleNamespace(precheck_tradable_topn=True, fast_pipeline=True)
+    run = SimpleNamespace(precheck_tradable_topn=True)
     trade_constraints = SimpleNamespace(
         require_next_bar=True,
         enable_no_trade_day=True,
@@ -28,8 +20,7 @@ def _fake_cfg():
         enable_volume_limit=False,
         max_participation_rate=1.0,
     )
-    paths = SimpleNamespace(stock_data=Path("."))
-    return SimpleNamespace(run=run, trade_constraints=trade_constraints, paths=paths)
+    return SimpleNamespace(run=run, trade_constraints=trade_constraints)
 
 
 def test_precheck_filters_signal_when_volume_column_missing():
@@ -45,21 +36,21 @@ def test_precheck_filters_signal_when_volume_column_missing():
         }
     )
 
-    signals = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02"],
-            "stock_code": ["AAA.SZ"],
-            "direction": [DIRECTION_BUY],
-        }
+    cfg = _fake_cfg()
+    panel = PricePanel.from_frame(price_df)
+    out, diagnostics = precheck_tradable_rows(
+        panel.quote_store(),
+        np.array([0], dtype=np.int64),
+        cfg=cfg,
+        execution_policy=SimpleNamespace(buy_timing="next_open"),
+        end_eval="2024-01-03",
     )
 
-    cfg = _fake_cfg()
-    out = precheck_tradable(signals, cfg=cfg, price_frames={"AAA.SZ": price_df})
-
-    assert out.empty
+    assert len(out) == 0
+    assert diagnostics["drop_no_trade"] == 1
 
 
-def main():
+def test_precheck_filters_zero_volume_execution_bar():
     price_df = pd.DataFrame(
         {
             "trade_date": ["2024-01-02", "2024-01-03"],
@@ -73,24 +64,15 @@ def main():
         }
     )
 
-    signals = pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02"],
-            "stock_code": ["AAA.SZ"],
-            "direction": [DIRECTION_BUY],
-        }
+    cfg = _fake_cfg()
+    panel = PricePanel.from_frame(price_df)
+    out, diagnostics = precheck_tradable_rows(
+        panel.quote_store(),
+        np.array([0], dtype=np.int64),
+        cfg=cfg,
+        execution_policy=SimpleNamespace(buy_timing="next_open"),
+        end_eval="2024-01-03",
     )
 
-    cfg = _fake_cfg()
-    out = precheck_tradable(signals, cfg=cfg, price_frames={"AAA.SZ": price_df})
-
-    if not out.empty:
-        raise AssertionError(f"expected signal to be filtered, got rows={len(out)}")
-
-    test_precheck_filters_signal_when_volume_column_missing()
-
-    print("[OK] signal_precheck no_trade_day")
-
-
-if __name__ == "__main__":
-    main()
+    assert len(out) == 0
+    assert diagnostics["drop_no_trade"] == 1

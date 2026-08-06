@@ -5,6 +5,8 @@ import pandas as pd
 
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from strategy_library.generated.codex_2024_2026_qualified_reclaim_chase import Strategy
+from strategies.spec import get_strategy_spec
+from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 def _panel_fixture() -> pd.DataFrame:
@@ -30,14 +32,16 @@ def _panel_fixture() -> pd.DataFrame:
 def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:
     strategy = Strategy()
     panel = _panel_fixture()
-    enriched = strategy.build_panel_features(panel)
-    first = strategy.build_panel_signals(enriched)
-    second = strategy.build_panel_signals(enriched)
+    spec = get_strategy_spec(module=strategy)
+    first_run = run_panel_strategy(strategy, panel, spec=spec)
+    second_run = run_panel_strategy(strategy, panel, spec=spec)
+    first = first_run.signal_frame()
+    second = second_run.signal_frame()
 
     pd.testing.assert_frame_equal(first, second, check_exact=True)
     pd.testing.assert_frame_equal(
         first.loc[:, ["trade_date", "stock_code"]],
-        panel.loc[:, ["trade_date", "stock_code"]],
+        first_run.panel.quote_store().to_frame(columns=["trade_date", "stock_code"]),
         check_exact=True,
     )
     assert {
@@ -52,7 +56,8 @@ def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:
 def test_build_panel_features_keep_stock_groups_isolated() -> None:
     strategy = Strategy()
     panel = _panel_fixture()
-    enriched = strategy.build_panel_features(panel)
+    spec = get_strategy_spec(module=strategy)
+    enriched = run_panel_strategy(strategy, panel, spec=spec).feature_frame()
 
     key_cols = [
         "ret_20",
@@ -64,7 +69,11 @@ def test_build_panel_features_keep_stock_groups_isolated() -> None:
         "body_pct",
     ]
     for code, single in panel.groupby("stock_code", sort=False):
-        expected = strategy.build_panel_features(single.reset_index(drop=True))
+        expected = run_panel_strategy(
+            strategy,
+            single.reset_index(drop=True),
+            spec=spec,
+        ).feature_frame()
         actual = (
             enriched.loc[enriched["stock_code"].eq(code), ["trade_date", "stock_code", *key_cols]]
             .reset_index(drop=True)

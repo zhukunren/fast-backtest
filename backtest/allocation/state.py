@@ -176,16 +176,16 @@ def _finalize_slot_for_day(
 @dataclass(frozen=True, slots=True)
 class AllocationInputs:
     cfg: Any
-    signal_df: pd.DataFrame
-    prepared_signals: pd.DataFrame
+    selection: Any
+    quote_store: Any
+    input_signal_rows: int
+    prepared_signal_rows: int
     signals_by_date: dict[pd.Timestamp, tuple[tuple[str, str], ...]]
     trade_days: list[pd.Timestamp]
     next_date_map: dict[pd.Timestamp, pd.Timestamp]
     trade_days_np: np.ndarray
     trade_day_index: dict[np.datetime64, int]
     full_window_end_np: np.datetime64
-    price_frames: dict[str, pd.DataFrame] | None
-    runtime_cache: Any
     buy_timing: str
     sell_timing: str
     shift_t1_sell: bool
@@ -210,9 +210,7 @@ class AllocationState:
     rows_list: list[list[dict]]
     avail_by_day_idx: list[list[int]]
     reentry_controller: EmptyReentryController
-    price_cache: Any
     price_meta_cache: dict[str, dict[str, Any]]
-    load_price_df: Callable[..., Any]
     get_price_meta: Callable[..., Any]
     resolve_segment_end: Callable[..., Any]
     check_meta: Callable[..., Any]

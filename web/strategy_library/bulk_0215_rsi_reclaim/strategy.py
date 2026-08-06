@@ -4,7 +4,9 @@ from data.timing_readers import (
     read_index_for_timing,
 )
 
-from strategies.api import create_strategy_class
+from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from strategies.api import BaseStrategy
+from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import PANEL_SORTED_ATTR
 import numpy as np
 import pandas as pd
@@ -27,7 +29,7 @@ def atr(h,l,c,n):
     h=_s(h); l=_s(l); c=_s(c); p=c.shift(1); tr=pd.concat([h-l,(h-p).abs(),(l-p).abs()],axis=1).max(axis=1)
     return tr.rolling(n,min_periods=n).mean()
 
-STRATEGY_META={"execution_mode":"panel","sort_spec":["-score"],"use_index_timing":False,"use_board_timing":False,"board_index_codes":[],"require_board_member":False,"portfolio_num_j":3,"portfolio_num_i":1,"generated_batch":"bulk_1000","generated_family":"rsi_reclaim","generated_ordinal":215}
+STRATEGY_META={"strategy_contract_version":"2.0","execution_mode":"panel","sort_spec":["-score"],"use_index_timing":False,"use_board_timing":False,"board_index_codes":[],"require_board_member":False,"portfolio_num_j":3,"portfolio_num_i":1,"generated_batch":"bulk_1000","generated_family":"rsi_reclaim","generated_ordinal":215}
 
 def build_time_ok(stock_code):
     cfg,sd,ed=resolve_backtest_window(stock_code)
@@ -58,20 +60,35 @@ def _build_signal_frame(df):
     buy_cond=(df["em"]>=df["es"]*0.98) & (df["rf"]>32) & (df["rf"].shift(1)<=32) & (df["rf"]>df["rs"]) & (df["r5"]>-0.12) & ((df["ls"]>0.008) | (df["close"]>df["open"])) & (df["vr"]>0.85)
     sell_cond=buy_cond.shift(7,fill_value=False) | (df["rf"]>58) | (df["close"]<df["em"]) | (df["r1"]<-0.05)
     buy_cond=buy_cond.fillna(False); sell_cond=sell_cond.fillna(False)
-    df=apply_guardrails(df,buy_cond,sell_cond,STRATEGY_META["sort_spec"])
-    return df
+    return apply_guardrails(df,buy_cond,sell_cond,STRATEGY_META["sort_spec"])
 
 def _apply_panel(panel):
     ordered=panel.sort_values(["stock_code","trade_date"],kind="mergesort")
-    frames=[_build_signal_frame(group.copy()) for _,group in ordered.groupby("stock_code",sort=False)]
-    out=pd.concat(frames,ignore_index=True) if frames else ordered.iloc[0:0].copy()
+    results=[_build_signal_frame(group.copy()) for _,group in ordered.groupby("stock_code",sort=False)]
+    if not results:
+        empty=pd.Series(dtype=bool); out=ordered.iloc[0:0].copy(); out.attrs[PANEL_SORTED_ATTR]=True
+        return empty,empty.copy(),out
+    buy_raw=pd.concat([result[0] for result in results],ignore_index=True)
+    sell_raw=pd.concat([result[1] for result in results],ignore_index=True)
+    out=pd.concat([result[2] for result in results],ignore_index=True)
     out.attrs[PANEL_SORTED_ATTR]=True
-    return out
+    return buy_raw,sell_raw,out
 
-def build_panel_features(panel):
+def _compute_stock_features(panel):
+    return _apply_panel(panel)[2]
+
+def _compute_stock_signals(panel):
     return _apply_panel(panel)
 
-def build_panel_signals(panel):
-    return _apply_panel(panel)
+class Strategy(BaseStrategy):
+    STRATEGY_META = STRATEGY_META
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        return compute_feature_batch(
+            panel,
+            _compute_stock_features,
+            strategy_meta=self.STRATEGY_META,
+        )
 
-Strategy=create_strategy_class(build_panel_features=build_panel_features,build_panel_signals=build_panel_signals,strategy_meta=STRATEGY_META,build_time_ok=build_time_ok)
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
+        return compute_signal_batch(panel, _compute_stock_signals)
+    build_time_ok = staticmethod(build_time_ok)

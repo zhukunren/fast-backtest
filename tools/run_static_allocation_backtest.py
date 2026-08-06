@@ -58,17 +58,17 @@ def _resolve_output_dir(raw: str | None) -> Path:
     return ROOT / "output" / "static_allocation" / run_id
 
 
-def _load_price_frames(
+def _load_quote_store(
     codes: list[str],
     *,
     cfg,
     symbol_type: str,
     start_date: str | None = None,
     end_date: str | None = None,
-) -> dict[str, Any]:
-    from backtest.fixed_rebalance_runner import load_fixed_rebalance_price_frames
+) -> Any:
+    from backtest.fixed_rebalance_runner import load_fixed_rebalance_quote_store
 
-    return load_fixed_rebalance_price_frames(
+    return load_fixed_rebalance_quote_store(
         [str(code).strip().upper() for code in codes],
         cfg=cfg,
         symbol_type=symbol_type,
@@ -106,7 +106,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         },
         key=str.casefold,
     )
-    frames = _load_price_frames(
+    quote_store = _load_quote_store(
         load_codes,
         cfg=cfg,
         symbol_type=args.symbol_type,
@@ -114,7 +114,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         end_date=args.end,
     )
     result = run_static_allocation_backtest(
-        frames,
+        quote_store,
         StaticAllocationConfig(
             target_weights=weights,
             target_weight_schedule=weight_schedule,

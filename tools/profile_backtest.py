@@ -243,7 +243,6 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
         "run.profile_timing": True,
         "run.quiet": True,
         "run.plot_net_value": False,
-        "run.fast_pipeline": True,
     }
     if options.get("start_date"):
         overrides["backtest.start_time"] = str(options["start_date"])

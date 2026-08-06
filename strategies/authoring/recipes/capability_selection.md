@@ -12,15 +12,14 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 - Use `board_membership` to restrict candidates to explicit board constituents.
 - Use `board_timing` to block new buys by explicit board-index signals. It does not imply membership.
 - Use `nav_risk` or `drawdown_risk` for engine-owned new-position scaling. Keep exits in the signal rules.
-- Use the `panel` profile only when whole-market vectorization or cross-stock computation materially helps. Every panel scaffold implements both `build_panel_features` and `build_panel_signals`; both hooks are required by execution and cannot be excluded.
+- Use the `panel` profile only when whole-market vectorization or cross-stock computation materially helps. Every panel scaffold implements both `compute_features` and `compute_signals`; both hooks are required by execution and cannot be excluded.
 
 ## Required wiring
 
 When any market rank or breadth capability is selected, set `use_market_features=True` and declare the
 matching specs. In the standard `rule` / `factor` path, return every declared source and passthrough column
-from the per-stock `build_panel_feature_sources(df)` path (the scaffold exposes
-`market_feature_sources(df)` inside it). In the expert `panel` profile, produce those columns directly in
-`build_panel_features(panel)`.
+from `market_feature_sources(df)`. In the expert `panel` profile, produce those aligned columns directly in
+`compute_features(panel)`.
 
 Every declared rank/aggregate source, output, and passthrough must use an author-owned derived column name.
 `trade_date`, `stock_code`, OHLCV, standard signal columns, `next_up_limit_ok`, and framework-internal
@@ -41,7 +40,7 @@ When board timing is enabled without membership, `board_index_codes` still canno
 
 The timing runtimes load only their declared columns. Keep the scaffold defaults unless a timing formula needs another available source field; then update `index_timing_columns` or `board_timing_columns` together with the hook.
 
-A declared `build_panel_signals()` hook is always the panel execution entry. A full price-panel source is
+A declared `compute_signals()` hook is always the panel signal entry. A full price-panel source is
 required; without it execution fails before signal generation.
 
 Do not enable a switch speculatively. An enabled switch with an empty spec, placeholder hook, or absent data source is a contract error, not a no-op.
