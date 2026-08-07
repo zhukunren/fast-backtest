@@ -12,7 +12,6 @@ from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.decisions import (
     DecisionIdentity,
     SignalDecision,
-    SignalDecisionArtifacts,
 )
 from backtest.engines.broker import BrokerPreset
 from core.exceptions import DataValidationError

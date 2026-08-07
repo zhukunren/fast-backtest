@@ -226,7 +226,7 @@ def _build_raw_signal_conditions(
     return buy_cond, sell_cond
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _compute_panel_formula_features(panel)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
     out["mf_gap"] = out["gap_pct"]
@@ -236,7 +236,7 @@ def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
@@ -250,7 +250,7 @@ def _compute_stock_signals(
         "close_pos",
     }
     if not required.issubset(panel.columns):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond, sell_cond = _build_raw_signal_conditions(out)
     out["__panel_buy_raw__"] = buy_cond.fillna(False).to_numpy(
@@ -275,9 +275,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

@@ -21,7 +21,6 @@ from data.trade_calendar import compute_trade_date_offset
 from .engine_batch_support import (
     _backtest_stock_code_list,
     _load_stock_industry_map,
-    _normalized_nonempty_stock_codes,
     _should_attach_industry_to_signals,
     build_backtest_universe_df,
     resolve_backtest_universe,

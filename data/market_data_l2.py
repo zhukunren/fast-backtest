@@ -19,6 +19,7 @@ from core.dataframe_schema import normalize_price_frame
 from core.exceptions import ConfigurationError, DataValidationError, PriceCacheError
 
 from .local_source import _coerce_trade_date_series, _read_local_daily
+from .incomplete_ohlcv import DEFAULT_INCOMPLETE_OHLCV_POLICY, IncompleteOhlcvDataError
 from .market_data_frames import _finalize_ohlcv_frame
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
@@ -183,6 +184,7 @@ def _try_read_local_ohlcv_from_l2(
     start_date: Optional[str],
     end_date: Optional[str],
     base_cols: list[str],
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
 ) -> pd.DataFrame | None:
     if l2_cache is None:
         return None
@@ -195,7 +197,13 @@ def _try_read_local_ohlcv_from_l2(
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
-        return _finalize_ohlcv_frame(df, base_cols)
+        return _finalize_ohlcv_frame(
+            df,
+            base_cols,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        )
+    except IncompleteOhlcvDataError:
+        raise
     except Exception as exc:
         _handle_l2_read_error(exc, symbol_code=symbol_code, operation="local_ohlcv_normalize")
         return None
@@ -236,6 +244,7 @@ def _try_read_mysql_ohlcv_from_l2(
     start_date: Optional[str],
     end_date: Optional[str],
     base_cols: list[str],
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
 ) -> pd.DataFrame | None:
     if l2_cache is None or mode != _MYSQL_L2_MODE_READ_STALE:
         return None
@@ -252,7 +261,13 @@ def _try_read_mysql_ohlcv_from_l2(
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
-        return _finalize_ohlcv_frame(df, base_cols)
+        return _finalize_ohlcv_frame(
+            df,
+            base_cols,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        )
+    except IncompleteOhlcvDataError:
+        raise
     except Exception as exc:
         _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv_normalize")
         return None

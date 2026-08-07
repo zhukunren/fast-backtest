@@ -19,11 +19,14 @@ REQUIRED_CODEX_COMMANDS = frozenset(
 )
 RETIRED_AUTHORING_TOKENS = (
     "TemplateRuntime",
+    "_compute_stock_features",
+    "_compute_stock_signals",
     "build_panel_feature_sources",
     "build_panel_features",
     "build_panel_signals",
     "create_strategy_class",
     "create_template_runtime",
+    "panel_mode",
 )
 AUTHORING_DOCUMENTS = tuple(
     sorted(

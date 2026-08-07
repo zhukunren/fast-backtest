@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.retired_panel_path_gate import scan as scan_retired_panel_paths
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION_ROOTS = (
@@ -147,3 +149,75 @@ def test_production_guardrail_calls_do_not_restore_signal_dataframes() -> None:
                     "apply_guardrails must be returned or unpacked as buy_raw/sell_raw/frame"
                 )
     assert failures == []
+
+
+def test_panel_native_retirement_gate_passes() -> None:
+    assert scan_retired_panel_paths(ROOT) == ()
+
+
+def test_retirement_gate_rejects_frame_builder_loops_and_multiple_calls(
+    tmp_path: Path,
+) -> None:
+    frame_path = tmp_path / "strategies" / "frame_compute.py"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_text(
+        """
+def compute_feature_batch(panel, builder):
+    first = builder(panel)
+    return builder(first)
+
+def compute_signal_batch(panel, builder):
+    return panel
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    failures = scan_retired_panel_paths(tmp_path)
+
+    assert any("compute_feature_batch must call builder exactly once; got 2" in item for item in failures)
+    assert any("compute_signal_batch must call builder exactly once; got 0" in item for item in failures)
+
+
+def test_retirement_gate_rejects_panel_mode_and_stock_slice_formula_calls(
+    tmp_path: Path,
+) -> None:
+    frame_path = tmp_path / "strategies" / "frame_compute.py"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_text(
+        """
+def compute_feature_batch(panel, builder):
+    return builder(panel)
+
+def compute_signal_batch(panel, builder):
+    return builder(panel)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    strategy_path = tmp_path / "strategy_library" / "bad_panel.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        """
+class Strategy:
+    STRATEGY_META = {"execution_mode": "panel"}
+
+    def _compute_stock_features(self, panel):
+        return panel
+
+    def _compute_stock_signals(self, panel):
+        return panel
+
+    def compute_features(self, panel):
+        return compute_feature_batch(panel, build, panel_mode=True)
+
+    def compute_signals(self, panel):
+        return build(panel.stock_slice(0))
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    failures = scan_retired_panel_paths(tmp_path)
+
+    assert any("panel_mode is retired" in item for item in failures)
+    assert any("stock_slice is retired" in item for item in failures)
+    assert any("retired helper '_compute_stock_features'" in item for item in failures)
+    assert any("retired helper '_compute_stock_signals'" in item for item in failures)

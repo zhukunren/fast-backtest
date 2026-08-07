@@ -16,6 +16,7 @@ from data.market_panel import (
     panel_batch_codes_from_env,
     panel_path_from_env,
     panel_read_workers_from_env,
+    panel_incomplete_ohlcv_policy_from_env,
     panel_source_from_env,
     preload_price_panel_result,
     read_price_panel_from_parquet,
@@ -58,12 +59,14 @@ def test_panel_helpers_prefer_config_object(monkeypatch: pytest.MonkeyPatch) -> 
             path="data/panel_cache/test_stock_daily",
             batch_codes=300,
             read_workers=3,
+            incomplete_ohlcv_policy="reject",
         )
     )
 
     assert panel_source_from_env(cfg) == "summary_table"
     assert panel_batch_codes_from_env(cfg=cfg) == 300
     assert panel_read_workers_from_env(cfg=cfg) == 3
+    assert panel_incomplete_ohlcv_policy_from_env(cfg=cfg) == "reject"
     assert summary_table_from_env(cfg=cfg) == "stock_daily_all_cfg"
     assert panel_path_from_env(cfg=cfg) == "data/panel_cache/test_stock_daily"
 
@@ -243,6 +246,36 @@ def test_read_price_panel_from_parquet_drops_incomplete_ohlcv_rows(tmp_path) -> 
         {"stock_code": "BBB.SZ", "trade_date": pd.Timestamp("2024-01-02")}
     ]
     assert not out[["open", "high", "low", "close", "volume"]].isna().any().any()
+    diagnostic = out.attrs["incomplete_ohlcv_diagnostic"]
+    assert diagnostic["input_rows"] == 3
+    assert diagnostic["kept_rows"] == 1
+    assert diagnostic["dropped_rows"] == 2
+
+
+def test_read_price_panel_from_parquet_rejects_incomplete_ohlcv_rows(tmp_path) -> None:
+    path = tmp_path / "stock_daily.parquet"
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [1.0, None],
+            "high": [1.1, 2.1],
+            "low": [0.9, 1.9],
+            "close": [1.0, 2.0],
+            "volume": [10.0, 20.0],
+        }
+    ).to_parquet(path, index=False)
+    _write_manifest(path)
+    cfg = _cfg_for_panel_path(path)
+    cfg.panel.incomplete_ohlcv_policy = "reject"
+
+    with pytest.raises(DataValidationError, match="incomplete OHLCV rows rejected"):
+        read_price_panel_from_parquet(
+            ["AAA.SZ"],
+            start_date="20240102",
+            end_date="20240103",
+            cfg=cfg,
+        )
 
 
 def test_read_price_panel_from_partitioned_parquet_uses_dataset_filters(tmp_path) -> None:

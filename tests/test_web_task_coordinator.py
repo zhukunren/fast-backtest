@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from web.task_coordinator import (
+    SQLiteTaskStore,
+    SharedProgressState,
+    TaskOwnershipError,
+    resolve_task_state_path,
+    task_timing_from_environment,
+)
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_production_task_call_sites_do_not_restore_process_local_state() -> None:
+    root = Path(__file__).resolve().parents[1]
+    task_states = (root / "web" / "task_states.py").read_text(encoding="utf-8")
+    assert "create_web_progress_state" in task_states
+    for relative in (
+        "web/library.py",
+        "web/library_runtime.py",
+        "web/maintenance_common.py",
+    ):
+        source = (root / relative).read_text(encoding="utf-8")
+        assert "ProgressState(" not in source, relative
+        assert "from web.progress_state import ProgressState" not in source, relative
+
+
+def _state(
+    path: Path,
+    state_key: str,
+    *,
+    lease_timeout_sec: float = 30.0,
+    heartbeat_sec: float = 0.05,
+) -> SharedProgressState:
+    return SharedProgressState(
+        store=SQLiteTaskStore(path, lease_timeout_sec=lease_timeout_sec),
+        state_key=state_key,
+        current_key="current",
+        include_error=True,
+        include_task_metadata=True,
+        heartbeat_sec=heartbeat_sec,
+    )
+
+
+def test_shared_progress_is_visible_across_coordinator_instances(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    owner = _state(path, "backtest")
+    observer = _state(path, "backtest")
+
+    assert owner.start(total=2, task_id="shared-task") is True
+    owner.set_current("demo")
+    owner.append_result({"name": "demo", "status": "completed"})
+
+    snapshot = observer.snapshot(deep=True)
+    assert snapshot["running"] is True
+    assert snapshot["task_id"] == "shared-task"
+    assert snapshot["current"] == "demo"
+    assert snapshot["completed"] == 1
+    assert observer.start(total=1) is False
+
+    owner.finish()
+    assert observer.snapshot()["running"] is False
+
+
+def test_exclusive_group_start_is_atomic_across_task_kinds(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    backtest = _state(path, "backtest")
+    maintenance = _state(path, "maintenance")
+    backtest.snapshot()
+    barrier = threading.Barrier(3)
+    results: dict[str, bool] = {}
+
+    def _start(name: str, state: SharedProgressState) -> None:
+        barrier.wait()
+        results[name] = state.start(total=1, task_id=f"{name}-task")
+
+    threads = [
+        threading.Thread(target=_start, args=("backtest", backtest)),
+        threading.Thread(target=_start, args=("maintenance", maintenance)),
+    ]
+    for thread in threads:
+        thread.start()
+    barrier.wait()
+    for thread in threads:
+        thread.join(timeout=5.0)
+
+    assert sorted(results.values()) == [False, True]
+    winner = backtest if results["backtest"] else maintenance
+    loser = maintenance if results["backtest"] else backtest
+    assert loser.start(total=1) is False
+    winner.finish()
+    assert loser.start(total=1) is True
+    loser.finish()
+
+
+def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    gate = tmp_path / "start.gate"
+    script = "\n".join(
+        [
+            "import json, sys, time",
+            "from pathlib import Path",
+            "from web.task_coordinator import SQLiteTaskStore, SharedProgressState",
+            "path, gate, state_key = map(Path, sys.argv[1:4])",
+            "deadline = time.time() + 20.0",
+            "while not gate.exists():",
+            "    if time.time() >= deadline: raise RuntimeError('start gate timeout')",
+            "    time.sleep(0.005)",
+            "state = SharedProgressState(",
+            "    store=SQLiteTaskStore(path, lease_timeout_sec=30.0),",
+            "    state_key=state_key.name, current_key='current',",
+            "    include_error=True, include_task_metadata=True, heartbeat_sec=1.0,",
+            ")",
+            "started = state.start(total=1, task_id=f'{state_key.name}-task')",
+            "print(json.dumps({'started': started, 'state_key': state_key.name}))",
+        ]
+    )
+    root = Path(__file__).resolve().parents[1]
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(path), str(gate), state_key],
+            cwd=str(root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for state_key in ("backtest", "maintenance")
+    ]
+    outputs: list[tuple[str, str]] = []
+    try:
+        gate.write_text("start\n", encoding="ascii")
+        outputs = [process.communicate(timeout=30.0) for process in processes]
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5.0)
+
+    payloads = []
+    for process, (stdout, stderr) in zip(processes, outputs):
+        assert process.returncode == 0, stderr
+        payloads.append(json.loads(stdout))
+    assert sorted(payload["started"] for payload in payloads) == [False, True]
+
+
+def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    owner = _state(path, "backtest")
+    assert owner.start(total=1, task_id="cross-process-task") is True
+    owner.set_current("strategy_library.generated.demo")
+
+    script = "\n".join(
+        [
+            "import json, sys",
+            "from pathlib import Path",
+            "from web.task_coordinator import SQLiteTaskStore, SharedProgressState",
+            "state = SharedProgressState(",
+            "    store=SQLiteTaskStore(Path(sys.argv[1]), lease_timeout_sec=30.0),",
+            "    state_key='backtest', current_key='current',",
+            "    include_error=True, include_task_metadata=True, heartbeat_sec=1.0,",
+            ")",
+            "print(json.dumps(state.snapshot(), sort_keys=True))",
+        ]
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(path)],
+        cwd=str(Path(__file__).resolve().parents[1]),
+        capture_output=True,
+        text=True,
+        timeout=30.0,
+        check=False,
+    )
+
+    owner.finish()
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["running"] is True
+    assert payload["task_id"] == "cross-process-task"
+    assert payload["current"] == "strategy_library.generated.demo"
+
+
+def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    stale_owner = _state(
+        path,
+        "backtest",
+        lease_timeout_sec=0.02,
+        heartbeat_sec=10.0,
+    )
+    replacement = _state(
+        path,
+        "maintenance",
+        lease_timeout_sec=0.02,
+        heartbeat_sec=10.0,
+    )
+    assert stale_owner.start(total=1, task_id="stale-task") is True
+    time.sleep(0.04)
+
+    assert replacement.start(total=1, task_id="replacement-task") is True
+    expired = _state(path, "backtest", lease_timeout_sec=0.02).snapshot()
+    assert expired["running"] is False
+    assert expired["cancelled"] is True
+    assert expired["error"] == "task owner lease expired"
+    with pytest.raises(TaskOwnershipError, match="ownership lost"):
+        stale_owner.set_current("must-not-overwrite")
+
+    stale_owner.reset()
+    replacement.finish()
+
+
+def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    stale_owner = _state(
+        path,
+        "backtest",
+        lease_timeout_sec=0.2,
+        heartbeat_sec=10.0,
+    )
+    replacement = _state(
+        path,
+        "backtest",
+        lease_timeout_sec=0.2,
+        heartbeat_sec=0.01,
+    )
+    assert stale_owner.start(total=1, task_id="stale-task") is True
+    time.sleep(0.25)
+    assert replacement.start(total=1, task_id="replacement-task") is True
+
+    with pytest.raises(TaskOwnershipError, match="ownership lost"):
+        stale_owner.reset()
+
+    active = replacement.snapshot()
+    assert active["running"] is True
+    assert active["task_id"] == "replacement-task"
+    replacement.finish()
+
+
+def test_task_state_environment_contract(tmp_path: Path) -> None:
+    path = resolve_task_state_path({"WEB_TASK_STATE_DB": str(tmp_path / "shared.sqlite3")})
+    assert path == (tmp_path / "shared.sqlite3").resolve()
+    assert task_timing_from_environment(
+        {
+            "WEB_TASK_LEASE_TIMEOUT_SEC": "60",
+            "WEB_TASK_HEARTBEAT_SEC": "5",
+        }
+    ) == (60.0, 5.0)
+
+    with pytest.raises(RuntimeError, match="less than half"):
+        task_timing_from_environment(
+            {
+                "WEB_TASK_LEASE_TIMEOUT_SEC": "10",
+                "WEB_TASK_HEARTBEAT_SEC": "5",
+            }
+        )

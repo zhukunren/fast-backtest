@@ -102,14 +102,20 @@ Use `python tools/publish_web_strategy_snapshots.py` to publish them and add
 `--check` for a read-only verification; Web-only and admin-uploaded strategies
 are outside that manifest.
 
-The bundled Web launcher is intentionally single-process: backtest progress,
-maintenance progress, and mutual-exclusion locks are process-local. It disables
-the Flask debug reloader even when `WEB_DEBUG=1`. Development mode is restricted
-to loopback. A remote deployment must set `WEB_SERVE_MODE=production`, disable
-debug, configure a token of at least 32 characters, and run the single-thread
-Waitress server behind the trusted TLS proxy described above. Do not deploy this
-app with multiple WSGI workers unless those task states and locks are first
-moved to a shared coordinator.
+The Web app persists backtest and maintenance progress, owner leases, and
+mutual-exclusion records in local SQLite at `output/web/task_state.sqlite3` by
+default. This is a local audit and stale-owner recovery mechanism, not a
+strategy sandbox. The built-in launcher uses one process: development is
+loopback-only with threaded Flask and no reloader, while production uses
+Waitress with `WEB_THREADS` configurable from 1 through 64 (default 4). A remote
+deployment must set `WEB_SERVE_MODE=production`, disable debug, configure a
+token of at least 32 characters, and run behind the trusted TLS proxy described
+above. Same-host external WSGI workers are supported only when every worker
+shares `WEB_TASK_STATE_DB`; SQLite owner leases then coordinate the task slot.
+Thread concurrency and task coordination do not isolate strategy code.
+Untrusted-strategy execution and cross-host coordination require deployment-owned separate
+processes or containers with filesystem, network, credential, and resource
+controls; the application does not emulate those boundaries.
 
 For reproducible Web frontend verification and the production build, use Node
 `^20.19.0 || ^22.12.0 || >=24.0.0` (the current workspace is verified with
@@ -189,6 +195,15 @@ python tools\build_validation_protocol.py --start 20240102 --end 20260630 --out 
 python tools\codex_strategy.py validate --module strategy_library.generated.<name> --protocol docs\validation\generated_walk_forward.json
 python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
 ```
+
+V1 centralizes incomplete required OHLCV handling in
+`data.incomplete_ohlcv`. `panel.incomplete_ohlcv_policy=drop_warn` is the
+compatible default: invalid rows are dropped only after an
+`[OHLCV_INCOMPLETE]` structured diagnostic records input, kept, and dropped
+counts, required columns, and a bounded deterministic sample. `reject` fails on
+the first non-empty set of incomplete rows. Both policies fail when every row
+is invalid. Panel builds also persist the aggregate diagnostic in the adjacent
+`.manifest.json` file.
 
 The full V1 workspace statically supports `legacy`, `slot`, `slot_broker`,
 `broker`, and `fixed_rebalance`. The session path builds an explicit Decision,

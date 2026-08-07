@@ -208,11 +208,8 @@ def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     return grouped[column].rolling(window, min_periods=window).mean().reset_index(level=0, drop=True)
 
 
-def _add_candle_features(df: pd.DataFrame, grouped=None) -> None:
-    if grouped is None:
-        prev_close = df["close"].shift(1)
-    else:
-        prev_close = grouped["close"].shift(1)
+def _add_candle_features(df: pd.DataFrame, grouped) -> None:
+    prev_close = grouped["close"].shift(1)
     candle_range = (df["high"] - df["low"]).replace(0.0, np.nan)
     df["range_pct"] = ((df["high"] - df["low"]) / prev_close).replace([np.inf, -np.inf], np.nan)
     df["close_pos"] = ((df["close"] - df["low"]) / candle_range).replace([np.inf, -np.inf], np.nan)
@@ -248,55 +245,7 @@ def _add_market_source_features(df: pd.DataFrame) -> None:
     df["mf_growth_ret_20"] = ret_20.where(growth_universe)
 
 
-def _add_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
-    prev_close = df["close"].shift(1)
-    df["ret_1"] = df["close"] / prev_close - 1.0
-    for window in (2, 3, 5, 10, 20):
-        df[f"ret_{window}"] = df["close"].pct_change(window)
-    df["prev_ret_1"] = df["ret_1"].shift(1)
-    for window in (5, 10, 20, 60):
-        df[f"ma{window}"] = df["close"].rolling(window, min_periods=window).mean()
-    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
-    df["amount_ma20"] = df["amount"].rolling(20, min_periods=20).mean()
-    df["vol_ratio"] = (df["volume"] / df["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
-    df["amount_ratio"] = (df["amount"] / df["amount_ma20"]).replace([np.inf, -np.inf], np.nan)
-    df["ma20_slope5"] = df["ma20"] / df["ma20"].shift(5) - 1.0
-    _add_candle_features(df)
-    _add_acceptance_score(df)
-    _add_market_source_features(df)
-    for col, value in {
-        "accept_rank": np.nan,
-        "accept_pct_rank": np.nan,
-        "market_pos_ratio": 0.50,
-        "market_strong_ratio": 0.05,
-        "market_limit_ratio": 0.02,
-        "market_median_ret_5": 0.0,
-        "market_median_ret_20": 0.0,
-    }.items():
-        if col not in df.columns:
-            df[col] = value
-    return df
-
-
-def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = _prepare_frame(df)
-    out = _add_single_stock_features(out)
-    return out.loc[
-        :,
-        [
-            "trade_date",
-            "stock_code",
-            "mf_acceptance_score",
-            "mf_growth_is_up",
-            "mf_growth_is_strong",
-            "mf_growth_is_limit_like",
-            "mf_growth_ret_5",
-            "mf_growth_ret_20",
-        ],
-    ].copy()
-
-
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
     out = panel.copy()
     out.columns = out.columns.astype(str).str.lower()
@@ -447,11 +396,11 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -484,9 +433,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

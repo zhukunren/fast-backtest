@@ -122,6 +122,28 @@ def _assert_equal(left: pd.DataFrame, right: pd.DataFrame) -> None:
     )
 
 
+def _prefix_row_count(length: int, requested: int | None) -> int:
+    rows = requested if requested is not None else max(1, int(length * 0.7))
+    return min(max(1, int(rows)), length - 1)
+
+
+def _panel_prefix(frame: pd.DataFrame, requested_rows: int | None) -> pd.DataFrame:
+    ordered = frame.sort_values(["trade_date", "stock_code"], kind="mergesort")
+    cutoff_position = _prefix_row_count(len(ordered), requested_rows) - 1
+    cutoff_date = pd.Timestamp(ordered.iloc[cutoff_position]["trade_date"])
+    prefix = frame.loc[pd.to_datetime(frame["trade_date"], errors="raise").le(cutoff_date)]
+    if len(prefix) >= len(frame):
+        earlier_dates = sorted(
+            pd.to_datetime(frame["trade_date"], errors="raise").drop_duplicates().tolist()
+        )
+        if len(earlier_dates) < 2:
+            return frame.iloc[0:0].copy()
+        prefix = frame.loc[
+            pd.to_datetime(frame["trade_date"], errors="raise").lt(earlier_dates[-1])
+        ]
+    return prefix.copy()
+
+
 def _record(
     checks: list[BehavioralCheck],
     code: str,
@@ -185,6 +207,22 @@ def probe_strategy_behavior(
                 )
             else:
                 checks.append(BehavioralCheck("single_signal_order_invariance", "skipped"))
+            if inputs.check_prefix_causality and len(source) > 1:
+                def single_prefix_causality() -> None:
+                    ordered = source.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+                    rows = _prefix_row_count(len(ordered), inputs.prefix_rows)
+                    prefix_result = _canonical(run_single(ordered.iloc[:rows].copy()))
+                    full_result = _canonical(run_single(ordered))
+                    prefix_dates = set(prefix_result["trade_date"])
+                    full_prefix = full_result.loc[
+                        full_result["trade_date"].isin(prefix_dates)
+                    ].reset_index(drop=True)
+                    common = [name for name in prefix_result.columns if name in full_prefix.columns]
+                    _assert_equal(prefix_result.loc[:, common], full_prefix.loc[:, common])
+
+                _record(checks, "single_signal_prefix_causality", single_prefix_causality)
+            else:
+                checks.append(BehavioralCheck("single_signal_prefix_causality", "skipped"))
         checks.append(BehavioralCheck("panel_contract", "skipped"))
         return BehavioralReport(tuple(checks))
 
@@ -267,6 +305,28 @@ def probe_strategy_behavior(
             )
         else:
             checks.append(BehavioralCheck("panel_signal_order_invariance", "skipped"))
+        prefix = (
+            _panel_prefix(prepared_panel, inputs.prefix_rows)
+            if inputs.check_prefix_causality and len(prepared_panel) > 1
+            else prepared_panel.iloc[0:0].copy()
+        )
+        if not prefix.empty:
+            def panel_prefix_causality() -> None:
+                prefix_result = _canonical(run_signals(prefix))
+                full_result = _canonical(run_signals(prepared_panel))
+                prefix_keys = prefix_result.loc[:, ["stock_code", "trade_date"]]
+                full_prefix = full_result.merge(
+                    prefix_keys,
+                    how="inner",
+                    on=["stock_code", "trade_date"],
+                    sort=False,
+                    validate="one_to_one",
+                )
+                _assert_equal(prefix_result, _canonical(full_prefix))
+
+            _record(checks, "panel_signal_prefix_causality", panel_prefix_causality)
+        else:
+            checks.append(BehavioralCheck("panel_signal_prefix_causality", "skipped"))
     checks.append(BehavioralCheck("single_signal_contract", "skipped"))
     return BehavioralReport(tuple(checks))
 

@@ -107,16 +107,13 @@ def _require_non_null_keys(
         raise ValueError(f"{source} contains null point-in-time keys: {list(columns)}")
 
 
-def point_in_time_join(
+def _validate_point_in_time_contract(
     panel: pd.DataFrame,
     auxiliary: pd.DataFrame,
-    spec: AuxiliaryDataSpec | Mapping[str, object],
-) -> pd.DataFrame:
-    """Join the latest record available no later than each signal date."""
-    parsed = _coerce_spec(spec)
+    parsed: AuxiliaryDataSpec,
+) -> None:
     if not isinstance(auxiliary, pd.DataFrame):
         raise TypeError("auxiliary data must be a pandas.DataFrame")
-    expected = capture_price_frame_invariants(panel, error_cls=ValueError)
     panel_required = {"trade_date", *parsed.key_columns}
     auxiliary_required = {
         parsed.available_at_column,
@@ -138,6 +135,96 @@ def point_in_time_join(
     if parsed.required and auxiliary.empty and not panel.empty:
         raise ValueError(f"required auxiliary dataset is empty: {parsed.dataset}")
 
+
+def _empty_point_in_time_result(
+    panel: pd.DataFrame,
+    auxiliary: pd.DataFrame,
+    parsed: AuxiliaryDataSpec,
+) -> pd.DataFrame:
+    out = panel.copy()
+    for name in parsed.fields:
+        out[name] = pd.Series(index=out.index, dtype=auxiliary[name].dtype)
+    if parsed.available_at_output_col:
+        out[parsed.available_at_output_col] = pd.Series(
+            index=out.index,
+            dtype="datetime64[ns]",
+        )
+    out.attrs.update(getattr(panel, "attrs", {}) or {})
+    return out
+
+
+def _join_point_in_time_group(
+    left_part: pd.DataFrame,
+    right_part: pd.DataFrame | None,
+    parsed: AuxiliaryDataSpec,
+) -> pd.DataFrame:
+    if right_part is None or right_part.empty:
+        part = left_part
+        for name in parsed.fields:
+            part[name] = pd.NA
+        part[_PIT_AVAILABLE_COLUMN] = pd.NaT
+        return part
+    available = right_part.loc[:, [_PIT_AVAILABLE_COLUMN, *parsed.fields]].sort_values(
+        _PIT_AVAILABLE_COLUMN,
+        kind="mergesort",
+    )
+    ordered_left = left_part.sort_values("trade_date", kind="mergesort")
+    if parsed.join_policy == "exact":
+        return ordered_left.merge(
+            available,
+            how="left",
+            left_on="trade_date",
+            right_on=_PIT_AVAILABLE_COLUMN,
+            sort=False,
+            validate="many_to_one",
+        )
+    return pd.merge_asof(
+        ordered_left,
+        available,
+        left_on="trade_date",
+        right_on=_PIT_AVAILABLE_COLUMN,
+        direction="backward",
+        allow_exact_matches=True,
+    )
+
+
+def _join_point_in_time_groups(
+    left: pd.DataFrame,
+    right: pd.DataFrame,
+    parsed: AuxiliaryDataSpec,
+) -> pd.DataFrame:
+    right_groups = {
+        _group_key(key): right.iloc[list(positions)].copy()
+        for key, positions in _group_indices(right, parsed.key_columns).items()
+    }
+    joined_parts: list[pd.DataFrame] = []
+    for key, positions in _group_indices(left, parsed.key_columns).items():
+        pos = list(positions)
+        left_part = left.iloc[pos].loc[:, ["trade_date"]].copy()
+        left_part["__pit_row_order__"] = pos
+        joined_parts.append(
+            _join_point_in_time_group(
+                left_part,
+                right_groups.get(_group_key(key)),
+                parsed,
+            )
+        )
+    return pd.concat(joined_parts, ignore_index=True).sort_values(
+        "__pit_row_order__",
+        kind="mergesort",
+    )
+
+
+def point_in_time_join(
+    panel: pd.DataFrame,
+    auxiliary: pd.DataFrame,
+    spec: AuxiliaryDataSpec | Mapping[str, object],
+) -> pd.DataFrame:
+    """Join the latest record available no later than each signal date."""
+    parsed = _coerce_spec(spec)
+    _validate_point_in_time_contract(panel, auxiliary, parsed)
+    expected = capture_price_frame_invariants(panel, error_cls=ValueError)
+
     left = _normalize_dates(panel, "trade_date", source="panel")
     right = _normalize_dates(auxiliary, parsed.available_at_column, source=parsed.dataset)
     _require_non_null_keys(left, parsed.key_columns, source="price panel")
@@ -149,66 +236,13 @@ def point_in_time_join(
         raise ValueError("auxiliary data has duplicate normalized key+available_at rows")
 
     if left.empty:
-        out = panel.copy()
-        for name in parsed.fields:
-            out[name] = pd.Series(index=out.index, dtype=auxiliary[name].dtype)
-        if parsed.available_at_output_col:
-            out[parsed.available_at_output_col] = pd.Series(
-                index=out.index,
-                dtype="datetime64[ns]",
-            )
-        out.attrs.update(getattr(panel, "attrs", {}) or {})
-        return out
+        return _empty_point_in_time_result(panel, auxiliary, parsed)
 
     right_columns = [*parsed.key_columns, parsed.available_at_column, *parsed.fields]
     right = right.loc[:, right_columns].rename(
         columns={parsed.available_at_column: _PIT_AVAILABLE_COLUMN}
     )
-    right_groups = {
-        _group_key(key): right.iloc[list(positions)].copy()
-        for key, positions in _group_indices(right, parsed.key_columns).items()
-    }
-    joined_parts: list[pd.DataFrame] = []
-    for key, positions in _group_indices(left, parsed.key_columns).items():
-        pos = list(positions)
-        left_part = left.iloc[pos].loc[:, ["trade_date"]].copy()
-        left_part["__pit_row_order__"] = pos
-        right_part = right_groups.get(_group_key(key))
-        if right_part is None or right_part.empty:
-            part = left_part
-            for name in parsed.fields:
-                part[name] = pd.NA
-            part[_PIT_AVAILABLE_COLUMN] = pd.NaT
-        else:
-            available = right_part.loc[:, [_PIT_AVAILABLE_COLUMN, *parsed.fields]].sort_values(
-                _PIT_AVAILABLE_COLUMN,
-                kind="mergesort",
-            )
-            ordered_left = left_part.sort_values("trade_date", kind="mergesort")
-            if parsed.join_policy == "exact":
-                part = ordered_left.merge(
-                    available,
-                    how="left",
-                    left_on="trade_date",
-                    right_on=_PIT_AVAILABLE_COLUMN,
-                    sort=False,
-                    validate="many_to_one",
-                )
-            else:
-                part = pd.merge_asof(
-                    ordered_left,
-                    available,
-                    left_on="trade_date",
-                    right_on=_PIT_AVAILABLE_COLUMN,
-                    direction="backward",
-                    allow_exact_matches=True,
-                )
-        joined_parts.append(part)
-
-    joined = pd.concat(joined_parts, ignore_index=True).sort_values(
-        "__pit_row_order__",
-        kind="mergesort",
-    )
+    joined = _join_point_in_time_groups(left, right, parsed)
     available_values = joined[_PIT_AVAILABLE_COLUMN]
     invalid_availability = available_values.notna() & available_values.gt(joined["trade_date"])
     if invalid_availability.any():

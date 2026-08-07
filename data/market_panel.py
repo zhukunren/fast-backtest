@@ -17,6 +17,13 @@ import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.invariants import PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR
+from .incomplete_ohlcv import (
+    DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    apply_incomplete_ohlcv_policy,
+    attach_incomplete_ohlcv_diagnostic,
+    configured_incomplete_ohlcv_policy,
+    normalize_incomplete_ohlcv_policy,
+)
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _get_mysql_engine, _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -110,6 +117,20 @@ def panel_read_workers_from_env(default: int = 1, cfg=None) -> int:
         return max(1, int(raw))
     except ValueError:
         raise DataValidationError(f"PRICE_PANEL_READ_WORKERS 无法解析为整数: {raw!r}") from None
+
+
+def panel_incomplete_ohlcv_policy_from_env(
+    default: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    cfg=None,
+) -> str:
+    panel = _cfg_panel(cfg)
+    if panel is not None and hasattr(panel, "incomplete_ohlcv_policy"):
+        return configured_incomplete_ohlcv_policy(cfg)
+    raw = str(os.environ.get("PRICE_PANEL_INCOMPLETE_OHLCV_POLICY") or default).strip()
+    try:
+        return normalize_incomplete_ohlcv_policy(raw)
+    except ValueError as exc:
+        raise DataValidationError(str(exc)) from exc
 
 
 def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
@@ -259,6 +280,7 @@ def _normalize_panel_frame(
     df: pd.DataFrame,
     *,
     copy_frame: bool = True,
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
 ) -> pd.DataFrame:
     if df.empty:
         return df
@@ -326,29 +348,22 @@ def _normalize_panel_frame(
     ]
     for col in numeric_cols:
         out[col] = pd.to_numeric(out[col], errors="coerce")
-    out = _drop_incomplete_ohlcv_rows(out)
+    out, diagnostic = apply_incomplete_ohlcv_policy(
+        out,
+        policy=incomplete_ohlcv_policy,
+        source="data.market_panel",
+    )
     if out.empty:
         out.attrs[_PANEL_SORTED_ATTR] = True
-        return out.reset_index(drop=True)
+        empty = out.reset_index(drop=True)
+        empty.attrs[_PANEL_SORTED_ATTR] = True
+        return attach_incomplete_ohlcv_diagnostic(empty, diagnostic)
 
     if not keys_are_sorted:
         out.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
     out = out.reset_index(drop=True)
     out.attrs[_PANEL_SORTED_ATTR] = True
-    return out
-
-
-def _drop_incomplete_ohlcv_rows(df: pd.DataFrame) -> pd.DataFrame:
-    required_cols = [col for col in ("open", "high", "low", "close", "volume") if col in df.columns]
-    if not required_cols:
-        return df
-
-    invalid_mask = pd.Series(False, index=df.index, dtype=bool)
-    for col in required_cols:
-        invalid_mask = invalid_mask | df[col].isna()
-    if not bool(invalid_mask.any()):
-        return df
-    return df.loc[~invalid_mask].copy()
+    return attach_incomplete_ohlcv_diagnostic(out, diagnostic)
 
 
 def read_price_panel_from_summary_table(
@@ -421,6 +436,7 @@ def read_price_panel_from_summary_table(
     return _normalize_panel_frame(
         pd.concat(frames, ignore_index=True),
         copy_frame=False,
+        incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg),
     )
 
 
@@ -738,7 +754,11 @@ def read_price_panel_from_parquet(
 
     if raw.empty:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
-    panel = _normalize_panel_frame(raw, copy_frame=False)
+    panel = _normalize_panel_frame(
+        raw,
+        copy_frame=False,
+        incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg),
+    )
     filtered = (
         panel
         if bool(raw.attrs.get(_PARQUET_FILTERED_ATTR, False))

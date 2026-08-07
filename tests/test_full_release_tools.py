@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.check_topn_slice import build_slice_report
+
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SHA256 = "1" * 64
 PYTHON_SIZE_BYTES = 123
@@ -296,26 +298,21 @@ def test_full_quality_gate_cli_rejects_unignored_repository_json_out_before_run(
 
 
 def _topn_evidence(input_path: Path, *, input_sha256: str | None = None) -> dict:
-    content = input_path.read_bytes()
-    return {
-        "schema_version": 1,
-        "ok": True,
-        "status": "topn_slice_ok",
-        "trade_date": "2025-05-16",
-        "top": 10,
-        "input_path": str(input_path.resolve()),
-        "input_sha256": input_sha256 or hashlib.sha256(content).hexdigest(),
-        "input_size_bytes": len(content),
-        "rows": 1,
-        "preview": [
-            {
-                "trade_date": "2025-05-16",
-                "stock_code": "300001.SZ",
-                "score": 0.9,
-            }
-        ],
-        "nearest_dates": [{"trade_date": "2025-05-16", "rows": 1}],
-    }
+    payload = build_slice_report(input_path, "2025-05-16", top=10)
+    if input_sha256 is not None:
+        payload["input_sha256"] = input_sha256
+    return payload
+
+
+def _write_topn_input(path: Path) -> None:
+    rows = [
+        f"2025-05-16,300{index:03d}.SZ,{1.0 - index / 100:.2f}"
+        for index in range(1, 11)
+    ]
+    path.write_text(
+        "trade_date,stock_code,score\n" + "\n".join(rows) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
@@ -335,7 +332,7 @@ def _run_fake_topn_gate(monkeypatch, json_out: Path) -> dict:
 
     class _Completed:
         returncode = 0
-        stdout = "Rows for 2025-05-16: 1\n"
+        stdout = "TopN complete for 2025-05-16: rows=10 top=10\n"
         stderr = ""
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
@@ -349,10 +346,7 @@ def test_full_quality_gate_embeds_verified_topn_structured_output(
     monkeypatch,
 ) -> None:
     input_path = tmp_path / "merged_signals.csv"
-    input_path.write_text(
-        "trade_date,stock_code,score\n2025-05-16,300001.SZ,0.9\n",
-        encoding="utf-8",
-    )
+    _write_topn_input(input_path)
     json_out = tmp_path / "topn.json"
     json_out.write_text(json.dumps(_topn_evidence(input_path)), encoding="utf-8")
     spec = full_quality_gate.GateCommand(
@@ -371,7 +365,7 @@ def test_full_quality_gate_embeds_verified_topn_structured_output(
 
     class _Completed:
         returncode = 0
-        stdout = "Rows for 2025-05-16: 1\n"
+        stdout = "TopN complete for 2025-05-16: rows=10 top=10\n"
         stderr = ""
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
@@ -394,10 +388,7 @@ def test_full_quality_gate_rejects_topn_hash_not_matching_input(
     monkeypatch,
 ) -> None:
     input_path = tmp_path / "merged_signals.csv"
-    input_path.write_text(
-        "trade_date,stock_code,score\n2025-05-16,300001.SZ,0.9\n",
-        encoding="utf-8",
-    )
+    _write_topn_input(input_path)
     json_out = tmp_path / "topn.json"
     json_out.write_text(
         json.dumps(_topn_evidence(input_path, input_sha256="0" * 64)),
@@ -419,7 +410,7 @@ def test_full_quality_gate_rejects_topn_hash_not_matching_input(
 
     class _Completed:
         returncode = 0
-        stdout = "Rows for 2025-05-16: 1\n"
+        stdout = "TopN complete for 2025-05-16: rows=10 top=10\n"
         stderr = ""
 
     monkeypatch.setattr(full_quality_gate, "collect_run_identity", _clean_test_identity)
@@ -438,19 +429,9 @@ def test_full_quality_gate_rejects_topn_rows_not_matching_canonical_input(
     monkeypatch,
 ) -> None:
     input_path = tmp_path / "merged_signals.csv"
-    input_path.write_text(
-        "trade_date,stock_code,score\n2025-05-16,300001.SZ,0.9\n",
-        encoding="utf-8",
-    )
+    _write_topn_input(input_path)
     evidence = _topn_evidence(input_path)
-    evidence["rows"] = 2
-    evidence["preview"].append(
-        {
-            "trade_date": "2025-05-16",
-            "stock_code": "300002.SZ",
-            "score": 0.8,
-        }
-    )
+    evidence["rows"] = 11
     json_out = tmp_path / "forged-rows.json"
     json_out.write_text(json.dumps(evidence), encoding="utf-8")
 
@@ -466,27 +447,12 @@ def test_full_quality_gate_rejects_topn_preview_not_in_canonical_order(
     monkeypatch,
 ) -> None:
     input_path = tmp_path / "merged_signals.csv"
-    input_path.write_text(
-        "trade_date,stock_code,score\n"
-        "2025-05-16,300001.SZ,0.9\n"
-        "2025-05-16,300002.SZ,0.8\n",
-        encoding="utf-8",
-    )
+    _write_topn_input(input_path)
     evidence = _topn_evidence(input_path)
-    evidence["rows"] = 2
-    evidence["nearest_dates"][0]["rows"] = 2
-    evidence["preview"] = [
-        {
-            "trade_date": "2025-05-16",
-            "stock_code": "300002.SZ",
-            "score": 0.8,
-        },
-        {
-            "trade_date": "2025-05-16",
-            "stock_code": "300001.SZ",
-            "score": 0.9,
-        },
-    ]
+    evidence["preview"][0], evidence["preview"][1] = (
+        evidence["preview"][1],
+        evidence["preview"][0],
+    )
     json_out = tmp_path / "forged-preview.json"
     json_out.write_text(json.dumps(evidence), encoding="utf-8")
 

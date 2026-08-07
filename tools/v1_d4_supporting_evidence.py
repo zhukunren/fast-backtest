@@ -31,8 +31,10 @@ def _topn_evidence(path: Path, *, expected_date: str) -> dict[str, object]:
     payload = _load_json(path, label="TopN")
     if payload.get("ok") is not True or payload.get("status") != "topn_slice_ok":
         raise ValueError("D4 TopN evidence did not complete successfully")
-    if payload.get("trade_date") != expected_date or int(payload.get("rows") or 0) <= 0:
-        raise ValueError("D4 TopN evidence does not match the fixed non-empty date slice")
+    rows = int(payload.get("rows") or 0)
+    top = int(payload.get("top") or 0)
+    if payload.get("trade_date") != expected_date or top <= 0 or rows < top:
+        raise ValueError("D4 TopN evidence does not contain a complete fixed-date TopN slice")
     input_path = Path(str(payload.get("input_path") or ""))
     if not input_path.is_file():
         raise ValueError(f"D4 TopN input artifact is missing: {input_path}")
@@ -41,7 +43,8 @@ def _topn_evidence(path: Path, *, expected_date: str) -> dict[str, object]:
         "path": str(path.resolve()),
         "sha256": _sha256_file(path),
         "trade_date": expected_date,
-        "rows": int(payload["rows"]),
+        "rows": rows,
+        "top": top,
         "input_path": str(input_path.resolve()),
         "input_sha256": _sha256_file(input_path),
     }

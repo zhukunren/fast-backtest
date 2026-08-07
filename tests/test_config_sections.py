@@ -302,6 +302,7 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("PRICE_PANEL_PATH", "data/panel_cache/test_stock_daily")
     monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
     monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
+    monkeypatch.setenv("PRICE_PANEL_INCOMPLETE_OHLCV_POLICY", "reject")
 
     cfg = build_panel(_parser({"panel": {"source": "parquet", "table": "stock_daily_all"}}))
 
@@ -310,6 +311,7 @@ def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
     assert cfg.path == "data/panel_cache/test_stock_daily"
     assert cfg.batch_codes == 500
     assert cfg.read_workers == 4
+    assert cfg.incomplete_ohlcv_policy == "reject"
 
 
 @pytest.mark.parametrize("source", ["off", "panel", "mysql"])
@@ -324,6 +326,12 @@ def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_PATH" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_INCOMPLETE_OHLCV_POLICY" in TRACKED_CONFIG_ENV_KEYS
+
+
+def test_build_panel_rejects_unknown_incomplete_ohlcv_policy() -> None:
+    with pytest.raises(ValueError, match="incomplete_ohlcv_policy"):
+        build_panel(_parser({"panel": {"incomplete_ohlcv_policy": "silent_drop"}}))
 
 
 def test_build_panel_accepts_parquet_source() -> None:

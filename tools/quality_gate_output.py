@@ -184,8 +184,8 @@ def validate_topn_slice_evidence(
         errors.append(f"top must be the integer {expected_top}")
 
     rows = payload.get("rows")
-    if type(rows) is not int or rows <= 0:
-        errors.append("rows must be a positive integer")
+    if type(rows) is not int or rows < expected_top:
+        errors.append(f"rows must be an integer greater than or equal to top={expected_top}")
 
     input_path: Any = None
     path_is_valid = False

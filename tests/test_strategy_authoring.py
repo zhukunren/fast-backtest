@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -135,6 +134,8 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
     else:
         assert "compute_feature_batch(" in source
         assert "compute_signal_batch(" in source
+        assert 'sort_values(["stock_code", "trade_date"], kind="mergesort")' in source
+        assert 'groupby("stock_code", sort=False)' in source
     compile(source, str(path), "exec")
 
 
@@ -224,7 +225,6 @@ def _rank_completed_features(
     namespace: dict[str, object],
     frame: pd.DataFrame,
 ) -> tuple[pd.DataFrame, ColumnStore]:
-    meta = namespace["STRATEGY_META"]
     strategy_type = namespace["Strategy"]
     spec = get_strategy_spec(module=strategy_type)
     normalized = frame.sort_values(
@@ -290,18 +290,18 @@ def test_panel_market_rank_scaffold_executes_direct_full_panel_sequence() -> Non
 
 
 @pytest.mark.parametrize("profile", ["rule", "factor"])
-def test_adapter_profiles_execute_per_stock_market_sources_before_rank(
+def test_adapter_profiles_execute_complete_panel_market_sources_before_rank(
     profile: str,
 ) -> None:
     capabilities = resolve_capabilities(profile, ["market_rank"])
     source = scaffold_module._render_strategy(f"candidate_{profile}_rank", profile, capabilities)
     source = source.replace(
-        '    raise NotImplementedError("__REQUIRED__: implement causal per-stock features")',
+        '    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")',
         '''    out = df.copy()
     out["alpha"] = pd.to_numeric(out["close"], errors="coerce")
     return out''',
     ).replace(
-        '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column")',
+        '    raise NotImplementedError("__REQUIRED__: implement a causal factor_value column on the complete panel")',
         '''    out = df.copy()
     out["factor_value"] = pd.to_numeric(out["close"], errors="coerce")
     out["alpha"] = out["factor_value"]

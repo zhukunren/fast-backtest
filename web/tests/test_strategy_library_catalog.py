@@ -638,8 +638,11 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert ".research-performance-grid .performance-stat-panel" in redesign_source
     assert 'WEB_DEBUG", "0"' in server_runtime_source
     assert "WEB_SERVE_MODE" in server_runtime_source
-    assert "from waitress import serve" in server_runtime_source
-    assert "threads=1" in server_runtime_source
+    assert "DEFAULT_WEB_THREADS = 4" in server_runtime_source
+    assert "threads=web_threads" in server_runtime_source
+    assert "WEB_TASK_STATE_DB" in (
+        root / "task_coordinator.py"
+    ).read_text(encoding="utf-8")
     assert "WEB_CORS_ORIGINS" in server_source
     assert "/api/logs/tail" in server_source
     assert "MarkAreaComponent" in echarts_source

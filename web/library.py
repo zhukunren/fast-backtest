@@ -35,7 +35,7 @@ from web.exporter import (
     build_trades_payload,
 )
 from web.library_analysis import _coerce_finite_float
-from web.progress_state import ProgressState
+from web.task_states import BACKTEST_PROGRESS
 from web.run_config import build_library_run_overrides
 from web.insights import health as _insights_health_module
 from web.insights import holding_review as _insights_holding_review_module
@@ -83,7 +83,7 @@ _FORWARD_MODULES = (
     _insights_health_module,
 )
 
-_progress_state = ProgressState(current_key="current", include_task_metadata=True)
+_progress_state = BACKTEST_PROGRESS
 
 
 def _empty_progress() -> dict[str, Any]:

@@ -1,7 +1,7 @@
 """REFERENCE_ONLY: expert direct full-panel market-rank example.
 
 Use `strategies/templates/iterative_template.py` as the unique default. This
-fixture illustrates direct _compute_stock_features/_compute_stock_signals hooks for a
+fixture illustrates direct _compute_panel_features/_compute_panel_signals hooks for a
 strategy that genuinely needs complete-market work; its factors and thresholds
 are not defaults or authoring constraints.
 """
@@ -71,7 +71,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "动量、低波和量能三组横截面排名同时靠前时进入候选池。",
     "exit": "任一核心横截面排名显著转弱或动量转负时退出候选。",
     "ranking": "按 composite_score 降序，并以三组 rank 升序作为稳定次级排序参与 TopN 轮动。",
-    "market_features": "_compute_stock_features 生成 mom_factor/low_vol_factor/volume_factor，框架按 market_rank_specs 注入三组 rank。",
+    "market_features": "完整 panel 公式生成 mom_factor/low_vol_factor/volume_factor，框架按 market_rank_specs 注入三组 rank。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
@@ -95,7 +95,7 @@ def _add_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _add_features(panel.copy())
 
 
@@ -105,7 +105,7 @@ def _pct_rank(df: pd.DataFrame, column: str) -> pd.Series:
     return pd.to_numeric(df[column], errors="coerce").fillna(1.0).clip(lower=0.0, upper=1.0)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
@@ -151,9 +151,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

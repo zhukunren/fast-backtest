@@ -305,10 +305,18 @@ def _infer_status_from_pytest_text(text: str) -> str:
 
 def _infer_status_from_text(name: str, text: str) -> str:
     if name == "topn_slice":
-        rows_match = re.search(r"Rows for\s+\S+:\s+(?P<count>\d+)", text, flags=re.IGNORECASE)
-        if rows_match:
-            return "pass" if int(rows_match.group("count")) > 0 else "fail"
-        if "No rows found" in text:
+        complete_match = re.search(
+            r"TopN complete.*rows=(?P<rows>\d+)\s+top=(?P<top>\d+)",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if complete_match:
+            return (
+                "pass"
+                if int(complete_match.group("rows")) >= int(complete_match.group("top")) > 0
+                else "fail"
+            )
+        if "TopN missing" in text or "TopN incomplete" in text:
             return "fail"
         return "review"
     if name == "regression":
@@ -327,8 +335,15 @@ def _infer_status_from_json(name: str, payload: Any) -> str:
     if isinstance(payload, dict):
         if name == "topn_slice":
             rows = payload.get("rows")
-            if isinstance(rows, int):
-                return "pass" if rows > 0 and bool(payload.get("ok", True)) else "fail"
+            top = payload.get("top")
+            if type(rows) is int and type(top) is int:
+                return (
+                    "pass"
+                    if rows >= top > 0
+                    and payload.get("ok") is True
+                    and payload.get("status") == "topn_slice_ok"
+                    else "fail"
+                )
             status = _normalize_evidence_status(payload.get("status"))
             if status != "invalid":
                 return status

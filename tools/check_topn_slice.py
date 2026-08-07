@@ -152,16 +152,23 @@ def build_slice_report(path: Path, trade_date: str, *, top: int = 10) -> dict[st
     if not slice_df.empty and "score" in slice_df.columns and "score" not in preview_cols:
         preview_cols.append("score")
     preview = slice_df.loc[:, preview_cols].head(top).to_dict(orient="records") if not slice_df.empty else []
+    rows = int(len(slice_df))
+    if rows == 0:
+        status = "topn_slice_missing"
+    elif rows < top:
+        status = "topn_slice_incomplete"
+    else:
+        status = "topn_slice_ok"
     return {
         "schema_version": 1,
-        "ok": not slice_df.empty,
-        "status": "topn_slice_ok" if not slice_df.empty else "topn_slice_missing",
+        "ok": rows >= top,
+        "status": status,
         "trade_date": normalized_trade_date,
         "top": top,
         "input_path": str(resolved_path),
         "input_sha256": hashlib.sha256(content).hexdigest(),
         "input_size_bytes": len(content),
-        "rows": int(len(slice_df)),
+        "rows": rows,
         "preview": preview,
         "nearest_dates": nearest_df.to_dict(orient="records"),
     }
@@ -201,15 +208,25 @@ def main() -> int:
     if args.json_out:
         _write_json(Path(args.json_out), report)
 
-    if not report["ok"]:
-        print(f"No rows found for {report['trade_date']}")
+    if report["status"] == "topn_slice_missing":
+        print(f"TopN missing for {report['trade_date']}: rows=0 top={report['top']}")
         nearest_dates = report["nearest_dates"]
         if nearest_dates:
             print("Nearest populated dates:")
             print(_load_pandas().DataFrame(nearest_dates).to_string(index=False))
         return 1
+    if report["status"] == "topn_slice_incomplete":
+        print(
+            f"TopN incomplete for {report['trade_date']}: "
+            f"rows={report['rows']} top={report['top']}"
+        )
+        print(_load_pandas().DataFrame(report["preview"]))
+        return 1
 
-    print(f"Rows for {report['trade_date']}: {report['rows']}")
+    print(
+        f"TopN complete for {report['trade_date']}: "
+        f"rows={report['rows']} top={report['top']}"
+    )
     print(_load_pandas().DataFrame(report["preview"]))
     return 0
 

@@ -35,17 +35,27 @@ STRATEGY_META = {
 }
 
 
-def _build_signal_frame(
+def _build_panel_frame(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = preprocess_ohlcv(df.copy())
-    df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    grouped = df.groupby("stock_code", sort=False)
 
-    df["ret_1"] = df["close"].pct_change(1)
-    df["ret_5"] = df["close"].pct_change(5)
-    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
-    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
+    df["ret_1"] = grouped["close"].pct_change(1)
+    df["ret_5"] = grouped["close"].pct_change(5)
+    df["ma20"] = (
+        grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    )
+    df["ma60"] = (
+        grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
+    )
+    df["vol_20"] = (
+        df["ret_1"].groupby(df["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .std()
+        .reset_index(level=0, drop=True)
+    )
     df["discount_to_ma20"] = (df["close"] / df["ma20"] - 1.0).replace([np.inf, -np.inf], np.nan)
 
     rebound_room = (-df["discount_to_ma20"]).clip(lower=0.0, upper=0.25)
@@ -66,32 +76,14 @@ def _build_signal_frame(
     return apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
 
 
-def _panel_apply(
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _build_panel_frame(panel)[2]
+
+
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    ordered = panel.sort_values(["stock_code", "trade_date"], kind="mergesort")
-    results = [
-        _build_signal_frame(group.copy())
-        for _, group in ordered.groupby("stock_code", sort=False)
-    ]
-    if not results:
-        empty = pd.Series(index=ordered.index, dtype=bool)
-        return empty, empty.copy(), ordered.iloc[0:0].copy()
-    return (
-        pd.concat([result[0] for result in results], ignore_index=True),
-        pd.concat([result[1] for result in results], ignore_index=True),
-        pd.concat([result[2] for result in results], ignore_index=True),
-    )
-
-
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _panel_apply(panel)[2]
-
-
-def _compute_stock_signals(
-    panel: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    return _panel_apply(panel)
+    return _build_panel_frame(panel)
 
 
 class Strategy(BaseStrategy):
@@ -99,9 +91,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

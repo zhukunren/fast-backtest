@@ -12,7 +12,7 @@ from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _compute_stock_features,
+    _compute_panel_features,
 )
 
 
@@ -238,7 +238,7 @@ def compute_raw_signals_for_params(
     params: AcceptanceParams,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:

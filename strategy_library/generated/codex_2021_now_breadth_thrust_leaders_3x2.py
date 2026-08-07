@@ -113,15 +113,15 @@ def _build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
     return ((regular | stress) & moderate_leader).fillna(False)
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair._compute_stock_features(panel)
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    return _market_repair._compute_panel_features(panel)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if "ret_1" not in panel.columns or "market_pos_ratio" not in panel.columns:
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond = _build_breadth_buy_condition(out).fillna(False)
     sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(3, fill_value=False)
@@ -144,9 +144,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

@@ -167,7 +167,7 @@ def test_build_slice_report_returns_structured_payload(tmp_path):
     assert payload["preview"][0]["stock_code"] == "300001.SZ"
 
 
-def test_build_slice_report_golden_codes_for_20250516(tmp_path):
+def test_build_slice_report_marks_fewer_than_requested_top_as_incomplete(tmp_path):
     path = tmp_path / "merged_signals.csv"
     expected = [
         "300132.SZ",
@@ -190,8 +190,29 @@ def test_build_slice_report_golden_codes_for_20250516(tmp_path):
 
     payload = build_slice_report(path, "2025-05-16", top=10)
 
-    assert payload["ok"] is True
+    assert payload["ok"] is False
+    assert payload["status"] == "topn_slice_incomplete"
+    assert payload["rows"] == 9
+    assert payload["top"] == 10
     assert [row["stock_code"] for row in payload["preview"]] == expected
+
+
+def test_build_slice_report_distinguishes_missing_from_incomplete(tmp_path):
+    path = tmp_path / "merged_signals.csv"
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-15"],
+            "stock_code": ["300001.SZ"],
+            "score": [0.9],
+        }
+    ).to_csv(path, index=False)
+
+    payload = build_slice_report(path, "2025-05-16", top=10)
+
+    assert payload["ok"] is False
+    assert payload["status"] == "topn_slice_missing"
+    assert payload["rows"] == 0
+    assert payload["preview"] == []
 
 
 def test_main_can_write_json_report(tmp_path, monkeypatch):
@@ -213,6 +234,8 @@ def test_main_can_write_json_report(tmp_path, monkeypatch):
             "2025-05-16",
             "--path",
             str(path),
+            "--top",
+            "1",
             "--json-out",
             str(json_out),
         ],
@@ -224,9 +247,41 @@ def test_main_can_write_json_report(tmp_path, monkeypatch):
     assert rc == 0
     assert payload["ok"] is True
     assert payload["status"] == "topn_slice_ok"
-    assert payload["top"] == 10
+    assert payload["top"] == 1
     assert payload["input_path"] == str(path.resolve())
     assert payload["input_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_main_writes_incomplete_report_and_returns_nonzero(tmp_path, monkeypatch):
+    path = tmp_path / "merged_signals.csv"
+    json_out = tmp_path / "topn_slice.json"
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-16"] * 2,
+            "stock_code": ["300001.SZ", "300002.SZ"],
+            "score": [0.9, 0.8],
+        }
+    ).to_csv(path, index=False)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "check_topn_slice.py",
+            "--date",
+            "2025-05-16",
+            "--top",
+            "10",
+            "--path",
+            str(path),
+            "--json-out",
+            str(json_out),
+        ],
+    )
+
+    assert main() == 1
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload["status"] == "topn_slice_incomplete"
+    assert payload["rows"] == 2
+    assert payload["top"] == 10
 
 
 def test_build_slice_report_rejects_non_positive_top(tmp_path):

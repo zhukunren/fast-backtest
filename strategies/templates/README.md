@@ -6,8 +6,8 @@
 
 ## 文件角色
 
-- `iterative_template.py`：中性、可运行的默认起点。作者编辑单票公式，类式公共 hook 通过 batch
-  helper 返回 panel-native 数组合同。
+- `iterative_template.py`：中性、可运行的默认起点。作者编辑一次接收完整 panel 的公式，类式公共
+  hook 通过 batch helper 返回 panel-native 数组合同。
 - `guardrails.py`：固定排序和原始意图校验边界；普通策略不复制或改写该实现。
 - `template.py`、`factor_template.py`、`examples/`：标有 `REFERENCE_ONLY` 的公式型参考和回归夹具，
   不是默认起点。文件中的公式、日期和章节边界都不是策略约束。
@@ -17,9 +17,10 @@
 
 `curve` / `assess` 的执行合同始终是 panel-native：
 
-- `rule` / `factor`：特征、条件和优先级仍在单只股票、按 `trade_date` 排序的 frame 上编写；
-  `compute_feature_batch()` / `compute_signal_batch()` 将公式结果写入位置对齐数组。需要市场
-  rank/breadth 时，由 `market_feature_sources()` 产生因果源列，框架随后按交易日聚合或排名。
+- `rule` / `factor`：特征、条件和优先级在一次完整 panel DataFrame 上编写；先按
+  `stock_code`, `trade_date` 做稳定排序，再用 grouped `rolling`/`shift`/`pct_change`，并恢复
+  原始行序。`compute_feature_batch()` / `compute_signal_batch()` 各只调用公式一次。需要市场
+  rank/breadth 时，由同一个 panel 公式产生因果源列，框架随后按交易日聚合或排名。
 - 专家 full-panel 路径：只在确实需要整市场向量化或跨股票计算时使用 `scaffold --profile panel`，
   直接实现 `compute_features(PanelView) -> FeatureBatch` 和
   `compute_signals(PanelView) -> SignalBatch`。
@@ -43,7 +44,7 @@ panel 阶段顺序固定为：
 横截面变换 -> compute_signals -> 框架 finalization/预检/TopN -> 组合处理
 ```
 
-标准单票公式必须保持输入 frame 的键、行序和原始 OHLCV。panel hook 返回的每个数组必须与 sealed
+标准 panel 公式必须保持输入 frame 的键、行序和原始 OHLCV。panel hook 返回的每个数组必须与 sealed
 panel 等长，不得覆盖键、OHLCV 或框架列，也不得共享可写的基础存储。策略只产生 raw buy/sell
 意图；窗口、择时、冲突、T+1、可成交预检、TopN 和最终信号均由框架处理。缺少输入或 hook 时直接
 失败，不回退到另一条路径。

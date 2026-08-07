@@ -44,11 +44,11 @@ class Strategy(BaseStrategy):
         )
 ```
 
-普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点。作者仍可在
-单只股票、已按 `trade_date` 排序的 DataFrame 上编写 rolling、shift、指标和条件；
-`compute_feature_batch()` / `compute_signal_batch()` 把这些公式写入位置对齐数组。只有确实需要整市场
-向量化或跨股票计算时才使用 `scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者
-输入形状和装配方式，不限制算法、模型或辅助代码。
+普通 `rule` / `factor` 策略以 `strategies/templates/iterative_template.py` 为唯一默认起点。作者在
+一次完整 panel DataFrame 上编写 rolling、shift、指标和条件；先按 `stock_code`, `trade_date` 做
+稳定排序，再进行 grouped 时序运算并恢复输入行序。`compute_feature_batch()` /
+`compute_signal_batch()` 各只调用公式一次。需要更低开销的数组实现时可使用
+`scaffold --profile panel`，直接实现上述数组合同。profile 只决定作者组织方式，不限制算法、模型或辅助代码。
 
 策略只返回原始买卖意图，不写 `direction`、最终信号、下一根行情或成交状态。框架统一拥有窗口、
 择时、板块、冲突、T+1、可成交预检、TopN、费用、持仓和净值。所有作者合同只从
@@ -96,13 +96,13 @@ read and normalize price panel
 数组。基础键、OHLCV 和框架列不可覆盖，共享可写底层数组会被拒绝。横截面变换由
 `cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
 
-rule/factor profile 的单票公式由 batch helper 按 stock slice 执行，并直接写入一次分配的全 panel
-buffer；panel profile 直接读取 `PanelView`。两种 profile 最终都走同一个 `FeatureBatch`、
+rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接产生对齐列；panel profile 直接读取
+`PanelView`。两种 profile 最终都走同一个 `FeatureBatch`、
 `SignalBatch`、`SelectionBatch` 和 `QuoteStore` 执行链，不存在第二条运行时路径。
 
 `apply_guardrails(frame, buy_cond, sell_cond, sort_spec)` 只校验条件对齐、boolean-compatible 值和买入
 候选排序值，返回 `(buy_raw, sell_raw, frame)`；它不写 `direction` 或任何标准 signal 列。
-`compute_signal_batch()` 将该 tuple 写入一次分配的 panel buffer，之后的 finalization 完全属于框架。
+`compute_signal_batch()` 将该 tuple 投影为对齐的 `SignalBatch`，之后的 finalization 完全属于框架。
 
 `ArtifactPolicy` 不是策略能力，也不能改变策略或组合执行。程序化 `run_backtest()` 调用可选择 `none`
 或 `full`：`none` 不物化报告 DataFrame，`full` 在组合完成后投影并写盘；两者共享同一

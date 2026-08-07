@@ -7,6 +7,11 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 
+from .incomplete_ohlcv import (
+    DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    apply_incomplete_ohlcv_policy,
+    attach_incomplete_ohlcv_diagnostic,
+)
 from .local_source import _coerce_trade_date_series
 from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -214,37 +219,27 @@ def _require_ohlcv_base_columns(df: pd.DataFrame, base_cols: list[str]) -> None:
         raise DataValidationError(f"行情缺少配置列: {missing}")
 
 
-def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
+def _finalize_ohlcv_frame(
+    df: pd.DataFrame,
+    base_cols: list[str],
+    *,
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+) -> pd.DataFrame:
     df = _promote_volume_alias_column(df)
     _require_ohlcv_base_columns(df, base_cols)
-    df = _drop_incomplete_ohlcv_rows(df)
-    return df.loc[:, _build_ohlcv_keep_columns(df, base_cols)]
+    cleaned, diagnostic = apply_incomplete_ohlcv_policy(
+        df,
+        policy=incomplete_ohlcv_policy,
+        source="data.market_data_frames",
+    )
+    out = cleaned.loc[:, _build_ohlcv_keep_columns(cleaned, base_cols)]
+    return attach_incomplete_ohlcv_diagnostic(out, diagnostic)
 
 
 def _promote_volume_alias_column(df: pd.DataFrame) -> pd.DataFrame:
     if "volume" not in df.columns and "vol" in df.columns:
         df["volume"] = df["vol"]
     return df
-
-
-def _drop_incomplete_ohlcv_rows(df: pd.DataFrame) -> pd.DataFrame:
-    required_cols = [col for col in ("open", "high", "low", "close", "volume") if col in df.columns]
-    if not required_cols:
-        return df
-
-    out = df.copy()
-    invalid_mask = pd.Series(False, index=out.index, dtype=bool)
-    for col in required_cols:
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-        invalid_mask = invalid_mask | out[col].isna()
-
-    if not bool(invalid_mask.any()):
-        return out
-
-    out = out.loc[~invalid_mask].copy()
-    if out.empty:
-        raise DataValidationError(f"行情仅包含不完整 OHLCV 行: required={required_cols}")
-    return out.reset_index(drop=True)
 
 
 def _normalize_mysql_trade_date_frame(df: pd.DataFrame) -> pd.DataFrame:

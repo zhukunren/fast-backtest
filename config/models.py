@@ -73,6 +73,7 @@ class PanelConfig:
     path: str
     batch_codes: int
     read_workers: int
+    incomplete_ohlcv_policy: str = "drop_warn"
 
 
 @dataclass(frozen=True)

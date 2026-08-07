@@ -458,7 +458,7 @@ def test_loopback_admin_accepts_same_origin_and_cli_requests(monkeypatch):
     assert cli_request.status_code == 200
 
 
-def test_builtin_server_disables_reloader_for_process_local_task_state(monkeypatch):
+def test_builtin_server_enables_threads_and_disables_reloader(monkeypatch):
     observed = {}
     monkeypatch.setenv("WEB_HOST", "127.0.0.1")
     monkeypatch.setenv("WEB_PORT", "5100")
@@ -472,5 +472,6 @@ def test_builtin_server_disables_reloader_for_process_local_task_state(monkeypat
         "host": "127.0.0.1",
         "port": 5100,
         "debug": True,
+        "threaded": True,
         "use_reloader": False,
     }

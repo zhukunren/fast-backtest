@@ -1,7 +1,7 @@
 # Iterative Strategy Template
 
-`iterative_template.py` 是唯一默认策略起点。`curve` / `assess` 最终按 panel 执行，但默认作者
-接口是单票 frame：策略作者实现因果特征、买卖意图和候选优先级，batch helper 负责写入完整
+`iterative_template.py` 是唯一默认策略起点。`curve` / `assess` 和默认作者接口都按完整 panel
+执行：策略作者实现因果特征、买卖意图和候选优先级，batch helper 负责一次性投影为
 panel-native 数组，框架负责最终信号。作者可以自由增加指标、函数、类、模型和 `strategies.api` 公共调用；没有
 editable zone、指标数量、代码体积或复杂度上限。
 
@@ -14,7 +14,8 @@ STRATEGY_META = {
 }
 
 def build_strategy_signals(df: pd.DataFrame):
-    # df 是 runtime 已按 trade_date 稳定排序的单只股票 frame。
+    # df 是完整 panel；公式必须先按 stock_code/trade_date 稳定排序。
+    # rolling/shift/pct_change 通过 df.groupby("stock_code", sort=False) 计算。
     out = df.copy()
     buy_cond = pd.Series(False, index=out.index, dtype=bool)
     sell_cond = pd.Series(False, index=out.index, dtype=bool)
@@ -23,7 +24,7 @@ def build_strategy_signals(df: pd.DataFrame):
 ```
 
 普通策略只修改作者 hook，不复制 wrapper、guardrail、交易状态机或组合逻辑。需要 market
-rank/breadth 时，默认模板在单票 `market_feature_sources()` 中产生声明的源列。框架取得完整市场
+rank/breadth 时，同一个完整 panel 公式产生声明的源列。框架取得完整市场
 位置视图后计算
 同日排名或聚合。
 
@@ -46,7 +47,7 @@ def compute_signals(panel: PanelView) -> SignalBatch:
 ```
 
 直接 full-panel hooks 必须返回与 panel 行位置对齐的数组，不得覆盖键和 OHLCV。所有
-`shift`、`rolling`、`pct_change` 使用 stock id 或 stock slice 保持股票内日期顺序。成交、持仓、
+`shift`、`rolling`、`pct_change` 使用 stock id 或 stock_code 分组保持股票内日期顺序。成交、持仓、
 现金、费用、涨跌停、T+1、TopN、风险和 NAV 由引擎处理。
 
 需要单票运行时，显式改为 `execution_mode="single"` 并提供 `build_single_signals(frame)`；

@@ -28,6 +28,7 @@ from .market_data_frames import (
     _resolve_ohlcv_base_columns,
     _thsindex_member_table_name,
 )
+from .incomplete_ohlcv import configured_incomplete_ohlcv_policy
 from .market_data_l2 import (
     _build_local_l2_cache_bundle,
     _build_mysql_l2_cache_bundle,
@@ -107,6 +108,7 @@ def _try_read_local_ohlcv_frame(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame | None:
+    incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
     local_dir = _get_local_data_dir()
     if local_dir is None:
         return None
@@ -123,6 +125,7 @@ def _try_read_local_ohlcv_frame(
             start_date=start_date,
             end_date=end_date,
             base_cols=base_cols,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
         )
         if l2_df is not None:
             return l2_df
@@ -143,7 +146,11 @@ def _try_read_local_ohlcv_frame(
             l2_cache=l2_cache,
             source_path=source_path,
         )
-    return _finalize_ohlcv_frame(local_df, base_cols)
+    return _finalize_ohlcv_frame(
+        local_df,
+        base_cols,
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+    )
 
 
 def _require_mysql_engine(
@@ -308,6 +315,7 @@ def read_ohlcv_from_mysql(
     """Read the minimum OHLCV columns required by strategies."""
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     base_cols = _resolve_ohlcv_base_columns(cfg)
+    incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
 
     local_df = _try_read_local_ohlcv_frame(
         symbol_code,
@@ -329,6 +337,7 @@ def read_ohlcv_from_mysql(
         start_date=start_date,
         end_date=end_date,
         base_cols=base_cols,
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
     )
     if l2_df is not None:
         return l2_df
@@ -347,7 +356,11 @@ def read_ohlcv_from_mysql(
         cfg=cfg,
         daily_reader=read_daily_from_mysql,
     )
-    out = _finalize_ohlcv_frame(df, base_cols)
+    out = _finalize_ohlcv_frame(
+        df,
+        base_cols,
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+    )
     _write_mysql_ohlcv_to_l2(
         symbol_code,
         out,

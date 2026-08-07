@@ -36,15 +36,24 @@ class _FakePro:
         )
 
 
-def _fake_cfg(tmp_path):
+def _fake_cfg(tmp_path, *, incomplete_ohlcv_policy: str = "drop_warn"):
     return SimpleNamespace(
         tushare=SimpleNamespace(token="fake-token"),
         mysql=SimpleNamespace(stock_db="stock_data"),
         paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(incomplete_ohlcv_policy=incomplete_ohlcv_policy),
     )
 
 
-def _install_fake_sources(monkeypatch, tmp_path, *, read_sql_calls=None, engine_calls=None, rows_by_code=None):
+def _install_fake_sources(
+    monkeypatch,
+    tmp_path,
+    *,
+    read_sql_calls=None,
+    engine_calls=None,
+    rows_by_code=None,
+    incomplete_ohlcv_policy: str = "drop_warn",
+):
     table_columns = {"trade_date", "open", "high", "low", "close", "vol", "amount"}
     default_rows_by_code = {
         "000001.SZ": pd.DataFrame(
@@ -74,7 +83,14 @@ def _install_fake_sources(monkeypatch, tmp_path, *, read_sql_calls=None, engine_
     }
     rows_by_code = rows_by_code or default_rows_by_code
 
-    monkeypatch.setattr(build_panel_parquet_module, "get_config", lambda reload=True: _fake_cfg(tmp_path))
+    monkeypatch.setattr(
+        build_panel_parquet_module,
+        "get_config",
+        lambda reload=True: _fake_cfg(
+            tmp_path,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        ),
+    )
     monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg, **kwargs: _FakePro())
     monkeypatch.setattr(
         build_panel_parquet_module,
@@ -203,6 +219,50 @@ def test_build_panel_parquet_drops_incomplete_ohlcv_rows(monkeypatch, tmp_path) 
         {"stock_code": "600000.SH", "trade_date": pd.Timestamp("2024-01-02")},
     ]
     assert not stored[["open", "high", "low", "close", "volume"]].isna().any().any()
+    assert stats.incomplete_ohlcv is not None
+    assert stats.incomplete_ohlcv["input_rows"] == 3
+    assert stats.incomplete_ohlcv["kept_rows"] == 2
+    assert stats.incomplete_ohlcv["dropped_rows"] == 1
+    manifest_payload = json.loads(_manifest_path(output).read_text(encoding="utf-8"))
+    assert manifest_payload["incomplete_ohlcv"] == stats.incomplete_ohlcv
+
+
+def test_build_panel_parquet_rejects_incomplete_ohlcv_rows(monkeypatch, tmp_path) -> None:
+    rows_by_code = {
+        "000001.SZ": pd.DataFrame(
+            {
+                "trade_date": ["20240102"],
+                "stock_code": ["000001.SZ"],
+                "open": [None],
+                "high": [10.5],
+                "low": [9.8],
+                "close": [10.2],
+                "volume": [1234.0],
+                "amount": [5678.0],
+            }
+        ),
+        "600000.SH": pd.DataFrame(
+            {
+                "trade_date": ["20240102"],
+                "stock_code": ["600000.SH"],
+                "open": [8.0],
+                "high": [8.5],
+                "low": [7.8],
+                "close": [8.2],
+                "volume": [2234.0],
+                "amount": [6678.0],
+            }
+        ),
+    }
+    _install_fake_sources(
+        monkeypatch,
+        tmp_path,
+        rows_by_code=rows_by_code,
+        incomplete_ohlcv_policy="reject",
+    )
+
+    with pytest.raises(DataValidationError, match="OHLCV rows"):
+        build_panel_parquet(build_parser().parse_args(["--workers", "1", "--quiet"]))
 
 
 def test_build_panel_parquet_uses_configured_read_threads(monkeypatch, tmp_path) -> None:

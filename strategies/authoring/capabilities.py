@@ -181,7 +181,7 @@ _CAPABILITIES = (
     Capability(
         capability_id="market_breadth",
         title="Market breadth",
-        summary="Aggregate per-stock source features by date and inject market-level columns.",
+        summary="Aggregate stock-local source features by date and inject market-level columns.",
         profiles=_ALL_PROFILES,
         hooks=("compute_features",),
         author_hooks=("compute_features", "market_feature_sources"),
@@ -197,7 +197,7 @@ _CAPABILITIES = (
         accepted_panel_sources=("auto", "parquet", "summary_table"),
         requires_full_panel=True,
         prerequisites=(
-            "Each source_col must be causal; rule/factor profiles compute it per stock, while panel profiles produce it in compute_features().",
+            "Each source_col must be causal; rule/factor profiles compute it with stock_code-grouped panel operations, while panel profiles produce it in compute_features().",
             "Use a derived source name; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
             "Each output_col is unique and is not a source or rank output column.",
             "Choose agg from mean, sum, median, count, min, max, or std.",
@@ -233,7 +233,7 @@ _CAPABILITIES = (
     Capability(
         capability_id="market_rank",
         title="Cross-sectional market rank",
-        summary="Rank causal per-stock source features across the same trade date.",
+        summary="Rank causal stock-local source features across the same trade date.",
         profiles=_ALL_PROFILES,
         hooks=("compute_features",),
         author_hooks=("compute_features", "market_feature_sources"),
@@ -251,7 +251,7 @@ _CAPABILITIES = (
         prerequisites=(
             "Use a source feature rather than the final TopN priority column.",
             "Use derived source/output names; keys, OHLCV, standard signals, and framework-internal columns are reserved.",
-            "Do not compute a cross-sectional rank inside a single-stock frame.",
+            "Do not compute a cross-sectional rank inside a stock-local transform; use the declared panel market-feature stage.",
         ),
         recipe="strategies/authoring/recipes/capability_selection.md",
     ),
@@ -292,7 +292,7 @@ _CAPABILITIES = (
         execution_stage="panel_features",
         prerequisites=(
             "Return one value per panel row for every declared feature column.",
-            "Use stock_id_by_row or stock slices for grouped shift and rolling operations.",
+            "Use stock_id_by_row or stock_code-grouped operations for shift and rolling; do not split the panel into DataFrame slices.",
         ),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
     ),
@@ -444,7 +444,7 @@ _CAPABILITIES = (
     Capability(
         capability_id="time_series_rules",
         title="Daily time-series rules",
-        summary="Build causal per-stock or full-panel features and signals according to the selected authoring profile.",
+        summary="Build causal stock-local grouped or full-panel features and signals according to the selected authoring profile.",
         profiles=_ALL_PROFILES,
         default_profiles=_ALL_PROFILES,
         hooks=("compute_features", "compute_signals"),
@@ -466,7 +466,7 @@ _CAPABILITIES = (
         required_input_columns=("trade_date", "stock_code", "open", "high", "low", "close", "volume"),
         produced_columns=("buy_signal_raw", "sell_signal_raw"),
         execution_stage="panel_signals",
-        prerequisites=("Sort by trade_date before shift, rolling, or pct_change operations.",),
+        prerequisites=("Stable-sort by stock_code and trade_date before shift, rolling, or pct_change operations.",),
         recipe="strategies/authoring/recipes/signal_lifecycle.md",
     ),
     Capability(

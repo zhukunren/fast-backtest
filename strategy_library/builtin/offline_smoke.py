@@ -26,10 +26,15 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         buy = np.zeros(panel.row_count, dtype=bool)
         sell = np.zeros(panel.row_count, dtype=bool)
-        for stock_id in range(int(panel.stock_id_by_row[-1]) + 1 if panel.row_count else 0):
-            stock_slice = panel.stock_slice(stock_id)
-            if stock_slice.start == stock_slice.stop:
-                continue
-            buy[stock_slice.start] = True
-            sell[stock_slice.stop - 1] = True
+        if panel.row_count:
+            stock_ids = np.asarray(panel.stock_id_by_row, dtype=np.int64)
+            starts = np.empty(panel.row_count, dtype=bool)
+            ends = np.empty(panel.row_count, dtype=bool)
+            starts[0] = True
+            ends[-1] = True
+            if panel.row_count > 1:
+                starts[1:] = stock_ids[1:] != stock_ids[:-1]
+                ends[:-1] = stock_ids[1:] != stock_ids[:-1]
+            buy[starts] = True
+            sell[ends] = True
         return SignalBatch(buy_raw=buy, sell_raw=sell, columns={})

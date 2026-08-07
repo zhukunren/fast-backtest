@@ -14,7 +14,7 @@ from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
 )
-from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
 from trading.market_rules import infer_limit_pct
@@ -459,7 +459,7 @@ def _build_price_meta(
     dates = quote_store.index.trade_dates[stock_slice]
     sell_mask = selection.final_sell[stock_slice]
     sell_pos = np.flatnonzero(sell_mask)
-    dirs = np.full(len(dates), "", dtype=object)
+    dirs: np.ndarray = np.full(len(dates), "", dtype=object)
     dirs[sell_pos] = DIRECTION_SELL
     stock_names = quote_store.columns.get("stock_name")
     stock_name = (

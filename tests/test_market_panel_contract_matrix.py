@@ -231,21 +231,20 @@ def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows
     assert aliased[["stock_code", "volume"]].to_dict(orient="records") == [
         {"stock_code": "AAA.SZ", "volume": 100}
     ]
-    all_invalid = market_panel._normalize_panel_frame(
-        pd.DataFrame(
-            {
-                "trade_date": ["20240102"],
-                "stock_code": ["AAA.SZ"],
-                "open": [None],
-                "high": [11.0],
-                "low": [9.0],
-                "close": [10.0],
-                "volume": [100.0],
-            }
+    with pytest.raises(DataValidationError, match="all required OHLCV rows are incomplete"):
+        market_panel._normalize_panel_frame(
+            pd.DataFrame(
+                {
+                    "trade_date": ["20240102"],
+                    "stock_code": ["AAA.SZ"],
+                    "open": [None],
+                    "high": [11.0],
+                    "low": [9.0],
+                    "close": [10.0],
+                    "volume": [100.0],
+                }
+            )
         )
-    )
-    assert all_invalid.empty
-    assert all_invalid.attrs[market_panel._PANEL_SORTED_ATTR] is True
 
 
 def test_panel_normalization_fast_path_keeps_canonical_codes_and_fallback_normalizes_values() -> None:

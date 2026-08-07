@@ -85,14 +85,27 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = _market_repair._add_features(df)
-    prior_high20 = out["high"].shift(1).rolling(20, min_periods=20).max()
-    prior_low20 = out["low"].shift(1).rolling(20, min_periods=20).min()
+    codes = out["stock_code"]
+    prior_high20 = (
+        out["high"].groupby(codes, sort=False).shift(1)
+        .groupby(codes, sort=False).rolling(20, min_periods=20)
+        .max().reset_index(level=0, drop=True)
+    )
+    prior_low20 = (
+        out["low"].groupby(codes, sort=False).shift(1)
+        .groupby(codes, sort=False).rolling(20, min_periods=20)
+        .min().reset_index(level=0, drop=True)
+    )
     out["range_width20"] = prior_high20 / prior_low20.replace(0.0, np.nan) - 1.0
-    out["realized_vol10"] = out["ret_1"].shift(1).rolling(10, min_periods=10).std()
+    out["realized_vol10"] = (
+        out["ret_1"].groupby(codes, sort=False).shift(1)
+        .groupby(codes, sort=False).rolling(10, min_periods=10)
+        .std().reset_index(level=0, drop=True)
+    )
     out["breakout_distance"] = out["close"] / prior_high20.replace(0.0, np.nan) - 1.0
     out["candidate_priority"] = out["ret_1"].replace(
         [np.inf, -np.inf], np.nan
@@ -110,12 +123,12 @@ def _compute_stock_signals(
         & (out["amount_base_20"] >= 2500.0)
     )
     buy_cond = (_market_repair._regime_signal(out) & controlled_breakout).fillna(False)
-    sell_cond = buy_cond.shift(3, fill_value=False).fillna(False)
+    sell_cond = buy_cond.groupby(codes, sort=False).shift(3, fill_value=False).fillna(False)
     return buy_cond, sell_cond, out
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair._compute_stock_features(df)
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _market_repair._compute_panel_features(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -127,11 +140,19 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return build_index_time_ok(strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code)
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
+    )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _build_board_time_ok(strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code)
+    return _build_board_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
 
 
 class Strategy(BaseStrategy):
@@ -142,11 +163,11 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

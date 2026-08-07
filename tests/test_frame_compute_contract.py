@@ -103,7 +103,7 @@ def test_frame_compute_rejects_feature_row_filtering() -> None:
         )
 
 
-def test_panel_mode_feature_builder_runs_once_and_returns_panel_aligned_values() -> None:
+def test_feature_builder_runs_once_and_returns_panel_aligned_values() -> None:
     view, _store = _panel_view()
     calls: list[tuple[int, tuple[str, ...]]] = []
 
@@ -117,7 +117,6 @@ def test_panel_mode_feature_builder_runs_once_and_returns_panel_aligned_values()
         view,
         builder,
         strategy_meta={},
-        panel_mode=True,
     )
 
     assert calls == [(view.row_count, ("000001.SZ", "000002.SZ"))]
@@ -127,7 +126,7 @@ def test_panel_mode_feature_builder_runs_once_and_returns_panel_aligned_values()
     )
 
 
-def test_panel_mode_signal_builder_runs_once_and_preserves_row_alignment() -> None:
+def test_signal_builder_runs_once_and_preserves_row_alignment() -> None:
     view, store = _panel_view()
     calls: list[int] = []
 
@@ -139,7 +138,7 @@ def test_panel_mode_signal_builder_runs_once_and_preserves_row_alignment() -> No
         sell = pd.Series(False, index=out.index, dtype=bool)
         return buy, sell, out
 
-    batch = compute_signal_batch(view, builder, panel_mode=True)
+    batch = compute_signal_batch(view, builder)
     buy, sell = store.register_signals(batch)
 
     assert calls == [view.row_count]
@@ -148,7 +147,7 @@ def test_panel_mode_signal_builder_runs_once_and_preserves_row_alignment() -> No
     np.testing.assert_array_equal(batch.columns["score"], view.column("close"))
 
 
-def test_panel_mode_rejects_rewritten_price_columns() -> None:
+def test_panel_builder_rejects_rewritten_price_columns() -> None:
     view, _store = _panel_view()
     original_close = view.column("close").copy()
 
@@ -161,7 +160,28 @@ def test_panel_mode_rejects_rewritten_price_columns() -> None:
             view,
             builder,
             strategy_meta={},
-            panel_mode=True,
         )
 
     np.testing.assert_array_equal(view.column("close"), original_close)
+
+
+def test_panel_formula_grouping_resets_at_each_stock_boundary() -> None:
+    """The one-call contract must not make ordinary time-series formulas bleed rows."""
+    view, _store = _panel_view()
+    calls: list[int] = []
+
+    def builder(frame: pd.DataFrame) -> pd.DataFrame:
+        calls.append(len(frame))
+        out = frame.copy()
+        codes = out["stock_code"]
+        out["grouped_ret"] = out["close"].groupby(codes, sort=False).pct_change()
+        out["grouped_prev"] = out["close"].groupby(codes, sort=False).shift(1)
+        return out
+
+    batch = compute_feature_batch(view, builder, strategy_meta={})
+
+    assert calls == [view.row_count]
+    grouped_ret = batch.columns["grouped_ret"]
+    grouped_prev = batch.columns["grouped_prev"]
+    assert np.isnan(grouped_ret[[0, 4]]).all()
+    np.testing.assert_allclose(grouped_prev[[1, 5]], [10.1, 30.1])

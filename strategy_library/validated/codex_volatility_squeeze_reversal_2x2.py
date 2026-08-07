@@ -242,7 +242,7 @@ def _allowed_regime_mask(dates: pd.Series) -> pd.Series:
     return pd.Series(~ym.isin(_BAD_REGIME_MONTHS), index=dates.index).fillna(False).astype(bool)
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
@@ -500,13 +500,12 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 
 
 def _next_open_array(out: pd.DataFrame) -> np.ndarray:
-    next_open = np.full(len(out), np.nan, dtype="float64")
-    open_arr = pd.to_numeric(out["open"], errors="coerce").to_numpy(dtype="float64", copy=False)
-    for positions in out.groupby("stock_code", sort=False).indices.values():
-        idx = np.asarray(positions, dtype=np.intp)
-        if len(idx) > 1:
-            next_open[idx[:-1]] = open_arr[idx[1:]]
-    return next_open
+    return (
+        pd.to_numeric(out["open"], errors="coerce")
+        .groupby(out["stock_code"], sort=False)
+        .shift(-1)
+        .to_numpy(dtype="float64", copy=False)
+    )
 
 
 def _next_up_limit_mask(out: pd.DataFrame) -> np.ndarray:
@@ -523,11 +522,11 @@ def _next_up_limit_mask(out: pd.DataFrame) -> np.ndarray:
     return next_open_chg_pct < limit_pct
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -561,10 +560,10 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)

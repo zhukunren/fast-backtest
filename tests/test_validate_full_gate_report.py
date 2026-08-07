@@ -77,12 +77,13 @@ def _valid_report(*, require_topn_slice: bool = False) -> dict:
                 "input_ref": "repo://output/merged_signals.csv",
                 "input_sha256": "1" * 64,
                 "input_size_bytes": 123,
-                "rows": 1,
+                "rows": 10,
                 "preview": [
                     {
                         "trade_date": "2025-05-16",
-                        "stock_code": "300001.SZ",
+                        "stock_code": f"300{index:03d}.SZ",
                     }
+                    for index in range(1, 11)
                 ],
             }
         }

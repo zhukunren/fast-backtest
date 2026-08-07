@@ -285,7 +285,7 @@ def _market_hooks(selected: set[str], profile: str) -> str:
         return ""
     market_enabled = bool(selected.intersection({"market_rank", "market_breadth"}))
     if not market_enabled:
-        return '''def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+        return '''def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[:, ["trade_date", "stock_code"]].copy()'''
 
     profile_enricher = {
@@ -314,7 +314,7 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     # </editable>
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out = {profile_enricher}(df)
     out = market_feature_sources(out)
     columns = ["trade_date", "stock_code", *_declared_market_source_columns()]
@@ -384,14 +384,14 @@ def _runtime_wiring(profile: str, *, advanced_wiring: str) -> str:
         if profile == "panel"
         else '''        return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )'''
     )
     signal_body = (
         "        return _compute_signals(panel)"
         if profile == "panel"
-        else "        return compute_signal_batch(panel, _compute_stock_signals)"
+        else "        return compute_signal_batch(panel, _compute_panel_signals)"
     )
     return f'''def build_time_ok(stock_code: str) -> pd.DataFrame:
     return build_index_time_ok(

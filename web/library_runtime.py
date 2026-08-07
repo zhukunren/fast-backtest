@@ -24,7 +24,6 @@ from core.artifact_schema import (
 from web.cache_generation import (
     clear_web_cache_generations,
     publish_web_cache_generation,
-    resolve_current_web_cache,
 )
 from web.execution import execute_web_backtest
 from web.exporter import (
@@ -35,7 +34,7 @@ from web.exporter import (
     build_trades_payload,
 )
 from web.log_service import log_event
-from web.progress_state import ProgressState
+from web.task_states import BACKTEST_PROGRESS
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 from web.library_catalog import _build_cache_config_signature, list_library
@@ -50,7 +49,7 @@ from web.library_metadata import (
 )
 from strategies.api import load_strategy_descriptor
 
-_progress_state = ProgressState(current_key="current", include_task_metadata=True)
+_progress_state = BACKTEST_PROGRESS
 
 
 def _publication_product_entry(name: str) -> dict[str, Any] | None:

@@ -37,25 +37,25 @@ GROUP_NAMES = (
     "web_backend",
 )
 EXPECTED_FLOOR_RATCHETS = {
-    "overall": {"statement": 84.32, "branch": 70.28, "combined": 80.70},
-    "config_contracts": {"statement": 84.91, "branch": 72.26, "combined": 81.76},
-    "data_cache": {"statement": 86.18, "branch": 75.90, "combined": 83.51},
+    "overall": {"statement": 84.70, "branch": 70.30, "combined": 81.05},
+    "config_contracts": {"statement": 84.91, "branch": 72.50, "combined": 81.90},
+    "data_cache": {"statement": 86.30, "branch": 76.10, "combined": 83.65},
     "execution_netvalue_trading": {
-        "statement": 87.33,
-        "branch": 70.00,
-        "combined": 82.84,
+        "statement": 87.80,
+        "branch": 70.70,
+        "combined": 83.50,
     },
     "orchestration_allocation": {
-        "statement": 86.84,
-        "branch": 70.59,
-        "combined": 82.63,
+        "statement": 87.50,
+        "branch": 70.90,
+        "combined": 83.30,
     },
     "strategies_runtime_static_checks": {
-        "statement": 68.33,
-        "branch": 61.35,
-        "combined": 66.67,
+        "statement": 78.50,
+        "branch": 63.90,
+        "combined": 74.90,
     },
-    "web_backend": {"statement": 81.71, "branch": 68.71, "combined": 78.24},
+    "web_backend": {"statement": 81.90, "branch": 69.10, "combined": 78.50},
 }
 TEST_PATHS = (
     "config/0.py",
@@ -395,7 +395,7 @@ def test_current_manifest_floors_match_independent_v1_ratchets() -> None:
 
     errors = audit.validate_manifest(regressed)
 
-    assert "overall.floors.combined must equal the V1 ratchet 80.7, got 0.0" in errors
+    assert "overall.floors.combined must equal the V1 ratchet 81.05, got 0.0" in errors
     assert any("config_contracts" in error and "must equal the V1 ratchet" in error for error in errors)
 
 

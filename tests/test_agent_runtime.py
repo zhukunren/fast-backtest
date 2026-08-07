@@ -704,7 +704,8 @@ def test_build_promotion_plan_auto_discovers_default_evidence_refs(tmp_path, mon
             {
                 "ok": True,
                 "status": "topn_slice_ok",
-                "rows": 9,
+                "rows": 10,
+                "top": 10,
             }
         ),
         encoding="utf-8",
@@ -808,7 +809,7 @@ def test_build_promotion_plan_can_disable_auto_discovery(tmp_path, monkeypatch) 
     evidence_root = tmp_path / "output" / "agent_evidence"
     evidence_root.mkdir(parents=True, exist_ok=True)
     (evidence_root / "topn_slice_2025-05-16.json").write_text(
-        json.dumps({"ok": True, "status": "topn_slice_ok", "rows": 9}),
+        json.dumps({"ok": True, "status": "topn_slice_ok", "rows": 10, "top": 10}),
         encoding="utf-8",
     )
 
@@ -904,7 +905,8 @@ def test_build_promotion_plan_can_load_file_based_evidence_refs(tmp_path, monkey
             {
                 "ok": True,
                 "status": "topn_slice_ok",
-                "rows": 9,
+                "rows": 10,
+                "top": 10,
             }
         ),
         encoding="utf-8",

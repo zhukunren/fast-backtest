@@ -11,7 +11,7 @@ from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _compute_stock_features as _build_base_panel_features,
+    _compute_panel_features as _build_base_panel_features,
 )
 
 
@@ -98,7 +98,7 @@ def _smooth_score(df: pd.DataFrame) -> pd.Series:
     ).replace([np.inf, -np.inf], np.nan).fillna(-1e9)
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _build_base_panel_features(panel)
     out["mf_smooth_score"] = _smooth_score(out)
     grouped = out.groupby("trade_date", sort=False)["mf_smooth_score"]
@@ -169,12 +169,12 @@ def _build_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series
     return buy_bool, sell_cond, priority
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = (*FEATURE_COLUMNS, "mf_smooth_score", "smooth_rank")
     if not all(col in panel.columns for col in required):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -207,9 +207,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

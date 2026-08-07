@@ -19,7 +19,7 @@ trading/                 # 市场规则与策略信号 guardrails
 strategies/              # 策略运行时契约、loader、校验、templates
 strategy_library/        # builtin / generated / custom / validated 具体策略
 data/                    # 本地 CSV、MySQL、交易日历、股票池、panel 读取
-backtest/                # V1 回测域：单票、批量、TopN、组合、broker、净值、评估
+backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
 backtest/decisions/      # SignalDecision / TargetWeightDecision
@@ -66,11 +66,11 @@ state 和 position snapshots 不再通过可选容器、反射 accessor 或 `Dat
 策略模块必须导出零参数 `Strategy`，并且只实现其执行模式需要的入口。`curve` / `assess` 的
 执行形状始终是 panel-native，但作者可选择与任务匹配的输入形状：
 
-- 默认 rule/factor：从 `strategies/templates/iterative_template.py` 开始，在单票 frame 上实现作者
-  公式，由 `compute_feature_batch()` / `compute_signal_batch()` 写入对齐数组。这是普通 OHLCV
-  策略的标准路径。
-- 专家 full-panel：只在需要整市场向量化或跨股票计算时，使用 `scaffold --profile panel` 并直接
-  实现 `PanelView -> FeatureBatch/SignalBatch` hooks。
+- 默认 rule/factor：从 `strategies/templates/iterative_template.py` 开始，在一次完整 panel DataFrame
+  上实现作者公式；先按 `stock_code`, `trade_date` 稳定排序并使用 grouped 时序操作，
+  `compute_feature_batch()` / `compute_signal_batch()` 各只调用一次。这是普通 OHLCV 策略的标准路径。
+- 专家数组路径：需要更低开销或直接 NumPy 计算时，使用 `scaffold --profile panel` 并直接实现
+  `PanelView -> FeatureBatch/SignalBatch` hooks；两种 profile 都不拆分逐股 DataFrame。
 
 下面是专家 direct full-panel 公共合同的中性骨架，不是普通策略的默认模板：
 
@@ -109,8 +109,8 @@ class Strategy(BaseStrategy):
 - `fixed_rebalance` 只读取声明式目标权重配置，不需要信号 hook；当前 V1 不调用策略
   `build_target_weights(context)`。
 - 三种模式之间没有 fallback、兼容别名或双轨开关。
-- 标准单票公式的 rolling / shift 前按 `trade_date` 排序；direct full-panel hook 使用
-  `stock_id_by_row`、stock slice 或等价分组保持股票内时间顺序。
+- 所有 panel 公式的 rolling / shift / pct_change 前按 `stock_code`, `trade_date` 稳定排序；
+  使用 `stock_id_by_row` 或 grouped 操作保持股票内时间顺序。框架不再提供逐股 DataFrame adapter。
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
@@ -152,6 +152,17 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
 - `panel.source` 只支持 `parquet`、`summary_table` 和 `auto`；批量执行始终先读取完整 panel。
+- 不完整必需 OHLCV 行统一由 `data.incomplete_ohlcv` 处理。正式配置
+  `panel.incomplete_ohlcv_policy` 默认 `drop_warn`：丢弃前输出 `[OHLCV_INCOMPLETE]` 结构化诊断，
+  记录输入/保留/丢弃行数、必需列及最多 5 个按股票、日期稳定排序的错误样本；`reject` 遇到任一
+  不完整行立即失败。两种模式在全部行无效时都失败，不能生成空 panel 冒充成功。
+- 单次读取的诊断同时保存在返回 DataFrame 的 `incomplete_ohlcv_diagnostic` attrs；
+  `tools/build_panel_parquet.py` 会聚合批次统计并写入相邻 `.manifest.json` 的
+  `incomplete_ohlcv_policy` 与 `incomplete_ohlcv`，作为可审计的丢弃证据。
+- `tools/multi_strategy_backtest.py` 为每个策略创建独立子进程，默认单策略 wall-clock timeout 为
+  1800 秒；timeout 记为结构化状态并继续下一个策略。每个结果立即 flush 到 `summary.csv` 并原子
+  更新 `checkpoint.json`。Windows timeout 或 Ctrl+C 使用 `taskkill /PID <pid> /T /F` 清理整棵进程树；
+  POSIX 使用独立进程组。默认 `ArtifactPolicy.NONE`，一致性核验不物化全量报告。
 
 ## 7. A 股交易语义
 
@@ -264,16 +275,20 @@ Web 的主产品面仍是策略库：
 
 TLS 反代必须显式配置 `WEB_PUBLIC_ORIGIN=https://...`；授权不读取 `Forwarded`/`X-Forwarded-*` 推断
 客户端或公开源。远程维护只支持经 TLS 或受控 VPN/可信反向代理的部署，必须使用高熵 token、请求限速和受保护审计
-日志，禁止通过明文 HTTP 发送 token。不可信策略需要独立进程/容器级文件系统、网络、凭据与资源
-隔离，当前 Web 不提供该执行模式。Flask development 模式只允许 loopback；远程部署必须设置
-`WEB_SERVE_MODE=production`、关闭 debug、配置至少 32 字符 token，并使用单线程 Waitress。
+日志，禁止通过明文 HTTP 发送 token。不可信策略需要由部署层提供独立进程或容器，并隔离文件系统、
+网络、凭据和资源；当前 Web 不提供该执行模式，也不在应用内伪造外部协调器或沙箱。Flask
+development 模式只允许 loopback；远程部署必须设置 `WEB_SERVE_MODE=production`、关闭 debug、配置
+至少 32 字符 token，并使用受控线程数的 Waitress。
 
 Web 不包含生成终端、替代引擎接口或研究脚本入口。
 
-内置 Web 启动器是单进程服务：development 模式使用 Flask 且固定 `use_reloader=False`，production
-模式使用 Waitress 且固定 `threads=1`。回测/维护进度和互斥锁均为进程内状态；当前不支持多 WSGI
-worker。横向扩展前必须将任务状态与互斥锁迁移到共享协调器，否则不同 worker 会重复接受任务并
-返回不一致进度。
+Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认路径为
+`output/web/task_state.sqlite3`；它用于本地审计、异常恢复和阻止 stale owner 写入，不构成受支持的
+跨主机协调或策略隔离合同。内置启动器使用单进程：development 启用 threaded Flask 并固定
+`use_reloader=False`，production 的 Waitress 线程数由 `WEB_THREADS` 控制，默认 4、范围 1 至 64。
+同机外部 WSGI worker 只有共享 `WEB_TASK_STATE_DB` 时才受 SQLite owner lease 和事务互斥协调；
+`WEB_TASK_HEARTBEAT_SEC` 默认 5 秒，`WEB_TASK_LEASE_TIMEOUT_SEC` 默认 120 秒。线程/任务协调不隔离
+策略全局状态；不可信策略和跨主机共享协调必须由部署层独立进程、容器或外部服务承担。
 
 其中 7 个 checked-in Web 策略由 `web/strategy_publication_manifest.json` 管理，根
 `strategy_library` 是 canonical source；不要手工双改其 Web `strategy.py`。发布或只读核对：
@@ -281,12 +296,17 @@ worker。横向扩展前必须将任务状态与互斥锁迁移到共享协调�
 ```powershell
 python tools/publish_web_strategy_snapshots.py
 python tools/publish_web_strategy_snapshots.py --check
+python tools/sync_web_strategy_snapshots.py
+python tools/sync_web_strategy_snapshots.py --check
 ```
 
 策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
 
-发布器只管理 manifest 声明项。5 个 Web-only 策略和 `/admin` 安装的策略保持 Web 侧所有权，
-不会被上述命令覆盖。full gate 会执行 `--check` 并拒绝 source/snapshot/config hash 漂移。
+发布器只管理 manifest 声明的 7 项。另有 9 个根/Web 同名历史快照由
+`sync_web_strategy_snapshots.py` 的显式、casefold 排序映射同步；该工具不扩张 manifest 所有权。
+其余 5 个 Web-only 策略和 `/admin` 安装的策略保持 Web 侧所有权，不会被上述同步命令覆盖。
+full gate 会执行发布器 `--check` 并拒绝 manifest 项的 source/snapshot/config hash 漂移；历史同名
+快照变更后还必须执行同步工具的 `--check`。
 
 Web cache 检查、回切、重建和严格健康检查：
 
@@ -308,8 +328,8 @@ RSS `8,317,964,288 bytes`。这只完成 D4 的 Web cache 子项，不替代固�
 Codex 是仓库内唯一主动策略研究 agent：
 
 - `.agents/skills/strategy-research/SKILL.md`：一个策略文件反复修改、回测和停止的默认操作合同。
-- `strategies/templates/iterative_template.py`：唯一默认代码起点；rule/factor 单票公式通过 batch
-  helper 写入 panel-native 数组，panel profile 直接返回同一数组合同。
+- `strategies/templates/iterative_template.py`：唯一默认代码起点；rule/factor 完整 panel 公式通过
+  batch helper 一次调用写入 panel-native 数组，panel profile 直接返回同一数组合同。
 - `python tools/codex_strategy.py backtest ...`：在可信本地独立进程中执行目标窗口回测，并把
   compile、import、loader、config 和 backtest 阶段结果结构化落盘。
 - `python tools/codex_strategy.py fields --configured`：按需查看字段目录和当前配置请求的行情列；
@@ -318,7 +338,7 @@ Codex 是仓库内唯一主动策略研究 agent：
   择时、板块、风控或专家 full-panel 路径时查询，并同时查看标准 runtime 可用状态；
   `--available-only` 可只列当前 runtime 可执行项。
 - `python tools/codex_strategy.py scaffold --name ... --profile <rule|factor|panel> --runtime v1`：按需生成
-  中性结构。rule/factor 是单票作者公式 + batch helper，panel 是 direct full-panel hooks；它不是
+  中性结构。rule/factor 是 grouped panel 作者公式 + batch helper，panel 是 direct array hooks；它不是
   普通循环前置步骤。`--allow-unavailable-runtime` 只服务 schema 或自备程序化 runtime 工作。
 - 独立 draft check 可用于定向诊断，也不是普通循环前置步骤。
 - `python tools/codex_strategy.py backtest ... --promotion`、`validate ... --promotion` 和
@@ -389,7 +409,9 @@ python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-
 TopN 输入来自本地运行时数据，因此只属于 offline engineering smoke；它不替代真实数据 A/B、
 配对 RSS 或资金生产认证。启用后，full-gate 父进程先对 resolved 输入执行 SHA256、大小和 canonical
 结果复算，再在 step summary 中绑定目标日期/TopN、`repo://` 仓库相对引用、输入 SHA256/大小、
-行数和 preview。clean checkout 缺少该输入时不在 CI 强制启用。
+行数和 preview。完整性要求是目标日期 `rows >= top`：`rows == 0` 为 `topn_slice_missing`，
+`0 < rows < top` 为 `topn_slice_incomplete`，两者均非零退出且不能进入 promotion/full-gate 合格证据；
+只有 `topn_slice_ok` 可以通过。clean checkout 缺少该输入时不在 CI 强制启用。
 
 `--include-web-build` 会在 `web/frontend` 依次运行 `npm run test:unit`、
 `npm run test:coverage:all`、`npm run build`，再从仓库根执行 bundle audit；四项均为 required
@@ -407,9 +429,12 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-当前 overall combined 精确 floor 为 `76.21%`，下一目标为 80%；execution/netvalue/trading 与
-config/contracts 的 branch 下一目标为 70%。类型门禁依次执行 15 文件渐进 Mypy、13 文件严格
-V1 contract Mypy 和 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
+2026-08-07 实测 overall statement/branch/combined 为 `84.78 / 70.32 / 81.11`，活动 floor 已上调为
+`84.70 / 70.30 / 81.05`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
+`86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
+`87.50 / 70.90 / 83.30`、strategies `78.50 / 63.90 / 74.90`、Web
+`81.90 / 69.10 / 78.50`。类型门禁依次执行 14 文件渐进 Mypy、15 文件严格 V1 contract Mypy和
+8 文件 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
 snapshot publication；CI/full 报告把分组 coverage 和渐进 Mypy 作为 required steps。
 
 portable schema-v2 报告记录运行前后 Git 身份，以 Python 可执行文件 SHA256/大小 token 绑定解释器，

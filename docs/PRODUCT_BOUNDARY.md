@@ -39,7 +39,8 @@ Last verified: 2026-07-24
 - 远程维护还必须经 TLS 或受控 VPN/可信反向代理，使用高熵 token、请求限速和受保护审计日志；不得
   通过明文 HTTP 发送 token。
 - Flask development 启动模式只允许 loopback；远程维护必须使用 `WEB_SERVE_MODE=production`、关闭
-  debug、配置至少 32 字符的 token，并由单线程 Waitress 在可信 TLS 代理后运行。
+  debug、配置至少 32 字符的 token，并由受控线程数的 Waitress 在可信 TLS 代理后运行。同机多进程
+  必须共享 `WEB_TASK_STATE_DB`，由 SQLite owner lease 和事务互斥协调后台任务。
 - 不新增包装单一调用点的通用 facade、manager、plugin 或平行 cache 入口。
 - 不恢复已删除运行面，不把独立 V2/V3 接回 V1 CLI、Web、配置或策略加载链。
 - 不为 engine registry 增加运行期 mutation、第三方 discovery 或任意 artifact writer；外部扩展必须

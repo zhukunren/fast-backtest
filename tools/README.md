@@ -110,8 +110,9 @@ python tools/smoke_remote_install.py --version 0.1.0a1
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
-- `tools/benchmark_v1_panel_native.py`：固定输入 hash、canonical financial digest schema v1、首差异报告、
-  candidate wall/RSS 和独立 clean-worktree 正式配对 A/B。
+- `tools/benchmark_v1_panel_native.py`：固定输入、worker/candidate/paired 编排、candidate wall/RSS 和独立
+  clean-worktree 正式配对 A/B；`tools/benchmark_v1_financial_digest.py` 独立拥有 canonical financial
+  digest schema v1、二进制编码和首差异定位，CLI 仍只通过前者暴露。
 - `tools/benchmark_panel_fastpath.py`：旧的探索性 panel profile；不构成本轮 breaking refactor 正式证据。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
@@ -191,11 +192,16 @@ $env:MYSQL_PASSWORD="..."
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
 - `tools/publish_web_strategy_snapshots.py`：按显式 manifest 从根 `strategy_library` 单向发布 7 个
   checked-in Web 快照；`--check` 只读验证 source/snapshot/config SHA，不管理 Web-only 或后台上传策略。
+- `tools/sync_web_strategy_snapshots.py`：按显式、casefold 排序映射同步 manifest 外的 9 个根/Web
+  同名历史快照；`--check` 只读拒绝漂移，不改变 manifest 所有权或 5 个 Web-only 策略。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
-- `tools/multi_strategy_backtest.py`：多策略顺序回测。
+- `tools/multi_strategy_backtest.py`：每策略独立子进程的顺序回测；`--timeout-sec` 提供 wall-clock
+  timeout（默认 1800 秒，0 为显式关闭），Windows 使用 `taskkill /T /F` 清理整个进程树。每个结果
+  立即 flush 到 `summary.csv` 和原子 `checkpoint.json`；timeout 结构化记录后继续。默认
+  `ArtifactPolicy.NONE`，只有 `--keep-artifacts` 才保留完整策略产物。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找主流程、compare 结果及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
@@ -216,19 +222,20 @@ python tools/codex_strategy.py validate --module strategy_library.generated.code
 python tools/strategy_static_check.py strategies/templates/template.py
 python tools/strategy_backtest_smoke.py --no-web --limit 3
 python tools/publish_web_strategy_snapshots.py --check
+python tools/sync_web_strategy_snapshots.py --check
 python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
 python tools/codex_strategy.py validate --module strategy_library.builtin.offline_smoke
 python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json
-python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts
+python tools/multi_strategy_backtest.py --dir strategy_library/custom --timeout-sec 900
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
 普通 OHLCV 策略直接从 `strategies/templates/iterative_template.py` 开始并运行固定 backtest，不要求
-先执行上面的 fields、capabilities、scaffold 或独立 check。rule/factor scaffold 生成单票作者 hook，
-由 batch helper 写入 panel-native 数组；panel scaffold 直接生成 `PanelView -> FeatureBatch/SignalBatch`
-hooks。三种 profile 选择的是作者输入形状和装配方式，不是算法白名单。市场 rank/breadth 在
-rule/factor profile 中由 `market_feature_sources()` 生成因果 source 列，在 panel profile 中由
-`compute_features(panel)` 生成，最终都进入同一执行链。
+先执行上面的 fields、capabilities、scaffold 或独立 check。rule/factor scaffold 生成一次接收完整
+panel 的作者 hook；公式必须按 `stock_code`, `trade_date` 稳定排序并用 grouped 时序操作，batch
+helper 只调用一次并写入 panel-native 数组。panel scaffold 直接生成
+`PanelView -> FeatureBatch/SignalBatch` hooks。三种 profile 选择的是作者组织方式，不是算法白名单。
+市场 rank/breadth 在所有 profile 中都从完整 panel 的 feature stage 产生，最终进入同一执行链。
 
 `capabilities --runtime v1` 会返回每项能力对标准 V1 的可用状态和原因，`--available-only` 只过滤
 runtime 不可执行项，不保证数据源完整。scaffold 默认拒绝标准 V1 不可用的能力；仅为 schema 或

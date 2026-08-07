@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
-from .parsing import parse_bool, parse_int, resolve_path
+from .parsing import parse_int, resolve_path
 
 
 def _pick_section_text(
@@ -274,6 +274,13 @@ def _normalize_panel_source(raw: str) -> str:
     return aliases[value]
 
 
+def _normalize_incomplete_ohlcv_policy(raw: str) -> str:
+    value = str(raw or "drop_warn").strip().casefold()
+    if value not in {"drop_warn", "reject"}:
+        raise ValueError("panel.incomplete_ohlcv_policy must be one of: drop_warn, reject")
+    return value
+
+
 def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
     source = _normalize_panel_source(
         _pick_section_text(
@@ -317,12 +324,24 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
         fallback="1",
         default=1,
     )
+    incomplete_ohlcv_policy = _normalize_incomplete_ohlcv_policy(
+        _pick_section_text(
+            parser,
+            "panel",
+            "incomplete_ohlcv_policy",
+            env="PRICE_PANEL_INCOMPLETE_OHLCV_POLICY",
+            fallback="drop_warn",
+            default="drop_warn",
+            lower=True,
+        )
+    )
     return PanelConfig(
         source=source,
         table=table,
         path=path,
         batch_codes=max(0, int(batch_codes)),
         read_workers=max(1, int(read_workers)),
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
     )
 
 

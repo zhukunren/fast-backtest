@@ -8,6 +8,12 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+from web.task_coordinator import resolve_task_state_path, task_timing_from_environment
+
+DEFAULT_WEB_THREADS = 4
+MIN_WEB_THREADS = 1
+MAX_WEB_THREADS = 64
+
 
 def _is_loopback_host(host: str) -> bool:
     normalized = str(host or "").strip().strip("[]").casefold()
@@ -31,6 +37,19 @@ def _parse_port(value: object) -> int:
 
 def _enabled(value: object) -> bool:
     return str(value or "").strip().casefold() in {"1", "true"}
+
+
+def _parse_web_threads(value: object) -> int:
+    raw = "" if value is None else str(value).strip()
+    if not raw:
+        return DEFAULT_WEB_THREADS
+    try:
+        threads = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("WEB_THREADS must be an integer between 1 and 64") from exc
+    if not MIN_WEB_THREADS <= threads <= MAX_WEB_THREADS:
+        raise RuntimeError("WEB_THREADS must be an integer between 1 and 64")
+    return threads
 
 
 def _normalize_origin(value: object) -> tuple[str, str, int | None] | None:
@@ -86,6 +105,9 @@ def serve_web_app(
     mode = str(env.get("WEB_SERVE_MODE") or "development").strip().casefold()
     if mode not in {"development", "production"}:
         raise RuntimeError("WEB_SERVE_MODE must be 'development' or 'production'")
+    web_threads = _parse_web_threads(env.get("WEB_THREADS"))
+    lease_timeout_sec, heartbeat_sec = task_timing_from_environment(env)
+    task_state_path = resolve_task_state_path(env)
     if mode == "development" and not _is_loopback_host(host):
         raise RuntimeError(
             "the Flask development server only supports a loopback WEB_HOST; "
@@ -109,9 +131,19 @@ def serve_web_app(
         debug=debug,
         serve_mode=mode,
         public_origin=public_origin,
+        task_state_db=str(task_state_path),
+        task_lease_timeout_sec=lease_timeout_sec,
+        task_heartbeat_sec=heartbeat_sec,
+        web_threads=web_threads,
     )
     if mode == "development":
-        app.run(host=host, port=port, debug=debug, use_reloader=False)
+        app.run(
+            host=host,
+            port=port,
+            debug=debug,
+            use_reloader=False,
+            threaded=True,
+        )
         return
 
     from waitress import serve
@@ -120,7 +152,7 @@ def serve_web_app(
         app,
         host=host,
         port=port,
-        threads=1,
+        threads=web_threads,
         clear_untrusted_proxy_headers=True,
     )
 

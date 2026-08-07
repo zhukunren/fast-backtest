@@ -274,7 +274,6 @@ def resolve_strategy_requirements(
 
     has_panel_features = strategy is not None and callable(getattr(strategy, "compute_features", None))
     has_panel_signals = strategy is not None and callable(getattr(strategy, "compute_signals", None))
-    has_single_signals = strategy is not None and callable(getattr(strategy, "build_single_signals", None))
     if execution_mode == "panel":
         require_hook("compute_features", "panel_features")
         require_hook("compute_signals", "panel_signals")

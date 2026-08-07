@@ -225,7 +225,7 @@ def _group_shifted_rolling_max(
     )
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     panel = panel.copy()
     panel = normalize_columns(panel)
@@ -280,6 +280,7 @@ def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
+    codes = df["stock_code"]
     drop_score = (-df["ret_1"]).clip(lower=0.0, upper=0.08)
     vol_score = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=4.0)
     trend_score = (df["ma_fast"] / df["ma_mid"] - 1.0).clip(lower=-0.08, upper=0.25)
@@ -342,14 +343,20 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
         & chase_candle
         & (df["vol_ratio20"] >= PARAMS["chase_vol20_min"])
     )
-    chase_recent = chase_raw.shift(1).rolling(PARAMS["chase_cooldown_days"], min_periods=1).sum()
+    chase_recent = chase_raw.groupby(codes, sort=False).shift(1)
+    chase_recent = (
+        chase_recent.groupby(codes, sort=False)
+        .rolling(PARAMS["chase_cooldown_days"], min_periods=1)
+        .sum()
+        .reset_index(level=0, drop=True)
+    )
     chase_buy = chase_raw & (chase_recent.fillna(0) <= 0)
 
     score = np.where(chase_buy, PARAMS["chase_score_bonus"] + chase_score, pull_score)
     score = pd.Series(score, index=df.index)
     buy_cond = (pull_buy | chase_buy).fillna(False)
-    pull_exit = pull_buy.shift(PARAMS["exit_hold_days"])
-    chase_exit = chase_buy.shift(PARAMS["exit_hold_days"])
+    pull_exit = pull_buy.groupby(codes, sort=False).shift(PARAMS["exit_hold_days"])
+    chase_exit = chase_buy.groupby(codes, sort=False).shift(PARAMS["exit_hold_days"])
     take_profit = df["ret_3"] >= PARAMS["exit_take_ret3"]
     stop_loss = (df["ret_1"] <= PARAMS["exit_stop_ret1"]) | (df["ret_3"] <= PARAMS["exit_stop_ret3"])
     if PARAMS["exit_ma_stop"]:
@@ -386,9 +393,9 @@ def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: p
     return out
 
 
-def _compute_stock_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -426,10 +433,10 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)

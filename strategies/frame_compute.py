@@ -1,8 +1,9 @@
-"""Run existing per-stock formulas against panel slices and aligned buffers.
+"""Run one complete-panel formula and project its derived arrays.
 
-The public strategy contract is array-native.  These helpers keep formula-heavy
-strategies readable while avoiding a full-panel DataFrame, groupby/concat, and
-key-based merge in the execution path.
+The public strategy contract is array-native.  These adapters keep formula-heavy
+strategies readable while ensuring a formula is invoked exactly once for the
+sealed panel.  Time-series formulas must enforce their own ``stock_code``
+boundaries with grouped operations.
 """
 from __future__ import annotations
 
@@ -33,15 +34,13 @@ def frame_from_view(
     panel: PanelView,
     *,
     columns: Iterable[str] | None = None,
-    rows: slice | np.ndarray | None = None,
 ) -> pd.DataFrame:
     names = tuple(columns) if columns is not None else panel.column_names
     missing = sorted(set(names) - set(panel.column_names), key=str.casefold)
     if missing:
         raise StrategyError(f"strategy frame input is missing columns: {missing}")
-    selector: slice | np.ndarray = slice(None) if rows is None else rows
     return pd.DataFrame(
-        {name: panel.column(name)[selector] for name in names},
+        {name: panel.column(name) for name in names},
         copy=False,
     )
 
@@ -92,53 +91,6 @@ def _validate_result_alignment(
             ownership = "panel key" if name in {COL_TRADE_DATE, COL_STOCK_CODE} else "input"
             raise StrategyError(f"{stage} formula changed {ownership} column {name!r}")
     return normalized
-
-
-def _stock_count(panel: PanelView) -> int:
-    if panel.row_count == 0:
-        return 0
-    return int(panel.stock_id_by_row[-1]) + 1
-
-
-def _allocate_aligned_columns(
-    row_count: int,
-    first: Mapping[str, np.ndarray],
-) -> dict[str, np.ndarray]:
-    return {
-        name: np.empty(row_count, dtype=np.asarray(values).dtype)
-        for name, values in first.items()
-    }
-
-
-def _write_aligned_columns(
-    buffers: Mapping[str, np.ndarray],
-    values: Mapping[str, np.ndarray],
-    *,
-    stock_slice: slice,
-    stage: str,
-) -> None:
-    expected = set(buffers)
-    actual = set(values)
-    if actual != expected:
-        missing = sorted(expected - actual, key=str.casefold)
-        extra = sorted(actual - expected, key=str.casefold)
-        raise StrategyError(
-            f"{stage} formula returned inconsistent columns: missing={missing} extra={extra}"
-        )
-    expected_length = int(stock_slice.stop or 0) - int(stock_slice.start or 0)
-    for name, raw in values.items():
-        array = np.asarray(raw)
-        if array.ndim != 1 or len(array) != expected_length:
-            raise StrategyError(
-                f"{stage} column {name!r} must have shape ({expected_length},); "
-                f"got {array.shape}"
-            )
-        try:
-            buffers[name][stock_slice] = array
-        except (TypeError, ValueError) as exc:
-            raise StrategyError(
-                f"{stage} column {name!r} changed dtype across stock slices"
-            ) from exc
 
 
 def _feature_columns(
@@ -229,49 +181,21 @@ def compute_feature_batch(
     *,
     strategy_meta: Mapping[str, object],
     input_columns: Iterable[str] | None = None,
-    panel_mode: bool = False,
 ) -> FeatureBatch:
-    """Build aligned feature columns from either stock slices or one panel.
-
-    ``panel_mode`` is an explicit opt-in for formulas that are already
-    written to operate on a complete, stock-major panel.  The default keeps
-    the rule/factor contract isolated to one stock at a time.
-    """
-    if panel_mode:
-        source = frame_from_view(panel, columns=input_columns)
-        result = _validate_result_alignment(
+    """Build aligned feature columns from one complete panel invocation."""
+    source = frame_from_view(panel, columns=input_columns)
+    result = _validate_result_alignment(
+        source,
+        builder(source.copy(deep=True)),
+        stage="compute_features",
+    )
+    return FeatureBatch(
+        columns=_feature_columns(
             source,
-            builder(source.copy(deep=True)),
-            stage="compute_features",
+            result,
+            forbidden=_framework_output_columns(strategy_meta),
         )
-        return FeatureBatch(
-            columns=_feature_columns(
-                source,
-                result,
-                forbidden=_framework_output_columns(strategy_meta),
-            )
-        )
-
-    forbidden = _framework_output_columns(strategy_meta)
-    buffers: dict[str, np.ndarray] | None = None
-    for stock_id in range(_stock_count(panel)):
-        stock_slice = panel.stock_slice(stock_id)
-        source = frame_from_view(panel, columns=input_columns, rows=stock_slice)
-        result = _validate_result_alignment(
-            source,
-            builder(source.copy(deep=True)),
-            stage="compute_features",
-        )
-        values = _feature_columns(source, result, forbidden=forbidden)
-        if buffers is None:
-            buffers = _allocate_aligned_columns(panel.row_count, values)
-        _write_aligned_columns(
-            buffers,
-            values,
-            stock_slice=stock_slice,
-            stage="compute_features",
-        )
-    return FeatureBatch(columns=buffers or {})
+    )
 
 
 def compute_signal_batch(
@@ -279,61 +203,23 @@ def compute_signal_batch(
     builder: FrameBuilder,
     *,
     input_columns: Iterable[str] | None = None,
-    panel_mode: bool = False,
 ) -> SignalBatch:
-    """Build aligned signal arrays from stock slices or one panel.
-
-    ``panel_mode`` must only be used when ``builder`` enforces its own
-    stock-boundary semantics (for example, by grouping on ``stock_code``).
-    """
-    if panel_mode:
-        source = frame_from_view(panel, columns=input_columns)
-        result, buy_source, sell_source = _signal_result(
-            source,
-            builder(source.copy(deep=True)),
-        )
-        buy_raw, sell_raw = _coerce_raw_signals(result, buy_source, sell_source)
-        columns = {
-            str(name): result[name].to_numpy(copy=False)
-            for name in result.columns
-            if name not in source.columns and name not in SIGNAL_COLS_ALL
-        }
-        return SignalBatch(
-            buy_raw=buy_raw,
-            sell_raw=sell_raw,
-            columns=columns,
-        )
-
-    buy_buffer = np.zeros(panel.row_count, dtype=bool)
-    sell_buffer = np.zeros(panel.row_count, dtype=bool)
-    column_buffers: dict[str, np.ndarray] | None = None
-    for stock_id in range(_stock_count(panel)):
-        stock_slice = panel.stock_slice(stock_id)
-        source = frame_from_view(panel, columns=input_columns, rows=stock_slice)
-        result, buy_source, sell_source = _signal_result(
-            source,
-            builder(source.copy(deep=True)),
-        )
-        buy_raw, sell_raw = _coerce_raw_signals(result, buy_source, sell_source)
-        buy_buffer[stock_slice] = buy_raw
-        sell_buffer[stock_slice] = sell_raw
-        values = {
-            str(name): result[name].to_numpy(copy=False)
-            for name in result.columns
-            if name not in source.columns and name not in SIGNAL_COLS_ALL
-        }
-        if column_buffers is None:
-            column_buffers = _allocate_aligned_columns(panel.row_count, values)
-        _write_aligned_columns(
-            column_buffers,
-            values,
-            stock_slice=stock_slice,
-            stage="compute_signals",
-        )
+    """Build aligned signal arrays from one complete panel invocation."""
+    source = frame_from_view(panel, columns=input_columns)
+    result, buy_source, sell_source = _signal_result(
+        source,
+        builder(source.copy(deep=True)),
+    )
+    buy_raw, sell_raw = _coerce_raw_signals(result, buy_source, sell_source)
+    columns = {
+        str(name): result[name].to_numpy(copy=False)
+        for name in result.columns
+        if name not in source.columns and name not in SIGNAL_COLS_ALL
+    }
     return SignalBatch(
-        buy_raw=buy_buffer,
-        sell_raw=sell_buffer,
-        columns=column_buffers or {},
+        buy_raw=buy_raw,
+        sell_raw=sell_raw,
+        columns=columns,
     )
 
 

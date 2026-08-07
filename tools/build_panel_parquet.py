@@ -22,6 +22,14 @@ if str(ROOT) not in sys.path:
 from config import get_config  # noqa: E402
 from core.data_quality import sha256_file, stable_hash_payload  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
+from data.incomplete_ohlcv import (  # noqa: E402
+    DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR,
+    IncompleteOhlcvAuditAccumulator,
+    apply_incomplete_ohlcv_policy,
+    attach_incomplete_ohlcv_diagnostic,
+    configured_incomplete_ohlcv_policy,
+)
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier  # noqa: E402
 
@@ -54,6 +62,7 @@ class VerifyStats:
     duplicate_keys: int
     columns: list[str]
     symbol_coverage: list[dict[str, object]]
+    incomplete_ohlcv: dict[str, object]
 
 
 @dataclass(frozen=True)
@@ -69,10 +78,17 @@ class BuildStats:
     manifest: str | None
     elapsed_sec: float
     verify: VerifyStats | None = None
+    incomplete_ohlcv: dict[str, object] | None = None
 
 
 class _StatsAccumulator:
-    def __init__(self, columns: list[str]) -> None:
+    def __init__(
+        self,
+        columns: list[str],
+        *,
+        incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+        audit_source: str = "tools.build_panel_parquet",
+    ) -> None:
         self.rows = 0
         self.stocks: set[str] = set()
         self.min_trade_date: pd.Timestamp | None = None
@@ -80,6 +96,15 @@ class _StatsAccumulator:
         self.duplicate_keys = 0
         self.columns = list(columns)
         self.symbol_coverage: dict[str, dict[str, object]] = {}
+        self.incomplete_ohlcv = IncompleteOhlcvAuditAccumulator(
+            incomplete_ohlcv_policy,
+            audit_source,
+        )
+
+    def add_incomplete_ohlcv(self, frame: pd.DataFrame) -> None:
+        diagnostic = frame.attrs.get(INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR)
+        if isinstance(diagnostic, dict):
+            self.incomplete_ohlcv.add(diagnostic)
 
     def add(self, frame: pd.DataFrame) -> None:
         if frame.empty:
@@ -145,6 +170,7 @@ class _StatsAccumulator:
             duplicate_keys=self.duplicate_keys,
             columns=list(self.columns),
             symbol_coverage=coverage,
+            incomplete_ohlcv=self.incomplete_ohlcv.snapshot().to_dict(),
         )
 
 
@@ -383,7 +409,11 @@ def _get_panel_mysql_engine(db_name: str, *, cfg, workers: int):
         raise DataSourceError(f"创建 MySQL panel 连接池失败: db={db_name!r} workers={workers} err={exc}") from exc
 
 
-def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _normalize_panel_frame(
+    df: pd.DataFrame,
+    *,
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+) -> pd.DataFrame:
     missing = sorted(set(REQUIRED_COLUMNS) - set(df.columns), key=str.casefold)
     if missing:
         raise DataValidationError(f"panel 缺少必要列: {missing}")
@@ -395,35 +425,45 @@ def _normalize_panel_frame(df: pd.DataFrame) -> pd.DataFrame:
         raise DataValidationError(f"panel trade_date 存在 NaT: {bad}")
     for col in [col for col in out.columns if col in NUMERIC_COLUMNS]:
         out[col] = pd.to_numeric(out[col], errors="coerce").astype("float64")
-    out = _drop_incomplete_ohlcv_rows(out)
+    out, diagnostic = apply_incomplete_ohlcv_policy(
+        out,
+        policy=incomplete_ohlcv_policy,
+        source="tools.build_panel_parquet",
+    )
     for col in [col for col in out.columns if col in TUSHARE_META_COLUMNS or col == "stock_code"]:
         out[col] = out[col].astype("string")
     if out.empty:
-        return out.reset_index(drop=True)
-    return out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+        empty = out.reset_index(drop=True)
+        return attach_incomplete_ohlcv_diagnostic(empty, diagnostic)
+    sorted_out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    return attach_incomplete_ohlcv_diagnostic(sorted_out, diagnostic)
 
 
-def _drop_incomplete_ohlcv_rows(df: pd.DataFrame) -> pd.DataFrame:
-    required_cols = [col for col in ("open", "high", "low", "close", "volume") if col in df.columns]
-    if not required_cols:
-        return df
-
-    invalid_mask = pd.Series(False, index=df.index, dtype=bool)
-    for col in required_cols:
-        invalid_mask = invalid_mask | df[col].isna()
-    if not bool(invalid_mask.any()):
-        return df
-    return df.loc[~invalid_mask].copy()
-
-
-def _stats(df: pd.DataFrame) -> VerifyStats:
-    acc = _StatsAccumulator(list(df.columns))
+def _stats(
+    df: pd.DataFrame,
+    *,
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+) -> VerifyStats:
+    acc = _StatsAccumulator(
+        list(df.columns),
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        audit_source="tools.build_panel_parquet.verify",
+    )
     if not df.empty:
-        acc.add(_normalize_panel_frame(df))
+        normalized = _normalize_panel_frame(
+            df,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        )
+        acc.add_incomplete_ohlcv(normalized)
+        acc.add(normalized)
     return acc.snapshot()
 
 
-def verify_panel_parquet(path: str | Path) -> VerifyStats:
+def verify_panel_parquet(
+    path: str | Path,
+    *,
+    incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+) -> VerifyStats:
     panel_path = Path(path)
     if not panel_path.exists():
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
@@ -433,7 +473,7 @@ def verify_panel_parquet(path: str | Path) -> VerifyStats:
         raise DataSourceError(f"读取 Parquet panel 需要 pyarrow 或 fastparquet: {exc}") from exc
     except Exception as exc:
         raise DataSourceError(f"读取 Parquet panel 失败: {panel_path}; {exc}") from exc
-    return _stats(df)
+    return _stats(df, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
 
 
 def write_panel_manifest(
@@ -443,6 +483,7 @@ def write_panel_manifest(
     output: Path,
     columns: list[str],
     stats: VerifyStats,
+    incomplete_ohlcv: dict[str, object],
 ) -> dict[str, object]:
     dataset_path = _dataset_path(output)
     source_config = {
@@ -451,6 +492,7 @@ def write_panel_manifest(
         "source_db": source_db,
         "columns": list(columns),
         "output": str(dataset_path),
+        "incomplete_ohlcv_policy": incomplete_ohlcv.get("policy"),
     }
     payload = {
         "format": "parquet",
@@ -475,6 +517,7 @@ def write_panel_manifest(
         "duplicate_keys": stats.duplicate_keys,
         "columns": list(columns),
         "symbol_coverage": list(stats.symbol_coverage),
+        "incomplete_ohlcv": dict(incomplete_ohlcv),
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -487,6 +530,196 @@ def _replace_output(tmp_path: Path, dataset_path: Path) -> None:
     os.replace(tmp_path, dataset_path)
 
 
+class _PanelBuildSink:
+    def __init__(
+        self,
+        *,
+        pa,
+        pq,
+        args: argparse.Namespace,
+        dataset_path: Path,
+        tmp_path: Path,
+        stock_count: int,
+        stats: _StatsAccumulator,
+        incomplete_ohlcv_policy: str,
+    ) -> None:
+        self.pa = pa
+        self.pq = pq
+        self.args = args
+        self.dataset_path = dataset_path
+        self.tmp_path = tmp_path
+        self.stock_count = stock_count
+        self.stats = stats
+        self.incomplete_ohlcv_policy = incomplete_ohlcv_policy
+        self.writer = None
+        self.schema = None
+        self.written = False
+        self.started = time.perf_counter()
+        self.progress_every = max(1, int(args.progress_every or 100))
+
+    def handle(self, completed: int, stock_code: str, frame: pd.DataFrame) -> None:
+        if not frame.empty:
+            panel = _normalize_panel_frame(
+                frame,
+                incomplete_ohlcv_policy=self.incomplete_ohlcv_policy,
+            )
+            self.stats.add_incomplete_ohlcv(panel)
+            self.stats.add(panel)
+            table = (
+                self.pa.Table.from_pandas(panel, schema=self.schema, preserve_index=False)
+                if self.schema is not None
+                else None
+            )
+            if not self.args.dry_run:
+                if self.schema is None:
+                    table = self.pa.Table.from_pandas(panel, preserve_index=False)
+                    self.schema = table.schema
+                    self.dataset_path.parent.mkdir(parents=True, exist_ok=True)
+                    self.writer = self.pq.ParquetWriter(
+                        str(self.tmp_path),
+                        self.schema,
+                        compression="snappy",
+                    )
+                self.writer.write_table(table)
+                self.written = True
+        should_report = (
+            completed == 1
+            or completed == self.stock_count
+            or completed % self.progress_every == 0
+        )
+        if not self.args.quiet and should_report:
+            elapsed = time.perf_counter() - self.started
+            print(
+                f"panel_build_progress {completed}/{self.stock_count} "
+                f"stock={stock_code} rows={len(frame)} "
+                f"total_rows={self.stats.rows} elapsed_sec={elapsed:.1f}"
+            )
+
+    def close(self) -> None:
+        if self.writer is not None:
+            self.writer.close()
+            self.writer = None
+
+
+def _load_serial_stock_frames(
+    *,
+    stock_rows: list[dict[str, object]],
+    engine,
+    db_name: str,
+    columns: list[str],
+    sink: _PanelBuildSink,
+) -> None:
+    for completed, stock_meta in enumerate(stock_rows, start=1):
+        stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
+        frame = _read_stock_table(
+            engine=engine,
+            db_name=db_name,
+            stock_meta=stock_meta,
+            columns=columns,
+        )
+        sink.handle(completed, stock_code, frame)
+
+
+def _load_parallel_stock_frames(
+    *,
+    stock_rows: list[dict[str, object]],
+    engine,
+    db_name: str,
+    columns: list[str],
+    workers: int,
+    sink: _PanelBuildSink,
+) -> None:
+    stock_iter = iter(stock_rows)
+    pending: dict[object, dict[str, object]] = {}
+    completed = 0
+
+    def _submit_next(executor: ThreadPoolExecutor) -> bool:
+        try:
+            stock_meta = next(stock_iter)
+        except StopIteration:
+            return False
+        future = executor.submit(
+            _read_stock_table,
+            engine=engine,
+            db_name=db_name,
+            stock_meta=stock_meta,
+            columns=columns,
+        )
+        pending[future] = stock_meta
+        return True
+
+    executor = ThreadPoolExecutor(max_workers=workers)
+    try:
+        for _ in range(workers):
+            if not _submit_next(executor):
+                break
+        while pending:
+            done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+            for future in done:
+                stock_meta = pending.pop(future)
+                stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
+                completed += 1
+                sink.handle(completed, stock_code, future.result())
+                _submit_next(executor)
+    except Exception:
+        for future in pending:
+            future.cancel()
+        executor.shutdown(wait=False, cancel_futures=True)
+        raise
+    else:
+        executor.shutdown(wait=True)
+
+
+def _load_stock_frames(
+    *,
+    stock_rows: list[dict[str, object]],
+    engine,
+    db_name: str,
+    columns: list[str],
+    workers: int,
+    sink: _PanelBuildSink,
+) -> None:
+    if workers <= 1:
+        _load_serial_stock_frames(
+            stock_rows=stock_rows,
+            engine=engine,
+            db_name=db_name,
+            columns=columns,
+            sink=sink,
+        )
+        return
+    _load_parallel_stock_frames(
+        stock_rows=stock_rows,
+        engine=engine,
+        db_name=db_name,
+        columns=columns,
+        workers=workers,
+        sink=sink,
+    )
+
+
+def _validate_and_commit_panel(
+    *,
+    stats: _StatsAccumulator,
+    sink: _PanelBuildSink,
+    db_name: str,
+    dry_run: bool,
+    tmp_path: Path,
+    dataset_path: Path,
+) -> VerifyStats:
+    snapshot = stats.snapshot()
+    if snapshot.rows <= 0:
+        raise DataSourceError(f"MySQL 单股表未读取到任何行情: db={db_name}")
+    if snapshot.duplicate_keys:
+        raise DataValidationError(f"源数据存在重复 stock_code+trade_date: {snapshot.duplicate_keys}")
+    sink.close()
+    if not dry_run:
+        if not sink.written:
+            raise DataSourceError("没有写入任何 Parquet row group")
+        _replace_output(tmp_path, dataset_path)
+    return snapshot
+
+
 def _build_mysql_tables_panel(
     *,
     cfg,
@@ -495,6 +728,7 @@ def _build_mysql_tables_panel(
     columns: list[str],
     output: Path,
 ) -> VerifyStats:
+    incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
     pa = None
     pq = None
     if not args.dry_run:
@@ -515,103 +749,42 @@ def _build_mysql_tables_panel(
     dispose_engine = workers > 1
     dataset_path = _dataset_path(output)
     tmp_path = dataset_path.with_name(f".{dataset_path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}")
-    stats = _StatsAccumulator(columns)
-    writer = None
-    schema = None
-    written = False
-    started = time.perf_counter()
-    progress_every = max(1, int(args.progress_every or 100))
-
-    def _handle_frame(completed: int, stock_code: str, frame: pd.DataFrame) -> None:
-        nonlocal writer, schema, written
-        if not frame.empty:
-            panel = _normalize_panel_frame(frame)
-            stats.add(panel)
-            table = pa.Table.from_pandas(panel, schema=schema, preserve_index=False) if schema is not None else None
-            if not args.dry_run:
-                if schema is None:
-                    table = pa.Table.from_pandas(panel, preserve_index=False)
-                    schema = table.schema
-                    dataset_path.parent.mkdir(parents=True, exist_ok=True)
-                    writer = pq.ParquetWriter(str(tmp_path), schema, compression="snappy")
-                writer.write_table(table)
-                written = True
-        if not args.quiet and (completed == 1 or completed == len(stock_rows) or completed % progress_every == 0):
-            elapsed = time.perf_counter() - started
-            print(
-                f"panel_build_progress {completed}/{len(stock_rows)} "
-                f"stock={stock_code} rows={len(frame)} total_rows={stats.rows} elapsed_sec={elapsed:.1f}"
-            )
+    stats = _StatsAccumulator(
+        columns,
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+    )
+    sink = _PanelBuildSink(
+        pa=pa,
+        pq=pq,
+        args=args,
+        dataset_path=dataset_path,
+        tmp_path=tmp_path,
+        stock_count=len(stock_rows),
+        stats=stats,
+        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+    )
 
     try:
         if not args.quiet:
             print(f"panel_build_start db={db_name} stocks={len(stock_rows)} workers={workers} output={dataset_path}")
-        if workers <= 1:
-            for idx, stock_meta in enumerate(stock_rows, start=1):
-                stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
-                frame = _read_stock_table(engine=engine, db_name=db_name, stock_meta=stock_meta, columns=columns)
-                _handle_frame(idx, stock_code, frame)
-        else:
-            stock_iter = iter(stock_rows)
-            pending: dict[object, dict[str, object]] = {}
-            submitted = 0
-            completed = 0
-
-            def _submit_next(executor: ThreadPoolExecutor) -> bool:
-                nonlocal submitted
-                try:
-                    stock_meta = next(stock_iter)
-                except StopIteration:
-                    return False
-                future = executor.submit(
-                    _read_stock_table,
-                    engine=engine,
-                    db_name=db_name,
-                    stock_meta=stock_meta,
-                    columns=columns,
-                )
-                pending[future] = stock_meta
-                submitted += 1
-                return True
-
-            executor = ThreadPoolExecutor(max_workers=workers)
-            try:
-                for _ in range(workers):
-                    if not _submit_next(executor):
-                        break
-                while pending:
-                    done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
-                    for future in done:
-                        stock_meta = pending.pop(future)
-                        stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
-                        frame = future.result()
-                        completed += 1
-                        _handle_frame(completed, stock_code, frame)
-                        _submit_next(executor)
-            except Exception:
-                for future in pending:
-                    future.cancel()
-                executor.shutdown(wait=False, cancel_futures=True)
-                raise
-            else:
-                executor.shutdown(wait=True)
-
-        snapshot = stats.snapshot()
-        if snapshot.rows <= 0:
-            raise DataSourceError(f"MySQL 单股表未读取到任何行情: db={db_name}")
-        if snapshot.duplicate_keys:
-            raise DataValidationError(f"源数据存在重复 stock_code+trade_date: {snapshot.duplicate_keys}")
-        if writer is not None:
-            writer.close()
-            writer = None
-        if not args.dry_run:
-            if not written:
-                raise DataSourceError("没有写入任何 Parquet row group")
-            _replace_output(tmp_path, dataset_path)
-        return snapshot
+        _load_stock_frames(
+            stock_rows=stock_rows,
+            engine=engine,
+            db_name=db_name,
+            columns=columns,
+            workers=workers,
+            sink=sink,
+        )
+        return _validate_and_commit_panel(
+            stats=stats,
+            sink=sink,
+            db_name=db_name,
+            dry_run=args.dry_run,
+            tmp_path=tmp_path,
+            dataset_path=dataset_path,
+        )
     finally:
-        if writer is not None:
-            writer.close()
+        sink.close()
         if dispose_engine:
             dispose_fn = getattr(engine, "dispose", None)
             if callable(dispose_fn):
@@ -623,6 +796,7 @@ def _build_mysql_tables_panel(
 def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     started = time.perf_counter()
     cfg = get_config(reload=True)
+    incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
     db_name = str(args.db or getattr(cfg.mysql, "stock_db", "") or "").strip()
     if not db_name:
         raise DataSourceError("mysql.stock_db 为空，无法读取 MySQL 单股表；也可以传 --db 指定库名")
@@ -631,7 +805,14 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     output = _resolve_output_path(args.output, cfg=cfg)
     dataset_path = _dataset_path(output)
     stats = _build_mysql_tables_panel(cfg=cfg, args=args, db_name=db_name, columns=columns, output=output)
-    verify = verify_panel_parquet(dataset_path) if args.verify and not args.dry_run else None
+    verify = (
+        verify_panel_parquet(
+            dataset_path,
+            incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        )
+        if args.verify and not args.dry_run
+        else None
+    )
     manifest = None
     if not args.dry_run:
         manifest_path = _manifest_path(output)
@@ -641,6 +822,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
             output=output,
             columns=(verify or stats).columns,
             stats=verify or stats,
+            incomplete_ohlcv=stats.incomplete_ohlcv,
         )
         manifest = str(manifest_path)
     return BuildStats(
@@ -655,6 +837,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
         manifest=manifest,
         elapsed_sec=float(time.perf_counter() - started),
         verify=verify,
+        incomplete_ohlcv=stats.incomplete_ohlcv,
     )
 
 

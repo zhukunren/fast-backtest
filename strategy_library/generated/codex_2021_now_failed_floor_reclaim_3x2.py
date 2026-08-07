@@ -85,12 +85,17 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = _market_repair._add_features(df)
-    out["prev_ret_1"] = out["ret_1"].shift(1)
-    out["prior_low5"] = out["low"].shift(1).rolling(5, min_periods=5).min()
+    codes = out["stock_code"]
+    out["prev_ret_1"] = out["ret_1"].groupby(codes, sort=False).shift(1)
+    out["prior_low5"] = (
+        out["low"].groupby(codes, sort=False).shift(1)
+        .groupby(codes, sort=False).rolling(5, min_periods=5)
+        .min().reset_index(level=0, drop=True)
+    )
     out["floor_probe"] = out["low"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
     out["floor_reclaim"] = out["close"] / out["prior_low5"].replace(0.0, np.nan) - 1.0
     out["candidate_priority"] = out["ret_1"].replace(
@@ -110,12 +115,12 @@ def _compute_stock_signals(
         & (out["amount_base_20"] >= 2500.0)
     )
     buy_cond = (_market_repair._regime_signal(out) & reclaim_bar).fillna(False)
-    sell_cond = buy_cond.shift(3, fill_value=False).fillna(False)
+    sell_cond = buy_cond.groupby(codes, sort=False).shift(3, fill_value=False).fillna(False)
     return buy_cond, sell_cond, out
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair._compute_stock_features(df)
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _market_repair._compute_panel_features(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -150,11 +155,11 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

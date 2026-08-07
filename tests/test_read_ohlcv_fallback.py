@@ -458,7 +458,11 @@ def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalize
         end_date="20240131",
         columns=None,
     )
-    finalize_mock.assert_called_once_with(local_df, base_cols)
+    finalize_mock.assert_called_once_with(
+        local_df,
+        base_cols,
+        incomplete_ohlcv_policy="drop_warn",
+    )
 
 
 def _make_df() -> pd.DataFrame:

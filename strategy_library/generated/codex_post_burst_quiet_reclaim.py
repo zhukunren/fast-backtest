@@ -198,9 +198,23 @@ def _group_shifted_rolling_max(panel: pd.DataFrame, grouped, column: str, window
     )
 
 
-def _add_candle_features(df: pd.DataFrame) -> None:
+def _group_shifted_rolling_max_values(
+    values: pd.Series,
+    stock_codes: pd.Series,
+    window: int,
+) -> pd.Series:
+    shifted = values.groupby(stock_codes, sort=False).shift(1)
+    return (
+        shifted.groupby(stock_codes, sort=False)
+        .rolling(window, min_periods=1)
+        .max()
+        .reset_index(level=0, drop=True)
+    )
+
+
+def _add_candle_features(df: pd.DataFrame, grouped) -> None:
     candle_range = (df["high"] - df["low"]).replace(0.0, np.nan)
-    prev_close = df["close"].shift(1)
+    prev_close = grouped["close"].shift(1)
     df["range_pct"] = ((df["high"] - df["low"]) / prev_close).replace([np.inf, -np.inf], np.nan)
     df["close_pos"] = ((df["close"] - df["low"]) / candle_range).replace([np.inf, -np.inf], np.nan)
     df["body_pct"] = ((df["close"] - df["open"]) / candle_range).replace([np.inf, -np.inf], np.nan)
@@ -219,11 +233,14 @@ def _add_seed_features(df: pd.DataFrame) -> None:
         & (df["amount_ma20"] >= 3000.0)
     )
     df["burst_seed"] = burst_seed.fillna(False).astype(bool)
-    seed_recent = df["burst_seed"].shift(1).rolling(5, min_periods=1).max().fillna(False).astype(bool)
+    codes = df["stock_code"]
+    seed_recent = _group_shifted_rolling_max_values(
+        df["burst_seed"], codes, 5
+    ).fillna(False).astype(bool)
     df["seed_lookback"] = seed_recent
     for col in ("ret_1", "ret_3", "ret_5", "close_pos", "vol_ratio"):
         seed_value = df[col].where(df["burst_seed"])
-        df[f"seed_{col}"] = seed_value.shift(1).rolling(5, min_periods=1).max()
+        df[f"seed_{col}"] = _group_shifted_rolling_max_values(seed_value, codes, 5)
 
 
 def _stock_group_key(df: pd.DataFrame) -> pd.Series:
@@ -341,7 +358,7 @@ def _add_panel_breadth_features(out: pd.DataFrame) -> None:
         out[col] = out["trade_date"].map(breadth[col]).astype(float)
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     already_sorted = panel.attrs.get(_PANEL_SORTED_ATTR) is True
     out = panel.copy()
     out = normalize_columns(out)
@@ -384,7 +401,7 @@ def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["amount_ma20"] = _group_rolling_mean(grouped, "amount", 20)
     out["vol_ratio"] = (out["volume"] / out["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
     out["amount_ratio"] = (out["amount"] / out["amount_ma20"]).replace([np.inf, -np.inf], np.nan)
-    _add_candle_features(out)
+    _add_candle_features(out, grouped)
     _add_seed_features(out)
     _add_market_aggregate_source_features(out)
     _add_panel_breadth_features(out)
@@ -468,10 +485,10 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 def _next_open_by_stock(out: pd.DataFrame) -> np.ndarray:
     next_open = np.full(len(out), np.nan, dtype="float64")
     open_arr = out["open"].to_numpy(dtype="float64", copy=False)
-    for positions in out.groupby("stock_code", sort=False).indices.values():
-        idx = np.asarray(positions, dtype=np.intp)
-        if len(idx) > 1:
-            next_open[idx[:-1]] = open_arr[idx[1:]]
+    codes = out["stock_code"].to_numpy(copy=False)
+    if len(out) > 1:
+        same_stock = codes[1:] == codes[:-1]
+        next_open[:-1][same_stock] = open_arr[1:][same_stock]
     return next_open
 
 
@@ -503,9 +520,9 @@ def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: p
     return out
 
 
-def _compute_stock_signals(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
@@ -545,10 +562,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
-            panel_mode=True,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals, panel_mode=True)
+        return compute_signal_batch(panel, _compute_panel_signals)

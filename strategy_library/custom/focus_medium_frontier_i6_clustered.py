@@ -26,20 +26,21 @@ class Strategy(BaseStrategy):
         },
     }
 
-    def _compute_frame(
+    def _compute_panel_frame(
         self,
         df: pd.DataFrame,
     ) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
         df = preprocess_ohlcv(df.copy())
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+        grouped = df.groupby("stock_code", sort=False)
 
         close = pd.to_numeric(df["close"], errors="raise")
         volume = pd.to_numeric(df["volume"], errors="raise")
-        ma20 = close.rolling(20, min_periods=20).mean()
-        ma60 = close.rolling(60, min_periods=60).mean()
-        ret20 = close.pct_change(20)
-        ret60 = close.pct_change(60)
-        vol_ratio = volume / volume.rolling(30, min_periods=30).mean()
+        ma20 = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+        ma60 = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
+        ret20 = grouped["close"].pct_change(20)
+        ret60 = grouped["close"].pct_change(60)
+        vol_ratio = volume / grouped["volume"].rolling(30, min_periods=30).mean().reset_index(level=0, drop=True)
 
         trend = np.select(
             [ret20.gt(0.08), ret20.lt(0.0)],
@@ -60,23 +61,23 @@ class Strategy(BaseStrategy):
         validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df, buy_cond.fillna(False), sell_cond.fillna(False)
 
-    def _build_feature_frame(self, df: pd.DataFrame) -> pd.DataFrame:
-        frame, _buy_raw, _sell_raw = self._compute_frame(df)
+    def _build_panel_feature_frame(self, df: pd.DataFrame) -> pd.DataFrame:
+        frame, _buy_raw, _sell_raw = self._compute_panel_frame(df)
         return frame
 
-    def _build_signal_frame(
+    def _build_panel_signal_frame(
         self,
         df: pd.DataFrame,
     ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-        frame, buy_raw, sell_raw = self._compute_frame(df)
+        frame, buy_raw, sell_raw = self._compute_panel_frame(df)
         return buy_raw, sell_raw, frame
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            self._build_feature_frame,
+            self._build_panel_feature_frame,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, self._build_signal_frame)
+        return compute_signal_batch(panel, self._build_panel_signal_frame)

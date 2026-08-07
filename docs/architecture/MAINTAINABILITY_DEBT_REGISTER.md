@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-08-04
+Last verified: 2026-08-07
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
@@ -13,8 +13,8 @@ Last verified: 2026-08-04
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 49 个 / 38,406 行 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
-| 复杂度 15 存量 | 31 个 / excess 135 / max 29 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 40 个 / 32,275 行 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 29 个 / excess 97 / max 23 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -77,7 +77,8 @@ HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得�
 同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。validator
 还会严格核对 canonical step 顺序、command、cwd 和整数返回码；portable schema-v2 报告以
 Python 可执行文件摘要、`gate-tmp://` 和 `repo://` 消除宿主路径，TopN summary 必须绑定固定日期、
-top、输入引用、SHA-256、字节数、行数和 preview，只有名称相同的伪 step 会失败。
+top、输入引用、SHA-256、字节数、行数和 preview；只有 `rows >= top` 的 `topn_slice_ok` 完整证据可
+通过，零行与不足 top 分别返回 `topn_slice_missing`、`topn_slice_incomplete` 并非零退出。
 
 full-gate 的运行时身份与工作树哈希、TopN summary 输出职责下沉到专用模块后，编排入口退出
 500 行集合；当时工作树的 500 行存量同步收紧至 `61` 个 / `47,204` 行。复杂度当时实测为
@@ -112,6 +113,26 @@ overall 原始计数为 statement `26739/31711`、branch `7728/10996`、combined
 `87.33 / 70.00 / 82.84`、orchestration `86.84 / 70.59 / 82.63`、strategies
 `68.33 / 61.35 / 66.67`、Web `81.71 / 68.71 / 78.24`；均由同一 coverage JSON 的原始
 statement/branch 计数向下截断，未降低任何旧门槛。
+
+2026-08-07 的 V1 质量整改完成以下存量债务：逐项清除 V1 Ruff 与三套 Mypy 门禁错误；为 PIT、目标
+权重、策略行为因果性、公共交易段和不完整 OHLCV 增加直接契约测试；以
+`data.incomplete_ohlcv` 收口三处不完整必需 OHLCV 处理，并把确定性诊断写入 DataFrame attrs、日志和
+panel manifest；强制 TopN 行数完整；Web development 固定关闭 reloader，production 线程数通过
+`WEB_THREADS` 在 1 至 64 间显式配置，默认 4。
+benchmark 财务摘要和 Web 健康回归拆分后，当前受控 500 行存量为 `40 / 32,275`，复杂度为
+`29 / excess 97 / max 23`，硬红线仍为零。
+
+本轮 coverage 产品清单为 `371 tracked / 315 grouped / 56 exclusions`。fresh overall
+statement/branch/combined 为 `84.78 / 70.32 / 81.11`；活动 floor 收紧至
+`84.70 / 70.30 / 81.05`。六组 floor 为 contracts `84.91 / 72.50 / 81.90`、data/cache
+`86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
+`87.50 / 70.90 / 83.30`、strategies `78.50 / 63.90 / 74.90`、Web
+`81.90 / 69.10 / 78.50`；策略组的大幅上调直接锁定 PIT/portfolio/behavioral 测试收益。
+
+仍未清除的部署债务是外部隔离基础设施：应用内 SQLite owner lease 支持共享数据库的同机 WSGI
+worker 任务协调，但不是跨主机协调器，更不是不可信策略沙箱。不可信策略必须由部署层提供独立进程或
+容器，并限制文件系统、网络、凭据、CPU 和内存；跨主机 Web 多实例也必须使用部署层协调服务。真实数据偏差、容量、
+全引擎正式 A/B、配对 RSS、发布演练与券商成交校准继续列入延期证据，不能由本轮离线测试替代。
 
 ```powershell
 python tools/audit_maintainability.py

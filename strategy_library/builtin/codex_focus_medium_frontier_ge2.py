@@ -25,7 +25,7 @@ from strategies.api import PANEL_SORTED_ATTR
 # 作用：
 # - 滚动组合维度：paper_trading_data.py 会生成 df_1_1, df_1_2, df_2_1... 共 num_j * num_i 个仓位
 # 约束：
-# - sort_spec 必填；必须在 _compute_stock_signals 返回的 panel 中存在
+# - sort_spec 必填；必须在 _compute_panel_signals 返回的 panel 中存在
 # - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
 # - sort_spec 支持三种写法：
 #     1) "-a, b"（逗号分隔字符串）
@@ -197,7 +197,7 @@ def _group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
     )
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = _prepare_panel_frame(panel)
     grouped = out.groupby("stock_code", sort=False)
     close = out["close"]
@@ -240,11 +240,11 @@ def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 
@@ -311,10 +311,10 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)

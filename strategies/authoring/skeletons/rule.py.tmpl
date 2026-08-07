@@ -1,6 +1,10 @@
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="feature_engine">
-    raise NotImplementedError("__REQUIRED__: implement causal per-stock features")
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    grouped = df.groupby("stock_code", sort=False)
+    # Use grouped.shift/rolling/pct_change for every stock-local time-series feature.
+    _ = grouped
+    raise NotImplementedError("__REQUIRED__: implement causal stock-local features on the complete panel")
     # </editable>
 
 
@@ -16,7 +20,7 @@ def priority_score(df: pd.DataFrame) -> pd.Series:
     # </editable>
 
 
-def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = feature_engine(df)
     buy_cond, sell_cond = entry_exit_rules(out)
     out["candidate_priority"] = pd.to_numeric(priority_score(out), errors="coerce")

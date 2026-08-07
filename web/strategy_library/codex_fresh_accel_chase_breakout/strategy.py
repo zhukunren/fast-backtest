@@ -186,7 +186,7 @@ def _group_shifted_rolling_max(
     )
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out, source_marked_sorted = _prepare_panel_frame(panel)
     grouped = out.groupby("stock_code", sort=False)
     close = out["close"]
@@ -214,11 +214,11 @@ def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = _compute_stock_features(panel)
+        panel = _compute_panel_features(panel)
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 
@@ -276,10 +276,10 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)

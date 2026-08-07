@@ -112,10 +112,11 @@ V1 只有三条策略决策路径：
 - `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
 - `fixed_rebalance`：只调用 `build_target_weights(context)` 或配置的目标权重，不构建信号。
 
-rule/factor scaffold 可在单股有序 frame 上表达 rolling/shift 公式，但生成的 batch helper 会直接写入
-与 panel 对齐的 `FeatureBatch` / `SignalBatch`；panel scaffold 直接读取 `PanelView`。V1 不存在批量逐股
-策略 callback、完整 panel DataFrame 返回、隐式 callable 解析、per-stock market-rank 注入或 panel
-失败后的回退路径。Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
+rule/factor scaffold 在一次完整 panel DataFrame 上表达 rolling/shift 公式，要求先按
+`stock_code`, `trade_date` 稳定排序并使用 grouped 操作；batch helper 只调用一次并写入与 panel 对齐的
+`FeatureBatch` / `SignalBatch`。panel scaffold 直接读取 `PanelView`。V1 不存在批量逐股策略 callback、
+逐股 DataFrame buffer、隐式 callable 解析、per-stock market-rank 注入或 panel 失败后的回退路径。
+Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
 
 ### 3.1 会话状态
 
@@ -124,7 +125,8 @@ rule/factor scaffold 可在单股有序 frame 上表达 rolling/shift 公式，�
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
   `TradeStateRuntime` 和 `NetValueRuntime`；不存在通用 `RuntimeCache` 或逐股 price-frame cache。
   engine 所需的净值运行时、logger、run id 和输出根通过 `EngineServices` 显式贯通。
-- curve/assess 的 panel 执行不创建逐股 worker；第三方策略模块全局状态仍不承诺线程安全。
+- curve/assess 的 panel 执行不创建逐股 worker，也不创建逐股 DataFrame kernel；第三方策略模块全局状态
+  仍不承诺线程安全。
 - run logger 由创建方持有并在成功、早退和异常路径统一关闭；run id 包含进程 id 和随机 nonce。
 - session 主链不调用进程级 reset，也没有仓库级 session `RLock`。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
@@ -199,6 +201,9 @@ SignalDecisionPipeline
 - panel 行情在单次 run 内由 `PricePanel` 持有；`ColumnStore` 拒绝覆盖 key、OHLCV、框架信号列或
   已登记派生列，并把数组封为只读。`QuoteStore` 复用同一 `PanelIndex` 提供 stock/date/next-row
   位置查询，vectorized、broker、allocator、netvalue 与 fixed-rebalance 不再接收逐股行情字典。
+- `data.incomplete_ohlcv` 是读取和构建边界唯一的不完整必需 OHLCV 策略 owner。默认 `drop_warn`
+  在丢弃前生成结构化、确定性诊断；`reject` 遇到任一不完整行失败；全部行无效在两种模式下均失败。
+  诊断进入 DataFrame attrs，panel builder 的聚合输入/保留/丢弃计数及有界样本进入相邻 manifest。
 - metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
@@ -208,6 +213,10 @@ SignalDecisionPipeline
   统一进入 `SignalBatch`、`SelectionBatch`、TopN 和 `SignalDecision`。旧 worker、backend plan、
   `MarketDataView`、逐股收集器、通用 runtime/price cache adapter 和旧 panel runtime 已删除，并由
   `test_retired_panel_paths.py` 防止恢复。
+- 多策略外层调度与单次回测进程隔离：`tools/multi_strategy_backtest.py` 每个 target 启动一个子进程，
+  以 wall-clock timeout 管理其完整生命周期；timeout/Ctrl+C 在 Windows 通过 `taskkill /T /F`、在
+  POSIX 通过独立进程组终止整棵进程树。每项结束后增量 flush `summary.csv` 并原子替换
+  `checkpoint.json`，timeout 不阻断后续 target；默认传入 `ArtifactPolicy.NONE`。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
   只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
@@ -281,10 +290,14 @@ Git 跟踪的非测试 Python，包括 `examples`、独立 `projects` 和未来�
 服务进程的文件、网络和凭据权限，因此 token 等价于代码执行凭据。远程维护要求 TLS 或受控 VPN/
 可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
 
-回测/维护进度和互斥锁当前由进程内 `ProgressState`/锁持有，因此内置启动器固定
-为单进程服务。development 模式限制 loopback 并固定 `use_reloader=False`；production 模式拒绝
-debug 和短 token，使用 Waitress `threads=1` 并清除不可信代理头。多 WSGI worker 不在当前合同内；
-横向扩展前必须先迁移到共享任务状态与锁协调器。
+回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；
+`web.task_states` 提供当前进程 owner handle。该存储服务本地审计、stale-owner 恢复和写入所有权检查，
+不把线程并发解释为策略隔离。development 限制 loopback，启用 threaded Flask 并固定
+`use_reloader=False`；production 拒绝 debug、短 token 和 dev frontend，使用 Waitress，线程数由
+`WEB_THREADS` 控制（默认 4、范围 1 至 64），并清除不可信代理头。同机外部 WSGI worker 共享
+`WEB_TASK_STATE_DB` 时由 SQLite owner lease 和事务互斥协调；跨主机协调以及不可信策略的文件、网络、
+凭据和资源隔离只能由部署层独立进程、容器或外部服务提供。SQLite、静态检查、线程池和 owner lease
+均不是策略沙箱。
 
 V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
 `ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、
@@ -333,12 +346,13 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   固定单独运行同一真实 offline smoke。未来版本可以增加 profile、命令或能力，但不得删除既有集合、
   缩小测试面、用 mock 替代真实引擎阶段或恢复旧兼容合同来使门禁通过。
 - 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
-  `config/coverage-groups-v1.json` 另审计 342 个 tracked 或未忽略 untracked 产品文件，其中 309 个唯一归入
-  六组，33 个生成物、Web 发布快照或 Web 测试文件具名排除，并按 fresh statement/branch 原始计数执行
-  分组精确棘轮。2026-07-27 fresh 结果为 `2266 passed`，overall statement/branch/combined 原始计数
-  `26739/31711`、`7728/10996`、`34467/42707`，活动 floor 为 `84.32 / 70.28 / 80.70`。
-- 类型：严格 V1 contract Mypy（当前 14 个合同文件）、按 contracts/result、metrics/slot broker、
-  batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 15 个文件），以及独立公共包 Mypy。
+  `config/coverage-groups-v1.json` 当前审计 371 个 tracked 或未忽略 untracked 产品文件，其中 315 个唯一
+  归入六组，56 个 generated、Web 快照或 Web 测试文件具名排除。2026-08-07 fresh
+  statement/branch/combined 为 `27048/31903 (84.78%)`、`7644/10870 (70.32%)`、
+  `34692/42773 (81.11%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`。PIT、目标权重、行为因果性、
+  trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
+- 类型：严格 V1 contract Mypy（当前 15 个合同文件）、按 contracts/result、metrics/slot broker、
+  batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 14 个文件），以及 8 文件公共包 Mypy。
 - 维护性：一般框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
@@ -349,7 +363,8 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 - 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
   strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
   固定先运行单测，再构建和审计 bundle。固定 TopN 作为报告证据时，执行端
-  `--include-topn-slice` 与校验端 `--require-topn-slice` 必须成对启用。
+  `--include-topn-slice` 与校验端 `--require-topn-slice` 必须成对启用；目标日期 `rows >= top` 才是
+  `topn_slice_ok`，零行和不足 `top` 分别是 `topn_slice_missing`、`topn_slice_incomplete`，均非零退出。
 - 证据报告：full gate 输出 portable schema v2；Python 使用可执行文件 SHA256/大小 token，临时
   产物使用 `gate-tmp://`，已复算的 TopN 来源使用 `repo://`。validator 递归拒绝宿主绝对路径，
   但本地 JSON 仍不是签名或第三方 attestation。

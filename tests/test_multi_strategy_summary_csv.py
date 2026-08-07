@@ -22,6 +22,9 @@ EXPECTED_SUMMARY_COLUMNS = [
     "run_meta_path",
     "output_dir",
     "error",
+    "timed_out",
+    "exit_code",
+    "checkpoint_path",
 ]
 
 

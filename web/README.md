@@ -15,10 +15,17 @@ python -m web
 http://127.0.0.1:5000
 ```
 
-内置启动器只支持单进程运行：回测/维护进度和互斥锁都是进程内状态，即使
-`WEB_DEBUG=1` 也会禁用 Flask reloader。默认 development 模式只允许 loopback。远程部署必须显式
-设置 `WEB_SERVE_MODE=production`，关闭 debug，并由 Waitress 以单线程运行在可信 TLS 反向代理之后。
-不要直接配置多 WSGI worker；若要横向扩展，必须先把任务状态与互斥锁迁移到共享协调器。
+回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认数据库为
+`output/web/task_state.sqlite3`。它用于审计、stale-owner 恢复和所有权检查；同机外部 WSGI worker
+共享 `WEB_TASK_STATE_DB` 时由 SQLite 事务协调任务，但这不是策略沙箱。development 模式只允许
+loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
+部署必须显式设置 `WEB_SERVE_MODE=production`、关闭 debug，并由 Waitress 运行在可信 TLS 反向代理
+之后。`WEB_THREADS` 默认 4，可配置为 1 至 64。
+
+本地状态默认每 5 秒 heartbeat，120 秒未更新的 owner lease 会被标记为取消；可用
+`WEB_TASK_HEARTBEAT_SEC` 和 `WEB_TASK_LEASE_TIMEOUT_SEC` 调整，heartbeat 必须小于 lease 的一半。
+跨主机共享协调必须由部署层外部服务提供。不可信策略必须在部署层独立进程或容器中隔离文件系统、
+网络、凭据和资源；可配置线程、SQLite、静态检查和 owner lease 都不是沙箱。
 
 ## 边界
 
@@ -126,7 +133,7 @@ loopback；因此本机反向代理若要对外服务也必须配置 token。`WE
 敏感接口会 fail closed。
 单个 `.py` 会在服务器端生成对应 `config.ini`；安装成功后立即出现在 `/` 的策略目录和
 `/admin` 的服务器策略列表中。远程维护必须通过 TLS 终止的可信反向代理或受控 VPN 访问，并使用
-密码学随机生成的高熵 token；推荐让内置单进程服务继续只监听 loopback：
+密码学随机生成的高熵 token；推荐让内置服务继续只监听 loopback：
 
 ```powershell
 $env:WEB_ADMIN_TOKEN="<secret>"

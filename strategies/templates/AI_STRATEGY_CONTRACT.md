@@ -12,14 +12,15 @@ Status: optional deep reference
 
 ## Authoring paths
 
-panel 是 `curve` / `assess` 的执行形状，不是唯一的作者输入形状：
+panel 是 `curve` / `assess` 的唯一执行和作者输入形状：
 
-- 默认 `rule` / `factor`：从 `iterative_template.py` 开始，在单票 frame 上实现作者公式，由
-  `compute_feature_batch()` / `compute_signal_batch()` 写入对齐数组。市场 rank/breadth 的单票
-  source 列由 `market_feature_sources()` 产生。
-- 专家 full-panel：只在需要整市场向量化或跨股票计算时使用 `scaffold --profile panel`，直接实现
+- 默认 `rule` / `factor`：从 `iterative_template.py` 开始，在完整 panel DataFrame 上实现作者公式；
+  `compute_feature_batch()` / `compute_signal_batch()` 各调用一次，并要求 rolling/shift/pct_change
+  先按 `stock_code`, `trade_date` 稳定排序、按股票分组。市场 rank/breadth 的 source 列由同一个
+  panel 公式产生。
+- 专家数组路径：需要更低开销时使用 `scaffold --profile panel`，直接实现
   `compute_features(PanelView) -> FeatureBatch` 和 `compute_signals(PanelView) -> SignalBatch`；所有声明的
-  市场 source 列在 feature batch 中产生。
+  市场 source 列在 feature batch 中产生。两种 profile 都不拆分逐股 DataFrame。
 
 `template.py`、`factor_template.py` 和 `examples/` 是 `REFERENCE_ONLY` 公式型参考，不是默认模板；
 其中的公式、日期和章节边界都不限制真实策略实现。
@@ -37,7 +38,7 @@ panel 是 `curve` / `assess` 的执行形状，不是唯一的作者输入形状
 ```
 
 feature 和 signal batch 中的每个数组都必须与 sealed panel 等长，不得覆盖键、OHLCV 或框架列，
-也不得共享可写的基础存储。市场 rank 和 breadth 由完整 panel 计算；策略不要在单票 frame 中伪造
+也不得共享可写的基础存储。市场 rank 和 breadth 由完整 panel 计算；策略不要在 stock-local transform 中伪造
 横截面结果。策略返回 raw bool 意图，框架统一完成最终信号生成，普通作者不重写该阶段。
 
 ## Signal contract

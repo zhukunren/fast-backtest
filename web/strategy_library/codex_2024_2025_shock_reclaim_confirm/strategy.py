@@ -12,13 +12,11 @@ import pandas as pd
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
-    validate_no_duplicate_dates,
     validate_required_columns,
 )
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import validate_sort_spec_columns
 
 
@@ -86,33 +84,35 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     return index_df
 
 
-def _compute_frame(
+def _compute_panel_frame(
     df: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-
-    validate_no_duplicate_dates(df)
+    df["stock_code"] = df["stock_code"].astype(str).str.strip().str.upper()
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    if bool(df.duplicated(["stock_code", "trade_date"], keep=False).any()):
+        raise ValueError("duplicate stock_code/trade_date rows")
     validate_required_columns(df)
+    grouped = df.groupby("stock_code", sort=False)
 
-    df["prev_close"] = df["close"].shift(1)
-    df["ma10"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
-    df["ma120"] = df["close"].rolling(120, min_periods=120).mean()
-    df["ret_1"] = df["close"].pct_change(1)
-    df["ret_2"] = df["close"].pct_change(2)
-    df["ret_3"] = df["close"].pct_change(3)
-    df["ret_5"] = df["close"].pct_change(5)
-    df["ret_20"] = df["close"].pct_change(20)
-    df["ret_60"] = df["close"].pct_change(60)
+    df["prev_close"] = grouped["close"].shift(1)
+    df["ma10"] = grouped["close"].rolling(10, min_periods=10).mean().reset_index(level=0, drop=True)
+    df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    df["ma60"] = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
+    df["ma120"] = grouped["close"].rolling(120, min_periods=120).mean().reset_index(level=0, drop=True)
+    df["ret_1"] = grouped["close"].pct_change(1)
+    df["ret_2"] = grouped["close"].pct_change(2)
+    df["ret_3"] = grouped["close"].pct_change(3)
+    df["ret_5"] = grouped["close"].pct_change(5)
+    df["ret_20"] = grouped["close"].pct_change(20)
+    df["ret_60"] = grouped["close"].pct_change(60)
     df["gap_pct"] = df["open"] / df["prev_close"] - 1.0
     df["intraday_ret"] = df["close"] / df["open"] - 1.0
     df["dev20"] = df["close"] / df["ma20"] - 1.0
     df["low_dev20"] = df["low"] / df["ma20"] - 1.0
-    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["vol_ma20"] = grouped["volume"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["vol_ratio"] = (df["volume"] / df["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
     df["range_pct"] = (df["high"] - df["low"]) / df["close"]
 
@@ -121,13 +121,13 @@ def _compute_frame(
     df["upper_shadow_pct"] = (df["high"] - df[["open", "close"]].max(axis=1)).clip(lower=0) / candle_range
     df["body_pct"] = (df["close"] - df["open"]).abs() / candle_range
 
-    df["shock_ret"] = df["ret_1"].shift(1)
-    df["shock_range"] = df["range_pct"].shift(1)
-    df["shock_vol"] = df["vol_ratio"].shift(1)
-    df["shock_low_dev"] = df["low_dev20"].shift(1)
-    df["shock_close_pos"] = df["close_pos"].shift(1)
-    df["shock_high"] = df["high"].shift(1)
-    df["shock_low"] = df["low"].shift(1)
+    df["shock_ret"] = df["ret_1"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_range"] = df["range_pct"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_vol"] = df["vol_ratio"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_low_dev"] = df["low_dev20"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_close_pos"] = df["close_pos"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_high"] = df["high"].groupby(df["stock_code"], sort=False).shift(1)
+    df["shock_low"] = df["low"].groupby(df["stock_code"], sort=False).shift(1)
 
     reclaim_strength = (df["close"] / df["shock_high"] - 1.0).clip(lower=-0.08, upper=0.10)
     shock_depth = (-df["shock_ret"]).clip(lower=0.0, upper=0.08)
@@ -174,7 +174,7 @@ def _compute_frame(
     # 入场: 前一日放量冲击下跌后，次日收阳并接近或收复冲击日高点，同时保持中期趋势、成交量和涨幅扩张约束
     buy_cond = trend_ok & prior_shock & reclaim_ok & candle_ok & volume_ok & extension_ok
 
-    time_exit = buy_cond.shift(4)
+    time_exit = buy_cond.groupby(df["stock_code"], sort=False).shift(4)
     take_profit = (df["ret_1"] >= 0.018) | (df["ret_3"] >= 0.044)
     stop_loss = (df["ret_1"] <= -0.044) | ((df["close"] < df["ma20"] * 0.965) & (df["ret_2"] < -0.030))
     fail_reclaim = (df["close"] < df["shock_low"] * 0.995) & (df["ret_3"] < -0.02)
@@ -187,17 +187,15 @@ def _compute_frame(
     return df, buy_cond, sell_cond
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
-    frame, _buy_raw, _sell_raw = _compute_frame(panel)
-    frame.attrs[PANEL_SORTED_ATTR] = True
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    frame, _buy_raw, _sell_raw = _compute_panel_frame(panel)
     return frame
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    frame, buy_raw, sell_raw = _compute_frame(panel)
-    frame.attrs[PANEL_SORTED_ATTR] = True
+    frame, buy_raw, sell_raw = _compute_panel_frame(panel)
     return buy_raw, sell_raw, frame
 
 
@@ -206,10 +204,10 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)

@@ -9,6 +9,12 @@ from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
+from strategy_library.generated._codex_2021_now_panel_utils import (
+    date_level_frame,
+    group_rolling_mean,
+    prepare_panel,
+    restore_panel_order,
+)
 
 
 STRATEGY_META = {
@@ -133,24 +139,20 @@ def _safe_ratio(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     return ratio.replace([np.inf, -np.inf], np.nan)
 
 
-def _add_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce")
-    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    for col in ("open", "high", "low", "close", "volume", "amount"):
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-
+def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
+    out, source_marked_sorted = prepare_panel(panel)
+    grouped = out.groupby("stock_code", sort=False)
     open_ = out["open"]
     high = out["high"]
     low = out["low"]
     close = out["close"]
     volume = out["volume"]
     amount = out["amount"]
-    prev_close = close.shift(1)
+    prev_close = grouped["close"].shift(1)
 
     out["ret_1"] = _safe_ratio(close, prev_close) - 1.0
-    out["ret_5"] = close.pct_change(5)
-    out["ret_20"] = close.pct_change(20)
+    out["ret_5"] = close / grouped["close"].shift(5) - 1.0
+    out["ret_20"] = close / grouped["close"].shift(20) - 1.0
     out["gap_pct"] = _safe_ratio(open_, prev_close) - 1.0
     out["intraday_ret"] = _safe_ratio(close, open_) - 1.0
 
@@ -159,8 +161,20 @@ def _add_features(df: pd.DataFrame) -> pd.DataFrame:
     lower_shadow = pd.concat([open_, close], axis=1).min(axis=1) - low
     out["lower_shadow_pct"] = _safe_ratio(lower_shadow.clip(lower=0.0), candle_range)
 
-    out["volume_base_20"] = volume.shift(1).rolling(20, min_periods=20).mean()
-    out["amount_base_20"] = amount.shift(1).rolling(20, min_periods=20).mean()
+    shifted_volume = volume.groupby(out["stock_code"], sort=False).shift(1)
+    shifted_amount = amount.groupby(out["stock_code"], sort=False).shift(1)
+    out["volume_base_20"] = (
+        shifted_volume.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    out["amount_base_20"] = (
+        shifted_amount.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
     out["volume_ratio"] = _safe_ratio(volume, out["volume_base_20"])
     out["candidate_priority"] = (
         1.50 * out["intraday_ret"].clip(lower=-0.05, upper=0.20).fillna(0.0)
@@ -168,7 +182,14 @@ def _add_features(df: pd.DataFrame) -> pd.DataFrame:
         + 0.40 * out["close_pos"].clip(lower=0.0, upper=1.0).fillna(0.0)
         + 0.20 * out["ret_20"].clip(lower=-0.30, upper=0.80).fillna(0.0)
     ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
-    return out
+    out["mf_volume_ratio"] = out["volume_ratio"]
+    out["mf_ret_20"] = out["ret_20"]
+    out["mf_ret_1"] = out["ret_1"]
+    out["mf_is_limit_like"] = (out["ret_1"] > 0.095).fillna(False).astype(float)
+    out["mf_gap"] = out["gap_pct"]
+    out["mf_close_pos"] = out["close_pos"]
+    out["mf_ret_5"] = out["ret_5"]
+    return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
 def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
@@ -230,7 +251,7 @@ def _regime_signal(out: pd.DataFrame) -> pd.Series:
     return (active_volume | limit_cycle | turbulent_reversal).fillna(False)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = _add_features(df)
@@ -245,11 +266,11 @@ def _compute_stock_signals(
         & (out["amount_base_20"] >= 2500.0)
     )
     buy_cond = (_regime_signal(out) & gap_rejection).fillna(False)
-    sell_cond = buy_cond.shift(5, fill_value=False).fillna(False)
+    sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(5, fill_value=False).fillna(False)
     return buy_cond, sell_cond, out
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out = _add_features(df)
     out["mf_volume_ratio"] = out["volume_ratio"]
     out["mf_ret_20"] = out["ret_20"]
@@ -283,11 +304,19 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 
 def build_time_ok(stock_code: str) -> pd.DataFrame:
-    return build_index_time_ok(strategy_meta=STRATEGY_META, build_index_timing_signal=build_index_timing_signal, stock_code=stock_code)
+    return build_index_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_index_timing_signal=build_index_timing_signal,
+        stock_code=stock_code,
+    )
 
 
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
-    return _build_board_time_ok(strategy_meta=STRATEGY_META, build_board_timing_signal=build_board_timing_signal, board_code=board_code)
+    return _build_board_time_ok(
+        strategy_meta=STRATEGY_META,
+        build_board_timing_signal=build_board_timing_signal,
+        board_code=board_code,
+    )
 
 
 class Strategy(BaseStrategy):
@@ -298,11 +327,11 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

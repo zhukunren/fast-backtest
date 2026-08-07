@@ -4,27 +4,17 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from web.log_service import log_event
-from web.progress_state import ProgressState
+from web.task_states import MAINTENANCE_PROGRESS
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_TAIL_BYTES = 12_000
-MAINTENANCE_PROGRESS = ProgressState(
-    current_key="current",
-    include_error=True,
-    include_task_metadata=True,
-)
-_TASK_KIND_LOCK = threading.Lock()
-_LAST_TASK_KIND = ""
-
-
 class MaintenanceRequestError(ValueError):
     def __init__(self, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
@@ -88,15 +78,12 @@ def run_command(task: MaintenanceTask, *, timeout: float | None = None) -> dict[
 
 
 def set_last_task_kind(kind: str) -> None:
-    global _LAST_TASK_KIND
-    with _TASK_KIND_LOCK:
-        _LAST_TASK_KIND = kind
+    MAINTENANCE_PROGRESS.update_metadata(task_kind=str(kind))
 
 
 def get_maintenance_progress() -> dict[str, Any]:
     progress = MAINTENANCE_PROGRESS.snapshot(deep=True)
-    with _TASK_KIND_LOCK:
-        progress["task_kind"] = _LAST_TASK_KIND
+    progress.setdefault("task_kind", "")
     return progress
 
 

@@ -30,9 +30,9 @@ CAPABILITY_FREEDOM:
   project APIs or installed libraries for any causal and reproducible
   computation, including custom indicators, statistics, models, state or
   sequence rules, and event logic.
-- The standard per-stock hooks are not the capability ceiling. Use
-  `scaffold --profile panel` or direct full-panel public hooks when whole-market
-  vectorization or cross-stock computation materially helps.
+- Every curve/assess strategy receives one complete panel. Use grouped
+  stock-local operations for time-series formulas and direct cross-section
+  operations when whole-market vectorization materially helps.
 - Research tools belong in the authoring and analysis workflow.
 - Do not launch CLIs or subprocesses or perform external writes from per-symbol
   or panel hot-path hooks.
@@ -40,9 +40,9 @@ CAPABILITY_FREEDOM:
   execution, holdings, costs, allocation, risk controls, and NAV are fixed.
 
 CAPABILITY_MAP:
-- Single-stock time-series rules:
-  edit feature_engine() and entry_exit_rules(); use rolling/shift/pct_change
-  only after the runtime has sorted by trade_date.
+- Stock-local time-series rules:
+  edit feature_engine() and entry_exit_rules(); sort by stock_code/trade_date and
+  use grouped rolling/shift/pct_change so stock boundaries are explicit.
 - Cross-sectional ranks:
   set STRATEGY_META["use_market_features"] = True, configure
   market_rank_specs, generate mf_* source columns in market_feature_sources(),
@@ -58,11 +58,10 @@ CAPABILITY_MAP:
 - Candidate priority:
   buy_cond=True means "eligible candidate"; score only ranks same-day
   candidates for TopN selection and is not a position weight.
-- Full-panel expert hooks:
-  use `scaffold --profile panel` and implement `compute_features(PanelView)` plus
-  `compute_signals(PanelView)` directly. Return aligned `FeatureBatch` and
-  `SignalBatch` arrays; the framework owns final signal filtering and execution.
-  The standard per-stock formula helpers remain the simpler default.
+- Full-panel hooks:
+  implement `compute_features(PanelView)` plus `compute_signals(PanelView)` and
+  use grouped pandas or array-native operations. Return aligned `FeatureBatch`
+  and `SignalBatch` arrays; the framework owns final signal filtering and execution.
 
 TOOL_MAP (optional common entry points, not a whitelist or prerequisite):
 - codex_strategy.py fields/capabilities/scaffold/check: inspect, generate, and diagnose.
@@ -77,16 +76,16 @@ FLOW:
 HARD_RULES:
 - Do not write direction/buy_signal_raw/sell_signal_raw/buy_signal/sell_signal/next_up_limit_ok.
 - Return boolean buy_cond/sell_cond Series with exactly the working DataFrame index.
-- Per-stock formulas preserve every input trade_date/stock_code row, its order,
-  and original OHLCV. Panel hooks return only row-aligned FeatureBatch/SignalBatch
+- Panel formulas preserve every input trade_date/stock_code row, its order,
+  and original OHLCV. Hooks return only row-aligned FeatureBatch/SignalBatch
   arrays and cannot replace keys, OHLCV, or framework-owned columns.
 - Do not implement a portfolio state machine, cash curve, matching engine, or
   fee model inside a strategy file.
 - Do not use future data: no shift(-1), negative pct_change, centered rolling,
   future windows, or t+1 prices in t-day signals.
-- Do not do cross-sectional rank/aggregate inside a single-stock df; use
+- Do not do cross-sectional rank/aggregate inside a stock-local transform; use
   market_rank_specs and market_aggregate_specs so the framework can build the
-  full market panel first.
+  full panel first.
 """
 from __future__ import annotations
 
@@ -107,21 +106,21 @@ from strategies.api import (
 
 # SWITCH_GUIDE:
 # - use_market_features=False:
-#   Use only per-stock time-series features. Do not read injected
+#   Use only stock-local time-series features. Do not read injected
 #   *_rank/*_pct_rank/*_rank_count or market_* columns.
 # - use_market_features=True:
 #   Requires at least one market_rank_specs or market_aggregate_specs entry.
 #   market_feature_sources() must generate every declared feature_col/source_col.
 #   The framework builds the full market panel, then injects rank/pct/count and
-#   market_* aggregate columns back into _compute_stock_signals().
+#   market_* aggregate columns back into _compute_panel_signals().
 # - market_rank_specs:
 #   Cross-sectional rank contract. feature_col should normally be mf_* and must
 #   not be the final TopN score. Use pct_col in rules when "top x%" matters.
 # - market_aggregate_specs:
-#   Market breadth contract. source_col is a per-stock mf_* numeric/boolean
+#   Market breadth contract. source_col is a stock-local mf_* numeric/boolean
 #   source; output_col is the per-date market_* aggregate injected later.
 # - market_feature_passthrough_cols:
-#   Extra mf_* columns copied from market_feature_sources() into _compute_stock_signals()
+#   Extra mf_* columns copied from market_feature_sources() into _compute_panel_signals()
 #   without rank or aggregation.
 # - use_index_timing:
 #   Enables build_index_timing_signal(index_df). The framework filters new buys
@@ -167,7 +166,7 @@ STRATEGY_META = {
     # Market breadth example:
     # [{"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"}]
     "market_aggregate_specs": [],
-    # Extra mf_* columns to inject unchanged into _compute_stock_signals.
+    # Extra mf_* columns to inject unchanged into _compute_panel_signals.
     "market_feature_passthrough_cols": [],
     "use_index_timing": False,
     "index_code": "399006.SZ",
@@ -208,7 +207,7 @@ STRATEGY_LIMITS = {}
 
 
 def _declared_market_feature_columns() -> list[str]:
-    """Return market feature columns that _compute_stock_features must expose."""
+    """Return market feature columns that _compute_panel_features must expose."""
     rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
     if isinstance(rank_specs, dict):
         rank_specs = [rank_specs]
@@ -262,33 +261,35 @@ def _declared_market_aggregate_outputs() -> list[str]:
 
 
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
-    """Build single-stock time-series features.
-
-    Input is already normalized, copied, sorted by trade_date, and validated by
-    the fixed runtime. Keep this function vectorized; it may run for many
-    symbols during search.
-    """
-    # Input: one stock, sorted by trade_date, no portfolio state.
+    """Build stock-local time-series features for one complete panel."""
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    grouped = df.groupby("stock_code", sort=False)
+    # Input is normalized and validated at the panel boundary; no portfolio state
+    # is allowed in this formula.
     # Output: time-series features and intermediate columns.
-    # Allowed: rolling/shift/pct_change with non-negative windows, optional
-    # fields such as amount/net_mf_amount after checking column existence.
+    # All rolling/shift/pct_change calls below are stock-grouped.
     # Replace the example completely if useful. Custom helpers, project APIs,
     # installed libraries, indicators, statistics, and model features are allowed.
-    # Forbidden: buy_cond/sell_cond, final signal columns, cross-sectional
-    # groupby rank, cash/holding state, or future data.
-    df["ret_1"] = df["close"].pct_change(1)
-    df["momentum_20"] = df["close"].pct_change(20)
-    df["momentum_60"] = df["close"].pct_change(60)
-    df["ma10"] = df["close"].rolling(10, min_periods=10).mean()
-    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
-    df["volatility_20"] = df["ret_1"].rolling(20, min_periods=20).std()
-    df["volume_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
+    # Forbidden: buy_cond/sell_cond, final signal columns, cash/holding state, or future data.
+    df["ret_1"] = grouped["close"].pct_change(1)
+    df["momentum_20"] = grouped["close"].pct_change(20)
+    df["momentum_60"] = grouped["close"].pct_change(60)
+    df["ma10"] = grouped["close"].rolling(10, min_periods=10).mean().reset_index(level=0, drop=True)
+    df["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    df["ma60"] = grouped["close"].rolling(60, min_periods=60).mean().reset_index(level=0, drop=True)
+    df["volatility_20"] = (
+        df["ret_1"].groupby(df["stock_code"], sort=False)
+        .rolling(20, min_periods=20).std().reset_index(level=0, drop=True)
+    )
+    df["volume_ma20"] = grouped["volume"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
     df["volume_ratio"] = (df["volume"] / df["volume_ma20"]).replace([np.inf, -np.inf], np.nan)
 
     if "net_mf_amount" in df.columns:
         net_mf = pd.to_numeric(df["net_mf_amount"], errors="coerce")
-        df["moneyflow_5"] = net_mf.rolling(5, min_periods=5).sum()
+        df["moneyflow_5"] = (
+            net_mf.groupby(df["stock_code"], sort=False)
+            .rolling(5, min_periods=5).sum().reset_index(level=0, drop=True)
+        )
     else:
         df["moneyflow_5"] = 0.0
     return df
@@ -298,17 +299,18 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """Build mf_* source columns for framework-generated market features.
 
     This hook is optional. It is used only when use_market_features=True. The
-    framework will stitch all stocks together by trade_date before computing
-    ranks or aggregates.
+    the input is already the complete panel; the framework computes ranks or
+    aggregates from aligned feature arrays after this hook returns.
     """
-    # Input: one stock, already passed through feature_engine().
+    # Input: complete panel, already passed through feature_engine().
     # Output: every market_rank_specs[].feature_col,
     # market_aggregate_specs[].source_col, and passthrough column declared in
     # STRATEGY_META. Prefer mf_* names.
     # Effect: the framework later computes cross-sectional ranks and market
-    # breadth after stitching all stocks together by trade_date.
+    # breadth from aligned panel arrays.
     # Forbidden: final score, buy_cond/sell_cond, standard signal columns, or
-    # single-stock groupby("trade_date") cross-sectional calculations.
+    # ad-hoc groupby("trade_date") cross-sectional calculations; declare those
+    # transforms through the market feature contract instead.
     trend_quality = (df["ma20"] / df["ma60"] - 1.0).replace([np.inf, -np.inf], np.nan)
     momentum_quality = (0.6 * df["momentum_20"] + 0.4 * df["momentum_60"]).replace(
         [np.inf, -np.inf],
@@ -330,7 +332,7 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     df = feature_engine(df)
     df = market_feature_sources(df)
 
@@ -338,7 +340,7 @@ def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     missing = [col for col in return_cols if col not in df.columns]
     if missing:
         raise ValueError(
-            "_compute_stock_features missing declared columns: "
+            "_compute_panel_features missing declared columns: "
             f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
         )
     return df.loc[:, return_cols].copy()
@@ -346,7 +348,7 @@ def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """Create buy/sell rules; directly generate a first-class rule output."""
-    # Input: per-stock features plus optional injected market rank/breadth cols.
+    # Input: panel features plus optional injected market rank/breadth cols.
     # Output: bool Series buy_cond and sell_cond aligned to df.index.
     # Semantics: buy_cond is candidate eligibility, sell_cond is exit intent.
     # These are rule outputs, not factor thresholds forced through score.
@@ -413,7 +415,7 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
     return df
 
 
-def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = feature_engine(df)
     buy_cond, sell_cond, df = entry_exit_rules(df)
     df = priority_score(df, buy_cond, sell_cond)
@@ -467,11 +469,11 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

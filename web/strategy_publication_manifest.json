@@ -6,63 +6,63 @@
       "config_sha256": "9d998554efe4c80f22cd66ded92f1dbe1495e411b8ef1de6980088c13364644f",
       "name": "codex_2024_2026_qualified_reclaim_chase",
       "snapshot": "web/strategy_library/codex_2024_2026_qualified_reclaim_chase/strategy.py",
-      "snapshot_sha256": "07b1e3f247ee58aeb5381f36e2f91013ba4def173b9eb8a163a986b7c155509b",
+      "snapshot_sha256": "02db190a1de9a79547e5ba5f8f45708212ca3a5385b890d4a9017cc38f94df56",
       "source": "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py",
-      "source_sha256": "07b1e3f247ee58aeb5381f36e2f91013ba4def173b9eb8a163a986b7c155509b"
+      "source_sha256": "02db190a1de9a79547e5ba5f8f45708212ca3a5385b890d4a9017cc38f94df56"
     },
     {
       "config": "web/strategy_library/codex_2024_now_ret400_win55_2x2/config.ini",
       "config_sha256": "311606769f7f36d0ba119e0506f4e2b09adf91290998d8482781b052ec65ffed",
       "name": "codex_2024_now_ret400_win55_2x2",
       "snapshot": "web/strategy_library/codex_2024_now_ret400_win55_2x2/strategy.py",
-      "snapshot_sha256": "f81c5722ae1ebb48578b54b83f7e2b2b07e11aa16dda7d1ec9e98cc20899bdfb",
+      "snapshot_sha256": "9e92e17d64404696169e46081850be5bce8b1494a88019fe5adcba2e90410988",
       "source": "strategy_library/generated/codex_2024_now_ret400_win55_2x2.py",
-      "source_sha256": "f81c5722ae1ebb48578b54b83f7e2b2b07e11aa16dda7d1ec9e98cc20899bdfb"
+      "source_sha256": "9e92e17d64404696169e46081850be5bce8b1494a88019fe5adcba2e90410988"
     },
     {
       "config": "web/strategy_library/codex_chase_dd_control_breakout/config.ini",
       "config_sha256": "7755e1f4084a047c0cf087896c7acf1d55d7ec6ac4ab14aa36ae0d827ee36b3c",
       "name": "codex_chase_dd_control_breakout",
       "snapshot": "web/strategy_library/codex_chase_dd_control_breakout/strategy.py",
-      "snapshot_sha256": "09b254a1951c93ce44b2c8a22579560f196c55121e526e3cb211278c8fc43b74",
+      "snapshot_sha256": "f7cd26ed8958c27d959118c84036adfd0009c17e02a2f03fbe89a6796cb0cbf9",
       "source": "strategy_library/generated/codex_chase_dd_control_breakout.py",
-      "source_sha256": "09b254a1951c93ce44b2c8a22579560f196c55121e526e3cb211278c8fc43b74"
+      "source_sha256": "f7cd26ed8958c27d959118c84036adfd0009c17e02a2f03fbe89a6796cb0cbf9"
     },
     {
       "config": "web/strategy_library/codex_chase_momentum_breakout/config.ini",
       "config_sha256": "1548b99054d8b7ad03424ae988d432423e1f4b7334bf069f82dc11b93533ce34",
       "name": "codex_chase_momentum_breakout",
       "snapshot": "web/strategy_library/codex_chase_momentum_breakout/strategy.py",
-      "snapshot_sha256": "fdb756d0b9a824700417d4721f6bef7daec2a3ad690c2742f969a4ddea4027c5",
+      "snapshot_sha256": "977bf18c4046f6c20cdbc4dc60321d5b8dca746b952824853c8b39775868f4c9",
       "source": "strategy_library/generated/codex_chase_momentum_breakout.py",
-      "source_sha256": "fdb756d0b9a824700417d4721f6bef7daec2a3ad690c2742f969a4ddea4027c5"
+      "source_sha256": "977bf18c4046f6c20cdbc4dc60321d5b8dca746b952824853c8b39775868f4c9"
     },
     {
       "config": "web/strategy_library/codex_focus_medium_frontier_ge2/config.ini",
       "config_sha256": "3c4308d773717dc161f45e381bf3675487f140618771d5222382c7fb342efd08",
       "name": "codex_focus_medium_frontier_ge2",
       "snapshot": "web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py",
-      "snapshot_sha256": "44fde1722ad262a8f0c01ea04809b127a6c0d8b9cf62bfdeae4a736f7769f84e",
+      "snapshot_sha256": "8ccfe49d600a2fb7ed8973cc78ce24b1a601fdcbdca6f426bfe31d48718e08db",
       "source": "strategy_library/builtin/codex_focus_medium_frontier_ge2.py",
-      "source_sha256": "44fde1722ad262a8f0c01ea04809b127a6c0d8b9cf62bfdeae4a736f7769f84e"
+      "source_sha256": "8ccfe49d600a2fb7ed8973cc78ce24b1a601fdcbdca6f426bfe31d48718e08db"
     },
     {
       "config": "web/strategy_library/codex_fresh_accel_chase_breakout/config.ini",
       "config_sha256": "f827a7b281918d0469b21d792c1f3263efb1b288e9ad7497210375d314e3d4f5",
       "name": "codex_fresh_accel_chase_breakout",
       "snapshot": "web/strategy_library/codex_fresh_accel_chase_breakout/strategy.py",
-      "snapshot_sha256": "40201dcaba005ef25ece70d2008f5187a2aeac988753497c7a48ec3a87bd1755",
+      "snapshot_sha256": "e1f10f564d75b4284a20163c9f3d92521b29f70dfc2a3009e0d5c0d48ed574c4",
       "source": "strategy_library/generated/codex_fresh_accel_chase_breakout.py",
-      "source_sha256": "40201dcaba005ef25ece70d2008f5187a2aeac988753497c7a48ec3a87bd1755"
+      "source_sha256": "e1f10f564d75b4284a20163c9f3d92521b29f70dfc2a3009e0d5c0d48ed574c4"
     },
     {
       "config": "web/strategy_library/codex_post_burst_quiet_reclaim/config.ini",
       "config_sha256": "e8480a1a2f1593d84e67f4cb47f7d8c55be964b11cddc67b8be69b7e8b88b4ef",
       "name": "codex_post_burst_quiet_reclaim",
       "snapshot": "web/strategy_library/codex_post_burst_quiet_reclaim/strategy.py",
-      "snapshot_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c",
+      "snapshot_sha256": "f08a1198f30cd3aa6926bd5dcbbff6fa08d3d458a8f81c37132141d96a1fe3b8",
       "source": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
-      "source_sha256": "94b59a62f4d1e2eeb5b71bd6122e5fda244d5b3b585928333c0e558318cc521c"
+      "source_sha256": "f08a1198f30cd3aa6926bd5dcbbff6fa08d3d458a8f81c37132141d96a1fe3b8"
     }
   ],
   "hash_normalization": "utf8_lf_sha256",

@@ -4,9 +4,9 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 
 ## Decision map
 
-- Use `time_series_rules` when every feature and condition can be computed from one stock's history. Leave `use_market_features=False`.
-- Use `market_rank` when a rule needs a same-date cross-sectional rank or percentile. Return one causal source feature per stock; the framework builds rank, percentile, and count columns after joining the market.
-- Use `market_breadth` when a rule needs a same-date aggregate such as a ratio, sum, median, or count. Return the per-stock source column; the framework performs the date aggregate.
+- Use `time_series_rules` when every feature and condition can be computed from stock-local history. Leave `use_market_features=False`.
+- Use `market_rank` when a rule needs a same-date cross-sectional rank or percentile. Return one causal source feature per panel row; the framework builds rank, percentile, and count columns after the panel feature stage.
+- Use `market_breadth` when a rule needs a same-date aggregate such as a ratio, sum, median, or count. Return the stock-local grouped source column; the framework performs the date aggregate.
 - Use `market_passthrough` to inject extra source columns from the market-feature pass. It requires `market_rank` or `market_breadth`, because passthrough alone does not activate the market-feature layer.
 - Use `index_timing` to block new buys by an index history signal.
 - Use `board_membership` to restrict candidates to explicit board constituents.
@@ -18,8 +18,8 @@ Select only the capabilities required by the hypothesis. The registry is the mac
 
 When any market rank or breadth capability is selected, set `use_market_features=True` and declare the
 matching specs. In the standard `rule` / `factor` path, return every declared source and passthrough column
-from `market_feature_sources(df)`. In the expert `panel` profile, produce those aligned columns directly in
-`compute_features(panel)`.
+from the complete-panel feature formula. In the expert `panel` profile, produce those aligned columns directly
+in `compute_features(panel)`.
 
 Every declared rank/aggregate source, output, and passthrough must use an author-owned derived column name.
 `trade_date`, `stock_code`, OHLCV, standard signal columns, `next_up_limit_ok`, and framework-internal
@@ -31,9 +31,9 @@ Sources are coerced to numeric and pandas-style aggregates exclude `NaN`; `count
 For a breadth ratio over every available row, emit explicit `0/1` values instead of leaving false observations
 as `NaN`, otherwise the denominator becomes the date's non-null subset.
 
-For `rule` / `factor`, the framework may call the per-stock feature engine while preparing market-feature
-sources, before any `market_*` aggregate has been injected. Keep that base feature engine computable without
-aggregate output; consume injected market breadth in entry/exit rules or another later stage. The direct
+For `rule` / `factor`, the feature formula runs once before any `market_*` aggregate has been injected. Keep
+that base feature formula computable without aggregate output; consume injected market breadth in entry/exit
+rules or another later stage. The direct
 `panel` profile instead produces sources once from the complete panel.
 
 When board timing is enabled without membership, `board_index_codes` still cannot be empty. Membership and timing may share the same explicit board list but remain independent switches.

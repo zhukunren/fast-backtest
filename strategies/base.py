@@ -3,7 +3,6 @@
 """
 from abc import ABC
 from typing import Dict, Any
-import pandas as pd
 
 
 class BaseStrategy(ABC):

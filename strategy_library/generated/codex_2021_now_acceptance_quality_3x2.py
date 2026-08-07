@@ -7,7 +7,7 @@ from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategy_library.generated._codex_2021_now_acceptance_kernel import (
     AcceptanceParams,
-    _compute_stock_features as _compute_acceptance_features,
+    _compute_panel_features as _compute_acceptance_features,
     compute_raw_signals_for_params,
 )
 
@@ -109,11 +109,11 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {"max_rolling_window": 60, "max_conditions": 80}
 
 
-def _compute_stock_features(panel: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     return _compute_acceptance_features(panel)
 
 
-def _compute_stock_signals(
+def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     return compute_raw_signals_for_params(panel, PARAMS)
@@ -127,9 +127,9 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)

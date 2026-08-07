@@ -12,9 +12,10 @@ Use this recipe to decide what a strategy hook should produce and what must stay
 
 Return the condition Series unchanged. Do not use `.astype(bool)` or rebuild them with a replacement index before the public guardrail: arbitrary strings can become truthy and an index rebuild can hide a misaligned signal. The guardrail accepts only bool, 0/1, or null values and requires the exact working-frame index.
 
-Panel code must sort working groups by `stock_code`/`trade_date` before time-series operations, then
-restore every input key, row order, and price value before it returns. Single code receives one normalized
-stock frame already sorted by `trade_date`.
+Panel code must stable-sort by `stock_code`/`trade_date` before time-series operations, then restore every
+input key, row order, and price value before it returns. `compute_feature_batch()` and
+`compute_signal_batch()` invoke the panel formula once; they do not create per-stock DataFrame slices.
+The explicit `single` execution mode receives one normalized stock frame only when the strategy declares it.
 
 ## Framework-owned stages
 
@@ -27,8 +28,8 @@ Do not write `direction`, `buy_signal_raw`, `sell_signal_raw`, `buy_signal`, `se
 ## Panel contract
 
 `compute_features(PanelView)` returns a `FeatureBatch` whose arrays align one-for-one with the immutable panel.
-Use `stock_id_by_row`, stock slices, or equivalent grouping for time-series calculations. Do not return a full
-DataFrame or replace keys and OHLCV.
+Use `stock_id_by_row`, grouped pandas operations, or equivalent array grouping for time-series calculations.
+Do not call `stock_slice()` from a formula, return a full DataFrame, or replace keys and OHLCV.
 
 `compute_signals(PanelView)` returns a `SignalBatch` with bool `buy_raw` and `sell_raw` arrays of the same
 length. The framework owns final signal columns and execution filters. A panel strategy requires a full

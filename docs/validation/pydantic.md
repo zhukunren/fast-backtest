@@ -49,8 +49,10 @@ python tools/run_curated_regression.py --group gate
 - `config/coverage-groups-v1.json` 的六组 statement/branch/combined 棘轮和
   `mypy-v1-progressive.ini` 的渐进类型检查属于工程门禁，不受 `PYDANTIC_VALIDATE` 开关影响。
   coverage inventory 必须对 tracked 产品 Python 文件唯一归组或具名排除；全局 combined 下一目标
-  保持 80%，不能用降低现有 75% 门槛替代分组改善。manifest floor 必须与
-  `tools/coverage_grouping.py` 的独立 V1 精确合同一致，单独回退任一侧都会失败。
+  保持 82%，不能用降低现有 75% 门槛替代分组改善。2026-08-07 overall 实测
+  statement/branch/combined 为 `84.78 / 70.32 / 81.11`，活动 floor 为
+  `84.70 / 70.30 / 81.05`。manifest floor 必须与 `tools/coverage_grouping.py` 的独立 V1 精确合同及
+  回归测试锚点一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于显式正式研究治理，不属于普通策略生产或 Pydantic
   行级校验。Codex 是唯一主动 agent；默认生产只调用 `tools/codex_strategy.py backtest`，
@@ -68,8 +70,20 @@ python tools/run_curated_regression.py --group gate
   排序和 next-row 边界，`ColumnStore`/`FeatureBatch`/`SignalBatch` 验证长度、dtype、列所有权和
   写保护，`QuoteStore` 验证位置与日期 lookup。`ArtifactPolicy.NONE` 不物化报告 DataFrame，`FULL`
   只在 portfolio 完成后投影；两者的财务结果必须完全一致。
-- `tools/benchmark_v1_panel_native.py` 的 canonical financial digest schema v1、输入/source SHA-256、
-  有限浮点 bit comparison、NaN payload normalization 和 first-difference 报告是独立性能/财务证据
+- 不完整必需 OHLCV 策略也不依赖 Pydantic 抽样。`panel.incomplete_ohlcv_policy=drop_warn` 是默认兼容
+  模式，必须在丢弃前生成含输入/保留/丢弃行数、必需列和有界确定性样本的结构化诊断；`reject` 在任一
+  不完整行上失败。全部行无效时两种模式都失败。读取结果通过 DataFrame attrs 暴露诊断，panel builder
+  还把聚合诊断写入相邻 manifest，不能静默删除或用 Pydantic 关闭开关绕过。
+- `point_in_time_join()` 的 key/date 唯一性、向后 as-of、exact join、必需参考缺失、禁止未来数据、
+  多次关联日期对齐及输入行序/行数/OHLCV 不变量有直接测试；`validate_target_weights()` 的现金缓冲、
+  单标的上限、换手、重复标的和有限非布尔数值合同，以及 `probe_strategy_behavior()` 的顺序不变性、
+  prefix causality 与明确失败诊断，同样不由 Pydantic 行级开关控制。
+- TopN 证据要求 `rows >= top`。`rows == 0` 输出 `topn_slice_missing`，`0 < rows < top` 输出
+  `topn_slice_incomplete`；二者都非零退出，promotion/full-gate validator 不能把旧的
+  `topn_slice_ok` 文本或缺 `top` 的 JSON 当作完整证据。
+- `tools/benchmark_v1_panel_native.py` 的输入/source SHA-256、worker/paired 协议，以及
+  `tools/benchmark_v1_financial_digest.py` 独立拥有的 canonical financial digest schema v1、有限浮点
+  bit comparison、NaN payload normalization 和 first-difference 报告，是独立性能/财务证据
   合同，不受 Pydantic 抽样开关影响。dirty worktree 只能生成 `formal_eligible=false` 的 candidate，
   不能建立正式 baseline 或完成 paired A/B。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
@@ -89,9 +103,10 @@ python tools/run_curated_regression.py --group gate
   和 regimes 保持空值。用户明确要求晋级时才补齐对应字段，首次及后续目标窗口回测都不以此为
   前置条件。
   `required_fields` 只记录研究审计依赖；基础 OHLCV 之外的运行时加载列由 `price_columns`
-  声明。V1 单票公式必须保持 `trade_date/stock_code` 行、顺序和原始 OHLCV；panel 策略返回的
-  `FeatureBatch` / `SignalBatch` 必须与 sealed panel 等长且不得覆盖基础列。字符串信号、错位条件
-  索引、错误 dtype 和共享可写数组都会被拒绝；这些 fail-fast 契约不受 `PYDANTIC_VALIDATE` 开关影响。
+  声明。V1 panel 公式必须保持 `trade_date/stock_code` 行、顺序和原始 OHLCV；panel 策略返回的
+  `FeatureBatch` / `SignalBatch` 必须与 sealed panel 等长且不得覆盖基础列。rolling/shift/pct_change
+  必须在稳定的 stock_code 分组内计算。字符串信号、错位条件索引、错误 dtype 和共享可写数组都会被拒绝；
+  这些 fail-fast 契约不受 `PYDANTIC_VALIDATE` 开关影响。
   `sort_spec` 引用列在买入候选行上必须是非布尔的有限实数；数字字符串、`NaN` 和正负无穷不会
   隐式转换。策略 guardrail 与 TopN 汇总层执行同一校验，任一层失败都会使本轮回测无效。
   `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`

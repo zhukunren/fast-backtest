@@ -14,10 +14,8 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
-from core.logging import log_warn
 from core.normalizers import normalize_direction_series
 from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR, _extract_sort_columns
-from core.timing_flags import coerce_timing_flag_series
 
 _VALIDATION_HOOKS = None
 

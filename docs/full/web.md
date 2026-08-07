@@ -14,15 +14,28 @@ Default URL:
 http://127.0.0.1:5000
 ```
 
-The bundled launcher is a single-process service. Backtest and maintenance
-progress plus their mutual-exclusion locks are process-local. Development mode
-uses Flask without a reloader and only accepts a loopback bind. For remote
-maintenance, set `WEB_SERVE_MODE=production`, keep `WEB_HOST=127.0.0.1`, disable
-debug, configure a `WEB_ADMIN_TOKEN` of at least 32 characters, and set
-`WEB_PUBLIC_ORIGIN` to the reverse proxy's exact public HTTPS origin. The launcher
-then uses one Waitress thread and must remain behind a trusted TLS reverse proxy
-that rate-limits requests and protects logs. Multiple WSGI workers are
-unsupported until those states and locks use a shared coordinator.
+Backtest and maintenance progress, owner leases, and mutual-exclusion records
+are persisted in local SQLite at `output/web/task_state.sqlite3` by default.
+This provides local audit and stale-owner recovery, not a strategy sandbox.
+Development mode uses threaded Flask, disables the reloader, and only accepts a
+loopback bind. For remote maintenance, set
+`WEB_SERVE_MODE=production`, keep `WEB_HOST=127.0.0.1`, disable debug, configure
+a `WEB_ADMIN_TOKEN` of at least 32 characters, and set `WEB_PUBLIC_ORIGIN` to the
+reverse proxy's exact public HTTPS origin. Waitress uses `WEB_THREADS`, from 1
+through 64 with a default of 4. It must remain behind a trusted TLS reverse
+proxy that rate-limits requests and protects logs.
+
+Same-host external WSGI workers are supported only when every worker shares
+`WEB_TASK_STATE_DB`; SQLite transactions and owner leases then coordinate the
+task slot. This coordination does not isolate strategy code.
+
+`WEB_TASK_HEARTBEAT_SEC` defaults to 5 seconds and
+`WEB_TASK_LEASE_TIMEOUT_SEC` defaults to 120 seconds. The heartbeat must remain
+less than half the lease timeout. A dead owner's task is marked cancelled when
+the lease expires. Cross-host coordination must be supplied by deployment-owned
+infrastructure. Running untrusted strategies additionally requires separate
+processes or containers with filesystem, network, credential, and resource
+isolation; configurable threads do not provide that boundary.
 
 Sensitive config/cache/log/run-event/backtest-run/backtest-status responses are
 authenticated through the same token boundary and are always `no-store`.

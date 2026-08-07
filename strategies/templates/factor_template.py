@@ -71,7 +71,7 @@ STRATEGY_DESCRIPTION = {
     "entry": "所有具有有效 factor_value 的股票进入候选池。",
     "exit": "策略不主动生成因子外退出条件，由 TopN 轮动调仓移出弱势候选。",
     "ranking": "按 factor_rank 升序、factor_value 降序参与 TopN 轮动。",
-    "market_features": "单票 _compute_stock_features 生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
+    "market_features": "完整 panel 公式生成 factor_value，框架按 market_rank_specs 注入 factor_rank/factor_pct_rank/factor_rank_count。",
     "risk": "成交、T+1、涨跌停/停牌/无量过滤、交易成本和风控由回测引擎处理。",
 }
 
@@ -88,12 +88,24 @@ def build_board_timing_signal(board_df: pd.DataFrame) -> pd.Series:
 
 
 def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    grouped = df.groupby("stock_code", sort=False)
     # 示例：20日动量因子
-    df["mom_20"] = df["close"].pct_change(20)
+    df["mom_20"] = grouped["close"].pct_change(20)
 
     # 仅使用截至当日的滚动分布，避免全样本统计把未来数据带入历史因子。
-    rolling_mean = df["mom_20"].rolling(250, min_periods=60).mean()
-    rolling_std = df["mom_20"].rolling(250, min_periods=60).std()
+    rolling_mean = (
+        df["mom_20"].groupby(df["stock_code"], sort=False)
+        .rolling(250, min_periods=60)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+    rolling_std = (
+        df["mom_20"].groupby(df["stock_code"], sort=False)
+        .rolling(250, min_periods=60)
+        .std()
+        .reset_index(level=0, drop=True)
+    )
     clipped = df["mom_20"].clip(
         lower=rolling_mean - 3.0 * rolling_std,
         upper=rolling_mean + 3.0 * rolling_std,
@@ -102,12 +114,12 @@ def _add_factor_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _compute_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     df = _add_factor_features(df)
     return df.loc[:, ["trade_date", "stock_code", "factor_value"]].copy()
 
 
-def _compute_stock_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = _add_factor_features(df)
     buy_cond = df["factor_value"].notna().fillna(False)
     sell_cond = pd.Series(False, index=df.index)
@@ -138,11 +150,11 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_stock_features,
+            _compute_panel_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, _compute_stock_signals)
+        return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)

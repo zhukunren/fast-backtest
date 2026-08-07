@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import warnings
 import uuid
 from pathlib import Path
@@ -52,6 +53,10 @@ def pytest_configure(config) -> None:
     """Give each default pytest session one repository-owned temporary root."""
     _configure_safe_dead_symlink_cleanup()
     if config.option.basetemp is not None:
+        os.environ.setdefault(
+            "WEB_TASK_STATE_DB",
+            str(Path(config.option.basetemp) / "web_task_state.sqlite3"),
+        )
         return
     try:
         managed_run = start_managed_run(Path(config.rootpath))
@@ -64,6 +69,10 @@ def pytest_configure(config) -> None:
         ) from exc
     setattr(config, _MANAGED_RUN_ATTRIBUTE, managed_run)
     config.option.basetemp = str(managed_run.run_dir)
+    os.environ.setdefault(
+        "WEB_TASK_STATE_DB",
+        str(managed_run.run_dir / "web_task_state.sqlite3"),
+    )
 
 
 @pytest.hookimpl(tryfirst=True)

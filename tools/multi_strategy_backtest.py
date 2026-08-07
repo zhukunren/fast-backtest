@@ -1,17 +1,22 @@
 """用途:
-- 批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。
-- 默认扫描 `strategy_library/generated`，并尽量复用价格缓存以降低批量回测开销。
+- 以独立子进程顺序回测多个策略模块，并把结果增量写入 `summary.csv` / `checkpoint.json`。
+- 默认扫描 `strategy_library/generated`；每个策略有独立 wall-clock timeout，超时后清理进程树并继续。
 
 用法:
 - 回测默认目录：`python tools/multi_strategy_backtest.py`
 - 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts`
-- 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`"""
+- 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`
+- 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`"""
 from __future__ import annotations
 
 import argparse
 import csv
+import json
+import math
 import os
+import signal
 import shutil
+import subprocess
 import sys
 import time
 import warnings
@@ -40,13 +45,13 @@ from data import compute_trade_date_offset
 from backtest.engine_batch import resolve_backtest_stock_codes
 from backtest.engines import ENGINE_REGISTRY
 from core.config_validator import validate_config
-from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
 from core.execution_policy import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
 from runtime_lifecycle.reset import reset_runtime_state
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload
+from backtest.artifacts import ArtifactPolicy
 from strategies.api import load_strategy_descriptor
 
 
@@ -75,6 +80,9 @@ SUMMARY_FIELDNAMES = [
     "run_meta_path",
     "output_dir",
     "error",
+    "timed_out",
+    "exit_code",
+    "checkpoint_path",
 ]
 
 
@@ -96,6 +104,9 @@ class StrategyResult:
     run_id: Optional[str] = None
     run_meta_path: Optional[Path] = None
     error: Optional[str] = None
+    timed_out: bool = False
+    exit_code: Optional[int] = None
+    checkpoint_path: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +120,7 @@ class BatchRuntimeOptions:
     write_running_metadata: bool
     write_logs: bool
     git_snapshot: dict[str, Any] | None
+    artifact_policy: str = ArtifactPolicy.NONE.value
 
 
 @dataclass(frozen=True)
@@ -117,6 +129,7 @@ class BatchCliOptions:
     keep_artifacts: bool
     strategy_dir: Path | None
     targets: tuple[str, ...]
+    timeout_sec: float
 
 
 class _NullLogger:
@@ -144,7 +157,15 @@ class _NullLogger:
 _NULL_LOGGER = _NullLogger()
 
 
-_CLEANABLE_OUTPUT_NAMES = {"summary.csv", "_work", "artifacts", "run_meta", "logs"}
+_CLEANABLE_OUTPUT_NAMES = {
+    "summary.csv",
+    "checkpoint.json",
+    "_child_results",
+    "_work",
+    "artifacts",
+    "run_meta",
+    "logs",
+}
 _REPO_RELATIVE_PATH_PREFIXES = {
     "config",
     "data",
@@ -214,7 +235,107 @@ def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
         "run_meta_path": "" if res.run_meta_path is None else str(res.run_meta_path),
         "output_dir": str(res.output_dir),
         "error": "" if not res.error else res.error,
+        "timed_out": int(bool(res.timed_out)),
+        "exit_code": "" if res.exit_code is None else int(res.exit_code),
+        "checkpoint_path": "" if res.checkpoint_path is None else str(res.checkpoint_path),
     }
+
+
+def _result_to_payload(res: StrategyResult) -> dict[str, object]:
+    """Serialize a child result without leaking non-JSON Path objects."""
+    return {
+        "module": res.module,
+        "status": res.status,
+        "duration": float(res.duration),
+        "output_dir": str(res.output_dir),
+        "engine": res.engine,
+        "transaction_cost_enabled": res.transaction_cost_enabled,
+        "cum_return": res.cum_return,
+        "max_drawdown": res.max_drawdown,
+        "final_net_value": res.final_net_value,
+        "trade_count": res.trade_count,
+        "win_rate": res.win_rate,
+        "git_commit": res.git_commit,
+        "git_dirty": res.git_dirty,
+        "run_id": res.run_id,
+        "run_meta_path": None if res.run_meta_path is None else str(res.run_meta_path),
+        "error": res.error,
+        "timed_out": bool(res.timed_out),
+        "exit_code": res.exit_code,
+        "checkpoint_path": None if res.checkpoint_path is None else str(res.checkpoint_path),
+    }
+
+
+def _result_from_payload(payload: object, *, module: str, fallback_output: Path) -> StrategyResult:
+    if not isinstance(payload, dict):
+        raise ValueError("child result payload must be an object")
+    return StrategyResult(
+        module=str(payload.get("module") or module),
+        status=str(payload.get("status") or "failed"),
+        duration=float(payload.get("duration") or 0.0),
+        output_dir=Path(str(payload.get("output_dir") or fallback_output)),
+        engine=str(payload["engine"]) if payload.get("engine") not in (None, "") else None,
+        transaction_cost_enabled=(
+            bool(payload["transaction_cost_enabled"])
+            if payload.get("transaction_cost_enabled") is not None
+            else None
+        ),
+        cum_return=float(payload["cum_return"]) if payload.get("cum_return") is not None else None,
+        max_drawdown=float(payload["max_drawdown"]) if payload.get("max_drawdown") is not None else None,
+        final_net_value=(
+            float(payload["final_net_value"]) if payload.get("final_net_value") is not None else None
+        ),
+        trade_count=int(payload["trade_count"]) if payload.get("trade_count") is not None else None,
+        win_rate=float(payload["win_rate"]) if payload.get("win_rate") is not None else None,
+        git_commit=str(payload["git_commit"]) if payload.get("git_commit") not in (None, "") else None,
+        git_dirty=bool(payload["git_dirty"]) if payload.get("git_dirty") is not None else None,
+        run_id=str(payload["run_id"]) if payload.get("run_id") not in (None, "") else None,
+        run_meta_path=Path(str(payload["run_meta_path"])) if payload.get("run_meta_path") else None,
+        error=str(payload["error"]) if payload.get("error") not in (None, "") else None,
+        timed_out=bool(payload.get("timed_out", False)),
+        exit_code=int(payload["exit_code"]) if payload.get("exit_code") is not None else None,
+        checkpoint_path=Path(str(payload["checkpoint_path"])) if payload.get("checkpoint_path") else None,
+    )
+
+
+def _write_json_atomic(path: Path, payload: object) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    try:
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str),
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _write_batch_checkpoint(
+    path: Path,
+    *,
+    targets: Iterable[str],
+    results: Iterable[StrategyResult],
+    status: str,
+    timeout_sec: float,
+) -> None:
+    ordered_results = list(results)
+    _write_json_atomic(
+        path,
+        {
+            "schema_version": 1,
+            "status": str(status),
+            "timeout_sec": float(timeout_sec),
+            "targets": sorted((str(item) for item in targets), key=str.casefold),
+            "completed_count": len(ordered_results),
+            "results": [_result_to_payload(item) for item in ordered_results],
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        },
+    )
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -237,11 +358,19 @@ def _build_batch_runtime_options(cfg, *, keep_artifacts: bool) -> BatchRuntimeOp
     git_snapshot = None
     if _should_collect_batch_git_snapshot():
         git_snapshot = _git_snapshot(Path(cfg.paths.repo_root))
+    default_artifact_policy = (
+        ArtifactPolicy.FULL.value if keep_artifacts else ArtifactPolicy.NONE.value
+    )
+    artifact_policy = str(
+        os.environ.get("MULTI_STRATEGY_ARTIFACT_POLICY", default_artifact_policy)
+    ).strip().casefold()
+    ArtifactPolicy.coerce(artifact_policy)
     return BatchRuntimeOptions(
         write_run_metadata=write_run_metadata,
         write_running_metadata=write_running_metadata,
         write_logs=write_logs,
         git_snapshot=git_snapshot,
+        artifact_policy=artifact_policy,
     )
 
 
@@ -436,7 +565,7 @@ def _metadata_output_root(base_output: Path, *, cleanup_output: bool) -> Path:
 
 
 def _batch_keep_names(*, keep_artifacts: bool) -> set[str]:
-    names = {"summary.csv"}
+    names = {"summary.csv", "checkpoint.json"}
     if keep_artifacts:
         names.update({"artifacts", "run_meta", "logs"})
     return names
@@ -699,6 +828,7 @@ def run_one(
                             spec=spec,
                             execution_policy=policy,
                             risk_cfg=risk_cfg,
+                            artifact_policy=runtime_options.artifact_policy,
                             stock_code_list=stock_code_list,
                             strategy=strategy,
                             strategy_descriptor=descriptor,
@@ -764,6 +894,293 @@ def run_one(
                 _remove_path(out_root)
 
 
+_ACTIVE_CHILD_PROCESSES: set[object] = set()
+
+
+def _child_creation_kwargs() -> dict[str, object]:
+    if os.name == "nt":
+        flags = int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        no_window = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return {"creationflags": flags | no_window}
+    return {"start_new_session": True}
+
+
+def _terminate_process_tree(
+    process: object,
+    *,
+    grace_sec: float = 5.0,
+    force_tree: bool = False,
+) -> None:
+    """Terminate a child and every descendant it owns."""
+    pid = int(getattr(process, "pid", 0) or 0)
+    if pid <= 0:
+        return
+    poll = getattr(process, "poll", None)
+    if callable(poll) and poll() is not None and not force_tree:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+    else:
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                pass
+    wait = getattr(process, "wait", None)
+    if callable(wait):
+        try:
+            wait(timeout=max(0.1, float(grace_sec)))
+            return
+        except Exception:
+            pass
+    kill = getattr(process, "kill", None)
+    if callable(kill):
+        try:
+            kill()
+        except OSError:
+            pass
+    if callable(wait):
+        try:
+            wait(timeout=max(0.1, float(grace_sec)))
+        except Exception:
+            pass
+
+
+def _terminate_active_processes() -> None:
+    for process in tuple(_ACTIVE_CHILD_PROCESSES):
+        _terminate_process_tree(process)
+    _ACTIVE_CHILD_PROCESSES.clear()
+
+
+def _child_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--child-run", required=True)
+    parser.add_argument("--child-result", required=True)
+    parser.add_argument("--child-output", required=True)
+    parser.add_argument("--child-keep-artifacts", action="store_true")
+    parser.add_argument("--child-artifact-policy", default=ArtifactPolicy.NONE.value)
+    return parser
+
+
+def _run_child_cli(argv: list[str]) -> int:
+    ns = _child_cli_parser().parse_args(argv)
+    result_path = Path(ns.child_result).expanduser().resolve()
+    output_root = Path(ns.child_output).expanduser().resolve()
+    artifact_policy = ArtifactPolicy.coerce(ns.child_artifact_policy).value
+    options = BatchRuntimeOptions(
+        write_run_metadata=bool(ns.child_keep_artifacts),
+        write_running_metadata=bool(ns.child_keep_artifacts)
+        and _bool_env("MULTI_STRATEGY_WRITE_RUNNING_META", False),
+        write_logs=bool(ns.child_keep_artifacts),
+        git_snapshot=None,
+        artifact_policy=artifact_policy,
+    )
+    try:
+        result = run_one(
+            ns.child_run,
+            base_output=output_root,
+            cleanup_output=not bool(ns.child_keep_artifacts),
+            runtime_options=options,
+        )
+    except Exception as exc:
+        result = StrategyResult(
+            module=str(ns.child_run),
+            status="failed",
+            duration=0.0,
+            output_dir=output_root / _module_slug(ns.child_run),
+            error=str(exc),
+        )
+    _write_json_atomic(result_path, _result_to_payload(result))
+    return 0 if result.status in {"completed", "no_signal"} else 1
+
+
+def _timeout_result(
+    module: str,
+    *,
+    output_root: Path,
+    timeout_sec: float,
+    duration: float,
+    exit_code: int | None,
+    checkpoint_path: Path,
+) -> StrategyResult:
+    error = json.dumps(
+        {
+            "type": "wall_clock_timeout",
+            "timeout_sec": float(timeout_sec),
+            "module": module,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return StrategyResult(
+        module=module,
+        status="timeout",
+        duration=duration,
+        output_dir=output_root / _module_slug(module),
+        error=error,
+        timed_out=True,
+        exit_code=exit_code,
+        checkpoint_path=checkpoint_path,
+    )
+
+
+def _run_strategy_subprocess(
+    module: str,
+    *,
+    output_root: Path,
+    keep_artifacts: bool,
+    artifact_policy: str,
+    timeout_sec: float,
+    result_dir: Path,
+) -> StrategyResult:
+    result_dir.mkdir(parents=True, exist_ok=True)
+    result_path = result_dir / f"{_module_slug(module)}.json"
+    result_path.unlink(missing_ok=True)
+    command = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--child-run",
+        module,
+        "--child-result",
+        str(result_path),
+        "--child-output",
+        str(output_root),
+        "--child-artifact-policy",
+        str(artifact_policy),
+    ]
+    if keep_artifacts:
+        command.append("--child-keep-artifacts")
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    process = subprocess.Popen(
+        command,
+        cwd=str(ROOT),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **_child_creation_kwargs(),
+    )
+    _ACTIVE_CHILD_PROCESSES.add(process)
+    started = time.monotonic()
+    try:
+        try:
+            return_code = process.wait(timeout=(float(timeout_sec) if timeout_sec > 0 else None))
+        except subprocess.TimeoutExpired:
+            _terminate_process_tree(process, force_tree=True)
+            return _timeout_result(
+                module,
+                output_root=output_root,
+                timeout_sec=timeout_sec,
+                duration=time.monotonic() - started,
+                exit_code=getattr(process, "returncode", None),
+                checkpoint_path=result_path,
+            )
+        except KeyboardInterrupt:
+            _terminate_process_tree(process, force_tree=True)
+            raise
+    finally:
+        _ACTIVE_CHILD_PROCESSES.discard(process)
+
+    if result_path.is_file():
+        try:
+            result = _result_from_payload(
+                json.loads(result_path.read_text(encoding="utf-8")),
+                module=module,
+                fallback_output=output_root / _module_slug(module),
+            )
+            if result.exit_code is None:
+                result.exit_code = int(return_code)
+            result.checkpoint_path = result_path
+            if return_code != 0 and result.status in {"completed", "no_signal"}:
+                result.status = "failed"
+                result.error = json.dumps(
+                    {"type": "child_exit", "exit_code": int(return_code)},
+                    sort_keys=True,
+                )
+            return result
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            return StrategyResult(
+                module=module,
+                status="failed",
+                duration=time.monotonic() - started,
+                output_dir=output_root / _module_slug(module),
+                error=f"invalid child result: {exc}",
+                exit_code=int(return_code),
+                checkpoint_path=result_path,
+            )
+    return StrategyResult(
+        module=module,
+        status="failed",
+        duration=time.monotonic() - started,
+        output_dir=output_root / _module_slug(module),
+        error=json.dumps(
+            {"type": "child_no_result", "exit_code": int(return_code)},
+            sort_keys=True,
+        ),
+        exit_code=int(return_code),
+        checkpoint_path=result_path,
+    )
+
+
+def _run_strategy_targets(
+    targets: list[str],
+    *,
+    output_root: Path,
+    keep_artifacts: bool,
+    artifact_policy: str,
+    timeout_sec: float,
+    result_dir: Path,
+    summary_writer: SummaryCsvWriter,
+    checkpoint_path: Path,
+) -> list[StrategyResult]:
+    """Run sorted targets one at a time and persist each result immediately."""
+    results: list[StrategyResult] = []
+    with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
+        for module in progress:
+            try:
+                result = _run_strategy_subprocess(
+                    module,
+                    output_root=output_root,
+                    keep_artifacts=keep_artifacts,
+                    artifact_policy=artifact_policy,
+                    timeout_sec=timeout_sec,
+                    result_dir=result_dir,
+                )
+            except KeyboardInterrupt:
+                _terminate_active_processes()
+                _write_batch_checkpoint(
+                    checkpoint_path,
+                    targets=targets,
+                    results=results,
+                    status="interrupted",
+                    timeout_sec=timeout_sec,
+                )
+                raise
+            result.checkpoint_path = checkpoint_path
+            results.append(result)
+            summary_writer.write(result)
+            _write_batch_checkpoint(
+                checkpoint_path,
+                targets=targets,
+                results=results,
+                status="running",
+                timeout_sec=timeout_sec,
+            )
+            progress.set_postfix_str(f"{_module_slug(module)}:{result.status}")
+    return results
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。",
@@ -772,7 +1189,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "示例:\n"
             "  python tools/multi_strategy_backtest.py\n"
             "  python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts\n"
-            "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual"
+            "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual\n"
+            "  python tools/multi_strategy_backtest.py --timeout-sec 1800"
         ),
     )
     parser.add_argument(
@@ -782,6 +1200,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dir", "--path", dest="strategy_dir", default="", help="策略目录；默认使用 `BACKTEST_STRATEGY_DIR` 或环境变量 `STRATEGY_DIR`。")
     parser.add_argument("--output-dir", default="", help="汇总输出目录；默认取环境变量 `MULTI_STRATEGY_OUTPUT_DIR` 或 `output/tools/multi_strategy/`。")
+    parser.add_argument(
+        "--timeout-sec",
+        type=float,
+        default=None,
+        help="单策略 wall-clock 超时秒数；0 表示不设超时，默认读取 MULTI_STRATEGY_TIMEOUT_SEC 或 1800。",
+    )
     keep_group = parser.add_mutually_exclusive_group()
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
     keep_group.add_argument("--no-keep-artifacts", action="store_true", default=False, help="强制清理每个策略的中间产物目录。")
@@ -815,19 +1239,32 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     if strategy_dir is None and env_strategy_dir:
         strategy_dir = Path(env_strategy_dir)
 
+    timeout_raw = ns.timeout_sec
+    if timeout_raw is None:
+        timeout_raw = float(os.environ.get("MULTI_STRATEGY_TIMEOUT_SEC", "1800") or 1800)
+    timeout_sec = float(timeout_raw)
+    if not math.isfinite(timeout_sec) or timeout_sec < 0:
+        raise ValueError("--timeout-sec must be a finite number >= 0")
+
     return BatchCliOptions(
         output_dir=output_dir,
         keep_artifacts=keep_artifacts,
         strategy_dir=strategy_dir,
         targets=tuple(targets),
+        timeout_sec=timeout_sec,
     )
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args_in = list(sys.argv[1:] if argv is None else argv)
+    if "--child-run" in args_in:
+        return _run_child_cli(args_in)
     try:
         cli = _parse_cli_options(args_in)
-    except SystemExit as exc:
+    except (SystemExit, ValueError) as exc:
+        if isinstance(exc, ValueError):
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 2
         return int(exc.code or 0)
     output_dir = _resolve_cli_path(cli.output_dir)
     keep_artifacts = cli.keep_artifacts
@@ -855,16 +1292,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     os.environ.pop("SAMPLE_DATA_DIR", None)
     base_cfg = get_config(reload=True)
     base_errors, _warnings = validate_config(base_cfg, engine_catalog=ENGINE_REGISTRY)
-    base_execution_policy = None
     if not base_errors:
         try:
-            base_execution_policy = get_execution_policy(base_cfg)
+            get_execution_policy(base_cfg)
         except Exception as exc:
             base_errors = [str(exc)]
     runtime_options = _build_batch_runtime_options(base_cfg, keep_artifacts=keep_artifacts)
-    plan = _build_batch_session_plan(base_cfg, target_count=len(targets))
     results: List[StrategyResult] = []
     summary_path = output_dir / "summary.csv"
+    checkpoint_path = output_dir / "checkpoint.json"
+    child_result_dir = output_dir / "_child_results"
+    _write_batch_checkpoint(
+        checkpoint_path,
+        targets=targets,
+        results=results,
+        status="running",
+        timeout_sec=cli.timeout_sec,
+    )
     try:
         with SummaryCsvWriter(output_dir) as summary_writer:
             summary_path = summary_writer.path
@@ -882,29 +1326,48 @@ def main(argv: Optional[List[str]] = None) -> int:
                     for module in targets
                 ]
                 summary_writer.write_many(results)
-                _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
+                _write_batch_checkpoint(
+                    checkpoint_path,
+                    targets=targets,
+                    results=results,
+                    status="config_failed",
+                    timeout_sec=cli.timeout_sec,
+                )
                 print(summary_path)
                 return 1
 
-            with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
-                for module in progress:
-                    res = run_one(
-                        module,
-                        base_cfg=base_cfg,
-                        base_execution_policy=base_execution_policy,
-                        stock_code_list=plan.stock_code_list,
-                        quiet_console=True,
-                        base_output=work_output,
-                        cleanup_output=not keep_artifacts,
-                        runtime_options=runtime_options,
-                    )
-                    results.append(res)
-                    summary_writer.write(res)
-                    progress.set_postfix_str(f"{_module_slug(module)}:{res.status}")
+            results = _run_strategy_targets(
+                targets,
+                output_root=work_output,
+                keep_artifacts=keep_artifacts,
+                artifact_policy=runtime_options.artifact_policy,
+                timeout_sec=cli.timeout_sec,
+                result_dir=child_result_dir,
+                summary_writer=summary_writer,
+                checkpoint_path=checkpoint_path,
+            )
+        _write_batch_checkpoint(
+            checkpoint_path,
+            targets=targets,
+            results=results,
+            status="completed",
+            timeout_sec=cli.timeout_sec,
+        )
         _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
         print(summary_path)
         return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
+    except KeyboardInterrupt:
+        _terminate_active_processes()
+        _write_batch_checkpoint(
+            checkpoint_path,
+            targets=targets,
+            results=results,
+            status="interrupted",
+            timeout_sec=cli.timeout_sec,
+        )
+        return 130
     finally:
+        _terminate_active_processes()
         if not keep_artifacts:
             _remove_path(work_output)
 
