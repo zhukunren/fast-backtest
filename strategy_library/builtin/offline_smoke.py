@@ -12,6 +12,7 @@ STRATEGY_META = {
     "sort_spec": ["-score"],
     "portfolio_num_j": 1,
     "portfolio_num_i": 1,
+    "fixture_holding_period": 5,
 }
 
 
@@ -29,12 +30,11 @@ class Strategy(BaseStrategy):
         if panel.row_count:
             stock_ids = np.asarray(panel.stock_id_by_row, dtype=np.int64)
             starts = np.empty(panel.row_count, dtype=bool)
-            ends = np.empty(panel.row_count, dtype=bool)
             starts[0] = True
-            ends[-1] = True
             if panel.row_count > 1:
                 starts[1:] = stock_ids[1:] != stock_ids[:-1]
-                ends[:-1] = stock_ids[1:] != stock_ids[:-1]
             buy[starts] = True
-            sell[ends] = True
+            rows = np.arange(panel.row_count, dtype=np.int64)
+            start_rows = np.maximum.accumulate(np.where(starts, rows, 0))
+            sell[rows - start_rows == int(self.STRATEGY_META["fixture_holding_period"])] = True
         return SignalBatch(buy_raw=buy, sell_raw=sell, columns={})

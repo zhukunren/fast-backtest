@@ -18,7 +18,6 @@ from strategies.api import (
     apply_guardrails,
     compute_feature_batch,
     compute_signal_batch,
-    preprocess_ohlcv,
 )
 
 
@@ -51,8 +50,7 @@ STRATEGY_META = {
 def _build_panel_frame(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    df = preprocess_ohlcv(df.copy())
-    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     grouped = df.groupby("stock_code", sort=False)
 
     df["ret_5"] = grouped["close"].pct_change(5)

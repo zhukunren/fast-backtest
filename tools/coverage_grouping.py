@@ -60,9 +60,9 @@ COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
         "combined": 83.30,
     },
     "strategies_runtime_static_checks": {
-        "statement": 78.50,
-        "branch": 63.90,
-        "combined": 74.90,
+        "statement": 83.80,
+        "branch": 65.10,
+        "combined": 79.10,
     },
     "web_backend": {"statement": 81.90, "branch": 69.10, "combined": 78.50},
 }

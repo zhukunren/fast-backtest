@@ -3,17 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    RISK_COL_NEXT_UP_LIMIT_OK,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
-)
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
@@ -22,8 +11,6 @@ from core.dataframe_utils import (
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategies.api import resolve_main_limit_percent_for_strategy
-from trading.market_rules import infer_limit_percent_series
 
 
 STRATEGY_META = {
@@ -108,7 +95,7 @@ STRATEGY_LIMITS = {
 }
 
 
-FEATURE_COLUMNS = (
+STOCK_FEATURE_COLUMNS = (
     "ret_1",
     "ret_2",
     "ret_3",
@@ -155,20 +142,8 @@ FEATURE_COLUMNS = (
     "seed_vol_ratio",
     "seed_power",
     "flag_quality",
-    "regime_score",
     "pbqr_score_xs",
-    "pbqr_score",
-    "pbqr_rank",
-    "pbqr_pct_rank",
     "burst_score_xs",
-    "burst_score",
-    "burst_rank",
-    "burst_pct_rank",
-    "pos_ratio",
-    "strong_ratio",
-    "limit_ratio",
-    "median_ret_5",
-    "median_ret_20",
 )
 MARKET_FEATURE_SOURCE_COLUMNS = (
     "mf_growth_is_up",
@@ -181,6 +156,16 @@ MARKET_RANK_SOURCE_COLUMNS = (
     "pbqr_score_xs",
     "burst_score_xs",
 )
+MARKET_SIGNAL_COLUMNS = (
+    "pbqr_rank",
+    "burst_rank",
+    "pos_ratio",
+    "strong_ratio",
+    "limit_ratio",
+    "median_ret_5",
+    "median_ret_20",
+)
+SIGNAL_INPUT_COLUMNS = (*STOCK_FEATURE_COLUMNS, *MARKET_SIGNAL_COLUMNS)
 _PANEL_SORTED_ATTR = "_codex_pbqr_sorted_stock_code_trade_date"
 
 
@@ -249,7 +234,7 @@ def _stock_group_key(df: pd.DataFrame) -> pd.Series:
     return pd.Series("__single__", index=df.index)
 
 
-def _add_research_features(df: pd.DataFrame, *, add_cross_sectional_ranks: bool) -> None:
+def _add_research_features(df: pd.DataFrame) -> None:
     group_key = _stock_group_key(df)
     grouped = df.groupby(group_key, sort=False)
     prev_close = grouped["close"].shift(1)
@@ -285,13 +270,6 @@ def _add_research_features(df: pd.DataFrame, *, add_cross_sectional_ranks: bool)
         + 0.9 * df["dev_ma10"].clip(lower=-0.08, upper=0.20)
         + 0.8 * df["ma5_slope3"].clip(lower=-0.08, upper=0.12)
     )
-    df["regime_score"] = (
-        1.0 * df["pos_ratio"].clip(lower=0.0, upper=1.0)
-        + 2.2 * df["strong_ratio"].clip(lower=0.0, upper=0.25)
-        + 4.0 * df["limit_ratio"].clip(lower=0.0, upper=0.12)
-        + 4.0 * df["median_ret_5"].clip(lower=-0.08, upper=0.12)
-        + 2.0 * df["median_ret_20"].clip(lower=-0.15, upper=0.25)
-    )
     df["pbqr_score_xs"] = (
         1.35 * df["seed_power"].fillna(0.0)
         + 1.20 * df["flag_quality"].fillna(0.0)
@@ -299,7 +277,6 @@ def _add_research_features(df: pd.DataFrame, *, add_cross_sectional_ranks: bool)
         + 0.45 * df["ret_60"].clip(lower=-0.20, upper=1.80).fillna(0.0)
         - 0.25 * df["amount_ratio"].clip(lower=0.0, upper=6.0).fillna(0.0)
     )
-    df["pbqr_score"] = df["pbqr_score_xs"] + 0.40 * df["regime_score"].fillna(0.0)
     df["burst_score_xs"] = (
         5.0 * df["ret_1"].clip(lower=0.0, upper=0.20).fillna(0.0)
         + 2.5 * df["ret_3"].clip(lower=-0.05, upper=0.55).fillna(0.0)
@@ -309,24 +286,18 @@ def _add_research_features(df: pd.DataFrame, *, add_cross_sectional_ranks: bool)
         + 0.35 * np.log1p(df["vol_ratio"].clip(lower=0.0, upper=8.0)).fillna(0.0)
         - 0.6 * df["upper_shadow_pct"].clip(lower=0.0, upper=1.0).fillna(0.0)
     )
+
+
+def _add_market_adjusted_scores(df: pd.DataFrame) -> None:
+    df["regime_score"] = (
+        1.0 * df["pos_ratio"].clip(lower=0.0, upper=1.0)
+        + 2.2 * df["strong_ratio"].clip(lower=0.0, upper=0.25)
+        + 4.0 * df["limit_ratio"].clip(lower=0.0, upper=0.12)
+        + 4.0 * df["median_ret_5"].clip(lower=-0.08, upper=0.12)
+        + 2.0 * df["median_ret_20"].clip(lower=-0.15, upper=0.25)
+    )
+    df["pbqr_score"] = df["pbqr_score_xs"] + 0.40 * df["regime_score"].fillna(0.0)
     df["burst_score"] = df["burst_score_xs"] + 0.55 * df["regime_score"].fillna(0.0)
-    if add_cross_sectional_ranks:
-        df["pbqr_rank"] = df.groupby("trade_date", sort=False)["pbqr_score"].rank(ascending=False, method="first")
-        df["pbqr_pct_rank"] = df.groupby("trade_date", sort=False)["pbqr_score"].rank(
-            ascending=False,
-            pct=True,
-            method="first",
-        )
-        df["burst_rank"] = df.groupby("trade_date", sort=False)["burst_score"].rank(ascending=False, method="first")
-        df["burst_pct_rank"] = df.groupby("trade_date", sort=False)["burst_score"].rank(
-            ascending=False,
-            pct=True,
-            method="first",
-        )
-    else:
-        for col in ("pbqr_rank", "pbqr_pct_rank", "burst_rank", "burst_pct_rank"):
-            if col not in df.columns:
-                df[col] = np.nan
 
 
 def _add_market_aggregate_source_features(df: pd.DataFrame) -> None:
@@ -340,22 +311,6 @@ def _add_market_aggregate_source_features(df: pd.DataFrame) -> None:
     df["mf_growth_is_limit_like"] = np.where(growth_universe, (ret_1 > 0.095).astype(float), np.nan)
     df["mf_growth_ret_5"] = ret_5.where(growth_universe)
     df["mf_growth_ret_20"] = ret_20.where(growth_universe)
-
-
-def _add_panel_breadth_features(out: pd.DataFrame) -> None:
-    code_text = out["stock_code"].astype(str)
-    growth_universe = code_text.str.startswith(("300", "301", "688"))
-    breadth_base = out.loc[growth_universe, ["trade_date", "ret_1", "ret_5", "ret_20"]].copy()
-    grouped = breadth_base.groupby("trade_date", sort=False)
-    breadth = grouped.agg(
-        pos_ratio=("ret_1", lambda s: float((s > 0.0).mean())),
-        strong_ratio=("ret_1", lambda s: float((s > 0.05).mean())),
-        limit_ratio=("ret_1", lambda s: float((s > 0.095).mean())),
-        median_ret_5=("ret_5", "median"),
-        median_ret_20=("ret_20", "median"),
-    )
-    for col in ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20"):
-        out[col] = out["trade_date"].map(breadth[col]).astype(float)
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
@@ -404,8 +359,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     _add_candle_features(out, grouped)
     _add_seed_features(out)
     _add_market_aggregate_source_features(out)
-    _add_panel_breadth_features(out)
-    _add_research_features(out, add_cross_sectional_ranks=True)
+    _add_research_features(out)
     out.attrs[_PANEL_SORTED_ATTR] = True
     return out
 
@@ -482,54 +436,19 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_bool, sell_cond, score
 
 
-def _next_open_by_stock(out: pd.DataFrame) -> np.ndarray:
-    next_open = np.full(len(out), np.nan, dtype="float64")
-    open_arr = out["open"].to_numpy(dtype="float64", copy=False)
-    codes = out["stock_code"].to_numpy(copy=False)
-    if len(out) > 1:
-        same_stock = codes[1:] == codes[:-1]
-        next_open[:-1][same_stock] = open_arr[1:][same_stock]
-    return next_open
-
-
-def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    next_open = _next_open_by_stock(out)
-    close_arr = out["close"].to_numpy(dtype="float64", copy=True)
-    close_arr[close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open / close_arr - 1.0) * 100.0
-    name_series = out["stock_name"] if "stock_name" in out.columns else None
-    limit_pct = infer_limit_percent_series(
-        out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent_for_strategy(),
-        name_series=name_series,
-    ).to_numpy(dtype="float64", copy=False)
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    out[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
-    out[SIGNAL_COL_BUY_RAW] = buy_raw
-    out[SIGNAL_COL_SELL_RAW] = sell_raw
-    out[SIGNAL_COL_BUY] = buy_trade
-    out[SIGNAL_COL_SELL] = sell_raw
-    direction = np.full(len(out), DIRECTION_NONE, dtype=object)
-    direction[buy_trade] = DIRECTION_BUY
-    direction[sell_raw] = DIRECTION_SELL
-    out[SIGNAL_COL_DIRECTION] = direction
-    return out
-
-
-def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+def _compute_panel_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    missing = sorted(set(SIGNAL_INPUT_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    _add_market_adjusted_scores(out)
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out = _finalize_panel_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -540,18 +459,12 @@ def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "volume",
         "amount",
         "score",
-        RISK_COL_NEXT_UP_LIMIT_OK,
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-        SIGNAL_COL_BUY,
-        SIGNAL_COL_SELL,
-        SIGNAL_COL_DIRECTION,
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[_PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
 class Strategy(BaseStrategy):

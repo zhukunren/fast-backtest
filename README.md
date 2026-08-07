@@ -131,11 +131,11 @@ npm run build
 ```
 
 `test:unit` keeps the stable source whitelist at per-file statements `>=90%`
-and branches `>=80%`; its current aggregate is `98.64%` / `92.74%`.
+and branches `>=80%`; its current aggregate is `98.65%` / `92.80%`.
 `test:coverage:all` independently includes every executable TypeScript/Vue
 source and fails below `60%` statements, `50%` branches, `55%` functions, or
-`60%` lines. The current all-source result is `62.75%` / `53.13%` / `58.55%` /
-`65.03%` across those four metrics.
+`60%` lines. The current all-source result is `77.52%` / `65.62%` / `74.25%` /
+`80.64%` across those four metrics.
 
 When `--include-web-build` is enabled, the full quality gate runs the required
 whitelist and all-source coverage steps before the frontend build, then audits
@@ -152,16 +152,17 @@ contract is `.agents/skills/strategy-research/SKILL.md`: keep the measurement
 conditions fixed, revise one module under `strategy_library/generated/`, run
 `tools/codex_strategy.py backtest ...`, and stop when every target
 passes. `strategies/templates/iterative_template.py` is the unique default code
-entrypoint. Its ordinary rule/factor hooks operate on one stock at a time and
-batch helpers write their results into the mandatory panel-native array contract. Use the
+entrypoint. Its ordinary rule/factor hooks operate once on the complete panel,
+using stable `stock_code` grouping for every time-series calculation; batch helpers
+write their results into the mandatory panel-native array contract. Use the
 expert `scaffold --profile panel` path only for genuine whole-market
 vectorization or cross-stock computation. Formula-bearing templates and examples
 marked `REFERENCE_ONLY` are regression references, not structures to copy.
 Capabilities, scaffold, fields inspection, and a separate draft check are optional.
 Campaign, promotion, and sealed validation are explicit formal workflows
 documented in `docs/agent/CODEX_ONLY_WORKFLOW.md`.
-Per-stock author formulas preserve each input frame's keys, row order, and original
-OHLCV. Direct full-panel hooks return immutable row-aligned `FeatureBatch` and
+Complete-panel author formulas preserve input keys, row count, and original
+OHLCV, and restore deterministic `stock_code`, `trade_date` order. Direct array hooks return immutable row-aligned `FeatureBatch` and
 `SignalBatch` arrays without replacing panel keys or prices. Strategies emit aligned
 boolean raw intent only; the V1 engine owns
 next-bar tradability, A-share limits, execution, costs, holdings, and NAV.
@@ -170,6 +171,14 @@ Strategy modules import author-facing contracts and tools only from
 explicit boundary of advanced capabilities.
 Every `sort_spec` value on a buy-candidate row must be a finite, non-boolean
 real number; numeric strings, NaN, and infinities fail instead of being coerced.
+
+The active V1 inventory contains 49 runtime modules: 47 panel, one single, and
+one fixed-rebalance. All 47 panel modules are checked for full-pipeline execution,
+input-order invariance, stock isolation, and prefix causality. The 21 active Web
+strategies also complete the real Web execution chain on the local panel's valid
+date range. There are no `_add_features()` or `_add_market_source_features()`
+compatibility aliases and no signal-stage feature fallback; framework-declared
+market outputs and final signal/tradability state remain framework-owned.
 
 Optional authoring discovery commands expose current runtime and configured-data
 status without becoming preconditions for a normal OHLCV strategy:

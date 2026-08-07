@@ -61,7 +61,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
 - `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor grouped panel batch 路径、专家
   full-panel 路径、按需能力和严格输出合同。
-- `strategies/API.md` - 策略作者唯一公共 API、descriptor 生命周期、panel/PIT/参数工具与运行时能力边界。
+- `strategies/API.md` - 策略作者唯一公共 API、三阶段列所有权、活动 V1 能力清单、descriptor 生命周期、
+  panel/PIT/参数工具与运行时能力边界。
 
 ## 历史与独立项目
 

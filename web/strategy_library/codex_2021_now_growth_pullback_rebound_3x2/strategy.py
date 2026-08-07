@@ -4,7 +4,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import PANEL_SORTED_ATTR
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
@@ -160,7 +159,6 @@ def _compute_panel_formula_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["candidate_priority"] = out["ret_1"].replace(
         [np.inf, -np.inf], np.nan
     ).fillna(-1.0e9)
-    _add_market_source_features(out)
     return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 
@@ -172,7 +170,7 @@ def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
     return out["trade_date"].map(values)
 
 
-def _regime_signal(out: pd.DataFrame) -> pd.Series:
+def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
     dates = date_level_frame(
         out,
         (
@@ -221,12 +219,12 @@ def _build_raw_signal_conditions(
         & out["volume_ratio"].between(0.50, 6.00)
         & (out["amount_base_20"] >= 2500.0)
     )
-    buy_cond = (_regime_signal(out) & moderate_leader).fillna(False)
+    buy_cond = (build_market_repair_regime_signal(out) & moderate_leader).fillna(False)
     sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(3, fill_value=False).fillna(False)
     return buy_cond, sell_cond
 
 
-def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+def compute_market_repair_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _compute_panel_formula_features(panel)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
     out["mf_gap"] = out["gap_pct"]
@@ -240,17 +238,23 @@ def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = {
-        "ret_1",
-        "ret_20",
-        "ma20",
-        "volume_ratio",
         "amount_base_20",
+        "close_pos",
         "gap_pct",
         "intraday_ret",
-        "close_pos",
+        "ma20",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_intraday_ret",
+        "market_median_ret_20",
+        "market_pos_ratio",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
     }
-    if not required.issubset(panel.columns):
-        panel = _compute_panel_features(panel)
+    missing = sorted(required - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"market repair signal stage is missing columns: {missing}")
     out, source_marked_sorted = prepare_panel(panel)
     buy_cond, sell_cond = _build_raw_signal_conditions(out)
     out["__panel_buy_raw__"] = buy_cond.fillna(False).to_numpy(
@@ -275,9 +279,16 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_panel_features,
+            compute_market_repair_features,
             strategy_meta=self.STRATEGY_META,
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
+
+__all__ = [
+    "Strategy",
+    "build_market_repair_regime_signal",
+    "compute_market_repair_features",
+]

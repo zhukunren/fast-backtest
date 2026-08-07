@@ -9,6 +9,10 @@ from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
 from strategy_library.generated import codex_2021_now_opening_gap_rejection_3x2 as _gap_rejection
+from strategy_library.generated._codex_2021_now_panel_utils import (
+    prepare_panel,
+    restore_panel_order,
+)
 
 
 STRATEGY_META = {
@@ -127,7 +131,27 @@ STRATEGY_LIMITS: dict[str, int] = {}
 def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = _gap_rejection._add_features(df)
+    required = {
+        "amount_base_20",
+        "close_pos",
+        "gap_pct",
+        "intraday_ret",
+        "lower_shadow_pct",
+        "market_limit_ratio",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_ret_20",
+        "market_median_ret_5",
+        "market_median_volume_ratio",
+        "market_ret_1_std",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"deep gap signal stage is missing columns: {missing}")
+    out, source_marked_sorted = prepare_panel(df)
     deep_reversal = (
         out["gap_pct"].between(-0.085, -0.030)
         & (out["intraday_ret"] >= 0.030)
@@ -138,17 +162,24 @@ def _compute_panel_signals(
         & out["volume_ratio"].between(0.35, 4.50)
         & (out["amount_base_20"] >= 2500.0)
     )
-    buy_cond = (_gap_rejection._regime_signal(out) & deep_reversal).fillna(False)
+    buy_cond = (
+        _gap_rejection.build_opening_gap_regime_signal(out) & deep_reversal
+    ).fillna(False)
     sell_cond = (
         buy_cond.groupby(out["stock_code"], sort=False)
         .shift(5, fill_value=False)
         .fillna(False)
     )
-    return buy_cond, sell_cond, out
+    out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.to_numpy(dtype=bool, copy=False)
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _gap_rejection._compute_panel_features(df)
+    return _gap_rejection.compute_opening_gap_features(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:

@@ -260,6 +260,21 @@ def _declared_market_aggregate_outputs() -> list[str]:
     return list(dict.fromkeys(outputs))
 
 
+def _declared_market_output_columns() -> list[str]:
+    rank_specs = STRATEGY_META.get("market_rank_specs", []) or []
+    if isinstance(rank_specs, dict):
+        rank_specs = [rank_specs]
+    outputs = [
+        str(item.get(name, "")).strip()
+        for item in rank_specs
+        if isinstance(item, dict)
+        for name in ("rank_col", "pct_col", "count_col")
+        if str(item.get(name, "")).strip()
+    ]
+    outputs.extend(_declared_market_aggregate_outputs())
+    return list(dict.fromkeys(outputs))
+
+
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     """Build stock-local time-series features for one complete panel."""
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
@@ -343,7 +358,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
             "_compute_panel_features missing declared columns: "
             f"{missing}; check market_rank_specs/market_aggregate_specs/market_feature_passthrough_cols"
         )
-    return df.loc[:, return_cols].copy()
+    return df
 
 
 def entry_exit_rules(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
@@ -416,7 +431,21 @@ def priority_score(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) 
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    df = feature_engine(df)
+    required = {
+        "ma20",
+        "ma60",
+        "momentum_20",
+        "volatility_20",
+        "volume_ratio",
+        *(
+            _declared_market_output_columns()
+            if bool(STRATEGY_META.get("use_market_features", False))
+            else ()
+        ),
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"rule signal stage is missing declared feature columns: {missing}")
     buy_cond, sell_cond, df = entry_exit_rules(df)
     df = priority_score(df, buy_cond, sell_cond)
     return buy_cond, sell_cond, df

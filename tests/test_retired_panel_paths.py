@@ -221,3 +221,156 @@ class Strategy:
     assert any("stock_slice is retired" in item for item in failures)
     assert any("retired helper '_compute_stock_features'" in item for item in failures)
     assert any("retired helper '_compute_stock_signals'" in item for item in failures)
+
+
+def test_retirement_gate_rejects_unresolved_and_cross_module_private_helpers(
+    tmp_path: Path,
+) -> None:
+    frame_path = tmp_path / "strategies" / "frame_compute.py"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_text(
+        """
+def compute_feature_batch(panel, builder):
+    return builder(panel)
+
+def compute_signal_batch(panel, builder):
+    return builder(panel)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    strategy_path = tmp_path / "strategy_library" / "bad_private_helper.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        """
+class Strategy:
+    STRATEGY_META = {"execution_mode": "panel"}
+
+    def compute_features(self, panel):
+        return _add_features(preprocess_ohlcv(panel))
+
+    def compute_signals(self, panel):
+        return shared_strategy._compute_panel_signals(panel)
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    failures = scan_retired_panel_paths(tmp_path)
+
+    assert any("removed private helper call '_add_features' is forbidden" in item for item in failures)
+    assert any(
+        "panel strategy cannot call the single-stock preprocess_ohlcv helper" in item
+        for item in failures
+    )
+    assert any(
+        "cross-module private helper call shared_strategy._compute_panel_signals is forbidden"
+        in item
+        for item in failures
+    )
+
+
+def test_retirement_gate_rejects_stage_fallback_and_framework_output_ownership(
+    tmp_path: Path,
+) -> None:
+    frame_path = tmp_path / "strategies" / "frame_compute.py"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_text(
+        """
+def compute_feature_batch(panel, builder):
+    return builder(panel)
+
+def compute_signal_batch(panel, builder):
+    return builder(panel)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    strategy_path = tmp_path / "strategy_library" / "bad_stage_ownership.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        """
+STRATEGY_META = {
+    "execution_mode": "panel",
+    "market_rank_specs": [{
+        "feature_col": "mf_score",
+        "rank_col": "market_rank",
+        "pct_col": "market_pct_rank",
+        "count_col": "market_rank_count",
+        "ascending": False,
+    }],
+    "market_aggregate_specs": [{
+        "source_col": "mf_is_up",
+        "output_col": "market_pos_ratio",
+        "agg": "mean",
+    }],
+}
+
+def _add_features(panel):
+    panel["market_rank"] = 1
+    panel["market_pos_ratio"] = 1.0
+    return panel
+
+def _compute_panel_signals(panel):
+    return _add_features(panel)
+
+class Strategy:
+    STRATEGY_META = STRATEGY_META
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    failures = scan_retired_panel_paths(tmp_path)
+
+    assert any("removed private helper '_add_features' cannot be defined" in item for item in failures)
+    assert any("signal stage cannot call feature builder '_add_features'" in item for item in failures)
+    assert any("framework-owned market column 'market_rank'" in item for item in failures)
+    assert any("framework-owned market column 'market_pos_ratio'" in item for item in failures)
+
+
+def test_retirement_gate_parses_output_specs_without_literal_entire_meta(
+    tmp_path: Path,
+) -> None:
+    frame_path = tmp_path / "strategies" / "frame_compute.py"
+    frame_path.parent.mkdir(parents=True)
+    frame_path.write_text(
+        """
+def compute_feature_batch(panel, builder):
+    return builder(panel)
+
+def compute_signal_batch(panel, builder):
+    return builder(panel)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    strategy_path = tmp_path / "strategy_library" / "bad_nonliteral_meta.py"
+    strategy_path.parent.mkdir(parents=True)
+    strategy_path.write_text(
+        """
+PARAMS = {"window": 20}
+STRATEGY_META = {
+    "execution_mode": "panel",
+    "runtime_parameters": dict(PARAMS),
+    "market_aggregate_specs": [{
+        "source_col": "mf_is_up",
+        "output_col": "market_pos_ratio",
+        "agg": "mean",
+    }],
+}
+
+def _compute_panel_features(panel):
+    panel["market_pos_ratio"] = 1.0
+    return panel
+
+def _compute_panel_signals(panel):
+    panel["buy_signal"] = SIGNAL_COL_BUY
+    return panel
+
+class Strategy:
+    STRATEGY_META = STRATEGY_META
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    failures = scan_retired_panel_paths(tmp_path)
+
+    assert any("framework-owned market column 'market_pos_ratio'" in item for item in failures)
+    assert any("framework-owned market column 'buy_signal'" in item for item in failures)
+    assert any("framework signal identifier 'SIGNAL_COL_BUY'" in item for item in failures)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from strategies.api import (
     resolve_backtest_window,
-    resolve_main_limit_percent_for_strategy,
 )
 from data.timing_readers import (
     read_index_for_timing,
@@ -18,18 +17,6 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_required_columns,
 )
-from core.constants import (
-    DIRECTION_BUY,
-    DIRECTION_NONE,
-    DIRECTION_SELL,
-    RISK_COL_NEXT_UP_LIMIT_OK,
-    SIGNAL_COL_BUY,
-    SIGNAL_COL_BUY_RAW,
-    SIGNAL_COL_DIRECTION,
-    SIGNAL_COL_SELL,
-    SIGNAL_COL_SELL_RAW,
-)
-from trading.market_rules import infer_limit_percent_series
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
 from strategies.api import BaseStrategy
 from strategies.api import compute_feature_batch, compute_signal_batch
@@ -365,44 +352,18 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_cond, sell_cond, score
 
 
-def _finalize_panel_signals(out: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series) -> pd.DataFrame:
-    buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
-    next_open = out.groupby("stock_code", sort=False)["open"].shift(-1).to_numpy(dtype="float64", copy=False)
-    close_arr = out["close"].to_numpy(dtype="float64", copy=True)
-    close_arr[close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open / close_arr - 1.0) * 100.0
-    name_series = out["stock_name"] if "stock_name" in out.columns else None
-    limit_pct = infer_limit_percent_series(
-        out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent_for_strategy(),
-        name_series=name_series,
-    ).to_numpy(dtype="float64", copy=False)
-    next_up_limit_ok = next_open_chg_pct < limit_pct
-    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
-
-    out[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
-    out[SIGNAL_COL_BUY_RAW] = buy_raw
-    out[SIGNAL_COL_SELL_RAW] = sell_raw
-    out[SIGNAL_COL_BUY] = buy_trade
-    out[SIGNAL_COL_SELL] = sell_raw
-    direction_arr = np.full(len(out), DIRECTION_NONE, dtype=object)
-    direction_arr[buy_trade] = DIRECTION_BUY
-    direction_arr[sell_raw] = DIRECTION_SELL
-    out[SIGNAL_COL_DIRECTION] = direction_arr
-    return out
-
-
-def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+def _compute_panel_signals(
+    panel: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out = _finalize_panel_signals(out, buy_cond, sell_cond)
     keep_cols = [
         "trade_date",
         "stock_code",
@@ -412,12 +373,6 @@ def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         "close",
         "volume",
         "score",
-        RISK_COL_NEXT_UP_LIMIT_OK,
-        SIGNAL_COL_BUY_RAW,
-        SIGNAL_COL_SELL_RAW,
-        SIGNAL_COL_BUY,
-        SIGNAL_COL_SELL,
-        SIGNAL_COL_DIRECTION,
     ]
     if "time_ok" in out.columns:
         keep_cols.append("time_ok")
@@ -425,7 +380,7 @@ def _compute_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
         keep_cols.append("stock_name")
     result = out.loc[:, [col for col in keep_cols if col in out.columns]]
     result.attrs[_PANEL_SORTED_ATTR] = True
-    return result
+    return buy_cond.fillna(False), sell_cond.fillna(False), result
 
 
 class Strategy(BaseStrategy):

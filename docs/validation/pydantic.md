@@ -50,8 +50,9 @@ python tools/run_curated_regression.py --group gate
   `mypy-v1-progressive.ini` 的渐进类型检查属于工程门禁，不受 `PYDANTIC_VALIDATE` 开关影响。
   coverage inventory 必须对 tracked 产品 Python 文件唯一归组或具名排除；全局 combined 下一目标
   保持 82%，不能用降低现有 75% 门槛替代分组改善。2026-08-07 overall 实测
-  statement/branch/combined 为 `84.78 / 70.32 / 81.11`，活动 floor 为
-  `84.70 / 70.30 / 81.05`。manifest floor 必须与 `tools/coverage_grouping.py` 的独立 V1 精确合同及
+  statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 overall floor 为
+  `84.70 / 70.30 / 81.05`；策略组实测 `83.98 / 65.30 / 79.34`，floor 为
+  `83.80 / 65.10 / 79.10`。manifest floor 必须与 `tools/coverage_grouping.py` 的独立 V1 精确合同及
   回归测试锚点一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于显式正式研究治理，不属于普通策略生产或 Pydantic
@@ -116,6 +117,11 @@ python tools/run_curated_regression.py --group gate
   Universe 并写入 run metadata / compiled plan，research audit 会对可验证的 symbols、prefixes、
   `exclude_bj`、`exclude_st` 不一致生成 warning，声明 `universe_locked` 时不一致会升级为 error。
   `STRATEGY_SEMANTICS`、`STRATEGY_DESCRIPTION`、`STRATEGY_LIMITS` 只允许作为 dict 静态声明，不驱动回测执行。
+- 旧策略迁移合同也不依赖 Pydantic 抽样。`tools/retired_panel_path_gate.py` 拒绝旧 feature/market
+  helper、逐股 fallback、跨模块私有 helper、信号阶段回调 feature builder、框架 market 输出和标准
+  signal/finalization 所有权回流；即使 `STRATEGY_META` 含 `dict(PARAMS)` 等非字面量字段，也会独立解析
+  rank/aggregate/cross-section 声明。`test_web_strategy_panel_migration.py` 对全部活动 V1 模块执行顺序、
+  股票隔离和 prefix causality 验证。
 - `STRATEGY_LIMITS` 默认可以为空。显式声明时，`tools/strategy_static_check.py` 对超预算的 rolling
   窗口/次数、df 列赋值数量和 buy/sell 条件复杂度只生成 warning；文件体积、圈复杂度和这些
   advisory warning 都不会阻断 Codex 策略生产。

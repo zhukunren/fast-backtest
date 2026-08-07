@@ -68,7 +68,7 @@ STRATEGY_META = {
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
 # - time_ok: bool，True=允许买入；仅影响 buy_cond
 # - score: sort_spec 必填时，必须提供对应字段，必须数值型，NaN 建议填极小值
-# - direction: 只能在信号生成区写入 buy/sell/""
+# - 策略只返回 raw buy/sell；direction、标准 signal 和 next_up_limit_ok 由框架 finalization 写入
 # ==========================================================
 
 # ==========================================================
@@ -243,8 +243,9 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(_PANEL_FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 

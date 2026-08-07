@@ -235,8 +235,9 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if not all(column in panel.columns for column in _PANEL_FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(_PANEL_FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     out, source_marked_sorted = _prepare_panel_frame(panel)
     codes = out["stock_code"]
 

@@ -13,9 +13,6 @@ import os
 import numpy as np
 import pandas as pd
 
-from core.constants import (
-    RISK_COL_NEXT_UP_LIMIT_OK,
-)
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
@@ -113,6 +110,15 @@ STRATEGY_META = {
     "use_board_timing": False,
     "board_index_codes": [],
     "require_board_member": False,
+    "use_market_features": True,
+    "market_rank_specs": [],
+    "market_aggregate_specs": [
+        {"source_col": "mf_breadth_is_up", "output_col": "breadth_pos_ratio", "agg": "mean"},
+        {"source_col": "mf_breadth_ret_1", "output_col": "breadth_median_ret", "agg": "median"},
+        {"source_col": "mf_breadth_is_strong", "output_col": "breadth_strong_ratio", "agg": "mean"},
+        {"source_col": "mf_breadth_is_weak", "output_col": "breadth_weak_ratio", "agg": "mean"},
+    ],
+    "market_feature_passthrough_cols": [],
     "runtime_parameters": dict(PARAMS),
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
@@ -195,9 +201,14 @@ FEATURE_COLUMNS = (
     "dev20",
     "dev60",
     "amount_ma20",
+    "volume_ma20",
+    "volume_ma30",
     "vol_ratio30",
     "vol_ratio20",
+    "tr_pct",
     "atr_ratio20",
+    "atr_ratio_slow",
+    "atr_squeeze_low",
     "range_pct",
     "close_pos",
     "body_pct",
@@ -210,12 +221,15 @@ FEATURE_COLUMNS = (
     "prior_high_10",
     "prior_high_20",
     "pullback_8",
-    "recent_signal_count",
     "limit_touch",
+)
+MARKET_SIGNAL_COLUMNS = (
     "breadth_pos_ratio",
     "breadth_median_ret",
-    "breadth_score",
+    "breadth_strong_ratio",
+    "breadth_weak_ratio",
 )
+SIGNAL_INPUT_COLUMNS = (*FEATURE_COLUMNS, *MARKET_SIGNAL_COLUMNS)
 _PANEL_SORTED_ATTR = "_cvsr_sorted_stock_code_trade_date"
 _BAD_REGIME_MONTHS: set[str] = set()
 
@@ -334,27 +348,10 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     ) / 100.0
     panel["limit_touch"] = (high / prev_close - 1.0 >= (limit_pct - float(PARAMS["avoid_limit_touch_tol"]))).fillna(False)
 
-    breadth = panel.groupby("trade_date", sort=False)["ret_1"].agg(
-        breadth_pos_ratio=lambda x: float((x > 0).mean()),
-        breadth_median_ret="median",
-        breadth_strong_ratio=lambda x: float((x > 0.05).mean()),
-        breadth_weak_ratio=lambda x: float((x < -0.03).mean()),
-    )
-    panel = panel.merge(breadth.reset_index(), on="trade_date", how="left", sort=False)
-    panel["breadth_score"] = (
-        panel["breadth_pos_ratio"]
-        + 5.0 * panel["breadth_median_ret"]
-        + 2.0 * panel["breadth_strong_ratio"]
-        - 2.0 * panel["breadth_weak_ratio"]
-    )
-    raw_setup = _raw_buy_setup(panel)
-    panel["_raw_setup"] = raw_setup.astype(bool)
-    panel["recent_signal_count"] = _group_shifted_rolling_sum(
-        panel,
-        panel.groupby("stock_code", sort=False),
-        "_raw_setup",
-        int(PARAMS["cooldown_days"]),
-    )
+    panel["mf_breadth_is_up"] = (panel["ret_1"] > 0.0).astype(float)
+    panel["mf_breadth_ret_1"] = panel["ret_1"]
+    panel["mf_breadth_is_strong"] = (panel["ret_1"] > 0.05).astype(float)
+    panel["mf_breadth_is_weak"] = (panel["ret_1"] < -0.03).astype(float)
     panel.attrs[_PANEL_SORTED_ATTR] = True
     return panel
 
@@ -436,6 +433,22 @@ def _raw_buy_setup(df: pd.DataFrame) -> pd.Series:
     return (pull_reversal | displacement).fillna(False) & allowed_regime
 
 
+def _add_market_signal_context(panel: pd.DataFrame) -> None:
+    panel["breadth_score"] = (
+        panel["breadth_pos_ratio"]
+        + 5.0 * panel["breadth_median_ret"]
+        + 2.0 * panel["breadth_strong_ratio"]
+        - 2.0 * panel["breadth_weak_ratio"]
+    )
+    panel["_raw_setup"] = _raw_buy_setup(panel).astype(bool)
+    panel["recent_signal_count"] = _group_shifted_rolling_sum(
+        panel,
+        panel.groupby("stock_code", sort=False),
+        "_raw_setup",
+        int(PARAMS["cooldown_days"]),
+    )
+
+
 def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
     setup = df["_raw_setup"] if "_raw_setup" in df.columns else _raw_buy_setup(df)
     entry_day_ok = (
@@ -499,42 +512,20 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
     return buy_cond, sell_cond, score
 
 
-def _next_open_array(out: pd.DataFrame) -> np.ndarray:
-    return (
-        pd.to_numeric(out["open"], errors="coerce")
-        .groupby(out["stock_code"], sort=False)
-        .shift(-1)
-        .to_numpy(dtype="float64", copy=False)
-    )
-
-
-def _next_up_limit_mask(out: pd.DataFrame) -> np.ndarray:
-    next_open = _next_open_array(out)
-    close_arr = out["close"].to_numpy(dtype="float64", copy=True)
-    close_arr[close_arr == 0.0] = np.nan
-    next_open_chg_pct = (next_open / close_arr - 1.0) * 100.0
-    name_series = out["stock_name"] if "stock_name" in out.columns else None
-    limit_pct = infer_limit_percent_series(
-        out["stock_code"].astype(str),
-        base_main_pct=resolve_main_limit_percent_for_strategy(),
-        name_series=name_series,
-    ).to_numpy(dtype="float64", copy=False)
-    return next_open_chg_pct < limit_pct
-
-
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(SIGNAL_INPUT_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:
         out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
 
+    _add_market_signal_context(out)
     buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
     out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-    out[RISK_COL_NEXT_UP_LIMIT_OK] = _next_up_limit_mask(out)
 
     keep_cols = [
         "trade_date",
@@ -546,7 +537,6 @@ def _compute_panel_signals(
         "volume",
         "amount",
         "score",
-        RISK_COL_NEXT_UP_LIMIT_OK,
     ]
     if "stock_name" in out.columns:
         keep_cols.append("stock_name")

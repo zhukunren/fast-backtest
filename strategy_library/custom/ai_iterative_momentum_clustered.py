@@ -3,10 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, validate_sort_spec_columns
-from strategies.api import preprocess_ohlcv
-from strategies.api import FeatureBatch, PanelView, SignalBatch
-from strategies.api import compute_feature_batch, compute_signal_batch
+from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch
 
 
 class Strategy(BaseStrategy):
@@ -26,27 +23,32 @@ class Strategy(BaseStrategy):
         },
     }
 
-    def _compute_panel_frame(
-        self,
-        df: pd.DataFrame,
-    ) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
-        df = preprocess_ohlcv(df.copy())
-        df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
-        grouped = df.groupby("stock_code", sort=False)
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
+        stock_ids = pd.Series(panel.stock_id_by_row, copy=False)
+        close = panel.series("close").astype(float)
+        high = panel.series("high").astype(float)
+        low = panel.series("low").astype(float)
+        volume = panel.series("volume").astype(float)
 
-        close = pd.to_numeric(df["close"], errors="raise")
-        volume = pd.to_numeric(df["volume"], errors="raise")
-
-        ret10 = grouped["close"].pct_change(10)
-        ret40 = grouped["close"].pct_change(40)
+        ret10 = close.groupby(stock_ids, sort=False).pct_change(10)
+        ret40 = close.groupby(stock_ids, sort=False).pct_change(40)
         breakout = close / (
-            grouped["high"].rolling(40, min_periods=40).max().reset_index(level=0, drop=True)
+            high.groupby(stock_ids, sort=False)
+            .rolling(40, min_periods=40)
+            .max()
+            .reset_index(level=0, drop=True)
         ) - 1.0
         drawup = close / (
-            grouped["low"].rolling(20, min_periods=20).min().reset_index(level=0, drop=True)
+            low.groupby(stock_ids, sort=False)
+            .rolling(20, min_periods=20)
+            .min()
+            .reset_index(level=0, drop=True)
         ) - 1.0
         vol_ratio = volume / (
-            grouped["volume"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+            volume.groupby(stock_ids, sort=False)
+            .rolling(20, min_periods=20)
+            .mean()
+            .reset_index(level=0, drop=True)
         )
 
         momentum = np.select(
@@ -55,37 +57,37 @@ class Strategy(BaseStrategy):
             default="ai_rotation",
         )
         volatility = np.where(drawup.gt(0.18), "extended", "balanced")
-        df["cluster_id"] = pd.Series(momentum, index=df.index).astype(str) + "_" + pd.Series(volatility, index=df.index).astype(str)
+        cluster_id = (
+            pd.Series(momentum).astype(str)
+            + "_"
+            + pd.Series(volatility).astype(str)
+        )
 
-        df["score"] = (
+        score = (
             ret10.fillna(0.0) * 0.35
             + ret40.fillna(0.0) * 0.45
             + breakout.fillna(-0.10) * 0.10
             + (vol_ratio.fillna(1.0) - 1.0) * 0.10
         )
-        buy_cond = ret10.gt(0.0) & ret40.gt(0.05) & breakout.gt(-0.08)
-        sell_cond = ret10.lt(-0.08) | ret40.lt(-0.02)
-
-        validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
-        return df, buy_cond.fillna(False), sell_cond.fillna(False)
-
-    def _build_panel_feature_frame(self, df: pd.DataFrame) -> pd.DataFrame:
-        frame, _buy_raw, _sell_raw = self._compute_panel_frame(df)
-        return frame
-
-    def _build_panel_signal_frame(
-        self,
-        df: pd.DataFrame,
-    ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-        frame, buy_raw, sell_raw = self._compute_panel_frame(df)
-        return buy_raw, sell_raw, frame
-
-    def compute_features(self, panel: PanelView) -> FeatureBatch:
-        return compute_feature_batch(
-            panel,
-            self._build_panel_feature_frame,
-            strategy_meta=self.STRATEGY_META,
+        return FeatureBatch(
+            columns={
+                "ai_breakout": breakout.to_numpy(copy=False),
+                "ai_ret10": ret10.to_numpy(copy=False),
+                "ai_ret40": ret40.to_numpy(copy=False),
+                "cluster_id": cluster_id.to_numpy(copy=False),
+                "score": score.to_numpy(copy=False),
+            }
         )
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
-        return compute_signal_batch(panel, self._build_panel_signal_frame)
+        ret10 = np.asarray(panel.column("ai_ret10"), dtype=float)
+        ret40 = np.asarray(panel.column("ai_ret40"), dtype=float)
+        breakout = np.asarray(panel.column("ai_breakout"), dtype=float)
+        return SignalBatch(
+            buy_raw=np.asarray(
+                (ret10 > 0.0) & (ret40 > 0.05) & (breakout > -0.08),
+                dtype=bool,
+            ),
+            sell_raw=np.asarray((ret10 < -0.08) | (ret40 < -0.02), dtype=bool),
+            columns={},
+        )

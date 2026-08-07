@@ -11,8 +11,6 @@ from strategies.api import PANEL_SORTED_ATTR
 from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
-    STRATEGY_LIMITS,
-    _compute_panel_features,
 )
 
 
@@ -237,8 +235,9 @@ def compute_raw_signals_for_params(
     panel: pd.DataFrame,
     params: AcceptanceParams,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:

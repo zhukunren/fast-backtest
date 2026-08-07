@@ -229,7 +229,7 @@ def _add_acceptance_score(df: pd.DataFrame) -> None:
     )
 
 
-def _add_market_source_features(df: pd.DataFrame) -> None:
+def add_growth_market_source_columns(df: pd.DataFrame) -> None:
     growth_universe = df["stock_code"].astype(str).str.startswith(("300", "301", "688"))
     ret_1 = pd.to_numeric(df["ret_1"], errors="coerce")
     ret_5 = pd.to_numeric(df["ret_5"], errors="coerce")
@@ -278,35 +278,7 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["ma20_slope5"] = out["ma20"] / grouped["ma20"].shift(5) - 1.0
     _add_candle_features(out, grouped=grouped)
     _add_acceptance_score(out)
-    _add_market_source_features(out)
-
-    growth_universe = out["stock_code"].astype(str).str.startswith(("300", "301", "688"))
-    breadth_base = out.loc[growth_universe, ["trade_date", "ret_1", "ret_5", "ret_20"]].copy()
-    breadth = breadth_base.groupby("trade_date", sort=False).agg(
-        market_pos_ratio=("ret_1", lambda s: float((s > 0.0).mean())),
-        market_strong_ratio=("ret_1", lambda s: float((s > 0.05).mean())),
-        market_limit_ratio=("ret_1", lambda s: float((s > 0.095).mean())),
-        market_median_ret_5=("ret_5", "median"),
-        market_median_ret_20=("ret_20", "median"),
-    )
-    for col in (
-        "market_pos_ratio",
-        "market_strong_ratio",
-        "market_limit_ratio",
-        "market_median_ret_5",
-        "market_median_ret_20",
-    ):
-        out[col] = out["trade_date"].map(breadth[col]).astype(float)
-
-    out["accept_rank"] = out.groupby("trade_date", sort=False)["mf_acceptance_score"].rank(
-        ascending=False,
-        method="first",
-    )
-    out["accept_pct_rank"] = out.groupby("trade_date", sort=False)["mf_acceptance_score"].rank(
-        ascending=False,
-        pct=True,
-        method="first",
-    )
+    add_growth_market_source_columns(out)
     out.attrs[_PANEL_SORTED_ATTR] = True
     return out.replace([np.inf, -np.inf], np.nan)
 
@@ -373,8 +345,9 @@ def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if not all(col in panel.columns for col in FEATURE_COLUMNS):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(FEATURE_COLUMNS) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(_PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:

@@ -11,7 +11,7 @@ from strategy_library.generated.codex_2024_now_ret400_win55_2x2 import (
     FEATURE_COLUMNS,
     REPEAT_FAILURE_CODES,
     STRATEGY_LIMITS,
-    _compute_panel_features as _build_base_panel_features,
+    compute_acceptance_features,
 )
 
 
@@ -39,6 +39,13 @@ STRATEGY_META = {
     "portfolio_num_i": 2,
     "use_market_features": True,
     "market_rank_specs": [
+        {
+            "feature_col": "mf_acceptance_score",
+            "rank_col": "accept_rank",
+            "pct_col": "accept_pct_rank",
+            "count_col": "accept_rank_count",
+            "ascending": False,
+        },
         {
             "feature_col": "mf_smooth_score",
             "rank_col": "smooth_rank",
@@ -99,12 +106,8 @@ def _smooth_score(df: pd.DataFrame) -> pd.Series:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    out = _build_base_panel_features(panel)
+    out = compute_acceptance_features(panel)
     out["mf_smooth_score"] = _smooth_score(out)
-    grouped = out.groupby("trade_date", sort=False)["mf_smooth_score"]
-    out["smooth_rank"] = grouped.rank(ascending=False, method="first")
-    out["smooth_pct_rank"] = grouped.rank(ascending=False, pct=True, method="first")
-    out["smooth_rank_count"] = grouped.transform("count").astype(float)
     out.attrs[PANEL_SORTED_ATTR] = True
     return out
 
@@ -173,8 +176,9 @@ def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     required = (*FEATURE_COLUMNS, "mf_smooth_score", "smooth_rank")
-    if not all(col in panel.columns for col in required):
-        panel = _compute_panel_features(panel)
+    missing = sorted(set(required) - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"panel signal stage is missing declared feature columns: {missing}")
     if panel.attrs.get(PANEL_SORTED_ATTR) is True:
         out = panel.copy()
     else:

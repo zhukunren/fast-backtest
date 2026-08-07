@@ -114,6 +114,12 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
+当前活动清单为 49 个 V1 运行模块：47 个 panel、1 个 single、1 个 fixed-rebalance。47 个 panel 模块
+全部经过完整流水线、输入顺序不变、股票隔离和 prefix causality 测试。feature 阶段只生成股票内列与
+声明的 `mf_*` 源列；市场 rank/aggregate/cross-section 输出由框架生成；signal 阶段只组合已有列并返回
+raw bool 意图及排序分数。仓库不保留 `_add_features()`、`_add_market_source_features()` 兼容别名，
+也不允许信号阶段重跑特征或策略自行 finalization。
+
 `template.py`、`factor_template.py` 和 `strategies/templates/examples/` 均为 `REFERENCE_ONLY` 公式型
 参考，公式、日期和章节边界不是默认结构或修改边界。默认操作合同见
 `.agents/skills/strategy-research/SKILL.md`，模板角色、作者 profile 和按需能力见
@@ -308,6 +314,10 @@ python tools/sync_web_strategy_snapshots.py --check
 full gate 会执行发布器 `--check` 并拒绝 manifest 项的 source/snapshot/config hash 漂移；历史同名
 快照变更后还必须执行同步工具的 `--check`。
 
+21 个活动 Web 策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证。
+2026-08-07 在本地 Parquet 有效窗口 `2026-01-01..2026-07-22` 的隔离复测结果为
+`21 completed / 0 failed / 0 config_failed`；`no_signal` 在该检查中是合法执行结果，但本次没有出现。
+
 Web cache 检查、回切、重建和严格健康检查：
 
 ```powershell
@@ -364,6 +374,7 @@ python tools/perf_smoke.py
 
 ```powershell
 python tools/llm_authoring_gate.py
+python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_panel_paths.py -q
 ```
 
 该门禁固定检查 rule/factor/panel scaffold、活动模板、公共作者材料、六个 canonical
@@ -429,10 +440,11 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-2026-08-07 实测 overall statement/branch/combined 为 `84.78 / 70.32 / 81.11`，活动 floor 已上调为
+2026-08-07 完整 Python 套件为 `2429 passed / 2 skipped`，实测 overall
+statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 floor 为
 `84.70 / 70.30 / 81.05`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
 `86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
-`87.50 / 70.90 / 83.30`、strategies `78.50 / 63.90 / 74.90`、Web
+`87.50 / 70.90 / 83.30`、strategies `83.80 / 65.10 / 79.10`、Web
 `81.90 / 69.10 / 78.50`。类型门禁依次执行 14 文件渐进 Mypy、15 文件严格 V1 contract Mypy和
 8 文件 `src/jshs` 公共包 Mypy。所有 profile 还会只读校验 managed Web strategy
 snapshot publication；CI/full 报告把分组 coverage 和渐进 Mypy 作为 required steps。

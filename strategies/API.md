@@ -104,6 +104,13 @@ rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接
 候选排序值，返回 `(buy_raw, sell_raw, frame)`；它不写 `direction` 或任何标准 signal 列。
 `compute_signal_batch()` 将该 tuple 投影为对齐的 `SignalBatch`，之后的 finalization 完全属于框架。
 
+三阶段列所有权不可互换：feature 阶段生成股票内时序特征及声明的 `mf_*` 市场源；框架阶段生成
+rank、aggregate 和 cross-section 输出；signal 阶段可组合这些列形成分数和 raw bool 条件，但不得回调
+feature builder、覆盖框架输出、读取未来 next-open，或写 `direction`、`buy_signal*`、
+`sell_signal*`、`next_up_limit_ok`。仓库不保留 `_add_features()`、
+`_add_market_source_features()` 别名。`tools/retired_panel_path_gate.py` 和活动策略迁移测试共同阻止这些
+旧路径恢复。
+
 `ArtifactPolicy` 不是策略能力，也不能改变策略或组合执行。程序化 `run_backtest()` 调用可选择 `none`
 或 `full`：`none` 不物化报告 DataFrame，`full` 在组合完成后投影并写盘；两者共享同一
 `SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
@@ -180,6 +187,13 @@ preflight 显式失败，而不是忽略数据合同。
 | typed parameters | 支持 | 支持 | 加载时解析并写入合同 hash |
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
 | position / portfolio / target weight | 不支持 | schema 和校验工具可用 | 标准 session preflight 拒绝 |
+
+2026-08-07 活动清单为 49 个 V1 运行模块：47 panel、1 single、1 fixed-rebalance。能力审计计数为
+48 time-series rules、47 panel features/signals、27 extra price columns 及 market
+features/breadth、14 index timing、12 market rank、1 board membership、1 drawdown risk 和
+1 single signal。全部 47 个 panel 模块接受完整流水线、输入顺序、股票隔离与 prefix causality 测试；
+21 个活动 Web 策略还在有效本地数据窗口经真实 Web execution chain 全部完成。该清单证明现有能力已
+迁入唯一运行合同，不表示上表中 fail-closed 的高级能力已获得标准 session provider。
 
 能力注册表描述依赖、输入、hook 和运行前提，不是指标或模型白名单。日线 OHLCV 策略通常已经由
 时序特征、市场 rank/breadth、panel、择时、类型化参数和引擎风控覆盖；只有策略确实需要新的

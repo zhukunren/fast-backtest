@@ -57,7 +57,7 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
-def _build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
+def build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
     dates = date_level_frame(
         out,
         (
@@ -114,16 +114,30 @@ def _build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair._compute_panel_features(panel)
+    return _market_repair.compute_market_repair_features(panel)
 
 
 def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    if "ret_1" not in panel.columns or "market_pos_ratio" not in panel.columns:
-        panel = _compute_panel_features(panel)
+    required = {
+        "amount_base_20",
+        "close_pos",
+        "ma20",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_intraday_ret",
+        "market_median_ret_20",
+        "market_pos_ratio",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
+    }
+    missing = sorted(required - set(panel.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"breadth thrust signal stage is missing columns: {missing}")
     out, source_marked_sorted = prepare_panel(panel)
-    buy_cond = _build_breadth_buy_condition(out).fillna(False)
+    buy_cond = build_breadth_buy_condition(out).fillna(False)
     sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(3, fill_value=False)
     out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
     out["__panel_sell_raw__"] = sell_cond.fillna(False).to_numpy(
@@ -150,3 +164,6 @@ class Strategy(BaseStrategy):
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_panel_signals)
+
+
+__all__ = ["Strategy", "build_breadth_buy_condition"]

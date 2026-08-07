@@ -80,7 +80,7 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS = {}
 
 
-def _add_features(df: pd.DataFrame) -> pd.DataFrame:
+def compute_rank_source_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
     grouped = df.groupby("stock_code", sort=False)
     df["mom_20"] = grouped["close"].pct_change(20)
@@ -96,7 +96,7 @@ def _add_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
-    return _add_features(panel.copy())
+    return compute_rank_source_features(panel.copy())
 
 
 def _pct_rank(df: pd.DataFrame, column: str) -> pd.Series:
@@ -109,12 +109,19 @@ def _compute_panel_signals(
     panel: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     df = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
-
-    if "mom_factor" not in df.columns:
-        df = _add_features(df)
-    for col in ("mom_rank", "low_vol_rank", "volume_rank"):
-        if col not in df.columns:
-            df[col] = np.inf
+    required = {
+        "mom_20",
+        "mom_factor",
+        "mom_rank",
+        "mom_pct_rank",
+        "low_vol_rank",
+        "low_vol_pct_rank",
+        "volume_rank",
+        "volume_pct_rank",
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"market-rank signal stage is missing columns: {missing}")
 
     mom_pct = _pct_rank(df, "mom_pct_rank")
     low_vol_pct = _pct_rank(df, "low_vol_pct_rank")

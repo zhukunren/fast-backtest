@@ -168,14 +168,14 @@
         "strategy_library/**"
       ],
       "floors": {
-        "branch": 63.9,
-        "combined": 74.9,
-        "statement": 78.5
+        "branch": 65.1,
+        "combined": 79.1,
+        "statement": 83.8
       },
       "next_targets": {
         "branch": 66.0,
-        "combined": 77.0,
-        "statement": 80.0
+        "combined": 80.0,
+        "statement": 85.0
       }
     },
     {

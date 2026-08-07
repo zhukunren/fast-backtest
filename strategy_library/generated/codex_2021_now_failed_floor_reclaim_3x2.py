@@ -10,6 +10,10 @@ from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
 from strategy_library.generated import codex_2021_now_growth_pullback_rebound_3x2 as _market_repair
+from strategy_library.generated._codex_2021_now_panel_utils import (
+    prepare_panel,
+    restore_panel_order,
+)
 
 
 STRATEGY_META = {
@@ -88,7 +92,24 @@ STRATEGY_LIMITS: dict[str, int] = {}
 def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = _market_repair._add_features(df)
+    required = {
+        "amount_base_20",
+        "close_pos",
+        "intraday_ret",
+        "ma20",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_intraday_ret",
+        "market_median_ret_20",
+        "market_pos_ratio",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"failed floor signal stage is missing columns: {missing}")
+    out, source_marked_sorted = prepare_panel(df)
     codes = out["stock_code"]
     out["prev_ret_1"] = out["ret_1"].groupby(codes, sort=False).shift(1)
     out["prior_low5"] = (
@@ -114,13 +135,20 @@ def _compute_panel_signals(
         & out["volume_ratio"].between(0.45, 6.00)
         & (out["amount_base_20"] >= 2500.0)
     )
-    buy_cond = (_market_repair._regime_signal(out) & reclaim_bar).fillna(False)
+    buy_cond = (
+        _market_repair.build_market_repair_regime_signal(out) & reclaim_bar
+    ).fillna(False)
     sell_cond = buy_cond.groupby(codes, sort=False).shift(3, fill_value=False).fillna(False)
-    return buy_cond, sell_cond, out
+    out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.to_numpy(dtype=bool, copy=False)
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair._compute_panel_features(df)
+    return _market_repair.compute_market_repair_features(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:

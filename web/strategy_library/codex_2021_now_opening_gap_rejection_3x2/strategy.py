@@ -10,8 +10,6 @@ from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
 from strategy_library.generated._codex_2021_now_panel_utils import (
-    date_level_frame,
-    group_rolling_mean,
     prepare_panel,
     restore_panel_order,
 )
@@ -199,7 +197,7 @@ def _market_series(out: pd.DataFrame, name: str) -> pd.Series:
     )
 
 
-def _regime_signal(out: pd.DataFrame) -> pd.Series:
+def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
     median_volume = _market_series(out, "market_median_volume_ratio")
     median_ret_20 = _market_series(out, "market_median_ret_20")
     ret_1_std = _market_series(out, "market_ret_1_std")
@@ -254,7 +252,28 @@ def _regime_signal(out: pd.DataFrame) -> pd.Series:
 def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = _add_features(df)
+    required = {
+        "amount_base_20",
+        "candidate_priority",
+        "close_pos",
+        "gap_pct",
+        "intraday_ret",
+        "lower_shadow_pct",
+        "market_limit_ratio",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_ret_20",
+        "market_median_ret_5",
+        "market_median_volume_ratio",
+        "market_ret_1_std",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"opening gap signal stage is missing columns: {missing}")
+    out, source_marked_sorted = prepare_panel(df)
     gap_rejection = (
         out["gap_pct"].between(-0.085, -0.010)
         & (out["intraday_ret"] >= 0.025)
@@ -265,34 +284,18 @@ def _compute_panel_signals(
         & out["volume_ratio"].between(0.35, 4.50)
         & (out["amount_base_20"] >= 2500.0)
     )
-    buy_cond = (_regime_signal(out) & gap_rejection).fillna(False)
+    buy_cond = (build_opening_gap_regime_signal(out) & gap_rejection).fillna(False)
     sell_cond = buy_cond.groupby(out["stock_code"], sort=False).shift(5, fill_value=False).fillna(False)
-    return buy_cond, sell_cond, out
+    out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.to_numpy(dtype=bool, copy=False)
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
-def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = _add_features(df)
-    out["mf_volume_ratio"] = out["volume_ratio"]
-    out["mf_ret_20"] = out["ret_20"]
-    out["mf_ret_1"] = out["ret_1"]
-    out["mf_is_limit_like"] = (out["ret_1"] > 0.095).fillna(False).astype(float)
-    out["mf_gap"] = out["gap_pct"]
-    out["mf_close_pos"] = out["close_pos"]
-    out["mf_ret_5"] = out["ret_5"]
-    return out.loc[
-        :,
-        [
-            "trade_date",
-            "stock_code",
-            "mf_volume_ratio",
-            "mf_ret_20",
-            "mf_ret_1",
-            "mf_is_limit_like",
-            "mf_gap",
-            "mf_close_pos",
-            "mf_ret_5",
-        ],
-    ].copy()
+def compute_opening_gap_features(df: pd.DataFrame) -> pd.DataFrame:
+    return _compute_panel_formula_features(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
@@ -327,7 +330,7 @@ class Strategy(BaseStrategy):
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel,
-            _compute_panel_features,
+            compute_opening_gap_features,
             strategy_meta=self.STRATEGY_META,
         )
 
@@ -335,3 +338,10 @@ class Strategy(BaseStrategy):
         return compute_signal_batch(panel, _compute_panel_signals)
     build_time_ok = staticmethod(build_time_ok)
     build_board_time_ok = staticmethod(build_board_time_ok)
+
+
+__all__ = [
+    "Strategy",
+    "build_opening_gap_regime_signal",
+    "compute_opening_gap_features",
+]

@@ -120,7 +120,8 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    df = _add_factor_features(df)
+    if "factor_value" not in df.columns:
+        raise ValueError("factor signal stage is missing feature column: 'factor_value'")
     buy_cond = df["factor_value"].notna().fillna(False)
     sell_cond = pd.Series(False, index=df.index)
     return buy_cond, sell_cond, df

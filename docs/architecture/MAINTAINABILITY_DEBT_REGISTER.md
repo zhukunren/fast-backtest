@@ -122,12 +122,21 @@ panel manifest；强制 TopN 行数完整；Web development 固定关闭 reloade
 benchmark 财务摘要和 Web 健康回归拆分后，当前受控 500 行存量为 `40 / 32,275`，复杂度为
 `29 / excess 97 / max 23`，硬红线仍为零。
 
-本轮 coverage 产品清单为 `371 tracked / 315 grouped / 56 exclusions`。fresh overall
-statement/branch/combined 为 `84.78 / 70.32 / 81.11`；活动 floor 收紧至
+同日完成旧策略能力的破坏性迁移收口：活动清单为 `49` 个运行模块（`47 panel / 1 single /
+1 fixed_rebalance`）和 `21` 个 Web 策略；删除 `_add_features()`、
+`_add_market_source_features()` 兼容别名及信号阶段特征回退，明确股票内 feature、框架 market
+rank/aggregate/cross-section、raw signal 三阶段所有权。策略不再自行写最终信号、next-open 或
+`next_up_limit_ok`。静态 retirement gate 和逐策略顺序/隔离/prefix-causality 测试锁定该合同；有效
+本地数据窗口的真实 Web 执行结果为 `21 completed / 0 failed / 0 config_failed`。
+
+本轮完整 Python 套件为 `2429 passed / 2 skipped`，coverage 产品清单为
+`371 tracked / 315 grouped / 56 exclusions`。fresh overall statement/branch/combined 为
+`85.48 / 70.52 / 81.68`；活动 floor 保持
 `84.70 / 70.30 / 81.05`。六组 floor 为 contracts `84.91 / 72.50 / 81.90`、data/cache
 `86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
-`87.50 / 70.90 / 83.30`、strategies `78.50 / 63.90 / 74.90`、Web
-`81.90 / 69.10 / 78.50`；策略组的大幅上调直接锁定 PIT/portfolio/behavioral 测试收益。
+`87.50 / 70.90 / 83.30`、strategies `83.80 / 65.10 / 79.10`、Web
+`81.90 / 69.10 / 78.50`。策略组实测 `83.98 / 65.30 / 79.34`；提高后的 floor 直接锁定
+PIT/portfolio/behavioral 及全活动策略迁移测试收益。
 
 仍未清除的部署债务是外部隔离基础设施：应用内 SQLite owner lease 支持共享数据库的同机 WSGI
 worker 任务协调，但不是跨主机协调器，更不是不可信策略沙箱。不可信策略必须由部署层提供独立进程或
@@ -146,13 +155,15 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 ## 当前优先级
 
 2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划、无新增数据源质量改进计划和
-`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` 均已完成，不恢复为活动计划。最后一项以 `DONE`
-关闭，范围固定为 manifest 现有 7 个产品的 Web curve/batch 与 publication-cache panel-only 切换，实际
-只迁移 4 个缺少 panel hooks 的策略。
+`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` 均已完成，不恢复为活动计划。其最初只覆盖 7 个
+manifest 产品的窄范围，后续 2026-08-07 独立迁移已把合同扩展并验证到全部 21 个活动 Web 策略和全部
+49 个活动 V1 运行模块。
 
-该已关闭计划不承担 single/assess、额外 15 个 Web 目录、resolved config、全局 owner、cash/segments、
-前端、release-control、正式 evidence 或生产部署。作者模板、diagnostics one-shot、trade segments、
-typed cash 和窄 panel config 只能由用户逐项另行启动，不重开该计划或历史 V1 清债，也不纳入独立 V2/V3。
+当前未实现的策略能力不是旧版迁移缺口：PIT/reference 只有程序化 provider 可运行；
+`position_policy`、`portfolio_construction` 和策略 `build_target_weights` 仍仅有 schema/校验能力，标准
+V1 session 会 fail closed。若未来启用，必须建立明确的数据或 engine owner，不能恢复旧 helper、逐股
+fallback 或在 fixed-rebalance 中增加第二套隐式解释路径。single/assess、resolved config、typed cash、
+release-control 与生产部署分别按现有独立合同维护，也不纳入独立 V2/V3。
 
 不得用拆分测试文件、增加薄 wrapper 或复制实现来抵消产品代码债务。第三方策略修改模块全局
 状态时仍需调用方串行化或进程隔离；框架不以仓库级全局锁掩盖该边界。

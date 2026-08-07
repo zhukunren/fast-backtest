@@ -16,11 +16,13 @@ AUTHORING_TESTS = tuple(
         (
             "tests/test_agent_strategy_backtest_tool.py",
             "tests/test_codex_strategy_runtime.py",
+            "tests/test_retired_panel_paths.py",
             "tests/test_strategy_authoring.py",
             "tests/test_strategy_authoring_llm_gate.py",
             "tests/test_strategy_static_check_entrypoints.py",
             "tests/test_strategy_template_contract.py",
             "tests/test_strategy_template_examples.py",
+            "tests/test_web_strategy_panel_migration.py",
         ),
         key=str.casefold,
     )
