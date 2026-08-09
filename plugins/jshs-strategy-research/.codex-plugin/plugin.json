@@ -1,0 +1,38 @@
+{
+  "name": "jshs-strategy-research",
+  "version": "0.1.0",
+  "description": "Codex companion plugin for authoring and validating daily A-share strategies in a complete JSHS checkout.",
+  "author": {
+    "name": "JSHS contributors",
+    "url": "https://github.com/zhukunren/fast-backtest"
+  },
+  "homepage": "https://github.com/zhukunren/fast-backtest#readme",
+  "repository": "https://github.com/zhukunren/fast-backtest",
+  "license": "MIT",
+  "keywords": [
+    "backtesting",
+    "A-share",
+    "strategy research",
+    "Codex"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "JSHS Strategy Research",
+    "shortDescription": "Author and validate JSHS backtest strategies",
+    "longDescription": "A companion plugin for the full JSHS checkout. It helps Codex prepare a safe local workspace, author one deterministic daily strategy, run the fixed backtest contract, and report valid results. It does not bundle the engine, market data, output artifacts, credentials, or a data vendor.",
+    "developerName": "JSHS contributors",
+    "category": "Research",
+    "capabilities": [
+      "Authoring",
+      "Backtesting",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/zhukunren/fast-backtest",
+    "defaultPrompt": [
+      "Set up this JSHS checkout for strategy research.",
+      "Author and backtest one daily TopN strategy.",
+      "Explain why this backtest result is invalid or unmet."
+    ],
+    "brandColor": "#1F6FEB"
+  }
+}

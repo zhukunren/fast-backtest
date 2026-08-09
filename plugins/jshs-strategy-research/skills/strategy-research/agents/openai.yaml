@@ -1,0 +1,4 @@
+interface:
+  display_name: "Strategy Research"
+  short_description: "Author and validate one JSHS strategy"
+  default_prompt: "Use $strategy-research to author and validate one strategy candidate."

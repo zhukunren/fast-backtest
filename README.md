@@ -3,12 +3,22 @@
 Complete daily A-share backtesting workspace for strategy prototyping, batch
 backtests, Web strategy-library review, and a small stable `jshs` public API.
 
+> **Public release boundary:** this checkout is the full internal workspace. Do
+> not publish the repository root or its Git history as-is. Generate and review
+> the standalone public package snapshot with
+> `python tools\export_public_repo.py --target output\public_repo_release --clean`,
+> and follow [OPEN_SOURCE_RELEASE.md](OPEN_SOURCE_RELEASE.md) for the release checks.
+
 This repository publishes two surfaces:
 
 - Full workspace: V1 CLI, Web UI, data adapters, strategy library, batch tools,
   performance checks, and release gates.
 - Core package: lightweight `jshs` primitives under `src/jshs` for offline
   examples and API hardening.
+
+The public release contains API examples, not the internal `strategy_library/` or
+private/generated strategy candidates. The Codex plugin carries an interface
+skeleton only; it does not publish strategy research results.
 
 The stable core API is intentionally small:
 
@@ -292,6 +302,10 @@ For ad hoc runs, use:
 python tools\run_static_allocation_backtest.py --symbol-type etf --start 20240101 --end 20260702 --weights '{"159919.SZ":0.30,"511010.SH":0.15,"511260.SH":0.40,"518880.SH":0.075,"510170.SH":0.075}'
 ```
 
+## Codex Companion Plugin
+
+The repository also contains the skills-only `jshs-strategy-research` Codex companion at `plugins/jshs-strategy-research/`. It requires a complete checkout and does not bundle the engine, market data, credentials, or `output/`. Start with [docs/agent/CODEX_PLUGIN.md](docs/agent/CODEX_PLUGIN.md) and [OPEN_SOURCE_RELEASE.md](OPEN_SOURCE_RELEASE.md).
+
 ## Core API Quickstart
 
 For core package development, install the editable package:
@@ -368,10 +382,10 @@ negative volume, and inconsistent OHLC rows.
 - `BacktestResult` - equity curve, trades, positions, metrics, and plotting.
 - `load_prices` - public data normalization helper.
 
-Public docs are in `docs/public/README.md`.
-For the fixed small-package repository shape, see
-`docs/public/public_repository.md`. For the reproducible local public API
-benchmark, see `docs/public/benchmark.md`.
+Public docs are indexed from `docs/public/README.md`.
+The public snapshot boundary and release procedure are maintained in
+`OPEN_SOURCE_RELEASE.md`; the full workspace intentionally keeps the internal
+release details outside the exported package.
 
 ## Core Package Limits
 
@@ -454,8 +468,8 @@ Version `0.1.0a1` is an alpha package for public API hardening. APIs may change
 before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
 
 Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`
-on `v*` tags or manual workflow dispatch.
-Release steps are documented in `docs/public/release_checklist.md`.
+on `v*` tags or manual workflow dispatch. Release steps and the export boundary
+are documented in `OPEN_SOURCE_RELEASE.md`.
 
 ## License
 

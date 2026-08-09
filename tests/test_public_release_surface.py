@@ -152,6 +152,25 @@ def test_public_repo_export_contains_only_public_surface(tmp_path: Path) -> None
     assert not (target / ".github" / "workflows" / "full-ci.yml").exists()
     forbidden = check_release_artifacts.INTERNAL_ROOTS - {"docs", "tests", "tools"}
     assert not ({path.name for path in target.iterdir()} & forbidden)
+    assert not (target / "strategy_library").exists()
+    assert not (target / "strategies").exists()
+    assert not (target / "web" / "strategy_library").exists()
+    for relative in (
+        "projects",
+        "docs/agent",
+        "docs/architecture",
+        "docs/validation",
+    ):
+        assert not (target / relative).exists(), relative
+    for relative in (
+        "docs/public/benchmark.md",
+        "docs/public/faq.md",
+        "docs/public/troubleshooting.md",
+        "docs/public/public_repository.md",
+        "docs/public/release_checklist.md",
+        "docs/public/why_jshs.md",
+    ):
+        assert not (target / relative).exists(), relative
 
 
 def test_public_package_keeps_optional_dependencies_out_of_base_install() -> None:
@@ -169,8 +188,7 @@ def test_public_package_keeps_optional_dependencies_out_of_base_install() -> Non
 def test_public_release_docs_reference_current_version() -> None:
     for relative in (
         "SECURITY.md",
-        "docs/public/release_checklist.md",
-        "docs/public/troubleshooting.md",
+        "CHANGELOG.md",
     ):
         assert PUBLIC_VERSION in (ROOT / relative).read_text(encoding="utf-8"), relative
 
@@ -384,7 +402,13 @@ def test_public_governance_files_exist() -> None:
         "tools/smoke_remote_install.py",
         "tests/test_public_benchmark_tool.py",
         "tests/test_public_documentation_contracts.py",
-        "docs/public/benchmark.md",
-        "docs/public/public_repository.md",
+        "docs/public/README.md",
+        "docs/public/package_readme.md",
+        "docs/public/quickstart.md",
+        "docs/public/strategy_guide.md",
+        "docs/public/data_guide.md",
+        "docs/public/data_licensing.md",
+        "docs/public/api_reference.md",
+        "docs/public/limitations.md",
     ):
         assert (ROOT / relative).is_file(), relative

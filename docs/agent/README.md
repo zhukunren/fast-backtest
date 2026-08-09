@@ -2,13 +2,14 @@
 
 Status: active
 
-Last verified: 2026-07-27
+Last verified: 2026-08-08
 
 Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检查、回测和落盘。默认策略生产、正式
 验证与 deprecated compatibility 是三条独立路径。
 
 ## 默认策略生产
 
+- `docs/agent/CODEX_PLUGIN.md`：可公开分发的 `jshs-strategy-research` companion plugin 及其完整 checkout 依赖。
 - `.agents/skills/strategy-research/SKILL.md`：默认操作合同和停止条件。
 - `tools/codex_strategy.py backtest`：可信本地回测入口。
 - `strategies/templates/README.md`：策略接口、模板角色、按需能力和 A/B 口径。

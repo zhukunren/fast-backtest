@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_PUBLIC_FILE_BYTES = 2_000_000
 
 PUBLIC_ROOTS = (
-    "docs/public",
     "examples",
     "src/jshs",
 )
@@ -38,6 +37,14 @@ PUBLIC_FILES = (
     "tests/test_public_contracts.py",
     "tests/test_public_api.py",
     "tests/test_public_release_surface.py",
+    "docs/public/README.md",
+    "docs/public/package_readme.md",
+    "docs/public/quickstart.md",
+    "docs/public/strategy_guide.md",
+    "docs/public/data_guide.md",
+    "docs/public/data_licensing.md",
+    "docs/public/api_reference.md",
+    "docs/public/limitations.md",
     "tools/audit_ci_constraints.py",
     "tools/audit_python_dependencies.py",
     "tools/audit_open_source.py",

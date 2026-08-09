@@ -154,7 +154,7 @@ CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普
 - `tools/build_panel_parquet.py`：默认用 TuShare 拉正常上市股票列表，再依次从 MySQL 单股表全量流式写入本地 Parquet panel，并覆盖当前回测配置使用的 `data/panel_cache/stock_daily.parquet`。
 - `tools/update_panel_cache.py`：`build_panel_parquet.py` 的薄别名，默认追加 `--verify`。
 - `tools/data_quality_audit.py`：数据质量审计。
-- `tools/builde_summary_table.py`：构建 `stock_daily_all` 总表。
+- `tools/build_summary_table.py`：构建 `stock_daily_all` 总表。
 
 ```powershell
 python tools/update_panel_cache.py

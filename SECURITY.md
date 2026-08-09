@@ -10,7 +10,13 @@ latest alpha branch only until a stable release line exists.
 Do not open a public issue for credential leaks, arbitrary code execution,
 path traversal, unsafe deserialization, or dependency compromise.
 
-Report privately to the repository maintainer with:
+Report privately through a GitHub Security Advisory (the repository's
+**Security** tab) when that feature is enabled. If advisories are unavailable,
+contact the repository maintainer using the contact listed in the repository
+hosting profile. Do not include live credentials in the report; revoke them
+first and attach only a redacted reproduction.
+
+Include:
 
 - A short description of the issue.
 - A minimal reproduction or affected file path.

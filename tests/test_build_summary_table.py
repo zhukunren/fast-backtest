@@ -5,7 +5,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from tools.builde_summary_table import (
+from tools.build_summary_table import (
     SourceColumn,
     SourceTable,
     _build_target_columns,

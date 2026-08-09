@@ -15,6 +15,7 @@ AUTHORING_TESTS = tuple(
     sorted(
         (
             "tests/test_agent_strategy_backtest_tool.py",
+            "tests/test_codex_plugin_bundle.py",
             "tests/test_codex_strategy_runtime.py",
             "tests/test_retired_panel_paths.py",
             "tests/test_strategy_authoring.py",

@@ -6,6 +6,13 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+try:
+    from audit_public_hygiene import PUBLIC_FILES as _PUBLIC_FILES
+except ModuleNotFoundError:
+    from tools.audit_public_hygiene import PUBLIC_FILES as _PUBLIC_FILES
+PUBLIC_DOC_FILES = tuple(
+    relative for relative in _PUBLIC_FILES if relative.startswith("docs/public/")
+)
 
 REQUIRED_FILES = (
     "LICENSE",
@@ -36,17 +43,7 @@ REQUIRED_FILES = (
     "tools/smoke_installed_wheel.py",
     "tools/smoke_public_snapshot.py",
     "tests/test_public_documentation_contracts.py",
-    "docs/public/README.md",
-    "docs/public/quickstart.md",
-    "docs/public/strategy_guide.md",
-    "docs/public/data_guide.md",
-    "docs/public/api_reference.md",
-    "docs/public/benchmark.md",
-    "docs/public/faq.md",
-    "docs/public/troubleshooting.md",
-    "docs/public/release_checklist.md",
-    "docs/public/limitations.md",
-    "docs/public/public_repository.md",
+    *PUBLIC_DOC_FILES,
 )
 
 INTERNAL_ROOTS = {
@@ -179,8 +176,8 @@ def _public_python_files() -> list[Path]:
 
 
 def _public_text_files() -> list[Path]:
-    roots = [ROOT / "docs" / "public", ROOT / "examples"]
-    files = [ROOT / "README.md"]
+    roots = [ROOT / "examples"]
+    files = [ROOT / "README.md", *(ROOT / relative for relative in PUBLIC_DOC_FILES)]
     for root in roots:
         if root.exists():
             files.extend(path for path in root.rglob("*.md") if "__pycache__" not in path.parts)

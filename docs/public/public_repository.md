@@ -29,10 +29,20 @@ It must not contain internal roots such as `app`, `backtest`, `config`, `core`,
 
 ## Publishing
 
-Use the exported snapshot as the source for a standalone public repository or a
-dedicated release branch such as `opensource-release`.
+Use the exported snapshot as the source for a new standalone public repository
+(preferred). A release branch in the existing repository is safe only when all
+private refs and history are removed from the published repository and its hosting
+visibility has been verified.
 
 Before pushing that repository or branch, run the snapshot smoke command above.
+
+
+## Strategy Boundary
+
+The public repository does not contain `strategy_library/`, generated strategy
+modules, Web strategy snapshots, private research candidates, or backtest results.
+The `examples/` directory contains API demonstrations only; examples are not
+claims of investment performance.
 It verifies linting, type checking, public tests, coverage, hygiene audits,
 sample-data audits, nested export, examples, package build, artifact checks, and
 installed-wheel behavior from the exported tree.

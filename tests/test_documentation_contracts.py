@@ -22,14 +22,9 @@ PUBLIC_DOCS = (
     ROOT / "docs" / "public" / "quickstart.md",
     ROOT / "docs" / "public" / "strategy_guide.md",
     ROOT / "docs" / "public" / "data_guide.md",
+    ROOT / "docs" / "public" / "data_licensing.md",
     ROOT / "docs" / "public" / "api_reference.md",
-    ROOT / "docs" / "public" / "benchmark.md",
-    ROOT / "docs" / "public" / "faq.md",
-    ROOT / "docs" / "public" / "troubleshooting.md",
     ROOT / "docs" / "public" / "limitations.md",
-    ROOT / "docs" / "public" / "public_repository.md",
-    ROOT / "docs" / "public" / "release_checklist.md",
-    ROOT / "docs" / "public" / "why_jshs.md",
     ROOT / "tools" / "README.md",
 )
 
@@ -82,6 +77,7 @@ ACTIVE_AGENT_DOC_NAMES = {
     "AGENT_STRATEGY_BACKTEST_RUNNER.md",
     "CLI_CONTRACT.md",
     "CODEX_ONLY_WORKFLOW.md",
+    "CODEX_PLUGIN.md",
     "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
     "MCP_CONTRACT.md",
     "README.md",
@@ -112,14 +108,9 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         "quickstart.md",
         "strategy_guide.md",
         "data_guide.md",
+        "data_licensing.md",
         "api_reference.md",
-        "benchmark.md",
-        "faq.md",
-        "public_repository.md",
-        "troubleshooting.md",
-        "release_checklist.md",
         "limitations.md",
-        "why_jshs.md",
     ):
         assert name in public_index
 
