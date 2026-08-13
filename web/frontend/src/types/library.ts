@@ -36,6 +36,8 @@ export interface StrategyLibraryItem {
   strategy_semantics?: Record<string, unknown> | null
   strategy_description?: Record<string, unknown> | null
   strategy_limits?: Record<string, unknown> | null
+  execution_rules?: StrategyExecutionRules | null
+  risk_control?: Record<string, unknown> | null
   strategy_type?: string | null
   holding_period?: string | null
   market?: string | null
@@ -43,6 +45,9 @@ export interface StrategyLibraryItem {
   entry?: string | null
   exit?: string | null
   ranking?: string | null
+  use_index_timing?: boolean | null
+  use_board_timing?: boolean | null
+  require_board_member?: boolean | null
   rank?: number | null
   status?: string
   status_label?: string
@@ -80,6 +85,50 @@ export interface StrategyLibraryItem {
   cache_date_source?: string | null
 }
 
+export type StrategyExecutionRule = string | {
+  text?: string
+  all?: StrategyExecutionRule[]
+  any?: StrategyExecutionRule[]
+  none?: StrategyExecutionRule[]
+}
+
+export interface StrategyConditionNode {
+  operator?: 'and' | 'or' | 'not' | string
+  label?: string
+  text?: string
+  children?: StrategyConditionNode[]
+}
+
+export interface StrategyExecutionRules {
+  source?: string | null
+  source_file?: string | null
+  source_sha256?: string | null
+  manifest_file?: string | null
+  source_status?: string | null
+  buy?: StrategyExecutionRule[]
+  sell?: StrategyExecutionRule[]
+  timing?: StrategyExecutionRule[]
+  risk?: StrategyExecutionRule[]
+  ranking?: StrategyExecutionRule[]
+  universe?: StrategyExecutionRule[]
+  data?: StrategyExecutionRule[]
+  dependencies?: StrategyExecutionRule[]
+  diagnostics?: StrategyExecutionRule[]
+  indicators?: StrategyIndicatorDefinition[]
+  condition_tree?: Record<string, StrategyConditionNode | null>
+  source_lines?: Record<string, number[]>
+}
+
+export interface StrategyIndicatorDefinition {
+  name: string
+  purpose?: string
+  formula: string | string[]
+  variables?: string[]
+  parameters?: string[]
+  usage?: string[]
+  notes?: string[]
+}
+
 export interface LibraryCatalogResponse {
   overview: CatalogOverview
   filters: {
@@ -100,9 +149,21 @@ export interface LibraryDetailResponse extends Record<string, unknown> {
   win_rate?: number | null
   trade_count?: number | null
   final_net_value?: number | null
+  execution_rules?: StrategyExecutionRules | null
+  execution_policy?: StrategyExecutionPolicy | null
   catalog_entry?: Record<string, unknown>
   result?: Record<string, unknown>
   extra?: Record<string, unknown>
+}
+
+export interface StrategyExecutionPolicy {
+  signal_available_at?: string | null
+  buy_timing?: string | null
+  sell_timing?: string | null
+  exec_buy_timing?: string | null
+  exec_sell_timing?: string | null
+  shift_t1_sell?: boolean | null
+  allow_intraday?: boolean | null
 }
 
 export interface LibraryMetricsResponse extends Record<string, unknown> {

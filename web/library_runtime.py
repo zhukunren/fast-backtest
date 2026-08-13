@@ -37,7 +37,11 @@ from web.log_service import log_event
 from web.task_states import BACKTEST_PROGRESS
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
-from web.library_catalog import _build_cache_config_signature, list_library
+from web.library_catalog import (
+    _build_cache_config_signature,
+    invalidate_library_catalog_cache,
+    list_library,
+)
 from web.library_curves import _build_benchmark_curves
 from web.library_metadata import (
     LIBRARY_ROOT,
@@ -238,6 +242,7 @@ def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Pa
             _cache_generation_id(meta, run_result),
             materialized,
         )
+        invalidate_library_catalog_cache()
 
 
 def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
@@ -341,6 +346,7 @@ def _write_failure_cache(
             _cache_generation_id(failure_meta),
             materialized,
         )
+        invalidate_library_catalog_cache()
 
 
 def _normalize_library_cache_meta(
@@ -658,6 +664,8 @@ def clear_library_cache(name: str) -> bool:
     if legacy_cache.is_dir():
         shutil.rmtree(legacy_cache, ignore_errors=True)
         removed = True
+    if removed:
+        invalidate_library_catalog_cache()
     return removed
 
 

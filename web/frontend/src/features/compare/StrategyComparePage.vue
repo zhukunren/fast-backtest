@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowUpRight, ExternalLink, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
-import { buildLegacyCompareUrl, hasSeparateLegacyOrigin } from '../../utils/legacy'
 import DataTable from '../../components/DataTable.vue'
 import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem, TableRow } from '../../types/library'
 
@@ -106,8 +105,6 @@ const enhancedCompareRows = computed<TableRow[]>(() => {
     positive_month_ratio: formatPercent(item.positive_month_ratio),
   }))
 })
-const showLegacyCompareLink = computed(() => hasSeparateLegacyOrigin())
-const legacyCompareUrl = computed(() => buildLegacyCompareUrl(comparedNames.value))
 const catalogReturnHref = computed(() => resolveCatalogReturnHref())
 
 function normalizeNames(names: string[]): string[] {
@@ -466,15 +463,6 @@ function formatNumber(value?: number | null, digits = 2): string {
           <button class="secondary-btn" type="button" @click="adjustCompareSelection">
             <SlidersHorizontal :size="16" aria-hidden="true" />调整对比策略
           </button>
-          <a
-            v-if="showLegacyCompareLink"
-            class="secondary-btn"
-            :href="legacyCompareUrl"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <ExternalLink :size="16" aria-hidden="true" />打开旧版对比页
-          </a>
         </div>
       </section>
 

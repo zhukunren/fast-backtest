@@ -34,12 +34,6 @@ _SENSITIVE_CONFIG_TOKENS = frozenset({
     "secret",
     "token",
 })
-LEGACY_ECHARTS_URL = (
-    "https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
-)
-LEGACY_ECHARTS_INTEGRITY = (
-    "sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD"
-)
 
 
 def authorize_sensitive_request():
@@ -192,9 +186,7 @@ def _content_security_policy() -> str:
     image_sources = ["'self'", "data:", "blob:"]
     font_sources = ["'self'", "data:"]
     frontend_mode = str(getattr(g, "web_frontend_mode", "") or "")
-    if frontend_mode == "legacy":
-        script_sources.extend(("'unsafe-inline'", LEGACY_ECHARTS_URL))
-    elif frontend_mode == "dev":
+    if frontend_mode == "dev":
         dev_origin = _normalize_origin(str(os.environ.get("WEB_VUE_DEV_SERVER") or "").strip())
         if dev_origin is not None:
             dev_source = _origin_source(dev_origin)
@@ -242,8 +234,6 @@ def _normalize_origin(value: str) -> tuple[str, str, int | None] | None:
 
 
 __all__ = [
-    "LEGACY_ECHARTS_INTEGRITY",
-    "LEGACY_ECHARTS_URL",
     "SENSITIVE_API_ENDPOINTS",
     "apply_security_response_headers",
     "authorize_sensitive_request",

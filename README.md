@@ -169,8 +169,11 @@ expert `scaffold --profile panel` path only for genuine whole-market
 vectorization or cross-stock computation. Formula-bearing templates and examples
 marked `REFERENCE_ONLY` are regression references, not structures to copy.
 Capabilities, scaffold, fields inspection, and a separate draft check are optional.
-Campaign, promotion, and sealed validation are explicit formal workflows
-documented in `docs/agent/CODEX_ONLY_WORKFLOW.md`.
+Campaign, promotion, and sealed validation are explicit research workflows
+documented in `docs/agent/CODEX_ONLY_WORKFLOW.md`. The current campaign state
+machine binds the entry strategy file and sealed protocol only; it must not be
+treated as full hypothesis freezing until dependency/config/window/data/engine/task
+identity and time-series statistical calibration are implemented.
 Complete-panel author formulas preserve input keys, row count, and original
 OHLCV, and restore deterministic `stock_code`, `trade_date` order. Direct array hooks return immutable row-aligned `FeatureBatch` and
 `SignalBatch` arrays without replacing panel keys or prices. Strategies emit aligned
@@ -452,6 +455,54 @@ canonical financial digest equality, paired wall-time samples, and process-tree
 peak RSS measurements. A dirty-worktree run fails closed and cannot establish a
 baseline. See the refactor plan's section 12 and `tools/README.md` for the full
 protocol.
+
+The SoftwareX paper evaluates the repository's actual Codex-driven rule-strategy
+workflow. A pre-search protocol fixes one historical objective and one mutable
+generated module; Codex repeatedly runs the real backtest and stops at the first
+contract-valid joint pass. The frozen paper strategy contains deterministic
+rules only and makes no future-prediction claim. The completed trace has 22
+valid iterations (21 `Unmet`, one `Passed`), followed by exact final-strategy
+replay, a modeled contract benchmark, internal reference/panel-native
+equivalence and performance pairs, and real-command scaling. These paper
+experiments do not replace the P1-P5 release benchmark or the repository
+authoring gate.
+
+Verify the primary frozen identities:
+
+```powershell
+Get-FileHash -Algorithm SHA256 tools/paper_experiments/protocol_longitudinal_search_20260812.json
+Get-FileHash -Algorithm SHA256 strategy_library/generated/codex_paper_2021_2025_target_search.py
+Get-FileHash -Algorithm SHA256 data/panel_cache/stock_daily.parquet
+```
+
+Replay the frozen first-passage source, rerun the supporting contract and
+performance experiments, and measure the actual backtest command:
+
+```powershell
+python tools/paper_experiments/final_strategy_replay.py `
+  --protocol tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json `
+  --output-dir output/paper_experiments/reproduction/final_strategy_replay_v2
+
+python tools/run_paper_experiments.py contracts `
+  --protocol tools/paper_experiments/protocol_contract_benchmark_20260812.json `
+  --output-dir output/paper_experiments/reproduction/contracts
+
+python tools/run_paper_experiments.py performance `
+  --protocol tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json `
+  --output-dir output/paper_experiments/reproduction/performance
+
+python tools/paper_experiments/real_workflow_scaling.py `
+  --protocol tools/paper_experiments/protocol_real_workflow_scaling_20260812.json `
+  --output-dir output/paper_experiments/reproduction/real_workflow_scaling
+```
+
+The interactive 22-iteration search is audited from its frozen protocol,
+per-iteration records, and complete trace; it is not represented as a single
+unattended reproduction command because each source revision was an adaptive
+Codex research decision. Internal performance claims require exact output
+parity for all 20 pairs in each of seven cases. See
+`docs/paper_submission/supplementary_material.md` for hashes, full results,
+reproduction commands, and limitations.
 
 Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
 schema, benchmark parameters, and complete four-case set to match

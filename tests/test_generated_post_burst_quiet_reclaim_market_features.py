@@ -3,10 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_market_features
 from strategies.spec import get_strategy_spec
 from strategy_library.generated.codex_post_burst_quiet_reclaim import (
     MARKET_FEATURE_SOURCE_COLUMNS,
     Strategy,
+    _compute_panel_signals,
 )
 from tests_support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
 
@@ -44,6 +46,29 @@ def _panel_fixture() -> pd.DataFrame:
 def _ranked_panel() -> tuple[StrategyPanelRun, object]:
     spec = get_strategy_spec(module=Strategy)
     return run_panel_strategy(Strategy(), _panel_fixture(), spec=spec), spec
+
+
+def _pre_signal_frame() -> tuple[pd.DataFrame, object]:
+    spec = get_strategy_spec(module=Strategy)
+    normalized = _panel_fixture().copy()
+    normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip().str.upper()
+    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise").dt.normalize()
+    normalized.sort_values(
+        ["stock_code", "trade_date"],
+        kind="mergesort",
+        inplace=True,
+    )
+    normalized.reset_index(drop=True, inplace=True)
+    panel = PricePanel.from_frame(normalized)
+    store = ColumnStore(panel)
+    strategy = Strategy()
+    store.register_features(strategy.compute_features(PanelView(panel, store)))
+    apply_market_features(panel, store, spec=spec)
+    frame = panel.quote_store(store.columns).to_frame()
+    return frame.sort_values(
+        ["stock_code", "trade_date"],
+        kind="mergesort",
+    ).reset_index(drop=True), spec
 
 
 def test_post_burst_panel_rank_store_produces_declared_features() -> None:
@@ -88,6 +113,30 @@ def test_post_burst_ranked_breadth_matches_panel_features() -> None:
             atol=1e-12,
             equal_nan=True,
         )
+
+
+def test_post_burst_market_scores_are_recomputed_after_injection() -> None:
+    source, _spec = _pre_signal_frame()
+    _buy, _sell, result = _compute_panel_signals(source)
+
+    regime = (
+        1.0 * source["pos_ratio"].clip(lower=0.0, upper=1.0)
+        + 2.2 * source["strong_ratio"].clip(lower=0.0, upper=0.25)
+        + 4.0 * source["limit_ratio"].clip(lower=0.0, upper=0.12)
+        + 4.0 * source["median_ret_5"].clip(lower=-0.08, upper=0.12)
+        + 2.0 * source["median_ret_20"].clip(lower=-0.15, upper=0.25)
+    ).fillna(0.0).to_numpy(dtype=float)
+    expected = np.maximum(
+        source["pbqr_score_xs"].to_numpy(dtype=float) + 0.40 * regime,
+        source["burst_score_xs"].to_numpy(dtype=float) + 0.55 * regime + 1.0,
+    )
+
+    np.testing.assert_allclose(
+        result["score"].to_numpy(dtype=float),
+        np.nan_to_num(expected, nan=-1e9, posinf=-1e9, neginf=-1e9),
+        rtol=1e-12,
+        atol=1e-12,
+    )
 
 
 def test_post_burst_panel_signals_are_deterministic() -> None:

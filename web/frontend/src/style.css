@@ -967,7 +967,7 @@ a {
   }
 }
 
-/* Legacy visual alignment - 蓝白配色 */
+/* Shared visual alignment - 蓝白配色 */
 
 :root {
   --bg: #F8FAFC;

@@ -27,6 +27,7 @@ MAPPINGS = tuple(
             "codex_2021_now_dual_horizon_restart_3x2",
             "codex_2021_now_failed_floor_reclaim_3x2",
             "codex_2021_now_gap_repair_impulse_3x2",
+            "codex_2021_now_growth_acceptance_3x2",
             "codex_2021_now_growth_pullback_rebound_3x2",
             "codex_2021_now_opening_gap_rejection_3x2",
             "codex_2021_now_star_chinext_3x2",

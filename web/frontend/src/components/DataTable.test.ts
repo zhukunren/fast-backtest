@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 import DataTable from './DataTable.vue'
+import { detailTableCellPresentation } from '../features/detail/tradingTablePresentation'
 
 const sortableColumns = [
   { key: 'name', label: '名称', sortable: true, minWidth: 120 },
@@ -173,7 +174,13 @@ describe('DataTable', () => {
       { direction: '', source: '', status: '已取消', reason: '', priceType: '', risk: 'NORMAL', position: false, pnl: Number.NaN },
       { direction: '-', source: '-', status: '未知', reason: '-', priceType: '-', risk: '-', position: '-', pnl: '-' },
     ]
-    const wrapper = mount(DataTable, { props: { columns, rows } })
+    const wrapper = mount(DataTable, {
+      props: {
+        columns,
+        rows,
+        cellPresentation: detailTableCellPresentation,
+      },
+    })
 
     const classes = wrapper.findAll('.trade-tag').map(tag => tag.classes())
     expect(classes).toEqual(expect.arrayContaining([

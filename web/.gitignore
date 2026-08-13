@@ -1,0 +1,4 @@
+# Strategy source snapshots are generated, but execution manifests are part of the web contract.
+!strategy_library/
+!strategy_library/*/
+!strategy_library/*/execution_rules.json

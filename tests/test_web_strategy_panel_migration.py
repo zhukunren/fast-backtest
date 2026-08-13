@@ -133,18 +133,18 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
         )
         capabilities.update(descriptor.requirements.capabilities)
 
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 50
-    assert modes == Counter({"panel": 48, "single": 1, "fixed_rebalance": 1})
+    assert len(ALL_ACTIVE_V1_STRATEGIES) == 52
+    assert modes == Counter({"panel": 50, "single": 1, "fixed_rebalance": 1})
     assert capabilities == Counter(
         {
-            "time_series_rules": 49,
-            "panel_features": 48,
-            "panel_signals": 48,
-            "extra_price_columns": 28,
-            "market_features": 28,
-            "market_breadth": 28,
+            "time_series_rules": 51,
+            "panel_features": 50,
+            "panel_signals": 50,
+            "extra_price_columns": 29,
+            "market_features": 29,
+            "market_breadth": 29,
             "index_timing": 14,
-            "market_rank": 12,
+            "market_rank": 13,
             "board_membership": 1,
             "drawdown_risk": 1,
             "single_signals": 1,

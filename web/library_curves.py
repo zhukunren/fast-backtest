@@ -515,6 +515,8 @@ def get_library_net_value(
     *,
     include_timing: bool = False,
     snapshot: WebCacheSnapshot | None = None,
+    include_benchmark: bool = True,
+    normalize: bool = True,
 ) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_compatible_with_config(name, snapshot=snapshot):
@@ -528,10 +530,11 @@ def get_library_net_value(
         return None
     if not isinstance(payload, dict):
         return None
-    payload = _normalize_net_value_payload(payload)
-    if payload is None:
-        return None
-    enriched = _build_benchmark_curves(payload)
+    if normalize:
+        payload = _normalize_net_value_payload(payload)
+        if payload is None:
+            return None
+    enriched = _build_benchmark_curves(payload) if include_benchmark else {}
     timing = (
         _build_library_timing_payload(name, payload, snapshot=snapshot)
         if include_timing

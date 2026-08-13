@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch, watchEffect } from 'vue'
 import {
   Activity,
   ArrowLeft,
@@ -7,7 +7,6 @@ import {
   Bookmark,
   CalendarDays,
   ChartNoAxesCombined,
-  ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleDollarSign,
@@ -17,13 +16,11 @@ import {
   Play,
   RefreshCw,
   ReceiptText,
-  ShieldCheck,
   TableProperties,
   TriangleAlert,
   WalletCards,
   Zap,
 } from '@lucide/vue'
-import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import {
   fetchLibraryAnalysis,
   fetchLibraryDetail,
@@ -34,10 +31,11 @@ import {
   fetchLibraryTrades,
   libraryReportUrl,
 } from '../../api/library'
-import PanelSummaryCard from '../../components/PanelSummaryCard.vue'
-import DataTable from '../../components/DataTable.vue'
-import CollapsiblePanel from './components/CollapsiblePanel.vue'
-import DetailSectionHeader from './components/DetailSectionHeader.vue'
+import DetailHoldingsSection from './components/DetailHoldingsSection.vue'
+import DetailLedgerSection from './components/DetailLedgerSection.vue'
+import DetailOverviewSection from './components/DetailOverviewSection.vue'
+import DetailPerformanceSection from './components/DetailPerformanceSection.vue'
+import DetailReviewSection from './components/DetailReviewSection.vue'
 import {
   buildEffectiveDailyHoldings,
   buildHoldingsRowsBySlot,
@@ -54,9 +52,54 @@ import {
   normalizeHoldingsSlotFilterValue,
   resolveHoldingsSlotOptions,
 } from './holdingsAggregation'
+import {
+  buildDrawdownTone,
+  buildHoldingStockText,
+  buildReturnTone,
+  buildSampleTone,
+  buildSharpeTone,
+  buildSlotStockListText,
+  buildWinRateTone,
+  extractTimingConditions,
+  formatCurrencyUnit,
+  formatDateForInput,
+  formatDateText,
+  formatDrawdown,
+  formatExecutionTiming,
+  formatHoldingRatio,
+  formatHoldingShares,
+  formatInteger,
+  formatMoney,
+  formatPercent,
+  formatPlainNumber,
+  formatSignedMoney,
+  inferHoldingDays,
+  isRecord,
+  metricQualityClass,
+  metricTrendClass,
+  normalizeDateKey,
+  normalizeDrawdownValue,
+  parseLooseDate,
+  readBoolean,
+  readNumber,
+  readRateValue,
+  readString,
+  scaleMetricProgress,
+} from './detailFormatters'
+import {
+  computeCurveMetrics,
+  sliceNetValuePayload,
+  trimNetValuePayloadEnd,
+  type CurveMetricSnapshot,
+} from './detailMetrics'
+import { useDetailBacktestPolling } from './useDetailBacktestPolling'
+import {
+  DETAIL_PAGE_CONTEXT_KEY,
+  type DetailPageContext,
+  type StrategyTradeWorkflow,
+  type StrategyWorkflowStep,
+} from './detailPageContext'
 import type {
-  BacktestProgress,
-  BacktestRunResult,
   DailyHoldingRow,
   DailyHoldingHistoryRow,
   DailyHoldingsPayload,
@@ -70,15 +113,13 @@ import type {
   NetValuePayload,
   SlotAggregatedHoldingRow,
   StockAggregatedHoldingRow,
+  StrategyConditionNode,
+  StrategyIndicatorDefinition,
   TableRow,
   TradesPayload,
 } from '../../types/library'
 
 const NetValueChartPanel = defineAsyncComponent(() => import('../../components/NetValueChartPanel.vue'))
-const DrawdownChartPanel = defineAsyncComponent(() => import('../../components/DrawdownChartPanel.vue'))
-const ReturnHeatmapPanel = defineAsyncComponent(() => import('../../components/ReturnHeatmapPanel.vue'))
-const HoldingsHeatmapPanel = defineAsyncComponent(() => import('../../components/HoldingsHeatmapPanel.vue'))
-const TradeDistributionPanel = defineAsyncComponent(() => import('../../components/TradeDistributionPanel.vue'))
 
 interface TableColumn {
   key: string
@@ -164,19 +205,304 @@ interface MetricSnapshot {
   avg_holding_days: number | null
 }
 
-interface CurveMetricSnapshot {
-  cum_return: number | null
-  max_drawdown: number | null
-  ann_return: number | null
-  sharpe: number | null
-  ann_volatility: number | null
-  sortino: number | null
-  information_ratio: number | null
+interface StrategyLogicItem {
+  key: 'buy' | 'sell' | 'timing' | 'risk'
+  label: string
+  rules: StrategyConditionNode[]
+  value: string
+  note: string
 }
 
-interface StrategyLogicItem {
+interface StrategyRuleGroup {
+  key: string
   label: string
-  value: string
+  items: string[]
+}
+
+interface StrategyRuleProvenance {
+  label: string
+  status: string
+  statusLabel: string
+  sourceFile: string
+  sourceSha256: string
+}
+
+type StrategyExitKey = 'profit' | 'stop' | 'expiry' | 'signal' | 'other'
+type StrategyExitTone = 'positive' | 'danger' | 'neutral' | 'warning'
+
+const HUMAN_RULE_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/Prioritizes the strongest moderate leader return on each thrust day\.?/gi, '优先选择市场加速日中涨幅适中且领涨强度最高的股票'],
+  [/Prioritizes stronger intraday repair, deeper rejected gaps, and high closes\.?/gi, '优先选择日内修复更强、跳空下探后收回幅度更大且收盘位置更高的股票'],
+  [/Ranks breakout bars by same-day expansion strength\.?/gi, '按突破当日的价格扩张强度排序'],
+  [/Prioritizes same-day leadership after the dual-horizon restart filters\.?/gi, '通过长短周期重启条件后，优先选择当日领涨强度更高的股票'],
+  [/Ranks eligible stocks by same-day moderate leadership strength\.?/gi, '在合格股票中优先选择当日涨幅适中且领涨强度更高的股票'],
+  [/Ranks valid reclaims by same-day recovery strength\.?/gi, '按当日收复强度对合格股票排序'],
+  [/Uses OHLCV and amount only; market breadth and ranks are computed from the daily panel\.?/gi, '仅使用日线开盘价、最高价、最低价、收盘价、成交量和成交额；市场广度与排名按每日横截面计算'],
+  [/Daily cross-sectional acceptance score emphasizing five-day return acceleration, close quality, turnover, breadth, and rank\.?/gi, '按日横向评分，重点比较5日涨幅加速、收盘质量、成交活跃度、市场广度和相对排名'],
+  [/Daily cross-sectional repair score emphasizing intraday recovery, five-day context, breadth, and rank\.?/gi, '按日横向评分，重点比较日内修复、5日走势、市场广度和相对排名'],
+  [/Prioritizes stronger intraday repair, deeper rejected gaps, high close location, and constructive medium-horizon context\.?/gi, '优先选择日内修复更强、跳空下探后收回幅度更大、收盘位置更高且中期走势更健康的股票'],
+  [/idx\[['"]close['"]\]/gi, '指数收盘价'],
+  [/idx\[['"]hp['"]\]/gi, '指数前期高点'],
+  [/idx\[['"]ef['"]\]/gi, '指数短期均线'],
+  [/idx\[['"]es['"]\]/gi, '指数长期均线'],
+  [/STRATEGY_META\.use_index_timing\s*=\s*False/gi, '未启用指数择时'],
+  [/STRATEGY_META\.use_index_timing\s*=\s*True/gi, '已启用指数择时'],
+  [/use_index_timing\s*=\s*False/gi, '未启用指数择时'],
+  [/use_board_timing\s*=\s*False/gi, '未启用板块择时'],
+  [/use_board_timing\s*=\s*True/gi, '已启用板块择时'],
+  [/time_ok\s*=\s*True/gi, '择时通过'],
+  [/time_ok\s*==\s*True/gi, '择时通过'],
+  [/time_ok\s*!=\s*True/gi, '择时未通过'],
+  [/enable_nv\s*=\s*False/gi, '组合净值风控未启用'],
+  [/enable_dd\s*=\s*False/gi, '组合回撤风控未启用'],
+  [/enable_dd\s*=\s*True/gi, '组合回撤风控已启用'],
+  [/candidate_priority/gi, '候选优先级评分'],
+  [/mf_acceptance_score/gi, '市场环境与个股承接评分'],
+  [/score\s*=\s*/gi, '候选评分 = '],
+  [/\bscore\b/gi, '候选评分'],
+  [/\bpbqr_rank\b/gi, '回撤修复排名'],
+  [/\bburst_rank\b/gi, '爆发强度排名'],
+  [/\bpbqr_score\b/gi, '回撤修复评分'],
+  [/\bburst_score\b/gi, '爆发强度评分'],
+  [/\baccept_rank\b/gi, '承接质量排名'],
+  [/\bburst_seed\b/gi, '前期爆发信号'],
+  [/\bseed_lookback\b/gi, '前期爆发回看窗口'],
+  [/STRATEGY_META\.portfolio_num_j\s*\/\s*portfolio_num_i/gi, '策略设定的组合槽位数'],
+  [/\btrade_date\b/gi, '交易日'],
+  [/apply_guardrails/gi, '成交与风险约束'],
+  [/\btime_ok\b/gi, '择时许可'],
+  [/\bOHLCV\b/gi, '开盘价、最高价、最低价、收盘价和成交量'],
+  [/\bamount\b/gi, '成交额'],
+]
+
+function humanizeRuleText(value: string): string {
+  return HUMAN_RULE_REPLACEMENTS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value)
+    .replace(/源码说明\s*[:：]\s*/gi, '排序含义：')
+    .replace(/源码单位/gi, '策略数据单位')
+    .replace(/已静态展开共享函数\s*[:：]\s*[\w.]+/gi, '策略调用的共享计算条件已纳入上述规则')
+    .replace(/指数数据\s*[:：]\s*399006\.SZ/gi, '市场择时使用创业板指')
+    .replace(/源码只生成/gi, '策略仅设置')
+    .replace(/源码明确排除/gi, '策略明确排除')
+    .replace(/部分 PARAMS 使用环境变量覆盖；当前展示按源码默认值解析，实际运行环境变量优先。/gi, '部分参数可由运行环境调整；当前显示的是策略默认参数，实际回测以当次运行记录为准。')
+    .replace(/\s+/g, ' ')
+    .replace(/（\s*/g, '（')
+    .replace(/\s*）/g, '）')
+    .trim()
+}
+
+function humanizeConditionTree(node: StrategyConditionNode): StrategyConditionNode {
+  return {
+    ...node,
+    label: node.label ? humanizeRuleText(node.label) : node.label,
+    text: node.text ? humanizeRuleText(node.text) : node.text,
+    children: node.children?.map(humanizeConditionTree),
+  }
+}
+
+function splitExitRule(rule: string): string[] {
+  const normalized = humanizeRuleText(rule)
+    .replace(/^[（(\s]+/, '')
+    .replace(/[）)\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!normalized) return []
+  if (/(?:没有|未设置|无).*(?:止盈|止损)/.test(normalized)) return [normalized]
+  const markerPattern = /(持仓到期|止盈|止损|修复失败)\s*：?/g
+  const markers = Array.from(normalized.matchAll(markerPattern))
+  let pieces: string[]
+  if (markers.length > 1) {
+    pieces = markers.map((marker, index) => normalized
+      .slice(marker.index || 0, markers[index + 1]?.index ?? normalized.length)
+      .replace(/[）)]*\s*或\s*$/, '')
+      .trim())
+  } else {
+    pieces = normalized.split(/[）)]?\s*(?:或|；|;|\|\|)\s*[（(]?/g)
+  }
+  pieces = pieces.map(item => item.trim().replace(/^任一满足：?/, '').trim()).filter(Boolean)
+  return Array.from(new Set(pieces))
+}
+
+function classifyExitRule(rule: string): StrategyExitKey {
+  if (/(?:没有|未设置|无).*(?:止盈|止损)/i.test(rule)) return 'other'
+  if (/到期|持有满|第\s*\d+\s*个交易日|持仓期限/i.test(rule)) return 'expiry'
+  if (/止盈|收益\s*[≥>]|涨幅|利润兑现|RSI\s*\(\s*\d+\s*\)\s*[≥>]|RSI.*升至/i.test(rule)) return 'profit'
+  if (/止损|收益\s*[≤<]\s*-|跌幅|跌破|破坏|失败|低于前一冲击日最低价|收盘价?\s*[<≤].*(?:EMA|均线)/i.test(rule)) return 'stop'
+  if (/卖出|退出|信号|均线/i.test(rule)) return 'signal'
+  return 'other'
+}
+
+function ruleGroupLabel(key: StrategyExitKey): string {
+  return ({
+    profit: '止盈 / 获利了结',
+    stop: '止损 / 趋势破坏',
+    expiry: '到期退出',
+    signal: '信号失效退出',
+    other: '其他退出条件',
+  })[key]
+}
+
+function ruleGroupTone(key: StrategyExitKey): StrategyExitTone {
+  const tones: Record<StrategyExitKey, StrategyExitTone> = {
+    profit: 'positive',
+    stop: 'danger',
+    expiry: 'warning',
+    signal: 'neutral',
+    other: 'neutral',
+  }
+  return tones[key]
+}
+
+function translateTimingRule(text: string): string {
+  return humanizeRuleText(text)
+    .replace(/未启用指数择时\s*\([^)]*\)/gi, '未启用指数择时')
+    .replace(/未启用独立板块择时\s*\([^)]*\)/gi, '未启用板块择时')
+}
+
+function conditionNodeTexts(node: StrategyConditionNode): string[] {
+  const ownText = node.text ? [humanizeRuleText(node.text)] : []
+  const childText = node.children?.flatMap(conditionNodeTexts) || []
+  return [...ownText, ...childText].filter(Boolean)
+}
+
+function resolveExecutionPolicy(payload: LibraryDetailResponse | null): Record<string, unknown> {
+  const data = payload && typeof payload === 'object' ? payload : {}
+  const extra = isRecord(data.extra) ? data.extra : {}
+  const candidates = [
+    data.execution_policy,
+    extra.execution_policy,
+    data.cache_config && isRecord(data.cache_config) ? data.cache_config.execution_policy : null,
+  ]
+  return candidates.find(candidate => isRecord(candidate)) as Record<string, unknown> || {}
+}
+
+function uniqueNonEmpty(values: string[]): string[] {
+  return Array.from(new Set(values.map(value => value.trim()).filter(Boolean)))
+}
+
+function indicatorTextList(value: unknown): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : []
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+function readStrategyIndicators(value: unknown): StrategyIndicatorDefinition[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => {
+    if (!isRecord(item)) return []
+    const name = readString(item.name)
+    const formula = indicatorTextList(item.formula)
+    if (!name || !formula.length) return []
+    return [{
+      name,
+      purpose: readString(item.purpose) || undefined,
+      formula,
+      variables: indicatorTextList(item.variables),
+      parameters: indicatorTextList(item.parameters),
+      usage: indicatorTextList(item.usage),
+      notes: indicatorTextList(item.notes),
+    }]
+  })
+}
+
+function describePositionText(value: string): string {
+  const normalized = value.trim()
+  const match = normalized.match(/^(\d+)\s*[*x×]\s*(\d+)$/i)
+  if (!match) return normalized
+  const first = Number(match[1])
+  const second = Number(match[2])
+  return `${first} × ${second}，共 ${first * second} 个持仓槽位`
+}
+
+const readStringList = (value: unknown): string[] => (
+  Array.isArray(value)
+    ? value.flatMap(item => readStringList(item)).filter(Boolean)
+    : typeof value === 'string'
+      ? [value.replace(/\s+/g, ' ').trim()].filter(Boolean)
+      : isRecord(value)
+        ? typeof value.text === 'string'
+          ? readStringList(value.text)
+          : [
+              Object.prototype.hasOwnProperty.call(value, 'all')
+                ? `同时满足：${readStringList(value.all).join('；')}`
+                : '',
+              Object.prototype.hasOwnProperty.call(value, 'any')
+                ? `任一满足：${readStringList(value.any).join('；')}`
+                : '',
+              Object.prototype.hasOwnProperty.call(value, 'none')
+                ? `均不满足：${readStringList(value.none).join('；')}`
+                : '',
+            ].filter(Boolean)
+        : []
+)
+
+const conditionOperator = (value: unknown): 'and' | 'or' | 'not' | '' => {
+  const normalized = readString(value).toLowerCase()
+  if (normalized === 'all' || normalized === 'and') return 'and'
+  if (normalized === 'any' || normalized === 'or') return 'or'
+  if (normalized === 'none' || normalized === 'not') return 'not'
+  return ''
+}
+
+function readConditionNodes(value: unknown): StrategyConditionNode[] {
+  if (typeof value === 'string') {
+    const text = value.replace(/\s+/g, ' ').trim()
+    return text ? [{ text }] : []
+  }
+  if (Array.isArray(value)) return value.flatMap(item => readConditionNodes(item))
+  if (!isRecord(value)) return []
+
+  const text = readString(value.text)
+  const children = Array.isArray(value.children)
+    ? readConditionNodes(value.children)
+    : []
+  const explicitOperator = conditionOperator(value.operator)
+  if (explicitOperator && children.length) {
+    return [{
+      operator: explicitOperator,
+      label: readString(value.label) || undefined,
+      text: text || undefined,
+      children,
+    }]
+  }
+
+  for (const [key, operator] of [['all', 'and'], ['any', 'or'], ['none', 'not']] as const) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      const nested = readConditionNodes(value[key])
+      if (nested.length) return [{ operator, children: nested }]
+    }
+  }
+
+  return text ? [{ text }] : []
+}
+
+function conditionLeaves(items: string[]): StrategyConditionNode[] {
+  return items.map(text => ({ text }))
+}
+
+function collapseConditionNode(node: StrategyConditionNode): StrategyConditionNode {
+  const children = (node.children || []).map(collapseConditionNode)
+  if (node.operator === 'and' || node.operator === 'or') {
+    const flattened = children.flatMap(child => (
+      child.operator === node.operator
+        && !child.text
+        && (!child.label || child.label === node.label)
+        ? child.children || []
+        : [child]
+    ))
+    return { ...node, children: flattened }
+  }
+  return { ...node, children }
+}
+
+function resolveExecutionRules(payload: LibraryDetailResponse | null): Record<string, unknown> {
+  const data = payload && typeof payload === 'object' ? payload : {}
+  const catalogEntry = isRecord(data.catalog_entry) ? data.catalog_entry : {}
+  const extra = isRecord(data.extra) ? data.extra : {}
+  const candidates = [data.execution_rules, catalogEntry.execution_rules, extra.execution_rules]
+  return candidates.find(candidate => isRecord(candidate)) as Record<string, unknown> || {}
 }
 
 interface SectionNavigationIntent {
@@ -198,6 +524,7 @@ interface ScrollToSectionOptions {
 
 type DetailSectionId = 'overview' | 'performance' | 'holdings' | 'review' | 'details'
 type DetailSubsectionId =
+  | 'overview/rules'
   | 'performance/distribution'
   | 'performance/risk'
   | 'performance/cycles'
@@ -233,6 +560,7 @@ const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
 ]
 
 const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
+  { id: 'overview/rules', sectionId: 'overview', label: '执行条件', anchorId: 'overview-rules' },
   { id: 'performance/distribution', sectionId: 'performance', label: '回撤与分布', anchorId: 'performance-distribution' },
   { id: 'performance/risk', sectionId: 'performance', label: '风险研究', anchorId: 'performance-risk', expandPanels: ['advancedMetrics'] },
   { id: 'performance/cycles', sectionId: 'performance', label: '周期与市场', anchorId: 'performance-cycles', expandPanels: ['returnHeatmap'] },
@@ -254,7 +582,6 @@ const DETAIL_RANGE_OPTIONS: ReadonlyArray<DetailRangeOption> = [
   { value: 'all', label: '全部', days: null },
 ]
 
-const TRADING_DAYS_PER_YEAR = 250
 const LEDGER_PAGE_SIZE = 50
 
 const DEFAULT_EXPANDED_PANELS: Record<DetailPanelId, boolean> = {
@@ -392,19 +719,11 @@ const compactNavigation = ref(false)
 const expandedPanels = ref<Record<DetailPanelId, boolean>>({ ...DEFAULT_EXPANDED_PANELS })
 const detailViewMode = ref<DetailViewMode>('simple')
 const activeRange = ref<DetailRangeId>('all')
-const backtestActionPending = ref(false)
-const backtestActionMessage = ref('')
 const supportingDataLoading = ref(false)
 const supportingDataError = ref('')
 const reviewDataLoading = ref(false)
 const reviewDataError = ref('')
 const coreDataWarning = ref('')
-let detailBacktestPollTimer: number | null = null
-let detailBacktestStatusRequestPending = false
-let detailBacktestTrackingActive = false
-let trackedDetailBacktestTaskId = ''
-const handledDetailBacktestResultKeys = new Set<string>()
-const loadedDetailBacktestResultKeys = new Set<string>()
 let scrollSpyFrame: number | null = null
 let sectionNavigationIntent: SectionNavigationIntent | null = null
 let pendingHashTarget: DetailNavigationTarget | null = null
@@ -417,6 +736,17 @@ let holdingHistorySearchTimer: number | null = null
 let contextQueryReady = false
 
 let loadToken = 0
+
+const {
+  backtestActionPending,
+  backtestActionMessage,
+  rerunCurrentStrategy,
+  reset: resetBacktestTracking,
+} = useDetailBacktestPolling({
+  name: () => props.name,
+  loadPage,
+  hasError: () => Boolean(error.value),
+})
 
 const entry = computed<DetailEntryView>(() => mergeDetailEntry(detail.value, props.name))
 const cacheActualEndDate = computed(() => {
@@ -670,9 +1000,14 @@ const strategyFrequencyText = computed(() => {
 })
 const strategyDescription = computed(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  return readString(catalogEntry.buy_logic)
-    || readString(catalogEntry.summary)
-    || '当前策略尚未提供研究摘要。'
+  const buyLogic = readString(catalogEntry.buy_logic)
+  const buyOverview = buyLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
+  const sellLogic = readString(catalogEntry.sell_logic)
+  const sellOverview = sellLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
+  if (buyOverview && sellOverview) return `${buyOverview}。退出上，${sellOverview.replace(/[。；]+$/, '')}。`
+  return buyOverview
+    || readString(catalogEntry.summary).split(/；(?:卖出条件|仓位|风格)[:：]/)[0].replace(/^买入条件[:：]/, '').trim()
+    || '当前策略尚未提供交易概览。'
 })
 const strategyCacheLabel = computed(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
@@ -752,27 +1087,358 @@ const strategyLogicItems = computed<StrategyLogicItem[]>(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
   const description = isRecord(catalogEntry.strategy_description) ? catalogEntry.strategy_description : {}
   const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
+  const riskControl = isRecord(catalogEntry.risk_control) ? catalogEntry.risk_control : {}
+  const executionRules = resolveExecutionRules(detail.value)
+  const buyRules = readStringList(executionRules.buy).map(humanizeRuleText)
+  const sellRules = readStringList(executionRules.sell).map(humanizeRuleText)
+  const timingRules = readStringList(executionRules.timing).map(translateTimingRule)
+  const executionRiskRules = readStringList(executionRules.risk).map(humanizeRuleText)
+  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
+  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
+  const dataRules = readStringList(executionRules.data).map(humanizeRuleText)
+  const dependencyRules = readStringList(executionRules.dependencies).map(humanizeRuleText)
+  const diagnosticRules = readStringList(executionRules.diagnostics).map(humanizeRuleText)
+  const conditionTree = isRecord(executionRules.condition_tree) ? executionRules.condition_tree : {}
+  const readConditions = (key: string, fallback: unknown): StrategyConditionNode[] => (
+    readConditionNodes(conditionTree[key] ?? fallback)
+      .map(collapseConditionNode)
+      .map(humanizeConditionTree)
+  )
+  const buyConditionTree = readConditions('buy', executionRules.buy)
+  const sellConditionTree = readConditions('sell', executionRules.sell)
+  const timingConditionTree = readConditions('timing', executionRules.timing)
+  const riskConditionTree = readConditions('risk', executionRules.risk)
+  const hasSourceRules = [
+    buyRules,
+    sellRules,
+    timingRules,
+    executionRiskRules,
+    rankingRules,
+    universeRules,
+    dataRules,
+    dependencyRules,
+    diagnosticRules,
+  ].some(items => items.length > 0)
+  const cacheConfig = isRecord(detail.value?.cache_config) ? detail.value.cache_config : {}
+  const staticConfig = isRecord(cacheConfig.static) ? cacheConfig.static : {}
+  const runConfig = isRecord(staticConfig.run) ? staticConfig.run : {}
+  const executionPolicy = resolveExecutionPolicy(detail.value)
+  const buyTimingValue = readString(executionPolicy.buy_timing)
+    || readString(executionPolicy.exec_buy_timing)
+    || readString(runConfig.exec_buy_timing)
+  const sellTimingValue = readString(executionPolicy.sell_timing)
+    || readString(executionPolicy.exec_sell_timing)
+    || readString(runConfig.exec_sell_timing)
   const positionText = readString(catalogEntry.position_text)
   const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
-  const structure = [positionText ? `组合 ${positionText}` : '', holdingPeriod ? `持有 ${holdingPeriod}` : '']
-    .filter(Boolean)
-    .join(' · ')
+  const buyFallback = readString(catalogEntry.buy_logic)
+    || readString(catalogEntry.entry)
+    || readString(description.entry)
+    || '按策略评分排序后买入符合条件的候选股。'
+  const sellFallback = readString(catalogEntry.sell_logic)
+    || readString(catalogEntry.exit)
+    || readString(description.exit)
+    || '出现策略卖出信号后调仓离场。'
+  const buyLogic = buyRules.length ? buyRules.join('；') : humanizeRuleText(buyFallback)
+  const sellLogic = sellRules.length ? sellRules.join('；') : humanizeRuleText(sellFallback)
+  const ruleSource = readString(executionRules.source)
+  const sourceStatus = readString(executionRules.source_status)
+  const sourceLabel = ruleSource === 'manifest'
+    ? '策略随附的完整规则清单'
+    : ruleSource === 'static_ast' ? '根据当前策略自动整理的规则' : '策略摘要'
+  const sourceNote = hasSourceRules
+    ? `来自${sourceLabel}${sourceStatus === 'stale' ? '；规则可能不是当前版本' : ''}`
+    : ''
+  const buyNote = [
+    sourceNote,
+  ].filter(Boolean).join(' · ')
+  const sellNote = [
+    sourceNote,
+  ].filter(Boolean).join(' · ')
+
+  const useIndexTiming = readBoolean(catalogEntry.use_index_timing) === true
+  const useBoardTiming = readBoolean(catalogEntry.use_board_timing) === true
+  const timingPayload = isRecord(netValue.value?.timing) ? netValue.value.timing : {}
+  const timingClauses = extractTimingConditions([
+    buyLogic,
+    readString(semantics.core_signal),
+  ])
+  const timingScope = [
+    useIndexTiming ? `指数（${benchmarkDisplayText.value}）` : '',
+    useBoardTiming ? '板块指数' : '',
+  ].filter(Boolean).join(' + ')
+  const timingDisabledByRule = timingRules.some(item => /未启用|false|disabled/i.test(item))
+  const timingEnabled = !timingDisabledByRule && (
+    timingRules.length > 0
+    || useIndexTiming
+    || useBoardTiming
+    || readBoolean(timingPayload.enabled) === true
+  )
+  const timingValue = timingEnabled
+    ? `${timingScope || '市场'}择时开启：${timingRules.join('；') || timingClauses[0] || '仅在择时许可通过的交易日允许新增仓位'}；择时不通过时暂停买入。`
+    : timingRules.length
+      ? timingRules.join('；')
+      : '未启用独立指数/板块择时：仅当个股买入条件与组合筛选同时通过时新增仓位。'
+  const timingSummary = isRecord(timingPayload.summary) ? timingPayload.summary : {}
+  const timingStats = [
+    readNumber(timingSummary.ok_days) != null ? `允许开仓 ${formatInteger(timingSummary.ok_days)} 天` : '',
+    readNumber(timingSummary.blocked_days) != null ? `禁止开仓 ${formatInteger(timingSummary.blocked_days)} 天` : '',
+  ].filter(Boolean).join('，')
+  const executionNote = [
+    `执行时点：买入${formatExecutionTiming(buyTimingValue, 'buy')}；卖出${formatExecutionTiming(sellTimingValue, 'sell')}。`,
+    timingStats ? `回测统计：${timingStats}。` : '',
+    timingRules.length ? sourceNote : '',
+  ].filter(Boolean).join(' · ')
+
+  const enableNv = readBoolean(riskControl.enable_nv) === true
+  const enableDd = readBoolean(riskControl.enable_dd) === true
+  const riskParts: string[] = []
+  if (enableNv) {
+    const warn = formatPercent(riskControl.nv_warn)
+    const danger = formatPercent(riskControl.nv_danger)
+    const clear = formatPercent(riskControl.nv_clear)
+    riskParts.push(`净值风控：净值≤${warn}预警，≤${danger}危险，≤${clear}清仓/禁止开仓`)
+  }
+  if (enableDd) {
+    const warn = formatPercent(riskControl.warn_dd)
+    const danger = formatPercent(riskControl.danger_dd)
+    const lock = formatPercent(riskControl.lock_dd)
+    riskParts.push(`回撤风控：回撤≤${warn}预警，≤${danger}危险，≤${lock}锁定新增仓位`)
+  }
+  const riskValue = riskParts.length
+    ? riskParts.join('；') + '。'
+    : executionRiskRules.length
+      ? `价格与组合风控：${executionRiskRules.join('；')}`
+    : `未启用组合净值/回撤自动降仓；价格风险与卖出规则联动：${sellLogic}`
+  const riskNote = [
+    positionText ? `仓位上限：${positionText}` : '',
+    holdingPeriod ? `持仓期限：${holdingPeriod}` : '',
+    enableNv || enableDd ? '触发事件会在成交账单中标记为风控调仓' : '实际风控/调仓事件可在成交账单核对',
+  ].filter(Boolean).join(' · ')
 
   return [
     {
-      label: '买入逻辑',
-      value: readString(catalogEntry.buy_logic) || readString(catalogEntry.entry) || readString(description.entry),
+      key: 'buy',
+      label: '买入条件',
+      rules: buyConditionTree.length ? buyConditionTree : buyRules.length ? conditionLeaves(buyRules) : conditionLeaves([buyFallback]),
+      value: buyLogic,
+      note: buyNote,
     },
     {
-      label: '卖出逻辑',
-      value: readString(catalogEntry.sell_logic) || readString(catalogEntry.exit) || readString(description.exit),
+      key: 'sell',
+      label: '卖出条件',
+      rules: sellConditionTree.length ? sellConditionTree : sellRules.length ? conditionLeaves(sellRules) : conditionLeaves([sellFallback]),
+      value: sellLogic,
+      note: sellNote,
     },
     {
-      label: '持仓结构',
-      value: structure,
+      key: 'timing',
+      label: '择时条件',
+      rules: timingConditionTree.length ? timingConditionTree : timingRules.length ? conditionLeaves(timingRules) : conditionLeaves([timingValue]),
+      value: timingValue,
+      note: executionNote,
     },
-  ].filter(item => item.value)
+    {
+      key: 'risk',
+      label: '风控条件',
+      rules: riskConditionTree.length
+        ? riskConditionTree
+        : executionRiskRules.length
+          ? conditionLeaves(executionRiskRules)
+        : riskParts.length
+          ? conditionLeaves(riskParts)
+          : conditionLeaves([riskValue]),
+      value: riskValue,
+      note: riskNote || '组合仓位按策略配置执行。',
+    },
+  ]
 })
+
+const strategyTradeWorkflow = computed<StrategyTradeWorkflow>(() => {
+  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
+  const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
+  const executionRules = resolveExecutionRules(detail.value)
+  const buyRules = readStringList(executionRules.buy).map(humanizeRuleText)
+  const sellRules = readStringList(executionRules.sell).map(humanizeRuleText)
+  const buyTree = strategyLogicItems.value.find(item => item.key === 'buy')?.rules || []
+  const sellTree = strategyLogicItems.value.find(item => item.key === 'sell')?.rules || []
+  const timingItem = strategyLogicItems.value.find(item => item.key === 'timing')
+  const riskItem = strategyLogicItems.value.find(item => item.key === 'risk')
+  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
+  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
+  const positionText = readString(catalogEntry.position_text)
+  const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
+  const executionPolicy = resolveExecutionPolicy(detail.value)
+  const config = isRecord(detail.value?.config) ? detail.value.config : {}
+  const runConfig = isRecord(config.run) ? config.run : {}
+  const portfolioConfig = isRecord(config.portfolio) ? config.portfolio : {}
+  const costConfig = isRecord(config.transaction_cost) ? config.transaction_cost : {}
+  const tradeConstraints = isRecord(config.trade_constraints) ? config.trade_constraints : {}
+  const signalAvailableAt = (
+    readString(executionPolicy.signal_available_at)
+    || readString(runConfig.signal_available_at)
+  ).toLowerCase()
+  const buyTiming = formatExecutionTiming(
+    readString(executionPolicy.buy_timing) || readString(executionPolicy.exec_buy_timing),
+    'buy',
+  )
+  const sellTiming = formatExecutionTiming(
+    readString(executionPolicy.sell_timing) || readString(executionPolicy.exec_sell_timing),
+    'sell',
+  )
+  const signalTiming = signalAvailableAt === 'after_close'
+    ? '收盘后计算信号'
+    : signalAvailableAt
+      ? `信号可用时间：${humanizeRuleText(signalAvailableAt)}`
+      : '信号计算时点未在回测记录中提供'
+
+  const buyItems = uniqueNonEmpty([
+    buyRules.length || buyTree.length ? '按下方“完整条件与阈值”逐项检查买入信号' : '当前规则清单未提供详细买入阈值',
+    buyTree.some(node => node.operator === 'or' || node.children?.some(child => child.operator === 'or'))
+      ? '存在多套入场路径，满足其中任意一套即可进入候选'
+      : '买入条件同时成立后进入候选',
+  ])
+  const rankingItems = uniqueNonEmpty([
+    universeRules.length ? `股票池：${universeRules.join('；')}` : '',
+    rankingRules.length ? `排序：${rankingRules.join('；')}` : '',
+    positionText && positionText !== '-' ? `组合仓位：${describePositionText(positionText)}（按策略配置分配）` : '',
+    holdingPeriod ? `预期持仓期限：${holdingPeriod}` : '',
+  ])
+  const executionAssumptions = uniqueNonEmpty([
+    readBoolean(executionPolicy.shift_t1_sell) === true || readBoolean(runConfig.exec_shift_t1) === true
+      ? '卖出遵守 T+1：当日买入的股票不能当日卖出'
+      : '',
+    readBoolean(tradeConstraints.enable_limit) === true
+      ? `考虑涨跌停不可成交；阈值约为涨停 ${formatPercent(tradeConstraints.limit_up_pct)}、跌停 ${formatPercent(tradeConstraints.limit_down_pct)}`
+      : '',
+    readBoolean(costConfig.enable) === true
+      ? `交易成本：佣金 ${formatPercent(costConfig.commission_rate)}（最低 ${formatMoney(costConfig.min_commission)}），卖出印花税 ${formatPercent(costConfig.stamp_duty_rate)}，滑点 ${formatPlainNumber(costConfig.slippage_bps, 1)} 个基点`
+      : '',
+    readNumber(portfolioConfig.max_single_position_pct) != null
+      ? `单只股票上限 ${formatPercent(portfolioConfig.max_single_position_pct)}`
+      : '',
+    readNumber(portfolioConfig.cash_buffer_pct) != null
+      ? `现金预留 ${formatPercent(portfolioConfig.cash_buffer_pct)}`
+      : '',
+    readNumber(portfolioConfig.lot_size) != null
+      ? `按 ${formatInteger(portfolioConfig.lot_size)} 股整数手成交`
+      : '',
+  ])
+
+  const rawExitRules = uniqueNonEmpty([...sellRules, ...sellTree.flatMap(conditionNodeTexts)])
+  const exitGroupsByKey = new Map<StrategyExitKey, string[]>()
+  for (const rawRule of rawExitRules.length ? rawExitRules : ['卖出条件未在规则文件中提供，请以成交账单为准']) {
+    for (const piece of splitExitRule(rawRule)) {
+      const key = classifyExitRule(piece)
+      exitGroupsByKey.set(key, [...(exitGroupsByKey.get(key) || []), piece])
+    }
+  }
+  const exitOrder: StrategyExitKey[] = ['profit', 'stop', 'expiry', 'signal', 'other']
+  const exitGroups = exitOrder
+    .map(key => ({
+      key,
+      label: ruleGroupLabel(key),
+      tone: ruleGroupTone(key),
+      items: uniqueNonEmpty(exitGroupsByKey.get(key) || []),
+    }))
+    .filter(group => group.items.length)
+
+  const sellOperator = sellTree[0]?.operator
+  const priorityNote = sellOperator === 'and'
+    ? '卖出条件以“同时满足”为准：同组条件全部成立才触发退出。'
+    : sellOperator === 'or' || rawExitRules.some(rule => /或/.test(rule))
+      ? '卖出条件以“任一满足即退出”为准；同日多个条件同时触发时，以实际成交账单记录为准。'
+      : '条件之间的“同时满足 / 任一满足”以完整条件树为准；实际成交结果以订单流水为准。'
+
+  const steps: StrategyWorkflowStep[] = [
+    { key: 'observe', number: 1, label: '观察信号', title: '先确认数据和市场许可', items: [signalTiming, timingItem?.value || '先通过市场择时，再继续筛选个股。'] },
+    { key: 'buy', number: 2, label: '形成买入候选', title: '个股条件按“同时 / 任一”关系判断', items: buyItems },
+    { key: 'rank', number: 3, label: '排序与分配', title: '候选通过后再决定买哪些、买多少', items: rankingItems.length ? rankingItems : ['排序与组合容量未在当前规则文件中提供。'] },
+    { key: 'execute', number: 4, label: '执行订单', title: '按回测成交口径落单', items: [`买入：${buyTiming}`, `卖出：${sellTiming}`, ...executionAssumptions, riskItem?.note || '实际成交以订单流水为准。'] },
+    { key: 'exit', number: 5, label: '持仓与退出', title: '触发退出条件后检查成交', items: [priorityNote] },
+  ]
+
+  return { steps, exitGroups, priorityNote }
+})
+
+const strategyIndicators = computed<StrategyIndicatorDefinition[]>(() => {
+  const executionRules = resolveExecutionRules(detail.value)
+  return readStrategyIndicators(executionRules.indicators)
+})
+
+const executionConstraintGroups = computed<StrategyRuleGroup[]>(() => {
+  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
+  const description = isRecord(catalogEntry.strategy_description) ? catalogEntry.strategy_description : {}
+  const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
+  const executionRules = resolveExecutionRules(detail.value)
+  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
+  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
+  const dataRules = readStringList(executionRules.data).map(humanizeRuleText)
+  const dependencyRules = readStringList(executionRules.dependencies).map(humanizeRuleText)
+  const diagnosticRules = readStringList(executionRules.diagnostics).map(humanizeRuleText)
+  const positionText = readString(catalogEntry.position_text)
+  const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
+  const universe = readString(catalogEntry.market) || readString(semantics.market) || '策略股票池'
+  const ranking = readString(catalogEntry.ranking) || readString(description.ranking)
+  const cacheConfig = isRecord(detail.value?.cache_config) ? detail.value.cache_config : {}
+  const staticConfig = isRecord(cacheConfig.static) ? cacheConfig.static : {}
+  const runConfig = isRecord(staticConfig.run) ? staticConfig.run : {}
+  const executionPolicy = resolveExecutionPolicy(detail.value)
+  const buyTimingValue = readString(executionPolicy.buy_timing)
+    || readString(executionPolicy.exec_buy_timing)
+    || readString(runConfig.exec_buy_timing)
+  const sellTimingValue = readString(executionPolicy.sell_timing)
+    || readString(executionPolicy.exec_sell_timing)
+    || readString(runConfig.exec_sell_timing)
+  const timingRules = readStringList(executionRules.timing).map(translateTimingRule)
+  const groups: StrategyRuleGroup[] = []
+
+  const addGroup = (key: string, label: string, items: string[]) => {
+    const normalized = items.map(item => item.trim()).filter(Boolean)
+    if (normalized.length) groups.push({ key, label, items: normalized })
+  }
+
+  addGroup('universe', '股票池', universeRules.length ? universeRules : [universe])
+  addGroup('ranking', '候选排序', rankingRules.length ? rankingRules : ranking ? [ranking] : [])
+  addGroup('portfolio', '组合与执行', [
+    positionText ? `组合约束：${positionText}` : '',
+    holdingPeriod ? `持仓期限：${holdingPeriod}` : '',
+    rankingRules.length || ranking ? '卖出后按同一排序规则补位' : '',
+    `执行时点：买入${formatExecutionTiming(buyTimingValue, 'buy')}；卖出${formatExecutionTiming(sellTimingValue, 'sell')}`,
+  ])
+  addGroup('timing', '择时开关', timingRules.length
+    ? timingRules
+    : ['未启用独立指数/板块择时：仅当个股买入条件与组合筛选同时通过时新增仓位。'])
+  addGroup('data', '所需行情数据', dataRules)
+  addGroup('dependencies', '计算说明', dependencyRules)
+  addGroup('diagnostics', '需注意', diagnosticRules)
+  return groups
+})
+
+const strategyRuleProvenance = computed<StrategyRuleProvenance>(() => {
+  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
+  const executionRules = resolveExecutionRules(detail.value)
+  const source = readString(executionRules.source)
+  const status = readString(executionRules.source_status) || (source ? 'unverified' : 'fallback')
+  const statusLabels: Record<string, string> = {
+    verified: '规则与当前策略版本一致',
+    stale: '规则可能不是当前策略版本',
+    unverified: '规则版本尚未自动核对',
+    unavailable: '暂时无法核对规则版本',
+    fallback: '仅有策略摘要，未提供完整规则清单',
+  }
+  const label = source === 'manifest'
+    ? '策略随附的完整规则清单'
+    : source === 'static_ast' ? '根据当前策略自动整理' : '策略摘要'
+  return {
+    label,
+    status,
+    statusLabel: statusLabels[status] || status,
+    sourceFile: readString(executionRules.source_file) || readString(catalogEntry.source_file) || '-',
+    sourceSha256: readString(executionRules.source_sha256) || readString(catalogEntry.source_sha256) || '',
+  }
+})
+
 const researchScore = computed(() => analysis.value?.score ?? null)
 const researchScoreClass = computed(() => {
   const score = readNumber(researchScore.value?.value)
@@ -1485,370 +2151,9 @@ async function openAllExecutionRecords() {
   await scrollToSubsection('details/executions', { focus: false, intent: 'explicit' })
 }
 
-async function rerunCurrentStrategy() {
-  if (backtestActionPending.value) return
-  backtestActionPending.value = true
-  backtestActionMessage.value = ''
-  let accepted = false
-  try {
-    const response = await startBacktestRun({ names: [props.name] })
-    if (response.ok) {
-      accepted = true
-      beginDetailBacktestTracking(response.data?.progress)
-      backtestActionMessage.value = '回测任务已提交，正在等待执行结果。'
-      ensureDetailBacktestPolling()
-      await pollDetailBacktestStatus()
-      return
-    }
-    if (response.status === 409 && response.data?.progress) {
-      accepted = true
-      const progress = response.data.progress
-      beginDetailBacktestTracking(progress)
-      const current = String(progress.current || '').trim()
-      backtestActionMessage.value = current
-        ? `已有回测任务在运行，正在跟踪：${current}`
-        : '已有回测任务在运行，正在跟踪任务进度。'
-      ensureDetailBacktestPolling()
-      await pollDetailBacktestStatus()
-      return
-    }
-    if (response.status === 409) {
-      backtestActionMessage.value = '已有回测任务在运行，但未返回可跟踪的任务进度。'
-      return
-    }
-    backtestActionMessage.value = response.data?.error ? `启动失败：${response.data.error}` : '启动回测失败，请稍后重试。'
-  } catch (err) {
-    backtestActionMessage.value = err instanceof Error ? `启动失败：${err.message}` : '启动回测失败，请稍后重试。'
-  } finally {
-    if (!accepted) backtestActionPending.value = false
-  }
-}
-
 function retrySupportingData() {
   void loadSupportingData(loadToken)
   if (activeSection.value === 'review') void loadReviewData(loadToken)
-}
-
-function ensureDetailBacktestPolling() {
-  if (detailBacktestPollTimer != null) return
-  detailBacktestPollTimer = window.setInterval(() => {
-    void pollDetailBacktestStatus()
-  }, 2000)
-}
-
-function stopDetailBacktestPolling() {
-  if (detailBacktestPollTimer == null) return
-  window.clearInterval(detailBacktestPollTimer)
-  detailBacktestPollTimer = null
-}
-
-function isFailedBacktestResult(result: BacktestRunResult): boolean {
-  const status = String(result.status || '').trim().toLowerCase()
-  return status === 'failed' || status === 'config_failed' || status.includes('failed') || Boolean(String(result.error || '').trim())
-}
-
-function isSuccessfulBacktestResult(result: BacktestRunResult): boolean {
-  const status = String(result.status || '').trim().toLowerCase()
-  return status === 'completed' || status === 'cached' || status === 'no_signal'
-}
-
-function detailBacktestResultKey(result: BacktestRunResult, index: number): string {
-  return [
-    index,
-    String(result.name || result.module || '').trim(),
-    String(result.status || '').trim().toLowerCase(),
-    String(result.duration_sec ?? ''),
-    String(result.error || '').trim(),
-  ].join('|')
-}
-
-function beginDetailBacktestTracking(progress?: BacktestProgress | null) {
-  detailBacktestTrackingActive = true
-  trackedDetailBacktestTaskId = String(progress?.task_id || '').trim()
-  handledDetailBacktestResultKeys.clear()
-  loadedDetailBacktestResultKeys.clear()
-}
-
-function collectNewDetailBacktestResults(progress: BacktestProgress): Array<{ result: BacktestRunResult; key: string }> {
-  const taskId = String(progress.task_id || '').trim()
-  if (taskId && trackedDetailBacktestTaskId && taskId !== trackedDetailBacktestTaskId) {
-    trackedDetailBacktestTaskId = taskId
-    handledDetailBacktestResultKeys.clear()
-    loadedDetailBacktestResultKeys.clear()
-  } else if (taskId && !trackedDetailBacktestTaskId) {
-    trackedDetailBacktestTaskId = taskId
-  }
-
-  const results = Array.isArray(progress.results) ? progress.results : []
-  const fresh: Array<{ result: BacktestRunResult; key: string }> = []
-  results.forEach((result, index) => {
-    const key = detailBacktestResultKey(result, index)
-    if (handledDetailBacktestResultKeys.has(key)) return
-    handledDetailBacktestResultKeys.add(key)
-    fresh.push({ result, key })
-  })
-  return fresh
-}
-
-function detailBacktestErrorMessage(result: BacktestRunResult): string {
-  const errorText = String(result.error || '').trim()
-  if (errorText) return errorText
-  return String(result.status || '').trim().toLowerCase() === 'config_failed'
-    ? '策略配置校验失败。'
-    : '回测执行失败，任务未生成可用结果。'
-}
-
-function setDetailBacktestResultMessage(result: BacktestRunResult) {
-  if (isFailedBacktestResult(result)) {
-    backtestActionMessage.value = `回测失败：${detailBacktestErrorMessage(result)}`
-    return
-  }
-
-  if (!isSuccessfulBacktestResult(result)) {
-    const status = String(result.status || '').trim() || '未知状态'
-    backtestActionMessage.value = `回测任务已结束，但未确认成功：${status}`
-    return
-  }
-
-  const noSignal = String(result.status || '').trim().toLowerCase() === 'no_signal'
-  backtestActionMessage.value = noSignal
-    ? (error.value
-      ? '回测完成，但未产生交易信号，因此没有可展示的新结果。'
-      : '回测完成，当前区间未产生交易信号。')
-    : (error.value
-      ? '回测已完成，但最新结果加载失败，请使用“重新加载”重试。'
-      : '已加载最新回测结果。')
-}
-
-async function refreshDetailBacktestResult(result: BacktestRunResult, key: string) {
-  if (!isFailedBacktestResult(result) && !isSuccessfulBacktestResult(result)) return
-  backtestActionMessage.value = '回测已完成，正在刷新结果。'
-  await loadPage()
-  if (!error.value) loadedDetailBacktestResultKeys.add(key)
-  setDetailBacktestResultMessage(result)
-}
-
-async function finishDetailBacktest(progress: BacktestProgress) {
-  stopDetailBacktestPolling()
-  detailBacktestTrackingActive = false
-  backtestActionPending.value = false
-
-  if (progress.cancelled) {
-    const reason = String((progress as BacktestProgress & { error?: string }).error || '').trim()
-    backtestActionMessage.value = reason && reason !== 'cancelled'
-      ? `回测已取消：${reason}`
-      : '回测已取消，当前页面继续保留原结果。'
-    return
-  }
-
-  const results = Array.isArray(progress.results) ? progress.results : []
-  const currentIndex = results.findIndex(result => String(result.name || '').trim() === props.name)
-  const currentResult = currentIndex >= 0 ? results[currentIndex] : undefined
-  if (!currentResult) {
-    backtestActionMessage.value = results.length
-      ? '运行中的回测任务已结束，但该任务不包含当前策略。'
-      : '回测任务已结束，但未返回当前策略的执行结果。'
-    return
-  }
-
-  const key = detailBacktestResultKey(currentResult, currentIndex)
-  if (!loadedDetailBacktestResultKeys.has(key)) {
-    await refreshDetailBacktestResult(currentResult, key)
-    return
-  }
-  setDetailBacktestResultMessage(currentResult)
-}
-
-async function pollDetailBacktestStatus() {
-  if (detailBacktestStatusRequestPending) return
-  detailBacktestStatusRequestPending = true
-  try {
-    const progress = await fetchBacktestStatus()
-    if (progress.running) {
-      if (!detailBacktestTrackingActive) beginDetailBacktestTracking(progress)
-      const freshResults = collectNewDetailBacktestResults(progress)
-      const completed = Number(progress.completed || 0)
-      const total = Number(progress.total || 0)
-      const current = String(progress.current || '').trim()
-      backtestActionPending.value = true
-      backtestActionMessage.value = current
-        ? `回测中 ${completed}/${total}，当前 ${current}`
-        : `回测中 ${completed}/${total}`
-      const currentResult = freshResults.find(({ result }) => String(result.name || '').trim() === props.name)
-      if (currentResult) await refreshDetailBacktestResult(currentResult.result, currentResult.key)
-      return
-    }
-    if (!detailBacktestTrackingActive) return
-    collectNewDetailBacktestResults(progress)
-    await finishDetailBacktest(progress)
-  } catch {
-    backtestActionMessage.value = '回测状态同步失败，正在重试。'
-  } finally {
-    detailBacktestStatusRequestPending = false
-  }
-}
-
-function sliceNetValuePayload(payload: NetValuePayload | null, startDate: string): NetValuePayload | null {
-  if (!payload) return null
-  const dates = Array.isArray(payload.dates) ? payload.dates.map(String) : []
-  if (!dates.length || !startDate) return payload
-  const startIndex = dates.findIndex(date => date >= startDate)
-  if (startIndex <= 0) return payload
-  return {
-    ...payload,
-    dates: dates.slice(startIndex),
-    net_value: sliceNumberArray(payload.net_value, startIndex),
-    benchmark_net_value: sliceNumberArray(payload.benchmark_net_value, startIndex),
-    excess_net_value: sliceNumberArray(payload.excess_net_value, startIndex),
-  }
-}
-
-function trimNetValuePayloadEnd(payload: NetValuePayload | null, endDate: string): NetValuePayload | null {
-  if (!payload || !endDate) return payload
-  const dates = Array.isArray(payload.dates) ? payload.dates.map(String) : []
-  if (!dates.length || dates[dates.length - 1] <= endDate) return payload
-
-  let endIndex = dates.length - 1
-  while (endIndex >= 0 && dates[endIndex] > endDate) endIndex -= 1
-  if (endIndex < 0) return payload
-
-  const endExclusive = endIndex + 1
-  return {
-    ...payload,
-    dates: dates.slice(0, endExclusive),
-    net_value: sliceNumberArrayEnd(payload.net_value, endExclusive),
-    benchmark_net_value: sliceNumberArrayEnd(payload.benchmark_net_value, endExclusive),
-    excess_net_value: sliceNumberArrayEnd(payload.excess_net_value, endExclusive),
-  }
-}
-
-function sliceNumberArray(values: number[] | undefined, startIndex: number): number[] | undefined {
-  if (!Array.isArray(values)) return values
-  return values.slice(startIndex)
-}
-
-function sliceNumberArrayEnd(values: number[] | undefined, endExclusive: number): number[] | undefined {
-  if (!Array.isArray(values)) return values
-  return values.slice(0, endExclusive)
-}
-
-function computeCurveMetrics(
-  payload: NetValuePayload | null,
-  initialValue: number | null = null,
-): CurveMetricSnapshot {
-  const values = Array.isArray(payload?.net_value)
-    ? payload.net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
-    : []
-  if (values.length < 2) {
-    return {
-      cum_return: null,
-      max_drawdown: null,
-      ann_return: null,
-      sharpe: null,
-      ann_volatility: null,
-      sortino: null,
-      information_ratio: null,
-    }
-  }
-
-  const first = values[0]
-  const last = values[values.length - 1]
-  const normalizedInitialValue = Number(initialValue)
-  const hasInitialValue = Number.isFinite(normalizedInitialValue) && normalizedInitialValue > 0
-  const baseline = hasInitialValue ? normalizedInitialValue : first
-  const cumReturn = baseline > 0 ? (last / baseline) - 1 : null
-  let peak = baseline
-  let maxDrawdown = 0
-  const dailyReturns: number[] = []
-  let previous = baseline
-
-  for (const current of values) {
-    if (current > peak) peak = current
-    if (peak > 0) {
-      maxDrawdown = Math.max(maxDrawdown, 1 - (current / peak))
-    }
-    if (previous > 0) {
-      const dailyReturn = (current / previous) - 1
-      if (Number.isFinite(dailyReturn)) dailyReturns.push(dailyReturn)
-    }
-    previous = current
-  }
-
-  const periodCount = hasInitialValue ? values.length : values.length - 1
-  const annualReturn = baseline > 0 && last > 0
-    ? Math.pow(last / baseline, TRADING_DAYS_PER_YEAR / Math.max(1, periodCount)) - 1
-    : null
-  const sharpe = computeAnnualizedSharpe(dailyReturns)
-  const annVolatility = computeAnnualizedVolatility(dailyReturns)
-  const sortino = computeAnnualizedSortino(dailyReturns)
-  const benchmarkValues = Array.isArray(payload?.benchmark_net_value)
-    ? payload.benchmark_net_value.map(Number).filter(value => Number.isFinite(value) && value > 0)
-    : []
-  const informationRatio = benchmarkValues.length === values.length
-    ? computeAnnualizedInformationRatio(
-      dailyReturns,
-      computeDailyReturns(benchmarkValues, hasInitialValue ? normalizedInitialValue : null),
-    )
-    : null
-
-  return {
-    cum_return: cumReturn,
-    max_drawdown: maxDrawdown,
-    ann_return: Number.isFinite(annualReturn) ? annualReturn : null,
-    sharpe,
-    ann_volatility: annVolatility,
-    sortino,
-    information_ratio: informationRatio,
-  }
-}
-
-function computeAnnualizedSharpe(values: number[]): number | null {
-  if (values.length < 2) return null
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
-  const std = Math.sqrt(variance)
-  if (!Number.isFinite(std) || std <= 0) return null
-  return (mean / std) * Math.sqrt(TRADING_DAYS_PER_YEAR)
-}
-
-function computeDailyReturns(values: number[], initialValue: number | null = null): number[] {
-  const returns: number[] = []
-  const normalizedInitialValue = Number(initialValue)
-  const hasInitialValue = Number.isFinite(normalizedInitialValue) && normalizedInitialValue > 0
-  let previous = hasInitialValue ? normalizedInitialValue : values[0]
-  const startIndex = hasInitialValue ? 0 : 1
-  for (let index = startIndex; index < values.length; index += 1) {
-    if (previous > 0) {
-      const value = (values[index] / previous) - 1
-      if (Number.isFinite(value)) returns.push(value)
-    }
-    previous = values[index]
-  }
-  return returns
-}
-
-function computeAnnualizedVolatility(values: number[]): number | null {
-  if (values.length < 2) return null
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const variance = values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length
-  const volatility = Math.sqrt(variance) * Math.sqrt(TRADING_DAYS_PER_YEAR)
-  return Number.isFinite(volatility) ? volatility : null
-}
-
-function computeAnnualizedSortino(values: number[]): number | null {
-  if (values.length < 2) return null
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const downsideVariance = values.reduce((sum, value) => sum + (Math.min(0, value) ** 2), 0) / values.length
-  const downsideDeviation = Math.sqrt(downsideVariance)
-  if (!Number.isFinite(downsideDeviation) || downsideDeviation <= 0) return null
-  return (mean / downsideDeviation) * Math.sqrt(TRADING_DAYS_PER_YEAR)
-}
-
-function computeAnnualizedInformationRatio(strategyReturns: number[], benchmarkReturns: number[]): number | null {
-  const count = Math.min(strategyReturns.length, benchmarkReturns.length)
-  if (count < 2) return null
-  const activeReturns = strategyReturns.slice(0, count).map((value, index) => value - benchmarkReturns[index])
-  return computeAnnualizedSharpe(activeReturns)
 }
 
 function handleHoldingHistoryPanelToggle(isExpanded: boolean) {
@@ -2170,7 +2475,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  stopDetailBacktestPolling()
   window.removeEventListener('hashchange', handleHashChange)
   window.removeEventListener('popstate', handleHashChange)
   window.removeEventListener('scroll', scheduleScrollSpy)
@@ -2190,8 +2494,7 @@ watch(
   () => props.name,
   () => {
     sectionNavigationIntent = null
-    stopDetailBacktestPolling()
-    backtestActionPending.value = false
+    resetBacktestTracking()
     executionSearch.value = ''
     orderSearch.value = ''
     pendingHashTarget = readDetailHashTarget()
@@ -2547,41 +2850,6 @@ function holdingsCurrentViewLabel(value: HoldingsCurrentView): string {
   return '原始明细'
 }
 
-function formatHoldingRatio(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return `${(num * 100).toFixed(2)}%`
-}
-
-function formatHoldingShares(value: unknown, scaled = false): string {
-  const base = formatInteger(value)
-  if (!scaled || base === '-') return base
-  return `${base}（风控缩放）`
-}
-
-function buildHoldingStockText(codeValue: unknown, nameValue: unknown, pnlValue: unknown): string {
-  const code = String(codeValue || '').trim()
-  const name = String(nameValue || '').trim()
-  const base = [code, name].filter(Boolean).join(' ') || '-'
-  const pnl = readNumber(pnlValue)
-  if (pnl == null) return base
-  if (pnl > 0) return `${base} · 盈利 ${formatSignedMoney(pnl)}`
-  if (pnl < 0) return `${base} · 亏损 ${formatSignedMoney(pnl)}`
-  return `${base} · 持平 0.00`
-}
-
-function buildSlotStockListText(items: unknown, fallbackText: unknown): string {
-  if (Array.isArray(items) && items.length) {
-    return items.map(item => buildHoldingStockText(
-      isRecord(item) ? item.code : '',
-      isRecord(item) ? item.name : '',
-      isRecord(item) ? item.unrealized_pnl : null,
-    )).join('；')
-  }
-  const fallback = String(fallbackText || '').trim()
-  return fallback || '-'
-}
-
 function buildDetailHoldingDisplayRow(row: DailyHoldingRow, dateKey: string): TableRow {
   const code = String(row.code || '').trim()
   const name = String(row.name || '').trim()
@@ -2930,74 +3198,6 @@ function holdingHistoryRowKey(row: TableRow, index: number): string {
   return [row.date, row.slot, row.stock, row.direction, index].map(value => String(value ?? '')).join('-')
 }
 
-function metricTrendClass(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return ''
-  if (num > 0) return 'metric-up'
-  if (num < 0) return 'metric-down'
-  return ''
-}
-
-function metricQualityClass(value: unknown, goodThreshold: number, weakThreshold: number): string {
-  const num = readNumber(value)
-  if (num == null) return ''
-  if (num >= goodThreshold) return 'metric-up'
-  if (num < weakThreshold) return 'metric-down'
-  return ''
-}
-
-function scaleMetricProgress(value: unknown, min: number, max: number): number {
-  const num = readNumber(value)
-  if (num == null || min === max) return 0
-  const ratio = (num - min) / (max - min)
-  return Math.round(Math.max(0, Math.min(1, ratio)) * 100)
-}
-
-function buildReturnTone(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '待评估'
-  if (num >= 0.3) return '强收益'
-  if (num >= 0.1) return '稳健'
-  if (num >= 0) return '温和'
-  return '承压'
-}
-
-function buildDrawdownTone(value: unknown): string {
-  const num = Math.abs(readNumber(value) ?? Number.NaN)
-  if (!Number.isFinite(num)) return '待评估'
-  if (num < 0.1) return '低风险'
-  if (num <= 0.2) return '中风险'
-  return '高风险'
-}
-
-function buildSharpeTone(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '待评估'
-  if (num >= 2) return '卓越'
-  if (num >= 1.5) return '优秀'
-  if (num >= 1) return '良好'
-  if (num >= 0.5) return '一般'
-  return '偏弱'
-}
-
-function buildWinRateTone(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '待评估'
-  if (num >= 0.6) return '高胜率'
-  if (num >= 0.5) return '均衡'
-  if (num >= 0.45) return '偏低'
-  return '低胜率'
-}
-
-function buildSampleTone(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '待评估'
-  if (num >= 200) return '样本充足'
-  if (num >= 50) return '样本可用'
-  if (num > 0) return '样本偏少'
-  return '无交易'
-}
-
 function buildReturnMetricNote(): string {
   const monthlyTrend = metrics.value?.monthly_trend
   if (Array.isArray(monthlyTrend) && monthlyTrend.length) {
@@ -3033,128 +3233,128 @@ function buildWinRateMetricNote(): string {
   return `${wins}/${Math.round(totalTrades)} 笔盈利`
 }
 
-function formatPercent(value: unknown, digits = 2): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return `${(num * 100).toFixed(digits)}%`
-}
+const detailPageContext = reactive({
+  analysis,
+  review,
+  reviewDataLoading,
+  reviewDataError,
+  supportingDataLoading,
+  strategyLogicItems,
+  executionConstraintGroups,
+  strategyRuleProvenance,
+  strategyTradeWorkflow,
+  strategyIndicators,
+  researchScore,
+  researchScoreClass,
+  researchFactCards,
+  displayResearchDiagnostics,
+  researchWarnings,
+  marketStateBars,
+  overviewExecutionState,
+  overviewExecutionFacts,
+  latestSignalData,
+  latestSignalCards,
+  overviewExposureFacts,
+  overviewExposureRows,
+  latestHoldingDate,
+  activeRange,
+  activeRangeOption,
+  visibleDateRangeText,
+  visibleNetValue,
+  performanceIntervalMetrics,
+  performanceMetricCells,
+  isResearchMode,
+  expandedPanels,
+  scoreDetailsSummary,
+  scoreComponentRows,
+  scoreComponentColumns: SCORE_COMPONENT_COLUMNS,
+  returnHeatmapSummary,
+  marketStateSummary,
+  marketStateRows,
+  marketStateColumns: MARKET_STATE_COLUMNS,
+  yearlyPerformanceSummary,
+  researchYearlyRows,
+  researchYearlyColumns: RESEARCH_YEARLY_COLUMNS,
+  visibleTradeRecordsForDistribution,
+  holdingsStatusText,
+  holdingsDisplayMode,
+  holdingsCurrentView,
+  effectiveHoldingsView,
+  holdingsViewOptions,
+  showHoldingsViewToggle,
+  showHoldingsHistory,
+  showHoldingsExport,
+  focusDate,
+  holdingsDates,
+  canShiftBackward,
+  canShiftForward,
+  holdingsSummaryCards,
+  holdingsCurrentNote,
+  canExportFocusedHoldings,
+  currentHoldingColumns,
+  currentHoldingDisplayRows,
+  dailyTradeCards,
+  dailyTradeColumns,
+  dailyTradeRows,
+  holdingsHistoryNote,
+  holdingsHistorySearchInput,
+  holdingsSlotFilter,
+  holdingsSlotOptions,
+  holdingsDirectionFilter,
+  holdingHistoryDisplayRows,
+  holdingHistoryEmptyText,
+  holdingHistoryPanelSummary,
+  holdingsHeatmapSummary,
+  flattenedHoldings,
+  holdingHistoryColumns: HOLDING_HISTORY_COLUMNS,
+  reviewMetricCards,
+  reviewStockRows,
+  reviewStocksSummary,
+  reviewStockColumns: REVIEW_STOCK_COLUMNS,
+  ledgerDateRangeText,
+  ledgerSummaryCards,
+  executionPreviewSummary,
+  executionPanelSummary,
+  executionColumns,
+  latestExecutionRows,
+  executionRows,
+  filteredExecutionRows,
+  executionSearch,
+  canExportExecutionCsv,
+  orderPanelSummary,
+  orderColumns,
+  orderRows,
+  filteredOrderRows,
+  orderSearch,
+  canExportOrderCsv,
+  ledgerPageSize: LEDGER_PAGE_SIZE,
+  getLoadToken: () => loadToken,
+  setPanelExpanded: (panelId: string, expanded: boolean) => {
+    setPanelExpanded(panelId as DetailPanelId, expanded)
+  },
+  handleHoldingHistoryPanelToggle,
+  shiftFocus,
+  normalizeHoldingsCurrentView,
+  scrollToSection,
+  openAllExecutionRecords,
+  setDetailViewMode,
+  loadReviewData,
+  exportFocusedHoldings,
+  exportExecutionRecordsCsv,
+  exportOrderRecordsCsv,
+  resetHoldingsHistoryFilters,
+  holdingHistoryRowKey,
+  formatSignalItem,
+  formatPlainNumber,
+  formatPercent,
+  metricTrendClass,
+})
 
-function formatDrawdown(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return `-${(Math.abs(num) * 100).toFixed(2)}%`
-}
+provide(
+  DETAIL_PAGE_CONTEXT_KEY,
+  detailPageContext as unknown as DetailPageContext,
+)
 
-function normalizeDrawdownValue(value: unknown): number | null {
-  const num = readNumber(value)
-  return num == null ? null : Math.abs(num)
-}
-
-function formatMoney(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return num.toFixed(2)
-}
-
-function formatSignedMoney(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return num > 0 ? `+${num.toFixed(2)}` : num.toFixed(2)
-}
-
-function formatCurrencyUnit(value: unknown, digits: number): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return num.toFixed(digits)
-}
-
-function formatInteger(value: unknown): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return `${Math.round(num)}`
-}
-
-function formatPlainNumber(value: unknown, digits: number): string {
-  const num = readNumber(value)
-  if (num == null) return '-'
-  return num.toFixed(digits)
-}
-
-function formatDateText(value: unknown): string {
-  const text = String(value || '').trim()
-  if (!text) return ''
-  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
-  return text.replace('T', ' ').slice(0, 10)
-}
-
-function formatDateForInput(date: Date): string {
-  const year = date.getFullYear()
-  const month = `${date.getMonth() + 1}`.padStart(2, '0')
-  const day = `${date.getDate()}`.padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function normalizeDateKey(value: unknown): string {
-  const text = String(value || '').trim()
-  if (!text) return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
-  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
-  const normalized = text.replace('T', ' ').slice(0, 10)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return normalized
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return ''
-  const year = date.getFullYear()
-  const month = `${date.getMonth() + 1}`.padStart(2, '0')
-  const day = `${date.getDate()}`.padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function inferHoldingDays(entryValue: unknown, exitValue: unknown): number {
-  const entry = parseLooseDate(entryValue)
-  const exit = parseLooseDate(exitValue)
-  if (!(entry && exit)) return 0
-  const msPerDay = 24 * 60 * 60 * 1000
-  return Math.max(0, Math.round((exit.getTime() - entry.getTime()) / msPerDay))
-}
-
-function parseLooseDate(value: unknown): Date | null {
-  const text = String(value || '').trim()
-  if (!text) return null
-  const normalized = /^\d{8}$/.test(text)
-    ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
-    : text.replace('T', ' ').slice(0, 10)
-  const date = new Date(normalized)
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function readString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function readNumber(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : null
-  }
-  return null
-}
-
-function readRateValue(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  const text = String(value || '').trim()
-  if (!text) return null
-  if (text.endsWith('%')) {
-    const parsedPercent = Number(text.slice(0, -1))
-    return Number.isFinite(parsedPercent) ? parsedPercent / 100 : null
-  }
-  const parsed = Number(text)
-  return Number.isFinite(parsed) ? parsed : null
-}
 </script>
 
 <template>
@@ -3441,826 +3641,15 @@ function readRateValue(value: unknown): number | null {
               </button>
             </div>
             <div class="detail-section-stack">
-          <section class="detail-section analysis-panel" aria-label="决策总览研究摘要">
-            <DetailSectionHeader
-              title="决策总览"
-              description="全周期研究质量、市场适应性与当前执行状态。"
-            >
-              <template #icon><Activity :size="19" /></template>
-            </DetailSectionHeader>
+          <DetailOverviewSection />
 
-            <div class="detail-primary-grid">
-              <section class="panel risk-card insight-panel overview-risk-panel detail-grid-wide">
-                <header class="panel-head">
-                  <div>
-                    <h2 class="panel-title"><ShieldCheck :size="18" aria-hidden="true" />研究质量与风险</h2>
-                    <p class="panel-note">基于全周期样本质量、交易表现与风险标签。</p>
-                  </div>
-                </header>
+          <DetailPerformanceSection />
 
-                <div v-if="analysis" class="research-panel-body">
-                  <div class="risk-score-row">
-                    <div>
-                      <strong :class="researchScoreClass">{{ formatPlainNumber(researchScore?.value, 1) }}</strong>
-                      <span>研究评分</span>
-                    </div>
-                    <div>
-                      <strong :class="researchScoreClass">{{ researchScore?.grade || '-' }}</strong>
-                      <span>研究评级</span>
-                    </div>
-                  </div>
+          <DetailHoldingsSection />
 
-                  <dl class="risk-fact-grid">
-                    <div v-for="item in researchFactCards" :key="item.label">
-                      <dt>{{ item.label }}</dt>
-                      <dd>{{ item.value }}</dd>
-                    </div>
-                  </dl>
+          <DetailReviewSection />
 
-                  <div class="risk-diagnostic-block">
-                    <h3>诊断</h3>
-                    <div class="risk-diagnostic-list">
-                      <div
-                        v-for="item in displayResearchDiagnostics"
-                        :key="item.code"
-                        :class="`diagnostic-${item.severity || 'info'}`"
-                      >
-                        <TriangleAlert v-if="item.severity === 'danger' || item.severity === 'warning'" :size="16" aria-hidden="true" />
-                        <Info v-else :size="16" aria-hidden="true" />
-                        <span>{{ item.label }}</span>
-                      </div>
-                      <div v-for="item in researchWarnings" :key="item.code" class="diagnostic-info">
-                        <Info :size="16" aria-hidden="true" />
-                        <span>{{ item.label }}</span>
-                      </div>
-                      <div v-if="!displayResearchDiagnostics.length && !researchWarnings.length" class="diagnostic-ok">
-                        <BadgeCheck :size="16" aria-hidden="true" />
-                        <span>暂无显著风险标签</span>
-                      </div>
-                      <div class="diagnostic-ok">
-                        <CircleCheck :size="16" aria-hidden="true" />
-                        <span>样本数量 {{ analysis.sample_quality?.date_count ? '可用' : '待补充' }}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                </div>
-                <div v-else class="empty-state detail-page-feedback">
-                  暂无研究分析缓存，请确认策略已完成回测并生成有效净值曲线。
-                </div>
-              </section>
-
-              <section class="panel overview-regime-panel">
-                <header class="panel-head">
-                  <div>
-                    <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />市场适应性</h2>
-                    <p class="panel-note">全周期按市场状态拆分收益、超额与回撤。</p>
-                  </div>
-                </header>
-                <div v-if="marketStateBars.length" class="overview-regime-list">
-                  <article v-for="item in marketStateBars" :key="item.label" class="overview-regime-row">
-                    <div class="overview-regime-heading">
-                      <span><i :class="`is-${item.tone}`"></i>{{ item.label }}</span>
-                      <small>{{ item.dayCount }} 天 · {{ item.percentage.toFixed(1) }}%</small>
-                    </div>
-                    <dl class="overview-regime-metrics">
-                      <div>
-                        <dt>策略收益</dt>
-                        <dd :class="metricTrendClass(item.returnValue)">{{ item.returnText }}</dd>
-                      </div>
-                      <div>
-                        <dt>超额收益</dt>
-                        <dd>{{ item.excessReturnText }}</dd>
-                      </div>
-                      <div>
-                        <dt>最大回撤</dt>
-                        <dd class="metric-down">{{ item.maxDrawdownText }}</dd>
-                      </div>
-                    </dl>
-                    <div class="overview-regime-track" aria-hidden="true">
-                      <i :class="`is-${item.tone}`" :style="{ width: `${item.percentage}%` }"></i>
-                    </div>
-                  </article>
-                </div>
-                <div v-else class="empty-state detail-page-feedback">暂无市场状态切片。</div>
-              </section>
-
-              <section class="panel overview-execution-panel">
-                <header class="panel-head">
-                  <div>
-                    <h2 class="panel-title"><Activity :size="17" aria-hidden="true" />当前执行状态</h2>
-                    <p class="panel-note">最新真实持仓日与最近一次买卖信号。</p>
-                  </div>
-                  <span class="overview-execution-state" :class="overviewExecutionState.tone">
-                    {{ overviewExecutionState.label }}
-                  </span>
-                </header>
-                <div v-if="supportingDataLoading" class="overview-holdings-loading">
-                  <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入执行状态...
-                </div>
-                <template v-else>
-                  <div class="overview-execution-facts">
-                    <article v-for="fact in overviewExecutionFacts" :key="fact.label">
-                      <span>{{ fact.label }}</span>
-                      <strong :class="fact.valueClass">{{ fact.value }}</strong>
-                    </article>
-                  </div>
-                  <div v-if="latestSignalData.missingCode" class="overview-execution-note">
-                    交易记录缺少股票代码列，无法汇总最近信号。
-                  </div>
-                  <div v-else class="overview-execution-signals">
-                    <article v-for="card in latestSignalCards" :key="card.label" :class="card.kind">
-                      <span>{{ card.label }}</span>
-                      <strong>{{ card.signal.date || '暂无' }}</strong>
-                      <small>{{ card.signal.items.slice(0, 3).map(formatSignalItem).join(' / ') || card.emptyText }}</small>
-                    </article>
-                  </div>
-                </template>
-              </section>
-            </div>
-
-            <section class="panel overview-holdings-panel overview-holdings-wide overview-exposure-snapshot">
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />组合暴露快照</h2>
-                  <p class="panel-note">持仓日 {{ latestHoldingDate || '-' }} · 扫描仓位、现金与集中度，不重复完整持仓表。</p>
-                </div>
-                <button class="secondary-btn" type="button" @click="scrollToSection('holdings')">
-                  查看持仓暴露<ChevronRight :size="16" aria-hidden="true" />
-                </button>
-              </header>
-              <div v-if="supportingDataLoading" class="overview-holdings-loading">
-                <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入组合暴露...
-              </div>
-              <div v-else class="overview-exposure-body">
-                <div class="overview-exposure-facts">
-                  <article v-for="fact in overviewExposureFacts" :key="fact.label">
-                    <span>{{ fact.label }}</span>
-                    <strong>{{ fact.value }}</strong>
-                  </article>
-                </div>
-                <div v-if="overviewExposureRows.length" class="overview-exposure-list" aria-label="持仓权重前五">
-                  <article v-for="row in overviewExposureRows" :key="row.key">
-                    <div>
-                      <strong>{{ row.label }}</strong>
-                      <span>{{ formatPercent(row.weight) }} · {{ row.value }}</span>
-                    </div>
-                    <div class="overview-exposure-track" aria-hidden="true">
-                      <i :style="{ width: `${Math.min(100, row.weight * 100)}%` }"></i>
-                    </div>
-                  </article>
-                </div>
-                <div v-else class="empty-state detail-page-feedback">
-                  {{ latestHoldingDate ? '最新持仓日为空仓。' : '当前没有可定位的持仓交易日。' }}
-                </div>
-              </div>
-            </section>
-          </section>
-
-          <section
-            id="performance"
-            class="detail-section"
-            tabindex="-1"
-            aria-label="收益与风险"
-          >
-            <DetailSectionHeader
-              title="收益与风险"
-              description="区间收益、回撤路径、交易分布与风险指标。"
-            >
-              <template #icon><ChartNoAxesCombined :size="19" /></template>
-              <template #actions>
-                <span class="section-context-chip">{{ activeRangeOption.label }} · {{ visibleDateRangeText }}</span>
-              </template>
-            </DetailSectionHeader>
-
-            <section class="panel performance-interval-panel performance-interval-wide">
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><Activity :size="17" aria-hidden="true" />当前区间摘要</h2>
-                  <p class="panel-note">{{ visibleDateRangeText }}</p>
-                </div>
-                <span class="performance-interval-range">{{ activeRangeOption.label }}</span>
-              </header>
-              <div class="detail-metric-strip">
-                <article v-for="item in performanceIntervalMetrics" :key="item.label">
-                  <span>{{ item.label }}</span>
-                  <strong :class="item.valueClass">{{ item.value }}</strong>
-                  <small>{{ item.note }}</small>
-                </article>
-              </div>
-            </section>
-
-            <div
-              id="performance-distribution"
-              class="detail-primary-grid performance-secondary-grid detail-subsection-anchor"
-              tabindex="-1"
-            >
-              <DrawdownChartPanel
-                :data="visibleNetValue"
-                :baseline-value="activeRange === 'all' ? 1 : null"
-              />
-
-              <TradeDistributionPanel
-                :trades="visibleTradeRecordsForDistribution"
-                title="交易分布"
-              />
-            </div>
-
-            <div v-if="isResearchMode" class="detail-drilldown-stack">
-            <CollapsiblePanel
-              id="performance-risk"
-              class="detail-subsection-anchor"
-              tabindex="-1"
-              title="高级风险指标"
-              summary="卡玛、索提诺、信息比率、修复期与交易质量"
-              :model-value="expandedPanels.advancedMetrics"
-              @update:model-value="setPanelExpanded('advancedMetrics', $event)"
-            >
-              <div class="detail-metric-strip performance-advanced-metrics">
-                <article v-for="item in performanceMetricCells" :key="item.label">
-                  <span>{{ item.label }}</span>
-                  <strong :class="item.valueClass">{{ item.value }}</strong>
-                  <small>{{ item.note }}</small>
-                </article>
-              </div>
-            </CollapsiblePanel>
-            <CollapsiblePanel
-              title="评分拆解"
-              :summary="scoreDetailsSummary"
-              :model-value="expandedPanels.scoreDetails"
-              @update:model-value="setPanelExpanded('scoreDetails', $event)"
-            >
-              <div class="detail-subsection single-subsection">
-                <div class="detail-subsection-head">
-                  <span class="panel-note">评分由收益、回撤、稳定性、交易质量、样本质量与市场状态稳健性加权生成。</span>
-                </div>
-                <DataTable
-                  :columns="SCORE_COMPONENT_COLUMNS"
-                  :rows="scoreComponentRows"
-                  empty-text="暂无评分拆解。"
-                  aria-label="评分拆解"
-                  sortable
-                  sticky-first-column
-                  compact
-                />
-              </div>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              id="performance-cycles"
-              class="detail-subsection-anchor"
-              tabindex="-1"
-              title="收益热力图"
-              :summary="returnHeatmapSummary"
-              :model-value="expandedPanels.returnHeatmap"
-              @update:model-value="setPanelExpanded('returnHeatmap', $event)"
-            >
-              <ReturnHeatmapPanel
-                :data="visibleNetValue"
-                :baseline-value="activeRange === 'all' ? 1 : null"
-                embedded
-              />
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              title="市场状态切片"
-              :summary="marketStateSummary"
-              :model-value="expandedPanels.marketState"
-              @update:model-value="setPanelExpanded('marketState', $event)"
-            >
-              <div class="detail-subsection single-subsection">
-                <div class="detail-subsection-head">
-                  <span class="panel-note">按基准 20 日趋势切分上涨市、震荡市、下跌市；基准缺失时使用策略净值代用。</span>
-                </div>
-                <DataTable
-                  :columns="MARKET_STATE_COLUMNS"
-                  :rows="marketStateRows"
-                  empty-text="暂无市场状态切片。"
-                  aria-label="市场状态切片"
-                  sortable
-                  sticky-first-column
-                  compact
-                />
-              </div>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              title="年度表现"
-              :summary="yearlyPerformanceSummary"
-              :model-value="expandedPanels.yearlyPerformance"
-              @update:model-value="setPanelExpanded('yearlyPerformance', $event)"
-            >
-              <div class="detail-subsection single-subsection">
-                <div class="detail-subsection-head">
-                  <span class="panel-note">按净值点所在年度汇总收益、回撤和涨跌日数。</span>
-                </div>
-                <DataTable
-                  :columns="RESEARCH_YEARLY_COLUMNS"
-                  :rows="researchYearlyRows"
-                  empty-text="暂无可展示的年度表现。"
-                  aria-label="年度表现"
-                  sortable
-                  sticky-first-column
-                  compact
-                />
-              </div>
-            </CollapsiblePanel>
-            </div>
-          </section>
-
-          <section
-            id="holdings"
-            class="detail-section"
-            tabindex="-1"
-            aria-label="持仓暴露"
-          >
-            <DetailSectionHeader
-              title="持仓暴露"
-              description="账户快照、持仓结构与仓位变化。"
-            >
-              <template #icon><WalletCards :size="19" /></template>
-            </DetailSectionHeader>
-
-            <section
-              id="holdings-current"
-              class="panel daily-holdings-panel detail-subsection-anchor"
-              tabindex="-1"
-            >
-              <header class="panel-head holdings-panel-head">
-                <div>
-                  <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />每日持仓回看</h2>
-                  <p class="panel-note">{{ holdingsStatusText }}</p>
-                </div>
-                <div class="detail-toolbar holdings-toolbar">
-                  <div v-if="showHoldingsViewToggle" class="range-chip-group" role="group" aria-label="持仓汇总方式">
-                    <button
-                      v-for="option in holdingsViewOptions"
-                      :key="option.value"
-                      class="toolbar-btn"
-                      type="button"
-                      :class="{ active: holdingsCurrentView === option.value }"
-                      :aria-pressed="holdingsCurrentView === option.value"
-                      @click="holdingsCurrentView = normalizeHoldingsCurrentView(option.value)"
-                    >
-                      {{ option.label }}
-                    </button>
-                  </div>
-                  <span class="detail-focus-date">焦点日期：{{ focusDate || '--' }}</span>
-                  <select
-                    class="backtest-input detail-date-select"
-                    :value="focusDate"
-                    :disabled="!holdingsDates.length"
-                    aria-label="焦点交易日"
-                    @change="focusDate = ($event.target as HTMLSelectElement).value"
-                  >
-                    <option v-for="dateValue in holdingsDates" :key="dateValue" :value="dateValue">
-                      {{ dateValue }}
-                    </option>
-                  </select>
-                  <button
-                    class="secondary-btn icon-btn"
-                    type="button"
-                    :disabled="!canShiftBackward"
-                    aria-label="上一交易日"
-                    title="上一交易日"
-                    @click="shiftFocus(-1)"
-                  >
-                    <ChevronLeft :size="17" aria-hidden="true" />
-                  </button>
-                  <button
-                    class="secondary-btn icon-btn"
-                    type="button"
-                    :disabled="!canShiftForward"
-                    aria-label="下一交易日"
-                    title="下一交易日"
-                    @click="shiftFocus(1)"
-                  >
-                    <ChevronRight :size="17" aria-hidden="true" />
-                  </button>
-                </div>
-              </header>
-
-              <div class="detail-subsection">
-                <div class="detail-subsection-head">
-                  <h3>当日账户摘要</h3>
-                  <span class="panel-note">
-                    {{ holdingsDisplayMode === 'simple' ? '展示模式聚焦总资产、今日盈亏、持仓盈亏与今日交易。' : '研究模式展示完整账户净值、资产、现金、持仓与盈亏口径。' }}
-                  </span>
-                </div>
-                <div class="detail-metric-strip">
-                  <PanelSummaryCard
-                    v-for="card in holdingsSummaryCards"
-                    :key="card.label"
-                    :label="card.label"
-                    :value="card.value"
-                    :value-class="card.valueClass"
-                  />
-                </div>
-              </div>
-
-              <div class="detail-subsection">
-                <div class="detail-subsection-head">
-                  <h3>当日持仓</h3>
-                  <span class="panel-note">{{ holdingsCurrentNote }}</span>
-                </div>
-                <div v-if="showHoldingsExport" class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
-                  <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('csv')">导出 CSV</button>
-                  <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('xls')">导出 Excel</button>
-                </div>
-                <DataTable
-                  :columns="currentHoldingColumns"
-                  :rows="currentHoldingDisplayRows"
-                  :empty-text="focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
-                  aria-label="当日持仓"
-                  sortable
-                  column-chooser
-                  sticky-first-column
-                />
-              </div>
-
-              <div class="detail-subsection">
-                <div class="detail-subsection-head">
-                  <h3>当日交易记录</h3>
-                  <span class="panel-note">默认使用逐笔成交账单，已包含风控减仓、加仓与恢复记录。</span>
-                </div>
-                <div class="detail-metric-strip">
-                  <PanelSummaryCard
-                    v-for="card in dailyTradeCards"
-                    :key="card.label"
-                    :label="card.label"
-                    :value="card.value"
-                  />
-                </div>
-                <DataTable
-                  :columns="dailyTradeColumns"
-                  :rows="dailyTradeRows"
-                  empty-text="当前焦点日没有逐笔成交记录。"
-                  aria-label="当日交易记录"
-                  sortable
-                  column-chooser
-                  sticky-first-column
-                />
-              </div>
-
-            </section>
-
-            <div v-if="isResearchMode" class="detail-drilldown-stack">
-              <CollapsiblePanel
-                id="holdings-history"
-                class="detail-subsection-anchor"
-                tabindex="-1"
-                title="按日持仓历史表"
-                :summary="holdingHistoryPanelSummary"
-                :model-value="expandedPanels.holdingHistory"
-                @update:model-value="handleHoldingHistoryPanelToggle"
-              >
-                <div v-if="showHoldingsHistory" class="detail-subsection single-subsection">
-                  <div class="detail-subsection-head compact-head">
-                    <span class="panel-note">{{ holdingsHistoryNote }}</span>
-                  </div>
-                  <div class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection" role="group" aria-label="按日持仓筛选">
-                    <label>
-                      <span class="sr-only">搜索按日持仓</span>
-                      <input
-                        v-model="holdingsHistorySearchInput"
-                        class="backtest-input holdings-filter-input"
-                        type="search"
-                        placeholder="搜索日期 / 槽位 / 股票 / 方向"
-                      />
-                    </label>
-                    <label>
-                      <span class="sr-only">筛选持仓槽位</span>
-                      <select
-                        v-model="holdingsSlotFilter"
-                        class="backtest-input holdings-filter-select"
-                        :disabled="!holdingsSlotOptions.length"
-                      >
-                        <option value="all">全部槽位</option>
-                        <option v-for="slot in holdingsSlotOptions" :key="slot" :value="slot">{{ slot }}</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span class="sr-only">筛选持仓方向</span>
-                      <select v-model="holdingsDirectionFilter" class="backtest-input holdings-filter-select">
-                        <option value="all">全部方向</option>
-                        <option value="buy">买入</option>
-                        <option value="sell">卖出</option>
-                        <option value="hold">持有中</option>
-                      </select>
-                    </label>
-                    <button class="secondary-btn" type="button" @click="resetHoldingsHistoryFilters">清空筛选</button>
-                  </div>
-                  <DataTable
-                    :columns="HOLDING_HISTORY_COLUMNS"
-                    :rows="holdingHistoryDisplayRows"
-                    :empty-text="holdingHistoryEmptyText"
-                    :row-key="holdingHistoryRowKey"
-                    :page-size="50"
-                    aria-label="按日持仓历史"
-                    sortable
-                    column-chooser
-                    sticky-first-column
-                    compact
-                  />
-                </div>
-                <div v-else class="empty-state detail-page-feedback">
-                  切换到高级核对后可查看按日持仓历史表。
-                </div>
-              </CollapsiblePanel>
-
-              <CollapsiblePanel
-                id="holdings-heatmap"
-                class="detail-subsection-anchor"
-                tabindex="-1"
-                title="持仓热力图"
-                :summary="holdingsHeatmapSummary"
-                :model-value="expandedPanels.holdingsHeatmap"
-                @update:model-value="setPanelExpanded('holdingsHeatmap', $event)"
-              >
-                <HoldingsHeatmapPanel :holdings="flattenedHoldings" embedded />
-              </CollapsiblePanel>
-            </div>
-          </section>
-
-          <section
-            id="review"
-            class="detail-section"
-            tabindex="-1"
-            aria-label="交易复盘"
-          >
-            <DetailSectionHeader
-              title="交易复盘"
-              description="最近信号、交易诊断与个股贡献。"
-            >
-              <template #icon><ListChecks :size="19" /></template>
-            </DetailSectionHeader>
-
-            <div class="detail-primary-grid review-primary-grid">
-            <section
-              id="review-signals"
-              class="panel recent-signals-panel detail-subsection-anchor"
-              tabindex="-1"
-            >
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><Activity :size="17" aria-hidden="true" />最近信号</h2>
-                  <p class="panel-note">显示最近一次买入信号和卖出信号对应的股票列表。</p>
-                </div>
-              </header>
-
-              <div v-if="latestSignalData.missingCode" class="empty-state detail-page-feedback">
-                交易记录缺少股票代码列，无法汇总最近信号。
-              </div>
-              <div v-else class="signal-grid">
-                <article
-                  v-for="card in latestSignalCards"
-                  :key="card.label"
-                  class="signal-card"
-                  :class="card.kind"
-                >
-                  <div class="signal-card-head">
-                    <div>
-                      <div class="signal-card-label">{{ card.label }}</div>
-                      <div class="signal-card-date">{{ card.signal.date ? `最新日期：${card.signal.date}` : '暂无信号记录' }}</div>
-                    </div>
-                    <span class="status-pill">{{ card.signal.items.length }} 只</span>
-                  </div>
-                  <div class="signal-card-note">按最近一次{{ card.label }}日期聚合同一批股票。</div>
-                  <div v-if="card.signal.items.length" class="signal-pills">
-                    <span
-                      v-for="item in card.signal.items"
-                      :key="item.code"
-                      class="signal-pill"
-                    >
-                      {{ formatSignalItem(item) }}
-                    </span>
-                  </div>
-                  <div v-else class="signal-empty">{{ card.emptyText }}</div>
-                </article>
-              </div>
-            </section>
-
-            <section
-              id="review-holdings"
-              class="panel review-panel detail-subsection-anchor"
-              tabindex="-1"
-            >
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><ListChecks :size="17" aria-hidden="true" />持仓交易复盘</h2>
-                  <p class="panel-note">聚合展示持仓周期、仓位变化与交易贡献。</p>
-                </div>
-              </header>
-              <div v-if="reviewDataLoading" class="overview-holdings-loading" aria-live="polite">
-                <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入持仓交易复盘...
-              </div>
-              <div v-else-if="reviewDataError" class="empty-state detail-page-feedback">
-                <span>{{ reviewDataError }}</span>
-                <button class="secondary-btn" type="button" @click="loadReviewData(loadToken)">
-                  <RefreshCw :size="14" aria-hidden="true" />重试复盘数据
-                </button>
-              </div>
-              <div v-else-if="review" class="research-panel-body">
-                <div class="detail-metric-strip">
-                  <PanelSummaryCard
-                    v-for="card in reviewMetricCards"
-                    :key="card.label"
-                    :label="card.label"
-                    :value="card.value"
-                    :value-class="card.valueClass"
-                  />
-                </div>
-              </div>
-              <div v-else class="empty-state detail-page-feedback">
-                暂无持仓交易复盘数据，请确认交易与每日持仓缓存已生成。
-              </div>
-            </section>
-            </div>
-
-            <section v-if="strategyLogicItems.length" class="panel strategy-logic-panel" aria-labelledby="strategy-logic-title">
-              <header class="panel-head">
-                <div>
-                  <h2 id="strategy-logic-title" class="panel-title"><ListChecks :size="17" aria-hidden="true" />交易逻辑</h2>
-                  <p class="panel-note">策略定义中的市场范围、入场条件、退出规则与排序依据。</p>
-                </div>
-              </header>
-              <dl class="strategy-logic-list">
-                <div v-for="item in strategyLogicItems" :key="item.label">
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <div v-if="isResearchMode" class="detail-drilldown-stack">
-              <CollapsiblePanel
-                id="review-stocks"
-                class="detail-subsection-anchor"
-                tabindex="-1"
-                title="股票复盘 Top 30"
-                :summary="reviewStocksSummary"
-                :model-value="expandedPanels.reviewStocks"
-                @update:model-value="setPanelExpanded('reviewStocks', $event)"
-              >
-                <div class="detail-subsection single-subsection">
-                  <div class="detail-subsection-head compact-head">
-                    <span class="panel-note">按总盈亏绝对值排序，便于快速定位主要贡献与拖累。</span>
-                  </div>
-                  <DataTable
-                    :columns="REVIEW_STOCK_COLUMNS"
-                    :rows="reviewStockRows"
-                    empty-text="暂无可复盘的持仓股票。"
-                    aria-label="股票复盘前三十"
-                    sortable
-                    column-chooser
-                    sticky-first-column
-                    compact
-                  />
-                </div>
-              </CollapsiblePanel>
-            </div>
-          </section>
-
-          <section
-            id="details"
-            class="detail-section"
-            tabindex="-1"
-            aria-label="成交账单"
-          >
-            <DetailSectionHeader
-              title="成交账单"
-              description="逐笔成交、订单流水与核对入口。"
-            >
-              <template #icon><ReceiptText :size="19" /></template>
-            </DetailSectionHeader>
-
-            <section
-              id="details-summary"
-              class="panel ledger-summary-panel detail-subsection-anchor"
-              tabindex="-1"
-            >
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><ReceiptText :size="17" aria-hidden="true" />账单概览</h2>
-                  <p class="panel-note">{{ ledgerDateRangeText }}</p>
-                </div>
-              </header>
-              <div class="detail-metric-strip">
-                <PanelSummaryCard
-                  v-for="card in ledgerSummaryCards"
-                  :key="card.label"
-                  :label="card.label"
-                  :value="card.value"
-                />
-              </div>
-            </section>
-
-            <section v-if="!isResearchMode" class="panel ledger-preview-panel">
-              <header class="panel-head">
-                <div>
-                  <h2 class="panel-title"><ListChecks :size="17" aria-hidden="true" />最近成交</h2>
-                  <p class="panel-note">{{ executionPreviewSummary }}</p>
-                </div>
-                <button class="secondary-btn ledger-preview-action" type="button" @click="openAllExecutionRecords">
-                  查看全部成交<ChevronRight :size="16" aria-hidden="true" />
-                </button>
-              </header>
-              <DataTable
-                :columns="executionColumns"
-                :rows="latestExecutionRows"
-                :empty-text="supportingDataLoading ? '正在加载逐笔成交记录...' : '暂无逐笔成交记录。'"
-                aria-label="最近五条逐笔成交"
-                sticky-first-column
-                compact
-              />
-            </section>
-
-            <div v-if="isResearchMode" class="detail-drilldown-stack">
-            <CollapsiblePanel
-              id="details-executions"
-              class="detail-subsection-anchor"
-              tabindex="-1"
-              title="逐笔成交"
-              :summary="executionPanelSummary"
-              :model-value="expandedPanels.executionRecords"
-              @update:model-value="setPanelExpanded('executionRecords', $event)"
-            >
-              <div class="detail-subsection single-subsection">
-                <div class="detail-subsection-head">
-                  <div class="detail-toolbar detail-toolbar-inline ledger-toolbar">
-                    <label class="ledger-search-control">
-                      <span class="sr-only">搜索逐笔成交</span>
-                      <input
-                        v-model="executionSearch"
-                        class="backtest-input ledger-search-input"
-                        type="search"
-                        placeholder="搜索日期、代码、方向或状态"
-                        aria-label="搜索逐笔成交"
-                      />
-                    </label>
-                    <span class="panel-note">{{ executionPanelSummary }}</span>
-                    <button class="secondary-btn" type="button" title="导出当前筛选结果" :disabled="!canExportExecutionCsv" @click="exportExecutionRecordsCsv">
-                      <TableProperties :size="16" aria-hidden="true" />导出 CSV
-                    </button>
-                  </div>
-                </div>
-                <DataTable
-                  :columns="executionColumns"
-                  :rows="filteredExecutionRows"
-                  :empty-text="executionRows.length ? '当前搜索没有匹配的逐笔成交记录。' : '暂无逐笔成交记录。'"
-                  :page-size="LEDGER_PAGE_SIZE"
-                  aria-label="逐笔成交"
-                  sortable
-                  column-chooser
-                  sticky-first-column
-                  compact
-                />
-              </div>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              id="details-orders"
-              class="detail-subsection-anchor"
-              tabindex="-1"
-              title="订单流水"
-              :summary="orderPanelSummary"
-              :model-value="expandedPanels.orderRecords"
-              @update:model-value="setPanelExpanded('orderRecords', $event)"
-            >
-              <div class="detail-subsection single-subsection">
-                <div class="detail-subsection-head">
-                  <div class="detail-toolbar detail-toolbar-inline ledger-toolbar">
-                    <label class="ledger-search-control">
-                      <span class="sr-only">搜索订单流水</span>
-                      <input
-                        v-model="orderSearch"
-                        class="backtest-input ledger-search-input"
-                        type="search"
-                        placeholder="搜索日期、代码、方向或状态"
-                        aria-label="搜索订单流水"
-                      />
-                    </label>
-                    <span class="panel-note">{{ orderPanelSummary }}</span>
-                    <button class="secondary-btn" type="button" title="导出当前筛选结果" :disabled="!canExportOrderCsv" @click="exportOrderRecordsCsv">
-                      <TableProperties :size="16" aria-hidden="true" />导出 CSV
-                    </button>
-                  </div>
-                </div>
-                <DataTable
-                  :columns="orderColumns"
-                  :rows="filteredOrderRows"
-                  :empty-text="orderRows.length ? '当前搜索没有匹配的订单流水。' : '当前策略没有订单流水数据。'"
-                  :page-size="LEDGER_PAGE_SIZE"
-                  aria-label="订单流水"
-                  sortable
-                  column-chooser
-                  sticky-first-column
-                  compact
-                />
-              </div>
-            </CollapsiblePanel>
-            </div>
-          </section>
+          <DetailLedgerSection />
             </div>
           </div>
         </div>

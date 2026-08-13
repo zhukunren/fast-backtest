@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_codex_real_workflow_scaling_20260812",
+  "frozen_at": "2026-08-12T20:15:00+08:00",
+  "protocol_role": "Post-discovery system-scaling protocol frozen before these measurements. It measures the repository's real backtest command with the already frozen first-passage rule strategy; it is not a strategy-search budget or a preregistration of the completed search.",
+  "parent_evidence": {
+    "search_protocol": "tools/paper_experiments/protocol_longitudinal_search_20260812.json",
+    "search_protocol_sha256": "b0d9adf9e43bd610afcb85c4fed7c58c0c26b59683ef50d103e116d5c0f3d2fe",
+    "validation_protocol": "tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json",
+    "validation_protocol_sha256": "27e8ca50c20903cdb8ac1b9876d223dfe5617bfb3e1afe861ecb0c3cfe0b2dff",
+    "first_passage_record": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0022/record.json",
+    "first_passage_record_sha256": "59aa82c027d39c582585ed8eba594d2768fc6ace2c6539b10b6a4166cb916b88"
+  },
+  "frozen_strategy": {
+    "module": "strategy_library.generated.codex_paper_2021_2025_target_search",
+    "path": "strategy_library/generated/codex_paper_2021_2025_target_search.py",
+    "source_sha256": "c8458d33913e553cc54a1930a6606172cd443c5f294ae496d14342bb7ace62f3",
+    "rule_only": true,
+    "fitted_model": false,
+    "modification_allowed": false
+  },
+  "data_and_universe": {
+    "panel_path": "data/panel_cache/stock_daily.parquet",
+    "panel_sha256": "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e",
+    "panel_manifest": "data/panel_cache/stock_daily.manifest.json",
+    "universe_source": "The exact stock_code_list embedded in the first-passage record.",
+    "universe_count": 1956,
+    "universe_stock_code_hash": "6c5c352b7788fd8a30ef4dc5ad18268dac3d7e9a3cbe957f85aee1b8eacb13c7",
+    "universe_limitation": "The universe is a freeze-date 300/301/688 security-master filter, not point-in-time membership; survivorship and listing-status bias are not excluded.",
+    "row_definition": "One Parquet quote row in the frozen universe whose trade_date is inside the declared interval and whose open, high, low, close, and volume values are non-null and non-NaN, matching panel.incomplete_ohlcv_policy=drop_warn for the stored numeric schema.",
+    "row_accounting_timing": "Row counts are computed only after all timed backtests so the accounting scan cannot warm the timed runs."
+  },
+  "measurement": {
+    "repeats_per_window": 3,
+    "process_isolation": "Every measurement starts a new tools/codex_strategy.py process tree and uses a distinct output directory.",
+    "timing_boundary": "Wall time starts immediately before process creation and ends after the process exits and summary.json is present. It includes process startup, protected worker startup, data loading, contract checks, feature and signal computation, selection, portfolio accounting, metrics, and artifact writing.",
+    "rss_definition": "Maximum sampled sum of resident-set bytes for the live process tree at 50 ms intervals.",
+    "stage_timing_rule": "Stage timings are copied from summary.json. Several stages are nested and therefore must not be summed or interpreted as mutually exclusive shares.",
+    "summary_statistics": "Report every repeat plus the median and observed range. Three repeats are descriptive; no population-level confidence claim is made.",
+    "thread_environment": {
+      "PYTHONHASHSEED": "0",
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "NUMBA_NUM_THREADS": "1"
+    },
+    "round_orders": [
+      ["W1_2025", "W2_2024_2025", "W3_2023_2025", "W5_2021_2025"],
+      ["W5_2021_2025", "W3_2023_2025", "W2_2024_2025", "W1_2025"],
+      ["W3_2023_2025", "W1_2025", "W5_2021_2025", "W2_2024_2025"]
+    ],
+    "cache_boundary": "Processes and worker-local caches are new for every run. Operating-system file cache is neither flushed nor claimed to be cold; round order is varied to expose order effects.",
+    "windows": [
+      {
+        "id": "W1_2025",
+        "start_time": "20250101",
+        "end_time": "20251231",
+        "context_start_time": "20231220",
+        "context_end_time": "20270113"
+      },
+      {
+        "id": "W2_2024_2025",
+        "start_time": "20240101",
+        "end_time": "20251231",
+        "context_start_time": "20221221",
+        "context_end_time": "20270113"
+      },
+      {
+        "id": "W3_2023_2025",
+        "start_time": "20230101",
+        "end_time": "20251231",
+        "context_start_time": "20211222",
+        "context_end_time": "20270113"
+      },
+      {
+        "id": "W5_2021_2025",
+        "start_time": "20210101",
+        "end_time": "20251231",
+        "context_start_time": "20191223",
+        "context_end_time": "20270113"
+      }
+    ]
+  },
+  "validity": {
+    "run_requirements": [
+      "return code is zero and summary.json exists",
+      "summary status is completed and its contract/static checks are valid",
+      "strategy source hash and universe identity equal the frozen values",
+      "all three normalized financial-result digests are exactly equal within each window",
+      "the five-year digest equals the first-passage normalized digest"
+    ],
+    "profitability_role": "Metrics from shorter windows are retained only as deterministic-output evidence. They are not compared, interpreted, or used to modify the strategy.",
+    "failure_rule": "Any missing run, identity drift, invalid contract, or digest mismatch makes the complete scaling report invalid."
+  },
+  "claims": {
+    "supported": [
+      "descriptive end-to-end wall time, stage time, peak RSS, and quote-row throughput for the declared windows on the tested host",
+      "same-window deterministic output across three isolated process runs",
+      "observed resource scaling of this dedicated system and frozen rule strategy"
+    ],
+    "excluded": [
+      "profitability comparison across windows",
+      "future-return prediction or out-of-sample profitability",
+      "cross-framework performance superiority",
+      "universal linear scaling or hardware-independent throughput",
+      "machine-learning or fitted-model contribution"
+    ]
+  }
+}

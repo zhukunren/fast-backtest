@@ -153,8 +153,8 @@ python -m web
 `Origin` 的 CLI 和 Flask test client 保持兼容。版本更新要求 GitHub remote、clean
 worktree、非 detached branch、无分叉，并且只执行 fast-forward；更新完成后可能需要重启服务。
 
-Vue 与 legacy 页面使用同一个 session token key。legacy 图表依赖固定为 ECharts `6.1.0`，CDN 标签
-同时绑定 SHA-384 SRI、`crossorigin=anonymous` 和固定 CSP；禁止改回浮动版本或无 SRI 的第三方脚本。
+主 Vue 前端复用 `/admin` 当前会话保存的 session token；敏感请求继续通过统一的
+`X-Web-Admin-Token` 头授权。图表依赖由 Vite 构建并随前端产物提供，不加载外部 CDN 脚本。
 
 ## API
 

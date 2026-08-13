@@ -1,0 +1,5 @@
+- Codex iterates pure-rule strategies against frozen historical targets.
+- The first joint historical pass occurs after 21 valid unmet iterations.
+- Three isolated replays reproduce one exact financial evidence digest.
+- Contracts detect 108/108 modeled faults and accept 54/54 controls.
+- All 140 internal performance pairs preserve exact canonical outputs.

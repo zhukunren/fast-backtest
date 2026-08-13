@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import math
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,53 @@ from web.library_metadata import (
 )
 
 get_library_net_value: Any = None
+
+_LIBRARY_CATALOG_CACHE_TTL_SEC = 2.0
+_library_catalog_cache_lock = threading.Lock()
+_library_catalog_cache: tuple[float, tuple[Any, ...], dict[str, Any]] | None = None
+
+
+def _catalog_path_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _library_catalog_source_signature() -> tuple[Any, ...]:
+    """Track changes that can make a cached catalog entry stale."""
+    try:
+        root_key = str(LIBRARY_ROOT.resolve())
+        directories = sorted(LIBRARY_ROOT.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        return (root_key if "root_key" in locals() else str(LIBRARY_ROOT), None)
+
+    children: list[tuple[Any, ...]] = []
+    for directory in directories:
+        try:
+            if not directory.is_dir() or directory.name.startswith(("_", ".")):
+                continue
+            children.append(
+                (
+                    directory.name,
+                    _catalog_path_signature(directory),
+                    _catalog_path_signature(directory / "config.ini"),
+                    _catalog_path_signature(directory / "strategy.py"),
+                    _catalog_path_signature(directory / "execution_rules.json"),
+                    _catalog_path_signature(web_cache_current_pointer_path(directory)),
+                )
+            )
+        except OSError:
+            children.append((directory.name, "unreadable"))
+    return root_key, tuple(children)
+
+
+def invalidate_library_catalog_cache() -> None:
+    """Drop the short-lived catalog snapshot after cache mutations."""
+    global _library_catalog_cache
+    with _library_catalog_cache_lock:
+        _library_catalog_cache = None
 
 
 def _normalize_drawdown_metric(value: Any) -> Any:
@@ -712,9 +761,28 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     result = cached_meta.get("result", {}) if cached_meta is not None else {}
     if not isinstance(result, dict):
         result = {}
+    cached_sparkline_present = (
+        isinstance(cached_meta, dict) and "sparkline" in cached_meta
+    )
+    curve_metrics_complete = all(
+        result.get(key) is not None
+        for key in ("cum_return", "max_drawdown", "final_net_value")
+    )
     cached_nv_data = None
-    if cached_meta is not None and callable(get_library_net_value):
-        cached_nv_data = get_library_net_value(directory.name, snapshot=snapshot)
+    # New cache generations persist both the curve summary and sparkline.  Do
+    # not reopen a potentially large net_value artifact for those catalog rows;
+    # legacy or incomplete metadata still takes the curve-correction path.
+    if (
+        cached_meta is not None
+        and callable(get_library_net_value)
+        and not (cached_sparkline_present and curve_metrics_complete)
+    ):
+        cached_nv_data = get_library_net_value(
+            directory.name,
+            snapshot=snapshot,
+            include_benchmark=False,
+            normalize=False,
+        )
         result = {**result, **_derive_curve_metrics(cached_nv_data)}
     status = "idle"
     if cached_meta is not None:
@@ -722,12 +790,13 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     error = _cached_error(cached_meta)
 
     sparkline = None
-    if cached_meta is not None and "sparkline" in cached_meta:
+    if cached_sparkline_present:
         sparkline = cached_meta["sparkline"]
-    elif cached_meta is not None:
+    elif cached_meta is not None and cached_nv_data is not None:
         nv_data = cached_nv_data
-        if nv_data and "net_value" in nv_data:
-            arr = nv_data["net_value"]
+        points = _extract_net_value_points(nv_data)
+        if points:
+            arr = [point["net_value"] for point in points]
             step = max(1, len(arr) // 60)
             sparkline = arr[::step]
 
@@ -753,6 +822,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "sell_logic": profile["sell_logic"],
         "position_text": profile["position_text"],
         "style_label": profile["style_label"],
+        "execution_rules": profile.get("execution_rules") or None,
         "module": module,
         "module_short": _module_basename(module),
         "family": family,
@@ -788,6 +858,14 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "strategy_semantics": source_semantics,
         "strategy_description": source_description,
         "strategy_limits": source_limits,
+        # Keep the portfolio-level guardrails available to the detail view.  The
+        # front end uses this only for explaining configured risk actions; the
+        # backtest engine remains the source of truth for execution.
+        "risk_control": (
+            strategy_meta.get("risk_control")
+            if isinstance(strategy_meta.get("risk_control"), dict)
+            else None
+        ),
         "strategy_type": source_semantics.get("strategy_type"),
         "holding_period": source_semantics.get("holding_period"),
         "market": source_semantics.get("market"),
@@ -847,12 +925,16 @@ def _scan_library_entries() -> list[dict[str, Any]]:
 
     entries: list[dict[str, Any]] = []
     for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda p: p.name.casefold()):
-        if not directory.is_dir() or directory.name.startswith(("_", ".")):
+        try:
+            if not directory.is_dir() or directory.name.startswith(("_", ".")):
+                continue
+            cfg_path = directory / "config.ini"
+            if not cfg_path.is_file():
+                continue
+            entries.append(_build_library_entry(directory))
+        except OSError:
+            # A single unreadable strategy directory must not block the catalog.
             continue
-        cfg_path = directory / "config.ini"
-        if not cfg_path.is_file():
-            continue
-        entries.append(_build_library_entry(directory))
     return _sort_library_entries(entries)
 
 
@@ -927,12 +1009,26 @@ def list_library() -> list[dict[str, Any]]:
 
 
 def get_library_catalog() -> dict[str, Any]:
-    entries = _scan_library_entries()
-    return {
-        "overview": _build_catalog_overview(entries),
-        "filters": _build_catalog_filters(entries),
-        "items": entries,
-    }
+    global _library_catalog_cache
+    now = time.monotonic()
+    source_signature = _library_catalog_source_signature()
+    with _library_catalog_cache_lock:
+        cached = _library_catalog_cache
+        if (
+            cached is not None
+            and now - cached[0] < _LIBRARY_CATALOG_CACHE_TTL_SEC
+            and cached[1] == source_signature
+        ):
+            return json.loads(json.dumps(cached[2], ensure_ascii=False))
+
+        entries = _scan_library_entries()
+        catalog = {
+            "overview": _build_catalog_overview(entries),
+            "filters": _build_catalog_filters(entries),
+            "items": entries,
+        }
+        _library_catalog_cache = (time.monotonic(), source_signature, catalog)
+        return json.loads(json.dumps(catalog, ensure_ascii=False))
 
 
 # ---------------------------------------------------------------------------
@@ -975,5 +1071,10 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
             normalized_result.update(curve_metrics)
         detail["result"] = normalized_result
     if directory.is_dir() and cfg_path.is_file():
-        detail["catalog_entry"] = _build_library_entry(directory)
+        # Keep execution rules at the detail root as well as in the catalog
+        # entry.  Detail consumers should not need to know which storage layer
+        # assembled the strategy profile.
+        catalog_entry = _build_library_entry(directory)
+        detail["catalog_entry"] = catalog_entry
+        detail["execution_rules"] = catalog_entry.get("execution_rules")
     return detail

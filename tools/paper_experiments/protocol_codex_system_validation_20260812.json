@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_codex_system_validation_20260812",
+  "frozen_at": "2026-08-12T17:46:25+08:00",
+  "protocol_role": "Post-discovery validation protocol frozen immediately after the first-passage iteration; it is not a pre-registration of the strategy search.",
+  "search_evidence": {
+    "pre_search_protocol": "tools/paper_experiments/protocol_longitudinal_search_20260812.json",
+    "pre_search_protocol_sha256": "b0d9adf9e43bd610afcb85c4fed7c58c0c26b59683ef50d103e116d5c0f3d2fe",
+    "trace": "output/paper_experiments/codex_longitudinal_search_20260812/trace.json",
+    "trace_sha256_at_validation_freeze": "f6c8f7760d2c2328511bac32e48bce683d0ff12a8d9877d754e8a0d920c8f7c6",
+    "first_passage_iteration": 22,
+    "first_passage_record": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0022/record.json",
+    "first_passage_record_sha256": "59aa82c027d39c582585ed8eba594d2768fc6ace2c6539b10b6a4166cb916b88",
+    "iteration_count": 22,
+    "unmet_count": 21,
+    "invalid_count": 0,
+    "passed_count": 1,
+    "observed_elapsed_sec": 20093.782,
+    "observed_backtest_wall_sec": 604.916299200006
+  },
+  "final_strategy": {
+    "module": "strategy_library.generated.codex_paper_2021_2025_target_search",
+    "path": "strategy_library/generated/codex_paper_2021_2025_target_search.py",
+    "source_sha256": "c8458d33913e553cc54a1930a6606172cd443c5f294ae496d14342bb7ace62f3",
+    "rule_only": true,
+    "fitted_model": false,
+    "future_prediction_claim": false
+  },
+  "replay": {
+    "repeat_count": 3,
+    "process_isolation": "new Python process and distinct output directory for every repeat",
+    "command_source": "the frozen pre-search protocol command and fixed_overrides",
+    "comparison": "exact SHA-256 equality of the normalized result payload",
+    "normalized_payload": [
+      "run completion and objective status",
+      "financial metrics except duration and stage timing",
+      "strategy source, compiled plan, config, and strategy-spec hashes",
+      "universe count and stock-code hash",
+      "compile, precheck, security, framework, and static-diagnostic stage status"
+    ],
+    "excluded_nondeterminism": [
+      "wall-clock and CPU timing",
+      "peak RSS",
+      "absolute paths",
+      "timestamps",
+      "run identifiers",
+      "log and artifact paths"
+    ]
+  },
+  "synthetic_panel": {
+    "generator_version": 1,
+    "start_date": "2022-01-03",
+    "code_prefix": "30",
+    "missing_score_modulus": 211,
+    "eligible_modulus": 7
+  },
+  "performance": {
+    "seed": 20260812,
+    "warmup_calls_per_worker": 2,
+    "calibration_calls_per_worker": 3,
+    "measurement_target_wall_sec": 0.5,
+    "measurement_min_calls": 3,
+    "measurement_max_calls": 4096,
+    "timing_unit": "seconds_per_call",
+    "pairs_per_case": 20,
+    "bootstrap_samples": 10000,
+    "rss_poll_interval_sec": 0.005,
+    "ratio_definition": "panel_native/reference",
+    "validity_rule": "every paired canonical output digest must be exactly equal before timing ratios are interpreted",
+    "effect_reporting": "geometric mean paired ratio with paired bootstrap 95% interval",
+    "performance_threshold": null,
+    "claim_boundary": "internal transparent reference versus the dedicated panel-native implementation; no cross-framework superiority claim",
+    "cases": [
+      {
+        "id": "K1_INDEX_MEDIUM",
+        "kind": "index",
+        "stocks": 512,
+        "dates": 504
+      },
+      {
+        "id": "K2_INDEX_LARGE",
+        "kind": "index",
+        "stocks": 1024,
+        "dates": 756
+      },
+      {
+        "id": "K3_SELECTION_KERNEL_MEDIUM",
+        "kind": "selection",
+        "stocks": 512,
+        "dates": 504,
+        "top_n": 10,
+        "candidate_factor": 2.0,
+        "timing_boundary": "eligibility preparation excluded for both modes"
+      },
+      {
+        "id": "K4_SELECTION_KERNEL_LARGE",
+        "kind": "selection",
+        "stocks": 1024,
+        "dates": 756,
+        "top_n": 10,
+        "candidate_factor": 2.0,
+        "timing_boundary": "eligibility preparation excluded for both modes"
+      },
+      {
+        "id": "K5_QUOTE_LARGE",
+        "kind": "quote",
+        "stocks": 1024,
+        "dates": 756,
+        "query_stride": 7
+      },
+      {
+        "id": "K6_SELECTION_END_TO_END_MEDIUM",
+        "kind": "selection_end_to_end",
+        "stocks": 512,
+        "dates": 504,
+        "top_n": 10,
+        "candidate_factor": 2.0,
+        "timing_boundary": "same input DataFrame through eligibility preparation and selection"
+      },
+      {
+        "id": "K7_SELECTION_END_TO_END_LARGE",
+        "kind": "selection_end_to_end",
+        "stocks": 1024,
+        "dates": 756,
+        "top_n": 10,
+        "candidate_factor": 2.0,
+        "timing_boundary": "same input DataFrame through eligibility preparation and selection"
+      }
+    ]
+  },
+  "claims": {
+    "supported": [
+      "one Codex-driven rule-strategy search reached the frozen historical criteria after 22 valid iterations",
+      "the first-passage strategy can be replayed deterministically under the same frozen contract",
+      "the dedicated panel-native kernels are internally equivalent to transparent reference implementations for the declared cases",
+      "workload-specific runtime and memory measurements can be reported after exact parity"
+    ],
+    "excluded": [
+      "future-return prediction",
+      "out-of-sample profitability",
+      "general strategy-search success probability",
+      "cross-framework performance superiority",
+      "machine-learning model accuracy or fitted-model contribution"
+    ]
+  }
+}

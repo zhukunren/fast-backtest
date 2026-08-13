@@ -358,8 +358,9 @@ Codex 是仓库内唯一主动策略研究 agent：
 compatibility，不能作为新工作流或决策权来源。兼容 JSON 会追加统一 `deprecation` 对象，既有
 `status` / `phase` 不变；owner 为 `V1 architecture maintainers`，since 为 `2026-07-14`，复核和
 到期日期均为 `2027-01-14`。日期到达后先审计外部消费者，不自动删除 callable 模块。普通策略生产
-只使用 skill 和 `tools/codex_strategy.py backtest`；正式验证的一次 sealed holdout 与 Bonferroni
-规则见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。
+只使用 skill 和 `tools/codex_strategy.py backtest`；campaign、一次 sealed holdout 与 Bonferroni
+原型的命令和当前身份/统计限制见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。现有 campaign 不等于完整
+候选假设冻结，不得单独支撑正式确认。
 
 ## 11. 验证
 
@@ -456,4 +457,7 @@ portable schema-v2 报告记录运行前后 Git 身份，以 Python 可执行文
 只有 SHA 绑定、起止 clean、identity stable 且 required steps 完整通过的报告可成为 release evidence；
 dirty 报告只用于诊断。
 
-默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。真正 holdout 必须在 campaign shortlist 和候选源码冻结后，用未查看的 `sealed_holdout` protocol 执行一次；详见 `docs/validation/strategy_validation.md`。
+默认策略验真协议中的两个 half case 是可重复 diagnostic，不是 sealed OOS。一次性 holdout claim
+必须在 campaign shortlist 和入口策略文件冻结后，用未查看的 `sealed_holdout` protocol 执行；当前
+campaign 尚未冻结依赖闭包和完整运行身份，统计检验也未做时间序列校准，因此不能据此直接声称
+正式确认。详见 `docs/validation/strategy_validation.md`。

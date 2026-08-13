@@ -80,10 +80,18 @@ TopN、现金、持仓、费用、组合风控和 NAV。
 默认协议中的 `broker_replay_full` 是可选跨引擎观察项，不要求与 `base_full` 数值一致，
 也不应被解释为 legacy/broker parity gate。
 
-每个 campaign 在开始前选择并固定 canonical engine。需要观察另一个引擎时，单独记录为
-cross-engine replay，不得把该结果混入同引擎 shortlist 排名。
+每个 campaign 在开始前由研究协议选择 canonical engine。需要观察另一个引擎时，单独记录为
+cross-engine replay，不得把该结果混入同引擎 shortlist 排名。当前 campaign 数据库不会强制
+比较 discovery 轮次的 engine/config/data/time/task；在联合候选身份门禁落地前，这仍是调用方和
+实验 harness 必须执行并复核的流程约束。
 
 ## 5. Discovery Campaign
+
+> 当前实现边界：campaign 数据库强制保存 `max_candidates`、`familywise_alpha`、sealed protocol
+> 语义 hash、candidate id 与入口策略文件 SHA-256，并提供 shortlist 和一次性 holdout claim。
+> 它尚未绑定入口文件的传递依赖、Git tree、resolved config、评价窗口、数据 manifest、股票池、engine、任务
+> 和目标。因而当前 campaign 只能作为受限审计状态机；在联合候选身份和经校准的时间序列检验
+> 落地前，不得把其结果称为正式确认或完整 family-wise error control。
 
 先预注册本轮最多会查看多少个候选，并绑定尚未向 Codex 开放的 sealed protocol SHA-256。
 该 hash 应由 holdout 保管者在 discovery 前提供；候选预算之后用于多重检验修正：
@@ -115,15 +123,19 @@ python tools/codex_strategy.py backtest `
 
 约束：
 
-- candidate 首次登记时绑定源码 SHA-256；同一 `candidate_id` 不得指向另一份源码。
+- candidate 首次登记时绑定入口策略文件 SHA-256；同一 `candidate_id` 不得指向另一份入口文件内容。
+  该哈希当前不覆盖 import 依赖，不能称为完整可执行策略身份。
 - campaign SQLite 无论由 CLI 还是 protocol 指定，都必须位于仓库
   `output/codex_campaigns/`；protocol 不能扩大 worker 的写目录。
 - sealed protocol hash 在首个候选之前已固定；freeze 后打开的协议必须与该 hash 完全一致。
 - `protocol-hash` 输出的是解析、规范化后的协议语义 hash，不是文件原始字节的 `Get-FileHash`。
-- campaign 达到 `max_candidates` 后不得继续引入新候选。
+- campaign 达到入口源码候选的 `max_candidates` 后不得继续引入新候选；配置或依赖变化尚不能被该
+  计数识别，因此当前预算不等于完整研究假设预算。
 - discovery 可以反复使用公开窗口、默认 diagnostic halves、压力测试和多起点诊断。
 - 被反复查看、用于调参或用于选择候选的窗口都是 reusable diagnostics，不是 sealed OOS 证据。
-- 每轮结果必须保留 campaign、candidate、源码 hash、engine、protocol/config/data identity 和 run reference。
+- 每轮 runtime 结果必须保留 campaign、candidate、入口源码 hash、engine、protocol/config/data
+  identity 和 run reference。当前 campaign attempt 行只保存精简 payload，不会跨轮校验全部这些字段；
+  正式实验记录器必须另行归档和比较。
 
 查询状态：
 
@@ -171,7 +183,8 @@ python tools/codex_campaign.py freeze `
 冻结后：
 
 - 不再接受新候选。
-- shortlist 中每个候选的源码 hash 固定；修改源码会使 sealed holdout claim 失败。
+- shortlist 中每个候选的入口策略文件 hash 固定；修改该文件会使 sealed holdout claim 失败。修改其
+  import 依赖当前不会被 claim 检出，这是正式研究前必须关闭的缺口。
 - sealed protocol 必须在冻结前保持未使用，且不得依据其结果继续修改候选。
 
 ## 8. 一次 Sealed Holdout
@@ -179,7 +192,7 @@ python tools/codex_campaign.py freeze `
 默认 `strategy_validation_protocol_template.json` 的角色是 `diagnostic`。它的
 `diagnostic_first_half` 和 `diagnostic_second_half` 是可重复诊断窗口，不能改名或口头称为 OOS。
 
-真正的 sealed holdout 使用单独、事先未查看的协议文件，并声明：
+一次性 sealed holdout claim 使用单独、事先未查看的协议文件，并声明：
 
 ```json
 {
@@ -217,8 +230,9 @@ python tools/codex_strategy.py validate `
 ```
 
 `research_governance.role=sealed_holdout` 会强制 promotion profile，即使调用方漏写 `--promotion`
-也不能降级为 draft。系统会记录 protocol SHA-256，并对每个冻结候选只允许一次 sealed holdout
-claim。无论结果通过、
+也不能降级为 draft。`--promotion` 反过来不会把默认 diagnostic protocol 变成 sealed。系统会记录
+protocol SHA-256，并对每个冻结候选只允许一次 sealed holdout claim；调用方还必须核对报告中的
+`holdout_claimed=true`。无论结果通过、
 失败或运行错误，都不得通过重复打开同一 holdout 来继续调参；需要新研究时应开启新 campaign，
 重新预注册候选预算和新的 sealed 数据。
 
@@ -231,8 +245,11 @@ corrected_alpha = familywise_alpha / max_candidates
 ```
 
 例如 `familywise_alpha=0.05`、`max_candidates=20` 时，门槛为 `0.0025`，不是按最终
-shortlist 数量重新放宽。验真服务对 required case 的单侧正均值 `p_value` 取最差值，并要求其
-不高于该门槛。这个统计 gate 是最低确认要求，不替代经济显著性、回撤、成交数、容量和机制审查。
+shortlist 数量重新放宽。验真服务当前对 required case 的单侧正均值 `p_value` 取最差值，并要求其
+不高于该门槛；该 p-value 使用日收益样本标准差和正态近似，未处理序列相关和波动聚集。Bonferroni
+只有在单项 p-value 有效且分母覆盖全部研究假设时才控制 family-wise error，所以当前 gate 只可作
+实现原型，不能作为正式确认。论文级使用必须先绑定联合候选身份，并改用预注册且经校准的
+HAC/Newey-West 或 block bootstrap 方法。
 
 ## 10. 结果阅读与停止规则
 
@@ -244,8 +261,8 @@ Codex 至少读取：
 4. 日志、TopN slice、成交与持仓产物。
 5. campaign status 中的候选、shortlist、attempt 和 holdout 状态。
 
-晋级证据必须来自干净 Git 工作树；报告只有 commit 但 `dirty=true` 时会阻断
-promotion，避免未提交的引擎或协议变更没有进入身份链。
+晋级证据必须来自干净 Git 工作树；接受层必须把 `dirty=true` 作为阻断项，不能只依赖
+`validate --promotion` 的返回码，因为单次 validation 报告可能把 Git dirty 记录为 warning。
 数据也必须有已验证的实际内容/快照 hash；只有数据源名或路径、未验证的 MySQL 当前视图和缺失
 manifest 的数据只能用于 diagnostic，不能作为 promotion-grade 证据。
 

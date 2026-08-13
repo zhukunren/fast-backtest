@@ -585,6 +585,42 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
     assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
 
 
+def test_get_library_net_value_can_skip_catalog_enrichment(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "net_value.json").write_text(
+        json.dumps({
+            "dates": ["2024-01-02", "2024-01-03"],
+            "net_value": [1.0, 1.1],
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
+
+    def fail_if_benchmark_is_requested(*args, **kwargs):
+        raise AssertionError("catalog net-value reads must not request benchmark curves")
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_build_benchmark_curves", fail_if_benchmark_is_requested)
+
+    payload = library.get_library_net_value(
+        "demo_strategy",
+        include_benchmark=False,
+        normalize=False,
+    )
+
+    assert payload == {
+        "artifact_type": "net_value",
+        "schema_version": 2,
+        "dates": ["2024-01-02", "2024-01-03"],
+        "net_value": [1.0, 1.1],
+    }
+
+
 def test_get_library_net_value_normalizes_legacy_curve_order_and_duplicates(
     tmp_path,
     monkeypatch,

@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_softwarex_codex_cli_agent_replication_20260812",
+  "frozen_at": "2026-08-12T02:00:00+08:00",
+  "base_protocol_sha256": "434fda3dd9af01292b6402a4c68d2443eb325db57e2fdd70e53a54f17115810b",
+  "scope": {
+    "primary_claims": [
+      "a Codex CLI external author can be evaluated on the same frozen repair tasks, feedback arms, stopping rule, and hidden semantic oracle as the local-model study"
+    ],
+    "secondary_claims": [
+      "the replication describes one relay-mediated GPT-5.6 Sol configuration and does not replace the frozen local-model evidence"
+    ],
+    "excluded_claims": [
+      "independent verification that the relay served official OpenAI GPT-5.6 Sol weights",
+      "generalization to other Codex versions, providers, reasoning efforts, prompts, repositories, or naturally occurring defects",
+      "direct cost or latency comparability with local Transformers inference",
+      "trading profitability, security isolation, or production-capital certification"
+    ],
+    "historical_artifacts_role": "local-model formal study remains the frozen primary baseline"
+  },
+  "agent_workflow_overrides": {
+    "model_repository": "relay-advertised/gpt-5.6-sol",
+    "model_revision": "remote_service_identity_not_independently_verifiable",
+    "model_weight_sha256": null,
+    "model_hf_object_id": null,
+    "inference_backend": "codex-cli-0.147.0-custom-responses-relay",
+    "dtype": "remote_provider_managed",
+    "decoding": "provider_managed_with_reasoning_effort_none",
+    "seed": null,
+    "max_input_tokens": null,
+    "max_new_tokens": null,
+    "session_isolation": "fresh codex exec --ephemeral in an empty read-only workspace for every generation",
+    "cost_reporting": "Codex CLI token counts and wall time; relay monetary cost unavailable"
+  },
+  "codex_cli_runtime": {
+    "cli_version": "codex-cli 0.147.0",
+    "model": "gpt-5.6-sol",
+    "model_identity_status": "relay_advertised_not_independently_verified",
+    "wire_api": "responses",
+    "reasoning_effort": "none",
+    "prompt_adapter": "SYSTEM_PROMPT + two newlines + rendered user prompt",
+    "user_config": "ignored",
+    "exec_rules": "ignored",
+    "workspace": "empty",
+    "sandbox": "read-only",
+    "session_persistence": "ephemeral",
+    "allowed_completed_item_types": [
+      "agent_message"
+    ]
+  }
+}

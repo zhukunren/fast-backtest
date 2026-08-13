@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-08
+Last verified: 2026-08-12
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -11,7 +11,9 @@ Last verified: 2026-08-08
 - `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
 - `OPEN_SOURCE_RELEASE.md` - 开源边界、公开快照导出、数据授权和发布前检查。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
-- `docs/paper_llm_agent_strategy_engine_draft.md` - 面向外部 LLM 编程智能体的契约验证、panel-native 量化策略研究工具链论文修订稿；正式实验结果待补。
+- `docs/paper_llm_agent_strategy_engine_draft.md` - Codex 驱动纯规则策略搜索与回测系统的 SoftwareX 中文初稿；已填写 22 轮首次达标轨迹、三次最终重放、合同基准、内部等价性能和真实命令扩展结果。
+- `docs/paper_submission/README.md` - 英文主稿、补充材料、highlights、cover letter、作者声明表、四组投稿图和 Word 稿的提交包入口；技术实验已完成，作者身份、公开 release、数据授权和 DOI 待作者确认。
+- `docs/chinese_journal_submission/README.md` - 不绑定具体刊物模板的中文期刊通用投稿包；包含中英文摘要、A4 Word 主稿、4 幅中文图和投稿前信息清单，沿用相同冻结实验与非预测性边界。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
   OHLCV 审计策略、Web 可配置线程与同机 SQLite 协调边界。

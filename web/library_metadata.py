@@ -8,6 +8,7 @@ import json
 import re
 import sys
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,18 @@ if str(_project_root) not in sys.path:
 LIBRARY_ROOT = _web_root / "strategy_library"
 _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
+_EXECUTION_RULES_MANIFEST_NAME = "execution_rules.json"
+_EXECUTION_RULE_MANIFEST_FIELDS = (
+    "buy",
+    "sell",
+    "timing",
+    "risk",
+    "ranking",
+    "universe",
+    "data",
+    "dependencies",
+    "diagnostics",
+)
 
 _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategy_library.builtin", "builtin", "内置"),
@@ -563,28 +576,69 @@ def _eval_dict_node(node: ast.AST) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _extract_named_strategy_dict(source_path: Path | None, name: str) -> dict[str, Any]:
-    """静态解析策略文件中的 dict 元信息，避免导入执行。"""
-    if source_path is None or not source_path.is_file():
-        return {}
-    try:
-        source = source_path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(source_path))
-    except Exception:
-        return {}
+@lru_cache(maxsize=256)
+def _parse_strategy_source_cached(
+    path_text: str,
+    modified_ns: int,
+    size: int,
+) -> tuple[str, ast.Module] | None:
+    """Read and parse a strategy source once per source-file version.
 
+    Catalog generation used to parse the same source once for every metadata
+    dictionary.  Keeping the AST cache here also gives the execution-rule
+    analyzer and the metadata readers one consistent view of the file.
+    """
+    _ = (modified_ns, size)
+    try:
+        source = Path(path_text).read_text(encoding="utf-8")
+        return source, ast.parse(source, filename=path_text)
+    except (OSError, SyntaxError, UnicodeError):
+        return None
+
+
+def _load_strategy_source(source_path: Path | None) -> tuple[str, ast.Module] | None:
+    if source_path is None:
+        return None
+    try:
+        stat = source_path.stat()
+    except OSError:
+        return None
+    return _parse_strategy_source_cached(
+        str(source_path),
+        int(getattr(stat, "st_mtime_ns", 0)),
+        int(getattr(stat, "st_size", 0)),
+    )
+
+
+def _iter_named_assignment_nodes(tree: ast.AST, name: str):
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == name:
-                    return _eval_dict_node(node.value)
-        if isinstance(node, ast.ClassDef):
-            for item in node.body:
-                if not isinstance(item, ast.Assign):
-                    continue
-                for target in item.targets:
-                    if isinstance(target, ast.Name) and target.id == name:
-                        return _eval_dict_node(item.value)
+            targets = node.targets
+            value = node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets = (node.target,)
+            value = node.value
+        else:
+            continue
+        if value is None:
+            continue
+        if any(isinstance(target, ast.Name) and target.id == name for target in targets):
+            yield node, value
+
+
+def _extract_named_strategy_dict(source_path: Path | None, name: str) -> dict[str, Any]:
+    """静态解析策略文件中的 dict 元信息，避免导入执行。"""
+    parsed = _load_strategy_source(source_path)
+    if parsed is None:
+        return {}
+    _source, tree = parsed
+    for _node, value in sorted(
+        _iter_named_assignment_nodes(tree, name),
+        key=lambda item: (getattr(item[0], "lineno", 0), getattr(item[0], "col_offset", 0)),
+    ):
+        result = _eval_dict_node(value)
+        if result:
+            return result
     return {}
 
 
@@ -653,6 +707,1342 @@ def _extract_condition_comment_profile(source_path: Path | None) -> dict[str, st
     return profile
 
 
+def _manifest_rule_items(value: Any) -> list[str]:
+    """Normalize a manifest condition group without executing strategy code."""
+    if isinstance(value, str):
+        text = re.sub(r"\s+", " ", value).strip()
+        return [text] if text else []
+    if isinstance(value, (list, tuple)):
+        result: list[str] = []
+        for item in value:
+            result.extend(_manifest_rule_items(item))
+        return list(dict.fromkeys(result))
+    if not isinstance(value, dict):
+        return []
+
+    if isinstance(value.get("text"), str):
+        return _manifest_rule_items(value["text"])
+
+    result: list[str] = []
+    all_items = _manifest_rule_items(value.get("all"))
+    any_items = _manifest_rule_items(value.get("any"))
+    none_items = _manifest_rule_items(value.get("none"))
+    if all_items:
+        result.append("同时满足：" + "；".join(all_items))
+    if any_items:
+        result.append("任一满足：" + "；".join(any_items))
+    if none_items:
+        result.append("均不满足：" + "；".join(none_items))
+    return result
+
+
+def _execution_manifest_path(source_path: Path | None) -> Path | None:
+    if source_path is None:
+        return None
+    try:
+        candidate = source_path.parent / _EXECUTION_RULES_MANIFEST_NAME
+        return candidate if candidate.is_file() else None
+    except OSError:
+        return None
+
+
+def _load_execution_rules_manifest(
+    source_path: Path | None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Load a per-strategy execution manifest and validate its source binding."""
+    manifest_path = _execution_manifest_path(source_path)
+    if manifest_path is None:
+        return None, ""
+
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        return None, f"无法读取 {_EXECUTION_RULES_MANIFEST_NAME}：{exc}"
+    except json.JSONDecodeError as exc:
+        return None, f"{_EXECUTION_RULES_MANIFEST_NAME} JSON 格式无效：第 {exc.lineno} 行"
+    if not isinstance(raw, dict):
+        return None, f"{_EXECUTION_RULES_MANIFEST_NAME} 顶层必须是对象"
+
+    schema_version = raw.get("schema_version", 1)
+    if schema_version != 1:
+        return None, f"{_EXECUTION_RULES_MANIFEST_NAME} schema_version={schema_version} 暂不支持"
+    if source_path is None:
+        return None, "规则 manifest 缺少对应源码文件"
+
+    source_info = raw.get("source") if isinstance(raw.get("source"), dict) else {}
+    declared_file = str(
+        source_info.get("file")
+        or raw.get("source_file")
+        or source_path.name
+    ).strip().replace("\\", "/")
+    declared_sha256 = str(
+        source_info.get("sha256")
+        or raw.get("source_sha256")
+        or ""
+    ).strip().casefold()
+    source_status = "unverified"
+    source_diagnostics: list[str] = []
+    actual_sha256 = ""
+    try:
+        actual_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest().casefold()
+    except (OSError, PermissionError):
+        source_status = "unavailable"
+        source_diagnostics.append("无法读取策略源码，未能验证 execution_rules.json 的源码指纹。")
+    else:
+        if declared_file != source_path.name:
+            source_status = "stale"
+            source_diagnostics.append(
+                f"规则文件声明的源码文件为 {declared_file}，实际策略文件为 {source_path.name}。"
+            )
+        if declared_sha256:
+            if declared_sha256 != actual_sha256:
+                source_status = "stale"
+                source_diagnostics.append("execution_rules.json 与当前 strategy.py 的源码指纹不一致，请更新规则文件。")
+            else:
+                source_status = "verified" if source_status != "stale" else source_status
+        else:
+            source_diagnostics.append("execution_rules.json 未提供源码 sha256，无法自动确认规则与代码同步。")
+
+    rules: dict[str, Any] = {
+        "source": "manifest",
+        "source_file": declared_file,
+        "source_sha256": declared_sha256,
+        "manifest_file": _EXECUTION_RULES_MANIFEST_NAME,
+        "source_status": source_status,
+    }
+    for field in _EXECUTION_RULE_MANIFEST_FIELDS:
+        values = _manifest_rule_items(raw.get(field))
+        if values:
+            rules[field] = values
+    indicators = raw.get("indicators")
+    if isinstance(indicators, list):
+        valid_indicators = [
+            item
+            for item in indicators
+            if isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and item["name"].strip()
+            and (
+                isinstance(item.get("formula"), str)
+                or (
+                    isinstance(item.get("formula"), list)
+                    and any(isinstance(line, str) and line.strip() for line in item["formula"])
+                )
+            )
+        ]
+        if valid_indicators:
+            # Indicator explanations are authored facts from the strategy manifest.
+            # Preserve their structure so the detail page never has to infer formulas.
+            rules["indicators"] = valid_indicators
+    source_lines = raw.get("source_lines")
+    if isinstance(source_lines, dict):
+        rules["source_lines"] = source_lines
+    diagnostics = _manifest_rule_items(raw.get("diagnostics"))
+    diagnostics.extend(source_diagnostics)
+    if diagnostics:
+        rules["diagnostics"] = list(dict.fromkeys(diagnostics))
+    return rules, ""
+
+
+_EXECUTION_PERCENT_FEATURES = {
+    "ret_1",
+    "ret_2",
+    "ret_3",
+    "ret_5",
+    "ret_10",
+    "ret_20",
+    "ret_60",
+    "prev_ret_1",
+    "r1",
+    "r5",
+    "ls",
+    "gap_pct",
+    "intraday_ret",
+    "range_pct",
+    "close_pos",
+    "body_pct",
+    "body_pct_abs",
+    "upper_shadow_pct",
+    "lower_shadow_pct",
+    "ma20_slope5",
+    "shock_ret",
+    "shock_range",
+    "shock_low_dev",
+    "floor_probe",
+    "floor_reclaim",
+    "breakout_distance",
+    "range_width20",
+    "realized_vol10",
+    "pullback20",
+    "pullback60",
+    "dev_ma5",
+    "dev_ma10",
+    "dev_ma20",
+    "market_pos_ratio",
+    "market_strong_ratio",
+    "market_limit_ratio",
+    "market_median_gap",
+    "market_median_volume_ratio",
+    "market_median_intraday_ret",
+    "market_median_ret_5",
+    "market_median_ret_20",
+    "market_median_close_pos",
+    "market_ret_1_std",
+    "median_close_pos",
+    "median_gap",
+    "median_intraday",
+    "median_20",
+    "median_ret_5",
+    "median_ret_20",
+    "limit_ma20_prior",
+    "ret20_ma20_prior",
+    "volatility_ma5_prior",
+    "ret20_ma3_prior",
+    "close_pos_ma10_prior",
+    "gap_ma20_prior",
+    "pos_ratio",
+    "strong_ratio",
+    "limit_ratio",
+    "median_ret_5",
+    "median_ret_20",
+}
+
+_EXECUTION_RATIO_FEATURES = {
+    "volume_ratio",
+    "vol_ratio",
+    "vol_ratio20",
+    "amount_ratio",
+    "amount_ratio_5_20",
+    "quiet_ratio",
+    "flag_quality",
+    "seed_close_pos",
+    "seed_vol_ratio",
+    "vr",
+    "market_median_volume_ratio",
+    "median_volume",
+}
+
+_EXECUTION_FEATURE_LABELS = {
+    "stock_code": "股票代码",
+    "trade_date": "交易日期",
+    "close": "收盘价",
+    "open": "开盘价",
+    "high": "最高价",
+    "low": "最低价",
+    "ret_1": "单日收益",
+    "ret_2": "2日收益",
+    "ret_3": "3日收益",
+    "ret_5": "5日收益",
+    "ret_10": "10日收益",
+    "ret_20": "20日收益",
+    "ret_60": "60日收益",
+    "prev_ret_1": "前一日收益",
+    "r1": "单日收益",
+    "r5": "5日收益",
+    "em": "EMA(32)",
+    "es": "EMA(52)",
+    "ef": "5日EMA",
+    "rf": "RSI(4)",
+    "rs": "RSI(24)",
+    "ls": "下影线/收盘价",
+    "vr": "成交量/14日均量",
+    "gap_pct": "开盘缺口",
+    "intraday_ret": "日内收益",
+    "range_pct": "日内振幅",
+    "close_pos": "收盘位置",
+    "body_pct": "实体占日内波动",
+    "body_pct_abs": "实体绝对值占日内波动",
+    "upper_shadow_pct": "上影线占日内波动",
+    "lower_shadow_pct": "下影线占日内波动",
+    "ma5": "5日均线",
+    "ma10": "10日均线",
+    "ma20": "20日均线",
+    "ma60": "60日均线",
+    "ma120": "120日均线",
+    "ma_fast": "快均线（通常为20日）",
+    "ma_mid": "中均线（通常为60日）",
+    "ma_slow": "慢均线（通常为120日）",
+    "ma20_slope5": "20日均线5日斜率",
+    "high_20_prior": "前20日最高价",
+    "high20_prev": "前20日最高价",
+    "high60_prev": "前60日最高价",
+    "volume_ratio": "成交量/均量",
+    "vol_ratio": "成交量/均量",
+    "vol_ratio20": "成交量/20日均量",
+    "amount_ratio": "成交额/20日均额",
+    "amount_ratio_5_20": "近5日与20日成交额比",
+    "amount_base_20": "20日平均成交额基准（源码单位）",
+    "amount_ma20": "20日平均成交额（源码单位）",
+    "market_pos_ratio": "全市场上涨比例",
+    "market_strong_ratio": "全市场强势股比例",
+    "market_limit_ratio": "全市场涨停样比例",
+    "market_median_gap": "市场中位开盘缺口",
+    "market_median_volume_ratio": "市场中位成交量比",
+    "market_median_intraday_ret": "市场中位日内收益",
+    "market_median_ret_5": "市场中位5日收益",
+    "market_median_ret_20": "市场中位20日收益",
+    "market_median_close_pos": "市场中位收盘位置",
+    "market_ret_1_std": "市场单日收益波动（标准差）",
+    "median_volume": "市场中位成交量比",
+    "median_close_pos": "市场中位收盘位置",
+    "median_gap": "市场中位开盘缺口",
+    "median_intraday": "市场中位日内收益",
+    "median_20": "市场中位20日收益",
+    "median_ret_5": "市场中位5日收益",
+    "median_ret_20": "市场中位20日收益",
+    "limit_ma20_prior": "涨停样比例前20日均值",
+    "ret20_ma20_prior": "市场中位20日收益前20日均值",
+    "volatility_ma5_prior": "市场收益波动前5日均值",
+    "ret20_ma3_prior": "市场中位20日收益前3日均值",
+    "close_pos_ma10_prior": "市场中位收盘位置前10日均值",
+    "gap_ma20_prior": "市场中位缺口前20日均值",
+    "pos_ratio": "全市场上涨比例",
+    "strong_ratio": "全市场强势股比例",
+    "limit_ratio": "全市场涨停样比例",
+    "median_ret_5": "市场中位5日收益",
+    "median_ret_20": "市场中位20日收益",
+    "accept_rank": "承接质量横截面排名",
+    "pbqr_rank": "旗形修复横截面排名",
+    "burst_rank": "爆发修复横截面排名",
+    "candidate_priority": "候选优先级",
+    "shock_ret": "冲击日收益",
+    "shock_range": "冲击日振幅",
+    "shock_vol": "冲击日成交量比",
+    "shock_low_dev": "冲击日最低价偏离",
+    "shock_high": "冲击日最高价",
+    "shock_low": "冲击日最低价",
+    "floor_probe": "相对前5日低点探底幅度",
+    "floor_reclaim": "相对前5日低点收复幅度",
+    "breakout_distance": "相对前20日高点距离",
+    "range_width20": "前20日区间宽度",
+    "realized_vol10": "前10日实现波动",
+    "seed_lookback": "近期爆发K回看标记",
+    "seed_ret_1": "爆发K单日收益",
+    "seed_ret_3": "爆发K后3日收益",
+    "seed_ret_5": "爆发K后5日收益",
+    "seed_close_pos": "爆发K收盘位置",
+    "seed_vol_ratio": "爆发K成交量比",
+    "is_2026": "日期位于2026年起",
+    "REPEAT_FAILURE_CODES": "重复失败标的名单",
+}
+
+_EXECUTION_CONDITION_LABELS = {
+    "growth_board": "股票池",
+    "stock_quality_ok": "股票质量",
+    "breadth_ok": "市场广度",
+    "trend_ok": "趋势",
+    "acceptance_day": "个股接受度",
+    "moderate_leader": "温和领涨形态",
+    "controlled_breakout": "受控突破形态",
+    "reclaim_bar": "假跌破收复形态",
+    "gap_rejection": "缺口拒绝形态",
+    "deep_reversal": "深度缺口反转形态",
+    "dual_restart": "双周期重启形态",
+    "pull_trend": "回撤入口趋势",
+    "pull_drop": "回撤入口跌幅",
+    "pull_shape": "回撤入口K线",
+    "pull_buy": "回撤修复入口",
+    "chase_breakout": "追涨突破入口",
+    "chase_trend": "追涨入口趋势",
+    "chase_accel": "追涨动量加速",
+    "chase_candle": "追涨K线质量",
+    "chase_raw": "追涨原始信号",
+    "chase_buy": "追涨入口",
+    "high_flag": "高位旗形消化入口",
+    "burst_reclaim": "当日爆发修复入口",
+    "prior_shock": "前一日冲击条件",
+    "reclaim_ok": "冲击修复确认",
+    "candle_ok": "K线确认",
+    "volume_ok": "成交量确认",
+    "extension_ok": "涨幅不过度",
+    "time_exit": "持仓到期",
+    "take_profit": "止盈",
+    "stop_loss": "止损",
+    "fail_reclaim": "修复失败",
+    "pull_exit": "回撤入口到期",
+    "chase_exit": "追涨入口到期",
+    "recent_buy": "重复信号冷却",
+    "chase_recent": "追涨信号冷却",
+    "is_chase_window": "追涨启用日期",
+    "is_pull_disabled_window": "回撤入口禁用日期",
+}
+
+
+def _execution_number(value: Any) -> str:
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value == 0:
+            return "0"
+        text = f"{value:.8f}".rstrip("0").rstrip(".")
+        return text
+    return str(value)
+
+
+def _execution_percent(value: Any) -> str:
+    try:
+        number = float(value) * 100.0
+    except (TypeError, ValueError):
+        return _execution_number(value)
+    return f"{number:.6f}".rstrip("0").rstrip(".") + "%"
+
+
+def _execution_slice_value(node: ast.AST) -> Any:
+    if isinstance(node, ast.Constant):
+        return node.value
+    # ast.Index is kept for compatibility with older Python parsers.
+    index_type = getattr(ast, "Index", ())
+    if index_type and isinstance(node, index_type):
+        return _execution_slice_value(node.value)
+    return None
+
+
+class _StrategySourceUnit:
+    def __init__(self, path: Path, source: str, tree: ast.Module):
+        self.path = path
+        self.source = source
+        self.tree = tree
+        self.functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        self.function_assignments: dict[str, dict[str, list[tuple[int, ast.AST]]]] = {}
+        self.function_subscript_assignments: dict[str, dict[str, list[tuple[int, ast.AST]]]] = {}
+        self.module_assignments: dict[str, list[tuple[int, ast.AST]]] = {}
+        self.imports: dict[str, str] = {}
+        self.feature_labels: dict[str, str] = {}
+        self._collect()
+
+    def _collect(self) -> None:
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.functions.setdefault(node.name, node)
+
+        for node in self.tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    local_name = alias.asname or alias.name.split(".", 1)[0]
+                    self.imports[local_name] = alias.name
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    local_name = alias.asname or alias.name
+                    self.imports[local_name] = f"{base}.{alias.name}".strip(".")
+
+        for node in self.tree.body:
+            value: ast.AST | None = None
+            targets: tuple[ast.AST, ...] = ()
+            if isinstance(node, ast.Assign):
+                value = node.value
+                targets = tuple(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                value = node.value
+                targets = (node.target,)
+            if value is None:
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    self.module_assignments.setdefault(target.id, []).append(
+                        (getattr(node, "lineno", 0), value)
+                    )
+
+        for function_name, function in self.functions.items():
+            assignments: dict[str, list[tuple[int, ast.AST]]] = {}
+            subscript_assignments: dict[str, list[tuple[int, ast.AST]]] = {}
+            for node in ast.walk(function):
+                value: ast.AST | None = None
+                targets: tuple[ast.AST, ...] = ()
+                if isinstance(node, ast.Assign):
+                    value = node.value
+                    targets = tuple(node.targets)
+                elif isinstance(node, ast.AnnAssign):
+                    value = node.value
+                    targets = (node.target,)
+                if value is None:
+                    continue
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        assignments.setdefault(target.id, []).append(
+                            (getattr(node, "lineno", 0), value)
+                        )
+                    elif isinstance(target, ast.Subscript):
+                        key = _execution_slice_value(target.slice)
+                        if isinstance(key, str):
+                            subscript_assignments.setdefault(key, []).append(
+                                (getattr(node, "lineno", 0), value)
+                            )
+            for values in assignments.values():
+                values.sort(key=lambda item: item[0])
+            for values in subscript_assignments.values():
+                values.sort(key=lambda item: item[0])
+            self.function_assignments[function_name] = assignments
+            self.function_subscript_assignments[function_name] = subscript_assignments
+
+        for node in ast.walk(self.tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if not isinstance(target, ast.Subscript):
+                    continue
+                if not isinstance(target.value, ast.Name):
+                    continue
+                key = _execution_slice_value(target.slice)
+                if not isinstance(key, str):
+                    continue
+                label = self._feature_label_from_expression(key, node.value)
+                if label:
+                    self.feature_labels[key] = label
+
+    def _feature_label_from_expression(self, key: str, node: ast.AST) -> str:
+        function_name = _execution_call_name(node.func) if isinstance(node, ast.Call) else _execution_call_name(node)
+        if function_name in {"rsi", "ema"} and isinstance(node, ast.Call):
+            args = node.args
+            if len(args) >= 2:
+                period = _execution_literal(args[1])
+                if period is not None:
+                    indicator = "RSI" if function_name == "rsi" else "EMA"
+                    return f"{indicator}({_execution_number(period)})"
+        if function_name == "pct_change" and isinstance(node, ast.Call):
+            period = _execution_literal(node.args[0]) if node.args else 1
+            if period is not None:
+                return f"{_execution_number(period)}日收益"
+        return _EXECUTION_FEATURE_LABELS.get(key, "")
+
+
+def _execution_call_name(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _execution_call_name(node.value)
+        return f"{prefix}.{node.attr}" if prefix else node.attr
+    return ""
+
+
+def _execution_literal(node: ast.AST | None) -> Any:
+    if node is None:
+        return None
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = _execution_literal(node.operand)
+        if isinstance(value, (int, float)):
+            return -value if isinstance(node.op, ast.USub) else value
+    return None
+
+
+class _StrategyExecutionAnalyzer:
+    def __init__(self, source_path: Path):
+        self.units: dict[str, _StrategySourceUnit] = {}
+        self.unresolved: list[str] = []
+        self.expanded_helpers: list[str] = []
+        self.dynamic_parameters = False
+        self.main_unit = self._load_unit(source_path)
+
+    def _load_unit(self, path: Path | None) -> _StrategySourceUnit | None:
+        if path is None:
+            return None
+        try:
+            key = str(path.resolve())
+        except (OSError, RuntimeError):
+            key = str(path)
+        if key in self.units:
+            return self.units[key]
+        parsed = _load_strategy_source(path)
+        if parsed is None:
+            return None
+        source, tree = parsed
+        unit = _StrategySourceUnit(path, source, tree)
+        self.units[key] = unit
+        return unit
+
+    def _find_module_path(self, module_name: str) -> Path | None:
+        parts = [part for part in str(module_name or "").split(".") if part]
+        if not parts or any(part == ".." for part in parts):
+            return None
+        candidate = _project_root.joinpath(*parts).with_suffix(".py")
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(_project_root.resolve())
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return resolved if resolved.is_file() else None
+
+    def _resolve_function(
+        self,
+        unit: _StrategySourceUnit,
+        node: ast.Call,
+    ) -> tuple[_StrategySourceUnit, str] | None:
+        call_name = _execution_call_name(node.func)
+        if not call_name:
+            return None
+        if call_name in unit.functions:
+            return unit, call_name
+
+        first, *rest = call_name.split(".")
+        imported = unit.imports.get(first)
+        if imported is None:
+            return None
+        if rest:
+            module_name = imported
+            function_name = ".".join(rest)
+        else:
+            module_name, _, function_name = imported.rpartition(".")
+            if not module_name:
+                return None
+        path = self._find_module_path(module_name)
+        target_unit = self._load_unit(path)
+        if target_unit is None or function_name not in target_unit.functions:
+            return None
+        return target_unit, function_name
+
+    def _static_value(
+        self,
+        unit: _StrategySourceUnit,
+        node: ast.AST | None,
+        stack: tuple[str, ...] = (),
+    ) -> tuple[bool, Any, bool]:
+        if node is None:
+            return False, None, False
+        value = _execution_literal(node)
+        if value is not None or isinstance(node, ast.Constant):
+            return True, value, False
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            values = []
+            dynamic = False
+            for item in node.elts:
+                ok, item_value, item_dynamic = self._static_value(unit, item, stack)
+                if not ok:
+                    return False, None, dynamic
+                values.append(item_value)
+                dynamic = dynamic or item_dynamic
+            if isinstance(node, ast.Tuple):
+                values = tuple(values)
+            elif isinstance(node, ast.Set):
+                values = set(values)
+            return True, values, dynamic
+        if isinstance(node, ast.Dict):
+            result: dict[Any, Any] = {}
+            dynamic = False
+            for key_node, value_node in zip(node.keys, node.values):
+                ok_key, key, key_dynamic = self._static_value(unit, key_node, stack)
+                ok_value, item, item_dynamic = self._static_value(unit, value_node, stack)
+                if not ok_key or not ok_value:
+                    return False, None, dynamic
+                result[key] = item
+                dynamic = dynamic or key_dynamic or item_dynamic
+            return True, result, dynamic
+        if isinstance(node, ast.Name):
+            if node.id in stack:
+                return False, None, False
+            values = unit.module_assignments.get(node.id, [])
+            if values:
+                return self._static_value(unit, values[-1][1], (*stack, node.id))
+            return False, None, False
+        if isinstance(node, ast.Subscript):
+            ok_base, base, dynamic_base = self._static_value(unit, node.value, stack)
+            ok_key, key, dynamic_key = self._static_value(unit, node.slice, stack)
+            if ok_base and ok_key:
+                try:
+                    return True, base[key], dynamic_base or dynamic_key
+                except (KeyError, IndexError, TypeError):
+                    return False, None, dynamic_base or dynamic_key
+            return False, None, dynamic_base or dynamic_key
+        if isinstance(node, ast.Call):
+            call_name = _execution_call_name(node.func)
+            if call_name in {"_env_float", "_env_int", "_env_bool"} and len(node.args) >= 2:
+                ok, default, _dynamic = self._static_value(unit, node.args[1], stack)
+                if ok:
+                    return True, default, True
+            return False, None, False
+        if isinstance(node, ast.BinOp):
+            ok_left, left, dynamic_left = self._static_value(unit, node.left, stack)
+            ok_right, right, dynamic_right = self._static_value(unit, node.right, stack)
+            if not ok_left or not ok_right:
+                return False, None, dynamic_left or dynamic_right
+            try:
+                if isinstance(node.op, ast.Add):
+                    value = left + right
+                elif isinstance(node.op, ast.Sub):
+                    value = left - right
+                elif isinstance(node.op, ast.Mult):
+                    value = left * right
+                elif isinstance(node.op, ast.Div):
+                    value = left / right
+                else:
+                    return False, None, dynamic_left or dynamic_right
+            except (TypeError, ZeroDivisionError):
+                return False, None, dynamic_left or dynamic_right
+            return True, value, dynamic_left or dynamic_right
+        return False, None, False
+
+    def _function_assignments(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        name: str,
+        before_line: int | None,
+    ) -> tuple[int, ast.AST] | None:
+        values = unit.function_assignments.get(function_name, {}).get(name, [])
+        eligible = [item for item in values if before_line is None or item[0] < before_line]
+        if eligible:
+            return eligible[-1]
+        module_values = unit.module_assignments.get(name, [])
+        if module_values:
+            return module_values[-1]
+        return None
+
+    def _resolve_name(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        name: str,
+        before_line: int | None,
+        stack: tuple[str, ...],
+    ) -> tuple[int, ast.AST] | None:
+        return self._function_assignments(unit, function_name, name, before_line)
+
+    def _display_feature(self, unit: _StrategySourceUnit, name: str) -> str:
+        if name in unit.feature_labels:
+            return unit.feature_labels[name]
+        return _EXECUTION_FEATURE_LABELS.get(name, name)
+
+    def _field_name(self, node: ast.AST) -> str | None:
+        if isinstance(node, ast.Subscript):
+            if not isinstance(node.value, ast.Name) or node.value.id not in {
+                "df",
+                "out",
+                "panel",
+                "dates",
+                "index_df",
+                "data",
+            }:
+                return None
+            key = _execution_slice_value(node.slice)
+            if isinstance(key, str):
+                return key
+        return None
+
+    def _groupby_source_name(self, node: ast.AST) -> str:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "groupby":
+            return _execution_call_name(node.func.value)
+        return _execution_call_name(node)
+
+    def _render_number(self, value: Any, feature_name: str | None = None) -> str:
+        if feature_name in _EXECUTION_PERCENT_FEATURES:
+            return _execution_percent(value)
+        if feature_name in _EXECUTION_RATIO_FEATURES:
+            return _execution_number(value) + "倍"
+        if isinstance(value, float) and abs(value) >= 1000:
+            return f"{value:,.2f}".rstrip("0").rstrip(".")
+        return _execution_number(value)
+
+    def _render_operand(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        node: ast.AST,
+        before_line: int | None,
+        stack: tuple[str, ...],
+    ) -> str:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitAnd, ast.BitOr)):
+            return self._render_expr(unit, function_name, node, before_line, stack)
+        if isinstance(node, ast.Subscript):
+            key = self._field_name(node)
+            if key is not None:
+                return self._display_feature(unit, key)
+
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                return node.value
+            return _execution_number(node.value)
+
+        if isinstance(node, ast.Name):
+            static_ok, static_value, dynamic = self._static_value(unit, node)
+            self.dynamic_parameters = self.dynamic_parameters or dynamic
+            if static_ok and not isinstance(static_value, (dict, list, tuple, set)):
+                return _execution_number(static_value)
+            resolved = self._resolve_name(unit, function_name, node.id, before_line, stack)
+            if resolved is not None:
+                line, expression = resolved
+                field_label = self._display_feature(unit, node.id)
+                if node.id in _EXECUTION_FEATURE_LABELS or node.id in unit.feature_labels:
+                    return field_label
+                if isinstance(expression, (ast.BoolOp, ast.Compare, ast.UnaryOp)):
+                    return self._render_expr(
+                        unit,
+                        function_name,
+                        expression,
+                        line,
+                        (*stack, node.id),
+                    )
+                return self._render_operand(
+                    unit,
+                    function_name,
+                    expression,
+                    line,
+                    (*stack, node.id),
+                )
+            return self._display_feature(unit, node.id)
+
+        if isinstance(node, ast.UnaryOp):
+            operand = self._render_operand(unit, function_name, node.operand, before_line, stack)
+            if isinstance(node.op, ast.USub):
+                return "-" + operand
+            if isinstance(node.op, ast.UAdd):
+                return "+" + operand
+            if isinstance(node.op, ast.Invert):
+                return f"不满足（{operand}）"
+            return operand
+
+        if isinstance(node, ast.Attribute):
+            return self._render_operand(unit, function_name, node.value, before_line, stack)
+
+        if isinstance(node, ast.BinOp):
+            left = self._render_operand(unit, function_name, node.left, before_line, stack)
+            right = self._render_operand(unit, function_name, node.right, before_line, stack)
+            if isinstance(node.op, ast.Mult):
+                if isinstance(node.right, (ast.Constant, ast.UnaryOp)):
+                    value = _execution_literal(node.right)
+                    if value is not None:
+                        right = _execution_percent(value) if 0 < abs(float(value)) <= 1.0 else _execution_number(value)
+                return f"{left} × {right}"
+            if isinstance(node.op, ast.Div):
+                return f"（{left}）/（{right}）"
+            if isinstance(node.op, ast.Add):
+                return f"（{left} + {right}）"
+            if isinstance(node.op, ast.Sub):
+                return f"（{left} - {right}）"
+            return f"{left} {type(node.op).__name__} {right}"
+
+        if isinstance(node, ast.Call):
+            call_name = _execution_call_name(node.func)
+            if isinstance(node.func, ast.Attribute):
+                attr = node.func.attr
+                receiver = node.func.value
+                if attr in {"fillna", "astype", "to_numpy", "copy", "replace", "clip", "abs"}:
+                    return self._render_operand(unit, function_name, receiver, before_line, stack)
+                if attr in {"str", "upper", "lower"}:
+                    return self._render_operand(unit, function_name, receiver, before_line, stack)
+                if attr == "shift":
+                    if node.args:
+                        ok_shift, shift_value, dynamic_shift = self._static_value(unit, node.args[0])
+                        self.dynamic_parameters = self.dynamic_parameters or dynamic_shift
+                        if not ok_shift:
+                            shift_value = _execution_literal(node.args[0])
+                    else:
+                        shift_value = 1
+                    receiver_name = self._groupby_source_name(receiver)
+                    receiver_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    if receiver_name in {"buy_cond", "buy_bool", "raw_buy", "pull_buy", "chase_buy"}:
+                        days = _execution_number(shift_value)
+                        return f"买入信号后 {days} 个交易日到期"
+                    if shift_value == 1:
+                        return f"前一交易日的{receiver_text}"
+                    return f"前{_execution_number(shift_value)}个交易日的{receiver_text}"
+                if attr == "rolling":
+                    window = None
+                    if node.args:
+                        ok_window, window_value, dynamic_window = self._static_value(unit, node.args[0])
+                        self.dynamic_parameters = self.dynamic_parameters or dynamic_window
+                        window = window_value if ok_window else _execution_literal(node.args[0])
+                    receiver_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    if window is not None:
+                        return f"{receiver_text}的前{_execution_number(window)}日滚动均值"
+                    return f"{receiver_text}的滚动均值"
+                if attr == "groupby":
+                    return self._render_operand(unit, function_name, receiver, before_line, stack)
+                if attr == "map" and node.args:
+                    return self._render_expr(unit, function_name, node.args[0], before_line, stack)
+                if attr == "between" and len(node.args) >= 2:
+                    field_name = self._field_name(receiver)
+                    field_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    low = self._render_operand(unit, function_name, node.args[0], before_line, stack)
+                    high = self._render_operand(unit, function_name, node.args[1], before_line, stack)
+                    if field_name:
+                        low_ok, low_value, low_dynamic = self._static_value(unit, node.args[0])
+                        high_ok, high_value, high_dynamic = self._static_value(unit, node.args[1])
+                        self.dynamic_parameters = self.dynamic_parameters or low_dynamic or high_dynamic
+                        if low_ok and not isinstance(low_value, (dict, list, tuple, set)):
+                            low = self._render_number(low_value, field_name)
+                        if high_ok and not isinstance(high_value, (dict, list, tuple, set)):
+                            high = self._render_number(high_value, field_name)
+                    return f"{field_text} 在 {low} 至 {high} 之间（含边界）"
+                if attr == "startswith" and node.args:
+                    field_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    ok, values, _dynamic = self._static_value(unit, node.args[0])
+                    if ok and isinstance(values, (tuple, list, set)):
+                        return f"{field_text}前缀为 " + "、".join(str(value) for value in values)
+                    if ok:
+                        return f"{field_text}前缀为 {values}"
+                    return f"{field_text}满足股票代码前缀过滤"
+                if attr == "isin" and node.args:
+                    field_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    argument = node.args[0]
+                    if isinstance(argument, ast.Name):
+                        values_text = self._display_feature(unit, argument.id)
+                    else:
+                        ok, values, _dynamic = self._static_value(unit, argument)
+                        values_text = "、".join(str(value) for value in values) if ok and isinstance(values, (tuple, list, set)) else str(values) if ok else "指定名单"
+                    return f"{field_text}属于{values_text}"
+                if attr in {"pct_change", "mean", "sum", "min", "max", "std"}:
+                    receiver_text = self._render_operand(unit, function_name, receiver, before_line, stack)
+                    if attr == "pct_change":
+                        period = _execution_literal(node.args[0]) if node.args else 1
+                        return f"{_execution_number(period)}日收益"
+                    return receiver_text
+
+            if call_name in {"_market_series", "_market_series"} and len(node.args) >= 2:
+                name = _execution_literal(node.args[1])
+                if isinstance(name, str):
+                    return self._display_feature(unit, name)
+            if call_name.startswith("pd.Timestamp") and node.args:
+                date = _execution_literal(node.args[0])
+                return str(date) if date is not None else "指定日期"
+            if call_name in {"pd.to_numeric", "pd.Series"} and node.args:
+                return self._render_operand(unit, function_name, node.args[0], before_line, stack)
+
+            function_ref = self._resolve_function(unit, node)
+            if function_ref is not None:
+                target_unit, target_function = function_ref
+                target = target_unit.functions.get(target_function)
+                if target is not None:
+                    returns = [item for item in ast.walk(target) if isinstance(item, ast.Return) and item.value is not None]
+                    if returns:
+                        if target_unit is not unit:
+                            helper_name = f"{target_unit.path.stem}.{target_function}"
+                            if helper_name not in self.expanded_helpers:
+                                self.expanded_helpers.append(helper_name)
+                        return self._render_expr(
+                            target_unit,
+                            target_function,
+                            returns[-1].value,
+                            getattr(returns[-1], "lineno", None),
+                            stack,
+                        )
+                return f"{call_name}()"
+
+            if call_name and call_name not in {"pd.to_numeric", "np.minimum", "np.maximum"}:
+                if call_name not in self.unresolved:
+                    self.unresolved.append(call_name)
+                return f"共享条件 {call_name}（当前源码未展开）"
+            return call_name or "函数条件"
+
+        static_ok, value, dynamic = self._static_value(unit, node)
+        self.dynamic_parameters = self.dynamic_parameters or dynamic
+        if static_ok:
+            return self._render_number(value)
+        return ast.unparse(node) if hasattr(ast, "unparse") else "源码表达式"
+
+    def _render_compare(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        node: ast.Compare,
+        before_line: int | None,
+        stack: tuple[str, ...],
+    ) -> str:
+        left_node = node.left
+        while isinstance(left_node, ast.Call) and isinstance(left_node.func, ast.Attribute) and left_node.func.attr == "fillna":
+            left_node = left_node.func.value
+        if isinstance(left_node, ast.Name) and left_node.id in {"recent_buy", "chase_recent"}:
+            resolved = self._resolve_name(unit, function_name, left_node.id, before_line, stack)
+            if resolved is not None:
+                _line, expression = resolved
+                rolling = self._find_rolling_window(unit, expression)
+                if rolling is not None:
+                    return f"同一标的最近 {_execution_number(rolling)} 个交易日内未重复触发"
+        field_name = self._field_name(node.left)
+        left = self._render_operand(unit, function_name, node.left, before_line, stack)
+        parts: list[str] = []
+        previous = node.left
+        for operator, comparator in zip(node.ops, node.comparators):
+            previous_field = self._field_name(previous) or field_name
+            if previous_field is None and isinstance(previous, ast.Name):
+                previous_field = previous.id
+            left_text = left if previous is node.left else self._render_operand(unit, function_name, previous, before_line, stack)
+            right = self._render_operand(unit, function_name, comparator, before_line, stack)
+            if isinstance(comparator, (ast.Constant, ast.UnaryOp, ast.Name, ast.Subscript)):
+                static_ok, static_value, dynamic = self._static_value(unit, comparator)
+                self.dynamic_parameters = self.dynamic_parameters or dynamic
+                if static_ok and not isinstance(static_value, (dict, list, tuple, set)):
+                    right = self._render_number(static_value, previous_field)
+            op_text = {
+                ast.Gt: ">",
+                ast.GtE: "≥",
+                ast.Lt: "<",
+                ast.LtE: "≤",
+                ast.Eq: "=",
+                ast.NotEq: "≠",
+                ast.In: "属于",
+                ast.NotIn: "不属于",
+            }.get(type(operator), type(operator).__name__)
+            parts.append(f"{left_text} {op_text} {right}")
+            previous = comparator
+        return " 且 ".join(parts)
+
+    def _render_expr(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        node: ast.AST,
+        before_line: int | None,
+        stack: tuple[str, ...] = (),
+    ) -> str:
+        if isinstance(node, ast.BoolOp):
+            values = [self._render_expr(unit, function_name, item, before_line, stack) for item in node.values]
+            if isinstance(node.op, ast.And):
+                return "；".join(values)
+            return "（" + " 或 ".join(values) + "）"
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitAnd, ast.BitOr)):
+            values = [
+                self._render_expr(unit, function_name, item, before_line, stack)
+                for item in (node.left, node.right)
+            ]
+            if isinstance(node.op, ast.BitAnd):
+                return "；".join(values)
+            return "（" + " 或 ".join(values) + "）"
+        if isinstance(node, ast.Compare):
+            return self._render_compare(unit, function_name, node, before_line, stack)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return f"不满足（{self._render_expr(unit, function_name, node.operand, before_line, stack)}）"
+        if isinstance(node, ast.Name):
+            if node.id in {"True", "False"}:
+                return "始终允许" if node.id == "True" else "始终禁止"
+            if node.id in {"recent_buy", "chase_recent"}:
+                resolved = self._resolve_name(unit, function_name, node.id, before_line, stack)
+                if resolved is not None:
+                    line, expression = resolved
+                    rolling = self._find_rolling_window(unit, expression)
+                    if rolling is not None:
+                        return f"同一标的最近 {_execution_number(rolling)} 个交易日内未重复触发"
+            resolved = self._resolve_name(unit, function_name, node.id, before_line, stack)
+            if resolved is not None:
+                line, expression = resolved
+                rendered = self._render_expr(unit, function_name, expression, line, (*stack, node.id))
+                label = _EXECUTION_CONDITION_LABELS.get(node.id)
+                if label and rendered:
+                    prefix = f"{label}："
+                    if rendered == label or rendered.startswith(prefix):
+                        return rendered
+                    return f"{label}：{rendered}"
+                return rendered
+            return self._display_feature(unit, node.id)
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "fillna",
+                "astype",
+                "copy",
+            }:
+                return self._render_expr(unit, function_name, node.func.value, before_line, stack)
+            return self._render_operand(unit, function_name, node, before_line, stack)
+        if isinstance(node, ast.Constant):
+            return _execution_number(node.value)
+        return self._render_operand(unit, function_name, node, before_line, stack)
+
+    def _condition_tree(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        node: ast.AST,
+        before_line: int | None,
+        stack: tuple[str, ...] = (),
+    ) -> dict[str, Any] | None:
+        """Render a boolean expression without losing its logical grouping."""
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {
+            "fillna",
+            "astype",
+            "copy",
+        }:
+            return self._condition_tree(unit, function_name, node.func.value, before_line, stack)
+
+        if isinstance(node, ast.BoolOp):
+            operator = "and" if isinstance(node.op, ast.And) else "or"
+            children = [
+                child
+                for item in node.values
+                if (child := self._condition_tree(unit, function_name, item, before_line, stack)) is not None
+            ]
+            return {"operator": operator, "children": children} if children else None
+
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitAnd, ast.BitOr)):
+            operator = "and" if isinstance(node.op, ast.BitAnd) else "or"
+            children = [
+                child
+                for item in (node.left, node.right)
+                if (child := self._condition_tree(unit, function_name, item, before_line, stack)) is not None
+            ]
+            return {"operator": operator, "children": children} if children else None
+
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.Not, ast.Invert)):
+            child = self._condition_tree(unit, function_name, node.operand, before_line, stack)
+            return {"operator": "not", "children": [child]} if child is not None else None
+
+        if isinstance(node, ast.Name):
+            if node.id in {"recent_buy", "chase_recent"}:
+                return {"text": self._render_expr(unit, function_name, node, before_line, stack)}
+            resolved = self._resolve_name(unit, function_name, node.id, before_line, stack)
+            if resolved is not None:
+                line, expression = resolved
+                resolution_key = f"{node.id}:{line}"
+                if resolution_key in stack:
+                    return {"text": self._render_expr(unit, function_name, node, before_line, stack)}
+                child = self._condition_tree(
+                    unit,
+                    function_name,
+                    expression,
+                    line,
+                    (*stack, resolution_key),
+                )
+                label = _EXECUTION_CONDITION_LABELS.get(node.id)
+                if child is not None:
+                    if label:
+                        child = {**child, "label": label}
+                    return child
+            return {"text": self._render_expr(unit, function_name, node, before_line, stack)}
+
+        if isinstance(node, ast.Compare):
+            return {"text": self._render_compare(unit, function_name, node, before_line, stack)}
+
+        rendered = self._render_expr(unit, function_name, node, before_line, stack).strip()
+        return {"text": rendered} if rendered else None
+
+    def _find_rolling_window(self, unit: _StrategySourceUnit, node: ast.AST) -> Any:
+        for child in ast.walk(node):
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) and child.func.attr == "rolling":
+                if child.args:
+                    ok, value, dynamic = self._static_value(unit, child.args[0])
+                    self.dynamic_parameters = self.dynamic_parameters or dynamic
+                    if ok:
+                        return value
+        return None
+
+    def _condition_parts(
+        self,
+        unit: _StrategySourceUnit,
+        function_name: str,
+        node: ast.AST,
+        before_line: int | None,
+        stack: tuple[str, ...] = (),
+    ) -> list[str]:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {
+            "fillna",
+            "astype",
+            "copy",
+        }:
+            return self._condition_parts(unit, function_name, node.func.value, before_line, stack)
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+            parts: list[str] = []
+            for item in node.values:
+                if isinstance(item, ast.Name) and item.id in _EXECUTION_CONDITION_LABELS:
+                    parts.append(self._render_expr(unit, function_name, item, before_line, stack))
+                else:
+                    parts.extend(self._condition_parts(unit, function_name, item, before_line, stack))
+            return [part for part in parts if part]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd):
+            parts: list[str] = []
+            for item in (node.left, node.right):
+                if isinstance(item, ast.Name) and item.id in _EXECUTION_CONDITION_LABELS:
+                    parts.append(self._render_expr(unit, function_name, item, before_line, stack))
+                else:
+                    parts.extend(self._condition_parts(unit, function_name, item, before_line, stack))
+            return [part for part in parts if part]
+        rendered = self._render_expr(unit, function_name, node, before_line, stack).strip()
+        return [rendered] if rendered else []
+
+    def _find_signal_assignment(
+        self,
+        unit: _StrategySourceUnit,
+        signal: str,
+    ) -> tuple[str, int, ast.AST] | None:
+        target_names = ("buy_cond", "buy_bool", "raw_buy") if signal == "buy" else ("sell_cond", "sell_bool", "raw_sell")
+        function_priority = {
+            "_build_raw_signal_conditions": 40,
+            "_build_panel_frame": 38,
+            "_compute_panel_signals": 30,
+        }
+        candidates: list[tuple[int, int, str, ast.AST]] = []
+        for function_name, assignments in unit.function_assignments.items():
+            priority = function_priority.get(function_name, 10 if "signal" in function_name else 0)
+            for target_name in target_names:
+                for line, expression in assignments.get(target_name, []):
+                    candidates.append((priority + (3 if target_name == target_names[0] else 0), line, function_name, expression))
+        if not candidates:
+            return None
+        _priority, line, function_name, expression = max(candidates, key=lambda item: (item[0], item[1]))
+        return function_name, line, expression
+
+    def _find_timing_expression(self, unit: _StrategySourceUnit) -> tuple[ast.AST, int] | None:
+        function = unit.functions.get("build_time_ok")
+        if function is None:
+            return None
+        assignments = unit.function_assignments.get("build_time_ok", {})
+        for name in ("idx_signal", "time_ok"):
+            values = assignments.get(name, [])
+            if values:
+                line, expression = values[-1]
+                return expression, line
+        subscript_values = unit.function_subscript_assignments.get("build_time_ok", {}).get("time_ok", [])
+        if subscript_values:
+            line, expression = subscript_values[0]
+            return expression, line
+        returns = [item for item in ast.walk(function) if isinstance(item, ast.Return) and item.value is not None]
+        if returns:
+            item = returns[-1]
+            return item.value, item.lineno
+        return None
+
+    def _find_timing_rule(self, unit: _StrategySourceUnit) -> tuple[list[str], int | None]:
+        found = self._find_timing_expression(unit)
+        if found is None:
+            return [], None
+        expression, line = found
+        return self._condition_parts(unit, "build_time_ok", expression, line), line
+
+    def _find_sort_rules(self, spec: dict[str, Any], top_n: int | None) -> list[str]:
+        raw = spec.get("sort_spec")
+        if isinstance(raw, str):
+            values: list[Any] = _split_csv_text(raw)
+        elif isinstance(raw, (list, tuple)):
+            values = list(raw)
+        else:
+            values = []
+        fields: list[str] = []
+        for value in values:
+            if isinstance(value, (list, tuple)) and len(value) >= 2:
+                name = str(value[0])
+                descending = not bool(value[1])
+            else:
+                name = str(value)
+                descending = name.startswith("-")
+                name = name.lstrip("+-")
+            direction = "降序" if descending else "升序"
+            fields.append(f"{name} {direction}")
+        if not fields:
+            return []
+        result = ["候选按" + "、".join(fields) + "排序"]
+        if top_n is not None:
+            result.append(f"每轮最多取排序前 {top_n} 名进入组合")
+        return result
+
+    def analyze(
+        self,
+        spec: dict[str, Any],
+        cfg: dict[str, str],
+        description: dict[str, Any],
+        top_n: int | None,
+    ) -> dict[str, Any]:
+        unit = self.main_unit
+        if unit is None:
+            return {}
+
+        rules: dict[str, Any] = {
+            "source": "static_ast",
+            "buy": [],
+            "sell": [],
+            "timing": [],
+            "condition_tree": {},
+            "ranking": self._find_sort_rules(spec, top_n),
+            "universe": [],
+            "dependencies": [],
+            "source_lines": {},
+        }
+        for signal in ("buy", "sell"):
+            found = self._find_signal_assignment(unit, signal)
+            if found is None:
+                continue
+            function_name, line, expression = found
+            parts = self._condition_parts(unit, function_name, expression, line)
+            rules[signal] = list(dict.fromkeys(parts))
+            rules["source_lines"][signal] = [line]
+            tree = self._condition_tree(unit, function_name, expression, line)
+            if tree is not None:
+                rules["condition_tree"][signal] = tree
+
+        timing: list[str] = []
+        timing_line: int | None = None
+        if bool(spec.get("use_index_timing")) or bool(spec.get("use_board_timing")):
+            timing, timing_line = self._find_timing_rule(unit)
+        if timing:
+            rules["timing"] = list(dict.fromkeys(timing))
+            if timing_line is not None:
+                rules["source_lines"]["timing"] = [timing_line]
+                timing_expression = self._find_timing_expression(unit)
+                if timing_expression is not None:
+                    expression, expression_line = timing_expression
+                    tree = self._condition_tree(unit, "build_time_ok", expression, expression_line)
+                    if tree is not None:
+                        rules["condition_tree"]["timing"] = tree
+
+        prefixes = _split_csv_text(cfg.get("backtest.universe_prefixes"))
+        if prefixes:
+            rules["universe"].append("股票代码前缀：" + "、".join(prefixes))
+        if _parse_bool_text(cfg.get("backtest.exclude_bj")):
+            rules["universe"].append("排除北交所标的")
+        if _parse_bool_text(cfg.get("backtest.exclude_st")):
+            rules["universe"].append("排除 ST 标的")
+        if spec.get("require_board_member"):
+            rules["universe"].append("仅保留指定板块成员")
+
+        if isinstance(description.get("ranking"), str) and description["ranking"].strip():
+            rules["ranking"].append("源码说明：" + description["ranking"].strip())
+        data_text = description.get("data")
+        if isinstance(data_text, str) and data_text.strip():
+            rules["data"] = [data_text.strip()]
+
+        if self.expanded_helpers:
+            rules["dependencies"].extend(
+                f"已静态展开共享函数：{item}" for item in self.expanded_helpers
+            )
+        if self.unresolved:
+            rules["dependencies"].extend(
+                f"依赖共享条件 {item}，当前文件未重复定义其阈值" for item in self.unresolved
+            )
+        if self.dynamic_parameters:
+            rules["diagnostics"] = [
+                "部分 PARAMS 使用环境变量覆盖；当前展示按源码默认值解析，实际运行环境变量优先。"
+            ]
+
+        for key in list(rules):
+            if isinstance(rules[key], list):
+                rules[key] = list(dict.fromkeys(item for item in rules[key] if str(item).strip()))
+            if rules.get(key) == []:
+                rules.pop(key, None)
+        if rules.get("condition_tree") == {}:
+            rules.pop("condition_tree", None)
+        if not rules.get("buy") and not rules.get("sell") and not rules.get("timing"):
+            return {}
+        return rules
+
+
+def _extract_strategy_execution_rules(
+    source_path: Path | None,
+    spec: dict[str, Any],
+    cfg: dict[str, str],
+    description: dict[str, Any],
+    top_n: int | None = None,
+) -> dict[str, Any]:
+    if source_path is None:
+        return {}
+    try:
+        manifest_rules, manifest_issue = _load_execution_rules_manifest(source_path)
+        if manifest_rules is not None:
+            return manifest_rules
+        analyzer = _StrategyExecutionAnalyzer(source_path)
+        rules = analyzer.analyze(spec, cfg, description, top_n)
+        if manifest_issue:
+            if not rules:
+                rules = {"source": "static_ast"}
+            rules.setdefault("diagnostics", []).append(
+                f"{manifest_issue} 已回退到源码静态解析。"
+            )
+        return rules
+    except Exception:
+        # A malformed or permission-restricted strategy must not make the
+        # catalog unavailable; existing metadata fallbacks remain usable.
+        return {}
+
+
 def _infer_style_label(
     module: str,
     title: str,
@@ -711,7 +2101,7 @@ def _build_strategy_profile(
     source_path: Path | None,
     fallback_title: str,
     display_key: str | None = None,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     override = {}
     for key in (display_key, _module_basename(module)):
         if not key:
@@ -720,19 +2110,49 @@ def _build_strategy_profile(
         if override:
             break
     comment_profile = _extract_condition_comment_profile(source_path)
+    source_description = _extract_strategy_description(source_path)
+    source_top_n = _parse_int_text(spec.get("top_n"))
+    if source_top_n is None:
+        pj = _parse_int_text(spec.get("portfolio_num_j"))
+        pi = _parse_int_text(spec.get("portfolio_num_i"))
+        if pj is not None and pi is not None:
+            source_top_n = pj * pi
+    execution_rules = _extract_strategy_execution_rules(
+        source_path,
+        spec,
+        cfg,
+        source_description,
+        source_top_n,
+    )
     note_title = _extract_note_display_title(notes.get("title", ""))
     title = override.get("title") or (note_title if _contains_cjk(note_title) else "") or fallback_title
 
-    buy_logic = (
+    buy_base = (
         override.get("buy_logic")
         or comment_profile.get("buy_logic")
         or _fallback_buy_logic(spec, cfg)
     )
-    sell_logic = (
+    sell_base = (
         override.get("sell_logic")
         or comment_profile.get("sell_logic")
         or _fallback_sell_logic()
     )
+    buy_detail = execution_rules.get("buy", [])
+    sell_detail = execution_rules.get("sell", [])
+    buy_logic = buy_base
+    sell_logic = sell_base
+    if buy_detail:
+        detail_text = "；".join(str(item) for item in buy_detail)
+        if override.get("buy_logic") or comment_profile.get("buy_logic"):
+            buy_logic = f"{buy_base}；源码阈值：{detail_text}"
+        else:
+            buy_logic = f"源码条件：{detail_text}"
+    if sell_detail:
+        detail_text = "；".join(str(item) for item in sell_detail)
+        if override.get("sell_logic") or comment_profile.get("sell_logic"):
+            sell_logic = f"{sell_base}；源码阈值：{detail_text}"
+        else:
+            sell_logic = f"源码条件：{detail_text}"
     position_text = _build_position_text(spec) or "-"
     style_label = (
         override.get("style_label")
@@ -751,6 +2171,7 @@ def _build_strategy_profile(
         "position_text": position_text,
         "style_label": style_label,
         "summary": summary,
+        "execution_rules": execution_rules,
     }
 
 

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
 
 import web.library as library
+import web.library_metadata as library_metadata
 import web.server as server_module
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
@@ -79,6 +81,205 @@ exclude_st = 1
         )
 
 
+def test_execution_rules_expand_source_thresholds_and_shared_helpers(tmp_path, monkeypatch):
+    project_root = tmp_path / "project"
+    strategy_path = project_root / "strategy.py"
+    helper_path = project_root / "helpers.py"
+    _write_strategy_module(
+        helper_path,
+        """
+def market_ok(df):
+    return (df["close"] >= df["ma20"]) & (df["ma20"] > df["ma60"])
+""",
+    )
+    _write_strategy_module(
+        strategy_path,
+        """
+from helpers import market_ok
+
+PARAMS = {
+    "buy_floor": _env_float("BUY_FLOOR", -0.12),
+    "cooldown": _env_int("COOLDOWN", 5),
+}
+
+def build_signals(df):
+    recent_buy = df.groupby("stock_code")["buy_signal"].transform(
+        lambda values: values.rolling(PARAMS["cooldown"]).max().shift(1).fillna(0)
+    )
+    pull_buy = (
+        (df["rf"] > 32)
+        & (df["ret_5"].between(PARAMS["buy_floor"], 0.08))
+    )
+    pull_buy = pull_buy & (recent_buy == 0) & market_ok(df)
+    buy_cond = pull_buy
+    sell_cond = (
+        (df["holding_days"] >= 7)
+        | (df["rf"] > 62)
+        | (df["ret_1"] < -0.05)
+    )
+    return buy_cond, sell_cond
+
+def build_time_ok(index_df):
+    return (index_df["ma7"] >= index_df["ma52"]) & (index_df["close"] > index_df["ma52"])
+""",
+    )
+    monkeypatch.setattr(library_metadata, "_project_root", project_root)
+
+    rules = library_metadata._extract_strategy_execution_rules(
+        strategy_path,
+        {
+            "sort_spec": ["-score"],
+            "use_index_timing": True,
+            "require_board_member": True,
+        },
+        {
+            "backtest.universe_prefixes": "300,301",
+            "backtest.exclude_bj": "1",
+            "backtest.exclude_st": "1",
+        },
+        {"data": "日线 OHLCV 与成交量数据"},
+        top_n=6,
+    )
+
+    assert rules["source"] == "static_ast"
+    assert any("5日收益" in item and "-12%" in item and "8%" in item for item in rules["buy"])
+    assert sum(item.count("回撤修复入口：") for item in rules["buy"]) == 1
+    assert any("最近 5 个交易日内未重复触发" in item for item in rules["buy"])
+    assert any("7" in item for item in rules["sell"])
+    assert rules["timing"]
+    assert rules["ranking"] == [
+        "候选按score 降序排序",
+        "每轮最多取排序前 6 名进入组合",
+    ]
+    assert rules["universe"] == [
+        "股票代码前缀：300、301",
+        "排除北交所标的",
+        "排除 ST 标的",
+        "仅保留指定板块成员",
+    ]
+    assert rules["dependencies"] == ["已静态展开共享函数：helpers.market_ok"]
+    assert rules["diagnostics"] == [
+        "部分 PARAMS 使用环境变量覆盖；当前展示按源码默认值解析，实际运行环境变量优先。"
+    ]
+    assert rules["condition_tree"]["buy"]["operator"] == "and"
+    assert rules["condition_tree"]["sell"]["operator"] == "or"
+    assert rules["condition_tree"]["timing"]["operator"] == "and"
+    assert rules["source_lines"]["buy"]
+    assert rules["source_lines"]["sell"]
+
+    disabled_timing_rules = library_metadata._extract_strategy_execution_rules(
+        strategy_path,
+        {"sort_spec": ["-score"]},
+        {},
+        {},
+        top_n=6,
+    )
+    assert "timing" not in disabled_timing_rules
+    assert all("build_time_ok" not in item for item in disabled_timing_rules.get("dependencies", []))
+
+
+def test_execution_rules_manifest_is_authoritative_and_reports_stale_source(tmp_path, monkeypatch):
+    project_root = tmp_path / "manifest_project"
+    strategy_path = project_root / "strategy.py"
+    _write_strategy_module(
+        strategy_path,
+        """
+def build_signals(df):
+    buy_cond = df["close"] > df["ma20"]
+    sell_cond = df["close"] < df["ma20"]
+    return buy_cond, sell_cond
+""",
+    )
+    source_sha256 = hashlib.sha256(strategy_path.read_bytes()).hexdigest()
+    (project_root / "execution_rules.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source": {"file": "strategy.py", "sha256": source_sha256},
+                "buy": {
+                    "all": ["RSI(4) 上穿 32", "5日收益 > -12%"],
+                    "any": ["下影线/收盘价 > 0.8%", "收阳"],
+                },
+                "sell": ["持有满 7 个交易日"],
+                "timing": ["指数收盘价 > 20日均线"],
+                "risk": ["单日跌幅 ≤ -5%"],
+                "ranking": ["score 降序，取前 6 名"],
+                "universe": ["股票代码前缀：300、301"],
+                "indicators": [
+                    {
+                        "name": "N日收盘收益率",
+                        "purpose": "衡量多周期涨跌",
+                        "formula": ["R_N(t) = C_t ÷ C_(t-N) - 1"],
+                        "variables": ["C_t：当日收盘价"],
+                        "parameters": ["N=1、5、20"],
+                        "usage": ["R_5用于买入"],
+                        "notes": ["不是持仓收益"],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(library_metadata, "_project_root", project_root)
+
+    rules = library_metadata._extract_strategy_execution_rules(
+        strategy_path,
+        {},
+        {},
+        {},
+    )
+
+    assert rules["source"] == "manifest"
+    assert rules["source_status"] == "verified"
+    assert rules["buy"] == [
+        "同时满足：RSI(4) 上穿 32；5日收益 > -12%",
+        "任一满足：下影线/收盘价 > 0.8%；收阳",
+    ]
+    assert rules["sell"] == ["持有满 7 个交易日"]
+    assert rules["timing"] == ["指数收盘价 > 20日均线"]
+    assert rules["risk"] == ["单日跌幅 ≤ -5%"]
+    assert rules["indicators"] == [
+        {
+            "name": "N日收盘收益率",
+            "purpose": "衡量多周期涨跌",
+            "formula": ["R_N(t) = C_t ÷ C_(t-N) - 1"],
+            "variables": ["C_t：当日收盘价"],
+            "parameters": ["N=1、5、20"],
+            "usage": ["R_5用于买入"],
+            "notes": ["不是持仓收益"],
+        }
+    ]
+
+    strategy_path.write_text(strategy_path.read_text(encoding="utf-8") + "\n# source changed\n", encoding="utf-8")
+    stale_rules = library_metadata._extract_strategy_execution_rules(strategy_path, {}, {}, {})
+    assert stale_rules["source"] == "manifest"
+    assert stale_rules["source_status"] == "stale"
+    assert any("源码指纹不一致" in item for item in stale_rules["diagnostics"])
+
+
+def test_invalid_execution_rules_manifest_falls_back_to_ast(tmp_path, monkeypatch):
+    project_root = tmp_path / "invalid_manifest_project"
+    strategy_path = project_root / "strategy.py"
+    _write_strategy_module(
+        strategy_path,
+        """
+def build_signals(df):
+    buy_cond = df["close"] > df["ma20"]
+    sell_cond = df["close"] < df["ma20"]
+    return buy_cond, sell_cond
+""",
+    )
+    (project_root / "execution_rules.json").write_text("{invalid", encoding="utf-8")
+    monkeypatch.setattr(library_metadata, "_project_root", project_root)
+
+    rules = library_metadata._extract_strategy_execution_rules(strategy_path, {}, {}, {})
+
+    assert rules["source"] == "static_ast"
+    assert any("已回退到源码静态解析" in item for item in rules["diagnostics"])
+    assert rules["buy"] == ["收盘价 > 20日均线"]
+
+
 def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
@@ -149,6 +350,20 @@ STRATEGY_META = {
         strategy_body=beta_body,
         cached_meta=None,
     )
+    alpha_source = library_root / "demo_alpha" / "strategy.py"
+    (alpha_source.parent / "execution_rules.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source": {
+                    "file": "strategy.py",
+                    "sha256": hashlib.sha256(alpha_source.read_bytes()).hexdigest(),
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
     monkeypatch.setattr(library, "_project_root", project_root)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
@@ -198,6 +413,7 @@ STRATEGY_META = {
     assert items[0]["run_id"] == "20260314_220000_00001"
     assert items[0]["rank"] == 1
     assert items[0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
+    assert items[0]["execution_rules"]["source"] == "manifest"
     assert items[1]["family"] == "library"
     assert items[1]["status"] == "idle"
     assert items[1]["start_time"] == "20240101"
@@ -229,160 +445,30 @@ STRATEGY_META = {
         payload = response.get_json()
         assert payload["items"][0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
         assert payload["items"][0]["version_status"] == "verified"
+        detail_payload = client.get("/api/library/demo_alpha/detail").get_json()
+        assert detail_payload["execution_rules"] == detail_payload["catalog_entry"]["execution_rules"]
+        assert detail_payload["execution_rules"]["source_status"] == "verified"
 
         index_page = client.get("/")
         assert index_page.status_code == 200
         index_html = index_page.get_data(as_text=True)
         assert 'id="app"' in index_html
         assert "/__frontend/" in index_html
-        legacy_page = client.get("/?legacy=1")
-        assert legacy_page.status_code == 200
-        legacy_html = legacy_page.get_data(as_text=True)
-        assert 'id="backtest-selected-btn"' in legacy_html
-        assert 'id="backtest-all-btn"' in legacy_html
-        assert "await globalThis.load();" in legacy_html
-        assert "function renderNetValueChart(entry, nvData)" not in legacy_html
-        assert "async function load()" not in legacy_html
-        assert ".trade-tag.shares-scaled" in legacy_html
-        assert ".holding-shares-inline" in legacy_html
-        assert ".holding-stock-list" in legacy_html
-        assert ".holding-stock-inline" in legacy_html
-        assert ".trade-tag.pnl-profit" in legacy_html
-        assert ".trade-tag.pnl-loss" in legacy_html
-        assert ".holdings-summary-grid.compact" in legacy_html
-        assert ".card-actions .card-primary-btn {" in legacy_html
-        assert ".card-actions .card-secondary-btn {" in legacy_html
-        assert 'font-family: "Consolas", "SFMono-Regular", "Roboto Mono", monospace;' in legacy_html
-        assert ".backtest-panel-head .metric-label {" in legacy_html
-        assert ".status-pill.status-completed,\n.status-pill.status-cached {" in legacy_html
-        assert ".status-pill.status-idle,\n.status-pill.status-cached {" not in legacy_html
-        static_js = client.get("/static/library.js")
-        assert static_js.status_code == 200
-        static_text = static_js.get_data(as_text=True)
-        assert "function formatChartTooltipValue(value)" in static_text
-        assert "${esc(item.position_text || '-')}" not in static_text
-        assert "${esc(item.style_label || '-')}" not in static_text
-        assert "${esc(entry.position_text || '-')}" not in static_text
-        assert "${esc(entry.style_label || '-')}" not in static_text
-        assert "buildLogicRows(entry)" not in static_text
-        assert 'id="trade-filter-controls"' in static_text
-        assert "function renderTradeFilterButtons(view)" in static_text
-        assert "['risk', '风控']" in static_text
-        assert "function setTradeFilter(value)" in static_text
-        dispose_chart_block = static_text.split("function disposeChart() {", 1)[1].split("function closeDetail()", 1)[0]
-        assert "currentTradesData = null;" not in dispose_chart_block
-        assert "valueFormatter: formatChartTooltipValue" in static_text
-        assert "alwaysShowContent: true" in static_text
-        assert "type: 'showTip'" in static_text
-        assert "const payloadResults = await Promise.allSettled" in static_text
-        assert "const [nvResult, tradesResult, holdingsResult] = await Promise.allSettled" in static_text
-        assert "/holdings`)" in static_text
-        assert "async function fetchHoldingsPayload(name)" in static_text
-        assert "每日持仓缓存缺失或无效，请重新回测该策略以生成新版持仓缓存。" in static_text
-        assert "function renderDailyHoldings(holdingsData)" in static_text
-        assert 'onclick="shiftHoldingsFocus(-1)">上一日</button>' in static_text
-        assert 'id="holdings-wrap"' in static_text
-        assert 'id="holdings-mode-controls"' in static_text
-        assert 'id="holdings-date-select"' in static_text
-        assert 'id="holdings-summary-grid"' in static_text
-        assert 'id="holdings-trade-summary-grid"' in static_text
-        assert 'id="holdings-trade-summary-wrap"' in static_text
-        assert 'id="holdings-current-view-controls"' in static_text
-        assert 'id="holdings-history-wrap"' in static_text
-        assert 'id="holdings-search-input"' in static_text
-        assert "function renderHoldingsSummary(summary, dateKey)" in static_text
-        assert "function renderHoldingsTradeSummary(dateKey)" in static_text
-        assert "function normalizeHoldingsTradeDirection(direction, source = '')" in static_text
-        assert "function holdingsTradeDirectionLabel(row)" in static_text
-        assert "function setHoldingsCurrentView(value)" in static_text
-        assert "function renderHoldingSharesCell(row)" in static_text
-        assert "function renderHoldingPnlBadge(value)" in static_text
-        assert "function aggregationPositionRatio(row)" in static_text
-        assert "function estimateHoldingQuantity(row)" in static_text
-        assert "function normalizeHoldingRowsForAggregation(rows)" in static_text
-        assert "function renderHoldingStockCell(row)" in static_text
-        assert "function renderHoldingStockListCell(row)" in static_text
-        assert "function setHoldingsDisplayMode(value)" in static_text
-        assert "globalThis.setHoldingsDisplayMode = setHoldingsDisplayMode;" in static_text
-        assert "function holdingSharesNoteText(row)" in static_text
-        assert "holdingSharesScaled(row)" in static_text
-        assert "trade-tag shares-scaled" in static_text
-        assert "盈利 ${formatSignedHoldingValue(num, 2)}" in static_text
-        assert "亏损 ${formatSignedHoldingValue(num, 2)}" in static_text
-        assert "卖出（风控减仓）" in static_text
-        assert "买入（风控加仓）" in static_text
-        assert "普通模式" in static_text
-        assert "专业模式" in static_text
-        assert "holdingsCurrentView = 'stock';" in static_text
-        assert "holdingsDisplayMode = 'simple';" in static_text
-        assert "row.__agg_position_ratio = slotRatio * holdingValue / totalHoldingValue;" in static_text
-        assert "cost_price: group.hasCostValue && group.costQty > 1e-9 ? roundHoldingNumber(group.costValue / group.costQty, 4) : null," in static_text
-        assert "function resolveInitialHoldingsFocusDate(holdingsData = currentDailyHoldings)" in static_text
-        assert "realized_pnl" in static_text
-        assert "unrealized_pnl" in static_text
-        assert "成本价" in static_text
-        assert "有效股数" in static_text
-        assert "原始股数" in static_text
-        assert "风控缩放" in static_text
-        assert "已卖出收益" in static_text
-        assert "今日交易" in static_text
-        assert "当日交易记录" in static_text
-        assert "风控/调仓" in static_text
-        assert "按股票汇总" in static_text
-        assert "按槽位汇总" in static_text
-        assert "return summary && typeof summary === 'object' ? summary : null;" in static_text
-        assert "function setHoldingsFocusDate(value)" in static_text
-        assert "function renderHoldingsHistory()" in static_text
-        assert "const statusMessage = currentDailyHoldingsStatusMessage || '当前策略还没有可展示的按日持仓历史表。';" in static_text
-        assert "function exportFocusedHoldings(format)" in static_text
-        assert "onclick=\"exportFocusedHoldings('csv')\">导出CSV</button>" in static_text
-        assert "onclick=\"exportFocusedHoldings('xls')\">导出Excel</button>" in static_text
-        assert "const BACKTEST_WINDOW_STORAGE_KEY = 'strategy-library-backtest-window';" in static_text
-        assert "function updateBacktestDate(event, name, field)" in static_text
-        assert "function collectDateOverrides(names)" in static_text
-        assert 'class="backtest-panel"' in static_text
-        assert 'class="ghost-btn card-primary-btn"' in static_text
-        assert 'class="compare-toggle card-secondary-btn ${isSelected ? \'active\' : \'\'}"' in static_text
-        assert "回测区间" in static_text
-        assert 'type="date"' in static_text
-        assert "date_overrides," in static_text
-        assert "globalThis.updateBacktestDate = updateBacktestDate;" in static_text
-        assert 'oninput="updateHoldingsSearch(this.value)"' in static_text
-        assert 'onchange="setHoldingsSlotFilter(this.value)"' in static_text
-        assert 'onchange="setHoldingsDirectionFilter(this.value)"' in static_text
-        assert "function resolveNonEmptyHoldingsDateList(holdingsData = currentDailyHoldings)" in static_text
-        assert "tradeSection.hidden = simple;" not in static_text
-        assert "pct(entry.cum_return || 0)" not in static_text
-        assert 'onclick="clearSelection()">取消框选</button>' in static_text
-        assert 'data-range-value="20" onclick="setDetailRange(20)">近20日</button>' in static_text
-        assert 'data-range-value="10" onclick="setDetailRange(10)">近10日</button>' not in static_text
-        assert "function resolveDetailAxisRange(value)" in static_text
-        assert "Math.min(...slice) - 0.1" in static_text
-        assert "Math.max(...slice) + 0.1" in static_text
-        assert "return normalized === 20 || normalized === 60;" in static_text
-        assert "detailRangeValue = 'all';" in static_text
-        assert "detailRangeValue = currentChartData.dates.length > 20 ? 20 : 'all';" not in static_text
-        assert "const currentRows = getDailyHoldingsRowsForDate(currentDate);" in static_text
-        assert "if (currentRows.length) return currentDate;" in static_text
-        assert "const nonEmptyDates = resolveNonEmptyHoldingsDateList(holdingsData);" in static_text
-        assert "const fallbackDate = nonEmptyDates.filter(dateKey => dateKey <= currentDate).pop();" in static_text
-        assert "return fallbackDate || nonEmptyDates[nonEmptyDates.length - 1];" in static_text
-        assert "const fallbackIndex = focusDataIndex >= 0 ? focusDataIndex : currentChartData.dates.length - 1;" in static_text
-        assert "focusDataIndex = safeIndex;" in static_text
-        assert "syncDailyHoldingsToIndex(safeIndex);" in static_text
-        assert 'id="crosshair-stats"' not in static_text
-        assert "resetSelectionState();" in static_text
-        assert "if (activeSelection) {" in static_text
-        assert "series.push(...buildTradeMarkerSeries(tradesData));" not in static_text
-        assert "attachTradeMarkerHandlers();" not in static_text
-        assert static_text.index('<h3>每日持仓回看</h3>') < static_text.index('<h3>账单记录</h3>')
-        assert static_text.index('<h4>当日持仓</h4>') < static_text.index('<h4>当日交易记录</h4>')
-        detail_page = client.get("/strategy/demo_alpha?legacy=1")
+
+        detail_page = client.get("/strategy/demo_alpha")
         assert detail_page.status_code == 200
-        assert 'id="detail-view"' in detail_page.get_data(as_text=True)
-        compare_page = client.get("/compare?legacy=1")
+        assert 'id="app"' in detail_page.get_data(as_text=True)
+
+        compare_page = client.get("/compare")
         assert compare_page.status_code == 200
-        assert 'id="compare-view"' in compare_page.get_data(as_text=True)
+        assert 'id="app"' in compare_page.get_data(as_text=True)
+
+        for legacy_asset in (
+            "/static/library.js",
+            "/static/legacy-auth.js",
+            "/static/legacy-auth.css",
+        ):
+            assert client.get(legacy_asset).status_code == 404
 
     assert payload["overview"]["total"] == 2
     assert payload["items"][0]["name"] == "demo_alpha"
@@ -516,7 +602,7 @@ def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
         assert favicon.status_code == 200
 
 
-def test_index_can_force_legacy_template_even_when_vue_manifest_exists(tmp_path, monkeypatch):
+def test_index_ignores_legacy_selector_when_vue_manifest_exists(tmp_path, monkeypatch):
     dist_root = tmp_path / "frontend_dist"
     manifest_path = dist_root / ".vite" / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -537,10 +623,22 @@ def test_index_can_force_legacy_template_even_when_vue_manifest_exists(tmp_path,
 
     with app.test_client() as client:
         response = client.get("/?legacy=1")
-        assert response.status_code == 200
-        text = response.get_data(as_text=True)
-        assert 'id="app"' not in text
-        assert 'id="compare-view"' in text
+
+    assert response.status_code == 200
+    text = response.get_data(as_text=True)
+    assert 'id="app"' in text
+    assert 'id="compare-view"' not in text
+
+
+def test_index_returns_service_unavailable_without_vue_manifest(tmp_path, monkeypatch):
+    monkeypatch.setattr(server_module, "_frontend_dist_root", tmp_path / "missing-dist")
+    monkeypatch.delenv("WEB_VUE_DEV_SERVER", raising=False)
+
+    with app.test_client() as client:
+        response = client.get("/")
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "frontend build not found"
 
 
 def test_frontend_visualization_panels_register_required_echarts_modules_and_payload_fallbacks():
@@ -558,7 +656,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     return_heatmap_utils_source = (root / "frontend" / "src" / "utils" / "returnHeatmap.ts").read_text(encoding="utf-8")
     card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(encoding="utf-8")
     catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
-    redesign_source = (root / "frontend" / "src" / "frontend-redesign.css").read_text(encoding="utf-8")
+    workbench_style_source = (root / "frontend" / "src" / "features" / "detail" / "strategy-detail-workbench.css").read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
     server_runtime_source = (root / "server_runtime.py").read_text(encoding="utf-8")
 
@@ -634,8 +732,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "right-rail" not in detail_source
     assert "detail-links-panel" not in detail_source
     assert "收益与风险" in detail_source
-    assert 'grid-template-areas: "chart insight"' in redesign_source
-    assert ".research-performance-grid .performance-stat-panel" in redesign_source
+    assert ".strategy-workbench-v2" in workbench_style_source
+    assert ".strategy-logic-panel" in workbench_style_source
     assert 'WEB_DEBUG", "0"' in server_runtime_source
     assert "WEB_SERVE_MODE" in server_runtime_source
     assert "DEFAULT_WEB_THREADS = 4" in server_runtime_source

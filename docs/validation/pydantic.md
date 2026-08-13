@@ -59,7 +59,10 @@ python tools/run_curated_regression.py --group gate
   行级校验。Codex 是唯一主动 agent；默认生产只调用 `tools/codex_strategy.py backtest`，
   `tools/codex_campaign.py` 仅在用户明确要求正式验证时进入。
   sealed protocol 语义 hash 必须在候选 discovery 前预注册，这一门禁也不受
-  `PYDANTIC_VALIDATE` 开关影响。
+  `PYDANTIC_VALIDATE` 开关影响。当前 campaign 只强制绑定入口策略文件与 sealed protocol hash，
+  尚未把依赖闭包、Git tree、resolved config、评价窗口、数据、股票池、engine、任务和目标绑定为联合候选身份；
+  runtime 报告中的这些 identity 也未由 campaign 跨 attempt 强制比较。当前 Bonferroni gate 使用的
+  日收益正态近似未校准序列相关，因此只能作为治理状态机原型，不能单独作为正式确认依据。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
   application 和批量工具会把 `backtest.engines.ENGINE_REGISTRY` 的只读 catalog view 显式传入
@@ -134,10 +137,22 @@ python tools/run_curated_regression.py --group gate
   rule/factor/panel scaffold、权威模板与作者文档、capability 公共表面、`backtest`、`validate`、
   `capabilities`、`fields`、`scaffold`、`check` 六个 canonical 命令、结构化 backtest 产物和 offline
   引擎链。模板、authoring、策略公共 API、静态检查或 Codex 工具变更不得跳过或删除该门禁。
+- SoftwareX 论文的主证据是冻结历史测量合同下的真实 Codex 规则策略首次达标轨迹：只修改同一个
+  generated 模块，所有轮次保留为 `Invalid / Unmet / Passed`，首次合同有效且所有严格目标通过后停止。
+  `protocol_longitudinal_search_20260812.json` 不设置最大迭代数或搜索时间；worker timeout 只隔离基础设施
+  故障，不是搜索预算。最终规则源码由 SHA-256 冻结，且 `fitted_model=false`。
+- `tools/run_paper_experiments.py` 只承担论文支撑验证，不替代上述 authoring gate、Pydantic 行级校验或
+  P1-P5 发布 benchmark。`protocol_codex_system_validation_v2_20260812.json` 绑定七个内部
+  index/selection/quote case、每 case 20 对和 exact canonical output 有效性规则；
+  `protocol_contract_benchmark_20260812.json` 绑定九类、108 个建模错误和 54 个干净控制；
+  `final_strategy_replay.py` 用三个新进程比较规范化金融摘要；`real_workflow_scaling.py` 用四个历史窗口、
+  每窗口三次新进程测量真实 backtest 命令。任一 worker 缺失、样本数不全或摘要不一致都会使报告无效。
+  历史 agent-repair/Qwen/Codex CLI 脚本可以保留作旧实验工具，但不属于当前投稿的主张或复现命令。
 - `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
   研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy
-  和 skipped 报告都不是 promotion 证据。`--skip-static-check` 只省略 AST 诊断，仍执行 compile 与
-  源码安全检查。
+  和 skipped 报告都不是 promotion 证据。`--promotion` 不会反向把默认 diagnostic protocol 变成
+  sealed；sealed 调用必须显式提供 role、campaign、candidate 和 protocol，并核对
+  `holdout_claimed=true`。`--skip-static-check` 只省略 AST 诊断，仍执行 compile 与源码安全检查。
 - `research_governance.campaign_db` 只允许解析到仓库 `output/codex_campaigns/`；显式
   `--campaign-db` 优先于 protocol 值，但受同一目录边界约束。
 - 源码安全、敏感配置拒绝和输出目录隔离不受 profile 或 `PYDANTIC_VALIDATE` 开关影响。静态检查

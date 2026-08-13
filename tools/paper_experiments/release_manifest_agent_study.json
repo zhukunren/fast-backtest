@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_softwarex_agent_study_20260811",
+  "created_at": "2026-08-11T21:57:05+08:00",
+  "project_scope": "D:/项目/急速回测_重构版 only; the independent sibling project D:/项目/急速回测_重构版_v2 is excluded",
+  "source_base_release_commit": "e91ded5675edcb7577f5def2333193f6a5a8d52b",
+  "source_base_release_tree": "f3963fa6474953d86711fe343f69f5703a443ed0",
+  "source_base_project_commit": "e1e1207109f9200451cf84f96cbd979a0adad92f",
+  "protocol_path": "tools/paper_experiments/protocol_agent_study.json",
+  "protocol_sha256": "434fda3dd9af01292b6402a4c68d2443eb325db57e2fdd70e53a54f17115810b",
+  "model": {
+    "repository": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+    "revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+    "weight_sha256": "c1b9b30e907950516ba3c646bdf570d8084c25a6410a0cdca80cf04b11bc13a8",
+    "file_set_sha256": "ce6678912cd2e6c38c113d073172655b846e233a734abeec555a372f99a1910e"
+  },
+  "overlay_files": [
+    "tests/test_paper_experiments.py",
+    "tools/paper_experiments/agent_workflow.py",
+    "tools/paper_experiments/build_submission_docx.py",
+    "tools/paper_experiments/common.py",
+    "tools/paper_experiments/contracts.py",
+    "tools/paper_experiments/download_agent_model.py",
+    "tools/paper_experiments/performance.py",
+    "tools/paper_experiments/protocol_agent_study.json",
+    "tools/paper_experiments/release_manifest_agent_study.json",
+    "tools/paper_experiments/render_submission_figures.py",
+    "tools/paper_experiments/requirements_agent.txt",
+    "tools/run_paper_experiments.py"
+  ],
+  "formal_results_root": "output/paper_experiments/agent_study_release",
+  "excluded_preliminary_results_root": "output/paper_experiments/formal_v2",
+  "source_freeze_rule": "commit this manifest and every overlay file before running any formal experiment; formal reports must record a clean Git identity"
+}

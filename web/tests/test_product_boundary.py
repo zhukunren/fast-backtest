@@ -8,11 +8,7 @@ import pytest
 import web.admin_routes as admin_routes
 import web.library as library
 import web.server as server
-from web.request_security import (
-    LEGACY_ECHARTS_INTEGRITY,
-    LEGACY_ECHARTS_URL,
-    redact_ini_secrets,
-)
+from web.request_security import redact_ini_secrets
 from web.server import app
 
 
@@ -22,10 +18,6 @@ MODERN_CSP = (
     "font-src 'self' data:; form-action 'self'; frame-ancestors 'none'; "
     "img-src 'self' data: blob:; object-src 'none'; script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; worker-src 'self' blob:"
-)
-LEGACY_CSP = MODERN_CSP.replace(
-    "script-src 'self'",
-    f"script-src 'self' 'unsafe-inline' {LEGACY_ECHARTS_URL}",
 )
 
 
@@ -115,7 +107,6 @@ def test_web_responses_deny_cross_site_framing_and_sensitive_caching(monkeypatch
 def test_vue_dev_server_csp_binds_https_and_websocket_to_explicit_origin(monkeypatch):
     dev_origin = "https://[::1]:5173"
     monkeypatch.setenv("WEB_VUE_DEV_SERVER", dev_origin)
-    monkeypatch.delenv("WEB_FORCE_LEGACY_FRONTEND", raising=False)
 
     with app.test_client() as client:
         response = client.get("/")
@@ -128,29 +119,39 @@ def test_vue_dev_server_csp_binds_https_and_websocket_to_explicit_origin(monkeyp
     assert f"img-src 'self' data: blob: {dev_origin}" in csp
 
 
-def test_legacy_frontend_pins_echarts_sri_and_uses_matching_csp(monkeypatch):
+def test_web_frontend_requires_vue_build(monkeypatch, tmp_path):
     monkeypatch.delenv("WEB_VUE_DEV_SERVER", raising=False)
+    monkeypatch.setattr(server, "_frontend_dist_root", tmp_path / "missing-dist")
+
+    with app.test_client() as client:
+        response = client.get("/")
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "frontend build not found"
+    assert response.headers["Content-Security-Policy"] == MODERN_CSP
+
+
+def test_legacy_selector_does_not_switch_frontend(monkeypatch):
+    monkeypatch.delenv("WEB_VUE_DEV_SERVER", raising=False)
+    monkeypatch.setenv("WEB_FORCE_LEGACY_FRONTEND", "1")
+    monkeypatch.setattr(
+        server,
+        "_resolve_vue_entry",
+        lambda: {
+            "mode": "prod",
+            "css_urls": [],
+            "favicon_url": "/__frontend/favicon.svg",
+            "js_url": "/__frontend/main.js",
+        },
+    )
 
     with app.test_client() as client:
         response = client.get("/?legacy=1")
 
-    html = response.get_data(as_text=True)
-    assert response.headers["Content-Security-Policy"] == LEGACY_CSP
-    assert f'src="{LEGACY_ECHARTS_URL}"' in html
-    assert f'integrity="{LEGACY_ECHARTS_INTEGRITY}"' in html
-    assert 'crossorigin="anonymous"' in html
-    assert 'referrerpolicy="no-referrer"' in html
-    assert "echarts@5/" not in html
-
-
-def test_legacy_frontend_uses_shared_session_token_only_for_sensitive_calls():
-    auth_source = (ROOT / "web" / "static" / "legacy-auth.js").read_text(encoding="utf-8")
-    library_source = (ROOT / "web" / "static" / "library.js").read_text(encoding="utf-8")
-
-    assert "strategy-library:admin-token" in auth_source
-    assert "'X-Web-Admin-Token': token" in auth_source
-    assert "legacySensitiveJson('/api/backtest/status')" in library_source
-    assert "api('/api/backtest/status')" not in library_source
+    assert response.status_code == 200
+    text = response.get_data(as_text=True)
+    assert 'id="app"' in text
+    assert "legacy.html" not in text
 
 
 @pytest.mark.parametrize(

@@ -65,8 +65,6 @@ from web.library_route_support import (
     library_report_response,
 )
 from web.request_security import (
-    LEGACY_ECHARTS_INTEGRITY,
-    LEGACY_ECHARTS_URL,
     SENSITIVE_API_ENDPOINTS,
     apply_security_response_headers,
     authorize_sensitive_request,
@@ -135,14 +133,6 @@ def _strategy_dir(name: str) -> Path:
     return LIBRARY_ROOT / name
 
 
-def _force_legacy_frontend() -> bool:
-    legacy_query = str(request.args.get("legacy") or "").strip().lower()
-    if legacy_query in {"1", "true", "yes", "on"}:
-        return True
-    legacy_env = str(os.environ.get("WEB_FORCE_LEGACY_FRONTEND") or "").strip().lower()
-    return legacy_env in {"1", "true", "yes", "on"}
-
-
 def _frontend_dev_server_url() -> str:
     return str(os.environ.get("WEB_VUE_DEV_SERVER") or "").strip().rstrip("/")
 
@@ -156,22 +146,10 @@ def _resolve_vue_entry() -> dict[str, object] | None:
 
 
 def _render_frontend_entry():
-    if _force_legacy_frontend():
-        g.web_frontend_mode = "legacy"
-        return render_template(
-            "legacy.html",
-            legacy_echarts_integrity=LEGACY_ECHARTS_INTEGRITY,
-            legacy_echarts_url=LEGACY_ECHARTS_URL,
-        )
-
     bundle = _resolve_vue_entry()
     if bundle is None:
-        g.web_frontend_mode = "legacy"
-        return render_template(
-            "legacy.html",
-            legacy_echarts_integrity=LEGACY_ECHARTS_INTEGRITY,
-            legacy_echarts_url=LEGACY_ECHARTS_URL,
-        )
+        g.web_frontend_mode = "prod"
+        return "frontend build not found", 503
     g.web_frontend_mode = str(bundle.get("mode") or "prod")
     return render_template("index.html", frontend_bundle=bundle)
 

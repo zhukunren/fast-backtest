@@ -1,0 +1,14 @@
+FROM python:3.12.5-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONHASHSEED=20260811 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    NUMBA_NUM_THREADS=1
+
+COPY tools/paper_experiments/requirements_replay.txt /tmp/requirements_replay.txt
+RUN python -m pip install --no-cache-dir -r /tmp/requirements_replay.txt
+
+WORKDIR /workspace

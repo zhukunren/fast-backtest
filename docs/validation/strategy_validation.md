@@ -210,6 +210,12 @@ python tools/codex_strategy.py validate `
 
 ## Campaign 与 Sealed Holdout
 
+当前实现的强制边界必须先区分清楚：campaign 数据库绑定入口策略文件 SHA-256 和 sealed protocol
+语义 SHA-256，限制候选数、freeze 后新增候选和每个冻结候选的重复 claim。它尚未绑定入口文件的
+传递依赖、Git tree、discovery resolved config、评价窗口、数据 manifest、股票池、engine、任务或目标，也不
+跨 attempt 比较这些身份。因此当前能力是受限治理状态机，不是完整假设冻结；在联合候选身份门禁
+落地前，不得据此声称正式策略确认。
+
 完整命令顺序见 `docs/agent/CODEX_ONLY_WORKFLOW.md`。治理顺序固定为：
 
 ```text
@@ -232,8 +238,10 @@ python tools/codex_campaign.py status --campaign-id demo_20260714
 sealed protocol 的 SHA-256 必须在 campaign 初始化、任何候选登记之前预注册。
 该值必须由 `tools/codex_campaign.py protocol-hash` 计算规范化协议语义 hash，不能用文件原始字节 hash 替代。
 协议必须使用 `research_governance.role=sealed_holdout`，并在执行时传入冻结的
-`--campaign-id` 与 `--candidate-id`。系统会绑定 source SHA-256 和 protocol SHA-256；同一
-campaign 内每个冻结候选只能 claim 一次，源码在 freeze 后变化也会拒绝执行。
+`--campaign-id` 与 `--candidate-id`。`--promotion` 本身不会赋予 sealed 身份。系统会绑定入口
+source SHA-256 和 protocol SHA-256；同一 campaign 内每个冻结候选只能 claim 一次，入口文件在
+freeze 后变化也会拒绝执行。调用方必须核对报告中的 `holdout_claimed=true`，且不能把未覆盖的
+import 依赖误写为已冻结源码。
 
 sealed holdout 会追加 hard Bonferroni gate：
 
@@ -241,10 +249,13 @@ sealed holdout 会追加 hard Bonferroni gate：
 corrected_alpha = familywise_alpha / max_candidates
 ```
 
-修正分母使用 campaign 开始时预注册的最大候选数，不使用最终 shortlist 数量，也不能在看过
-结果后缩小。服务读取 required case 的单侧正均值 `positive_mean_p_value`，取最差值并要求
-`p_value <= corrected_alpha`。Bonferroni 只控制本轮候选多重检验的最低统计门槛，不替代收益、
-回撤、成交数、容量、机制合理性和人工晋级审核。
+修正分母使用 campaign 开始时预注册的最大入口源码候选数，不使用最终 shortlist 数量，也不能在
+看过结果后缩小。服务读取 required case 的单侧正均值 `positive_mean_p_value`，取最差值并要求
+`p_value <= corrected_alpha`。当前 p-value 使用日收益样本标准差和正态近似，未处理序列相关；
+当前分母也未覆盖配置、数据、引擎或依赖变化形成的新假设。因此这一 gate 只验证代码路径和状态机，
+不能声称有效控制真实研究的 family-wise error。正式使用前必须实现联合候选身份，并预注册
+HAC/Newey-West 或 block bootstrap 等经校准的时间序列检验。统计门槛仍不替代收益、回撤、成交数、
+容量、机制合理性和人工晋级审核。
 
 ## 报告判定
 
@@ -261,7 +272,9 @@ corrected_alpha = familywise_alpha / max_candidates
 - `identity`：策略源码、protocol、数据和每个 case resolved config 的 hash/identity。
 - `research_governance`：diagnostic/sealed 角色、campaign 状态、候选预算、holdout claim 和 multiplicity gate。
 
-晋级还要求 Git commit 身份存在且工作树干净，并且数据存在已验证的内容或快照 hash。
+晋级还要求 Git commit 身份存在且工作树干净，并且数据存在已验证的内容或快照 hash。接受层必须
+显式检查这些条件；不能只依赖 `validate --promotion` 返回码，因为 Git dirty 在单次 validation
+audit 中可能只是 warning。
 当前验真不能消除历史股票池幸存者偏差：
 历史上市/退市、历史名称/ST 和板块归属时点数据未补齐前，该风险必须作为报告限制保留。
 
