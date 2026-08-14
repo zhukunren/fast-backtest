@@ -115,8 +115,31 @@ export interface StrategyExecutionRules {
   dependencies?: StrategyExecutionRule[]
   diagnostics?: StrategyExecutionRule[]
   indicators?: StrategyIndicatorDefinition[]
+  investor_explanation?: StrategyInvestorExplanation | null
   condition_tree?: Record<string, StrategyConditionNode | null>
   source_lines?: Record<string, number[]>
+}
+
+export interface StrategyInvestorExplanationItem {
+  title?: string
+  description: string
+  example?: string
+}
+
+export interface StrategyInvestorExplanationGroup {
+  title: string
+  logic?: string
+  items: StrategyInvestorExplanationItem[]
+}
+
+export interface StrategyInvestorExplanationSection {
+  summary?: string
+  groups: StrategyInvestorExplanationGroup[]
+}
+
+export interface StrategyInvestorExplanation {
+  buy?: StrategyInvestorExplanationSection
+  sell?: StrategyInvestorExplanationSection
 }
 
 export interface StrategyIndicatorDefinition {

@@ -16,6 +16,10 @@ from strategies.api import (
 from strategy_library.generated import (
     codex_2021_now_opening_gap_rejection_3x2 as _opening_gap,
 )
+from strategy_library.generated._codex_2021_now_panel_utils import (
+    prepare_panel,
+    restore_panel_order,
+)
 
 
 STRATEGY_META = {
@@ -142,7 +146,50 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    return _opening_gap._compute_panel_signals(df)
+    required = {
+        "amount_base_20",
+        "candidate_priority",
+        "close_pos",
+        "gap_pct",
+        "intraday_ret",
+        "lower_shadow_pct",
+        "market_limit_ratio",
+        "market_median_close_pos",
+        "market_median_gap",
+        "market_median_ret_20",
+        "market_median_ret_5",
+        "market_median_volume_ratio",
+        "market_ret_1_std",
+        "ret_1",
+        "ret_20",
+        "volume_ratio",
+    }
+    missing = sorted(required - set(df.columns), key=str.casefold)
+    if missing:
+        raise ValueError(f"growth acceptance signal stage is missing columns: {missing}")
+    out, source_marked_sorted = prepare_panel(df)
+    gap_rejection = (
+        out["gap_pct"].between(-0.085, -0.010)
+        & (out["intraday_ret"] >= 0.025)
+        & out["ret_1"].between(-0.055, 0.019)
+        & (out["close_pos"] >= 0.62)
+        & (out["lower_shadow_pct"] >= 0.08)
+        & out["ret_20"].between(-0.18, 0.65)
+        & out["volume_ratio"].between(0.35, 4.50)
+        & (out["amount_base_20"] >= 2500.0)
+    )
+    buy_cond = (_opening_gap.build_opening_gap_regime_signal(out) & gap_rejection).fillna(False)
+    sell_cond = (
+        buy_cond.groupby(out["stock_code"], sort=False)
+        .shift(5, fill_value=False)
+        .fillna(False)
+    )
+    out["__panel_buy_raw__"] = buy_cond.to_numpy(dtype=bool, copy=False)
+    out["__panel_sell_raw__"] = sell_cond.to_numpy(dtype=bool, copy=False)
+    result = restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+    buy_raw = result.pop("__panel_buy_raw__").astype(bool)
+    sell_raw = result.pop("__panel_sell_raw__").astype(bool)
+    return buy_raw, sell_raw, result
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:

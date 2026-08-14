@@ -34,6 +34,21 @@ The final snapshot smoke should be run without
 curated release branch. Never publish `output/`, `dist_public/`, local data, or
 the full internal workspace by accident.
 
+## Paper Research Snapshot
+
+The small public `jshs` package is not the V1 system evaluated by the SoftwareX
+manuscript. A paper release must use a separate, reviewed research snapshot that
+contains the complete V1 command/runtime surface plus the frozen paper strategy,
+protocols, non-sensitive reports, figure code, focused tests, and a SHA-256
+manifest. Its exact inclusion and exclusion rules are defined in
+`docs/paper_submission/research_snapshot_release.md`.
+
+Do not cite the alpha wheel as the evaluated artifact. Do not add licensed market
+data merely to make the snapshot self-contained; publish acquisition guidance,
+schema, manifest identity, and panel hash instead. Export the research snapshot
+from a clean reviewed commit, audit it separately, tag it immutably, and archive
+the exact snapshot under the DOI used by the article.
+
 ## Before Pushing
 
 - Run a secret scanner against the current tree and all Git history. Rotate any

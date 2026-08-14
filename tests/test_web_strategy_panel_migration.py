@@ -116,7 +116,7 @@ def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
     )
 
     assert ACTIVE_WEB_PANEL_STRATEGIES == expected
-    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 21
+    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 22
 
 
 def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> None:
@@ -133,16 +133,16 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
         )
         capabilities.update(descriptor.requirements.capabilities)
 
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 52
-    assert modes == Counter({"panel": 50, "single": 1, "fixed_rebalance": 1})
+    assert len(ALL_ACTIVE_V1_STRATEGIES) == 53
+    assert modes == Counter({"panel": 51, "single": 1, "fixed_rebalance": 1})
     assert capabilities == Counter(
         {
-            "time_series_rules": 51,
-            "panel_features": 50,
-            "panel_signals": 50,
-            "extra_price_columns": 29,
-            "market_features": 29,
-            "market_breadth": 29,
+            "time_series_rules": 52,
+            "panel_features": 51,
+            "panel_signals": 51,
+            "extra_price_columns": 30,
+            "market_features": 30,
+            "market_breadth": 30,
             "index_timing": 14,
             "market_rank": 13,
             "board_membership": 1,

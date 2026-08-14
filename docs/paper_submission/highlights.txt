@@ -1,5 +1,5 @@
-- Codex iterates pure-rule strategies against frozen historical targets.
-- The first joint historical pass occurs after 21 valid unmet iterations.
-- Three isolated replays reproduce one exact financial evidence digest.
-- Contracts detect 108/108 modeled faults and accept 54/54 controls.
-- All 140 internal performance pairs preserve exact canonical outputs.
+- JSHS turns rule-strategy development into a Codex-operated iterative workflow.
+- A three-state evaluator separates invalid runs, unmet targets, and first passage.
+- A 22-candidate trace preserves one complete real development process.
+- An open-budget trace shows first-passage reachability and preserves every attempt.
+- Replay and fault tests delimit evaluator reliability and strategy fragility.

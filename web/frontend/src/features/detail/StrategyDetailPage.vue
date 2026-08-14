@@ -60,12 +60,10 @@ import {
   buildSharpeTone,
   buildSlotStockListText,
   buildWinRateTone,
-  extractTimingConditions,
   formatCurrencyUnit,
   formatDateForInput,
   formatDateText,
   formatDrawdown,
-  formatExecutionTiming,
   formatHoldingRatio,
   formatHoldingShares,
   formatInteger,
@@ -96,8 +94,9 @@ import { useDetailBacktestPolling } from './useDetailBacktestPolling'
 import {
   DETAIL_PAGE_CONTEXT_KEY,
   type DetailPageContext,
-  type StrategyTradeWorkflow,
-  type StrategyWorkflowStep,
+  type InvestorConditionGroup,
+  type InvestorConditionItem,
+  type InvestorConditionSection,
 } from './detailPageContext'
 import type {
   DailyHoldingRow,
@@ -114,7 +113,6 @@ import type {
   SlotAggregatedHoldingRow,
   StockAggregatedHoldingRow,
   StrategyConditionNode,
-  StrategyIndicatorDefinition,
   TableRow,
   TradesPayload,
 } from '../../types/library'
@@ -205,31 +203,6 @@ interface MetricSnapshot {
   avg_holding_days: number | null
 }
 
-interface StrategyLogicItem {
-  key: 'buy' | 'sell' | 'timing' | 'risk'
-  label: string
-  rules: StrategyConditionNode[]
-  value: string
-  note: string
-}
-
-interface StrategyRuleGroup {
-  key: string
-  label: string
-  items: string[]
-}
-
-interface StrategyRuleProvenance {
-  label: string
-  status: string
-  statusLabel: string
-  sourceFile: string
-  sourceSha256: string
-}
-
-type StrategyExitKey = 'profit' | 'stop' | 'expiry' | 'signal' | 'other'
-type StrategyExitTone = 'positive' | 'danger' | 'neutral' | 'warning'
-
 const HUMAN_RULE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/Prioritizes the strongest moderate leader return on each thrust day\.?/gi, '优先选择市场加速日中涨幅适中且领涨强度最高的股票'],
   [/Prioritizes stronger intraday repair, deeper rejected gaps, and high closes\.?/gi, '优先选择日内修复更强、跳空下探后收回幅度更大且收盘位置更高的股票'],
@@ -299,121 +272,274 @@ function humanizeConditionTree(node: StrategyConditionNode): StrategyConditionNo
   }
 }
 
-function splitExitRule(rule: string): string[] {
-  const normalized = humanizeRuleText(rule)
-    .replace(/^[（(\s]+/, '')
-    .replace(/[）)\s]+$/, '')
+function investorNaturalText(value: string): string {
+  return humanizeRuleText(value)
+    .replace(/源码没有/gi, '策略没有')
+    .replace(/源码单位/gi, '行情数据口径')
+    .replace(/399006\.SZ/gi, '创业板指')
+    .replace(/000001\.SH/gi, '上证指数')
+    .replace(/EMA\((\d+)\)/gi, '$1日EMA')
+    .replace(/市场中位(\d+)日收益/g, '市场股票近$1个交易日涨跌幅的中位数')
+    .replace(/前一日收益/g, '前一交易日涨跌幅')
+    .replace(/单日收益/g, '当日涨跌幅')
+    .replace(/(\d+)日收益/g, '近$1个交易日涨跌幅')
+    .replace(/市场上涨比例/g, '市场中上涨股票的比例')
+    .replace(/全市场上涨比例/g, '全市场上涨股票的比例')
+    .replace(/上涨比例/g, '上涨股票的比例')
+    .replace(/强势股比例/g, '强势股票的比例')
+    .replace(/涨停样比例/g, '接近涨停的股票比例')
+    .replace(/实体占日内波动/g, 'K线实体占当日振幅')
+    .replace(/上影线占日内波动/g, '上影线占当日振幅')
+    .replace(/下影线占日内波动/g, '下影线占当日振幅')
+    .replace(/上影线占比/g, '上影线占当日振幅')
+    .replace(/下影线占比/g, '下影线占当日振幅')
+    .replace(/下影线\s*\/\s*收盘价/g, '下影线长度占收盘价的比例')
+    .replace(/成交量\/(\d+)日均量\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, days, operator, ratio) => (
+      `成交量${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}近${days}日平均成交量的${ratio}倍`
+    ))
+    .replace(/成交量\/(\d+)日均量/g, '成交量相对近$1日平均成交量')
+    .replace(/成交量\s*\/\s*均量\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, operator, ratio) => (
+      `成交量${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}平均成交量的${ratio}倍`
+    ))
+    .replace(/成交量\s*\/\s*均量/g, '成交量相对平均成交量')
+    .replace(/成交额\/(\d+)日均额\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, days, operator, ratio) => (
+      `成交额${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}近${days}日平均成交额的${ratio}倍`
+    ))
+    .replace(/成交额\/(\d+)日均额/g, '成交额相对近$1日平均成交额')
+    .replace(/([^；，。]+?)\s*(≥|≤|>|<)\s*([^；，。]+?)\s*×\s*([\d.]+%)/g, (_match, left, operator, right, percent) => (
+      `${left}${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}${right}的${percent}`
+    ))
+    .replace(/(?:回撤修复排名|pbqr_rank)\s*≤\s*(\d+)/gi, '爆发后整理质量位列当日候选前$1名')
+    .replace(/(?:爆发强度排名|burst_rank)\s*≤\s*(\d+)/gi, '爆发强度位列当日候选前$1名')
+    .replace(/(?:承接质量排名|accept_rank)\s*≤\s*(\d+)/gi, '承接质量位列当日候选前$1名')
+    .replace(/承接质量横截面排名/g, '承接质量在当日同类候选中的排名')
+    .replace(/横截面质量/g, '同日候选质量')
+    .replace(/（策略数据单位）/g, '（按行情数据口径）')
+    .replace(/股票质量：不满足（股票代码属于重复失败标的名单）/g, '股票代码不在重复失败标的名单中')
+    .replace(/股票代码前缀为\s*/g, '股票代码以 ')
+    .replace(/\s*≥\s*/g, '不低于')
+    .replace(/\s*≤\s*/g, '不高于')
+    .replace(/\s*>\s*/g, '高于')
+    .replace(/\s*<\s*/g, '低于')
+    .replace(/近(\d+)个交易日涨跌幅不高于-([\d.]+%)/g, '近$1个交易日跌幅达到$2或以上')
+    .replace(/近(\d+)个交易日涨跌幅低于-([\d.]+%)/g, '近$1个交易日跌幅超过$2')
+    .replace(/当日涨跌幅不高于-([\d.]+%)/g, '当日跌幅达到$1或以上')
+    .replace(/当日涨跌幅低于-([\d.]+%)/g, '当日跌幅超过$1')
+    .replace(/近(\d+)个交易日涨跌幅不低于([\d.]+%)/g, '近$1个交易日涨幅不低于$2')
+    .replace(/近(\d+)个交易日涨跌幅高于([\d.]+%)/g, '近$1个交易日涨幅高于$2')
+    .replace(/当日涨跌幅不低于([\d.]+%)/g, '当日涨幅不低于$1')
+    .replace(/当日涨跌幅高于([\d.]+%)/g, '当日涨幅高于$1')
+    .replace(/\s*且\s*/g, '，并且')
+    .replace(/(?:，并)+且/g, '，并且')
     .replace(/\s+/g, ' ')
     .trim()
-  if (!normalized) return []
-  if (/(?:没有|未设置|无).*(?:止盈|止损)/.test(normalized)) return [normalized]
-  const markerPattern = /(持仓到期|止盈|止损|修复失败)\s*：?/g
-  const markers = Array.from(normalized.matchAll(markerPattern))
-  let pieces: string[]
-  if (markers.length > 1) {
-    pieces = markers.map((marker, index) => normalized
-      .slice(marker.index || 0, markers[index + 1]?.index ?? normalized.length)
-      .replace(/[）)]*\s*或\s*$/, '')
-      .trim())
-  } else {
-    pieces = normalized.split(/[）)]?\s*(?:或|；|;|\|\|)\s*[（(]?/g)
+}
+
+function conditionLeafTexts(node: StrategyConditionNode): string[] {
+  const ownText = node.text ? [investorNaturalText(node.text)] : []
+  return [...ownText, ...(node.children?.flatMap(conditionLeafTexts) || [])].filter(Boolean)
+}
+
+function buyRootNodes(nodes: StrategyConditionNode[]): StrategyConditionNode[] {
+  if (nodes.length === 1 && nodes[0]?.operator === 'and' && nodes[0].children?.length) {
+    return nodes[0].children
   }
-  pieces = pieces.map(item => item.trim().replace(/^任一满足：?/, '').trim()).filter(Boolean)
-  return Array.from(new Set(pieces))
+  return nodes
 }
 
-function classifyExitRule(rule: string): StrategyExitKey {
-  if (/(?:没有|未设置|无).*(?:止盈|止损)/i.test(rule)) return 'other'
-  if (/到期|持有满|第\s*\d+\s*个交易日|持仓期限/i.test(rule)) return 'expiry'
-  if (/止盈|收益\s*[≥>]|涨幅|利润兑现|RSI\s*\(\s*\d+\s*\)\s*[≥>]|RSI.*升至/i.test(rule)) return 'profit'
-  if (/止损|收益\s*[≤<]\s*-|跌幅|跌破|破坏|失败|低于前一冲击日最低价|收盘价?\s*[<≤].*(?:EMA|均线)/i.test(rule)) return 'stop'
-  if (/卖出|退出|信号|均线/i.test(rule)) return 'signal'
-  return 'other'
+function investorUniverseText(value: string): string {
+  const text = investorNaturalText(value)
+  const prefixMatch = text.match(/^股票代码前缀：(.+)$/)
+  if (prefixMatch) return `仅关注股票代码以 ${prefixMatch[1].replace(/[、,]/g, '、')} 开头的股票`
+  return text
+    .replace(/^排除北交所标的$/, '不包括北交所股票')
+    .replace(/^排除 ST 标的.*$/i, '不包括 ST 股票')
 }
 
-function ruleGroupLabel(key: StrategyExitKey): string {
-  return ({
-    profit: '止盈 / 获利了结',
-    stop: '止损 / 趋势破坏',
-    expiry: '到期退出',
-    signal: '信号失效退出',
-    other: '其他退出条件',
-  })[key]
+function buySelectionItems(rules: string[]): string[] {
+  const joined = rules.join('；')
+  const topMatch = joined.match(/前\s*(\d+)\s*名/)
+  const items = ['多只股票同时符合时，按策略综合评分从高到低选择']
+  if (topMatch) items.push(`每轮最多买入排名最高的 ${topMatch[1]} 只股票`)
+  return items
 }
 
-function ruleGroupTone(key: StrategyExitKey): StrategyExitTone {
-  const tones: Record<StrategyExitKey, StrategyExitTone> = {
-    profit: 'positive',
-    stop: 'danger',
-    expiry: 'warning',
-    signal: 'neutral',
-    other: 'neutral',
+function sellGroupTitle(value: string): string {
+  if (/修复失败|失效|趋势破坏/.test(value)) return '信号失效卖出'
+  if (/到期|持有满|第\s*\d+\s*个交易日/.test(value)) return '到期卖出'
+  if (/止盈|获利/.test(value)) return '止盈卖出'
+  if (/止损|跌幅|跌破|收盘价.*低于|涨跌幅.*-[\d.]+%/.test(value)) return '止损卖出'
+  return '其他卖出信号'
+}
+
+function stripOuterParentheses(value: string): string {
+  let text = value.trim()
+  const pairs: Record<string, string> = { '(': ')', '（': '）' }
+  while (text.length >= 2 && pairs[text[0]] === text[text.length - 1]) {
+    let depth = 0
+    let enclosesWholeValue = true
+    for (let index = 0; index < text.length; index += 1) {
+      const character = text[index]
+      if (character === '(' || character === '（') depth += 1
+      if (character === ')' || character === '）') depth -= 1
+      if (depth === 0 && index < text.length - 1) {
+        enclosesWholeValue = false
+        break
+      }
+    }
+    if (!enclosesWholeValue || depth !== 0) break
+    text = text.slice(1, -1).trim()
   }
-  return tones[key]
+  return text
 }
 
-function translateTimingRule(text: string): string {
-  return humanizeRuleText(text)
-    .replace(/未启用指数择时\s*\([^)]*\)/gi, '未启用指数择时')
-    .replace(/未启用独立板块择时\s*\([^)]*\)/gi, '未启用板块择时')
+function splitTopLevel(value: string, separator: 'statement' | 'alternative'): string[] {
+  const parts: string[] = []
+  let current = ''
+  let depth = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]
+    if (character === '(' || character === '（') depth += 1
+    if (character === ')' || character === '）') depth = Math.max(0, depth - 1)
+    const statementBreak = separator === 'statement' && depth === 0 && (character === '；' || character === ';')
+    const alternativeBreak = separator === 'alternative'
+      && depth === 0
+      && character === '或'
+      && !/^(以下|以上)/.test(value.slice(index + 1))
+    if (!statementBreak && !alternativeBreak) {
+      current += character
+      continue
+    }
+    const normalized = current.replace(/[，、；;\s]+$/, '').trim()
+    if (normalized) parts.push(normalized)
+    current = ''
+    if (alternativeBreak && value[index + 1] === '者') index += 1
+  }
+  const normalized = current.replace(/^[，、；;\s]+|[，、；;\s]+$/g, '').trim()
+  if (normalized) parts.push(normalized)
+  return parts
 }
 
-function conditionNodeTexts(node: StrategyConditionNode): string[] {
-  const ownText = node.text ? [humanizeRuleText(node.text)] : []
-  const childText = node.children?.flatMap(conditionNodeTexts) || []
-  return [...ownText, ...childText].filter(Boolean)
-}
-
-function resolveExecutionPolicy(payload: LibraryDetailResponse | null): Record<string, unknown> {
-  const data = payload && typeof payload === 'object' ? payload : {}
-  const extra = isRecord(data.extra) ? data.extra : {}
-  const candidates = [
-    data.execution_policy,
-    extra.execution_policy,
-    data.cache_config && isRecord(data.cache_config) ? data.cache_config.execution_policy : null,
-  ]
-  return candidates.find(candidate => isRecord(candidate)) as Record<string, unknown> || {}
-}
-
-function uniqueNonEmpty(values: string[]): string[] {
-  return Array.from(new Set(values.map(value => value.trim()).filter(Boolean)))
-}
-
-function indicatorTextList(value: unknown): string[] {
-  if (typeof value === 'string') return value.trim() ? [value.trim()] : []
-  if (!Array.isArray(value)) return []
-  return value
-    .filter((item): item is string => typeof item === 'string')
-    .map(item => item.trim())
+function splitInvestorStatements(value: string, stripPrefix = false): string[] {
+  const statements = splitTopLevel(stripOuterParentheses(investorNaturalText(value)), 'statement')
+  return statements
+    .map((statement, index) => {
+      const cleaned = stripOuterParentheses(statement).replace(/[。；;]+$/, '').trim()
+      if (!stripPrefix || index > 0) return cleaned
+      return cleaned.replace(
+        /^(?:市场环境|市场广度|股票池|股票质量|趋势|回撤|K线形态|K线质量|个股接受度|接受日涨幅|流动性|同日候选质量|前一交易日冲击|确认K线|涨幅扩张约束|突破|加速)[:：]\s*/,
+        '',
+      )
+    })
     .filter(Boolean)
 }
 
-function readStrategyIndicators(value: unknown): StrategyIndicatorDefinition[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
-    if (!isRecord(item)) return []
-    const name = readString(item.name)
-    const formula = indicatorTextList(item.formula)
-    if (!name || !formula.length) return []
-    return [{
-      name,
-      purpose: readString(item.purpose) || undefined,
-      formula,
-      variables: indicatorTextList(item.variables),
-      parameters: indicatorTextList(item.parameters),
-      usage: indicatorTextList(item.usage),
-      notes: indicatorTextList(item.notes),
-    }]
-  })
+function isMarketCondition(value: string): boolean {
+  return /市场环境|市场广度|全市场|市场股票|市场中位|市场收益波动|上涨股票的比例|强势股票的比例|接近涨停的股票比例|指数择时|创业板指|上证指数/.test(value)
 }
 
-function describePositionText(value: string): string {
-  const normalized = value.trim()
-  const match = normalized.match(/^(\d+)\s*[*x×]\s*(\d+)$/i)
-  if (!match) return normalized
-  const first = Number(match[1])
-  const second = Number(match[2])
-  return `${first} × ${second}，共 ${first * second} 个持仓槽位`
+function buyRequirementTitle(value: string): string {
+  if (/股票池|股票代码|排除北交所|排除\s*ST/i.test(value)) return '选股范围'
+  if (/股票质量|失败标的名单/.test(value)) return '股票质量'
+  if (/同一标的|重复买入|重复触发|信号间隔/.test(value)) return '信号间隔'
+  if (/^趋势[:：]|均线/.test(value)) return '趋势条件'
+  if (/^回撤[:：]/.test(value)) return '回撤条件'
+  if (/^突破[:：]/.test(value)) return '突破条件'
+  if (/^加速[:：]|^接受日涨幅[:：]|^个股接受度[:：]/.test(value)) return '涨幅与动量'
+  if (/^K线|收盘位置|上影线|下影线|实体占/.test(value)) return 'K线形态'
+  if (/^流动性[:：]|成交量|成交额/.test(value)) return '成交活跃度'
+  if (/^同日候选质量[:：]|排名/.test(value)) return '候选质量'
+  if (/RSI/i.test(value) && !/[；;]/.test(value)) return '动量确认'
+  if (/[；;]/.test(value)) return '共同买入条件'
+  return '其他必要条件'
+}
+
+function inferBuyPathTitle(items: string[], index: number): string {
+  const text = items.join('；')
+  const ordinal = ['一', '二', '三', '四'][index - 1] || String(index)
+  if (/高位旗形|前期爆发信号|爆发后/.test(text)) return `买入情形${ordinal}：爆发后整理`
+  if (/新鲜爆发|突破确认|新一轮/.test(text)) return `买入情形${ordinal}：放量突破`
+  if (/冲击|修复/.test(text)) return `买入情形${ordinal}：冲击后修复`
+  if (/回撤|反转|收复/.test(text)) return `买入情形${ordinal}：回撤后转强`
+  if (/突破/.test(text)) return `买入情形${ordinal}：突破`
+  return `买入情形${ordinal}`
+}
+
+function conditionGroupLogic(nodes: StrategyConditionNode[], fallback: string): string {
+  const operators = new Set(nodes.flatMap(node => {
+    const collect = (item: StrategyConditionNode): string[] => [
+      item.operator || '',
+      ...(item.children?.flatMap(collect) || []),
+    ]
+    return collect(node)
+  }).filter(Boolean))
+  if (operators.has('and') && operators.has('or')) return '按各条件中的“并且 / 或”关系判断'
+  if (operators.has('or')) return '任意一项成立即可'
+  if (operators.has('and')) return '需同时满足'
+  return fallback
+}
+
+function conditionSentence(node: StrategyConditionNode, stripPrefix = false): string {
+  if (node.text) return splitInvestorStatements(node.text, stripPrefix).join('，并且')
+  const children = node.children || []
+  if (!children.length) return ''
+  const childTexts = children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
+  if (node.operator === 'or') return `以下任一情形成立：${childTexts.join('；或者')}`
+  if (node.operator === 'not') return `以下情形均不成立：${childTexts.join('；')}`
+  return childTexts.join('，并且')
+}
+
+function conditionGroupItems(nodes: StrategyConditionNode[], stripPrefix = false): string[] {
+  if (nodes.length === 1 && nodes[0]?.operator === 'or' && nodes[0].children?.length) {
+    return nodes[0].children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
+  }
+  if (nodes.length === 1 && nodes[0]?.operator === 'and' && nodes[0].children?.length) {
+    return nodes[0].children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
+  }
+  return nodes.map(node => conditionSentence(node, stripPrefix)).filter(Boolean)
+}
+
+function splitSellClauses(value: string): string[] {
+  const natural = stripOuterParentheses(investorNaturalText(value))
+    .replace(/[；;]?\s*任一(?:项)?满足即退出[。；;]?$/g, '')
+    .trim()
+  const labelledMatches = Array.from(natural.matchAll(/(?:持仓到期|到期|止盈|止损|修复失败|信号失效)[:：]/g))
+  if (labelledMatches.length > 1) {
+    return labelledMatches.map((match, index) => {
+      const nextIndex = labelledMatches[index + 1]?.index ?? natural.length
+      let segment = natural.slice(match.index, nextIndex)
+        .replace(/\s*或(?:者)?\s*[（(，；;]*$/g, '')
+        .replace(/[，；;。\s]+$/g, '')
+        .trim()
+      let balance = 0
+      for (const character of segment) {
+        if (character === '(' || character === '（') balance += 1
+        if (character === ')' || character === '）') balance -= 1
+      }
+      while (balance < 0 && /[）)]$/.test(segment)) {
+        segment = segment.slice(0, -1).trimEnd()
+        balance += 1
+      }
+      return segment
+    }).filter(Boolean)
+  }
+  const statements = splitTopLevel(natural, 'statement')
+  return statements.flatMap(statement => {
+    const cleaned = stripOuterParentheses(statement)
+    if (/^(?:持仓到期|到期|止盈|止损|修复失败|信号失效)[:：]/.test(cleaned)) return [cleaned]
+    if (/没有额外|未设置额外/.test(cleaned)) return []
+    const alternatives = splitTopLevel(cleaned, 'alternative')
+    return alternatives.length > 1 ? alternatives.flatMap(splitSellClauses) : [cleaned]
+  }).filter(Boolean)
+}
+
+function sellRuleItems(value: string): string[] {
+  const natural = stripOuterParentheses(investorNaturalText(value)
+    .replace(/^.*?：/, '')
+    .trim())
+  if (/没有额外止盈或止损/.test(natural)) return [natural]
+  const alternatives = splitTopLevel(natural, 'alternative')
+  return alternatives.map(item => stripOuterParentheses(item)).filter(Boolean)
 }
 
 const readStringList = (value: unknown): string[] => (
@@ -503,6 +629,56 @@ function resolveExecutionRules(payload: LibraryDetailResponse | null): Record<st
   const extra = isRecord(data.extra) ? data.extra : {}
   const candidates = [data.execution_rules, catalogEntry.execution_rules, extra.execution_rules]
   return candidates.find(candidate => isRecord(candidate)) as Record<string, unknown> || {}
+}
+
+function readInvestorExplanationItem(value: unknown): InvestorConditionItem | null {
+  if (!isRecord(value)) return null
+  const description = readString(value.description)
+  if (!description) return null
+  const title = readString(value.title)
+  const example = readString(value.example)
+  return {
+    description,
+    title: title || undefined,
+    example: example || undefined,
+  }
+}
+
+function readInvestorExplanationGroups(value: unknown): InvestorConditionGroup[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(rawGroup => {
+    if (!isRecord(rawGroup)) return []
+    const title = readString(rawGroup.title)
+    const items = Array.isArray(rawGroup.items)
+      ? rawGroup.items.map(readInvestorExplanationItem).filter((item): item is InvestorConditionItem => item != null)
+      : []
+    if (!title || !items.length) return []
+    const logic = readString(rawGroup.logic)
+    return [{ title, items, logic: logic || undefined }]
+  })
+}
+
+function readInvestorExplanation(value: unknown): InvestorConditionSection[] | null {
+  if (!isRecord(value)) return null
+  const buy = isRecord(value.buy) ? value.buy : {}
+  const sell = isRecord(value.sell) ? value.sell : {}
+  const buyGroups = readInvestorExplanationGroups(buy.groups)
+  const sellGroups = readInvestorExplanationGroups(sell.groups)
+  if (!buyGroups.length || !sellGroups.length) return null
+  return [
+    {
+      key: 'buy',
+      label: '什么情况下买入',
+      summary: readString(buy.summary) || '先满足共同条件，再满足任意一种买入情形。',
+      groups: buyGroups,
+    },
+    {
+      key: 'sell',
+      label: '什么情况下卖出',
+      summary: readString(sell.summary) || '持仓后，只要任一卖出情形出现，策略就会触发卖出。',
+      groups: sellGroups,
+    },
+  ]
 }
 
 interface SectionNavigationIntent {
@@ -1083,54 +1259,19 @@ const headlineMetricCards = computed<DashboardMetricCard[]>(() => {
   ]
 })
 const strategyReportUrl = computed(() => libraryReportUrl(props.name))
-const strategyLogicItems = computed<StrategyLogicItem[]>(() => {
+const investorConditionSections = computed<InvestorConditionSection[]>(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
   const description = isRecord(catalogEntry.strategy_description) ? catalogEntry.strategy_description : {}
-  const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
   const riskControl = isRecord(catalogEntry.risk_control) ? catalogEntry.risk_control : {}
   const executionRules = resolveExecutionRules(detail.value)
-  const buyRules = readStringList(executionRules.buy).map(humanizeRuleText)
-  const sellRules = readStringList(executionRules.sell).map(humanizeRuleText)
-  const timingRules = readStringList(executionRules.timing).map(translateTimingRule)
-  const executionRiskRules = readStringList(executionRules.risk).map(humanizeRuleText)
-  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
-  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
-  const dataRules = readStringList(executionRules.data).map(humanizeRuleText)
-  const dependencyRules = readStringList(executionRules.dependencies).map(humanizeRuleText)
-  const diagnosticRules = readStringList(executionRules.diagnostics).map(humanizeRuleText)
+  const authoredExplanation = readInvestorExplanation(executionRules.investor_explanation)
+  if (authoredExplanation) return authoredExplanation
   const conditionTree = isRecord(executionRules.condition_tree) ? executionRules.condition_tree : {}
   const readConditions = (key: string, fallback: unknown): StrategyConditionNode[] => (
     readConditionNodes(conditionTree[key] ?? fallback)
       .map(collapseConditionNode)
       .map(humanizeConditionTree)
   )
-  const buyConditionTree = readConditions('buy', executionRules.buy)
-  const sellConditionTree = readConditions('sell', executionRules.sell)
-  const timingConditionTree = readConditions('timing', executionRules.timing)
-  const riskConditionTree = readConditions('risk', executionRules.risk)
-  const hasSourceRules = [
-    buyRules,
-    sellRules,
-    timingRules,
-    executionRiskRules,
-    rankingRules,
-    universeRules,
-    dataRules,
-    dependencyRules,
-    diagnosticRules,
-  ].some(items => items.length > 0)
-  const cacheConfig = isRecord(detail.value?.cache_config) ? detail.value.cache_config : {}
-  const staticConfig = isRecord(cacheConfig.static) ? cacheConfig.static : {}
-  const runConfig = isRecord(staticConfig.run) ? staticConfig.run : {}
-  const executionPolicy = resolveExecutionPolicy(detail.value)
-  const buyTimingValue = readString(executionPolicy.buy_timing)
-    || readString(executionPolicy.exec_buy_timing)
-    || readString(runConfig.exec_buy_timing)
-  const sellTimingValue = readString(executionPolicy.sell_timing)
-    || readString(executionPolicy.exec_sell_timing)
-    || readString(runConfig.exec_sell_timing)
-  const positionText = readString(catalogEntry.position_text)
-  const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
   const buyFallback = readString(catalogEntry.buy_logic)
     || readString(catalogEntry.entry)
     || readString(description.entry)
@@ -1139,304 +1280,171 @@ const strategyLogicItems = computed<StrategyLogicItem[]>(() => {
     || readString(catalogEntry.exit)
     || readString(description.exit)
     || '出现策略卖出信号后调仓离场。'
-  const buyLogic = buyRules.length ? buyRules.join('；') : humanizeRuleText(buyFallback)
-  const sellLogic = sellRules.length ? sellRules.join('；') : humanizeRuleText(sellFallback)
-  const ruleSource = readString(executionRules.source)
-  const sourceStatus = readString(executionRules.source_status)
-  const sourceLabel = ruleSource === 'manifest'
-    ? '策略随附的完整规则清单'
-    : ruleSource === 'static_ast' ? '根据当前策略自动整理的规则' : '策略摘要'
-  const sourceNote = hasSourceRules
-    ? `来自${sourceLabel}${sourceStatus === 'stale' ? '；规则可能不是当前版本' : ''}`
-    : ''
-  const buyNote = [
-    sourceNote,
-  ].filter(Boolean).join(' · ')
-  const sellNote = [
-    sourceNote,
-  ].filter(Boolean).join(' · ')
-
-  const useIndexTiming = readBoolean(catalogEntry.use_index_timing) === true
-  const useBoardTiming = readBoolean(catalogEntry.use_board_timing) === true
-  const timingPayload = isRecord(netValue.value?.timing) ? netValue.value.timing : {}
-  const timingClauses = extractTimingConditions([
-    buyLogic,
-    readString(semantics.core_signal),
-  ])
-  const timingScope = [
-    useIndexTiming ? `指数（${benchmarkDisplayText.value}）` : '',
-    useBoardTiming ? '板块指数' : '',
-  ].filter(Boolean).join(' + ')
-  const timingDisabledByRule = timingRules.some(item => /未启用|false|disabled/i.test(item))
-  const timingEnabled = !timingDisabledByRule && (
-    timingRules.length > 0
-    || useIndexTiming
-    || useBoardTiming
-    || readBoolean(timingPayload.enabled) === true
-  )
-  const timingValue = timingEnabled
-    ? `${timingScope || '市场'}择时开启：${timingRules.join('；') || timingClauses[0] || '仅在择时许可通过的交易日允许新增仓位'}；择时不通过时暂停买入。`
-    : timingRules.length
-      ? timingRules.join('；')
-      : '未启用独立指数/板块择时：仅当个股买入条件与组合筛选同时通过时新增仓位。'
-  const timingSummary = isRecord(timingPayload.summary) ? timingPayload.summary : {}
-  const timingStats = [
-    readNumber(timingSummary.ok_days) != null ? `允许开仓 ${formatInteger(timingSummary.ok_days)} 天` : '',
-    readNumber(timingSummary.blocked_days) != null ? `禁止开仓 ${formatInteger(timingSummary.blocked_days)} 天` : '',
-  ].filter(Boolean).join('，')
-  const executionNote = [
-    `执行时点：买入${formatExecutionTiming(buyTimingValue, 'buy')}；卖出${formatExecutionTiming(sellTimingValue, 'sell')}。`,
-    timingStats ? `回测统计：${timingStats}。` : '',
-    timingRules.length ? sourceNote : '',
-  ].filter(Boolean).join(' · ')
-
-  const enableNv = readBoolean(riskControl.enable_nv) === true
-  const enableDd = readBoolean(riskControl.enable_dd) === true
-  const riskParts: string[] = []
-  if (enableNv) {
-    const warn = formatPercent(riskControl.nv_warn)
-    const danger = formatPercent(riskControl.nv_danger)
-    const clear = formatPercent(riskControl.nv_clear)
-    riskParts.push(`净值风控：净值≤${warn}预警，≤${danger}危险，≤${clear}清仓/禁止开仓`)
+  const buyConditions = readConditions('buy', executionRules.buy)
+  const sellConditions = readConditions('sell', executionRules.sell)
+  const timingConditions = readConditions('timing', executionRules.timing)
+  const universeRules = readStringList(executionRules.universe)
+  const rankingRules = readStringList(executionRules.ranking)
+  const buyGroups: InvestorConditionGroup[] = []
+  const addBuyGroup = (title: string, items: string[], logic = '') => {
+    const normalized = Array.from(new Set(items.map(item => item.trim()).filter(Boolean)))
+    if (!normalized.length) return
+    const existing = buyGroups.find(group => group.title === title)
+    if (existing) {
+      existing.items = Array.from(new Set([
+        ...existing.items.map(item => item.description),
+        ...normalized,
+      ])).map(description => ({ description }))
+      existing.logic ||= logic || undefined
+      return
+    }
+    buyGroups.push({
+      title,
+      items: normalized.map(description => ({ description })),
+      logic: logic || undefined,
+    })
   }
-  if (enableDd) {
-    const warn = formatPercent(riskControl.warn_dd)
-    const danger = formatPercent(riskControl.danger_dd)
-    const lock = formatPercent(riskControl.lock_dd)
-    riskParts.push(`回撤风控：回撤≤${warn}预警，≤${danger}危险，≤${lock}锁定新增仓位`)
+
+  addBuyGroup('选股范围', universeRules.map(investorUniverseText))
+
+  const timingItems = conditionGroupItems(timingConditions, true)
+    .filter(item => !/未启用|不启用|disabled|false/i.test(item))
+  const timingConfigured = readBoolean(catalogEntry.use_index_timing) === true
+    || readBoolean(catalogEntry.use_board_timing) === true
+    || readBoolean(isRecord(netValue.value?.timing) ? netValue.value.timing.enabled : null) === true
+  if (timingItems.length) {
+    addBuyGroup(
+      '市场前提',
+      timingItems,
+      conditionGroupLogic(timingConditions, timingItems.some(item => /(?:^|[（(，；])或/.test(item)) ? '按条件中的“并且 / 或”关系判断' : '需同时满足'),
+    )
+  } else if (timingConfigured) {
+    addBuyGroup('市场前提', ['只在市场择时允许开仓时考虑买入；当前规则说明未提供具体判定阈值'])
   }
-  const riskValue = riskParts.length
-    ? riskParts.join('；') + '。'
-    : executionRiskRules.length
-      ? `价格与组合风控：${executionRiskRules.join('；')}`
-    : `未启用组合净值/回撤自动降仓；价格风险与卖出规则联动：${sellLogic}`
-  const riskNote = [
-    positionText ? `仓位上限：${positionText}` : '',
-    holdingPeriod ? `持仓期限：${holdingPeriod}` : '',
-    enableNv || enableDd ? '触发事件会在成交账单中标记为风控调仓' : '实际风控/调仓事件可在成交账单核对',
-  ].filter(Boolean).join(' · ')
+
+  const marketItems: string[] = []
+  const requirementGroups = new Map<string, string[]>()
+  const appendRequirement = (text: string) => {
+    for (const statement of splitInvestorStatements(text)) {
+      if (isMarketCondition(statement)) {
+        marketItems.push(...splitInvestorStatements(statement, true))
+        continue
+      }
+      const title = buyRequirementTitle(statement)
+      requirementGroups.set(title, [
+        ...(requirementGroups.get(title) || []),
+        ...splitInvestorStatements(statement, title !== '其他必要条件'),
+      ])
+    }
+  }
+
+  const roots = buyRootNodes(buyConditions.length ? buyConditions : conditionLeaves([buyFallback]))
+  let alternativeIndex = 0
+  const appendBuyNode = (node: StrategyConditionNode) => {
+    if (node.operator === 'and' && node.children?.length) {
+      node.children.forEach(appendBuyNode)
+      return
+    }
+    if (node.operator !== 'or' || !node.children?.length) {
+      conditionLeafTexts(node).forEach(appendRequirement)
+      return
+    }
+
+    const alternatives = node.children.map(child => conditionLeafTexts(child))
+    const shared = alternatives.length
+      ? alternatives[0].filter(item => alternatives.every(branch => branch.includes(item)))
+      : []
+    shared.forEach(appendRequirement)
+    const remaining = alternatives.map(branch => branch.filter(item => !shared.includes(item)))
+    const isFullPathChoice = remaining.every(branch => branch.length > 1)
+    if (isFullPathChoice) {
+      for (const branch of remaining) {
+        alternativeIndex += 1
+        addBuyGroup(
+          inferBuyPathTitle(branch, alternativeIndex),
+          branch.flatMap(item => splitInvestorStatements(item)),
+          '与其他买入情形任选其一；本组内需同时满足',
+        )
+      }
+    } else {
+      addBuyGroup(
+        '可选确认条件',
+        remaining.map(branch => branch.flatMap(item => splitInvestorStatements(item)).join('，并且')),
+        '任意一项成立即可',
+      )
+    }
+  }
+  roots.forEach(appendBuyNode)
+
+  if (marketItems.length) {
+    const insertAt = buyGroups[0]?.title === '选股范围' ? 1 : 0
+    buyGroups.splice(insertAt, 0, {
+      title: '市场环境',
+      items: Array.from(new Set(marketItems)).map(description => ({ description })),
+      logic: '需同时满足',
+    })
+  }
+  for (const [title, items] of requirementGroups) addBuyGroup(title, items, '需同时满足')
+  if (rankingRules.length) addBuyGroup('候选股选择', buySelectionItems(rankingRules))
+
+  const sellClauses = (sellConditions.length ? sellConditions : conditionLeaves([sellFallback]))
+    .flatMap(conditionLeafTexts)
+    .flatMap(splitSellClauses)
+  const sellGroupsByTitle = new Map<string, string[]>()
+  for (const clause of sellClauses) {
+    const title = sellGroupTitle(investorNaturalText(clause))
+    sellGroupsByTitle.set(title, [
+      ...(sellGroupsByTitle.get(title) || []),
+      ...sellRuleItems(clause),
+    ])
+  }
+  const clearThreshold = readNumber(riskControl.nv_clear)
+  if (readBoolean(riskControl.enable_nv) === true && clearThreshold != null) {
+    sellGroupsByTitle.set('组合风控卖出', [
+      ...(sellGroupsByTitle.get('组合风控卖出') || []),
+      `组合净值降至 ${formatPercent(clearThreshold)} 或以下时清仓`,
+    ])
+  }
+  for (const riskRule of readStringList(executionRules.risk)) {
+    const refersElsewhere = /未启用|不启用|见卖出条件|按卖出条件|卖出条件执行/.test(riskRule)
+    const triggersPortfolioExit = /清仓|强制卖出|减仓|退出持仓|触发调仓/.test(riskRule)
+    if (triggersPortfolioExit && !refersElsewhere) {
+      sellGroupsByTitle.set('组合风控卖出', [
+        ...(sellGroupsByTitle.get('组合风控卖出') || []),
+        investorNaturalText(riskRule),
+      ])
+    }
+  }
+  const sellOrder = ['到期卖出', '止盈卖出', '止损卖出', '信号失效卖出', '组合风控卖出', '其他卖出信号']
+  const sellOperator = sellConditions.length === 1 ? sellConditions[0]?.operator : ''
+  const sellGroups = sellOrder.flatMap(title => {
+    const items = Array.from(new Set(sellGroupsByTitle.get(title) || []))
+    const logic = items.length > 1
+      ? sellOperator === 'and' ? '需同时满足' : '任意一项触发'
+      : undefined
+    return items.length
+      ? [{ title, items: items.map(description => ({ description })), logic }]
+      : []
+  })
 
   return [
     {
       key: 'buy',
-      label: '买入条件',
-      rules: buyConditionTree.length ? buyConditionTree : buyRules.length ? conditionLeaves(buyRules) : conditionLeaves([buyFallback]),
-      value: buyLogic,
-      note: buyNote,
+      label: '什么情况下买入',
+      summary: alternativeIndex
+        ? '先满足共同条件，再满足任意一种买入情形；多只股票符合时，最终按候选排名决定买入对象。'
+        : '下列买入条件成立后，如有多只股票符合，最终按候选排名决定买入对象。',
+      groups: buyGroups,
     },
     {
       key: 'sell',
-      label: '卖出条件',
-      rules: sellConditionTree.length ? sellConditionTree : sellRules.length ? conditionLeaves(sellRules) : conditionLeaves([sellFallback]),
-      value: sellLogic,
-      note: sellNote,
-    },
-    {
-      key: 'timing',
-      label: '择时条件',
-      rules: timingConditionTree.length ? timingConditionTree : timingRules.length ? conditionLeaves(timingRules) : conditionLeaves([timingValue]),
-      value: timingValue,
-      note: executionNote,
-    },
-    {
-      key: 'risk',
-      label: '风控条件',
-      rules: riskConditionTree.length
-        ? riskConditionTree
-        : executionRiskRules.length
-          ? conditionLeaves(executionRiskRules)
-        : riskParts.length
-          ? conditionLeaves(riskParts)
-          : conditionLeaves([riskValue]),
-      value: riskValue,
-      note: riskNote || '组合仓位按策略配置执行。',
+      label: '什么情况下卖出',
+      summary: sellOperator === 'and'
+        ? '持仓后，只有下列卖出条件同时成立时，策略才会卖出。'
+        : '持仓后，只要下列任一卖出情形出现，策略就会触发卖出。',
+      groups: sellGroups,
     },
   ]
-})
-
-const strategyTradeWorkflow = computed<StrategyTradeWorkflow>(() => {
-  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
-  const executionRules = resolveExecutionRules(detail.value)
-  const buyRules = readStringList(executionRules.buy).map(humanizeRuleText)
-  const sellRules = readStringList(executionRules.sell).map(humanizeRuleText)
-  const buyTree = strategyLogicItems.value.find(item => item.key === 'buy')?.rules || []
-  const sellTree = strategyLogicItems.value.find(item => item.key === 'sell')?.rules || []
-  const timingItem = strategyLogicItems.value.find(item => item.key === 'timing')
-  const riskItem = strategyLogicItems.value.find(item => item.key === 'risk')
-  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
-  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
-  const positionText = readString(catalogEntry.position_text)
-  const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
-  const executionPolicy = resolveExecutionPolicy(detail.value)
-  const config = isRecord(detail.value?.config) ? detail.value.config : {}
-  const runConfig = isRecord(config.run) ? config.run : {}
-  const portfolioConfig = isRecord(config.portfolio) ? config.portfolio : {}
-  const costConfig = isRecord(config.transaction_cost) ? config.transaction_cost : {}
-  const tradeConstraints = isRecord(config.trade_constraints) ? config.trade_constraints : {}
-  const signalAvailableAt = (
-    readString(executionPolicy.signal_available_at)
-    || readString(runConfig.signal_available_at)
-  ).toLowerCase()
-  const buyTiming = formatExecutionTiming(
-    readString(executionPolicy.buy_timing) || readString(executionPolicy.exec_buy_timing),
-    'buy',
-  )
-  const sellTiming = formatExecutionTiming(
-    readString(executionPolicy.sell_timing) || readString(executionPolicy.exec_sell_timing),
-    'sell',
-  )
-  const signalTiming = signalAvailableAt === 'after_close'
-    ? '收盘后计算信号'
-    : signalAvailableAt
-      ? `信号可用时间：${humanizeRuleText(signalAvailableAt)}`
-      : '信号计算时点未在回测记录中提供'
-
-  const buyItems = uniqueNonEmpty([
-    buyRules.length || buyTree.length ? '按下方“完整条件与阈值”逐项检查买入信号' : '当前规则清单未提供详细买入阈值',
-    buyTree.some(node => node.operator === 'or' || node.children?.some(child => child.operator === 'or'))
-      ? '存在多套入场路径，满足其中任意一套即可进入候选'
-      : '买入条件同时成立后进入候选',
-  ])
-  const rankingItems = uniqueNonEmpty([
-    universeRules.length ? `股票池：${universeRules.join('；')}` : '',
-    rankingRules.length ? `排序：${rankingRules.join('；')}` : '',
-    positionText && positionText !== '-' ? `组合仓位：${describePositionText(positionText)}（按策略配置分配）` : '',
-    holdingPeriod ? `预期持仓期限：${holdingPeriod}` : '',
-  ])
-  const executionAssumptions = uniqueNonEmpty([
-    readBoolean(executionPolicy.shift_t1_sell) === true || readBoolean(runConfig.exec_shift_t1) === true
-      ? '卖出遵守 T+1：当日买入的股票不能当日卖出'
-      : '',
-    readBoolean(tradeConstraints.enable_limit) === true
-      ? `考虑涨跌停不可成交；阈值约为涨停 ${formatPercent(tradeConstraints.limit_up_pct)}、跌停 ${formatPercent(tradeConstraints.limit_down_pct)}`
-      : '',
-    readBoolean(costConfig.enable) === true
-      ? `交易成本：佣金 ${formatPercent(costConfig.commission_rate)}（最低 ${formatMoney(costConfig.min_commission)}），卖出印花税 ${formatPercent(costConfig.stamp_duty_rate)}，滑点 ${formatPlainNumber(costConfig.slippage_bps, 1)} 个基点`
-      : '',
-    readNumber(portfolioConfig.max_single_position_pct) != null
-      ? `单只股票上限 ${formatPercent(portfolioConfig.max_single_position_pct)}`
-      : '',
-    readNumber(portfolioConfig.cash_buffer_pct) != null
-      ? `现金预留 ${formatPercent(portfolioConfig.cash_buffer_pct)}`
-      : '',
-    readNumber(portfolioConfig.lot_size) != null
-      ? `按 ${formatInteger(portfolioConfig.lot_size)} 股整数手成交`
-      : '',
-  ])
-
-  const rawExitRules = uniqueNonEmpty([...sellRules, ...sellTree.flatMap(conditionNodeTexts)])
-  const exitGroupsByKey = new Map<StrategyExitKey, string[]>()
-  for (const rawRule of rawExitRules.length ? rawExitRules : ['卖出条件未在规则文件中提供，请以成交账单为准']) {
-    for (const piece of splitExitRule(rawRule)) {
-      const key = classifyExitRule(piece)
-      exitGroupsByKey.set(key, [...(exitGroupsByKey.get(key) || []), piece])
-    }
-  }
-  const exitOrder: StrategyExitKey[] = ['profit', 'stop', 'expiry', 'signal', 'other']
-  const exitGroups = exitOrder
-    .map(key => ({
-      key,
-      label: ruleGroupLabel(key),
-      tone: ruleGroupTone(key),
-      items: uniqueNonEmpty(exitGroupsByKey.get(key) || []),
-    }))
-    .filter(group => group.items.length)
-
-  const sellOperator = sellTree[0]?.operator
-  const priorityNote = sellOperator === 'and'
-    ? '卖出条件以“同时满足”为准：同组条件全部成立才触发退出。'
-    : sellOperator === 'or' || rawExitRules.some(rule => /或/.test(rule))
-      ? '卖出条件以“任一满足即退出”为准；同日多个条件同时触发时，以实际成交账单记录为准。'
-      : '条件之间的“同时满足 / 任一满足”以完整条件树为准；实际成交结果以订单流水为准。'
-
-  const steps: StrategyWorkflowStep[] = [
-    { key: 'observe', number: 1, label: '观察信号', title: '先确认数据和市场许可', items: [signalTiming, timingItem?.value || '先通过市场择时，再继续筛选个股。'] },
-    { key: 'buy', number: 2, label: '形成买入候选', title: '个股条件按“同时 / 任一”关系判断', items: buyItems },
-    { key: 'rank', number: 3, label: '排序与分配', title: '候选通过后再决定买哪些、买多少', items: rankingItems.length ? rankingItems : ['排序与组合容量未在当前规则文件中提供。'] },
-    { key: 'execute', number: 4, label: '执行订单', title: '按回测成交口径落单', items: [`买入：${buyTiming}`, `卖出：${sellTiming}`, ...executionAssumptions, riskItem?.note || '实际成交以订单流水为准。'] },
-    { key: 'exit', number: 5, label: '持仓与退出', title: '触发退出条件后检查成交', items: [priorityNote] },
-  ]
-
-  return { steps, exitGroups, priorityNote }
-})
-
-const strategyIndicators = computed<StrategyIndicatorDefinition[]>(() => {
-  const executionRules = resolveExecutionRules(detail.value)
-  return readStrategyIndicators(executionRules.indicators)
-})
-
-const executionConstraintGroups = computed<StrategyRuleGroup[]>(() => {
-  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const description = isRecord(catalogEntry.strategy_description) ? catalogEntry.strategy_description : {}
-  const semantics = isRecord(catalogEntry.strategy_semantics) ? catalogEntry.strategy_semantics : {}
-  const executionRules = resolveExecutionRules(detail.value)
-  const universeRules = readStringList(executionRules.universe).map(humanizeRuleText)
-  const rankingRules = readStringList(executionRules.ranking).map(humanizeRuleText)
-  const dataRules = readStringList(executionRules.data).map(humanizeRuleText)
-  const dependencyRules = readStringList(executionRules.dependencies).map(humanizeRuleText)
-  const diagnosticRules = readStringList(executionRules.diagnostics).map(humanizeRuleText)
-  const positionText = readString(catalogEntry.position_text)
-  const holdingPeriod = readString(catalogEntry.holding_period) || readString(semantics.holding_period)
-  const universe = readString(catalogEntry.market) || readString(semantics.market) || '策略股票池'
-  const ranking = readString(catalogEntry.ranking) || readString(description.ranking)
-  const cacheConfig = isRecord(detail.value?.cache_config) ? detail.value.cache_config : {}
-  const staticConfig = isRecord(cacheConfig.static) ? cacheConfig.static : {}
-  const runConfig = isRecord(staticConfig.run) ? staticConfig.run : {}
-  const executionPolicy = resolveExecutionPolicy(detail.value)
-  const buyTimingValue = readString(executionPolicy.buy_timing)
-    || readString(executionPolicy.exec_buy_timing)
-    || readString(runConfig.exec_buy_timing)
-  const sellTimingValue = readString(executionPolicy.sell_timing)
-    || readString(executionPolicy.exec_sell_timing)
-    || readString(runConfig.exec_sell_timing)
-  const timingRules = readStringList(executionRules.timing).map(translateTimingRule)
-  const groups: StrategyRuleGroup[] = []
-
-  const addGroup = (key: string, label: string, items: string[]) => {
-    const normalized = items.map(item => item.trim()).filter(Boolean)
-    if (normalized.length) groups.push({ key, label, items: normalized })
-  }
-
-  addGroup('universe', '股票池', universeRules.length ? universeRules : [universe])
-  addGroup('ranking', '候选排序', rankingRules.length ? rankingRules : ranking ? [ranking] : [])
-  addGroup('portfolio', '组合与执行', [
-    positionText ? `组合约束：${positionText}` : '',
-    holdingPeriod ? `持仓期限：${holdingPeriod}` : '',
-    rankingRules.length || ranking ? '卖出后按同一排序规则补位' : '',
-    `执行时点：买入${formatExecutionTiming(buyTimingValue, 'buy')}；卖出${formatExecutionTiming(sellTimingValue, 'sell')}`,
-  ])
-  addGroup('timing', '择时开关', timingRules.length
-    ? timingRules
-    : ['未启用独立指数/板块择时：仅当个股买入条件与组合筛选同时通过时新增仓位。'])
-  addGroup('data', '所需行情数据', dataRules)
-  addGroup('dependencies', '计算说明', dependencyRules)
-  addGroup('diagnostics', '需注意', diagnosticRules)
-  return groups
-})
-
-const strategyRuleProvenance = computed<StrategyRuleProvenance>(() => {
-  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const executionRules = resolveExecutionRules(detail.value)
-  const source = readString(executionRules.source)
-  const status = readString(executionRules.source_status) || (source ? 'unverified' : 'fallback')
-  const statusLabels: Record<string, string> = {
-    verified: '规则与当前策略版本一致',
-    stale: '规则可能不是当前策略版本',
-    unverified: '规则版本尚未自动核对',
-    unavailable: '暂时无法核对规则版本',
-    fallback: '仅有策略摘要，未提供完整规则清单',
-  }
-  const label = source === 'manifest'
-    ? '策略随附的完整规则清单'
-    : source === 'static_ast' ? '根据当前策略自动整理' : '策略摘要'
-  return {
-    label,
-    status,
-    statusLabel: statusLabels[status] || status,
-    sourceFile: readString(executionRules.source_file) || readString(catalogEntry.source_file) || '-',
-    sourceSha256: readString(executionRules.source_sha256) || readString(catalogEntry.source_sha256) || '',
-  }
 })
 
 const researchScore = computed(() => analysis.value?.score ?? null)
@@ -3239,11 +3247,7 @@ const detailPageContext = reactive({
   reviewDataLoading,
   reviewDataError,
   supportingDataLoading,
-  strategyLogicItems,
-  executionConstraintGroups,
-  strategyRuleProvenance,
-  strategyTradeWorkflow,
-  strategyIndicators,
+  investorConditionSections,
   researchScore,
   researchScoreClass,
   researchFactCards,

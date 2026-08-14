@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from tools.benchmark_v1_financial_digest import (
     compare_financial_snapshots,
@@ -26,11 +28,22 @@ from tools.paper_experiments.agent_workflow import (
     run_agent_session,
 )
 from tools.paper_experiments.common import canonical_json_bytes, sha256_bytes
+from tools.paper_experiments.build_submission_docx import (
+    MAIN_HEADINGS,
+    TABLE_CAPTIONS,
+    TEMPLATE_SHA256,
+    build_docx,
+    validate_highlights,
+)
 from tools.paper_experiments.contracts import (
     evaluate_contract_sample,
     run_contract_experiment,
 )
 from tools.paper_experiments.final_strategy_replay import normalized_summary
+from tools.paper_experiments.integrate_workflow_results import (
+    build_replacements,
+    validate_formal_report,
+)
 from tools.paper_experiments.performance import execute_case, prepare_case
 from tools.paper_experiments.real_workflow_scaling import (
     _replace_option,
@@ -39,6 +52,14 @@ from tools.paper_experiments.real_workflow_scaling import (
 )
 from tools.paper_experiments.replay import run_replay_series
 from tools.paper_experiments.synthetic import build_synthetic_panel, generator_identity
+from tools.paper_experiments.workflow_comparison import (
+    PREFORMAL_AMENDMENT_PATH,
+    _load_tasks,
+    arm_order_for_pair,
+    build_direct_feedback,
+    build_jshs_feedback,
+    classify_summary,
+)
 
 
 def _tiny_case(kind: str) -> dict[str, object]:
@@ -55,6 +76,64 @@ def _tiny_case(kind: str) -> dict[str, object]:
     if kind == "quote":
         case.update({"query_stride": 3})
     return case
+
+
+def test_softwarex_template_build_is_compliant_and_deterministic(tmp_path: Path) -> None:
+    first = tmp_path / "first.docx"
+    second = tmp_path / "second.docx"
+    source = Path("docs/paper_submission/softwarex_manuscript.md")
+
+    left = build_docx(source, first, audit_output_path=None)
+    right = build_docx(source, second, audit_output_path=None)
+
+    assert left["package"]["reference_sha256"] == TEMPLATE_SHA256
+    assert left["package"]["sectpr_matches_template"] is True
+    assert left["package"]["nonimage_relationships_preserved"] is True
+    assert left["package"]["changed_preserve_only_parts"] == []
+    assert left["content"]["main_body_words"] <= 4000
+    assert left["content"]["abstract_words"] <= 130
+    assert left["content"]["keyword_count"] <= 6
+    assert left["content"]["table_count"] == 6
+    assert left["content"]["figure_count"] == 4
+    assert left["content"]["highlights"]["count"] == 5
+    assert left["package"]["output_sha256"] == right["package"]["output_sha256"]
+
+    from docx import Document
+
+    document = Document(first)
+    headings = [paragraph.text.strip() for paragraph in document.paragraphs]
+    assert [heading for heading in MAIN_HEADINGS if heading in headings] == list(MAIN_HEADINGS)
+    assert not any(__import__("re").match(r"^\d+(?:\.\d+)+\.?\s", heading) for heading in headings)
+    assert [text for text in headings if text.startswith("Table ")] == list(TABLE_CAPTIONS)
+    assert [row.cells[0].text.strip() for row in document.tables[0].rows] == [
+        "Nr",
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+    ]
+    with zipfile.ZipFile(first) as package:
+        footer = package.read("word/footer2.xml").decode("utf-8")
+        assert "PAGE" in footer
+        assert "w:lnNumType" in package.read("word/document.xml").decode("utf-8")
+    declarations_index = headings.index("Declarations")
+    references_index = headings.index("References")
+    declaration_paragraphs = document.paragraphs[declarations_index + 1 : references_index]
+    assert all(
+        paragraph._p.pPr is None or paragraph._p.pPr.numPr is None
+        for paragraph in declaration_paragraphs
+        if paragraph.style.name == "Heading 1"
+    )
+
+
+def test_softwarex_highlights_follow_elsevier_limits() -> None:
+    result = validate_highlights()
+    assert result["count"] == 5
+    assert max(result["character_counts"]) <= 85
 
 
 def test_frozen_protocol_and_synthetic_panel_are_deterministic() -> None:
@@ -443,3 +522,157 @@ def test_codex_candidate_revalidation_uses_hidden_oracle(
     assert result["valid"] is True
     assert result["all_oracles_passed"] is True
     assert result["all_feedback_passed"] is True
+
+
+def test_workflow_comparison_protocol_freezes_distinct_pilot_and_formal_tasks() -> None:
+    protocol, _path, digest = load_protocol(
+        Path("tools/paper_experiments/protocol_workflow_comparison_20260813.json")
+    )
+
+    pilot = _load_tasks(protocol, phase="pilot")
+    formal = _load_tasks(protocol, phase="formal")
+
+    assert len(digest) == 64
+    assert [task.source_round for task in pilot] == [13]
+    assert [task.source_round for task in formal] == [5, 11, 16, 21]
+    assert not ({task.source_sha256 for task in pilot} & {task.source_sha256 for task in formal})
+    assert protocol["measurement_contract"]["universe"]["count"] == 1956
+    assert len(protocol["measurement_contract"]["universe"]["stock_code_hash"]) == 64
+
+
+def test_workflow_comparison_counterbalances_first_arm() -> None:
+    orders = [
+        arm_order_for_pair(task_index, repetition)
+        for task_index in range(4)
+        for repetition in range(1, 4)
+    ]
+    assert sum(order[0] == "jshs" for order in orders) == 6
+    assert sum(order[0] == "direct" for order in orders) == 6
+    assert all(set(order) == {"jshs", "direct"} for order in orders)
+    amendment = json.loads(PREFORMAL_AMENDMENT_PATH.read_text(encoding="utf-8"))
+    assert amendment["outcome_access"].startswith("No included formal outcome")
+
+
+def test_workflow_comparison_classifies_three_states_and_separates_feedback() -> None:
+    definitions = (
+        ("cum_return", ">", 5.0),
+        ("max_drawdown", "<", 0.30),
+        ("actual_segment_win_rate", ">", 0.55),
+    )
+    base = {
+        "ok": True,
+        "status": "completed",
+        "paper_protocol": {"universe_identity_ok": True},
+        "metrics": {
+            "cum_return": 4.5,
+            "max_drawdown": 0.10,
+            "actual_segment_win_rate": 0.60,
+            "actual_segment_trade_count": 10,
+            "duration_sec": 1.0,
+        },
+        "static_check": {"ok": True, "blocking_issues": []},
+        "contract_check": {"ok": True, "status": "pass", "issues": []},
+        "stages": {"framework": {"status": "pass"}},
+    }
+    unmet = classify_summary(base, definitions=definitions)
+    passed_summary = json.loads(json.dumps(base))
+    passed_summary["metrics"]["cum_return"] = 5.1
+    passed = classify_summary(passed_summary, definitions=definitions)
+    invalid_summary = json.loads(json.dumps(base))
+    invalid_summary.update(
+        {"ok": False, "status": "static_check_failed", "failure_stage": "static"}
+    )
+    invalid = classify_summary(invalid_summary, definitions=definitions)
+
+    assert unmet["state"] == "Unmet"
+    assert passed["state"] == "Passed"
+    assert invalid["state"] == "Invalid"
+    structured = build_jshs_feedback(base, unmet)
+    ordinary = build_direct_feedback(base, unmet)
+    assert '"state": "Unmet"' in structured
+    assert "objective_checks" in structured
+    assert "Unmet" not in ordinary
+    assert "Cumulative return" in ordinary
+
+
+def test_formal_result_integration_requires_complete_counterbalanced_report() -> None:
+    sessions = [
+        {
+            "arm": arm,
+            "task_id": f"formal_round_{round_:02d}",
+            "repetition": rep,
+            "stop_reason": "first_passage" if arm == "jshs" and rep == 1 else "max_iterations",
+            "infrastructure_failure": False,
+            "codex_cli_audit": {"returncode_failures": 0},
+        }
+        for round_ in (5, 11, 16, 21)
+        for rep in range(1, 4)
+        for arm in ("jshs", "direct")
+    ]
+    order = []
+    pairs = []
+    for task_index, round_ in enumerate((5, 11, 16, 21)):
+        for rep in range(1, 4):
+            arms = list(arm_order_for_pair(task_index, rep))
+            task_id = f"formal_round_{round_:02d}"
+            order.append({"task_id": task_id, "repetition": rep, "arms": arms})
+            pairs.append(
+                {
+                    "task_id": task_id,
+                    "repetition": rep,
+                    "jshs_success": rep == 1,
+                    "direct_success": False,
+                    "jshs_first_passage_iteration": 2 if rep == 1 else None,
+                    "direct_first_passage_iteration": None,
+                    "jshs_wall_sec": 100.0 + rep,
+                    "direct_wall_sec": 110.0 + rep,
+                }
+            )
+    arm_summaries = []
+    for arm, passes in (("jshs", 4), ("direct", 0)):
+        arm_summaries.append(
+            {
+                "arm": arm,
+                "session_count": 12,
+                "pass_count": passes,
+                "within_budget_pass_rate": passes / 12,
+                "pass_rate_wilson_95": [0.0, 0.5],
+                "median_first_passage_iteration_successes": 2 if passes else None,
+                "median_session_wall_sec": 102.0 if arm == "jshs" else 112.0,
+                "candidate_count": 60,
+                "valid_candidate_count": 54,
+                "valid_candidate_rate": 0.9,
+                "invalid_candidate_count": 6,
+                "total_input_tokens": 1000,
+                "total_output_tokens": 500,
+            }
+        )
+    report = {
+        "valid": True,
+        "phase": "formal",
+        "protocol_sha256": "8b4b50ad5a14f24ecb65089e1457c7e8bfd7c7c2f63ff8ec8a683e4b40c179ce",
+        "preformal_amendment": {
+            "sha256": "e817dd30a03a0780e3e892c5adcf3afd4480fed7db17b150a506279ebde5e56f"
+        },
+        "sessions": sessions,
+        "arm_order": {"pairs": order},
+        "paired_outcomes": {
+            "pairs": pairs,
+            "jshs_only_pass": 4,
+            "direct_only_pass": 0,
+            "both_pass": 0,
+            "neither_pass": 8,
+        },
+        "arm_summaries": arm_summaries,
+        "validation_failures": [],
+    }
+    validate_formal_report(report)
+    replacements = build_replacements(report, "a" * 64)
+    assert "4/12" in replacements["[[FORMAL_WORKFLOW_RESULTS_PARAGRAPH]]"]
+    assert "Round 5" in replacements["[[FORMAL_WORKFLOW_PAIR_TABLE]]"]
+    assert replacements["[[FORMAL_WORKFLOW_REPORT_SHA256]]"] == "a" * 64
+
+    failed_report = json.loads(json.dumps(report))
+    failed_report["sessions"][0]["codex_cli_audit"]["returncode_failures"] = 1
+    with pytest.raises(ValueError, match="failed Codex generation"):
+        validate_formal_report(failed_report)

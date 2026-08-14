@@ -23,6 +23,22 @@
   "risk": [
     "未启用组合净值/回撤自动降仓；价格风险按卖出条件执行"
   ],
+  "investor_explanation": {
+    "buy": {
+      "summary": "这是较短持有期的 RSI 超跌修复策略，买入前需要满足趋势、RSI、K线和成交条件。",
+      "groups": [
+        {"title":"股票范围","items":[{"title":"创业板和科创板","description":"代码以300、301或688开头，排除北交所和ST股票。"}]},
+        {"title":"个股条件","logic":"全部满足","items":[{"title":"趋势接近稳定","description":"33日EMA至少达到58日EMA的98%。"},{"title":"短线没有过度下跌","description":"近5个交易日跌幅小于12%。"},{"title":"RSI(4)上穿37且强于RSI(25)","description":"今天4日RSI高于37、前一交易日不高于37，并且4日RSI高于25日RSI。"},{"title":"K线出现修复","description":"下影线占收盘价超过0.8%，或者今天收盘价高于开盘价。"},{"title":"成交量达到19日均量的85%以上","description":"成交量必须超过近19日平均成交量的85%。"}]}
+      ]
+    },
+    "sell": {
+      "summary":"任意条件触发即卖出。",
+      "groups":[
+        {"title":"到期卖出","items":[{"title":"第3个交易日退出","description":"买入信号后的第3个交易日无论盈亏都卖出。"}]},
+        {"title":"修复结束或风险扩大","logic":"任意一项成立","items":[{"title":"RSI(4)高于59","description":"短线修复达到目标。"},{"title":"收盘跌破33日EMA","description":"收盘价低于33日EMA。"},{"title":"单日跌幅超过5%","description":"当前收盘价较前一交易日下跌超过5%。"}]}
+      ]
+    }
+  },
   "indicators": [
     {
       "name": "指数移动平均线 EMA",

@@ -736,6 +736,60 @@ def _manifest_rule_items(value: Any) -> list[str]:
     return result
 
 
+def _manifest_investor_explanation(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+
+    explanation: dict[str, Any] = {}
+    for section_name in ("buy", "sell"):
+        raw_section = value.get(section_name)
+        if not isinstance(raw_section, dict):
+            continue
+
+        groups: list[dict[str, Any]] = []
+        raw_groups = raw_section.get("groups")
+        if isinstance(raw_groups, list):
+            for raw_group in raw_groups:
+                if not isinstance(raw_group, dict):
+                    continue
+                title = str(raw_group.get("title") or "").strip()
+                raw_items = raw_group.get("items")
+                if not title or not isinstance(raw_items, list):
+                    continue
+
+                items: list[dict[str, str]] = []
+                for raw_item in raw_items:
+                    if not isinstance(raw_item, dict):
+                        continue
+                    description = str(raw_item.get("description") or "").strip()
+                    if not description:
+                        continue
+                    item = {"description": description}
+                    for field in ("title", "example"):
+                        text = str(raw_item.get(field) or "").strip()
+                        if text:
+                            item[field] = text
+                    items.append(item)
+                if not items:
+                    continue
+
+                group: dict[str, Any] = {"title": title, "items": items}
+                logic = str(raw_group.get("logic") or "").strip()
+                if logic:
+                    group["logic"] = logic
+                groups.append(group)
+
+        if not groups:
+            continue
+        section: dict[str, Any] = {"groups": groups}
+        summary = str(raw_section.get("summary") or "").strip()
+        if summary:
+            section["summary"] = summary
+        explanation[section_name] = section
+
+    return explanation or None
+
+
 def _execution_manifest_path(source_path: Path | None) -> Path | None:
     if source_path is None:
         return None
@@ -834,6 +888,9 @@ def _load_execution_rules_manifest(
             # Indicator explanations are authored facts from the strategy manifest.
             # Preserve their structure so the detail page never has to infer formulas.
             rules["indicators"] = valid_indicators
+    investor_explanation = _manifest_investor_explanation(raw.get("investor_explanation"))
+    if investor_explanation:
+        rules["investor_explanation"] = investor_explanation
     source_lines = raw.get("source_lines")
     if isinstance(source_lines, dict):
         rules["source_lines"] = source_lines

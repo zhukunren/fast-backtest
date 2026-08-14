@@ -5,8 +5,6 @@ import type {
   LibraryAnalysisResponse,
   LibraryReviewResponse,
   NetValuePayload,
-  StrategyConditionNode,
-  StrategyIndicatorDefinition,
   TableRow,
 } from '../../types/library'
 
@@ -23,47 +21,23 @@ export interface DetailMetricCell {
   valueClass?: string
 }
 
-export interface StrategyLogicItem {
-  key: 'buy' | 'sell' | 'timing' | 'risk'
-  label: string
-  rules: StrategyConditionNode[]
-  value: string
-  note: string
-}
-
-export interface StrategyRuleGroup {
-  key: string
-  label: string
-  items: string[]
-}
-
-export interface StrategyRuleProvenance {
-  label: string
-  status: string
-  statusLabel: string
-  sourceFile: string
-  sourceSha256: string
-}
-
-export interface StrategyWorkflowStep {
-  key: string
-  number: number
-  label: string
+export interface InvestorConditionGroup {
   title: string
-  items: string[]
+  logic?: string
+  items: InvestorConditionItem[]
 }
 
-export interface StrategyExitRuleGroup {
-  key: 'profit' | 'stop' | 'expiry' | 'signal' | 'other'
+export interface InvestorConditionItem {
+  title?: string
+  description: string
+  example?: string
+}
+
+export interface InvestorConditionSection {
+  key: 'buy' | 'sell'
   label: string
-  tone: 'positive' | 'danger' | 'neutral' | 'warning'
-  items: string[]
-}
-
-export interface StrategyTradeWorkflow {
-  steps: StrategyWorkflowStep[]
-  exitGroups: StrategyExitRuleGroup[]
-  priorityNote: string
+  summary: string
+  groups: InvestorConditionGroup[]
 }
 
 export interface DetailSignalItem {
@@ -117,11 +91,7 @@ export interface DetailPageContext {
   reviewDataError: string
   supportingDataLoading: boolean
 
-  strategyLogicItems: StrategyLogicItem[]
-  executionConstraintGroups: StrategyRuleGroup[]
-  strategyRuleProvenance: StrategyRuleProvenance
-  strategyTradeWorkflow: StrategyTradeWorkflow
-  strategyIndicators: StrategyIndicatorDefinition[]
+  investorConditionSections: InvestorConditionSection[]
   researchScore: LibraryAnalysisResponse['score'] | null
   researchScoreClass: string
   researchFactCards: DetailMetricCell[]

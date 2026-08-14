@@ -8,15 +8,12 @@ import {
   CircleDollarSign,
   Info,
   ListChecks,
-  Route,
   ReceiptText,
   ShieldCheck,
-  Target,
   TriangleAlert,
   WalletCards,
 } from '@lucide/vue'
 import DetailSectionHeader from './DetailSectionHeader.vue'
-import StrategyConditionTree from './StrategyConditionTree.vue'
 import { useDetailPageContext } from '../detailPageContext'
 
 const context = useDetailPageContext()
@@ -32,7 +29,7 @@ const context = useDetailPageContext()
     </DetailSectionHeader>
 
     <section
-      v-if="context.strategyLogicItems.length"
+      v-if="context.investorConditionSections.length"
       id="overview-rules"
       class="panel strategy-logic-panel strategy-rules-panel detail-subsection-anchor"
       tabindex="-1"
@@ -40,158 +37,50 @@ const context = useDetailPageContext()
     >
       <header class="panel-head">
         <div>
-          <h2 id="strategy-logic-title" class="panel-title"><ListChecks :size="17" aria-hidden="true" />交易规则说明</h2>
-          <p class="panel-note">按实际交易顺序阅读：何时观察、如何入选、买哪些、何时成交、什么情况退出。</p>
+          <h2 id="strategy-logic-title" class="panel-title"><ListChecks :size="17" aria-hidden="true" />策略条件说明</h2>
         </div>
       </header>
 
-      <section class="trade-workflow" aria-labelledby="trade-workflow-title">
-        <header class="trade-workflow-head">
-          <div>
-            <h3 id="trade-workflow-title"><Route :size="16" aria-hidden="true" />一笔交易如何发生</h3>
-            <p>先看流程，再到下方完整规则核对每个阈值。</p>
-          </div>
-        </header>
-        <ol class="trade-workflow-steps">
-          <li v-for="step in context.strategyTradeWorkflow.steps" :key="step.key" :class="`workflow-step-${step.key}`">
-            <span class="trade-workflow-number">{{ step.number }}</span>
-            <div>
-              <small>{{ step.label }}</small>
-              <h4>{{ step.title }}</h4>
-              <ul>
-                <li v-for="(item, index) in step.items" :key="`${step.key}-${index}-${item}`">{{ item }}</li>
-              </ul>
-            </div>
-          </li>
-        </ol>
-      </section>
-
-      <section v-if="context.strategyTradeWorkflow.exitGroups.length" class="exit-rule-summary" aria-labelledby="exit-rule-summary-title">
-        <header class="exit-rule-summary-head">
-          <div>
-            <h3 id="exit-rule-summary-title"><Target :size="16" aria-hidden="true" />退出规则拆解</h3>
-            <p>{{ context.strategyTradeWorkflow.priorityNote }}</p>
-          </div>
-        </header>
-        <div class="exit-rule-grid">
-          <article
-            v-for="group in context.strategyTradeWorkflow.exitGroups"
-            :key="group.key"
-            class="exit-rule-group"
-            :class="`is-${group.tone}`"
-          >
-            <h4>{{ group.label }}</h4>
-            <ul>
-              <li v-for="(item, index) in group.items" :key="`${group.key}-${index}-${item}`">{{ item }}</li>
-            </ul>
-          </article>
-        </div>
-      </section>
-
-      <header class="complete-rules-head">
-        <div>
-          <h3>完整条件与阈值</h3>
-          <p>“同时满足”必须全部成立；“任一满足”只需其中一个分支成立。</p>
-        </div>
-      </header>
-      <dl class="strategy-logic-list">
-        <div
-          v-for="item in context.strategyLogicItems"
-          :key="item.key"
-          class="strategy-logic-item"
-          :class="`strategy-logic-item-${item.key}`"
+      <div class="investor-condition-grid">
+        <article
+          v-for="section in context.investorConditionSections"
+          :key="section.key"
+          class="investor-condition-section"
+          :class="`is-${section.key}`"
+          :aria-labelledby="`investor-${section.key}-title`"
         >
-          <dt>
-            <CircleDollarSign v-if="item.key === 'buy'" :size="15" aria-hidden="true" />
-            <ReceiptText v-else-if="item.key === 'sell'" :size="15" aria-hidden="true" />
-            <Activity v-else-if="item.key === 'timing'" :size="15" aria-hidden="true" />
-            <ShieldCheck v-else :size="15" aria-hidden="true" />
-            {{ item.label }}
-          </dt>
-          <dd>
-            <ul v-if="item.rules.length" class="strategy-rule-list">
-              <StrategyConditionTree
-                v-for="(rule, index) in item.rules"
-                :key="`${item.key}-${index}-${rule.label || rule.text || rule.operator || 'condition'}`"
-                :node="rule"
-              />
-            </ul>
-            <span v-else>{{ item.value }}</span>
-          </dd>
-          <small v-if="item.note" class="strategy-logic-note">{{ item.note }}</small>
-        </div>
-      </dl>
-
-      <section v-if="context.executionConstraintGroups.length" class="execution-constraints" aria-labelledby="execution-constraints-title">
-        <header class="execution-constraints-head">
-          <div>
-            <h3 id="execution-constraints-title">执行约束</h3>
-            <p>股票池、候选排序、仓位、成交假设和所需行情数据单独列出。</p>
-          </div>
-        </header>
-        <div class="execution-constraint-grid">
-          <article v-for="group in context.executionConstraintGroups" :key="group.key" class="execution-constraint-group">
-            <h4>{{ group.label }}</h4>
-            <ul>
-              <li v-for="(item, index) in group.items" :key="`${group.key}-${index}-${item}`">{{ item }}</li>
-            </ul>
-          </article>
-        </div>
-      </section>
-
-      <section v-if="context.strategyIndicators.length" class="strategy-indicators" aria-labelledby="strategy-indicators-title">
-        <header class="strategy-indicators-head">
-          <div>
-            <h3 id="strategy-indicators-title">指标计算公式</h3>
-            <p>按本策略源码的实际计算口径列示，用于复算条件和候选排序。</p>
-          </div>
-        </header>
-        <div class="strategy-indicator-list">
-          <article v-for="indicator in context.strategyIndicators" :key="indicator.name" class="strategy-indicator-item">
-            <header>
-              <h4>{{ indicator.name }}</h4>
-              <p v-if="indicator.purpose">{{ indicator.purpose }}</p>
-            </header>
-            <div class="strategy-indicator-formula" aria-label="计算公式">
-              <strong>计算公式</strong>
-              <code v-for="line in indicator.formula" :key="line">{{ line }}</code>
+          <header class="investor-condition-head">
+            <span class="investor-condition-icon" aria-hidden="true">
+              <CircleDollarSign v-if="section.key === 'buy'" :size="18" />
+              <ReceiptText v-else :size="18" />
+            </span>
+            <div>
+              <h3 :id="`investor-${section.key}-title`">{{ section.label }}</h3>
+              <p>{{ section.summary }}</p>
             </div>
-            <dl>
-              <div v-if="indicator.variables?.length">
-                <dt>变量定义</dt>
-                <dd><ul><li v-for="line in indicator.variables" :key="line">{{ line }}</li></ul></dd>
-              </div>
-              <div v-if="indicator.parameters?.length">
-                <dt>参数口径</dt>
-                <dd><ul><li v-for="line in indicator.parameters" :key="line">{{ line }}</li></ul></dd>
-              </div>
-              <div v-if="indicator.usage?.length">
-                <dt>本策略用途</dt>
-                <dd><ul><li v-for="line in indicator.usage" :key="line">{{ line }}</li></ul></dd>
-              </div>
-              <div v-if="indicator.notes?.length">
-                <dt>注意事项</dt>
-                <dd><ul><li v-for="line in indicator.notes" :key="line">{{ line }}</li></ul></dd>
-              </div>
-            </dl>
-          </article>
-        </div>
-      </section>
+          </header>
 
-      <footer
-        class="strategy-rule-provenance"
-        :class="`is-${context.strategyRuleProvenance.status}`"
-        aria-label="策略规则来源"
-      >
-        <CircleCheck v-if="context.strategyRuleProvenance.status === 'verified'" :size="16" aria-hidden="true" />
-        <TriangleAlert v-else :size="16" aria-hidden="true" />
-        <span>
-          规则可信度：{{ context.strategyRuleProvenance.statusLabel }} · 来源 {{ context.strategyRuleProvenance.label }}
-          <template v-if="context.strategyRuleProvenance.sourceFile !== '-'">
-            · 对应策略文件 {{ context.strategyRuleProvenance.sourceFile }}
-          </template>
-        </span>
-      </footer>
+          <div class="investor-condition-groups">
+            <section v-for="group in section.groups" :key="`${section.key}-${group.title}`" class="investor-condition-group">
+              <header>
+                <h4>{{ group.title }}</h4>
+                <span v-if="group.logic">{{ group.logic }}</span>
+              </header>
+              <ul>
+                <li
+                  v-for="(item, index) in group.items"
+                  :key="`${group.title}-${index}-${item.title || item.description}`"
+                  class="investor-condition-item"
+                >
+                  <strong v-if="item.title">{{ item.title }}</strong>
+                  <p>{{ item.description }}</p>
+                  <small v-if="item.example">{{ item.example }}</small>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </article>
+      </div>
     </section>
 
     <div class="detail-primary-grid">

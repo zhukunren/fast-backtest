@@ -1,43 +1,40 @@
 # SoftwareX Submission Package
 
-This directory contains the submission-facing materials for "JSHS: A Codex-Driven System for Auditable Rule-Strategy Search and Backtesting." The paper reports the project's intended product boundary: Codex repeatedly authors one deterministic rule strategy, while JSHS performs contract-checked historical backtesting and returns auditable evidence. It does not report tree models, fitted prediction, Qwen repair arms, relay-advertised providers, or hidden-oracle author comparisons.
+This directory contains the submission-facing package for “JSHS: A Codex-Operated Iterative Engineering System for Rule-Based Strategy Development.” The paper positions JSHS as a purpose-built IT system that converts manual rule-strategy search into a Codex-operated generate-evaluate-revise loop with domain-valid feedback and first-passage stopping.
 
-## Package contents
+## Contents
 
 - `softwarex_manuscript.md`: authoritative English manuscript source.
-- `jshs_softwarex_manuscript.docx`: generated Word manuscript with completed structural, table-geometry, image, accessibility, comment, and revision audits. A page-render inspection is still required in an environment with LibreOffice or an interactive Word session.
-- `supplementary_material.md`: detailed protocol, trace, replay, contract, performance, scaling, hashes, and reproduction commands.
+- `jshs_softwarex_manuscript.docx`: generated Word manuscript; the builder refuses to run while formal-result placeholders remain.
+- `supplementary_material.md`: protocols, complete trajectory, excluded experiment audit, sensitivities, repeatability matrix, supporting evaluator evidence, hashes, and commands.
 - `cover_letter.md`: SoftwareX cover letter with author-authority placeholders.
 - `highlights.txt`: five submission highlights.
-- `author_metadata_and_declarations.md`: fields that require author confirmation.
-- `figures/`: four 300-dpi PNG figures and matching vector PDFs.
+- `author_metadata_and_declarations.md`: fields and confirmations requiring author authority.
+- `research_snapshot_release.md`: mandatory evaluated-V1 release boundary.
+- `figures/`: four main figures and two supplementary figures in 300-dpi PNG and vector PDF form after the current reports are rendered.
 
-## Completed technical evidence
+## Technical status
 
-- One pre-search protocol froze the real user request and first-passage rule.
-- The complete search retained 22/22 valid iterations: 21 `Unmet`, one `Passed`.
-- The first pass produced 506.0041% historical cumulative return, 7.4478% maximum drawdown, and 65.1934% completed-trade win rate.
-- The final strategy is a pure deterministic rule module with no fitted model.
-- Three of three isolated replays matched one normalized financial digest exactly.
-- The contract benchmark detected 108/108 modeled faults and accepted 54/54 clean controls.
-- All 140 internal reference/panel-native performance pairs matched exactly.
-- Twelve of twelve real-command scaling runs completed with exact within-window digests.
-- The paper experiment test module currently contains 14 passing tests.
+- The system positioning, real 22-candidate case, trading sensitivities, same-workspace replay, clean-source same-host replay, modeled-fault benchmark, exact-output pairs, and real-command scaling are complete.
+- The manuscript follows the March 2026 SoftwareX article template's five main sections and C1-C8 code-metadata table. Author-controlled GitHub, documentation, and support fields remain open until the evaluated snapshot is published.
+- The short-budget feedback comparison is excluded: 184/192 external generation calls failed, so it contributes no paired outcome or efficiency claim. Raw evidence is retained under `workflow_comparison_formal_included_20260813` with an explicit exclusion record.
+- The focused paper-experiment tests pass (`18 passed` at the latest verification).
+- Markdown and DOCX generation contain hard gates against unresolved machine placeholders and invalid experiment reports.
+- The document-skill `render_docx.py` workflow completed with portable LibreOffice 26.2.5.2, `pdf2image` 1.17.0, and Poppler 26.02.0, producing a 14-page PDF and page PNGs.
+- Every rendered page was visually inspected with no clipping, overlap, missing glyphs, or broken tables/figures. The DOCX accessibility audit reports zero high-, medium-, or low-severity findings.
 
-The authoritative identities are listed in `supplementary_material.md`. The search ran in a dirty development worktree, so individual protocol, source, trace, report, and data hashes are used instead of representing the commit as a clean experiment snapshot.
+## Submission blockers requiring author or external authority
 
-## Remaining submission actions
+- Complete author names/order, affiliations, corresponding-author details, ORCIDs, CRediT roles, funding, competing interests, and acknowledgements.
+- Publish the reviewed evaluated-V1 research snapshot, create an immutable tag and archival DOI, and insert their public identifiers.
+- Confirm vendor-data licensing and provide acquisition instructions without redistributing restricted data.
+- Recheck the current SoftwareX author guide and AI-disclosure policy on the actual upload date.
+- Open the final DOCX once in the journal upload environment to confirm platform-specific field rendering.
 
-The technical manuscript is complete, but the package must not be uploaded until the authors supply and propagate:
+The existing `jshs` 0.1.0a1 package is not the evaluated V1 artifact. Citing or open-sourcing only that wheel does not resolve reproducibility or artifact-identity concerns.
 
-- author names/order, affiliations, corresponding-author address/email, and ORCIDs;
-- funding, competing interests, acknowledgements, and author-specific CRediT roles;
-- a reviewed public repository URL, immutable release tag, and archival DOI;
-- documentation, support, issue-tracker, and data-availability URLs as applicable; and
-- confirmation against the current SoftwareX author guide and submission template.
-
-These are identity, policy, licensing, or external publishing actions rather than missing experiments. Do not alter frozen experimental values while applying the publisher's final template.
+The March 2026 SoftwareX template requires a public GitHub repository with a documented README and license file. The alpha package repository cannot be substituted for the evaluated V1 snapshot.
 
 ## Rebuild
 
-The exact figure, DOCX, replay, contract, performance, and scaling commands are in `supplementary_material.md`. The Word artifact must be regenerated from `softwarex_manuscript.md` after any textual change and must pass a new render-and-page-inspection cycle before delivery.
+Exact experiment, figure, and DOCX commands are in `supplementary_material.md`. Any manuscript change requires a fresh DOCX build and render/page inspection. The final package must contain no unresolved machine placeholders.

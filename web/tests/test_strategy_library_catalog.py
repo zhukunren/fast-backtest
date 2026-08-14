@@ -216,6 +216,37 @@ def build_signals(df):
                         "notes": ["不是持仓收益"],
                     }
                 ],
+                "investor_explanation": {
+                    "buy": {
+                        "summary": "先满足共同条件，再满足一种买入情形。",
+                        "groups": [
+                            {
+                                "title": "共同条件",
+                                "logic": "全部满足",
+                                "items": [
+                                    {
+                                        "title": "均线接近",
+                                        "description": "5日均线最多比10日均线低0.5%。",
+                                        "example": "10日均线为10元时，5日均线至少9.95元。",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    "sell": {
+                        "summary": "任意一项成立就卖出。",
+                        "groups": [
+                            {
+                                "title": "到期卖出",
+                                "items": [
+                                    {
+                                        "description": "买入信号后第4个交易日退出。",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                },
             },
             ensure_ascii=False,
         ),
@@ -250,12 +281,90 @@ def build_signals(df):
             "notes": ["不是持仓收益"],
         }
     ]
+    assert rules["investor_explanation"] == {
+        "buy": {
+            "summary": "先满足共同条件，再满足一种买入情形。",
+            "groups": [
+                {
+                    "title": "共同条件",
+                    "logic": "全部满足",
+                    "items": [
+                        {
+                            "title": "均线接近",
+                            "description": "5日均线最多比10日均线低0.5%。",
+                            "example": "10日均线为10元时，5日均线至少9.95元。",
+                        }
+                    ],
+                }
+            ],
+        },
+        "sell": {
+            "summary": "任意一项成立就卖出。",
+            "groups": [
+                {
+                    "title": "到期卖出",
+                    "items": [{"description": "买入信号后第4个交易日退出。"}],
+                }
+            ],
+        },
+    }
 
     strategy_path.write_text(strategy_path.read_text(encoding="utf-8") + "\n# source changed\n", encoding="utf-8")
     stale_rules = library_metadata._extract_strategy_execution_rules(strategy_path, {}, {}, {})
     assert stale_rules["source"] == "manifest"
     assert stale_rules["source_status"] == "stale"
     assert any("源码指纹不一致" in item for item in stale_rules["diagnostics"])
+
+
+def test_post_burst_manifest_explains_investor_units_and_calculations():
+    strategy_path = ROOT / "web" / "strategy_library" / "codex_post_burst_quiet_reclaim" / "strategy.py"
+
+    rules = library_metadata._extract_strategy_execution_rules(strategy_path, {}, {}, {})
+
+    assert rules["source_status"] == "verified"
+    explanation_text = json.dumps(rules["investor_explanation"], ensure_ascii=False)
+    assert "3,000表示3,000千元，即300万元" in explanation_text
+    assert "MA10 × 0.995" in explanation_text
+    assert "不是MA10 × 0.95" in explanation_text
+    assert "（收盘价 - 当日最低价）÷（当日最高价 - 当日最低价）× 100%" in explanation_text
+    assert "不是从本次买入价计算的持仓收益" in explanation_text
+    for opaque_term in ("新鲜爆发修复", "爆发后整理质量", "有效区间", "按行情数据口径"):
+        assert opaque_term not in explanation_text
+
+
+def test_all_manifest_investor_explanations_are_user_facing():
+    manifest_paths = sorted(
+        (ROOT / "web" / "strategy_library").glob("*/execution_rules.json"),
+        key=lambda path: path.parent.name.casefold(),
+    )
+    assert manifest_paths
+
+    forbidden_terms = (
+        "源码",
+        "包装器",
+        "复用",
+        "strategy.py",
+        "candidate_priority",
+        "模块",
+        "函数",
+        "运行环境",
+        "环境变量",
+        "原始信号",
+        "按指标排序",
+        "筛选参数",
+    )
+    for manifest_path in manifest_paths:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        explanation = manifest.get("investor_explanation")
+        strategy_name = manifest_path.parent.name
+        assert isinstance(explanation, dict), strategy_name
+        assert explanation.get("buy"), strategy_name
+        assert explanation.get("sell"), strategy_name
+        explanation_text = json.dumps(explanation, ensure_ascii=False)
+        for forbidden_term in forbidden_terms:
+            assert forbidden_term not in explanation_text, (
+                f"{strategy_name}: investor explanation contains {forbidden_term!r}"
+            )
 
 
 def test_invalid_execution_rules_manifest_falls_back_to_ast(tmp_path, monkeypatch):
@@ -645,6 +754,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     root = Path(__file__).resolve().parents[1]
     echarts_source = (root / "frontend" / "src" / "lib" / "echarts.ts").read_text(encoding="utf-8")
     detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
+    performance_source = (root / "frontend" / "src" / "features" / "detail" / "components" / "DetailPerformanceSection.vue").read_text(encoding="utf-8")
     compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
     heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
     net_value_source = (root / "frontend" / "src" / "components" / "NetValueChartPanel.vue").read_text(encoding="utf-8")
@@ -759,7 +869,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "row['盈亏']" in detail_source
     assert "inferHoldingDays(buyDate, sellDate)" in detail_source
     assert "readRateValue(returnRateValue)" in detail_source
-    assert "ReturnHeatmapPanel" in detail_source
+    assert "ReturnHeatmapPanel" in performance_source
     assert ':baseline-value="activeRange === \'all\' ? 1 : null"' in detail_source
     assert "CompareReturnHeatmapPanel" in compare_source
     assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source

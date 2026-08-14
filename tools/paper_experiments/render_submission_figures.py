@@ -62,25 +62,25 @@ def _save_figure(figure: plt.Figure, output_dir: Path, stem: str) -> None:
 
 
 def render_architecture(output_dir: Path) -> None:
-    figure, axis = plt.subplots(figsize=(13.4, 5.1))
-    axis.set_xlim(0.0, 13.4)
-    axis.set_ylim(0.0, 5.1)
+    figure, axis = plt.subplots(figsize=(12.8, 6.4))
+    axis.set_xlim(0.0, 12.8)
+    axis.set_ylim(0.0, 6.4)
     axis.axis("off")
 
     boxes = [
-        (0.25, 3.15, 1.80, 1.00, "User-defined\nhistorical target", "#334155"),
-        (2.45, 3.15, 1.85, 1.00, "Codex\nstrategy author", "#7C3AED"),
-        (4.70, 3.15, 1.90, 1.00, "One mutable\npure-rule module", "#276FBF"),
-        (7.00, 3.15, 1.95, 1.00, "Canonical CLI\nand contracts", "#B45309"),
-        (9.35, 3.15, 1.90, 1.00, "Panel-native\nbacktest engine", "#147D64"),
-        (11.65, 3.15, 1.50, 1.00, "Structured\nevidence", "#475569"),
+        (0.25, 4.55, 1.75, 0.95, "Historical\nobjective", "#334155"),
+        (2.35, 4.55, 1.85, 0.95, "External Codex\ncandidate generator", "#6D3EB4"),
+        (4.55, 4.55, 1.75, 0.95, "Current rule\nsource", "#276FBF"),
+        (6.70, 4.55, 2.05, 0.95, "JSHS contract\nevaluator", "#B45309"),
+        (9.15, 4.55, 1.85, 0.95, "Deterministic\nbacktest engine", "#147D64"),
+        (11.35, 4.55, 1.20, 0.95, "State", "#475569"),
     ]
     for x, y, width, height, label, color in boxes:
         patch = FancyBboxPatch(
             (x, y),
             width,
             height,
-            boxstyle="round,pad=0.03,rounding_size=0.06",
+            boxstyle="round,pad=0.03,rounding_size=0.05",
             facecolor=color,
             edgecolor="none",
         )
@@ -90,7 +90,7 @@ def render_architecture(output_dir: Path) -> None:
             y + height / 2.0,
             label,
             color="white",
-            fontsize=9.4,
+            fontsize=9.0,
             ha="center",
             va="center",
             linespacing=1.25,
@@ -104,15 +104,14 @@ def render_architecture(output_dir: Path) -> None:
             arrowprops={"arrowstyle": "-|>", "color": "#475569", "lw": 1.6},
         )
 
-    lower_boxes = [
-        (0.25, 0.72, 1.80, 1.02, "dates / universe\nreturn / drawdown\nwin-rate thresholds"),
-        (2.45, 0.72, 1.85, 1.02, "inspect source\nedit rules\nrun tools"),
-        (4.70, 0.72, 1.90, 1.02, "features / entries\nexits / ranking\nno fitted model"),
-        (7.00, 0.72, 1.95, 1.02, "causality / keys\nownership / costs\ntradability"),
-        (9.35, 0.72, 1.90, 1.02, "PricePanel\nSelectionBatch\nQuoteStore / NAV"),
-        (11.65, 0.72, 1.50, 1.02, "Invalid\nUnmet\nPassed"),
+    support_boxes = [
+        (0.25, 2.60, 1.75, 0.95, "dates, universe,\ncosts, strict targets"),
+        (2.35, 2.60, 1.85, 0.95, "inspect, edit,\nsubmit one module"),
+        (4.55, 2.60, 1.75, 0.95, "features, signals,\nranking metadata"),
+        (6.70, 2.60, 2.05, 0.95, "causality, alignment,\nownership, tradability"),
+        (9.15, 2.60, 1.85, 0.95, "selection, fills,\nportfolio, metrics"),
     ]
-    for x, y, width, height, label in lower_boxes:
+    for x, y, width, height, label in support_boxes:
         patch = FancyBboxPatch(
             (x, y),
             width,
@@ -128,7 +127,7 @@ def render_architecture(output_dir: Path) -> None:
             y + height / 2.0,
             label,
             color="#1E293B",
-            fontsize=8.5,
+            fontsize=8.3,
             ha="center",
             va="center",
             linespacing=1.25,
@@ -136,32 +135,99 @@ def render_architecture(output_dir: Path) -> None:
         axis.annotate(
             "",
             xy=(x + width / 2.0, y + height + 0.04),
-            xytext=(x + width / 2.0, 3.11),
+            xytext=(x + width / 2.0, 4.51),
             arrowprops={"arrowstyle": "-", "color": "#94A3B8", "lw": 1.0},
         )
 
+    state_boxes = [
+        (8.90, 0.58, 1.05, 0.70, "Invalid", "#B91C1C"),
+        (10.10, 0.58, 1.05, 0.70, "Unmet", "#B45309"),
+        (11.30, 0.58, 1.05, 0.70, "Passed", "#147D64"),
+    ]
+    for x, y, width, height, label, color in state_boxes:
+        patch = FancyBboxPatch(
+            (x, y), width, height,
+            boxstyle="round,pad=0.03,rounding_size=0.05",
+            facecolor=color, edgecolor="none",
+        )
+        axis.add_patch(patch)
+        axis.text(x + width / 2, y + height / 2, label, color="white",
+                  fontsize=8.8, fontweight="bold", ha="center", va="center")
+        axis.annotate(
+            "", xy=(x + width / 2, y + height + 0.02), xytext=(11.95, 4.50),
+            arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.25,
+                        "connectionstyle": "arc3,rad=0.12"},
+        )
+
+    # Separate the return paths and labels at the final manuscript width.
+    feedback_paths = (
+        (9.42, "repair source", "#B91C1C", -0.22, 5.20, 0.14),
+        (10.62, "revise source", "#B45309", -0.38, 7.35, 0.34),
+    )
+    for x, label, color, curve_radius, label_x, label_y in feedback_paths:
+        axis.annotate(
+            "", xy=(3.25, 4.48), xytext=(x, 0.52),
+            arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.5,
+                        "connectionstyle": f"arc3,rad={curve_radius}"},
+        )
+        axis.text(label_x, label_y, label,
+                  color=color, fontsize=8.5, fontweight="bold", ha="center")
     axis.annotate(
-        "",
-        xy=(3.35, 3.05),
-        xytext=(12.40, 2.55),
-        arrowprops={
-            "arrowstyle": "-|>",
-            "color": "#7C3AED",
-            "lw": 1.8,
-            "connectionstyle": "arc3,rad=-0.22",
-        },
+        "", xy=(12.35, 0.16), xytext=(11.82, 0.55),
+        arrowprops={"arrowstyle": "-|>", "color": "#147D64", "lw": 1.5},
     )
-    axis.text(
-        7.85,
-        2.20,
-        "Read evidence, revise the same rule source, rerun; stop at the first Passed result",
-        color="#6D28D9",
-        fontsize=9.0,
-        ha="center",
-        va="center",
-        bbox={"facecolor": "white", "edgecolor": "none", "pad": 2.5},
+    axis.text(12.38, 0.13, "stop + preserve evidence", color="#147D64",
+              fontsize=8.3, ha="right", va="top")
+    axis.set_title(
+        "JSHS turns rule-strategy development into an evaluate-revise first-passage loop",
+        fontsize=13.5, color="#0F172A", pad=4,
     )
-    _save_figure(figure, output_dir, "figure_1_architecture")
+    _save_figure(figure, output_dir, "figure_1_workflow")
+
+
+def render_state_protocol(output_dir: Path) -> None:
+    figure, axis = plt.subplots(figsize=(11.8, 5.3))
+    axis.set_xlim(0, 11.8)
+    axis.set_ylim(0, 5.3)
+    axis.axis("off")
+    axis.set_title("Three-state evaluator protocol and prescribed next action",
+                   fontsize=13.5, color="#0F172A", pad=6)
+    headers = ("State", "Meaning", "Evidence returned", "Next action")
+    xs = (0.25, 1.70, 4.35, 8.20)
+    widths = (1.20, 2.40, 3.60, 3.35)
+    for x, width, header in zip(xs, widths, headers):
+        axis.add_patch(FancyBboxPatch((x, 4.20), width, 0.62,
+                       boxstyle="round,pad=0.02,rounding_size=0.04",
+                       facecolor="#334155", edgecolor="none"))
+        axis.text(x + width / 2, 4.51, header, color="white", fontsize=9.2,
+                  fontweight="bold", ha="center", va="center")
+    rows = [
+        (3.02, "Invalid", "Run cannot support\nfinancial interpretation",
+         "failed stage, diagnostics,\ncontract or parser reason",
+         "repair implementation;\ndo not optimize metrics", "#B91C1C"),
+        (1.84, "Unmet", "Valid backtest; at least\none strict target failed",
+         "metrics plus per-objective\npass/fail checks",
+         "revise hypothesis or rules;\nrerun same contract", "#B45309"),
+        (0.66, "Passed", "Valid backtest; every\nstrict target passed",
+         "metrics, identities, stages,\nand complete evidence",
+         "stop source modification;\npreserve first passage", "#147D64"),
+    ]
+    for y, state, meaning, evidence, action, color in rows:
+        values = (state, meaning, evidence, action)
+        for index, (x, width, value) in enumerate(zip(xs, widths, values)):
+            fill = color if index == 0 else "#F8FAFC"
+            edge = color if index == 0 else "#CBD5E1"
+            axis.add_patch(FancyBboxPatch((x, y), width, 0.92,
+                           boxstyle="round,pad=0.02,rounding_size=0.04",
+                           facecolor=fill, edgecolor=edge, linewidth=1.0))
+            axis.text(x + width / 2, y + 0.46, value,
+                      color="white" if index == 0 else "#1E293B",
+                      fontsize=8.8, fontweight="bold" if index == 0 else "normal",
+                      ha="center", va="center", linespacing=1.25)
+    figure.text(0.5, 0.015,
+                "The state is produced by JSHS; Codex remains an external candidate-generation tool.",
+                ha="center", fontsize=8.8, color="#475569")
+    _save_figure(figure, output_dir, "figure_2_state_protocol")
 
 
 def render_search_trace(trace_path: Path, output_dir: Path) -> None:
@@ -220,7 +286,7 @@ def render_search_trace(trace_path: Path, output_dir: Path) -> None:
     ]
     axes[0].legend(handles=handles, frameon=False, loc="upper left", ncol=3, fontsize=8.5)
     figure.suptitle(
-        "Open-ended Codex rule-strategy search under one frozen historical contract",
+        "One observed Codex-operated search trace under a frozen historical contract",
         fontsize=13.5,
         color="#0F172A",
         y=0.995,
@@ -234,10 +300,15 @@ def render_search_trace(trace_path: Path, output_dir: Path) -> None:
         color="#475569",
     )
     figure.tight_layout(rect=(0.0, 0.025, 1.0, 0.965))
-    _save_figure(figure, output_dir, "figure_2_search_trace")
+    _save_figure(figure, output_dir, "figure_3_search_trace")
 
 
-def render_scaling(report: dict[str, object], output_dir: Path) -> None:
+def render_scaling(
+    report: dict[str, object],
+    output_dir: Path,
+    *,
+    stem: str = "figure_4_operational_scaling",
+) -> None:
     summaries = report.get("window_summaries")
     rows = report.get("row_counts")
     if not isinstance(summaries, dict) or not isinstance(rows, dict):
@@ -285,10 +356,10 @@ def render_scaling(report: dict[str, object], output_dir: Path) -> None:
         color="#475569",
     )
     figure.tight_layout()
-    _save_figure(figure, output_dir, "figure_3_real_workflow_scaling")
+    _save_figure(figure, output_dir, stem)
 
 
-def render_performance(report: dict[str, object], output_dir: Path, *, stem: str = "figure_4_performance_ratios") -> None:
+def render_performance(report: dict[str, object], output_dir: Path, *, stem: str = "figure_s2_performance_ratios") -> None:
     summary = report.get("summary")
     if not isinstance(summary, dict):
         raise ValueError("performance report has no summary")
@@ -370,9 +441,11 @@ def main() -> int:
     scaling_report = _load_valid_scaling_report(args.scaling_report.resolve())
     output_dir = args.output_dir.resolve()
     render_architecture(output_dir)
+    render_state_protocol(output_dir)
     render_search_trace(args.search_trace.resolve(), output_dir)
-    render_scaling(scaling_report, output_dir)
-    render_performance(report, output_dir)
+    render_scaling(scaling_report, output_dir, stem="figure_4_operational_scaling")
+    render_scaling(scaling_report, output_dir, stem="figure_s1_real_workflow_scaling")
+    render_performance(report, output_dir, stem="figure_s2_performance_ratios")
     return 0
 
 

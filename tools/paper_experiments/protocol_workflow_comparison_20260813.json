@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_workflow_comparison_20260813",
+  "frozen_at": "2026-08-13T11:18:00+08:00",
+  "purpose": "Controlled comparison of JSHS structured iterative evaluation with conventional Codex plus backtest feedback for the same real rule-strategy development tasks.",
+  "claim_boundary": {
+    "primary": "Estimate within-budget first-passage behavior for four frozen tasks under two feedback protocols on one host and one relay-advertised model configuration.",
+    "excluded": [
+      "human-versus-agent productivity",
+      "general strategy-search success probability",
+      "future profitability",
+      "independently verified model identity",
+      "provider-independent replication"
+    ]
+  },
+  "design": {
+    "arms": [
+      "jshs",
+      "direct"
+    ],
+    "arm_difference_only": "JSHS returns explicit Invalid/Unmet/Passed state, per-objective checks, stage status, and contract diagnostics. Direct returns conventional completion/error text and raw financial metrics. Both prompts include the same objectives and current source.",
+    "session_isolation": "Every model generation uses a fresh ephemeral empty workspace with ignored user configuration and read-only sandboxing; iterative state is carried only by the current source and arm-specific evaluator feedback.",
+    "task_selection_rule": "The pilot and formal source rounds were fixed before any task-specific model call. Formal rounds 5, 11, 16, and 21 are prespecified milestones from the existing longitudinal trace and were not selected using either arm's outcome.",
+    "pilot_tasks": [
+      {
+        "task_id": "pilot_round_13",
+        "source_round": 13,
+        "source_path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0013/strategy.py",
+        "source_sha256": "ad8ea2a6a1336df6d45221cec495458bf50f1287bbbd79d68ab7e10ae753339e"
+      }
+    ],
+    "formal_tasks": [
+      {
+        "task_id": "formal_round_05",
+        "source_round": 5,
+        "source_path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0005/strategy.py",
+        "source_sha256": "14836bbbf7735d35e472afbe979990051602fbfd510a4753b805a1a106a10b15"
+      },
+      {
+        "task_id": "formal_round_11",
+        "source_round": 11,
+        "source_path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0011/strategy.py",
+        "source_sha256": "9cd8a74ab52278f6358bac8953572a24c194cda1ee618510d0ab13dabaa50698"
+      },
+      {
+        "task_id": "formal_round_16",
+        "source_round": 16,
+        "source_path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0016/strategy.py",
+        "source_sha256": "4b4bedcfcf8b2e960475c5b54f3c192860b2f6d3bffecae74b482e2a058ac81b"
+      },
+      {
+        "task_id": "formal_round_21",
+        "source_round": 21,
+        "source_path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0021/strategy.py",
+        "source_sha256": "9c145b637bc4fa20d4eaf3e5e3a7c7e79672ba2c66bc7857f55f74a33a348982"
+      }
+    ],
+    "pilot_repetitions": 1,
+    "formal_repetitions": 3,
+    "pilot_max_iterations": 2,
+    "formal_max_iterations": 8,
+    "pilot_max_session_wall_sec": 900,
+    "formal_max_session_wall_sec": 1800,
+    "candidate_timeout_sec": 180,
+    "stopping_rule": "Stop each session at the first contract-valid candidate satisfying every strict objective, or at its frozen iteration/wall-time budget.",
+    "primary_outcomes": [
+      "within_budget_pass_rate",
+      "first_passage_iteration",
+      "session_wall_sec"
+    ],
+    "process_outcomes": [
+      "one_shot_pass_rate",
+      "valid_candidate_rate",
+      "invalid_candidate_count",
+      "model_calls",
+      "input_tokens",
+      "output_tokens"
+    ],
+    "analysis_rule": "Report descriptive arm summaries and all 12 paired formal task-repetition outcomes. Do not claim statistical superiority from this small task set. If no advantage is observed, restrict the conclusion to operational feasibility and auditable feedback semantics."
+  },
+  "measurement_contract": {
+    "start_time": "20210101",
+    "end_time": "20251231",
+    "universe": {
+      "kind": "fixed_runtime_symbols_extracted_from_original_first-passage_evidence",
+      "path": "output/paper_experiments/codex_longitudinal_search_20260812/iterations/iteration_0022/run_output/summary.json",
+      "count": 1956,
+      "stock_code_hash": "6c5c352b7788fd8a30ef4dc5ad18268dac3d7e9a3cbe957f85aee1b8eacb13c7",
+      "source_summary_sha256": "7a67b03252db51294abd2a83fc8cb4edd82f0c3a9d77154c7f47429f5916afc1",
+      "limitation": "The list is a freeze-date security-master snapshot, not point-in-time historical membership. It is fixed explicitly because the live security master added 688646.SH after the original experiment."
+    },
+    "data": {
+      "panel_source": "parquet",
+      "panel_path": "data/panel_cache/stock_daily.parquet",
+      "panel_sha256": "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e"
+    },
+    "portfolio": {
+      "engine": "legacy",
+      "initial_capital": 1000000.0,
+      "portfolio_num_j": 3,
+      "portfolio_num_i": 2,
+      "top_n": 6,
+      "position_size_method": "equal",
+      "empty_reentry_mode": "fill_all",
+      "slot_assignment_mode": "round_robin",
+      "force_close_mode": "mark_to_market"
+    },
+    "execution": {
+      "signal_available_at": "after_close",
+      "buy_timing": "next_open",
+      "sell_timing": "signal_close",
+      "t_plus_one_shift": true,
+      "allow_intraday": false,
+      "precheck_tradable_topn": true,
+      "require_next_bar": true
+    },
+    "costs": {
+      "commission_rate": 0.0003,
+      "minimum_commission_cny": 5.0,
+      "stamp_duty_rate": 0.0005,
+      "slippage_bps": 5.0
+    },
+    "objectives": {
+      "cum_return": {
+        "operator": ">",
+        "threshold": 5.0
+      },
+      "max_drawdown": {
+        "operator": "<",
+        "threshold": 0.3
+      },
+      "actual_segment_win_rate": {
+        "operator": ">",
+        "threshold": 0.55
+      }
+    },
+    "fixed_overrides": {
+      "backtest.universe_prefixes": "300,301,688",
+      "backtest.exclude_bj": true,
+      "backtest.exclude_st": true,
+      "backtest.offset_days": 250,
+      "run.signal_available_at": "after_close",
+      "run.exec_buy_timing": "next_open",
+      "run.exec_sell_timing": "signal_close",
+      "run.exec_shift_t1": true,
+      "run.exec_allow_intraday": false,
+      "run.precheck_tradable_topn": true,
+      "run.topn_candidate_factor": 1.0,
+      "run.allow_missing_stock_data": false,
+      "portfolio.engine": "legacy",
+      "portfolio.initial_capital": 1000000.0,
+      "portfolio.position_size_method": "equal",
+      "portfolio.empty_reentry_mode": "fill_all",
+      "portfolio.slot_assignment_mode": "round_robin",
+      "portfolio.force_close_mode": "mark_to_market",
+      "portfolio.enable_group_diversify": false,
+      "transaction_cost.enable": true,
+      "transaction_cost.commission_rate": 0.0003,
+      "transaction_cost.min_commission": 5.0,
+      "transaction_cost.stamp_duty_rate": 0.0005,
+      "transaction_cost.slippage_bps": 5.0,
+      "transaction_cost.include_buy_commission": true,
+      "transaction_cost.include_sell_commission": true,
+      "trade_constraints.enable_no_trade_day": true,
+      "trade_constraints.enable_limit": true,
+      "trade_constraints.require_next_bar": true,
+      "performance.state_machine_jit": true,
+      "performance.net_value_jit": true,
+      "panel.incomplete_ohlcv_policy": "drop_warn"
+    }
+  },
+  "codex_cli_runtime": {
+    "model": "gpt-5.6-sol",
+    "model_identity_status": "relay_advertised_not_independently_verified",
+    "reasoning_effort": "none",
+    "seed": "not_exposed",
+    "codex_cli_version": "0.147.0",
+    "provider_transport": "https",
+    "provider_base_url_sha256": "56dcf7614fd2be2ad18f0c026bf28fc61e1a5c0d203eb780255ccbb930628c1d",
+    "wire_api": "responses",
+    "generation_timeout_sec": 300,
+    "credential_value_recorded": false
+  },
+  "provenance": {
+    "base_longitudinal_protocol_path": "tools/paper_experiments/protocol_longitudinal_search_20260812.json",
+    "base_longitudinal_protocol_sha256": "b0d9adf9e43bd610afcb85c4fed7c58c0c26b59683ef50d103e116d5c0f3d2fe",
+    "repository_head_at_freeze": "e1e1207109f9200451cf84f96cbd979a0adad92f",
+    "worktree_clean_at_freeze": false,
+    "provider_availability_smoke_was_task_free": true
+  }
+}

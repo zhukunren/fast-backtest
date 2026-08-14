@@ -25,6 +25,24 @@
   "risk": [
     "未启用组合净值/回撤自动降仓；价格风险按卖出条件执行"
   ],
+  "investor_explanation": {
+    "buy": {
+      "summary": "通过创业板和科创板的短线 RSI 回升信号买入，并用创业板指趋势过滤开仓时机。",
+      "groups": [
+        {"title":"股票范围","items":[{"title":"创业板和科创板","description":"只看代码以300、301或688开头且不是北交所、ST的股票。"}]},
+        {"title":"趋势、回撤和成交","items":[{"title":"32日EMA接近57日EMA","description":"32日EMA至少是57日EMA的98%。"},{"title":"近5日跌幅小于12%","description":"当前收盘价相对5个交易日前收盘价跌幅必须小于12%。"},{"title":"成交量不低于19日均量的85%","description":"当天成交量必须超过近19个交易日平均成交量的85%。"}]},
+        {"title":"RSI修复形态","logic":"全部满足","items":[{"title":"RSI(4)上穿37","description":"今天4日RSI高于37，前一日不高于37。"},{"title":"短RSI强于长RSI","description":"4日RSI必须高于24日RSI。"},{"title":"下影线或阳线","description":"下影线占收盘价超过0.8%，或者收盘价高于开盘价。"}]},
+        {"title":"创业板指择时","items":[{"title":"指数趋势向上","description":"创业板指（399006.SZ）的7日EMA必须高于52日EMA，同时指数收盘价高于52日EMA。"}]}
+      ]
+    },
+    "sell": {
+      "summary": "任意卖出条件成立就退出。",
+      "groups": [
+        {"title":"到期卖出","items":[{"title":"第7个交易日退出","description":"买入信号后的第7个交易日无论盈亏都卖出。"}]},
+        {"title":"RSI达到目标或趋势转弱","logic":"任意一项成立","items":[{"title":"RSI(4)高于58","description":"短线修复达到目标，4日RSI超过58。"},{"title":"收盘跌破32日EMA","description":"收盘价低于32日EMA。"},{"title":"单日跌幅超过5%","description":"当前收盘价较前一交易日下跌超过5%。"}]}
+      ]
+    }
+  },
   "indicators": [
     {
       "name": "指数移动平均线 EMA",

@@ -166,7 +166,7 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('shows buy, sell, timing, and risk conditions in the overview rules panel', async () => {
+  it('shows only investor-facing buy and sell conditions', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       catalog_entry: {
@@ -196,20 +196,25 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     const panel = wrapper.get('.strategy-rules-panel')
-    expect(panel.text()).toContain('买入条件')
-    expect(panel.text()).toContain('卖出条件')
-    expect(panel.text()).toContain('择时条件')
-    expect(panel.text()).toContain('风控条件')
-    expect(panel.text()).toContain('净值≤90.00%预警')
-    expect(panel.text()).toContain('回撤≤-5.00%预警')
-    expect(panel.text()).toContain('允许开仓 12 天')
-    expect(panel.findAll('.trade-workflow-steps > li')).toHaveLength(5)
-    expect(panel.text()).toContain('一笔交易如何发生')
-    expect(panel.text()).toContain('买入：未提供（核对订单流水）')
+    const sections = panel.findAll('.investor-condition-section')
+    expect(sections).toHaveLength(2)
+    expect(sections.map(section => section.get('h3').text())).toEqual([
+      '什么情况下买入',
+      '什么情况下卖出',
+    ])
+    expect(panel.get('.investor-condition-section.is-buy').text()).toContain('市场前提')
+    expect(panel.get('.investor-condition-section.is-buy').text()).toContain('只在市场择时允许开仓时考虑买入')
+    expect(panel.get('.investor-condition-section.is-sell').text()).toContain('信号失效卖出')
+    expect(panel.get('.investor-condition-section.is-sell').text()).toContain('组合净值降至 50.00% 或以下时清仓')
+    expect(panel.text()).toContain('策略条件说明')
+    expect(panel.text()).not.toContain('择时条件')
+    expect(panel.text()).not.toContain('风控条件')
+    expect(panel.text()).not.toContain('交易决策链')
+    expect(panel.text()).not.toContain('允许开仓 12 天')
     wrapper.unmount()
   })
 
-  it('prefers source-level execution rules and exposes their provenance and diagnostics', async () => {
+  it('translates source-level rules into natural investor language', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       catalog_entry: {
@@ -236,26 +241,26 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     const panel = wrapper.get('.strategy-rules-panel')
-    expect(panel.findAll('.strategy-logic-item-buy .strategy-rule-list li').map(item => item.text())).toEqual([
-      'RSI(4) 上穿 32',
-      '成交量/14日均量 > 0.85倍',
-    ])
-    expect(panel.findAll('.strategy-logic-item-sell .strategy-rule-list li').map(item => item.text())).toEqual([
-      '持有满 7 个交易日',
-      'RSI(4) > 62',
-    ])
-    expect(panel.text()).toContain('创业板指 7 日均线 ≥ 52 日均线')
-    expect(panel.text()).toContain('股票池股票代码前缀：30排除 ST 标的')
-    expect(panel.text()).toContain('候选排序候选按 5日收益 降序排序每轮最多取排序前 6 名进入组合')
-    expect(panel.text()).toContain('规则可信度：规则版本尚未自动核对 · 来源 根据当前策略自动整理')
-    expect(panel.text()).toContain('计算说明策略调用的共享计算条件已纳入上述规则')
+    const buySection = panel.get('.investor-condition-section.is-buy')
+    const sellSection = panel.get('.investor-condition-section.is-sell')
+    expect(buySection.text()).toContain('RSI(4) 上穿 32')
+    expect(buySection.text()).toContain('成交量高于近14日平均成交量的0.85倍')
+    expect(buySection.text()).toContain('创业板指 7 日均线不低于52 日均线')
+    expect(buySection.text()).toContain('仅关注股票代码以 30 开头的股票')
+    expect(buySection.text()).toContain('不包括 ST 股票')
+    expect(buySection.text()).toContain('每轮最多买入排名最高的 6 只股票')
+    expect(sellSection.text()).toContain('持有满 7 个交易日')
+    expect(sellSection.text()).toContain('RSI(4)高于62')
     expect(panel.text()).not.toContain('helpers.market_ok')
-    expect(panel.text()).toContain('需注意部分参数可由运行环境调整')
-    expect(panel.text()).toContain('风控条件单日跌幅 ≤ -5%')
+    expect(panel.text()).not.toContain('需要日线')
+    expect(panel.text()).not.toContain('规则来源')
+    expect(panel.text()).not.toContain('部分参数可由运行环境调整')
+    expect(panel.text()).not.toContain('单日跌幅')
+    expect(panel.text()).not.toMatch(/[≥≤<>]/)
     wrapper.unmount()
   })
 
-  it('accepts top-level execution rules when the detail endpoint promotes the manifest', async () => {
+  it('keeps common requirements and alternative buy paths explicit', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       execution_rules: {
@@ -263,7 +268,14 @@ describe('StrategyDetailPage', () => {
         manifest_file: 'execution_rules.json',
         source_file: 'strategy.py',
         source_status: 'verified',
-        buy: [{ any: [{ all: ['市场上涨比例 ≥ 42%', '收盘价 ≥ 10日均线 × 97%'] }] }],
+        buy: [{ all: [
+          '市场上涨比例 ≥ 42%',
+          { any: [
+            { all: ['高位旗形：收盘价 ≥ 10日均线 × 97%', '成交量/20日均量 ≤ 1.2倍'] },
+            { all: ['突破确认：收盘价 > 前20日最高价 × 98.5%', '3日收益 ≥ 12%'] },
+          ] },
+          '同一标的最近 3 个交易日没有重复买入信号',
+        ] }],
         sell: ['持仓到期：买入信号后第 4 个交易日退出'],
         timing: ['未启用指数择时'],
         risk: ['组合净值风控未启用（enable_nv=False）'],
@@ -285,20 +297,121 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     const panel = wrapper.get('.strategy-rules-panel')
-    expect(panel.text()).toContain('市场上涨比例 ≥ 42%')
-    expect(panel.text()).toContain('收盘价 ≥ 10日均线 × 97%')
-    expect(panel.text()).toContain('任一满足')
-    expect(panel.text()).toContain('同时满足')
-    expect(panel.text()).toContain('规则可信度：规则与当前策略版本一致 · 来源 策略随附的完整规则清单')
-    expect(panel.text()).toContain('股票代码前缀：300、301、688')
-    const indicators = panel.get('.strategy-indicators')
-    expect(indicators.text()).toContain('指标计算公式')
-    expect(indicators.text()).toContain('N日收盘收益率')
-    expect(indicators.text()).toContain('R_N(t) = C_t ÷ C_(t-N) - 1')
-    expect(indicators.text()).toContain('C_t：当日收盘价')
-    expect(indicators.text()).toContain('使用 N=1、5、20')
-    expect(indicators.text()).toContain('5日收益用于买入，1日收益用于止损')
-    expect(indicators.text()).toContain('这是行情滚动收益，不是持仓收益')
+    const buySection = panel.get('.investor-condition-section.is-buy')
+    const groupTitles = buySection.findAll('.investor-condition-group h4').map(group => group.text())
+    expect(groupTitles).toContain('市场环境')
+    expect(groupTitles).toContain('买入情形一：爆发后整理')
+    expect(groupTitles).toContain('买入情形二：放量突破')
+    expect(groupTitles).toContain('信号间隔')
+    expect(buySection.text()).toContain('市场中上涨股票的比例不低于42%')
+    expect(buySection.text()).toContain('收盘价不低于10日均线的97%')
+    expect(buySection.text()).toContain('成交量不高于近20日平均成交量的1.2倍')
+    expect(buySection.text()).toContain('收盘价高于前20日最高价的98.5%')
+    expect(buySection.text()).toContain('近3个交易日涨幅不低于12%')
+    expect(buySection.text()).toContain('与其他买入情形任选其一；本组内需同时满足')
+    expect(panel.find('.strategy-indicators').exists()).toBe(false)
+    expect(panel.text()).not.toContain('规则来源')
+    expect(panel.text()).not.toContain('R_N(t)')
+    expect(panel.text()).not.toMatch(/[≥≤<>]/)
+    wrapper.unmount()
+  })
+
+  it('uses authored investor explanations with calculations, units, and examples', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      execution_rules: {
+        investor_explanation: {
+          buy: {
+            summary: '先满足共同条件，再满足任意一种买入情形。',
+            groups: [
+              {
+                title: '共同条件：收盘位置',
+                logic: '两种买入情形都适用',
+                items: [
+                  {
+                    title: '计算收盘在当天振幅中的位置',
+                    description: '计算方法是“（收盘价 - 当日最低价）÷（当日最高价 - 当日最低价）× 100%”。',
+                    example: '最高价10元、最低价9元、收盘价9.80元时，收盘位置为80%。',
+                  },
+                ],
+              },
+              {
+                title: '买入情形：今天强势上涨',
+                items: [
+                  {
+                    title: '短期均线基本走平或向上',
+                    description: '5日均线可以略低于10日均线，但最多低0.5%；99.5%等于乘以0.995。',
+                    example: '10日均线为10元时，5日均线至少9.95元；不是乘以0.95。',
+                  },
+                  {
+                    title: '日常流动性足够',
+                    description: '近20日平均成交额必须达到300万元。',
+                    example: '策略中的3,000以千元为单位，换算为300万元。',
+                  },
+                ],
+              },
+            ],
+          },
+          sell: {
+            summary: '下面任意一项成立就触发卖出。',
+            groups: [
+              {
+                title: '短期上涨达到目标后卖出',
+                items: [
+                  {
+                    title: '2日涨幅达到0.5%',
+                    description: '当前收盘价相对2个交易日前收盘价上涨0.5%或以上；这不是从本次买入价计算的持仓收益。',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const panel = wrapper.get('.strategy-rules-panel')
+    expect(panel.text()).toContain('（收盘价 - 当日最低价）÷（当日最高价 - 当日最低价）× 100%')
+    expect(panel.text()).toContain('99.5%等于乘以0.995')
+    expect(panel.text()).toContain('3,000以千元为单位，换算为300万元')
+    expect(panel.text()).toContain('不是从本次买入价计算的持仓收益')
+    expect(panel.findAll('.investor-condition-item strong')).toHaveLength(4)
+    expect(panel.findAll('.investor-condition-item small')).toHaveLength(3)
+    for (const opaqueTerm of ['新鲜爆发修复', '爆发后整理质量', '有效区间', '按行情数据口径']) {
+      expect(panel.text()).not.toContain(opaqueTerm)
+    }
+    wrapper.unmount()
+  })
+
+  it('keeps mixed and/or timing logic inside the buy prerequisites', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      execution_rules: {
+        buy: [{ all: ['趋势：收盘价 > 20日均线', '成交量/20日均量 ≥ 1.2倍'] }],
+        sell: ['持仓到期：买入信号后第 5 个交易日退出'],
+        timing: [{ any: [
+          { all: ['指数收盘价 > 55日均线', '13日均线 > 55日均线 × 99.5%'] },
+          { all: ['3日收益 > 3.5%', '8日收益 > 0%'] },
+        ] }],
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const panel = wrapper.get('.strategy-rules-panel')
+    const buySection = panel.get('.investor-condition-section.is-buy')
+    const timingGroup = buySection.findAll('.investor-condition-group').find(group => group.text().startsWith('市场前提'))
+    expect(timingGroup?.text()).toContain('按各条件中的“并且 / 或”关系判断')
+    expect(timingGroup?.text()).toContain('指数收盘价高于55日均线')
+    expect(timingGroup?.text()).toContain('13日均线高于55日均线的99.5%')
+    expect(timingGroup?.text()).toContain('近3个交易日涨幅高于3.5%')
+    expect(panel.findAll('.investor-condition-section')).toHaveLength(2)
+    expect(panel.text()).not.toContain('择时条件')
+    expect(panel.text()).not.toMatch(/[≥≤<>]/)
     wrapper.unmount()
   })
 
@@ -324,7 +437,7 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('explains the trading workflow, execution timing, and exit rules in trading language', async () => {
+  it('groups sell triggers and omits transaction rules the investor already knows', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       execution_policy: {
@@ -364,6 +477,7 @@ describe('StrategyDetailPage', () => {
             '持仓到期：买入信号后第 4 个交易日退出',
             '止盈：2日收益 ≥ 3.4% 或 3日收益 ≥ 7.2%',
             '止损：2日收益 ≤ -5.5% 或收盘价 < 10日均线 × 96%',
+            '修复失败：收盘价 < 前一冲击日最低价 × 99.5% 且 3日收益 < -2%',
           ] }],
           timing: ["idx['ef'] > idx['es']", "idx['close'] > idx['es']"],
           universe: ['股票代码前缀：300、301、688'],
@@ -376,25 +490,66 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     const panel = wrapper.get('.strategy-rules-panel')
-    expect(panel.text()).toContain('收盘后计算信号')
-    expect(panel.text()).toContain('指数短期均线 > 指数长期均线')
+    const buySection = panel.get('.investor-condition-section.is-buy')
+    const sellSection = panel.get('.investor-condition-section.is-sell')
+    expect(buySection.text()).toContain('市场前提')
+    expect(buySection.text()).toContain('指数短期均线高于指数长期均线')
+    expect(buySection.text()).toContain('指数收盘价高于指数长期均线')
     expect(panel.text()).not.toContain("idx['ef']")
-    expect(panel.text()).toContain('组合仓位：2 × 2，共 4 个持仓槽位')
-    expect(panel.text()).toContain('买入：下一交易日开盘')
-    expect(panel.text()).toContain('卖出：信号日收盘')
-    expect(panel.text()).toContain('卖出遵守 T+1')
-    expect(panel.text()).toContain('考虑涨跌停不可成交')
-    expect(panel.text()).toContain('交易成本：佣金 0.03%')
-    expect(panel.text()).toContain('卖出印花税 0.05%')
-    expect(panel.text()).toContain('滑点 5.0 个基点')
-    expect(panel.text()).toContain('单只股票上限 25.00%')
-    expect(panel.text()).toContain('现金预留 5.00%')
-    expect(panel.text()).toContain('按 100 股整数手成交')
-    expect(panel.get('.exit-rule-group.is-positive').text()).toContain('2日收益 ≥ 3.4% 或 3日收益 ≥ 7.2%')
-    expect(panel.get('.exit-rule-group.is-danger').text()).toContain('2日收益 ≤ -5.5% 或收盘价 < 10日均线 × 96%')
-    expect(panel.get('.exit-rule-group.is-warning').text()).toContain('买入信号后第 4 个交易日退出')
-    expect(panel.text()).toContain('任一满足即退出')
-    expect(panel.find('.strategy-indicators').exists()).toBe(false)
+    expect(sellSection.findAll('.investor-condition-group h4').map(group => group.text())).toEqual([
+      '到期卖出',
+      '止盈卖出',
+      '止损卖出',
+      '信号失效卖出',
+    ])
+    expect(sellSection.text()).toContain('近2个交易日涨幅不低于3.4%')
+    expect(sellSection.text()).toContain('近3个交易日涨幅不低于7.2%')
+    expect(sellSection.text()).toContain('近2个交易日跌幅达到5.5%或以上')
+    expect(sellSection.text()).toContain('收盘价低于10日均线的96%')
+    expect(sellSection.text()).toContain('收盘价低于前一冲击日最低价的99.5%，并且近3个交易日跌幅超过2%')
+    for (const hiddenText of [
+      '收盘后计算信号',
+      '买入时点',
+      '卖出时点',
+      'T+1',
+      '涨跌停限制',
+      '佣金',
+      '印花税',
+      '滑点',
+      '现金预留',
+      '成交数量',
+      '执行口径',
+      '指标计算公式',
+      '规则来源',
+    ]) {
+      expect(panel.text()).not.toContain(hiddenText)
+    }
+    expect(panel.text()).not.toMatch(/[≥≤<>]/)
+    wrapper.unmount()
+  })
+
+  it('separates labelled sell triggers from legacy nested text', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      execution_rules: {
+        buy: ['趋势：收盘价 > 20日均线'],
+        sell: '（（持仓到期：买入信号后 5 个交易日到期 或 止盈：（2日收益 ≥ 3.4% 或 3日收益 ≥ 7.2%）） 或 止损：（2日收益 ≤ -5.5% 或 收盘价 < 10日均线 × 96%））',
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const sellSection = wrapper.get('.investor-condition-section.is-sell')
+    expect(sellSection.findAll('.investor-condition-group h4').map(group => group.text())).toEqual([
+      '到期卖出',
+      '止盈卖出',
+      '止损卖出',
+    ])
+    expect(sellSection.text()).toContain('买入信号后 5 个交易日到期')
+    expect(sellSection.text()).toContain('近2个交易日涨幅不低于3.4%')
+    expect(sellSection.text()).toContain('近2个交易日跌幅达到5.5%或以上')
+    expect(sellSection.text()).not.toMatch(/[≥≤<>]/)
     wrapper.unmount()
   })
 
