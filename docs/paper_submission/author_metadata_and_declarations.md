@@ -85,7 +85,8 @@ Technical identifiers that must remain unchanged unless the experiments are reru
 - [x] All reported workflow operators were authors, or the required ethics/consent determination is documented and the manuscript statement is revised.
 - [x] Data redistribution and third-party licenses were reviewed; the authors confirm public-channel acquisition and no known copyright or redistribution obstacle for the described research use.
 - [x] The release excludes credentials, private strategies, and vendor-restricted data.
-- [ ] The current SoftwareX author guide, template, and reference rules were checked.
-- [ ] The generative-AI declaration matches the journal's current policy.
+- [x] The current SoftwareX author guide, official Word template, and reference rules were checked on 2026-08-17. The linked `softwarex-osp-template.docx` matches the retained template (SHA-256 `9FCF40EDE96A2F188EE4EF77134E0596D01E1B65FD9DB63F2874D29F2ECB916D`).
+- [x] The generative-AI declaration matches Elsevier's current policy: it names OpenAI Codex, describes its purposes, records author review and editing, and assigns responsibility to the authors.
+- [x] The final DOCX was rendered locally as 13 pages and the author, correspondence, DOI, acknowledgement, operator, data-rights, AI, and CRediT fields were visually checked; the structural audits report no placeholders, comments, or revision elements.
 - [ ] The Word document was opened in the submission environment and fields render correctly.
 - [x] The manuscript, supplement, cover letter, and metadata contain no unresolved machine placeholders or template fields.

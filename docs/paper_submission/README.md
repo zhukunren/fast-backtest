@@ -9,7 +9,7 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 - `supplementary_material.md`: protocols, the original 22-candidate trace, the open-ended six-task amendment and all 28 candidate trajectories, six sealed outcomes, both audits, excluded experiment audit, sensitivities, repeatability, hashes, and commands.
 - `cover_letter.md`: SoftwareX cover letter with confirmed author identity, affiliation, correspondence email, authorship declarations, acknowledgement, and public-data rights confirmation.
 - `highlights.txt`: five submission highlights.
-- `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields, authorship declarations, acknowledgement, workflow-operator attribution, and public-data rights confirmation; remaining checks are journal-policy and submission-environment checks.
+- `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields, authorship declarations, acknowledgement, workflow-operator attribution, public-data rights confirmation, and the 2026-08-17 SoftwareX/Elsevier policy review; only Editorial Manager conversion remains unchecked.
 - `research_snapshot_release.md`: mandatory evaluated-V1 release boundary.
 - `independent_reproduction_protocol.md`: staged third-party checks for release identity, offline evidence, the synthetic contract benchmark, and authorized real-data replay; exported as root `REPRODUCING.md`.
 - `figures/`: four workflow-first main figures and four supplementary provenance/evaluator figures in 300-dpi PNG and vector PDF form after the current reports are rendered.
@@ -31,11 +31,11 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 - The exported candidate passes the 597-file release audit (596 manifested payload files plus `snapshot_manifest.json`). The audit passed both before and after the focused tests and offline smoke, with no bytecode or pytest-cache residue.
 - The independent workflow-trace rerun reports `valid=true`, 22 unique candidates, 21 source revisions, state counts `Invalid=0`, `Unmet=21`, and `Passed=1`, with first passage at candidate 22. The generated root `REPRODUCING.md` and cache-disabled offline CI workflow make those entry points visible to a separate party.
 - The author-confirmed post-archive DOCX rebuild and re-audit on 17 August 2026 reported accessibility `high=0`, `medium=0`, `low=0`, zero comments, and zero revision elements. Pages 1-11 were byte-identical to the preceding reviewed version; pages 12-13 were visually rechecked after adding the author-approved acknowledgement, operator, and public-data rights declarations. This submission DOCX is a post-archive working-tree document; the immutable Zenodo ZIP remains unchanged.
+- The current SoftwareX guide, reference rules, and official Word template were rechecked on 17 August 2026. The downloaded official template and retained `output/paper_experiments/softwarex_official_template.docx` have SHA-256 `9FCF40EDE96A2F188EE4EF77134E0596D01E1B65FD9DB63F2874D29F2ECB916D`; the Elsevier AI policy review confirmed that the manuscript's separate AI declaration names the tool, purposes, human oversight, and author responsibility. Local field QA found only the normal footer `PAGE` field, with all submission metadata rendered as visible text.
 
-## Submission blockers requiring author or external authority
+## Submission blocker requiring the submission environment
 
-- Recheck the current SoftwareX author guide, template, reference rules, and AI-disclosure policy on the actual upload date.
-- Open the final DOCX once in the journal upload environment to confirm platform-specific field rendering.
+- Open the final DOCX once in Editorial Manager and inspect its converted preview. Local LibreOffice rendering is clean, but it cannot establish platform-specific conversion behavior.
 
 The existing `jshs` 0.1.0a1 package is not the evaluated V1 artifact. Citing or open-sourcing only that wheel does not resolve reproducibility or artifact-identity concerns.
 
