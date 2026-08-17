@@ -493,4 +493,4 @@ The market panel can remain external. The release provides schema, date and row 
 - Modeled faults are developer-designed and do not exhaust security or correctness risks.
 - Internal references are not external framework comparisons.
 - Absolute latency and memory are one-host descriptive measurements.
-- Author identity, policy declarations, and data-license review remain required before manuscript submission; the reviewed public snapshot, release tag, and archival DOI are now available.
+- Author identity, originality, exclusive-submission, acknowledgement, workflow-operator, and public-data rights confirmations are recorded. The reviewed public snapshot, release tag, and archival DOI are available; the current journal policy and submission-environment checks remain.

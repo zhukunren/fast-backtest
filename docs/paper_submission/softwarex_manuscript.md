@@ -226,17 +226,21 @@ The licensed market panel cannot be redistributed unless its source license perm
 
 This research received no specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
 
+### Acknowledgements
+
+The authors acknowledge Soochow Securities Co., Ltd. for supporting this research work.
+
 ### Declaration of competing interest
 
 The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
 
 ### Ethics and financial disclaimer
 
-The work used historical market data and software experiments, including operator-supervised agent workflows; it conducted no external participant study or personal-data analysis. The reported strategy is a research artifact, not investment advice. Historical performance does not imply future results.
+The work used historical market data and software experiments, including operator-supervised agent workflows operated and supervised by author Kunren Zhu; it conducted no external participant study or personal-data analysis. The market data were obtained through public channels, and the authors confirm that no known copyright or redistribution obstacle prevents the described research use. The reported strategy is a research artifact, not investment advice. Historical performance does not imply future results.
 
 ### Declaration of generative AI and AI-assisted technologies
 
-During preparation of this work, the authors used OpenAI Codex as an external coding and candidate-generation tool to inspect repository code, edit strategy and manuscript files, run local experiments, extract results, and assist with language drafting. The authors reviewed and edited the outputs and take full responsibility for the work.
+During preparation of this work, the authors used OpenAI Codex as an external coding and candidate-generation tool to inspect repository code, edit strategy and manuscript files, run local experiments, extract results, and assist with language drafting. The authors reviewed, edited, and approved the outputs and take full responsibility for the work.
 
 ### CRediT author statement
 

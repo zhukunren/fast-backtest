@@ -34,13 +34,14 @@ The authors declare that they have no known competing financial interests or per
 
 ## Acknowledgements
 
-Pending author confirmation. Before submission, the authors must either provide the acknowledgements or remove this section.
+The authors acknowledge Soochow Securities Co., Ltd. for supporting this research work.
 
 ## Ethics and workflow operators
 
-- Workflow-operator authorship: pending author confirmation.
-- If any person who operated or supervised the reported workflows was not an author, record the institutional ethics/consent determination and revise the manuscript statement before submission.
-- External-participant and personal-data statement: pending author confirmation; the manuscript currently states that neither was involved.
+- Workflow-operator authorship: confirmed. Kunren Zhu operated and supervised the reported workflows and is an author.
+- No non-author person operated or supervised the reported workflows; no additional ethics/consent determination is required for workflow operation.
+- External-participant and personal-data statement: confirmed. The work used no external participants or personal-data analysis.
+- Data provenance and rights statement: confirmed by the authors. The market data were obtained through public channels, and the authors report no copyright or redistribution obstacle for the described research use.
 
 ## Software availability
 
@@ -74,15 +75,15 @@ Technical identifiers that must remain unchanged unless the experiments are reru
 
 ## Required confirmations and release checks
 
-- [ ] Every author approved the manuscript, author order, and CRediT roles.
-- [ ] The work is original and not under consideration elsewhere.
-- [ ] Funding and competing-interest statements are accurate.
-- [ ] The cited public repository/tag contains the evaluated V1 research snapshot, not only the alpha wheel.
+- [x] Every author approved the manuscript, author order, and CRediT roles.
+- [x] The work is original and not under consideration elsewhere.
+- [x] Funding and competing-interest statements are accurate.
+- [x] The cited public repository/tag contains the evaluated V1 research snapshot, not only the alpha wheel.
 - [x] The snapshot contains source, protocols, final strategy, reports, figures/code, tests, and a hash manifest.
 - [x] The release tag and DOI are immutable and resolve publicly.
 - [x] The working-tree `CITATION.cff` matches the approved author order, ORCIDs, title, immutable tag, and DOI. The immutable Zenodo ZIP predates DOI minting and cannot be rewritten.
-- [ ] All reported workflow operators were authors, or the required ethics/consent determination is documented and the manuscript statement is revised.
-- [ ] Data redistribution and third-party licenses were reviewed.
+- [x] All reported workflow operators were authors, or the required ethics/consent determination is documented and the manuscript statement is revised.
+- [x] Data redistribution and third-party licenses were reviewed; the authors confirm public-channel acquisition and no known copyright or redistribution obstacle for the described research use.
 - [x] The release excludes credentials, private strategies, and vendor-restricted data.
 - [ ] The current SoftwareX author guide, template, and reference rules were checked.
 - [ ] The generative-AI declaration matches the journal's current policy.

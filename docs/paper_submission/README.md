@@ -7,9 +7,9 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 - `softwarex_manuscript.md`: authoritative English manuscript source.
 - `jshs_softwarex_manuscript.docx`: generated Word manuscript; the builder refuses to run while formal-result placeholders remain.
 - `supplementary_material.md`: protocols, the original 22-candidate trace, the open-ended six-task amendment and all 28 candidate trajectories, six sealed outcomes, both audits, excluded experiment audit, sensitivities, repeatability, hashes, and commands.
-- `cover_letter.md`: SoftwareX cover letter with confirmed author identity, affiliation, correspondence email, and explicit pending author confirmations.
+- `cover_letter.md`: SoftwareX cover letter with confirmed author identity, affiliation, correspondence email, authorship declarations, acknowledgement, and public-data rights confirmation.
 - `highlights.txt`: five submission highlights.
-- `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields plus remaining declarations requiring author authority.
+- `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields, authorship declarations, acknowledgement, workflow-operator attribution, and public-data rights confirmation; remaining checks are journal-policy and submission-environment checks.
 - `research_snapshot_release.md`: mandatory evaluated-V1 release boundary.
 - `independent_reproduction_protocol.md`: staged third-party checks for release identity, offline evidence, the synthetic contract benchmark, and authorized real-data replay; exported as root `REPRODUCING.md`.
 - `figures/`: four workflow-first main figures and four supplementary provenance/evaluator figures in 300-dpi PNG and vector PDF form after the current reports are rendered.
@@ -27,17 +27,14 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 - Markdown and DOCX generation contain hard gates against unresolved machine placeholders and invalid experiment reports.
 - The document-skill `render_docx.py` workflow completed with portable LibreOffice 26.2.5.2, `pdf2image` 1.17.0, and Poppler 26.02.0, producing a 13-page PDF and page PNGs.
 - Every rendered page was visually inspected with no clipping, overlap, missing glyphs, or broken tables/figures. The final DOCX accessibility audit reports zero high-, medium-, or low-severity findings.
-- The 17 August 2026 DOCX contains 6 tables and 4 figures, records `Fan Jiang; Mengyao Yu; Kunren Zhu` in the Word author metadata, and contains no comments or tracked-change residue. A direct audit of all 15 Word XML parts found no comment parts, anchors, relationships, content-type overrides, revision elements, or `trackRevisions` setting. Its SHA-256 is `445703F5F9053677CDE005D37C43A2C7D55DFAA9706CCB4372E27F2EB738C390`.
+- The author-confirmed 17 August 2026 DOCX contains 6 tables and 4 figures, records `Fan Jiang; Mengyao Yu; Kunren Zhu` in the Word author metadata, and contains no comments or tracked-change residue. A direct audit of all 15 Word XML parts found no comment parts, anchors, relationships, content-type overrides, revision elements, or `trackRevisions` setting. Its SHA-256 is `858C112252A2EBEE780A07F52D29F5F5DE92D2B0D6D96929A4C62E39E5EF3481`.
 - The exported candidate passes the 597-file release audit (596 manifested payload files plus `snapshot_manifest.json`). The audit passed both before and after the focused tests and offline smoke, with no bytecode or pytest-cache residue.
 - The independent workflow-trace rerun reports `valid=true`, 22 unique candidates, 21 source revisions, state counts `Invalid=0`, `Unmet=21`, and `Passed=1`, with first passage at candidate 22. The generated root `REPRODUCING.md` and cache-disabled offline CI workflow make those entry points visible to a separate party.
-- The post-archive DOCX re-audit on 17 August 2026 again reported accessibility `high=0`, `medium=0`, `low=0`, zero comments, and zero revision elements; the audited DOCX hash remained unchanged.
+- The author-confirmed post-archive DOCX rebuild and re-audit on 17 August 2026 reported accessibility `high=0`, `medium=0`, `low=0`, zero comments, and zero revision elements. Pages 1-11 were byte-identical to the preceding reviewed version; pages 12-13 were visually rechecked after adding the author-approved acknowledgement, operator, and public-data rights declarations. This submission DOCX is a post-archive working-tree document; the immutable Zenodo ZIP remains unchanged.
 
 ## Submission blockers requiring author or external authority
 
-- Obtain every author's approval of the manuscript, author order, equal-contribution statement, and CRediT roles; confirm originality, exclusive-submission status, acknowledgements, and workflow-operator authorship.
-- Obtain every author's approval of the published identifiers and confirm that the archived DOI resolves to the exact tagged snapshot.
-- Confirm vendor-data licensing and provide acquisition instructions without redistributing restricted data.
-- Recheck the current SoftwareX author guide and AI-disclosure policy on the actual upload date.
+- Recheck the current SoftwareX author guide, template, reference rules, and AI-disclosure policy on the actual upload date.
 - Open the final DOCX once in the journal upload environment to confirm platform-specific field rendering.
 
 The existing `jshs` 0.1.0a1 package is not the evaluated V1 artifact. Citing or open-sourcing only that wheel does not resolve reproducibility or artifact-identity concerns.
