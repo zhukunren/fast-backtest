@@ -1,5 +1,5 @@
-- JSHS turns rule-strategy development into a Codex-operated iterative workflow.
-- A three-state evaluator separates invalid runs, unmet targets, and first passage.
-- A 22-candidate trace preserves one complete real development process.
-- An open-budget trace shows first-passage reachability and preserves every attempt.
-- Replay and fault tests delimit evaluator reliability and strategy fragility.
+- JSHS turns user objectives into an open-ended Codex strategy workflow.
+- Six tasks reached development first passage after 28 valid candidates.
+- None of six terminal sources passed a one-time sealed later period.
+- Domain contracts found 108/108 faults; generic execution found 0/108.
+- Audits bind 50 development candidates and six sealed outcomes.

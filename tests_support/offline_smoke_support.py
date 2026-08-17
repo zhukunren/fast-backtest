@@ -7,6 +7,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
+from unittest.mock import patch
 from uuid import uuid4
 
 import pandas as pd
@@ -210,6 +211,7 @@ def run_offline_smoke_backtest(
             from backtest.orchestration import run_backtest
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
+            from core.market_timing import BoardMemberCache
             from runtime_lifecycle.reset import reset_runtime_state
             from strategies.api import load_strategy_descriptor
 
@@ -229,18 +231,23 @@ def run_offline_smoke_backtest(
             risk_cfg = descriptor.risk_control
             setup_elapsed_sec = perf_counter() - setup_started
             backtest_started = perf_counter()
-            result = run_backtest(
-                "20250102",
-                "20250331",
-                cfg=cfg,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
-                stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
-                strategy_descriptor=descriptor,
-                strategy=strategy,
-                artifact_policy=artifact_policy,
-            )
+            # The fixture does not exercise optional THS board capabilities.
+            with patch(
+                "data.timing_readers.create_board_member_cache",
+                return_value=BoardMemberCache({}),
+            ):
+                result = run_backtest(
+                    "20250102",
+                    "20250331",
+                    cfg=cfg,
+                    spec=spec,
+                    execution_policy=execution_policy,
+                    risk_cfg=risk_cfg,
+                    stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
+                    strategy_descriptor=descriptor,
+                    strategy=strategy,
+                    artifact_policy=artifact_policy,
+                )
             return OfflineSmokeRun(
                 result=result,
                 setup_elapsed_sec=setup_elapsed_sec,

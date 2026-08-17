@@ -45,6 +45,10 @@ from tools.paper_experiments.integrate_workflow_results import (
     validate_formal_report,
 )
 from tools.paper_experiments.performance import execute_case, prepare_case
+from tools.paper_experiments.prospective_multitask_workflow import (
+    classify_summary as classify_prospective_summary,
+    effective_design as prospective_effective_design,
+)
 from tools.paper_experiments.real_workflow_scaling import (
     _replace_option,
     count_valid_quote_rows,
@@ -59,6 +63,10 @@ from tools.paper_experiments.workflow_comparison import (
     build_direct_feedback,
     build_jshs_feedback,
     classify_summary,
+)
+from tools.paper_experiments.workflow_trace_audit import (
+    audit_workflow_trace,
+    categorize_user_message,
 )
 
 
@@ -101,10 +109,28 @@ def test_softwarex_template_build_is_compliant_and_deterministic(tmp_path: Path)
     from docx import Document
 
     document = Document(first)
+    expected_authors = "Fan Jiang; Mengyao Yu; Kunren Zhu"
+    assert document.core_properties.author == expected_authors
+    assert document.core_properties.last_modified_by == expected_authors
+    assert document.core_properties.keywords == (
+        "coding agent; agentic workflow; rule-based strategy; quantitative backtesting; "
+        "first-passage development; research software"
+    )
     headings = [paragraph.text.strip() for paragraph in document.paragraphs]
+    assert (
+        "Fan Jiang and Mengyao Yu contributed equally to this work and share first authorship."
+        in headings
+    )
     assert [heading for heading in MAIN_HEADINGS if heading in headings] == list(MAIN_HEADINGS)
     assert not any(__import__("re").match(r"^\d+(?:\.\d+)+\.?\s", heading) for heading in headings)
     assert [text for text in headings if text.startswith("Table ")] == list(TABLE_CAPTIONS)
+    caption_paragraphs = {
+        paragraph.text.strip(): paragraph for paragraph in document.paragraphs
+    }
+    assert all(
+        caption_paragraphs[caption].paragraph_format.keep_with_next is True
+        for caption in TABLE_CAPTIONS
+    )
     assert [row.cells[0].text.strip() for row in document.tables[0].rows] == [
         "Nr",
         "C1",
@@ -134,6 +160,78 @@ def test_softwarex_highlights_follow_elsevier_limits() -> None:
     result = validate_highlights()
     assert result["count"] == 5
     assert max(result["character_counts"]) <= 85
+
+
+def test_snapshot_exposes_cache_disabled_reproduction_entry_points(
+    tmp_path: Path,
+) -> None:
+    from tools.paper_experiments.audit_research_snapshot import REQUIRED_FILES
+    from tools.paper_experiments.build_research_snapshot import (
+        DOC_FILES,
+        REPRODUCTION_TOOL_FILES,
+        REPRODUCTION_PROTOCOL,
+        ROOT_FILES,
+        _write_offline_workflow,
+        _write_reproduction_guide,
+    )
+
+    _write_reproduction_guide(tmp_path)
+    _write_offline_workflow(tmp_path)
+
+    guide = tmp_path / "REPRODUCING.md"
+    workflow = tmp_path / ".github/workflows/research-snapshot-offline.yml"
+    assert REPRODUCTION_PROTOCOL in DOC_FILES
+    assert "tools/run_paper_experiments.py" in REPRODUCTION_TOOL_FILES
+    assert "CITATION.cff" in ROOT_FILES
+    assert guide.read_bytes() == Path(REPRODUCTION_PROTOCOL).read_bytes()
+    workflow_text = workflow.read_text(encoding="utf-8")
+    assert 'PYTHONDONTWRITEBYTECODE: "1"' in workflow_text
+    assert "python -B -m pytest" in workflow_text
+    assert "-p no:cacheprovider" in workflow_text
+    assert "python -B tools/paper_experiments/audit_research_snapshot.py" in workflow_text
+    assert {
+        ".github/workflows/research-snapshot-offline.yml",
+        "CITATION.cff",
+        "REPRODUCING.md",
+        REPRODUCTION_PROTOCOL,
+        "tools/run_paper_experiments.py",
+    }.issubset(REQUIRED_FILES)
+    citation = Path("CITATION.cff").read_text(encoding="utf-8")
+    assert "Fan Jiang" not in citation
+    assert "family-names: Jiang" in citation
+    assert "https://orcid.org/0009-0000-2023-4187" in citation
+
+
+def test_snapshot_path_scrubber_preserves_relative_text_and_redacts_absolute_paths() -> None:
+    from tools.paper_experiments.build_research_snapshot import (
+        ROOT_NATIVE,
+        ROOT_POSIX,
+        _scrub_string,
+    )
+
+    assert _scrub_string("strategy_library/generated/example.py") == (
+        "strategy_library/generated/example.py"
+    )
+    assert _scrub_string("https://example.com/reproducing") == (
+        "https://example.com/reproducing"
+    )
+    assert _scrub_string(f'"{ROOT_NATIVE}\\report.json"') == (
+        '"<WORKSPACE>\\report.json"'
+    )
+    assert _scrub_string(f'"{ROOT_POSIX}/report.json"') == (
+        '"<WORKSPACE>/report.json"'
+    )
+    windows_separator = chr(92)
+    windows_absolute = (
+        f'"C:{windows_separator}Users{windows_separator}analyst'
+        f'{windows_separator}report.json"'
+    )
+    assert _scrub_string(windows_absolute) == (
+        '"<REDACTED_PATH>"'
+    )
+    assert _scrub_string('"/tmp/research/report.json"') == (
+        '"<REDACTED_PATH>"'
+    )
 
 
 def test_frozen_protocol_and_synthetic_panel_are_deterministic() -> None:
@@ -593,6 +691,143 @@ def test_workflow_comparison_classifies_three_states_and_separates_feedback() ->
     assert "objective_checks" in structured
     assert "Unmet" not in ordinary
     assert "Cumulative return" in ordinary
+
+
+def test_workflow_trace_audit_reconstructs_first_passage_case() -> None:
+    report = audit_workflow_trace()
+    workflow = report["workflow_observations"]
+
+    assert report["valid"] is True
+    assert workflow["candidate_count"] == 22
+    assert workflow["source_revision_count"] == 21
+    assert workflow["unique_source_count"] == 22
+    assert workflow["state_counts"] == {
+        "Invalid": 0,
+        "Unmet": 21,
+        "Passed": 1,
+    }
+    assert workflow["first_passage_iteration"] == 22
+    assert workflow["candidate_window_calendar_sec"] == pytest.approx(20093.782)
+    assert workflow["recorded_backtest_wall_total_sec"] == pytest.approx(604.9162992)
+    assert workflow["recorded_backtest_wall_median_sec"] == pytest.approx(
+        22.15541625
+    )
+    assert report["session_audit"]["status"] == "not_supplied"
+
+
+def test_workflow_trace_message_categories_exclude_injected_context() -> None:
+    session_spec = {
+        "continuation_messages": ["继续"],
+        "injected_context_prefixes": ["# AGENTS.md instructions", "<environment_context>"],
+    }
+
+    assert categorize_user_message("继续", session_spec) == "continuation"
+    assert (
+        categorize_user_message("# AGENTS.md instructions\nbody", session_spec)
+        == "injected_context"
+    )
+    assert categorize_user_message("Why was a tree model used?", session_spec) == "substantive"
+
+
+def test_prospective_multitask_classification_uses_frozen_objectives() -> None:
+    objectives = [
+        {"name": "cum_return", "operator": ">", "threshold": 0.2},
+        {"name": "max_drawdown", "operator": "<", "threshold": 0.35},
+        {
+            "name": "actual_segment_win_rate",
+            "operator": ">",
+            "threshold": 0.5,
+        },
+    ]
+    summary = {
+        "ok": True,
+        "status": "completed",
+        "metrics": {
+            "cum_return": 0.21,
+            "max_drawdown": 0.34,
+            "actual_segment_win_rate": 0.51,
+        },
+    }
+
+    state, checks = classify_prospective_summary(summary, objectives)
+    assert state == "Passed"
+    assert all(item["passed"] for item in checks)
+
+    summary["metrics"]["cum_return"] = 0.2
+    state, checks = classify_prospective_summary(summary, objectives)
+    assert state == "Unmet"
+    assert checks[0]["passed"] is False
+
+    state, checks = classify_prospective_summary(
+        {"ok": False, "status": "static_check_failed"}, objectives
+    )
+    assert state == "Invalid"
+    assert checks == []
+
+
+def test_prospective_amendment_makes_strategy_tasks_open_ended() -> None:
+    protocol = json.loads(
+        Path(
+            "tools/paper_experiments/"
+            "protocol_prospective_multitask_workflow_20260814.json"
+        ).read_text(encoding="utf-8")
+    )
+    amendment = json.loads(
+        Path(
+            "tools/paper_experiments/"
+            "amendment_prospective_multitask_open_ended_20260814.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    assert protocol["design"]["maximum_candidates_per_task"] == 8
+    design = prospective_effective_design(protocol, amendment)
+    assert design["maximum_candidates_per_task"] is None
+    assert design["maximum_search_wall_time_sec"] is None
+    assert "first valid candidate" in design["stopping_rule"]
+    assert "fault isolation" in design["worker_timeout_role"]
+
+
+def test_prospective_campaign_evidence_is_complete_and_sealed() -> None:
+    candidates = (
+        Path(
+            "output/paper_experiments/"
+            "prospective_multitask_workflow_20260814/report.json"
+        ),
+        Path("evidence/prospective_multitask_workflow/report.json"),
+    )
+    report_path = next((path for path in candidates if path.is_file()), None)
+    assert report_path is not None
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert report["valid"] is True
+    assert report["design"]["maximum_candidates_per_task"] is None
+    assert report["aggregate"] == {
+        "task_count": 6,
+        "terminal_task_count": 6,
+        "development_pass_count": 6,
+        "development_pass_rate": 1.0,
+        "candidate_count": 28,
+        "valid_candidate_count": 28,
+        "valid_candidate_rate": 1.0,
+        "median_first_passage_candidate": 4.0,
+        "sealed_task_count": 6,
+    }
+    assert [row["first_passage_candidate"] for row in report["task_results"]] == [
+        9,
+        3,
+        4,
+        4,
+        3,
+        5,
+    ]
+    assert all(
+        row["classification_against_development_thresholds"] == "Unmet"
+        for row in report["sealed_results"]
+    )
+    assert all(
+        float(row["summary"]["metrics"]["cum_return"]) < 0.0
+        for row in report["sealed_results"]
+    )
 
 
 def test_formal_result_integration_requires_complete_counterbalanced_report() -> None:

@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "experiment_id": "jshs_workflow_trace_audit_20260814",
+  "frozen_at": "2026-08-14T20:49:47+08:00",
+  "audit_type": "post_hoc_evidence_audit",
+  "purpose": "Reconstruct attributable workflow observations from the frozen 22-candidate case without treating unrecorded labor, thread-wide tokens, or calendar gaps as productivity measurements.",
+  "claim_boundary": {
+    "supported": [
+      "candidate and source-revision counts",
+      "Invalid/Unmet/Passed state counts and first-passage position",
+      "recorded backtest runtime and candidate-window calendar span",
+      "privacy-preserving user-message categories within the candidate window"
+    ],
+    "excluded": [
+      "human-versus-agent productivity",
+      "active human labor time",
+      "active Codex reasoning time",
+      "strategy-specific token or tool-call counts",
+      "zero-human-intervention autonomy",
+      "population success probability or expected search length"
+    ]
+  },
+  "inputs": {
+    "longitudinal_protocol": {
+      "path": "tools/paper_experiments/protocol_longitudinal_search_20260812.json",
+      "sha256": "b0d9adf9e43bd610afcb85c4fed7c58c0c26b59683ef50d103e116d5c0f3d2fe"
+    },
+    "trace": {
+      "path": "output/paper_experiments/codex_longitudinal_search_20260812/trace.json",
+      "sha256": "f6c8f7760d2c2328511bac32e48bce683d0ff12a8d9877d754e8a0d920c8f7c6",
+      "expected_candidates": 22
+    },
+    "iteration_root": "output/paper_experiments/codex_longitudinal_search_20260812/iterations"
+  },
+  "session_audit": {
+    "optional_local_input": true,
+    "expected_filename": "rollout-2026-08-12T09-17-38-019ff38b-dd96-73c0-bf9e-9bb2e1e82620.jsonl",
+    "expected_sha256": "99518496ab97c4ab64ed55e0b11d8ca4f3a00e3c1697e2f9435955fb9b30d20f",
+    "raw_session_is_shareable": false,
+    "report_message_text": false,
+    "continuation_messages": [
+      "继续"
+    ],
+    "injected_context_prefixes": [
+      "# AGENTS.md instructions",
+      "<environment_context>"
+    ],
+    "window_rule": "From the first candidate backtest start through the first Passed candidate completion, inclusive."
+  },
+  "measurement_availability": {
+    "candidate_source_and_backtest_evidence": "recorded_per_iteration",
+    "human_message_events": "available_only_from_nonshareable_local_session_log",
+    "active_human_time": "not_recorded",
+    "active_codex_time": "not_recorded",
+    "strategy_specific_tokens": "not_attributable_from_thread_cumulative_counters",
+    "strategy_specific_tool_calls": "not_attributable_from_mixed_thread_events",
+    "manual_source_edits_outside_codex": "not_independently_recorded"
+  }
+}

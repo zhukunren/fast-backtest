@@ -50,9 +50,9 @@ MAIN_HEADINGS = (
 TABLE_CAPTIONS = (
     "Table 1. Positioning of JSHS relative to representative research software.",
     "Table 2. System evaluation questions, evidence, and inference boundaries.",
-    "Table 3. Prespecified milestones in the observed development trajectory.",
-    "Table 4. Sensitivity of the first-passage strategy to execution timing and sell tax.",
-    "Table 5. System-level evaluator and operational evidence.",
+    "Table 3. Attributable observations from the audited workflow trace.",
+    "Table 4. Development first passage and sealed outcomes in the six-task campaign.",
+    "Table 5. Supporting evaluator and operational evidence.",
 )
 TEMPLATE_INSTRUCTION_FRAGMENTS = (
     "Before you complete this template",
@@ -103,13 +103,14 @@ def _parse_markdown(source: Path) -> dict[str, Any]:
 
     def field(label: str) -> str:
         match = next((x for x in lines if x.startswith(label)), "")
-        return match.split(":", 1)[1].strip() if ":" in match else ""
+        return match[len(label) :].strip() if match else ""
 
     authors = field("**Authors:**")
     affiliations = field("**Affiliations:**")
+    author_note = field("**Author note:**")
     corresponding = field("**Corresponding author:**")
     keyword_line = next((x for x in lines if x.startswith("**Keywords:**")), "")
-    keywords = keyword_line.split(":", 1)[1].strip() if ":" in keyword_line else ""
+    keywords = keyword_line[len("**Keywords:**") :].strip() if keyword_line else ""
 
     abstract_start = lines.index("## Abstract") + 1
     abstract_parts: list[str] = []
@@ -207,6 +208,7 @@ def _parse_markdown(source: Path) -> dict[str, Any]:
         "title": title,
         "authors": authors,
         "affiliations": affiliations,
+        "author_note": author_note,
         "corresponding": corresponding,
         "abstract": abstract,
         "keywords": keywords,
@@ -442,6 +444,7 @@ def _set_cell_text(cell, text: str, *, size: float = 8.5, bold: bool = False, al
 
 def _add_body_table(document, rows: list[list[str]], index: int) -> None:
     caption = _add_body_paragraph(document, TABLE_CAPTIONS[index], align=WD_ALIGN_PARAGRAPH.LEFT, after=2)
+    caption.paragraph_format.keep_with_next = True
     for run in caption.runs:
         _set_run_font(run, size=9, bold=True, italic=True)
     table = document.add_table(rows=len(rows), cols=len(rows[0]))
@@ -555,6 +558,15 @@ def _build_temporary_document(article: dict[str, Any], template: Path, work_path
     if article["affiliations"]:
         author_text += f"; {_plain_inline(article['affiliations'])}"
     _add_body_paragraph(document, author_text, align=WD_ALIGN_PARAGRAPH.CENTER, after=1)
+    if article["author_note"]:
+        author_note = _add_body_paragraph(
+            document,
+            _plain_inline(article["author_note"]),
+            align=WD_ALIGN_PARAGRAPH.CENTER,
+            after=1,
+        )
+        for run in author_note.runs:
+            _set_run_font(run, size=9, italic=True)
     if article["corresponding"]:
         _add_body_paragraph(document, _plain_inline(article["corresponding"]), align=WD_ALIGN_PARAGRAPH.CENTER, after=5)
 

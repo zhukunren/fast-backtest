@@ -1,57 +1,59 @@
 # Author Metadata and Declarations
 
-Complete every bracketed field before submission. The technical experiment values are frozen; the items below require author or institutional authority and must not be inferred from repository contents.
+Resolve every pending confirmation before submission. The technical experiment values are frozen; the items below require author or institutional authority and must not be inferred from repository contents.
 
 ## Authors
 
-| Order | Full name | Affiliation id(s) | Email | ORCID | Corresponding? |
-| ---: | --- | --- | --- | --- | --- |
-| 1 | [NAME] | [1] | [EMAIL] | [ORCID] | [YES/NO] |
+|        Order | Full name  | Affiliation id(s) | Email                 | ORCID               | Corresponding? |
+| -----------: | ---------- | ----------------- | --------------------- | ------------------- | -------------- |
+| 1 (co-first) | Fan Jiang  | 1                 | jiangf88@dwzq.com.cn  | Not available       | No             |
+| 1 (co-first) | Mengyao Yu | 1                 | sl_yumy@dwzq.com.cn   | Not available       | No             |
+|            2 | Kunren Zhu | 1                 | zhukunren01@gmail.com | 0009-0000-2023-4187 | Yes            |
 
 ## Affiliations
 
-1. [DEPARTMENT, INSTITUTION, CITY, POSTAL CODE, COUNTRY]
+1. Soochow Securities Co., Ltd., Suzhou 215000, China
+
+Correspondence address: Shilu Securities Business Department, Soochow Securities Co., Ltd., Gusu District, Suzhou, Jiangsu 215000, China.
+
+Fan Jiang and Mengyao Yu contributed equally to this work and share first authorship.
 
 ## CRediT statement
 
-Assign only roles actually performed:
-
-- Conceptualization: [AUTHOR(S)]
-- Methodology: [AUTHOR(S)]
-- Software: [AUTHOR(S)]
-- Validation: [AUTHOR(S)]
-- Formal analysis: [AUTHOR(S)]
-- Investigation: [AUTHOR(S)]
-- Data curation: [AUTHOR(S)]
-- Writing - original draft: [AUTHOR(S)]
-- Writing - review and editing: [AUTHOR(S)]
-- Visualization: [AUTHOR(S)]
-- Supervision: [AUTHOR(S) OR NOT APPLICABLE]
-- Project administration: [AUTHOR(S)]
-- Funding acquisition: [AUTHOR(S) OR NOT APPLICABLE]
+- Fan Jiang: Conceptualization.
+- Mengyao Yu: Software.
+- Kunren Zhu: Formal analysis; Software.
 
 ## Funding
 
-[State funder names and grant numbers, or state that this research received no specific grant from funding agencies in the public, commercial, or not-for-profit sectors.]
+This research received no specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
 
 ## Competing interests
 
-[State all competing interests, or state that the authors have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.]
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
 
 ## Acknowledgements
 
-[ACKNOWLEDGEMENTS, OR DELETE THIS SECTION]
+Pending author confirmation. Before submission, the authors must either provide the acknowledgements or remove this section.
+
+## Ethics and workflow operators
+
+- Workflow-operator authorship: pending author confirmation.
+- If any person who operated or supervised the reported workflows was not an author, record the institutional ethics/consent determination and revise the manuscript statement before submission.
+- External-participant and personal-data statement: pending author confirmation; the manuscript currently states that neither was involved.
 
 ## Software availability
 
-- Evaluated V1 research-snapshot repository: [PUBLIC REPOSITORY URL]
-- Reviewed research-snapshot tag: [RELEASE TAG]
-- Research-snapshot archival DOI: [RELEASE DOI]
-- Alpha package repository/version: [ALPHA REPOSITORY URL], `jshs` 0.1.0a1
-- Reproducible capsule: [CAPSULE URL OR NOT APPLICABLE]
-- Developer documentation: [DOCUMENTATION URL]
-- Support email: [SUPPORT EMAIL]
-- Issue tracker: [ISSUE TRACKER URL]
+- Evaluated V1 research-snapshot repository: https://github.com/zhukunren/jshs-softwarex-snapshot
+- Reviewed research-snapshot tag: `softwarex-v1.0.0`
+- Research-snapshot archival DOI: `10.5281/zenodo.21979118` (Zenodo record `https://zenodo.org/records/21979118`, minted for the exact `softwarex-v1.0.0` upload)
+- Alpha package repository/version: https://github.com/zhukunren/fast-backtest, `jshs` 0.1.0a1
+- Reproducible capsule: Not applicable
+- Developer documentation: https://github.com/zhukunren/jshs-softwarex-snapshot/blob/softwarex-v1.0.0/REPRODUCING.md
+- Support email: zhukunren01@gmail.com
+- Issue tracker: https://github.com/zhukunren/jshs-softwarex-snapshot/issues
+- Independent reproduction guide: root `REPRODUCING.md`
+- Citation metadata: `CITATION.cff` populated from the confirmed author list, release tag, and minted archival DOI in the post-archive working-tree metadata
 
 Technical identifiers that must remain unchanged unless the experiments are rerun and the manuscript is updated:
 
@@ -70,17 +72,19 @@ Technical identifiers that must remain unchanged unless the experiments are reru
 - Scaling report: `f0d1590493567f5b1eae2ef3161d841ae1a1452610ead99a0e2dc7b83d42862e`
 - Market panel: `204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e`
 
-## Required author confirmations
+## Required confirmations and release checks
 
 - [ ] Every author approved the manuscript, author order, and CRediT roles.
 - [ ] The work is original and not under consideration elsewhere.
 - [ ] Funding and competing-interest statements are accurate.
-- [ ] The cited repository/tag contains the evaluated V1 research snapshot, not only the alpha wheel.
-- [ ] The snapshot contains source, protocols, final strategy, reports, figures/code, tests, and a hash manifest.
-- [ ] The release tag and DOI are immutable and resolve publicly.
+- [ ] The cited public repository/tag contains the evaluated V1 research snapshot, not only the alpha wheel.
+- [x] The snapshot contains source, protocols, final strategy, reports, figures/code, tests, and a hash manifest.
+- [x] The release tag and DOI are immutable and resolve publicly.
+- [x] The working-tree `CITATION.cff` matches the approved author order, ORCIDs, title, immutable tag, and DOI. The immutable Zenodo ZIP predates DOI minting and cannot be rewritten.
+- [ ] All reported workflow operators were authors, or the required ethics/consent determination is documented and the manuscript statement is revised.
 - [ ] Data redistribution and third-party licenses were reviewed.
-- [ ] The release excludes credentials, private strategies, and vendor-restricted data.
+- [x] The release excludes credentials, private strategies, and vendor-restricted data.
 - [ ] The current SoftwareX author guide, template, and reference rules were checked.
 - [ ] The generative-AI declaration matches the journal's current policy.
 - [ ] The Word document was opened in the submission environment and fields render correctly.
-- [ ] The manuscript, supplement, cover letter, and metadata contain no unresolved machine placeholders or template fields.
+- [x] The manuscript, supplement, cover letter, and metadata contain no unresolved machine placeholders or template fields.

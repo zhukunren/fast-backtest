@@ -456,22 +456,30 @@ peak RSS measurements. A dirty-worktree run fails closed and cannot establish a
 baseline. See the refactor plan's section 12 and `tools/README.md` for the full
 protocol.
 
-The SoftwareX paper evaluates the repository's actual Codex-driven rule-strategy
-workflow. A pre-search protocol fixes one historical objective and one mutable
-generated module; Codex repeatedly runs the real backtest and stops at the first
-contract-valid joint pass. The frozen paper strategy contains deterministic
-rules only and makes no future-prediction claim. The completed trace has 22
-valid iterations (21 `Unmet`, one `Passed`), followed by exact final-strategy
-replay, a modeled contract benchmark, internal reference/panel-native
-equivalence and performance pairs, and real-command scaling. These paper
-experiments do not replace the P1-P5 release benchmark or the repository
-authoring gate.
+The SoftwareX paper evaluates the repository's actual user-supervised,
+Codex-operated rule-strategy workflow. The original longitudinal case fixes one
+historical objective and mutable generated module; a post-hoc audit verifies 22
+unique candidates, 21 source transitions, their states and timing, and two user
+events. A later amended campaign removes task-level candidate and search-time
+ceilings, carries six related rule families through 28 valid development
+candidates to six first passages, then evaluates every unchanged terminal source
+once on sealed 2024-2025 data. None passes the sealed joint objectives. These
+observations are not represented as zero-intervention autonomy, future
+profitability, independent replication, or a human-productivity comparison.
+The supporting 162-sample contract benchmark uses a deliberately narrow generic
+Python compile/one-execution comparator: it detects 0/108 modeled faults versus
+JSHS's 108/108, while both accept 54/54 clean controls. This isolates domain
+fault visibility and is not an agent-feedback or alternative-backtester result.
 
 Verify the primary frozen identities:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 tools/paper_experiments/protocol_longitudinal_search_20260812.json
+Get-FileHash -Algorithm SHA256 tools/paper_experiments/protocol_workflow_trace_audit_20260814.json
+Get-FileHash -Algorithm SHA256 tools/paper_experiments/protocol_prospective_multitask_workflow_20260814.json
+Get-FileHash -Algorithm SHA256 tools/paper_experiments/amendment_prospective_multitask_open_ended_20260814.json
 Get-FileHash -Algorithm SHA256 strategy_library/generated/codex_paper_2021_2025_target_search.py
+Get-FileHash -Algorithm SHA256 strategy_library/generated/codex_prospective_*_20260814.py
 Get-FileHash -Algorithm SHA256 data/panel_cache/stock_daily.parquet
 ```
 
@@ -479,6 +487,13 @@ Replay the frozen first-passage source, rerun the supporting contract and
 performance experiments, and measure the actual backtest command:
 
 ```powershell
+python -m tools.paper_experiments.workflow_trace_audit `
+  --output output/paper_experiments/reproduction/workflow_trace_audit.json
+
+python -m tools.paper_experiments.prospective_multitask_workflow `
+  --evidence-root output/paper_experiments/prospective_multitask_workflow_20260814 `
+  audit
+
 python tools/paper_experiments/final_strategy_replay.py `
   --protocol tools/paper_experiments/protocol_codex_system_validation_v2_20260812.json `
   --output-dir output/paper_experiments/reproduction/final_strategy_replay_v2
@@ -496,13 +511,17 @@ python tools/paper_experiments/real_workflow_scaling.py `
   --output-dir output/paper_experiments/reproduction/real_workflow_scaling
 ```
 
-The interactive 22-iteration search is audited from its frozen protocol,
-per-iteration records, and complete trace; it is not represented as a single
-unattended reproduction command because each source revision was an adaptive
-Codex research decision. Internal performance claims require exact output
+The interactive 22-iteration search and six-task campaign are audited from
+their frozen or amended protocols, per-candidate records, complete traces,
+terminal sources, and sealed evidence; the audits recheck retained evidence but
+do not regenerate adaptive Codex decisions. Internal performance claims require exact output
 parity for all 20 pairs in each of seven cases. See
 `docs/paper_submission/supplementary_material.md` for hashes, full results,
 reproduction commands, and limitations.
+The staged third-party procedure is
+`docs/paper_submission/independent_reproduction_protocol.md`; the evaluated
+release exports it as root `REPRODUCING.md` and runs cache-disabled offline
+checks before any authorized market panel is added.
 
 Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
 schema, benchmark parameters, and complete four-case set to match

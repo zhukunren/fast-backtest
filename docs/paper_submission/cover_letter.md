@@ -1,28 +1,30 @@
-[DATE]
+17 August 2026
 
-Editor-in-Chief  
+Editor-in-Chief<br>
 SoftwareX
 
 Dear Editor,
 
-Please consider our manuscript, “JSHS: A Codex-Operated Iterative Engineering System for Rule-Based Strategy Development,” for publication as a SoftwareX software article.
+Please consider our manuscript, “JSHS: A Codex-Operated Workflow for Goal-Driven Rule-Strategy Production,” for publication as a SoftwareX software article.
 
-JSHS addresses a software-engineering bottleneck in rule-based quantitative research. Once a coding agent can inspect a repository, edit strategy code, and run local tools, candidate generation is no longer the only constraint. The system must determine whether each candidate is executable and trustworthy, identify which historical objectives remain unmet, return usable feedback, and stop at the first valid joint pass. JSHS integrates these functions into one purpose-built workflow. Codex remains an external candidate-generation tool; JSHS supplies the deterministic domain evaluator, stable commands, structured evidence, and `Invalid`/`Unmet`/`Passed` state protocol.
+JSHS addresses the operating workflow around a repository-capable coding agent in rule-based quantitative research. A user supplies a historical objective; Codex inspects the repository, edits one deterministic strategy module, invokes the real JSHS tools, and uses returned evidence for the next revision. JSHS owns domain interpretation, candidate validity, `Invalid`/`Unmet`/`Passed` feedback, first-passage stopping, and artifact preservation. The contribution is this implemented user-Codex-JSHS lifecycle, not a trading strategy or a standalone contract theory.
 
-The manuscript evaluates the workflow rather than presenting another backtest engine or financial strategy as the primary contribution. One real, open-budget development case retained 22 contract-valid candidates: 21 `Unmet` attempts followed by the first `Passed` result. We explicitly treat this as a reachability and process-audit example, not a success-rate or expected-iteration estimate. Supporting evidence covers replay, execution sensitivity, modeled contract faults, internal exact-output parity, and isolated real-command scaling. A separately attempted short-budget feedback-format comparison is disclosed as excluded infrastructure-failure audit material, not as an effectiveness or efficiency result.
+The manuscript reports one audited 22-candidate longitudinal case and a later six-task campaign. The campaign imposed no task-level iteration or search-time ceiling: all six related tasks reached their first development pass after 28 valid candidates (median first passage 4). Only after all six sources were frozen were they evaluated once on a sealed 2024-2025 period. None met the same joint objectives and all six returns were negative. This result is reported directly because JSHS's contribution is the production-and-evaluation workflow, not a claim that adaptive development creates durable alpha.
 
-Evaluator evidence includes three exact same-workspace replays, a clean-source same-host replay, trading-assumption sensitivities, 108 modeled faults with 54 controls, 140 exact-output internal pairs, and 12 actual command runs. The financial threshold pass is deliberately qualified: following-open exits and a fixed 10-basis-point sell tax both left the return target unmet. Same-date close exits are interpreted through the ChiNext/STAR after-hours fixed-price mechanism, while liquidity, capacity, queue priority, and partial fills remain unmodeled.
+Both workflows were human-supervised continuing Codex conversations. The longitudinal audit separates 5.58 hours of candidate-window time from 10.08 minutes of recorded backtests and discloses one substantive clarification and one continuation message. The campaign preserves a timestamped amendment that removed an initial eight-candidate cap before candidate-8 feedback was inspected. Active human and Codex time, strategy-specific tokens, and strategy-specific tool calls were not recorded, so no productivity, independent-replication, or zero-intervention claim is made.
 
-The article also resolves the evaluated-artifact issue explicitly. The existing `jshs` 0.1.0a1 wheel is a smaller alpha library and is not represented as the evaluated V1 system. Before submission, the cited immutable research release will contain the evaluated V1 source, frozen protocols, final rule module, non-sensitive reports, figure code, tests, and hash manifest. Licensed market data will remain authorization-gated with schema, acquisition guidance, manifest, and SHA-256.
+Supporting evidence establishes that the evaluator is usable for this workflow: three exact same-workspace replays, one exact clean-source same-host replay, 140/140 exact-output internal pairs, four execution/cost sensitivities, and 12 isolated real-command runs. In the 162-sample modeled-contract benchmark, a generic Python compile-and-one-execution baseline detected 0/108 faults while JSHS detected 108/108; both accepted 54/54 clean controls. This is a narrow domain-fault visibility comparison, not an alternative-backtester or agent-productivity experiment. The strategy's historical pass is explicitly treated as fragile because plausible next-open and tax variants leave its return objective unmet.
 
-The manuscript makes no claim of future profitability, independent reproduction, general Codex superiority, human-productivity superiority, or cross-framework speed superiority. It discloses adaptive in-sample reuse, freeze-date universe membership, execution sensitivity, one-host measurement, the excluded provider-failure experiment, and the distinction between evaluator repeatability and stochastic search reproduction.
+The evaluated artifact is released as a reviewed V1 research snapshot containing the exact source, frozen protocols and open-ended amendment, both audit tools, the original and six campaign terminal modules, scrubbed candidate and sealed evidence, figure code, tests, an independent reproduction protocol, a cache-disabled offline CI workflow, and a hash manifest. The immutable GitHub release is `softwarex-v1.0.0` and the exact upload is archived at `https://doi.org/10.5281/zenodo.21979118`; the post-archive working-tree `CITATION.cff` records that DOI. The current `jshs` 0.1.0a1 wheel is smaller and is not represented as the evaluated system. Licensed market data will remain authorization-gated with schema, acquisition guidance, manifest, and SHA-256.
 
-The work is original, is not under consideration elsewhere, and [HAS BEEN / WILL BE] approved by all authors before submission. It involved no human participants or personal data. Author names and affiliations, funding, competing interests, CRediT roles, public release URL, and archival DOI will be completed and verified in the submission system. OpenAI Codex assisted with candidate generation, repository inspection, software and manuscript editing, experiment execution, result extraction, and language drafting. The authors reviewed the outputs and take full responsibility for the work.
+The article makes no claim of future profitability, human-productivity superiority, autonomous success, general Codex superiority, or independent reproduction. It reports what the software workflow actually accomplished, preserves its evidence, and states the limits required to interpret it. This focus on an executable research-software workflow, reusable interfaces, and auditable artifacts is directly aligned with SoftwareX.
+
+The author names and order, shared affiliation, author emails, corresponding address, Kunren Zhu's ORCID, author-specific CRediT roles, no-specific-grant funding statement, no-competing-interest declaration, public release, and archival DOI have been recorded. Fan Jiang and Mengyao Yu are designated as equal-contributing co-first authors. Originality, exclusive-submission status, acknowledgement wording, and operator authorship still require author confirmation before submission. The work reports operator-supervised software workflows but conducted no external participant study or personal-data analysis. OpenAI Codex assisted with candidate generation, repository inspection, software and manuscript editing, experiment execution, result extraction, and language drafting. The authors must review the outputs and approve the final manuscript before submission.
 
 Sincerely,
 
-[CORRESPONDING AUTHOR NAME]  
-[AFFILIATION]  
-[POSTAL ADDRESS]  
-[EMAIL]  
-[ORCID]
+Kunren Zhu<br>
+Shilu Securities Business Department, Soochow Securities Co., Ltd.<br>
+Gusu District, Suzhou, Jiangsu 215000, China<br>
+zhukunren01@gmail.com<br>
+ORCID: 0009-0000-2023-4187
