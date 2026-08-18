@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tokenize
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from web import library
+from web.strategy_source_policy import find_strategy_dependency_issues
 
 
 @dataclass(slots=True)
@@ -44,6 +46,28 @@ def _strategy_dirs() -> list[Path]:
     )
 
 
+def _strategy_independence_issues(directory: Path, module: str) -> list[str]:
+    module_path = Path(module.replace("\\", "/"))
+    source_path = directory / module_path
+    if not source_path.is_file() or source_path.suffix.casefold() != ".py":
+        return []
+    python_files = sorted(
+        path for path in directory.rglob("*.py") if path.is_file()
+    )
+    issues = [
+        f"strategy_auxiliary_python:{path.relative_to(directory).as_posix()}"
+        for path in python_files
+        if path.resolve() != source_path.resolve()
+    ]
+    try:
+        with tokenize.open(source_path) as handle:
+            source = handle.read()
+        issues.extend(find_strategy_dependency_issues(source))
+    except (OSError, SyntaxError, UnicodeError, tokenize.TokenError):
+        return issues
+    return list(dict.fromkeys(issues))
+
+
 def check_strategy_library_health() -> list[HealthEntry]:
     _sync_library_root()
     entries: list[HealthEntry] = []
@@ -58,6 +82,8 @@ def check_strategy_library_health() -> list[HealthEntry]:
             source_issue = library._library_strategy_source_issue(directory, module)
             if source_issue:
                 issues.append(source_issue)
+            else:
+                issues.extend(_strategy_independence_issues(directory, module))
 
         diag: dict[str, Any] = library.diagnose_library_cache(directory.name)
         cache_status = str(diag.get("cache_status") or "missing")

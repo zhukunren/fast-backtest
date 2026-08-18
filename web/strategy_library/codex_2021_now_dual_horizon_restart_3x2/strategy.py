@@ -1,52 +1,140 @@
 """Dual-horizon leadership restart for growth boards."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import BaseStrategy
+from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
-from strategy_library.generated import codex_2021_now_breadth_thrust_leaders_3x2 as _breadth
-from strategy_library.generated import codex_2021_now_growth_pullback_rebound_3x2 as _market_repair
-from strategy_library.generated._codex_2021_now_panel_utils import (
-    prepare_panel,
-    restore_panel_order,
-)
 
 
-STRATEGY_META = dict(_market_repair.STRATEGY_META)
-STRATEGY_META.update(
-    {
-        "name": "codex_2021_now_dual_horizon_restart_3x2",
-        "hypothesis": (
-            "Long-horizon growth-board survivors that reaccelerate across three- and ten-day "
-            "windows can begin a new leadership leg during constructive market repair states."
-        ),
-        "portfolio_num_j": 3,
-        "portfolio_num_i": 2,
-        "expected_market_regimes": [
-            "long-horizon leadership restart",
-            "post-base acceleration",
-            "constructive market repair",
-        ],
-        "validation": {
-            "train_period": ["2021-01-01", "2024-12-31"],
-            "test_period": ["2025-01-01", "2026-07-27"],
-            "canonical_engine": "legacy",
-            "evidence_role": "same-period strategy research",
+MARKET_CLOSE_POSITION_CUTOFF = 0.90
+MARKET_INTRADAY_RETURN_CUTOFF = 0.005
+MARKET_GAP_CUTOFF = 0.008
+MARKET_UP_RATIO_CUTOFF = 0.46
+MARKET_RET20_CUTOFF = -0.12
+_PANEL_ROW_ORDER = "__codex_panel_row_order__"
+
+
+def prepare_panel(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    if not isinstance(panel, pd.DataFrame):
+        raise TypeError("panel must be a pandas DataFrame")
+    source_marked_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
+    out = normalize_columns(panel.copy())
+    out = parse_trade_date(out)
+    validate_required_columns(out)
+    if _PANEL_ROW_ORDER in out.columns:
+        raise ValueError(f"panel column is reserved: {_PANEL_ROW_ORDER}")
+    if "amount" not in out.columns:
+        out["amount"] = out["close"] * out["volume"] / 1000.0
+    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    out["amount"] = pd.to_numeric(out["amount"], errors="raise")
+    duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
+    if bool(duplicate_mask.any()):
+        sample = (
+            out.loc[duplicate_mask, ["trade_date", "stock_code"]]
+            .head(10)
+            .to_dict(orient="records")
+        )
+        raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
+    out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
+    out = out.sort_values(
+        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
+        kind="mergesort",
+    ).reset_index(drop=True)
+    return out, source_marked_sorted
+
+
+def restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
+    result = (
+        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
+        .drop(columns=[_PANEL_ROW_ORDER])
+        .reset_index(drop=True)
+    )
+    if source_marked_sorted:
+        result.attrs[PANEL_SORTED_ATTR] = True
+    else:
+        result.attrs.pop(PANEL_SORTED_ATTR, None)
+    return result
+
+
+def date_level_frame(panel: pd.DataFrame, columns: tuple[str, ...]) -> pd.DataFrame:
+    selected = panel.loc[:, ["trade_date", *columns]].drop_duplicates(
+        "trade_date", keep="first"
+    )
+    return selected.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+
+
+STRATEGY_META = {
+    "strategy_contract_version": "2.0",
+    "name": "codex_2021_now_dual_horizon_restart_3x2",
+    "hypothesis": (
+        "Long-horizon growth-board survivors that reaccelerate across three- and ten-day "
+        "windows can begin a new leadership leg during constructive market repair states."
+    ),
+    "required_fields": [
+        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount",
+    ],
+    "price_columns": [
+        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount",
+    ],
+    "universe_assumption": {
+        "source": "config.backtest",
+        "locked": True,
+        "prefixes": ["300", "301", "688"],
+        "filters": {"exclude_bj": True, "exclude_st": True},
+    },
+    "validation": {
+        "train_period": ["2021-01-01", "2024-12-31"],
+        "test_period": ["2025-01-01", "2026-07-27"],
+        "canonical_engine": "legacy",
+        "evidence_role": "same-period strategy research",
+    },
+    "expected_market_regimes": [
+        "long-horizon leadership restart",
+        "post-base acceleration",
+        "constructive market repair",
+    ],
+    "sort_spec": ["-candidate_priority"],
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 2,
+    "use_market_features": True,
+    "market_rank_specs": [],
+    "market_aggregate_specs": [
+        {"source_col": "mf_is_up", "output_col": "market_pos_ratio", "agg": "mean"},
+        {"source_col": "mf_gap", "output_col": "market_median_gap", "agg": "median"},
+        {
+            "source_col": "mf_intraday_ret",
+            "output_col": "market_median_intraday_ret",
+            "agg": "median",
         },
-    }
-)
+        {"source_col": "mf_ret_20", "output_col": "market_median_ret_20", "agg": "median"},
+        {
+            "source_col": "mf_close_pos",
+            "output_col": "market_median_close_pos",
+            "agg": "median",
+        },
+    ],
+    "market_feature_passthrough_cols": [],
+    "use_index_timing": False,
+    "use_board_timing": False,
+    "require_board_member": False,
+    "board_index_codes": [],
+    "risk_control": {"enable_nv": False, "enable_dd": False},
+}
 
-STRATEGY_SEMANTICS = dict(_market_repair.STRATEGY_SEMANTICS)
-STRATEGY_SEMANTICS.update(
-    {
-        "style": "dual_horizon_leadership_restart",
-        "holding_period": "three trading days",
-    }
-)
+STRATEGY_SEMANTICS = {
+    "strategy_type": "rule",
+    "market": "A_share_growth_boards",
+    "timeframe": "daily",
+    "style": "dual_horizon_leadership_restart",
+    "holding_period": "three trading days",
+}
 
 STRATEGY_DESCRIPTION = {
     "entry": (
@@ -57,6 +145,103 @@ STRATEGY_DESCRIPTION = {
     "ranking": "Prioritizes same-day leadership after the dual-horizon restart filters.",
 }
 STRATEGY_LIMITS: dict[str, int] = {}
+
+
+def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
+    out, source_marked_sorted = prepare_panel(df)
+    grouped = out.groupby("stock_code", sort=False)
+    close = out["close"]
+    open_ = out["open"]
+    low = out["low"]
+    volume = out["volume"]
+    amount = out["amount"]
+    prev_close = grouped["close"].shift(1)
+    out["ret_1"] = close / prev_close - 1.0
+    for window in (5, 10, 20, 60, 120):
+        out[f"ret_{window}"] = close / grouped["close"].shift(window) - 1.0
+    out["ma5"] = grouped["close"].rolling(5, min_periods=5).mean().reset_index(level=0, drop=True)
+    out["ma10"] = grouped["close"].rolling(10, min_periods=10).mean().reset_index(level=0, drop=True)
+    out["ma20"] = grouped["close"].rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    shifted_amount = amount.groupby(out["stock_code"], sort=False).shift(1)
+    shifted_volume = volume.groupby(out["stock_code"], sort=False).shift(1)
+    out["amount_base_20"] = (
+        shifted_amount.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    )
+    out["volume_base_20"] = (
+        shifted_volume.groupby(out["stock_code"], sort=False)
+        .rolling(20, min_periods=20).mean().reset_index(level=0, drop=True)
+    )
+    out["volume_ratio"] = volume / out["volume_base_20"].replace(0.0, np.nan)
+    candle_range = (out["high"] - low).replace(0.0, np.nan)
+    out["gap_pct"] = open_ / prev_close.replace(0.0, np.nan) - 1.0
+    out["intraday_ret"] = close / open_.replace(0.0, np.nan) - 1.0
+    out["close_pos"] = (close - low) / candle_range
+    out["candidate_priority"] = out["ret_1"].replace(
+        [np.inf, -np.inf], np.nan
+    ).fillna(-1.0e9)
+    out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
+    out["mf_gap"] = out["gap_pct"]
+    out["mf_intraday_ret"] = out["intraday_ret"]
+    out["mf_ret_20"] = out["ret_20"]
+    out["mf_close_pos"] = out["close_pos"]
+    return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
+
+
+def build_breadth_buy_condition(out: pd.DataFrame) -> pd.Series:
+    dates = date_level_frame(
+        out,
+        (
+            "market_pos_ratio",
+            "market_median_gap",
+            "market_median_intraday_ret",
+            "market_median_ret_20",
+            "market_median_close_pos",
+        ),
+    )
+    pos = pd.to_numeric(dates["market_pos_ratio"], errors="coerce")
+    median_gap = pd.to_numeric(dates["market_median_gap"], errors="coerce")
+    median_intraday = pd.to_numeric(dates["market_median_intraday_ret"], errors="coerce")
+    median_20 = pd.to_numeric(dates["market_median_ret_20"], errors="coerce")
+    median_close_pos = pd.to_numeric(dates["market_median_close_pos"], errors="coerce")
+    intraday_ma10_prior = median_intraday.shift(1).rolling(10, min_periods=10).mean()
+    pos_ma10_prior = pos.shift(1).rolling(10, min_periods=10).mean()
+    ret20_ma10_prior = median_20.shift(1).rolling(10, min_periods=10).mean()
+    breadth_thrust = median_close_pos > MARKET_CLOSE_POSITION_CUTOFF
+    opening_repricing = (
+        (median_close_pos <= MARKET_CLOSE_POSITION_CUTOFF)
+        & (intraday_ma10_prior <= MARKET_INTRADAY_RETURN_CUTOFF)
+        & (median_gap > MARKET_GAP_CUTOFF)
+        & (pos_ma10_prior > MARKET_UP_RATIO_CUTOFF)
+    )
+    selective_stress_market = (
+        (median_close_pos <= MARKET_CLOSE_POSITION_CUTOFF)
+        & (intraday_ma10_prior <= MARKET_INTRADAY_RETURN_CUTOFF)
+        & (median_gap <= MARKET_GAP_CUTOFF)
+        & (ret20_ma10_prior <= MARKET_RET20_CUTOFF)
+    )
+    moderate_leader = (
+        out["ret_1"].between(0.020, 0.119)
+        & out["ret_20"].between(-0.08, 1.00)
+        & (out["close"] >= out["ma20"] * 0.95)
+        & out["volume_ratio"].between(0.50, 6.00)
+        & (out["amount_base_20"] >= 2500.0)
+    )
+    regular_market = pd.Series(
+        (breadth_thrust | opening_repricing).to_numpy(dtype=bool),
+        index=dates["trade_date"],
+    )
+    stress_market = pd.Series(
+        selective_stress_market.to_numpy(dtype=bool),
+        index=dates["trade_date"],
+    )
+    regular = out["trade_date"].map(regular_market).fillna(False)
+    stress = (
+        out["trade_date"].map(stress_market).fillna(False)
+        & (out["ret_1"] >= 0.060)
+        & (out["close_pos"] >= 0.70)
+    )
+    return ((regular | stress) & moderate_leader).fillna(False)
 
 
 def _compute_panel_signals(
@@ -81,7 +266,7 @@ def _compute_panel_signals(
     if missing:
         raise ValueError(f"dual horizon signal stage is missing columns: {missing}")
     out, source_marked_sorted = prepare_panel(df)
-    breadth_buy = _breadth.build_breadth_buy_condition(out)
+    breadth_buy = build_breadth_buy_condition(out)
     out["ret_3"] = out["close"].groupby(out["stock_code"], sort=False).pct_change(3)
     dual_restart = (
         out["ret_1"].between(0.020, 0.119)
@@ -99,11 +284,6 @@ def _compute_panel_signals(
     buy_raw = result.pop("__panel_buy_raw__").astype(bool)
     sell_raw = result.pop("__panel_sell_raw__").astype(bool)
     return buy_raw, sell_raw, result
-
-
-def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return _market_repair.compute_market_repair_features(df)
-
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=index_df.index, dtype=bool)

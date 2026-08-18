@@ -5,14 +5,77 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import BaseStrategy
+from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import compute_feature_batch, compute_signal_batch
-from strategy_library.generated._codex_2021_now_panel_utils import (
-    date_level_frame,
-    group_rolling_mean,
-    prepare_panel,
-    restore_panel_order,
-)
+
+
+MARKET_CLOSE_POSITION_CUTOFF = 0.90
+MARKET_INTRADAY_RETURN_CUTOFF = 0.005
+MARKET_GAP_CUTOFF = 0.008
+MARKET_UP_RATIO_CUTOFF = 0.46
+MARKET_RET20_CUTOFF = -0.12
+_PANEL_ROW_ORDER = "__codex_panel_row_order__"
+
+
+def prepare_panel(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    if not isinstance(panel, pd.DataFrame):
+        raise TypeError("panel must be a pandas DataFrame")
+    source_marked_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
+    out = normalize_columns(panel.copy())
+    out = parse_trade_date(out)
+    validate_required_columns(out)
+    if _PANEL_ROW_ORDER in out.columns:
+        raise ValueError(f"panel column is reserved: {_PANEL_ROW_ORDER}")
+    if "amount" not in out.columns:
+        out["amount"] = out["close"] * out["volume"] / 1000.0
+    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    out["amount"] = pd.to_numeric(out["amount"], errors="raise")
+    duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
+    if bool(duplicate_mask.any()):
+        sample = (
+            out.loc[duplicate_mask, ["trade_date", "stock_code"]]
+            .head(10)
+            .to_dict(orient="records")
+        )
+        raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
+    out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
+    out = out.sort_values(
+        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
+        kind="mergesort",
+    ).reset_index(drop=True)
+    return out, source_marked_sorted
+
+
+def restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
+    result = (
+        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
+        .drop(columns=[_PANEL_ROW_ORDER])
+        .reset_index(drop=True)
+    )
+    if source_marked_sorted:
+        result.attrs[PANEL_SORTED_ATTR] = True
+    else:
+        result.attrs.pop(PANEL_SORTED_ATTR, None)
+    return result
+
+
+def group_rolling_mean(grouped, column: str, window: int) -> pd.Series:
+    return (
+        grouped[column]
+        .rolling(window, min_periods=window)
+        .mean()
+        .reset_index(level=0, drop=True)
+    )
+
+
+def date_level_frame(panel: pd.DataFrame, columns: tuple[str, ...]) -> pd.DataFrame:
+    selected = panel.loc[:, ["trade_date", *columns]].drop_duplicates(
+        "trade_date",
+        keep="first",
+    )
+    return selected.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
 
 STRATEGY_META = {
@@ -192,18 +255,18 @@ def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
     ret20_ma10_prior = median_20.shift(1).rolling(10, min_periods=10).mean()
 
     deep_stress_repair = (
-        (median_close_pos <= 0.914174)
-        & (intraday_ma10_prior <= 0.005265)
-        & (median_gap <= 0.008031)
-        & (ret20_ma10_prior <= -0.119555)
+        (median_close_pos <= MARKET_CLOSE_POSITION_CUTOFF)
+        & (intraday_ma10_prior <= MARKET_INTRADAY_RETURN_CUTOFF)
+        & (median_gap <= MARKET_GAP_CUTOFF)
+        & (ret20_ma10_prior <= MARKET_RET20_CUTOFF)
     )
     opening_repricing = (
-        (median_close_pos <= 0.914174)
-        & (intraday_ma10_prior <= 0.005265)
-        & (median_gap > 0.008031)
-        & (pos_ma10_prior > 0.463505)
+        (median_close_pos <= MARKET_CLOSE_POSITION_CUTOFF)
+        & (intraday_ma10_prior <= MARKET_INTRADAY_RETURN_CUTOFF)
+        & (median_gap > MARKET_GAP_CUTOFF)
+        & (pos_ma10_prior > MARKET_UP_RATIO_CUTOFF)
     )
-    broad_strong_close = median_close_pos > 0.914174
+    broad_strong_close = median_close_pos > MARKET_CLOSE_POSITION_CUTOFF
     regime = (deep_stress_repair | opening_repricing | broad_strong_close).fillna(False)
     lookup = pd.Series(regime.to_numpy(dtype=bool), index=dates["trade_date"])
     return out["trade_date"].map(lookup).fillna(False)

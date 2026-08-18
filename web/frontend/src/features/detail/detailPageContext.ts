@@ -102,7 +102,6 @@ export interface DetailPageContext {
   overviewExecutionFacts: Array<{ label: string; value: string; valueClass: string }>
   latestSignalData: { missingCode: boolean; buy: DetailSignalSummary; sell: DetailSignalSummary }
   latestSignalCards: DetailSignalCard[]
-  overviewExposureFacts: Array<{ label: string; value: string }>
   overviewExposureRows: DetailExposureRow[]
   latestHoldingDate: string
 

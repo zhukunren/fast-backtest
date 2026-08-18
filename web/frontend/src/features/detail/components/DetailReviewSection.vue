@@ -17,8 +17,9 @@ const context = useDetailPageContext()
     aria-label="交易复盘"
   >
     <DetailSectionHeader
+      index="05"
       title="交易复盘"
-      description="最近信号、交易诊断与个股贡献。"
+      description="回看最近信号、持仓周期和主要个股贡献。"
     >
       <template #icon><ListChecks :size="19" /></template>
     </DetailSectionHeader>
@@ -39,7 +40,10 @@ const context = useDetailPageContext()
         <div v-if="context.latestSignalData.missingCode" class="empty-state detail-page-feedback">
           交易记录缺少股票代码列，无法汇总最近信号。
         </div>
-        <div v-else class="signal-grid">
+        <div
+          v-else-if="context.latestSignalData.buy.items.length || context.latestSignalData.sell.items.length"
+          class="signal-grid"
+        >
           <article
             v-for="card in context.latestSignalCards"
             :key="card.label"
@@ -65,6 +69,9 @@ const context = useDetailPageContext()
             </div>
             <div v-else class="signal-empty">{{ card.emptyText }}</div>
           </article>
+        </div>
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">
+          暂无买入或卖出信号记录。
         </div>
       </section>
 
@@ -99,8 +106,8 @@ const context = useDetailPageContext()
             />
           </div>
         </div>
-        <div v-else class="empty-state detail-page-feedback">
-          暂无持仓交易复盘数据，请确认交易与每日持仓缓存已生成。
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">
+          暂无持仓交易复盘数据。
         </div>
       </section>
     </div>

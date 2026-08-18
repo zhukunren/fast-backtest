@@ -23,6 +23,7 @@ from web.library_metadata import (
 )
 from web.log_service import log_event
 from web.maintenance_common import MaintenanceRequestError
+from web.strategy_source_policy import find_strategy_dependency_issues
 
 
 _WEB_ROOT = Path(__file__).resolve().parent
@@ -126,6 +127,12 @@ def _validate_python_file(path: Path, *, require_strategy_contract: bool) -> dic
         validate_strategy_code_security(source, source=str(path))
     except (SyntaxError, ValueError) as exc:
         raise MaintenanceRequestError(f"策略源码校验失败：{exc}") from exc
+    dependency_issues = find_strategy_dependency_issues(source)
+    if dependency_issues:
+        raise MaintenanceRequestError(
+            "策略必须自包含，指标与信号计算不得依赖外部策略逻辑："
+            + "；".join(dependency_issues[:5])
+        )
     if not require_strategy_contract:
         return {"ok": True, "issues": []}
     report = check_strategy_source(source, path=str(path))
@@ -156,6 +163,10 @@ def _validate_strategy_payload(directory: Path) -> tuple[str, Path, dict[str, An
         (path for path in directory.rglob("*.py") if path.is_file()),
         key=lambda path: str(path.relative_to(directory)).casefold(),
     )
+    auxiliary_files = [path for path in python_files if path.resolve() != source_path.resolve()]
+    if auxiliary_files:
+        names = "、".join(str(path.relative_to(directory)) for path in auxiliary_files[:5])
+        raise MaintenanceRequestError(f"每个策略只能包含一个自包含的 Python 模块：{names}")
     for path in python_files:
         _validate_python_file(path, require_strategy_contract=False)
     report = _validate_python_file(source_path, require_strategy_contract=True)

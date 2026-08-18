@@ -22,15 +22,17 @@ MUTED_COLOR = RGBColor(0x65, 0x6D, 0x75)
 LIGHT_FILL = "F2F4F5"
 
 TABLE_WIDTHS = (
-    (1450, 2600, 2600, 2422),
-    (1350, 3300, 4422),
-    (680, 1250, 2100, 2100, 2942),
-    (1900, 900, 1100, 1100, 4072),
-    (1900, 830, 2400, 1150, 1150, 1642),
-    (1400, 1050, 1800, 1300, 1500, 2022),
+    (1900, 2400, 4772),
+    (1100, 2350, 3100, 2522),
+    (1700, 3600, 3772),
+    (1300, 3400, 4372),
+    (650, 1250, 1250, 1250, 1250, 3422),
+    (1400, 1000, 2200, 2200, 2272),
+    (2000, 3000, 4072),
 )
 
 INLINE_PATTERN = re.compile(r"(\*\*.*?\*\*|`.*?`|\*[^*]+?\*)")
+LONG_IDENTIFIER_PATTERN = re.compile(r"`[0-9a-f]{40,64}`")
 
 
 def _set_run_font(
@@ -121,7 +123,7 @@ def _configure_section(document: Document, protocol_sha256: str) -> None:
     paragraph = header.paragraphs[0]
     paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
     paragraph.paragraph_format.space_after = Pt(0)
-    run = paragraph.add_run("JSHS：Codex 驱动规则策略开发系统")
+    run = paragraph.add_run("JSHS：面向目标驱动规则策略生产的 Codex 可审计工作流")
     _set_run_font(run, east_asia="宋体", size=8, color=MUTED_COLOR)
     if protocol_sha256:
         run = paragraph.add_run(f"  |  协议 {protocol_sha256[:12]}…")
@@ -173,7 +175,7 @@ def _add_title(document: Document, text: str, *, english: bool = False) -> None:
     _set_run_font(
         run,
         east_asia="黑体",
-        size=18 if not english else 14,
+        size=16 if not english else 14,
         bold=True,
     )
 
@@ -206,7 +208,11 @@ def _add_body_paragraph(
     english: bool = False,
 ) -> None:
     paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    paragraph.alignment = (
+        WD_ALIGN_PARAGRAPH.LEFT
+        if LONG_IDENTIFIER_PATTERN.search(text)
+        else WD_ALIGN_PARAGRAPH.JUSTIFY
+    )
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
     paragraph.paragraph_format.line_spacing = 1.5
@@ -375,6 +381,7 @@ def _add_figure(document: Document, path: Path, description: str) -> None:
     _set_picture_alt_text(paragraph, description)
     caption = document.add_paragraph(description, style="Caption")
     caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    caption.paragraph_format.keep_with_next = False
 
 
 def _add_table_caption(document: Document, text: str) -> None:
@@ -384,7 +391,7 @@ def _add_table_caption(document: Document, text: str) -> None:
 
 def _add_reference(document: Document, text: str) -> None:
     paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
     paragraph.paragraph_format.left_indent = Pt(18)
     paragraph.paragraph_format.first_line_indent = Pt(-18)
     paragraph.paragraph_format.space_before = Pt(0)
@@ -400,6 +407,8 @@ def build(source_path: Path, output_path: Path) -> None:
         raise ValueError("source must start with a title")
     protocol_match = re.search(r"协议.*?`([0-9a-f]{64})`", source)
     protocol_sha = protocol_match.group(1) if protocol_match else ""
+    author_match = re.search(r"^\*\*作者：\*\*\s*(.+?)\s*$", source, re.MULTILINE)
+    author = author_match.group(1).strip().strip("[]") if author_match else ""
 
     document = Document()
     _configure_styles(document)
@@ -407,9 +416,9 @@ def build(source_path: Path, output_path: Path) -> None:
     _add_title(document, lines[0][2:].strip())
     document.core_properties.title = lines[0][2:].strip()
     document.core_properties.subject = "中文期刊通用投稿稿件"
-    document.core_properties.author = "JSHS contributors"
-    document.core_properties.last_modified_by = "JSHS contributors"
-    document.core_properties.keywords = "Codex; 规则策略; 策略搜索; 量化回测; 可审计"
+    document.core_properties.author = author or "JSHS contributors"
+    document.core_properties.last_modified_by = author or "JSHS contributors"
+    document.core_properties.keywords = "Codex; 代码智能体; 规则策略; 量化回测; 首次通过; 研究软件"
     now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
     document.core_properties.created = now
     document.core_properties.modified = now

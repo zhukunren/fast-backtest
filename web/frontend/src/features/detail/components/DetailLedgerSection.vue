@@ -17,12 +17,27 @@ const context = useDetailPageContext()
     aria-label="成交账单"
   >
     <DetailSectionHeader
+      index="04"
       title="成交账单"
-      description="逐笔成交、订单流水与核对入口。"
+      description="核对全周期逐笔成交、订单流水与资金变化。"
     >
       <template #icon><ReceiptText :size="19" /></template>
     </DetailSectionHeader>
 
+    <section v-if="context.supportingDataLoading" class="panel compact-empty-panel overview-holdings-loading">
+      <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入全周期成交记录...
+    </section>
+
+    <section
+      v-else-if="!context.executionRows.length && !context.orderRows.length"
+      id="details-summary"
+      class="panel compact-empty-panel empty-state detail-page-feedback detail-subsection-anchor"
+      tabindex="-1"
+    >
+      当前策略没有可用的逐笔成交或订单记录。
+    </section>
+
+    <template v-else>
     <section
       id="details-summary"
       class="panel ledger-summary-panel detail-subsection-anchor"
@@ -30,7 +45,7 @@ const context = useDetailPageContext()
     >
       <header class="panel-head">
         <div>
-          <h2 class="panel-title"><ReceiptText :size="17" aria-hidden="true" />账单概览</h2>
+          <h2 class="panel-title"><ReceiptText :size="17" aria-hidden="true" />全周期成交概览</h2>
           <p class="panel-note">{{ context.ledgerDateRangeText }}</p>
         </div>
       </header>
@@ -149,5 +164,6 @@ const context = useDetailPageContext()
         </div>
       </CollapsiblePanel>
     </div>
+    </template>
   </section>
 </template>

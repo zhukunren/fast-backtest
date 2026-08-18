@@ -30,8 +30,8 @@
       "summary": "通过创业板和科创板的短线 RSI 回升信号买入，并用创业板指趋势过滤开仓时机。",
       "groups": [
         {"title":"股票范围","items":[{"title":"创业板和科创板","description":"只看代码以300、301或688开头且不是北交所、ST的股票。"}]},
-        {"title":"趋势、回撤和成交","items":[{"title":"32日EMA接近57日EMA","description":"32日EMA至少是57日EMA的98%。"},{"title":"近5日跌幅小于12%","description":"当前收盘价相对5个交易日前收盘价跌幅必须小于12%。"},{"title":"成交量不低于19日均量的85%","description":"当天成交量必须超过近19个交易日平均成交量的85%。"}]},
-        {"title":"RSI修复形态","logic":"全部满足","items":[{"title":"RSI(4)上穿37","description":"今天4日RSI高于37，前一日不高于37。"},{"title":"短RSI强于长RSI","description":"4日RSI必须高于24日RSI。"},{"title":"下影线或阳线","description":"下影线占收盘价超过0.8%，或者收盘价高于开盘价。"}]},
+        {"title":"趋势、回撤和成交","items":[{"title":"32日EMA接近57日EMA","description":"32日EMA至少是57日EMA的98%。EMA是给近期收盘价更高权重的移动平均线，两条均线都包含当天收盘价。"},{"title":"近5日跌幅小于12%","description":"当前收盘价相对5个交易日前收盘价跌幅必须小于12%。"},{"title":"成交量不低于19日均量的85%","description":"当天成交量必须超过最近19个交易日平均成交量的85%；这19天包含当天。"}]},
+        {"title":"RSI修复形态","logic":"全部满足","items":[{"title":"RSI(4)上穿37","description":"RSI是0至100的相对强弱指标；今天4日RSI高于37、前一日不高于37，表示短线动能刚从弱区回升。"},{"title":"短RSI强于长RSI","description":"4日RSI必须高于24日RSI，表示短线动能强于较长周期。"},{"title":"下影线或阳线","description":"下影线占收盘价超过0.8%，或者收盘价高于开盘价。"}]},
         {"title":"创业板指择时","items":[{"title":"指数趋势向上","description":"创业板指（399006.SZ）的7日EMA必须高于52日EMA，同时指数收盘价高于52日EMA。"}]}
       ]
     },

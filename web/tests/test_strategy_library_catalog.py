@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -358,13 +359,111 @@ def test_all_manifest_investor_explanations_are_user_facing():
         explanation = manifest.get("investor_explanation")
         strategy_name = manifest_path.parent.name
         assert isinstance(explanation, dict), strategy_name
-        assert explanation.get("buy"), strategy_name
-        assert explanation.get("sell"), strategy_name
+        for side in ("buy", "sell"):
+            side_explanation = explanation.get(side)
+            assert isinstance(side_explanation, dict), (strategy_name, side)
+            assert str(side_explanation.get("summary") or "").strip(), (strategy_name, side)
+            groups = side_explanation.get("groups")
+            assert isinstance(groups, list) and groups, (strategy_name, side)
+            for group in groups:
+                assert isinstance(group, dict), (strategy_name, side)
+                assert str(group.get("title") or "").strip(), (strategy_name, side)
+                items = group.get("items")
+                assert isinstance(items, list) and items, (strategy_name, side)
+                for item in items:
+                    assert isinstance(item, dict), (strategy_name, side)
+                    assert str(item.get("title") or "").strip(), (strategy_name, side)
+                    assert str(item.get("description") or "").strip(), (strategy_name, side)
         explanation_text = json.dumps(explanation, ensure_ascii=False)
         for forbidden_term in forbidden_terms:
             assert forbidden_term not in explanation_text, (
                 f"{strategy_name}: investor explanation contains {forbidden_term!r}"
             )
+
+
+def test_specialized_market_explanations_define_calculation_contracts():
+    manifest_paths = sorted(
+        (ROOT / "web" / "strategy_library").glob("*/execution_rules.json"),
+        key=lambda path: path.parent.name.casefold(),
+    )
+    explanation_text = {
+        path.parent.name: json.dumps(
+            json.loads(path.read_text(encoding="utf-8"))["investor_explanation"],
+            ensure_ascii=False,
+        )
+        for path in manifest_paths
+    }
+
+    gap_regime_strategies = {
+        "codex_2021_now_deep_gap_reversal_3x2",
+        "codex_2021_now_growth_acceptance_3x2",
+        "codex_2021_now_opening_gap_rejection_3x2",
+    }
+    for strategy_name in gap_regime_strategies:
+        text = explanation_text[strategy_name]
+        for required_text in (
+            "涨幅超过9.5%",
+            "算术平均",
+            "不包含信号当天",
+            "样本标准差",
+            "此前3日",
+            "不高于-12%",
+            "不高于50%",
+            "平均高于0%",
+            "中位数不高于2%",
+        ):
+            assert required_text in text, (strategy_name, required_text)
+
+    market_repair_strategies = {
+        "codex_2021_now_breadth_thrust_leaders_3x2",
+        "codex_2021_now_dormant_range_breakout_3x2",
+        "codex_2021_now_dual_horizon_restart_3x2",
+        "codex_2021_now_failed_floor_reclaim_3x2",
+        "codex_2021_now_growth_pullback_rebound_3x2",
+    }
+    for strategy_name in market_repair_strategies:
+        text = explanation_text[strategy_name]
+        for required_text in (
+            "收盘价 ÷ 开盘价－1",
+            "收涨股票数 ÷ 当天可比较股票总数",
+            "算术平均",
+            "不包含当天",
+            "20日涨跌幅",
+            "不高于-12%",
+        ):
+            assert required_text in text, (strategy_name, required_text)
+
+
+def test_strategy_thresholds_do_not_use_overfitted_decimal_precision():
+    decimal_literal = re.compile(
+        r"(?<![\w.])(?:\d+\.\d+|\.\d+)(?:[eE][+-]?\d+)?"
+    )
+    paths = sorted(
+        [
+            *ROOT.glob("web/strategy_library/*/strategy.py"),
+            *ROOT.glob("web/strategy_library/*/execution_rules.json"),
+        ],
+        key=lambda path: str(path).casefold(),
+    )
+    assert paths
+
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        for match in decimal_literal.finditer(text):
+            mantissa = re.split(r"[eE]", match.group(0), maxsplit=1)[0]
+            fraction = mantissa.split(".", 1)[1].rstrip("0")
+            assert len(fraction) <= 3, (
+                f"{path.parent.name}: over-precise decimal {match.group(0)!r}"
+            )
+
+
+def test_execution_manifests_do_not_claim_cross_strategy_reuse():
+    for manifest_path in sorted(
+        (ROOT / "web" / "strategy_library").glob("*/execution_rules.json"),
+        key=lambda path: path.parent.name.casefold(),
+    ):
+        manifest_text = manifest_path.read_text(encoding="utf-8")
+        assert "已静态展开共享函数" not in manifest_text, manifest_path.parent.name
 
 
 def test_invalid_execution_rules_manifest_falls_back_to_ast(tmp_path, monkeypatch):

@@ -147,6 +147,10 @@ python tools/run_curated_regression.py --group gate
   `protocol_contract_benchmark_20260812.json` 绑定九类、108 个建模错误和 54 个干净控制；
   `final_strategy_replay.py` 用三个新进程比较规范化金融摘要；`real_workflow_scaling.py` 用四个历史窗口、
   每窗口三次新进程测量真实 backtest 命令。任一 worker 缺失、样本数不全或摘要不一致都会使报告无效。
+  合同基准中的普通 Python compile/单次执行基线检出 `0/108` 个建模错误，JSHS 合同检出 `108/108`，
+  两者都放行 `54/54` 个干净控制；该窄基线只隔离领域合同新增的故障可见性，不是 agent feedback、
+  开发效率或替代回测器效果比较。独立复现应按 `docs/paper_submission/independent_reproduction_protocol.md`
+  分开报告工件审计、离线 smoke、合成合同实验和授权行情重放。
   历史 agent-repair/Qwen/Codex CLI 脚本可以保留作旧实验工具，但不属于当前投稿的主张或复现命令。
 - `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
   研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy

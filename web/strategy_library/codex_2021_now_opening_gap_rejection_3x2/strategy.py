@@ -5,14 +5,65 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import BaseStrategy
+from strategies.api import PANEL_SORTED_ATTR
 from strategies.api import compute_feature_batch, compute_signal_batch
 from strategies.api import build_board_time_ok as _build_board_time_ok
 from strategies.api import build_index_time_ok
-from strategy_library.generated._codex_2021_now_panel_utils import (
-    prepare_panel,
-    restore_panel_order,
-)
+
+
+MARKET_VOLUME_RATIO_CUTOFF = 1.4
+MARKET_LIMIT_RATIO_CUTOFF = 0.04
+MARKET_RET20_CUTOFF = 0.10
+MARKET_VOLATILITY_CUTOFF = 0.03
+MARKET_STRESS_RET20_CUTOFF = -0.12
+MARKET_CLOSE_POSITION_CUTOFF = 0.50
+MARKET_GAP_CUTOFF = 0.0
+MARKET_RET5_CUTOFF = 0.02
+_PANEL_ROW_ORDER = "__codex_panel_row_order__"
+
+
+def prepare_panel(panel: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    if not isinstance(panel, pd.DataFrame):
+        raise TypeError("panel must be a pandas DataFrame")
+    source_marked_sorted = panel.attrs.get(PANEL_SORTED_ATTR) is True
+    out = normalize_columns(panel.copy())
+    out = parse_trade_date(out)
+    validate_required_columns(out)
+    if _PANEL_ROW_ORDER in out.columns:
+        raise ValueError(f"panel column is reserved: {_PANEL_ROW_ORDER}")
+    if "amount" not in out.columns:
+        out["amount"] = out["close"] * out["volume"] / 1000.0
+    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    out["amount"] = pd.to_numeric(out["amount"], errors="raise")
+    duplicate_mask = out.duplicated(["stock_code", "trade_date"], keep=False)
+    if bool(duplicate_mask.any()):
+        sample = (
+            out.loc[duplicate_mask, ["trade_date", "stock_code"]]
+            .head(10)
+            .to_dict(orient="records")
+        )
+        raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
+    out[_PANEL_ROW_ORDER] = np.arange(len(out), dtype="int64")
+    out = out.sort_values(
+        ["stock_code", "trade_date", _PANEL_ROW_ORDER],
+        kind="mergesort",
+    ).reset_index(drop=True)
+    return out, source_marked_sorted
+
+
+def restore_panel_order(out: pd.DataFrame, *, source_marked_sorted: bool) -> pd.DataFrame:
+    result = (
+        out.sort_values(_PANEL_ROW_ORDER, kind="mergesort")
+        .drop(columns=[_PANEL_ROW_ORDER])
+        .reset_index(drop=True)
+    )
+    if source_marked_sorted:
+        result.attrs[PANEL_SORTED_ATTR] = True
+    else:
+        result.attrs.pop(PANEL_SORTED_ATTR, None)
+    return result
 
 
 STRATEGY_META = {
@@ -215,32 +266,32 @@ def build_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
     )
     gap_ma20_prior = median_gap.shift(1).rolling(20, min_periods=20).mean()
 
-    active_volume = median_volume > 1.374124
+    active_volume = median_volume > MARKET_VOLUME_RATIO_CUTOFF
 
     limit_cycle = (
-        (median_volume <= 1.374124)
-        & (limit_ma20_prior > 0.037792)
+        (median_volume <= MARKET_VOLUME_RATIO_CUTOFF)
+        & (limit_ma20_prior > MARKET_LIMIT_RATIO_CUTOFF)
     )
 
     turbulent_base = (
-        (median_volume <= 1.374124)
-        & (limit_ma20_prior <= 0.037792)
-        & (ret20_ma20_prior <= 0.105324)
-        & (volatility_ma5_prior > 0.031407)
+        (median_volume <= MARKET_VOLUME_RATIO_CUTOFF)
+        & (limit_ma20_prior <= MARKET_LIMIT_RATIO_CUTOFF)
+        & (ret20_ma20_prior <= MARKET_RET20_CUTOFF)
+        & (volatility_ma5_prior > MARKET_VOLATILITY_CUTOFF)
     )
 
     turbulent_reversal = turbulent_base & (
-        (ret20_ma3_prior <= -0.117013)
+        (ret20_ma3_prior <= MARKET_STRESS_RET20_CUTOFF)
         | (
-            (ret20_ma3_prior > -0.117013)
+            (ret20_ma3_prior > MARKET_STRESS_RET20_CUTOFF)
             & (
                 (
-                    (close_pos_ma10_prior <= 0.520454)
-                    & (gap_ma20_prior > 0.000017)
+                    (close_pos_ma10_prior <= MARKET_CLOSE_POSITION_CUTOFF)
+                    & (gap_ma20_prior > MARKET_GAP_CUTOFF)
                 )
                 | (
-                    (close_pos_ma10_prior > 0.520454)
-                    & (median_ret_5 <= 0.018448)
+                    (close_pos_ma10_prior > MARKET_CLOSE_POSITION_CUTOFF)
+                    & (median_ret_5 <= MARKET_RET5_CUTOFF)
                 )
             )
         )

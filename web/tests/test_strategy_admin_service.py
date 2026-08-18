@@ -130,3 +130,35 @@ def test_upload_rejects_unsafe_strategy_source(admin_paths):
             _upload("unsafe.py", unsafe),
             {"strategy_name": "unsafe"},
         )
+
+
+def test_upload_rejects_strategy_module_dependencies(admin_paths):
+    dependent_source = (
+        b"from strategy_library.generated import another_strategy\n" + SAFE_STRATEGY
+    )
+
+    with pytest.raises(MaintenanceRequestError, match="策略必须自包含"):
+        strategy_admin_service.install_uploaded_strategy(
+            _upload("dependent.py", dependent_source),
+            {"strategy_name": "dependent"},
+        )
+
+
+def test_upload_rejects_project_shared_strategy_logic(admin_paths):
+    dependent_source = b"from web.library_metadata import LIBRARY_ROOT\n" + SAFE_STRATEGY
+
+    with pytest.raises(MaintenanceRequestError, match="策略必须自包含"):
+        strategy_admin_service.install_uploaded_strategy(
+            _upload("dependent.py", dependent_source),
+            {"strategy_name": "dependent"},
+        )
+
+
+def test_upload_rejects_dynamic_strategy_loading(admin_paths):
+    dependent_source = b"from importlib import import_module\n" + SAFE_STRATEGY
+
+    with pytest.raises(MaintenanceRequestError, match="策略源码校验失败"):
+        strategy_admin_service.install_uploaded_strategy(
+            _upload("dependent.py", dependent_source),
+            {"strategy_name": "dependent"},
+        )

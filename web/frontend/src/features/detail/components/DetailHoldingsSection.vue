@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import { ChevronLeft, ChevronRight, WalletCards } from '@lucide/vue'
+import { CalendarDays, ChevronLeft, ChevronRight, WalletCards } from '@lucide/vue'
 import PanelSummaryCard from '../../../components/PanelSummaryCard.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
@@ -17,23 +17,38 @@ const context = useDetailPageContext()
     id="holdings"
     class="detail-section"
     tabindex="-1"
-    aria-label="持仓暴露"
+    aria-label="历史持仓"
   >
     <DetailSectionHeader
-      title="持仓暴露"
-      description="账户快照、持仓结构与仓位变化。"
+      index="03"
+      title="历史持仓"
+      description="按交易日核对账户资产、持仓结构与当日成交。"
     >
       <template #icon><WalletCards :size="19" /></template>
     </DetailSectionHeader>
 
+    <section v-if="context.supportingDataLoading" class="panel compact-empty-panel overview-holdings-loading">
+      <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入历史持仓快照...
+    </section>
+
     <section
+      v-else-if="!context.holdingsDates.length"
+      id="holdings-current"
+      class="panel compact-empty-panel empty-state detail-page-feedback detail-subsection-anchor"
+      tabindex="-1"
+    >
+      暂无可用的历史持仓快照。
+    </section>
+
+    <section
+      v-else
       id="holdings-current"
       class="panel daily-holdings-panel detail-subsection-anchor"
       tabindex="-1"
     >
       <header class="panel-head holdings-panel-head">
         <div>
-          <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />每日持仓回看</h2>
+          <h2 class="panel-title"><WalletCards :size="17" aria-hidden="true" />历史账户快照</h2>
           <p class="panel-note">{{ context.holdingsStatusText }}</p>
         </div>
         <div class="detail-toolbar holdings-toolbar">
@@ -50,18 +65,31 @@ const context = useDetailPageContext()
               {{ option.label }}
             </button>
           </div>
-          <span class="detail-focus-date">焦点日期：{{ context.focusDate || '--' }}</span>
+          <span
+            class="detail-focus-date"
+            :class="{ 'is-latest': context.focusDate && context.focusDate === context.latestHoldingDate }"
+          >
+            {{ context.focusDate === context.latestHoldingDate ? '最新持仓日' : '历史快照' }} · {{ context.focusDate }}
+          </span>
           <select
             class="backtest-input detail-date-select"
             :value="context.focusDate"
             :disabled="!context.holdingsDates.length"
-            aria-label="焦点交易日"
+            aria-label="历史查看日期"
             @change="context.focusDate = ($event.target as HTMLSelectElement).value"
           >
             <option v-for="dateValue in context.holdingsDates" :key="dateValue" :value="dateValue">
               {{ dateValue }}
             </option>
           </select>
+          <button
+            v-if="context.latestHoldingDate && context.focusDate !== context.latestHoldingDate"
+            class="secondary-btn holdings-latest-button"
+            type="button"
+            @click="context.focusDate = context.latestHoldingDate"
+          >
+            <CalendarDays :size="15" aria-hidden="true" />回到最新
+          </button>
           <button
             class="secondary-btn icon-btn"
             type="button"
@@ -128,7 +156,7 @@ const context = useDetailPageContext()
           <h3>当日交易记录</h3>
           <span class="panel-note">默认使用逐笔成交账单，已包含风控减仓、加仓与恢复记录。</span>
         </div>
-        <div class="detail-metric-strip">
+        <div v-if="context.dailyTradeRows.length" class="detail-metric-strip">
           <PanelSummaryCard
             v-for="card in context.dailyTradeCards"
             :key="card.label"
@@ -137,6 +165,7 @@ const context = useDetailPageContext()
           />
         </div>
         <DetailDataTable
+          v-if="context.dailyTradeRows.length"
           :columns="context.dailyTradeColumns"
           :rows="context.dailyTradeRows"
           empty-text="当前焦点日没有逐笔成交记录。"
@@ -145,11 +174,14 @@ const context = useDetailPageContext()
           column-chooser
           sticky-first-column
         />
+        <div v-else class="empty-state compact-empty-state detail-page-feedback">
+          所选日期没有逐笔成交记录。
+        </div>
       </div>
 
     </section>
 
-    <div v-if="context.isResearchMode" class="detail-drilldown-stack">
+    <div v-if="context.isResearchMode && context.holdingsDates.length" class="detail-drilldown-stack">
       <CollapsiblePanel
         id="holdings-history"
         class="detail-subsection-anchor"

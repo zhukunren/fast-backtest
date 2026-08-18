@@ -103,7 +103,10 @@ function mountPage() {
         ReturnHeatmapPanel: true,
         HoldingsHeatmapPanel: true,
         TradeDistributionPanel: true,
+        CollapsiblePanel: false,
+        DetailSectionHeader: false,
         DetailOverviewSection: false,
+        DetailRulesSection: false,
         StrategyConditionTree: false,
         DetailPerformanceSection: false,
         DetailHoldingsSection: false,
@@ -112,6 +115,15 @@ function mountPage() {
       },
     },
   })
+}
+
+async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
+  const trigger = wrapper.get('#rules-conditions .collapsible-panel-trigger')
+  if (trigger.attributes('aria-expanded') !== 'true') {
+    await trigger.trigger('click')
+    await flushPromises()
+  }
+  return wrapper.get('.strategy-rules-panel')
 }
 
 beforeEach(() => {
@@ -166,6 +178,93 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('keeps one current-state overview and defers repeated detail', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.findAll('#overview')).toHaveLength(1)
+    expect(wrapper.find('.overview-current-panel').exists()).toBe(true)
+    expect(wrapper.find('.overview-holdings-panel').exists()).toBe(false)
+    expect(wrapper.find('.performance-interval-panel').exists()).toBe(false)
+    expect(wrapper.get('#rules-conditions .collapsible-panel-trigger').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(1)
+    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(2)
+
+    const navigationGroups = wrapper.findAll('.research-nav-divider').map(item => item.text())
+    expect(navigationGroups).toEqual(['核心判断', '执行核对', '研究验证'])
+    expect(wrapper.findAll('.detail-section-index').map(item => item.text())).toEqual(['01', '02', '03', '04', '05', '06'])
+
+    const navigationLabels = wrapper.findAll('.research-main-tab > span > strong').map(item => item.text())
+    expect(navigationLabels).toEqual([
+      '执行概览',
+      '策略规则',
+      '历史持仓',
+      '成交账单',
+      '交易复盘',
+      '研究分析',
+    ])
+
+    await wrapper.get('.strategy-rule-jump').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#rules-conditions .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
+
+    await wrapper.get('select[aria-label="收益观察区间"]').setValue('3m')
+    await flushPromises()
+    expect(wrapper.find('.performance-interval-panel').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('replaces source-like header logic with a compact strategy summary', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      catalog_entry: {
+        ...detail.catalog_entry,
+        buy_logic: '源码条件：市场中位成交量比 > 1.4倍；收盘位置 ≥ 62%；成交量/均量在 0.35倍至 4.5倍之间',
+        sell_logic: '源码条件：买入信号后第5个交易日到期',
+        style_label: '波动反转型',
+        portfolio_label: '3x2',
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const summary = wrapper.get('.strategy-identity-description').text()
+    expect(summary).toContain('波动反转型策略')
+    expect(summary).toContain('3x2 组合')
+    expect(summary).not.toContain('源码条件')
+    expect(summary).not.toMatch(/[≥≤<>]/)
+    expect(summary.length).toBeLessThan(100)
+    wrapper.unmount()
+  })
+
+  it('labels historical holding dates explicitly and compresses empty ledgers', async () => {
+    libraryApi.fetchLibraryHoldings.mockResolvedValueOnce({
+      dates: ['2025-01-02', '2025-01-03'],
+      holdings_by_date: {
+        '2025-01-02': [],
+        '2025-01-03': [],
+      },
+      summary_by_date: {
+        '2025-01-02': { asset: 1_010_000, cash: 1_010_000, position_value: 0, holding_count: 0 },
+        '2025-01-03': { asset: 1_020_000, cash: 1_020_000, position_value: 0, holding_count: 0 },
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('.detail-focus-date').text()).toBe('最新持仓日 · 2025-01-03')
+    await wrapper.get('select[aria-label="历史查看日期"]').setValue('2025-01-02')
+    await flushPromises()
+    expect(wrapper.get('.detail-focus-date').text()).toBe('历史快照 · 2025-01-02')
+    expect(wrapper.get('.holdings-latest-button').text()).toContain('回到最新')
+
+    expect(wrapper.find('.ledger-summary-panel').exists()).toBe(false)
+    expect(wrapper.get('#details-summary').text()).toContain('没有可用的逐笔成交或订单记录')
+    wrapper.unmount()
+  })
+
   it('shows only investor-facing buy and sell conditions', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
@@ -195,7 +294,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     const sections = panel.findAll('.investor-condition-section')
     expect(sections).toHaveLength(2)
     expect(sections.map(section => section.get('h3').text())).toEqual([
@@ -206,7 +305,7 @@ describe('StrategyDetailPage', () => {
     expect(panel.get('.investor-condition-section.is-buy').text()).toContain('只在市场择时允许开仓时考虑买入')
     expect(panel.get('.investor-condition-section.is-sell').text()).toContain('信号失效卖出')
     expect(panel.get('.investor-condition-section.is-sell').text()).toContain('组合净值降至 50.00% 或以下时清仓')
-    expect(panel.text()).toContain('策略条件说明')
+    expect(wrapper.get('#rules').text()).toContain('买入与卖出条件')
     expect(panel.text()).not.toContain('择时条件')
     expect(panel.text()).not.toContain('风控条件')
     expect(panel.text()).not.toContain('交易决策链')
@@ -240,7 +339,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     const buySection = panel.get('.investor-condition-section.is-buy')
     const sellSection = panel.get('.investor-condition-section.is-sell')
     expect(buySection.text()).toContain('RSI(4) 上穿 32')
@@ -296,7 +395,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     const buySection = panel.get('.investor-condition-section.is-buy')
     const groupTitles = buySection.findAll('.investor-condition-group h4').map(group => group.text())
     expect(groupTitles).toContain('市场环境')
@@ -373,7 +472,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     expect(panel.text()).toContain('（收盘价 - 当日最低价）÷（当日最高价 - 当日最低价）× 100%')
     expect(panel.text()).toContain('99.5%等于乘以0.995')
     expect(panel.text()).toContain('3,000以千元为单位，换算为300万元')
@@ -402,7 +501,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     const buySection = panel.get('.investor-condition-section.is-buy')
     const timingGroup = buySection.findAll('.investor-condition-group').find(group => group.text().startsWith('市场前提'))
     expect(timingGroup?.text()).toContain('按各条件中的“并且 / 或”关系判断')
@@ -429,7 +528,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     expect(panel.text()).toContain('RSI(4) 上穿 37')
     expect(panel.find('.strategy-indicators').exists()).toBe(false)
     expect(panel.text()).not.toContain('指标计算公式')
@@ -489,7 +588,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const panel = wrapper.get('.strategy-rules-panel')
+    const panel = await expandStrategyRules(wrapper)
     const buySection = panel.get('.investor-condition-section.is-buy')
     const sellSection = panel.get('.investor-condition-section.is-sell')
     expect(buySection.text()).toContain('市场前提')
@@ -540,7 +639,8 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const sellSection = wrapper.get('.investor-condition-section.is-sell')
+    const panel = await expandStrategyRules(wrapper)
+    const sellSection = panel.get('.investor-condition-section.is-sell')
     expect(sellSection.findAll('.investor-condition-group h4').map(group => group.text())).toEqual([
       '到期卖出',
       '止盈卖出',

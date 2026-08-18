@@ -36,6 +36,7 @@ import DetailLedgerSection from './components/DetailLedgerSection.vue'
 import DetailOverviewSection from './components/DetailOverviewSection.vue'
 import DetailPerformanceSection from './components/DetailPerformanceSection.vue'
 import DetailReviewSection from './components/DetailReviewSection.vue'
+import DetailRulesSection from './components/DetailRulesSection.vue'
 import {
   buildEffectiveDailyHoldings,
   buildHoldingsRowsBySlot,
@@ -159,6 +160,7 @@ interface DetailSectionNavItem {
   id: DetailSectionId
   label: string
   note: string
+  groupLabel?: string
 }
 
 interface DetailSubsectionNavItem {
@@ -698,9 +700,9 @@ interface ScrollToSectionOptions {
   intent?: SectionNavigationIntent['source'] | false
 }
 
-type DetailSectionId = 'overview' | 'performance' | 'holdings' | 'review' | 'details'
+type DetailSectionId = 'overview' | 'rules' | 'holdings' | 'details' | 'review' | 'performance'
 type DetailSubsectionId =
-  | 'overview/rules'
+  | 'rules/conditions'
   | 'performance/distribution'
   | 'performance/risk'
   | 'performance/cycles'
@@ -714,6 +716,7 @@ type DetailSubsectionId =
   | 'details/executions'
   | 'details/orders'
 type DetailPanelId =
+  | 'strategyRules'
   | 'advancedMetrics'
   | 'scoreDetails'
   | 'returnHeatmap'
@@ -728,15 +731,16 @@ type DetailViewMode = 'simple' | 'advanced'
 type DetailRangeId = '3m' | '6m' | '1y' | 'all'
 
 const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
-  { id: 'overview', label: '决策总览', note: '结论与质量' },
-  { id: 'performance', label: '收益与风险', note: '曲线与归因' },
-  { id: 'holdings', label: '持仓暴露', note: '仓位与账户' },
-  { id: 'review', label: '交易复盘', note: '信号与个股' },
-  { id: 'details', label: '成交账单', note: '流水与导出' },
+  { id: 'overview', label: '执行概览', note: '最新账户与动作', groupLabel: '核心判断' },
+  { id: 'rules', label: '策略规则', note: '买入与卖出条件' },
+  { id: 'holdings', label: '历史持仓', note: '账户与仓位快照', groupLabel: '执行核对' },
+  { id: 'details', label: '成交账单', note: '逐笔成交与订单' },
+  { id: 'review', label: '交易复盘', note: '信号与个股贡献' },
+  { id: 'performance', label: '研究分析', note: '风险、分布与归因', groupLabel: '研究验证' },
 ]
 
 const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
-  { id: 'overview/rules', sectionId: 'overview', label: '执行条件', anchorId: 'overview-rules' },
+  { id: 'rules/conditions', sectionId: 'rules', label: '买卖条件', anchorId: 'rules-conditions', expandPanels: ['strategyRules'] },
   { id: 'performance/distribution', sectionId: 'performance', label: '回撤与分布', anchorId: 'performance-distribution' },
   { id: 'performance/risk', sectionId: 'performance', label: '风险研究', anchorId: 'performance-risk', expandPanels: ['advancedMetrics'] },
   { id: 'performance/cycles', sectionId: 'performance', label: '周期与市场', anchorId: 'performance-cycles', expandPanels: ['returnHeatmap'] },
@@ -761,6 +765,7 @@ const DETAIL_RANGE_OPTIONS: ReadonlyArray<DetailRangeOption> = [
 const LEDGER_PAGE_SIZE = 50
 
 const DEFAULT_EXPANDED_PANELS: Record<DetailPanelId, boolean> = {
+  strategyRules: false,
   advancedMetrics: false,
   scoreDetails: false,
   returnHeatmap: false,
@@ -1042,35 +1047,36 @@ const overviewExposureRows = computed(() => {
     .sort((left, right) => right.weight - left.weight)
     .slice(0, 5)
 })
-const overviewTopFiveConcentration = computed(() => (
-  overviewExposureRows.value.reduce((sum, row) => sum + row.weight, 0)
-))
-const overviewExposureFacts = computed(() => [
-  { label: '当前仓位', value: formatPercent(latestPositionRatio.value) },
-  { label: '现金比例', value: formatPercent(latestCashRatio.value) },
-  { label: '持仓股票', value: `${overviewHoldingStockRows.value.length} 只` },
-  { label: 'Top 5 集中度', value: formatPercent(overviewTopFiveConcentration.value) },
-])
 const overviewExecutionFacts = computed(() => [
-  {
-    label: '最新持仓日',
-    value: latestHoldingDate.value || '-',
-    valueClass: '',
-  },
   {
     label: '总资产',
     value: formatMoney(latestHoldingsSummary.value?.asset),
     valueClass: '',
   },
   {
-    label: '浮动盈亏',
-    value: formatSignedMoney(latestHoldingsSummary.value?.unrealized_pnl),
-    valueClass: metricTrendClass(latestHoldingsSummary.value?.unrealized_pnl),
-  },
-  {
     label: '最新净值',
     value: formatPlainNumber(latestHoldingsSummary.value?.net_value, 4),
     valueClass: '',
+  },
+  {
+    label: '当前仓位',
+    value: formatPercent(latestPositionRatio.value),
+    valueClass: '',
+  },
+  {
+    label: '现金比例',
+    value: formatPercent(latestCashRatio.value),
+    valueClass: '',
+  },
+  {
+    label: '持仓股票',
+    value: `${overviewHoldingStockRows.value.length} 只`,
+    valueClass: '',
+  },
+  {
+    label: '浮动盈亏',
+    value: formatSignedMoney(latestHoldingsSummary.value?.unrealized_pnl),
+    valueClass: metricTrendClass(latestHoldingsSummary.value?.unrealized_pnl),
   },
 ])
 const overviewExecutionState = computed(() => {
@@ -1177,6 +1183,13 @@ const strategyFrequencyText = computed(() => {
 const strategyDescription = computed(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
   const buyLogic = readString(catalogEntry.buy_logic)
+  const rawSourceLike = /^源码(?:条件|规则)[:：]/.test(buyLogic) || buyLogic.length > 260
+  if (rawSourceLike) {
+    const style = readString(catalogEntry.style_label) || '规则驱动型'
+    const portfolio = readString(catalogEntry.portfolio_label) || readString(catalogEntry.position_text)
+    const portfolioText = portfolio ? `采用 ${portfolio} 组合，` : ''
+    return `${style}策略，${portfolioText}按市场环境、价格形态与成交活跃度筛选候选，并在卖出条件触发时离场。`
+  }
   const buyOverview = buyLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
   const sellLogic = readString(catalogEntry.sell_logic)
   const sellOverview = sellLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
@@ -1768,12 +1781,12 @@ const dailyTradeColumns = computed<TableColumn[]>(() => {
 const dailyTradeCards = computed(() => {
   const summary = dailyTradeSummary.value
   return [
-    { label: '记录数', value: `${summary.recordCount} 条`, valueClass: '' },
-    { label: '买入记录', value: `${summary.buyCount} 条`, valueClass: '' },
-    { label: '卖出记录', value: `${summary.sellCount} 条`, valueClass: '' },
-    { label: '风控/调仓', value: `${summary.riskCount} 条`, valueClass: summary.riskCount > 0 ? 'metric-down' : '' },
-    { label: '净资金变动', value: formatSignedMoney(summary.netCashDelta), valueClass: metricTrendClass(summary.netCashDelta) },
-    { label: '手续费+印花税', value: formatMoney(summary.totalCost), valueClass: '' },
+    { label: '当日记录', value: `${summary.recordCount} 条`, valueClass: '' },
+    { label: '当日买入', value: `${summary.buyCount} 条`, valueClass: '' },
+    { label: '当日卖出', value: `${summary.sellCount} 条`, valueClass: '' },
+    { label: '当日风控/调仓', value: `${summary.riskCount} 条`, valueClass: summary.riskCount > 0 ? 'metric-down' : '' },
+    { label: '当日净资金变动', value: formatSignedMoney(summary.netCashDelta), valueClass: metricTrendClass(summary.netCashDelta) },
+    { label: '当日手续费+印花税', value: formatMoney(summary.totalCost), valueClass: '' },
   ]
 })
 const latestSignalData = computed(() => {
@@ -2002,10 +2015,10 @@ const ledgerDateRangeText = computed(() => {
 const ledgerSummaryCards = computed(() => {
   const directions = executionRows.value.map(ledgerRowDirection)
   return [
-    { label: '逐笔成交', value: `${executionRows.value.length} 条` },
-    { label: '买入记录', value: `${directions.filter(value => value === 'buy').length} 条` },
-    { label: '卖出记录', value: `${directions.filter(value => value === 'sell').length} 条` },
-    { label: '订单流水', value: `${orderRows.value.length} 条` },
+    { label: '全周期逐笔成交', value: `${executionRows.value.length} 条` },
+    { label: '全周期买入', value: `${directions.filter(value => value === 'buy').length} 条` },
+    { label: '全周期卖出', value: `${directions.filter(value => value === 'sell').length} 条` },
+    { label: '全周期订单', value: `${orderRows.value.length} 条` },
   ]
 })
 const holdingHistoryPanelSummary = computed(() => {
@@ -2151,6 +2164,11 @@ async function openShowcaseHolding() {
   if (!showcaseHoldingTargetDate.value) return
   focusDate.value = showcaseHoldingTargetDate.value
   await scrollToSection('holdings')
+}
+
+async function openStrategyRules() {
+  setPanelExpanded('strategyRules', true)
+  await scrollToSection('rules')
 }
 
 async function openAllExecutionRecords() {
@@ -3258,7 +3276,6 @@ const detailPageContext = reactive({
   overviewExecutionFacts,
   latestSignalData,
   latestSignalCards,
-  overviewExposureFacts,
   overviewExposureRows,
   latestHoldingDate,
   activeRange,
@@ -3455,34 +3472,111 @@ provide(
         <p v-if="backtestActionMessage" class="backtest-action-note" :class="backtestActionTone" aria-live="polite">{{ backtestActionMessage }}</p>
       </header>
 
+      <aside class="workbench-sidebar" aria-label="策略详情导航">
+        <a class="workbench-brand" href="/" aria-label="返回急速回测策略库">
+          <span><Zap :size="20" fill="currentColor" aria-hidden="true" /></span>
+          <strong>急速回测</strong>
+        </a>
+
+        <a class="workbench-library-link" href="/">
+          <ArrowLeft :size="18" aria-hidden="true" />
+          <span>返回策略库</span>
+        </a>
+
+        <div class="workbench-nav-intro">
+          <span>页面目录</span>
+          <strong :title="pageTitle">{{ pageTitle }}</strong>
+        </div>
+        <nav class="research-main-tabs" aria-label="详情分区">
+          <div
+            v-for="section in DETAIL_SECTIONS"
+            :key="section.id"
+            class="research-nav-group"
+          >
+            <span v-if="section.groupLabel" class="research-nav-divider">{{ section.groupLabel }}</span>
+            <a
+              class="research-main-tab"
+              :href="`#${section.id}`"
+              :class="{ active: activeSection === section.id }"
+              :aria-current="activeSection === section.id && (!activeSubsection || compactNavigation)
+                ? 'location'
+                : undefined"
+              :aria-expanded="isResearchMode
+                && !compactNavigation
+                && detailSubsectionsForSection(section.id).length
+                ? activeSection === section.id
+                : undefined"
+              :aria-controls="isResearchMode
+                && !compactNavigation
+                && detailSubsectionsForSection(section.id).length
+                ? `detail-subnav-${section.id}`
+                : undefined"
+              @click.prevent="scrollToSection(section.id)"
+            >
+              <Activity v-if="section.id === 'overview'" :size="18" aria-hidden="true" />
+              <ListChecks v-else-if="section.id === 'rules'" :size="18" aria-hidden="true" />
+              <ChartNoAxesCombined v-else-if="section.id === 'performance'" :size="18" aria-hidden="true" />
+              <WalletCards v-else-if="section.id === 'holdings'" :size="18" aria-hidden="true" />
+              <ListChecks v-else-if="section.id === 'review'" :size="18" aria-hidden="true" />
+              <ReceiptText v-else :size="18" aria-hidden="true" />
+              <span>
+                <strong>{{ section.label }}</strong>
+                <small>{{ section.note }}</small>
+              </span>
+            </a>
+            <nav
+              v-if="isResearchMode
+                && !compactNavigation
+                && detailSubsectionsForSection(section.id).length"
+              v-show="activeSection === section.id"
+              :id="`detail-subnav-${section.id}`"
+              class="research-subnav"
+              :aria-label="`${section.label}二级导航`"
+            >
+              <a
+                v-for="subsection in detailSubsectionsForSection(section.id)"
+                :key="subsection.id"
+                class="research-subnav-link"
+                :class="{ active: activeSubsection === subsection.id }"
+                :href="`#${subsection.id}`"
+                :aria-current="activeSubsection === subsection.id ? 'location' : undefined"
+                @click.prevent="scrollToSubsection(subsection.id)"
+              >
+                {{ subsection.label }}
+              </a>
+            </nav>
+          </div>
+        </nav>
+
+        <footer class="workbench-sidebar-footer">
+          <span><i></i>{{ strategyCacheLabel }}</span>
+          <small>更新于 {{ detailCreatedDate || '-' }}</small>
+        </footer>
+      </aside>
+
       <div class="result-report">
         <div class="research-main-column main-content result-report-main">
-          <section id="overview" class="strategy-identity-band" tabindex="-1" aria-labelledby="strategy-detail-title">
-            <div class="strategy-identity-title-row">
-              <h1 id="strategy-detail-title">{{ pageTitle }}</h1>
-              <code>{{ entry.name }}</code>
-              <span class="status-pill" :class="detailStatusClass">
-                <TriangleAlert v-if="detailStatusClass === 'status-failed'" :size="14" aria-hidden="true" />
-                <Info v-else-if="detailStatusClass === 'status-no-signal' || detailStatusClass === 'status-idle'" :size="14" aria-hidden="true" />
-                <CircleCheck v-else :size="14" aria-hidden="true" />
-                {{ entry.status_label }}
-              </span>
-              <div class="detail-view-mode-control identity-view-mode-control" role="group" aria-label="详情视图模式">
-                <button
-                  v-for="option in detailViewModeOptions"
-                  :key="option.value"
-                  class="detail-view-mode-button"
-                  type="button"
-                  :class="{ active: detailViewMode === option.value }"
-                  :aria-pressed="detailViewMode === option.value"
-                  :title="`${option.label}模式`"
-                  @click="setDetailViewMode(option.value)"
-                >
-                  <Activity v-if="option.value === 'simple'" :size="14" aria-hidden="true" />
-                  <TableProperties v-else :size="14" aria-hidden="true" />
-                  {{ option.label }}
-                </button>
+          <section id="strategy-summary" class="strategy-identity-band" tabindex="-1" aria-labelledby="strategy-detail-title">
+            <div class="strategy-identity-summary-row">
+              <div class="strategy-identity-copy">
+                <div class="strategy-identity-overline">
+                  <span>策略详情</span>
+                  <code :title="entry.name">{{ entry.name }}</code>
+                </div>
+                <div class="strategy-identity-title-row">
+                  <h1 id="strategy-detail-title">{{ pageTitle }}</h1>
+                  <span class="status-pill" :class="detailStatusClass">
+                    <TriangleAlert v-if="detailStatusClass === 'status-failed'" :size="14" aria-hidden="true" />
+                    <Info v-else-if="detailStatusClass === 'status-no-signal' || detailStatusClass === 'status-idle'" :size="14" aria-hidden="true" />
+                    <CircleCheck v-else :size="14" aria-hidden="true" />
+                    {{ entry.status_label }}
+                  </span>
+                </div>
+                <p class="strategy-identity-description">{{ strategyDescription }}</p>
               </div>
+              <button class="secondary-btn strategy-rule-jump" type="button" @click="openStrategyRules">
+                <ListChecks :size="15" aria-hidden="true" />查看完整规则
+              </button>
             </div>
             <div class="strategy-identity-meta">
               <span v-for="(item, index) in strategyMetaItems" :key="item.label">
@@ -3493,7 +3587,6 @@ provide(
                 <em>{{ item.label }}</em><strong :title="item.value">{{ item.value }}</strong>
               </span>
             </div>
-            <p class="strategy-identity-description">{{ strategyDescription }}</p>
           </section>
 
           <section class="strategy-showcase-grid" aria-label="全周期净值与核心表现">
@@ -3546,83 +3639,6 @@ provide(
             </section>
           </section>
 
-          <aside class="workbench-sidebar">
-            <a class="workbench-brand" href="/" aria-label="返回急速回测策略库">
-              <span><Zap :size="20" fill="currentColor" aria-hidden="true" /></span>
-              <strong>急速回测</strong>
-            </a>
-
-            <a class="workbench-library-link" href="/">
-              <Layers :size="19" aria-hidden="true" />
-              <span>策略库</span>
-            </a>
-
-            <span class="workbench-nav-label">本地策略</span>
-            <nav class="research-main-tabs" aria-label="详情分区">
-              <div
-                v-for="section in DETAIL_SECTIONS"
-                :key="section.id"
-                class="research-nav-group"
-              >
-                <a
-                  class="research-main-tab"
-                  :href="`#${section.id}`"
-                  :class="{ active: activeSection === section.id }"
-                  :aria-current="activeSection === section.id && (!activeSubsection || compactNavigation)
-                    ? 'location'
-                    : undefined"
-                  :aria-expanded="isResearchMode
-                    && !compactNavigation
-                    && detailSubsectionsForSection(section.id).length
-                    ? activeSection === section.id
-                    : undefined"
-                  :aria-controls="isResearchMode
-                    && !compactNavigation
-                    && detailSubsectionsForSection(section.id).length
-                    ? `detail-subnav-${section.id}`
-                    : undefined"
-                  @click.prevent="scrollToSection(section.id)"
-                >
-                  <Activity v-if="section.id === 'overview'" :size="19" aria-hidden="true" />
-                  <ChartNoAxesCombined v-else-if="section.id === 'performance'" :size="19" aria-hidden="true" />
-                  <WalletCards v-else-if="section.id === 'holdings'" :size="19" aria-hidden="true" />
-                  <ListChecks v-else-if="section.id === 'review'" :size="19" aria-hidden="true" />
-                  <ReceiptText v-else :size="19" aria-hidden="true" />
-                  <span>
-                    <strong>{{ section.label }}</strong>
-                    <small>{{ section.note }}</small>
-                  </span>
-                </a>
-                <nav
-                  v-if="isResearchMode
-                    && !compactNavigation
-                    && detailSubsectionsForSection(section.id).length"
-                  v-show="activeSection === section.id"
-                  :id="`detail-subnav-${section.id}`"
-                  class="research-subnav"
-                  :aria-label="`${section.label}二级导航`"
-                >
-                  <a
-                    v-for="subsection in detailSubsectionsForSection(section.id)"
-                    :key="subsection.id"
-                    class="research-subnav-link"
-                    :class="{ active: activeSubsection === subsection.id }"
-                    :href="`#${subsection.id}`"
-                    :aria-current="activeSubsection === subsection.id ? 'location' : undefined"
-                    @click.prevent="scrollToSubsection(subsection.id)"
-                  >
-                    {{ subsection.label }}
-                  </a>
-                </nav>
-              </div>
-            </nav>
-
-            <footer class="workbench-sidebar-footer">
-              <span><i></i>{{ strategyCacheLabel }}</span>
-              <small>更新于 {{ detailCreatedDate || '-' }}</small>
-            </footer>
-          </aside>
-
           <div id="detail-workspace" class="detail-content-shell research-content-shell">
             <div v-if="coreDataWarning" class="strategy-data-notice warning" role="alert">
               <span>{{ coreDataWarning }}</span>
@@ -3647,13 +3663,15 @@ provide(
             <div class="detail-section-stack">
           <DetailOverviewSection />
 
-          <DetailPerformanceSection />
+          <DetailRulesSection />
 
           <DetailHoldingsSection />
 
+          <DetailLedgerSection />
+
           <DetailReviewSection />
 
-          <DetailLedgerSection />
+          <DetailPerformanceSection />
             </div>
           </div>
         </div>

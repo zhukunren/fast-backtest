@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 import web.library as library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
+from web.strategy_source_policy import find_strategy_dependency_issues
 from web.tools import check_strategy_library_health as health_tool
 from web.tools import strip_legacy_library_metadata as strip_legacy_meta_tool
 
@@ -90,6 +91,67 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
     assert entries[0].status == "warning"
     assert entries[0].cache_status == "invalid"
     assert entries[0].issues == ["invalid_cache"]
+
+
+def test_all_web_strategy_modules_are_self_contained():
+    library_root = ROOT / "web" / "strategy_library"
+    strategy_paths = sorted(library_root.glob("*/strategy.py"))
+    assert strategy_paths
+
+    for strategy_path in strategy_paths:
+        strategy_dir = strategy_path.parent
+        python_files = sorted(strategy_dir.rglob("*.py"))
+        assert python_files == [strategy_path], strategy_dir.name
+        source = strategy_path.read_text(encoding="utf-8")
+        assert find_strategy_dependency_issues(source) == [], strategy_dir.name
+
+
+def test_strategy_library_health_rejects_cross_strategy_dependency(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "dependent_strategy"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text(
+        "from strategy_library.generated import another_strategy\nSTRATEGY_META = {}\n",
+        encoding="utf-8",
+    )
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)
+
+    entries = health_tool.check_strategy_library_health()
+
+    assert len(entries) == 1
+    assert entries[0].status == "error"
+    assert "strategy_import:strategy_library.generated" in entries[0].issues
+
+
+def test_strategy_dependency_policy_rejects_externalized_project_logic(tmp_path):
+    project_root = tmp_path / "project"
+    shared_module = project_root / "shared_strategy_features.py"
+    shared_module.parent.mkdir(parents=True)
+    shared_module.write_text("def market_state():\n    return True\n", encoding="utf-8")
+
+    issues = find_strategy_dependency_issues(
+        "from shared_strategy_features import market_state\n",
+        project_root=project_root,
+    )
+
+    assert issues == ["non_framework_project_import:shared_strategy_features"]
+
+
+@pytest.mark.parametrize(
+    "source, expected_issue",
+    [
+        ("from .helpers import market_state\n", "relative_import"),
+        ("from importlib import import_module\n", "dynamic_import:importlib"),
+        ("runpy.run_path('other_strategy.py')\n", "dynamic_import:run_path"),
+    ],
+)
+def test_strategy_dependency_policy_rejects_indirect_loading(source, expected_issue):
+    assert expected_issue in find_strategy_dependency_issues(source)
 
 
 def test_catalog_and_health_survive_malformed_config(tmp_path, monkeypatch):
