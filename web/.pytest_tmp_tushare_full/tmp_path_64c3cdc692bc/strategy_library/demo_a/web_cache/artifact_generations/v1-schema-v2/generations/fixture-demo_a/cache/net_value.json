@@ -1,0 +1,1 @@
+{"dates": ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"], "net_value": [1.0, 1.03, 1.01, 1.06, 1.04], "benchmark_net_value": [1.0, 1.04, 1.02, 1.08, 1.01], "benchmark_label": "Demo Benchmark", "artifact_type": "net_value", "schema_version": 2}

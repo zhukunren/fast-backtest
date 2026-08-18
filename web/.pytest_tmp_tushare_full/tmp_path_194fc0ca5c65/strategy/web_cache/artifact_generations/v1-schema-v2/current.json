@@ -1,0 +1,8 @@
+{
+  "activated_at": "2026-08-18T04:10:22+00:00",
+  "artifact_type": "artifact_generation_current",
+  "generation_id": "run-b",
+  "manifest_sha256": "d939f35c16c54fd89ece2b9f8dbea2afd4e56d6d5f2ee92b29854a0b7809f4ce",
+  "protocol_version": 1,
+  "release_id": "v1-schema-v2"
+}

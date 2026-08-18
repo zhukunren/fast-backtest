@@ -7,6 +7,8 @@ from typing import Any
 
 import pandas as pd
 
+from data.tushare_client import configure_tushare_client
+
 _BENCHMARK_NAME = "创业板指"
 _BENCHMARK_DISPLAY_CODE = "399006.SZ"
 _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
@@ -78,7 +80,7 @@ def _read_benchmark_daily_from_tushare(
     except Exception as exc:
         raise RuntimeError(f"Tushare 导入失败: {exc}") from exc
 
-    pro = pro_api(token=token) if token else pro_api()
+    pro = configure_tushare_client(pro_api(token=token) if token else pro_api())
     try:
         df = pro.index_daily(
             ts_code=str(symbol_code),

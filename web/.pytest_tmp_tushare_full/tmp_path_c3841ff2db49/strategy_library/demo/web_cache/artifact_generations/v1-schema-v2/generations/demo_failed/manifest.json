@@ -1,0 +1,24 @@
+{
+  "artifact_type": "artifact_generation_manifest",
+  "artifacts": [
+    {
+      "catalog_key": "web_cache_meta",
+      "name": "cache/meta.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/meta.json",
+      "required": true,
+      "schema_version": 2,
+      "sha256": "119cd486c3b36e2d0e2d2ab22c654f95e7666d4fc408bf3758f1aa5728c872e0",
+      "size_bytes": 1044
+    }
+  ],
+  "generated_at": "2026-08-18T04:10:23+00:00",
+  "generation_id": "demo_failed",
+  "protocol_version": 1,
+  "release_id": "v1-schema-v2",
+  "summary": {
+    "artifact_count": 1,
+    "required_count": 1,
+    "size_bytes": 1044
+  }
+}

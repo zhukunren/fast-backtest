@@ -12,6 +12,7 @@ import pandas as pd
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 
 from .local_source import _get_local_data_dir
+from .tushare_client import configure_tushare_client
 
 
 ConfigLoader = Callable[[], object]
@@ -129,7 +130,7 @@ def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
         import tushare as ts
     except Exception as exc:
         raise DataSourceError(f"Tushare 未安装，无法获取股票列表: {exc}") from exc
-    pro = ts.pro_api(token) if token else ts.pro_api()
+    pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
 
     try:
         data = pro.stock_basic(

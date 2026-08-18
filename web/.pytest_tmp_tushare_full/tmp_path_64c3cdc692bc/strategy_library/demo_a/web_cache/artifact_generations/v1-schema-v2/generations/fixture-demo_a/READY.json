@@ -1,0 +1,8 @@
+{
+  "artifact_type": "artifact_generation_ready",
+  "generation_id": "fixture-demo_a",
+  "manifest_sha256": "ff7e907531f6ed4b98d1bbaea4bb11eb1e93e5d5eca30d4f5a8a136abd6bb915",
+  "protocol_version": 1,
+  "ready_at": "2026-08-18T04:10:29+00:00",
+  "release_id": "v1-schema-v2"
+}

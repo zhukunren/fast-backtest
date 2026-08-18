@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from config import apply_config_overrides, get_config, session_config_scope
+from data.tushare_client import configure_tushare_client
 from web.cache_generation import WebCacheSnapshot
 from web.library_catalog import (
     _cache_compatible_with_config,
@@ -88,7 +89,7 @@ def _read_benchmark_daily_from_tushare(
     except Exception as exc:
         raise RuntimeError(f"Tushare 导入失败: {exc}") from exc
 
-    pro = pro_api(token=token) if token else pro_api()
+    pro = configure_tushare_client(pro_api(token=token) if token else pro_api())
     try:
         df = pro.index_daily(
             ts_code=str(symbol_code),

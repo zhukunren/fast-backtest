@@ -13,6 +13,7 @@ from typing import Callable
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
+from data.tushare_client import configure_tushare_client
 
 
 ConfigLoader = Callable[[], object]
@@ -183,7 +184,7 @@ def get_trade_calendar(
         import tushare as ts
     except Exception as e:
         raise DataSourceError(f"Tushare 未安装，无法获取交易日历: {e}") from e
-    pro = ts.pro_api(token) if token else ts.pro_api()
+    pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
 
     try:
         df = pro.trade_cal(

@@ -1,0 +1,34 @@
+{
+  "artifact_type": "artifact_generation_manifest",
+  "artifacts": [
+    {
+      "catalog_key": "web_cache_meta",
+      "name": "cache/meta.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/meta.json",
+      "required": true,
+      "schema_version": 2,
+      "sha256": "4ca43471279afaf9e91edb32d7dcb93658bbe8f937d69bd6dae0da6b00123630",
+      "size_bytes": 148
+    },
+    {
+      "catalog_key": "web_cache_net_value",
+      "name": "cache/net_value.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/net_value.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "d71eb363285d7645ded3576de0b63a332c60bd7ac6aef931d48bbd6b415838a5",
+      "size_bytes": 96
+    }
+  ],
+  "generated_at": "2026-08-18T04:10:23+00:00",
+  "generation_id": "run-alpha",
+  "protocol_version": 1,
+  "release_id": "v1-schema-v2",
+  "summary": {
+    "artifact_count": 2,
+    "required_count": 1,
+    "size_bytes": 244
+  }
+}

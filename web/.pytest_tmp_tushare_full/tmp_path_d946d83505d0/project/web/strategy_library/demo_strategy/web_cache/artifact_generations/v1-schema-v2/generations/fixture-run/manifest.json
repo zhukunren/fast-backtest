@@ -1,0 +1,54 @@
+{
+  "artifact_type": "artifact_generation_manifest",
+  "artifacts": [
+    {
+      "catalog_key": "web_cache_daily_holdings",
+      "name": "cache/daily_holdings.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/daily_holdings.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "afa548dd7dc5fb834f0f49c49fba4493ed83fea4eb86519a08deef34874cff0d",
+      "size_bytes": 234
+    },
+    {
+      "catalog_key": "web_cache_meta",
+      "name": "cache/meta.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/meta.json",
+      "required": true,
+      "schema_version": 2,
+      "sha256": "2f764ae5905e4a1a897e41c14285567d832f7fce19e4e9ac4f701974cc71725d",
+      "size_bytes": 489
+    },
+    {
+      "catalog_key": "web_cache_net_value",
+      "name": "cache/net_value.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/net_value.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "4c6cb94e714c79f3d18751d46a2eb7ac6caac1b2d08e174b7a4fd50ae72c73d9",
+      "size_bytes": 221
+    },
+    {
+      "catalog_key": "web_cache_trades",
+      "name": "cache/trades.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/trades.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "0032a1eb0497d2d710a2b61b34c0eae5a2ef356452755ddabc6acee4db123057",
+      "size_bytes": 206
+    }
+  ],
+  "generated_at": "2026-08-18T04:10:24+00:00",
+  "generation_id": "fixture-run",
+  "protocol_version": 1,
+  "release_id": "v1-schema-v2",
+  "summary": {
+    "artifact_count": 4,
+    "required_count": 1,
+    "size_bytes": 1150
+  }
+}

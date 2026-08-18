@@ -1,0 +1,14 @@
+{
+  "strategy_module": "strategy.py",
+  "config": {
+    "run": {
+      "run_mode": "curve"
+    },
+    "backtest": {
+      "start_time": "20240101"
+    }
+  },
+  "result": {
+    "final_net_value": 1.2
+  }
+}

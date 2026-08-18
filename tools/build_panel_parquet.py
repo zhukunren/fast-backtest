@@ -32,6 +32,7 @@ from data.incomplete_ohlcv import (  # noqa: E402
 )
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier  # noqa: E402
+from data.tushare_client import configure_tushare_client  # noqa: E402
 
 
 DEFAULT_OUTPUT = "data/panel_cache/stock_daily.parquet"
@@ -247,7 +248,8 @@ def _get_tushare_client(cfg, *, timeout: float | None = None):
     token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
     kwargs = {"timeout": float(timeout)} if timeout is not None else {}
     try:
-        return ts.pro_api(token, **kwargs) if token else ts.pro_api(**kwargs)
+        pro = ts.pro_api(token, **kwargs) if token else ts.pro_api(**kwargs)
+        return configure_tushare_client(pro)
     except Exception as exc:
         raise DataSourceError(
             f"TuShare pro_api 初始化失败: token={'set' if bool(token) else 'missing'} err={exc}"

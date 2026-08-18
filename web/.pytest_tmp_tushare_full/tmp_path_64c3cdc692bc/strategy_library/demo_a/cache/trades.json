@@ -1,0 +1,1 @@
+{"records": [{"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "pnl": 0.04, "side": "sell"}, {"trade_date": "2024-01-05", "stock_code": "BBB.SZ", "pnl": -0.02, "side": "sell"}], "execution_records": [{"日期": "2024-01-03", "股票代码": "AAA.SZ", "方向": "卖出", "来源": "策略"}, {"日期": "2024-01-05", "股票代码": "BBB.SZ", "方向": "卖出", "来源": "风控"}]}

@@ -32,6 +32,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from config import get_config  # noqa: E402
+from data.tushare_client import configure_tushare_client  # noqa: E402
 from tools import update_data_runner as _update_runner  # noqa: E402
 from tools.update_runner_facade import install_runner_facade  # noqa: E402
 
@@ -145,7 +146,7 @@ class _TsTokenCallError(Exception):
 class _TsTokenPool:
     def __init__(self, tokens: list[str], per_token_concurrency: int, cooldown_seconds: int = 60):
         self.tokens = tokens
-        self.pros = [ts.pro_api(t) for t in tokens]
+        self.pros = [configure_tushare_client(ts.pro_api(t)) for t in tokens]
         self.sems = [Semaphore(max(1, int(per_token_concurrency))) for _ in tokens]
         self.cooldown_until = [0.0 for _ in tokens]
         self.cooldown_seconds = int(cooldown_seconds)

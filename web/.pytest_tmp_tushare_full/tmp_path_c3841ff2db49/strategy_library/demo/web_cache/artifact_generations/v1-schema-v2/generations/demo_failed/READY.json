@@ -1,0 +1,8 @@
+{
+  "artifact_type": "artifact_generation_ready",
+  "generation_id": "demo_failed",
+  "manifest_sha256": "f45c9b2499b33e6964490d16d0dc849c618922409bdaa8f0df5cf0cc19c38851",
+  "protocol_version": 1,
+  "ready_at": "2026-08-18T04:10:23+00:00",
+  "release_id": "v1-schema-v2"
+}

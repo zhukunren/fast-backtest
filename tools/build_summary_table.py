@@ -35,6 +35,7 @@ from data.mysql_support import (  # noqa: E402
     _mysql_credentials_match,
     _quote_sql_identifier,
 )
+from data.tushare_client import configure_tushare_client  # noqa: E402
 
 
 DEFAULT_TARGET_TABLE = "stock_daily_all"
@@ -224,7 +225,7 @@ def _load_tushare_stock_basic(*, cfg) -> dict[str, Mapping[str, object]]:
 
     token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
     try:
-        pro = ts.pro_api(token) if token else ts.pro_api()
+        pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
         data = pro.stock_basic(
             exchange="",
             list_status="L",

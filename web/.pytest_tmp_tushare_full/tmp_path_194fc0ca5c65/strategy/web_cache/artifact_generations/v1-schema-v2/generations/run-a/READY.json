@@ -1,0 +1,8 @@
+{
+  "artifact_type": "artifact_generation_ready",
+  "generation_id": "run-a",
+  "manifest_sha256": "34e2d862478d5e819718ef6dbaa0598acacfcc07332f5aebee5ad6e3c1f70428",
+  "protocol_version": 1,
+  "ready_at": "2026-08-18T04:10:22+00:00",
+  "release_id": "v1-schema-v2"
+}

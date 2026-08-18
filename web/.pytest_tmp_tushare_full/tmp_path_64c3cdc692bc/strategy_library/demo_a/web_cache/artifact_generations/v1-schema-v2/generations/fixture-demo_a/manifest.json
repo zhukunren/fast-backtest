@@ -1,0 +1,64 @@
+{
+  "artifact_type": "artifact_generation_manifest",
+  "artifacts": [
+    {
+      "catalog_key": "web_cache_daily_holdings",
+      "name": "cache/daily_holdings.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/daily_holdings.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "e318732225e02f87ae6416a612d037db98f025c58f120af645d863c2be57b511",
+      "size_bytes": 572
+    },
+    {
+      "catalog_key": "web_cache_meta",
+      "name": "cache/meta.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/meta.json",
+      "required": true,
+      "schema_version": 2,
+      "sha256": "428808cdf97608a0f888151e349df96ea61d7e46c40292814b6b97479b5aecd0",
+      "size_bytes": 262
+    },
+    {
+      "catalog_key": "web_cache_net_value",
+      "name": "cache/net_value.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/net_value.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "c8f634d3eda572a56572c5eaf9b9b13ec92dcacc46c3d26e60a17761fbd57cac",
+      "size_bytes": 267
+    },
+    {
+      "catalog_key": "web_cache_position_changes",
+      "name": "cache/position_changes.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/position_changes.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "dfc719feb4f9d5fbbad804e7d12a0374a0777c22e1673d5f81024be05c2dfdfe",
+      "size_bytes": 119
+    },
+    {
+      "catalog_key": "web_cache_trades",
+      "name": "cache/trades.json",
+      "owner": "web.strategy_library",
+      "relative_path": "cache/trades.json",
+      "required": false,
+      "schema_version": 2,
+      "sha256": "2b70578d66e5a2a5e8452e307457f5fba53861818869e82d9093e92357f421b4",
+      "size_bytes": 435
+    }
+  ],
+  "generated_at": "2026-08-18T04:10:29+00:00",
+  "generation_id": "fixture-demo_a",
+  "protocol_version": 1,
+  "release_id": "v1-schema-v2",
+  "summary": {
+    "artifact_count": 5,
+    "required_count": 1,
+    "size_bytes": 1655
+  }
+}
