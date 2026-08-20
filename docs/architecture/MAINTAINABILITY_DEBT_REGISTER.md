@@ -1,7 +1,7 @@
 # Maintainability Debt Register
 
 Status: active
-Last verified: 2026-08-07
+Last verified: 2026-08-20
 
 本登记只保存当前预算、下一优先级和重开规则。已完成的清债流水由 Git 保存；当前结构事实
 见 `CURRENT_ARCHITECTURE.md`，最终证据恢复协议见
@@ -13,8 +13,8 @@ Last verified: 2026-08-07
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 40 个 / 32,275 行 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
-| 复杂度 15 存量 | 29 个 / excess 97 / max 23 | 精确棘轮，只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 48 个 / 36,603 行 | 2026-08-20 删除 Agent/OpenClaw/MCP、backtest/tools 兼容面与更新 runner facade 后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 40 个 / excess 139 / max 26 | 2026-08-20 删除 Agent/OpenClaw/MCP 兼容面后的精确基线；只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -66,14 +66,13 @@ source/snapshot 保持原样，`codex_focus_medium_frontier_ge2` Web 快照同�
 source；5 个 Web-only 策略与 admin uploads 明确不受管理。发布器为 491 行，500 行、复杂度和
 运行时模块棘轮均未变化。
 
-`WP-42` 保留 callable 的 Agent/OpenClaw/MCP 兼容入口，并以不可变中央元数据记录 owner、since、
-复核/到期日期和 canonical replacements；既有 `status` / `phase` 不变。CLI、tool、workflow 与
-HTTP route 集合精确冻结，受 Git 跟踪的全部非测试 Python 不得新增静态或 literal dynamic
-兼容导入。该包未增加兼容能力，500 行、复杂度和运行时模块棘轮均未变化。
+`WP-42` 的 Agent/OpenClaw/MCP 兼容入口已在本轮破坏性清债中删除；旧 CLI、tool、workflow、HTTP
+route、协议文档和专用合同测试不再属于活动源码面。研究注册表直接归属 `core.experiment_registry`，
+不再通过 integration wrapper 暴露第二套实现。
 
 `WP-43` 为 immutable full-gate 报告增加 opt-in `--require-topn-slice` 校验；启用后缺失
 `topn_slice` 的报告不能成为证据。`grouped_coverage_audit`、`v1_progressive_type_check` 和
-`strategy_snapshot_publication` 已属于 required steps，不重复执行第二套门禁。最终候选仍必须满足
+canonical Web source 合同已由 workspace tests 覆盖，不重复执行第二套发布门禁。最终候选仍必须满足
 同一 full SHA、起止 clean、identity stable、Web build 与成对 TopN gate/report 校验。validator
 还会严格核对 canonical step 顺序、command、cwd 和整数返回码；portable schema-v2 报告以
 Python 可执行文件摘要、`gate-tmp://` 和 `repo://` 消除宿主路径，TopN summary 必须绑定固定日期、
@@ -119,11 +118,20 @@ statement/branch 计数向下截断，未降低任何旧门槛。
 `data.incomplete_ohlcv` 收口三处不完整必需 OHLCV 处理，并把确定性诊断写入 DataFrame attrs、日志和
 panel manifest；强制 TopN 行数完整；Web development 固定关闭 reloader，production 线程数通过
 `WEB_THREADS` 在 1 至 64 间显式配置，默认 4。
-benchmark 财务摘要和 Web 健康回归拆分后，当前受控 500 行存量为 `40 / 32,275`，复杂度为
+benchmark 财务摘要和 Web 健康回归拆分后，旧基线曾为 `40 / 32,275`，复杂度为
 `29 / excess 97 / max 23`，硬红线仍为零。
 
-同日完成旧策略能力的破坏性迁移收口：活动清单为 `49` 个运行模块（`47 panel / 1 single /
-1 fixed_rebalance`）和 `21` 个 Web 策略；删除 `_add_features()`、
+2026-08-20 的完整工作区清债在不扩大 scope 或豁免的前提下重新计算当前精确基线：交易与持仓
+摘要投影、Web 缓存发布、artifact generation prune、benchmark 输入、output GC 与 generation 管理测试
+迁入独立的低于 500 行 owner 后，随后删除 Agent/OpenClaw/MCP 及 backtest/tools 兼容面，500 行存量降至
+`48 / 36,603`，复杂度 15 存量降至 `40 / excess 139 / max 26`，硬红线仍为零。
+严格净值 generation 合同的日期/序列校验拆成独立 owner，直接减少复杂度存量；删除公共包、Web facade、
+旧 reader 与策略语义描述路径后，受控文件集合只允许继续下降。该基线不是兼容容错，后续提交不得提高
+任一数值，且 Codex 策略生产豁免仍仅由 scope 明确列出的路径决定；刷新时必须同步本登记、工具常量和
+可复现审计输出。
+
+同日完成旧策略能力的破坏性迁移收口：活动清单为 `69` 个运行模块（`67 panel / 1 single /
+1 fixed_rebalance`）和 `27` 个 Web 策略；删除 `_add_features()`、
 `_add_market_source_features()` 兼容别名及信号阶段特征回退，明确股票内 feature、框架 market
 rank/aggregate/cross-section、raw signal 三阶段所有权。策略不再自行写最终信号、next-open 或
 `next_up_limit_ok`。静态 retirement gate 和逐策略顺序/隔离/prefix-causality 测试锁定该合同；有效
@@ -156,8 +164,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划、无新增数据源质量改进计划和
 `V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` 均已完成，不恢复为活动计划。其最初只覆盖 7 个
-manifest 产品的窄范围，后续 2026-08-07 独立迁移已把合同扩展并验证到全部 21 个活动 Web 策略和全部
-49 个活动 V1 运行模块。
+manifest 产品的窄范围，后续独立迁移已把合同扩展并验证到全部 27 个活动 Web 策略和全部
+69 个活动 V1 运行模块。
 
 当前未实现的策略能力不是旧版迁移缺口：PIT/reference 只有程序化 provider 可运行；
 `position_policy`、`portfolio_construction` 和策略 `build_target_weights` 仍仅有 schema/校验能力，标准

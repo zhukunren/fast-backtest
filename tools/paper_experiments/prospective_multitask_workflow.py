@@ -28,9 +28,6 @@ DEFAULT_PROTOCOL = (
     / "paper_experiments"
     / "protocol_prospective_multitask_workflow_20260814.json"
 )
-DEFAULT_EVIDENCE_ROOT = (
-    ROOT / "output" / "paper_experiments" / "prospective_multitask_workflow_20260814"
-)
 DEFAULT_AMENDMENT = (
     ROOT
     / "tools"
@@ -605,7 +602,12 @@ def audit_evidence(evidence_root: Path) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--protocol", type=Path, default=DEFAULT_PROTOCOL)
-    parser.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE_ROOT)
+    parser.add_argument(
+        "--evidence-root",
+        type=Path,
+        required=True,
+        help="Required evidence directory; no implicit output/paper_experiments path is used.",
+    )
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("freeze")
     amend_parser = subparsers.add_parser("amend")

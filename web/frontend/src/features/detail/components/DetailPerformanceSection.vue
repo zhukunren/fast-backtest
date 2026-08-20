@@ -157,15 +157,22 @@ const context = useDetailPageContext()
       class="detail-primary-grid performance-secondary-grid detail-subsection-anchor"
       tabindex="-1"
     >
-      <DrawdownChartPanel
-        :data="context.visibleNetValue"
-        :baseline-value="context.activeRange === 'all' ? 1 : null"
-      />
+      <template v-if="context.performanceChartsActivated && context.fullTradesLoaded">
+        <DrawdownChartPanel
+          :data="context.visibleNetValue"
+          :baseline-value="context.activeRange === 'all' ? 1 : null"
+        />
 
-      <TradeDistributionPanel
-        :trades="context.visibleTradeRecordsForDistribution"
-        title="交易分布"
-      />
+        <TradeDistributionPanel
+          :trades="context.visibleTradeRecordsForDistribution"
+          title="交易分布"
+        />
+      </template>
+      <template v-else>
+        <section v-for="index in 2" :key="index" class="panel overview-holdings-loading" aria-hidden="true">
+          <span class="strategy-data-spinner"></span>
+        </section>
+      </template>
     </div>
 
     <div v-if="context.isResearchMode" class="detail-drilldown-stack">

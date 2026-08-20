@@ -35,7 +35,11 @@ from data.mysql_support import (  # noqa: E402
     _mysql_credentials_match,
     _quote_sql_identifier,
 )
-from data.tushare_client import configure_tushare_client  # noqa: E402
+from data.tushare_client import (  # noqa: E402
+    create_tushare_client,
+    redact_tushare_error,
+    resolve_required_tushare_token,
+)
 
 
 DEFAULT_TARGET_TABLE = "stock_daily_all"
@@ -218,24 +222,20 @@ def _normalize_tushare_stock_basic_frame(df: pd.DataFrame) -> dict[str, Mapping[
 
 
 def _load_tushare_stock_basic(*, cfg) -> dict[str, Mapping[str, object]]:
+    token = resolve_required_tushare_token(cfg=cfg)
     try:
-        import tushare as ts
-    except Exception as exc:
-        raise DataSourceError(f"tushare 未安装，无法在线获取股票列表: {exc}") from exc
-
-    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
-    try:
-        pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
+        pro = create_tushare_client(token)
         data = pro.stock_basic(
             exchange="",
             list_status="L",
             fields=TUSHARE_STOCK_BASIC_FIELDS,
         )
     except Exception as exc:
+        message = redact_tushare_error(exc, token=token)
         raise DataSourceError(
             "TuShare stock_basic 获取失败: "
-            f"token={'set' if bool(token) else 'missing'} err={exc}"
-        ) from exc
+            f"token=set err={message}"
+        ) from None
     return _normalize_tushare_stock_basic_frame(data)
 
 

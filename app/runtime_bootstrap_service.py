@@ -25,7 +25,9 @@ from .session_metadata import write_failed_metadata
 def _build_runtime_layout(cfg: AppConfig, *, run_id: str) -> tuple[Path, Path, Path]:
     output_root = Path(cfg.paths.signal_data).parent
     run_meta_dir = output_root / "run_meta"
-    log_path = output_root / "logs" / f"backtest_{run_id}.log"
+    # Run logs are evidence and must not share the retention-managed
+    # operational log namespace.
+    log_path = run_meta_dir / f"backtest_{run_id}.log"
     return output_root, run_meta_dir, log_path
 
 
@@ -124,7 +126,7 @@ class RuntimeBootstrapService:
     ) -> RuntimeContext:
         run_id = create_run_id()
         output_root, run_meta_dir, log_path = _build_runtime_layout(cfg, run_id=run_id)
-        logger = get_run_logger(run_id, output_root / "logs")
+        logger = get_run_logger(run_id, log_path.parent)
         try:
             event_logger = JsonlRunEventLogger(
                 path=default_run_events_path(run_meta_dir, run_id=run_id),

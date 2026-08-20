@@ -14,13 +14,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import psutil
 
 if __package__:
+    from . import benchmark_v1_input_contracts as input_contracts
     from .benchmark_v1_financial_digest import (
         BenchmarkError,
-        _case_config_hash,
         _json_safe,
         _read_json,
         _write_json,
@@ -29,9 +28,9 @@ if __package__:
         write_financial_snapshot,
     )
 else:
+    import benchmark_v1_input_contracts as input_contracts
     from benchmark_v1_financial_digest import (
         BenchmarkError,
-        _case_config_hash,
         _json_safe,
         _read_json,
         _write_json,
@@ -42,8 +41,9 @@ else:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SPEC = ROOT / "tools" / "benchmarks" / "v1_panel_native" / "spec.json"
-BENCHMARK_SCHEMA_VERSION = 1
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 BOOTSTRAP_SEED = 20260805
 RSS_POLL_INTERVAL_SEC = 0.01
 FIXED_ENV_KEYS = (
@@ -79,273 +79,6 @@ def financial_stages_from_result(
     else:
         stages["payload"] = payload
     return stages
-
-
-def _spec_path(raw: object) -> Path:
-    path = Path(str(raw or DEFAULT_SPEC))
-    return path if path.is_absolute() else ROOT / path
-
-
-def _resolve_input_path(spec_path: Path, raw: object) -> Path:
-    path = Path(str(raw))
-    return path if path.is_absolute() else spec_path.parent / path
-
-
-def _verify_declared_inputs(
-    spec_path: Path,
-    inputs: Mapping[str, object],
-    *,
-    panel_path_override: Path | None,
-) -> tuple[dict[str, object], list[str]]:
-    checked: dict[str, object] = {}
-    errors: list[str] = []
-    for name in sorted(inputs, key=str.casefold):
-        record = inputs[name]
-        if not isinstance(record, dict) or "path" not in record or "sha256" not in record:
-            errors.append(f"input {name!r} must declare path and sha256")
-            continue
-        path = _resolve_input_path(spec_path, record["path"])
-        if name == "panel" and panel_path_override is not None:
-            path = Path(panel_path_override).resolve()
-        if not path.is_file():
-            errors.append(f"input {name!r} is missing: {path}")
-            continue
-        actual = sha256_file(path)
-        expected = str(record.get("sha256") or "").casefold()
-        if actual != expected:
-            errors.append(f"input {name!r} hash mismatch: expected={expected} actual={actual}")
-        checked[name] = {
-            "path": str(path),
-            "sha256": actual,
-            "size_bytes": path.stat().st_size,
-        }
-    return checked, errors
-
-
-def _verify_universe_manifest(
-    spec_path: Path,
-    inputs: Mapping[str, object],
-) -> list[str]:
-    universe_record = inputs.get("universe")
-    if not isinstance(universe_record, dict) or "path" not in universe_record:
-        return []
-    universe_path = _resolve_input_path(spec_path, universe_record["path"])
-    if not universe_path.is_file():
-        return []
-    codes = [
-        line.strip()
-        for line in universe_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    errors: list[str] = []
-    if codes != sorted(codes, key=str.casefold):
-        errors.append("universe manifest is not sorted by str.casefold")
-    if len(codes) != len(set(codes)):
-        errors.append("universe manifest contains duplicates")
-    expected_count = int(universe_record.get("row_count", 0))
-    if len(codes) != expected_count:
-        errors.append(
-            f"universe row_count mismatch: expected={expected_count} actual={len(codes)}"
-        )
-    return errors
-
-
-def _verify_case(case: Mapping[str, object]) -> tuple[str, list[str]]:
-    case_id = str(case.get("id") or "")
-    errors: list[str] = []
-    expected_config_hash = str(case.get("config_sha256") or "")
-    actual_config_hash = _case_config_hash(case)
-    if expected_config_hash != actual_config_hash:
-        errors.append(
-            f"case {case_id} config hash mismatch: "
-            f"expected={expected_config_hash} actual={actual_config_hash}"
-        )
-    strategy_path_raw = case.get("strategy_path")
-    if not strategy_path_raw:
-        return case_id, errors
-    strategy_path = (ROOT / str(strategy_path_raw)).resolve()
-    if not strategy_path.is_file():
-        errors.append(f"case {case_id} strategy source is missing: {strategy_path}")
-        return case_id, errors
-    actual_strategy_hash = sha256_file(strategy_path)
-    expected_strategy_hash = str(case.get("strategy_sha256") or "")
-    if actual_strategy_hash != expected_strategy_hash:
-        errors.append(
-            f"case {case_id} strategy hash mismatch: expected={expected_strategy_hash} "
-            f"actual={actual_strategy_hash}"
-        )
-    return case_id, errors
-
-
-def _verify_cases(value: object) -> list[str]:
-    if not isinstance(value, list) or not value:
-        return ["spec.cases must be a non-empty list"]
-    case_ids: list[str] = []
-    errors: list[str] = []
-    for case in value:
-        if not isinstance(case, dict):
-            errors.append("case record must be an object")
-            continue
-        case_id, case_errors = _verify_case(case)
-        case_ids.append(case_id)
-        errors.extend(case_errors)
-    if case_ids != sorted(case_ids, key=str.casefold) or len(case_ids) != len(set(case_ids)):
-        errors.append("case ids must be unique and sorted")
-    return errors
-
-
-def _verify_dependencies(value: object) -> list[str]:
-    if not isinstance(value, dict):
-        return ["spec.dependencies must be an object"]
-    actual_dependencies = _dependency_versions()
-    errors: list[str] = []
-    for name in sorted(value, key=str.casefold):
-        expected = str(value[name])
-        actual = str(actual_dependencies.get(name, "unavailable"))
-        if expected != actual:
-            errors.append(
-                f"dependency version mismatch for {name}: expected={expected} actual={actual}"
-            )
-    return errors
-
-
-def verify_inputs(spec_path: Path, *, panel_path_override: Path | None = None) -> dict[str, object]:
-    spec_path = Path(spec_path).resolve()
-    spec = _read_json(spec_path)
-    errors: list[str] = []
-    if int(spec.get("schema_version", 0)) != BENCHMARK_SCHEMA_VERSION:
-        errors.append(f"unsupported spec schema_version={spec.get('schema_version')!r}")
-    inputs = spec.get("inputs")
-    if not isinstance(inputs, dict):
-        raise BenchmarkError("spec.inputs must be an object")
-    checked, input_errors = _verify_declared_inputs(
-        spec_path,
-        inputs,
-        panel_path_override=panel_path_override,
-    )
-    errors.extend(input_errors)
-    errors.extend(_verify_universe_manifest(spec_path, inputs))
-    errors.extend(_verify_cases(spec.get("cases")))
-    errors.extend(_verify_dependencies(spec.get("dependencies")))
-
-    return {
-        "ok": not errors,
-        "spec": str(spec_path),
-        "spec_sha256": sha256_file(spec_path),
-        "checked_inputs": checked,
-        "errors": errors,
-    }
-
-
-def _dependency_versions() -> dict[str, str]:
-    versions = {
-        "python": platform.python_version(),
-        "numpy": np.__version__,
-        "pandas": pd.__version__,
-        "psutil": psutil.__version__,
-    }
-    try:
-        import pyarrow
-
-        versions["pyarrow"] = pyarrow.__version__
-    except ImportError:
-        versions["pyarrow"] = "unavailable"
-    try:
-        import numba
-
-        versions["numba"] = numba.__version__
-    except ImportError:
-        versions["numba"] = "unavailable"
-    return versions
-
-
-def materialize_inputs(
-    spec_path: Path,
-    *,
-    source_compiled_plan: Path,
-    panel_path: Path,
-) -> dict[str, object]:
-    spec_path = Path(spec_path).resolve()
-    spec = _read_json(spec_path)
-    source = _read_json(Path(source_compiled_plan))
-    universe = source.get("universe")
-    if not isinstance(universe, dict) or not isinstance(universe.get("stock_code_list"), list):
-        raise BenchmarkError("compiled plan does not contain universe.stock_code_list")
-    codes = sorted({str(code).strip().upper() for code in universe["stock_code_list"] if str(code).strip()}, key=str.casefold)
-    expected_count = int(spec.get("universe_count", 1952))
-    if len(codes) != expected_count:
-        raise BenchmarkError(f"compiled plan universe count mismatch: expected={expected_count} actual={len(codes)}")
-
-    inputs = spec.get("inputs")
-    if not isinstance(inputs, dict):
-        raise BenchmarkError("spec.inputs must be an object")
-    universe_path = _resolve_input_path(spec_path, inputs["universe"]["path"])
-    calendar_path = _resolve_input_path(spec_path, inputs["trade_calendar"]["path"])
-    board_path = _resolve_input_path(spec_path, inputs["industry_board"]["path"])
-    universe_path.parent.mkdir(parents=True, exist_ok=True)
-    universe_path.write_text("\n".join(codes) + "\n", encoding="utf-8", newline="\n")
-
-    panel_path = Path(panel_path).resolve()
-    dates = pd.read_parquet(panel_path, columns=["trade_date"])["trade_date"]
-    dates = pd.to_datetime(dates, errors="raise").dt.normalize()
-    start = pd.Timestamp("2021-01-04")
-    end = pd.Timestamp("2026-06-23")
-    calendar = pd.DataFrame(
-        {"trade_date": sorted(dates.loc[dates.between(start, end)].drop_duplicates().tolist())}
-    )
-    calendar.to_parquet(calendar_path, index=False, engine="pyarrow")
-    industry_board = pd.DataFrame(
-        {
-            "stock_code": pd.Series([], dtype="string"),
-            "board_code": pd.Series([], dtype="string"),
-            "effective_from": pd.Series([], dtype="datetime64[ns]"),
-            "effective_to": pd.Series([], dtype="datetime64[ns]"),
-        }
-    )
-    industry_board.to_parquet(board_path, index=False, engine="pyarrow")
-
-    panel_record = inputs.get("panel")
-    if not isinstance(panel_record, dict):
-        raise BenchmarkError("spec.inputs.panel must be an object")
-    panel_record["path"] = os.path.relpath(panel_path, spec_path.parent).replace("\\", "/")
-    panel_record["sha256"] = sha256_file(panel_path)
-    manifest_path = panel_path.with_suffix(".manifest.json")
-    manifest_record = inputs.get("panel_manifest")
-    if not isinstance(manifest_record, dict):
-        raise BenchmarkError("spec.inputs.panel_manifest must be an object")
-    manifest_record["path"] = os.path.relpath(manifest_path, spec_path.parent).replace("\\", "/")
-    manifest_record["sha256"] = sha256_file(manifest_path)
-    for name, path, row_count in (
-        ("universe", universe_path, len(codes)),
-        ("trade_calendar", calendar_path, len(calendar)),
-        ("industry_board", board_path, len(industry_board)),
-    ):
-        record = inputs[name]
-        record["sha256"] = sha256_file(path)
-        record["row_count"] = row_count
-    spec["dependencies"] = _dependency_versions()
-    spec["source_provenance"] = {
-        "compiled_plan": os.path.relpath(Path(source_compiled_plan).resolve(), ROOT).replace("\\", "/"),
-        "compiled_plan_sha256": sha256_file(Path(source_compiled_plan)),
-        "run_id": source.get("run_id"),
-    }
-    cases = spec.get("cases")
-    if not isinstance(cases, list):
-        raise BenchmarkError("spec.cases must be a list")
-    for case in cases:
-        if not isinstance(case, dict):
-            continue
-        strategy_path = ROOT / str(case["strategy_path"])
-        case["strategy_sha256"] = sha256_file(strategy_path)
-        case["config_sha256"] = _case_config_hash(case)
-    _write_json(spec_path, spec)
-    report = verify_inputs(spec_path, panel_path_override=panel_path)
-    report["materialized"] = {
-        "universe_count": len(codes),
-        "calendar_rows": len(calendar),
-        "industry_board_rows": len(industry_board),
-    }
-    return report
 
 
 def _git(args: Sequence[str], *, repo_root: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -400,7 +133,7 @@ def environment_identity() -> dict[str, object]:
         "cpu_physical": psutil.cpu_count(logical=False),
         "cpu_logical": psutil.cpu_count(logical=True),
         "memory_bytes": int(psutil.virtual_memory().total),
-        "dependencies": _dependency_versions(),
+        "dependencies": input_contracts._dependency_versions(),
         "environment": {key: os.environ.get(key) for key in FIXED_ENV_KEYS},
     }
 
@@ -576,7 +309,7 @@ def _worker_run(args: argparse.Namespace) -> dict[str, object]:
     panel_path = Path(args.panel_path).resolve()
 
     if str(case["id"]) == "P0":
-        from tests_support.offline_smoke_support import run_offline_smoke_backtest
+        from app.offline_smoke_service import run_offline_smoke_backtest
 
         marker.write_text("running", encoding="ascii")
         cpu_started = time.process_time()
@@ -596,7 +329,10 @@ def _worker_run(args: argparse.Namespace) -> dict[str, object]:
             _build_case_overrides(case, panel_path=panel_path, output_dir=output_dir / "artifacts"),
         )
         universe_record = spec["inputs"]["universe"]  # type: ignore[index]
-        universe_path = _resolve_input_path(spec_path, universe_record["path"])
+        universe_path = input_contracts._resolve_input_path(
+            spec_path,
+            universe_record["path"],
+        )
         stock_codes = tuple(
             line.strip()
             for line in universe_path.read_text(encoding="utf-8").splitlines()
@@ -657,7 +393,7 @@ def _worker_run(args: argparse.Namespace) -> dict[str, object]:
         "process_cpu_sec": float(process_cpu_sec),
     }
     payload = {
-        "schema_version": BENCHMARK_SCHEMA_VERSION,
+        "schema_version": input_contracts.BENCHMARK_SCHEMA_VERSION,
         "case": case["id"],
         "measurement": measurement,
         "stage_timings_sec": timings,
@@ -710,7 +446,7 @@ def _candidate_report(
                 digest_checks.append(compare_financial_snapshots(first_manifest, manifest))
     valid = all(bool(check["equal"]) for check in digest_checks)
     return {
-        "schema_version": BENCHMARK_SCHEMA_VERSION,
+        "schema_version": input_contracts.BENCHMARK_SCHEMA_VERSION,
         "mode": "candidate",
         "formal_eligible": False,
         "acceptance_status": "candidate_only_dirty_worktree" if identity["dirty"] else "candidate_only",
@@ -881,7 +617,7 @@ def _paired_report(
     digest_equal = all(bool(check["equal"]) for check in digest_checks)
     performance = _paired_summary(pairs) if digest_equal else None
     return {
-        "schema_version": BENCHMARK_SCHEMA_VERSION,
+        "schema_version": input_contracts.BENCHMARK_SCHEMA_VERSION,
         "mode": "formal_paired_ab",
         "formal_eligible": True,
         "valid": digest_equal,
@@ -904,20 +640,23 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     verify = subparsers.add_parser("verify-inputs", help="Verify every fixed input and source hash.")
-    verify.add_argument("--spec", default=str(DEFAULT_SPEC))
+    verify.add_argument("--spec", default=str(input_contracts.DEFAULT_SPEC))
     verify.add_argument("--panel-path", default="")
 
-    materialize = subparsers.add_parser("materialize-inputs", help="Materialize the fixed S0 manifests.")
-    materialize.add_argument("--spec", default=str(DEFAULT_SPEC))
-    materialize.add_argument("--source-compiled-plan", required=True)
-    materialize.add_argument("--panel-path", required=True)
+    freeze = subparsers.add_parser(
+        "freeze-inputs",
+        help="Explicitly freeze inputs and update the versioned S0 benchmark spec.",
+    )
+    freeze.add_argument("--spec", default=str(input_contracts.DEFAULT_SPEC))
+    freeze.add_argument("--source-compiled-plan", required=True)
+    freeze.add_argument("--panel-path", required=True)
 
     compare = subparsers.add_parser("compare-digests", help="Compare two canonical digest snapshots.")
     compare.add_argument("--baseline", required=True)
     compare.add_argument("--candidate", required=True)
 
     candidate = subparsers.add_parser("candidate", help="Run local candidate-only samples.")
-    candidate.add_argument("--spec", default=str(DEFAULT_SPEC))
+    candidate.add_argument("--spec", default=str(input_contracts.DEFAULT_SPEC))
     candidate.add_argument("--repo-root", default=str(ROOT))
     candidate.add_argument("--panel-path", default="")
     candidate.add_argument("--cases", default="P0")
@@ -927,7 +666,7 @@ def _parser() -> argparse.ArgumentParser:
     candidate.add_argument("--json-out", default="")
 
     paired = subparsers.add_parser("paired", help="Run the formal clean-worktree paired A/B protocol.")
-    paired.add_argument("--spec", default=str(DEFAULT_SPEC))
+    paired.add_argument("--spec", default=str(input_contracts.DEFAULT_SPEC))
     paired.add_argument("--baseline-worktree", required=True)
     paired.add_argument("--candidate-worktree", required=True)
     paired.add_argument("--panel-path", default="")
@@ -953,16 +692,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "verify-inputs":
-            spec_path = _spec_path(args.spec)
-            report = verify_inputs(
+            spec_path = input_contracts._spec_path(args.spec)
+            report = input_contracts.verify_inputs(
                 spec_path,
                 panel_path_override=Path(args.panel_path).resolve() if args.panel_path else None,
             )
             print(json.dumps(_json_safe(report), ensure_ascii=True, sort_keys=True))
             return 0 if report["ok"] else 1
-        if args.command == "materialize-inputs":
-            report = materialize_inputs(
-                _spec_path(args.spec),
+        if args.command == "freeze-inputs":
+            report = input_contracts.freeze_inputs(
+                input_contracts._spec_path(args.spec),
                 source_compiled_plan=Path(args.source_compiled_plan),
                 panel_path=Path(args.panel_path),
             )
@@ -976,15 +715,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             _worker_run(args)
             return 0
 
-        spec_path = _spec_path(args.spec).resolve()
+        spec_path = input_contracts._spec_path(args.spec).resolve()
         spec = _read_json(spec_path)
         panel_record = spec["inputs"]["panel"]  # type: ignore[index]
         panel_path = (
             Path(args.panel_path).resolve()
             if args.panel_path
-            else _resolve_input_path(spec_path, panel_record["path"])
+            else input_contracts._resolve_input_path(spec_path, panel_record["path"])
         )
-        verified = verify_inputs(spec_path, panel_path_override=panel_path)
+        verified = input_contracts.verify_inputs(spec_path, panel_path_override=panel_path)
         if not verified["ok"]:
             raise BenchmarkError("fixed input verification failed: " + " | ".join(verified["errors"]))
         cases = _selected_cases(spec, args.cases)

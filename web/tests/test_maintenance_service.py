@@ -23,7 +23,7 @@ def _materialize_update_scripts(root: Path) -> None:
     tools_dir = root / "tools"
     tools_dir.mkdir(parents=True)
     (tools_dir / "updata_data.py").write_text("", encoding="utf-8")
-    (tools_dir / "update_panel_cache.py").write_text("", encoding="utf-8")
+    (tools_dir / "build_panel_parquet.py").write_text("", encoding="utf-8")
 
 
 def test_build_data_update_tasks_uses_fixed_scripts_and_order(tmp_path, monkeypatch):
@@ -43,7 +43,8 @@ def test_build_data_update_tasks_uses_fixed_scripts_and_order(tmp_path, monkeypa
     assert [task.kind for task in tasks] == ["update_stock", "update_index", "rebuild_panel"]
     assert tasks[0].command[-1] == "--stock"
     assert tasks[1].command[-1] == "--index"
-    assert tasks[2].command[-1].endswith("update_panel_cache.py")
+    assert tasks[2].command[-1] == "--verify"
+    assert tasks[2].command[-2].endswith("build_panel_parquet.py")
     assert tasks[0].command[tasks[0].command.index("--start-date") + 1] == "20260701"
     assert tasks[0].command[tasks[0].command.index("--max-workers") + 1] == "4"
 

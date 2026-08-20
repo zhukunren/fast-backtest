@@ -6,14 +6,7 @@ from pathlib import Path
 
 
 def frontend_manifest_path(frontend_dist_root: Path) -> Path:
-    candidates = (
-        frontend_dist_root / ".vite" / "manifest.json",
-        frontend_dist_root / "manifest.json",
-    )
-    for path in candidates:
-        if path.is_file():
-            return path
-    return candidates[0]
+    return frontend_dist_root / ".vite" / "manifest.json"
 
 
 def resolve_vue_entry(
@@ -40,16 +33,7 @@ def resolve_vue_entry(
     if not isinstance(manifest, dict) or not manifest:
         return None
 
-    entry = manifest.get("src/main.ts")
-    if not isinstance(entry, dict):
-        entry = next(
-            (
-                value
-                for value in manifest.values()
-                if isinstance(value, dict) and value.get("isEntry")
-            ),
-            None,
-        )
+    entry = manifest.get("index.html")
     if not isinstance(entry, dict):
         return None
 

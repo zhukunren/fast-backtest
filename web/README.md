@@ -57,17 +57,11 @@ web/strategy_library/
           position_changes.json
 ```
 
-`web/strategy_publication_manifest.json` 管理的 7 个 `strategy.py` 是根 `strategy_library` canonical
-source 的发布快照，不是独立权威源码；6 个 Web-only 策略和后台上传策略仍由 Web 侧拥有。
-`config.ini` 应指向本目录策略文件或明确的 V1 策略模块。不要手工双改 managed snapshot，使用：
+22 个与根策略库同名的目录通过 `config.ini` 直接引用 `strategy_library.*` canonical module，目录中
+不再保存第二份 `strategy.py`。其源码 hash、详情描述和缓存身份都由同一个 resolver 绑定到根源码。
+5 个 Web-only 策略和后台上传策略仍由 Web 侧拥有，并使用目录内相对 `.py` 路径。维护台只允许修改
+Web-owned 包；canonical 条目为只读，避免 Web 管理动作改变根策略所有权。
 
-```powershell
-python tools/publish_web_strategy_snapshots.py
-python tools/publish_web_strategy_snapshots.py --check
-```
-
-发布器只写 manifest 声明项，预检全部 source/config/path 后再替换；失败会回滚已替换文件。
-full gate 固定执行只读 `--check`，源码、快照、配置或 manifest hash 漂移都会失败。
 缓存 reader 只接受 `current.json` 指向且通过 manifest、READY、schema、大小和 SHA-256
 校验的 generation，不回退读取旧平面 `cache/`。失败回测也会原子发布仅含失败
 `meta.json` 的 generation，从而隐藏过期成功结果。
@@ -78,12 +72,9 @@ full gate 固定执行只读 `--check`，源码、快照、配置或 manifest ha
 python web/tools/manage_cache_generations.py list
 python web/tools/manage_cache_generations.py inspect <strategy-name>
 python web/tools/manage_cache_generations.py activate <strategy-name> <generation-id>
-python web/tools/rebuild_cache_generations.py --archive-flat --report output/tools/web_cache_rebuild/final.json
+python web/tools/rebuild_cache_generations.py --report output/tools/web_cache_rebuild/final.json
 python web/tools/check_strategy_library_health.py --strict --json
 ```
-
-`archive-flat` 和 `--archive-flat` 只把旧 `cache/` 移到策略目录下的
-`cache_archive/schema-v1/<archive-id>/`，不会把旧格式转换成新结果。
 
 ## 前端
 
@@ -135,6 +126,10 @@ loopback；因此本机反向代理若要对外服务也必须配置 token。`WE
 `/admin` 的服务器策略列表中。远程维护必须通过 TLS 终止的可信反向代理或受控 VPN 访问，并使用
 密码学随机生成的高熵 token；推荐让内置服务继续只监听 loopback：
 
+服务器策略列表支持重命名。重命名会校验新的策略标识和显示标题，移动完整策略目录并保留其中的
+`web_cache`、运行记录和其他本地结果；目标标识已存在或维护任务正在运行时会拒绝操作。管理员也可以
+只提交新标识，保留现有显示标题。
+
 ```powershell
 $env:WEB_ADMIN_TOKEN="<secret>"
 $env:WEB_HOST="127.0.0.1"
@@ -163,9 +158,10 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 - `GET /api/library`
 - `GET /api/library/<name>/detail`
 - `GET /api/library/<name>/net_value`
-- `GET /api/library/<name>/trades`
-- `GET /api/library/<name>/holdings`
-- `GET /api/library/<name>/position_changes`
+- `GET /api/library/<name>/trades/summary`（详情页首屏摘要；仅返回列、计数、最近信号和有限预览）
+- `GET /api/library/<name>/trades/records`（按需加载完整交易记录）
+- `GET /api/library/<name>/holdings/summary`（详情页首屏摘要；仅返回日期、日摘要和最新有效持仓日预览）
+- `GET /api/library/<name>/holdings/history`（按需加载完整持仓历史）
 - `GET /api/library/<name>/market_states`
 - `GET /api/library/<name>/review`
 - `GET /api/compare/enhanced?names=a,b`
@@ -174,6 +170,7 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 - `GET /api/admin/status`
 - `GET /api/admin/task/status`
 - `POST /api/admin/strategies/upload`
+- `PATCH /api/admin/strategies/<name>`（JSON：`{"name":"new_name","title":"新标题"}`）
 - `DELETE /api/admin/strategies/<name>`
 - `POST /api/admin/data-update/run`
 - `POST /api/admin/version-update/run`
@@ -183,7 +180,8 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 
 ## 本地数据
 
-- Web 日志默认写入 `web/data/logs/`。
+- Web 运维日志默认写入 `output/logs/web/`，可用 `WEB_LOG_DIR` 覆盖；单次回测日志随 run 保存在
+  `<run-output>/run_meta/`（默认 `output/pipeline/run_meta/`），不参与运维日志保留期清理。
 - 前端构建产物在 `web/frontend/dist/`。
 - 策略回测缓存写入各策略目录的 `web_cache/artifact_generations/`。
 - 全量重建报告默认写入 `output/tools/web_cache_rebuild/`。

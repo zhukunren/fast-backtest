@@ -15,7 +15,6 @@ RUNTIME_ROOTS = {
     "config",
     "core",
     "data",
-    "integrations",
     "runtime_lifecycle",
     "strategies",
     "trading",
@@ -54,7 +53,7 @@ import json
 from pathlib import Path
 import sys
 
-from tests_support.offline_smoke_support import run_offline_smoke_backtest
+from app.offline_smoke_service import run_offline_smoke_backtest
 
 run_offline_smoke_backtest()
 root = Path.cwd().resolve()

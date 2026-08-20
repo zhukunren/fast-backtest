@@ -5,6 +5,7 @@ import {
   deleteStrategy,
   fetchAdminStatus,
   fetchMaintenanceStatus,
+  renameStrategy,
   startDataUpdate,
   startVersionUpdate,
   uploadStrategy,
@@ -107,7 +108,7 @@ describe('admin API', () => {
     })
   })
 
-  it('uses browser-managed content type for uploads and encodes delete names', async () => {
+  it('uses browser-managed content type for uploads and serializes strategy mutations', async () => {
     const form = new FormData()
     form.set('strategy', 'alpha')
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }))
@@ -129,6 +130,25 @@ describe('admin API', () => {
         method: 'DELETE',
         headers: {
           Accept: 'application/json',
+          'X-Web-Admin-Token': 'secret',
+        },
+      },
+    )
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true, strategy: { name: 'beta' } }))
+    await renameStrategy(
+      'alpha/beta 中文',
+      { name: 'renamed_alpha', title: '重命名策略' },
+      'secret',
+    )
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/admin/strategies/alpha%2Fbeta%20%E4%B8%AD%E6%96%87',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'renamed_alpha', title: '重命名策略' }),
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
           'X-Web-Admin-Token': 'secret',
         },
       },

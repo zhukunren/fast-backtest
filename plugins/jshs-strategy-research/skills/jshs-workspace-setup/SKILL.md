@@ -19,8 +19,8 @@ checkout.
    - `strategy_library/generated/`
    - `config/config.example.ini`
 3. If the paths are missing, move to the full checkout root or ask the user to
-   clone it. Do not silently substitute the plugin directory or the public
-   `src/jshs` snapshot.
+   clone it. Do not silently substitute the plugin directory or a partial
+   source tree.
 4. Inspect `git status --short` and preserve unrelated user changes.
 
 ## Bootstrap
@@ -53,14 +53,14 @@ one into the repository.
 
 ## Public Boundary
 
-The full workspace contains internal engines, Web code, data adapters, research
-records, and runtime output. The public release is produced by
-`python tools/export_public_repo.py` and must be reviewed with
+The development checkout contains the complete V1 engine, Web code, data
+adapters, research records, and runtime output. Its public source candidate is
+produced by `python tools/export_full_repo.py` and must be reviewed with
 `OPEN_SOURCE_RELEASE.md`. Never publish the checkout root, `output/`, local
-data, or Git history as a public package.
+data, or Git history directly.
 
 ## Handoff
 
 Once the repository checks pass, keep the measurement contract fixed and invoke
-`$strategy-research`. If the user only needs the small public `jshs` API, use
-the public documentation instead of loading the full-workspace strategy workflow.
+`$strategy-research`. Strategy authoring always targets the complete workspace
+contract; there is no alternate package implementation.

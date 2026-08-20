@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.api_request_support import normalize_compare_curve
 from web.cache_generation import WebCacheSnapshot
-from web.insights.metrics import compute_derived_metrics
+from web.insights.metrics import _compute_derived_metrics_from_payloads
 from web.library_analysis import (
     _analysis_diagnostic,
     _analysis_warning,
@@ -19,7 +20,8 @@ from web.library_analysis import (
     _display_yyyymmdd,
     _extract_net_value_points,
 )
-from web.library_catalog import _resolve_library_cache_snapshot, get_library_catalog
+from web.library_cache import _resolve_library_cache_snapshot
+from web.library_catalog import get_library_catalog
 from web.library_curves import (
     get_library_daily_holdings,
     get_library_market_state,
@@ -37,7 +39,11 @@ def compute_library_strategy_analysis(
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    nv_data = get_library_net_value(name, snapshot=snapshot)
+    nv_data = get_library_net_value(
+        name,
+        snapshot=snapshot,
+        include_benchmark=False,
+    )
     if not isinstance(nv_data, dict):
         return None
     points = _extract_net_value_points(nv_data)
@@ -48,8 +54,8 @@ def compute_library_strategy_analysis(
     daily_returns = _daily_returns_from_points(points, initial_value=1.0)
     cum_return = values[-1] - 1.0
     max_drawdown = _curve_max_drawdown([1.0, *values])
-    metrics = compute_derived_metrics(name, snapshot=snapshot) or {}
     trades_data = get_library_trades(name, snapshot=snapshot)
+    metrics = _compute_derived_metrics_from_payloads(nv_data, trades_data) or {}
     holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
     trade_profile = _build_trade_profile(trades_data)
 
@@ -254,12 +260,12 @@ def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
 
 
 def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
-    normalized: list[str] = []
-    for raw in names:
-        name = str(raw or "").strip()
-        if name and name not in normalized:
-            normalized.append(name)
-    if len(normalized) < 2:
+    normalized = [str(raw or "").strip() for raw in names]
+    if (
+        not 2 <= len(normalized) <= 4
+        or any(not name for name in normalized)
+        or len({name.casefold() for name in normalized}) != len(normalized)
+    ):
         return None
 
     catalog_items = {
@@ -269,26 +275,54 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
     }
     return_maps: dict[str, dict[str, float]] = {}
     strategies: list[dict[str, Any]] = []
+    strategy_windows: dict[str, dict[str, Any]] = {}
+    errors: list[dict[str, str]] = []
     for name in normalized:
         snapshot = _resolve_library_cache_snapshot(name)
         if snapshot is None:
+            errors.append(
+                {
+                    "name": name,
+                    "code": "cache_unavailable",
+                    "message": "no current cache generation is available",
+                }
+            )
             continue
         nv_data = get_library_net_value(name, snapshot=snapshot)
         if not isinstance(nv_data, dict):
+            errors.append(
+                {
+                    "name": name,
+                    "code": "net_value_unavailable",
+                    "message": "net-value data is unavailable",
+                }
+            )
             continue
-        points = _extract_net_value_points(nv_data)
-        if len(points) < 2:
+        curve = normalize_compare_curve(nv_data)
+        if curve is None:
+            errors.append(
+                {
+                    "name": name,
+                    "code": "invalid_curve",
+                    "message": "net-value curve needs at least 2 valid observations",
+                }
+            )
             continue
+        curve_points = list(curve.items())
+        strategy_windows[name] = {
+            "start_date": curve_points[0][0],
+            "end_date": curve_points[-1][0],
+            "date_count": len(curve_points),
+        }
         returns_by_date: dict[str, float] = {}
         # The first observed point has no prior close.  It is a level, not a
         # daily return; including it would mix a strategy's full warm-up gain
         # into comparisons when strategies start on different dates.
-        for index in range(1, len(points)):
-            previous_value = float(points[index - 1]["net_value"])
-            point = points[index]
-            current_value = float(point["net_value"])
+        for index in range(1, len(curve_points)):
+            previous_value = curve_points[index - 1][1]
+            date_key, current_value = curve_points[index]
             if previous_value > 0:
-                returns_by_date[str(point["date_key"])] = current_value / previous_value - 1.0
+                returns_by_date[date_key] = current_value / previous_value - 1.0
         analysis = compute_library_strategy_analysis(name, snapshot=snapshot) or {}
         score = analysis.get("score") if isinstance(analysis, dict) else {}
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
@@ -346,9 +380,6 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         strategies.append(row)
         return_maps[name] = returns_by_date
 
-    if len(strategies) < 2:
-        return None
-
     matrix: list[list[float | None]] = []
     for left in strategies:
         row: list[float | None] = []
@@ -368,7 +399,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             set.intersection(*(set(return_maps[name]) for name in return_maps)),
             key=str.casefold,
         )
-        if return_maps
+        if len(return_maps) >= 2
         else []
     )
     equal_weight_values = [1.0]
@@ -393,7 +424,17 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         ),
     )
     return {
+        "requested_names": normalized,
         "names": [item["name"] for item in strategies],
+        "omitted": [error["name"] for error in errors],
+        "errors": errors,
+        "evaluation_window": {
+            "basis": "shared_daily_returns",
+            "start_date": _display_yyyymmdd(common_dates[0]) if common_dates else None,
+            "end_date": _display_yyyymmdd(common_dates[-1]) if common_dates else None,
+            "date_count": len(common_dates),
+        },
+        "strategy_windows": strategy_windows,
         "strategies": strategies,
         "rankings": rankings,
         "correlation_matrix": {
@@ -406,23 +447,31 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
         },
         "best": {
             "score": rankings[0] if rankings else None,
-            "return": max(
-                strategies,
-                key=lambda item: float(
-                    item.get("cum_return")
-                    if item.get("cum_return") is not None
-                    else -999.0
-                ),
+            "return": (
+                max(
+                    strategies,
+                    key=lambda item: float(
+                        item.get("cum_return")
+                        if item.get("cum_return") is not None
+                        else -999.0
+                    ),
+                )
+                if strategies
+                else None
             ),
-            "drawdown": min(
-                strategies,
-                key=lambda item: abs(
-                    float(
-                        item.get("max_drawdown")
-                        if item.get("max_drawdown") is not None
-                        else 999.0
-                    )
-                ),
+            "drawdown": (
+                min(
+                    strategies,
+                    key=lambda item: abs(
+                        float(
+                            item.get("max_drawdown")
+                            if item.get("max_drawdown") is not None
+                            else 999.0
+                        )
+                    ),
+                )
+                if strategies
+                else None
             ),
         },
     }

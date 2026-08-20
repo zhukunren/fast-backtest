@@ -8,7 +8,7 @@ from tools import benchmark_panel_fastpath as bench
 pytestmark = pytest.mark.unit
 
 
-def test_panel_benchmark_summarizes_supported_source_consistency() -> None:
+def test_panel_benchmark_summarizes_canonical_source_runs() -> None:
     runs = [
         {
             "panel_source": "parquet",
@@ -18,31 +18,22 @@ def test_panel_benchmark_summarizes_supported_source_consistency() -> None:
             "final_net_value": 1.23,
             "stage_timings_sec": {"backtest_all_stocks": 9.0, "batch_panel_preload": 2.0},
         },
-        {
-            "panel_source": "summary_table",
-            "elapsed_sec": 5.0,
-            "profile_wall_sec": 6.0,
-            "signal_stock_count": 2,
-            "final_net_value": 1.23,
-            "stage_timings_sec": {"backtest_all_stocks": 4.0, "batch_panel_preload": 1.0},
-        },
     ]
 
-    grouped = {
-        "parquet": bench._summarize_runs([runs[0]]),
-        "summary_table": bench._summarize_runs([runs[1]]),
-    }
+    grouped = {"parquet": bench._summarize_runs(runs)}
 
     assert bench._compare_to_baseline(runs, tolerance=1e-10)["ok"] is True
     assert bench._speedups(grouped) == {}
-    assert grouped["summary_table"]["backtest_all_stocks_sec"]["median"] == 4.0
-    assert grouped["summary_table"]["stage_timings_sec"]["batch_panel_preload"]["median"] == 1.0
+    assert grouped["parquet"]["backtest_all_stocks_sec"]["median"] == 9.0
 
 
-def test_panel_benchmark_mode_plan_accepts_supported_sources() -> None:
-    args = bench.build_parser().parse_args(["--modes", "parquet,summary_table,auto"])
+def test_panel_benchmark_mode_plan_accepts_only_parquet() -> None:
+    args = bench.build_parser().parse_args(["--modes", "parquet"])
 
-    assert bench._mode_plan(args) == ["parquet", "summary_table", "auto"]
+    assert bench._mode_plan(args) == ["parquet"]
+    legacy_args = bench.build_parser().parse_args(["--modes", "summary_table"])
+    with pytest.raises(ValueError, match="unsupported mode"):
+        bench._mode_plan(legacy_args)
 
 
 def test_profile_command_passes_panel_arguments(tmp_path) -> None:
@@ -50,8 +41,6 @@ def test_profile_command_passes_panel_arguments(tmp_path) -> None:
         [
             "--panel-path",
             "data/panel_cache/stock_daily",
-            "--panel-read-workers",
-            "3",
         ]
     )
 
@@ -66,4 +55,3 @@ def test_profile_command_passes_panel_arguments(tmp_path) -> None:
     assert "--panel-source" in cmd
     assert cmd[cmd.index("--panel-source") + 1] == "parquet"
     assert cmd[cmd.index("--panel-path") + 1] == "data/panel_cache/stock_daily"
-    assert cmd[cmd.index("--panel-read-workers") + 1] == "3"

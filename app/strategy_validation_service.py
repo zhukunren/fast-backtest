@@ -16,7 +16,11 @@ from core.research_campaign import (
     register_candidate,
     resolve_campaign_db_path,
 )
-from core.research_identity import panel_data_identity, stable_hash, strategy_source_identity
+from core.panel_identity import DataIdentityError, panel_data_identity
+from core.research_identity import (
+    stable_hash,
+    strategy_source_identity,
+)
 
 from .backtest_session_service import BacktestSessionOutcome, run_backtest_session
 from .strategy_validation.gates import build_verdict, evaluate_gates
@@ -119,6 +123,32 @@ class StrategyValidationService:
             preflight["issues"] = [*(preflight.get("issues") or []), *governance_issues]
             preflight["ok"] = False
             preflight["status"] = "fail"
+
+        verify_data_content = validation_profile == "promotion" and bool(preflight.get("ok"))
+        try:
+            data_identity = panel_data_identity(
+                base_cfg,
+                verify_content=verify_data_content,
+            )
+        except DataIdentityError as exc:
+            preflight["issues"] = [
+                *(preflight.get("issues") or []),
+                {
+                    "severity": "error",
+                    "code": "panel_data_identity_invalid",
+                    "message": str(exc),
+                },
+            ]
+            preflight["ok"] = False
+            preflight["status"] = "fail"
+            panel_cfg = getattr(base_cfg, "panel", None)
+            data_identity = {
+                "source": str(getattr(panel_cfg, "source", "") or "").strip().casefold(),
+                "path": str(getattr(panel_cfg, "path", "") or "").strip(),
+                "exists": False,
+                "content_verified": False,
+                "error": str(exc),
+            }
         campaign_snapshot: dict[str, object] = {}
         holdout_claimed = False
         if preflight.get("ok") and effective_campaign_id and effective_candidate_id:
@@ -199,7 +229,7 @@ class StrategyValidationService:
         identity = {
             "strategy_source": source_identity,
             "protocol_sha256": protocol_sha256,
-            "data": panel_data_identity(base_cfg, verify_content=True),
+            "data": data_identity,
             "case_config_hashes": {
                 name: stable_hash((payload.get("meta") or {}).get("config") or {})
                 for name, payload in sorted(case_results.items(), key=lambda item: item[0].casefold())

@@ -26,18 +26,14 @@ REQUIRED_PRODUCT_ROOTS = frozenset(
         "config",
         "core",
         "data",
-        "integrations",
         "runtime_lifecycle",
-        "src",
         "strategies",
         "strategy_library",
         "trading",
         "web",
     }
 )
-REQUIRED_COVERAGE_SOURCES = frozenset(
-    (REQUIRED_PRODUCT_ROOTS - {"src"}) | {"src/jshs"}
-)
+REQUIRED_COVERAGE_SOURCES = REQUIRED_PRODUCT_ROOTS
 ALLOWED_EXCLUSION_PATTERNS = frozenset(
     {
         "strategy_library/generated/**",

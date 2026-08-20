@@ -23,6 +23,7 @@ _RUN_META_SKIP_SUFFIXES = (
     "_diagnostics.json",
     "_robustness.json",
 )
+_DEFAULT_RUN_META_DIR = Path("output") / "pipeline" / "run_meta"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -86,7 +87,7 @@ def _latest_run_meta_path(run_meta_dir: Path) -> Path:
 
 def resolve_run_meta_path(target: str | Path | None = None, *, run_meta_dir: str | Path | None = None) -> Path:
     if target is None or str(target).strip() == "":
-        root = Path(run_meta_dir) if run_meta_dir is not None else Path("output") / "run_meta"
+        root = Path(run_meta_dir) if run_meta_dir is not None else _DEFAULT_RUN_META_DIR
         return _latest_run_meta_path(root)
 
     raw = Path(str(target))
@@ -95,7 +96,7 @@ def resolve_run_meta_path(target: str | Path | None = None, *, run_meta_dir: str
     if raw.is_dir():
         return _latest_run_meta_path(raw)
 
-    root = Path(run_meta_dir) if run_meta_dir is not None else Path("output") / "run_meta"
+    root = Path(run_meta_dir) if run_meta_dir is not None else _DEFAULT_RUN_META_DIR
     candidate = root / f"{raw.name}.json"
     if candidate.is_file():
         return candidate
@@ -382,7 +383,11 @@ def inspect_artifact_generation(
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Inspect standard protocol artifacts for a completed backtest run.")
     parser.add_argument("target", nargs="?", default="", help="Run metadata JSON, run_meta directory, or run_id.")
-    parser.add_argument("--run-meta-dir", default="", help="Directory used when target is a run_id. Defaults to output/run_meta.")
+    parser.add_argument(
+        "--run-meta-dir",
+        default="",
+        help="Directory used when target is a run_id. Defaults to output/pipeline/run_meta.",
+    )
     parser.add_argument(
         "--generation-root",
         default="",

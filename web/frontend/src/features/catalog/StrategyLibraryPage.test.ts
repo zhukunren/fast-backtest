@@ -127,7 +127,7 @@ afterEach(() => {
 })
 
 describe('StrategyLibraryPage catalog workflow', () => {
-  it('keeps the loading state observable, then renders the return-ranked catalog', async () => {
+  it('keeps the loading state observable, then renders the risk-adjusted catalog', async () => {
     const request = deferred<LibraryCatalogResponse>()
     libraryApi.fetchLibraryCatalog.mockReturnValueOnce(request.promise)
     const wrapper = mountPage()
@@ -139,7 +139,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('3 个策略')
-    expect(strategyTitles(wrapper)).toEqual(['Beta 反转', 'Alpha 动量', 'Gamma 质量'])
+    expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量', 'Beta 反转'])
     wrapper.unmount()
   })
 
@@ -155,10 +155,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(wrapper.text()).toContain('没有匹配的策略')
 
     await wrapper.findAll('button').find(button => button.text() === '清除筛选')!.trigger('click')
-    expect(strategyTitles(wrapper)).toEqual(['Beta 反转', 'Alpha 动量', 'Gamma 质量'])
+    expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量', 'Beta 反转'])
 
     await wrapper.findAll('.catalog-filter-grid select')[1].setValue('completed')
-    expect(strategyTitles(wrapper)).toEqual(['Alpha 动量', 'Gamma 质量'])
+    expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量'])
 
     await wrapper.findAll('.catalog-filter-grid select')[2].setValue('drawdown_asc')
     expect(strategyTitles(wrapper)).toEqual(['Gamma 质量', 'Alpha 动量'])
@@ -276,7 +276,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
   })
 
-  it('refreshes the catalog for each newly completed strategy while a batch is running', async () => {
+  it('refreshes the catalog once after a batch settles', async () => {
     vi.useFakeTimers()
     backtestApi.startBacktestRun.mockResolvedValueOnce({
       ok: true,
@@ -324,19 +324,19 @@ describe('StrategyLibraryPage catalog workflow', () => {
     await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
     await flushPromises()
 
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
 
     await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
-    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(3)
-
-    await vi.advanceTimersByTimeAsync(2000)
-    await flushPromises()
-    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(4)
-
-    await vi.advanceTimersByTimeAsync(2000)
-    await flushPromises()
-    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(4)
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
     wrapper.unmount()
     vi.useRealTimers()
   })

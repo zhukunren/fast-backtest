@@ -128,7 +128,7 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
     token_cfg = _pick_section_text(parser, "tushare", "token", fallback="", default="")
     token_env = _pick_section_text(parser, "tushare", "token_env", fallback="TUSHARE_TOKEN")
     token_env_alt = _pick_section_text(parser, "tushare", "token_env_alt", fallback="TS_TOKEN")
-    token = pick_env_aliases(token_env, token_env_alt, fallback=token_cfg)
+    token = token_cfg or pick_env_aliases(token_env, token_env_alt, fallback="")
 
     exchange = _pick_section_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
     cal_start = _pick_section_text(

@@ -139,7 +139,7 @@ def priority_score(df: pd.DataFrame) -> pd.Series:
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = feature_engine(df)
+    out = df.copy()
     buy_cond, sell_cond = entry_exit_rules(out)
     out["candidate_priority"] = pd.to_numeric(priority_score(out), errors="coerce")
     return buy_cond, sell_cond, out
@@ -149,7 +149,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    return df.loc[:, ["trade_date", "stock_code"]].copy()
+    return feature_engine(df)
 
 
 def build_index_timing_signal(index_df: pd.DataFrame) -> pd.Series:

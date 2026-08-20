@@ -13,7 +13,7 @@ LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web import library
+from web import library_cache
 from web.cache_generation import clear_web_cache_generations, web_cache_output_root
 
 
@@ -27,7 +27,7 @@ class CacheCleanResult:
 
 
 def _sync_library_root() -> None:
-    library.LIBRARY_ROOT = LIBRARY_ROOT
+    library_cache.LIBRARY_ROOT = LIBRARY_ROOT
 
 
 def _resolve_strategy_names(selected: list[str] | None) -> list[str]:
@@ -61,7 +61,7 @@ def inspect_cache(name: str) -> CacheCleanResult | None:
     cache_dir = _safe_cache_dir(name)
     if not cache_dir.is_dir():
         return None
-    diag: dict[str, Any] = library.diagnose_library_cache(name)
+    diag: dict[str, Any] = library_cache.diagnose_library_cache(name)
     return CacheCleanResult(
         name=name,
         cache_dir=cache_dir,

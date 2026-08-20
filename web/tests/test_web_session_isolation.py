@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
 from types import SimpleNamespace
 
 import pandas as pd
-import pytest
 
 from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.reporting.single_stock_outputs import write_single_stock_outputs
@@ -14,11 +11,9 @@ from backtest.reporting.stage_outputs import write_execution_outputs
 from config import (
     apply_config_overrides,
     get_config,
-    get_session_config,
-    session_config_scope,
 )
 from tests_support.run_result_factory import vectorized_execution
-from web import library_curves, run_config
+from web import run_config
 
 
 _OUTPUT_PATHS = (
@@ -60,91 +55,6 @@ def _write_fixed_outputs(cfg) -> tuple[Path, ...]:
         ),
     )
     return single_paths + tuple(source.path for source in execution_paths)
-
-
-def test_timing_sessions_interleave_without_config_leakage(monkeypatch) -> None:
-    process_cfg = get_config(reload=True)
-    monkeypatch.setattr(library_curves, "get_config", lambda *, reload=False: process_cfg)
-    barrier = Barrier(2)
-
-    outer_cfgs = {
-        "alpha": apply_config_overrides(
-            process_cfg,
-            {"backtest.start_time": "20300101", "backtest.end_time": "20300131"},
-        ),
-        "beta": apply_config_overrides(
-            process_cfg,
-            {"backtest.start_time": "20400101", "backtest.end_time": "20400131"},
-        ),
-    }
-    date_indexes = {
-        "alpha": pd.DatetimeIndex(["2024-01-02", "2024-01-03"]),
-        "beta": pd.DatetimeIndex(["2025-02-03", "2025-02-04"]),
-    }
-
-    def _run(label: str) -> dict[str, object]:
-        outer_cfg = outer_cfgs[label]
-        seen: dict[str, object] = {}
-
-        def _build_time_ok(_stock_code: str):
-            active_cfg = get_session_config()
-            seen["active"] = active_cfg
-            barrier.wait(timeout=5)
-            seen["after_interleave"] = get_session_config()
-            return label
-
-        with session_config_scope(outer_cfg):
-            seen["before"] = get_session_config()
-            seen["result"] = library_curves._call_build_time_ok_for_payload(
-                _build_time_ok,
-                date_indexes[label],
-                {},
-            )
-            seen["after_call"] = get_session_config()
-        seen["after_scope"] = get_session_config()
-        return seen
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = {label: executor.submit(_run, label) for label in sorted(outer_cfgs)}
-        results = {label: future.result(timeout=10) for label, future in futures.items()}
-
-    expected_end_dates = {"alpha": "20240103", "beta": "20250204"}
-    for label, seen in results.items():
-        active_cfg = seen["active"]
-        assert seen["before"] is outer_cfgs[label]
-        assert active_cfg is seen["after_interleave"]
-        assert active_cfg is not outer_cfgs[label]
-        assert active_cfg.backtest.end_time == expected_end_dates[label]
-        assert seen["result"] == label
-        assert seen["after_call"] is outer_cfgs[label]
-        assert seen["after_scope"] is process_cfg
-
-    assert results["alpha"]["active"] is not results["beta"]["active"]
-    assert get_session_config() is process_cfg
-
-
-def test_timing_session_restores_outer_config_after_callback_failure(monkeypatch) -> None:
-    process_cfg = get_config(reload=True)
-    outer_cfg = apply_config_overrides(
-        process_cfg,
-        {"backtest.start_time": "20300101", "backtest.end_time": "20300131"},
-    )
-    monkeypatch.setattr(library_curves, "get_config", lambda *, reload=False: process_cfg)
-
-    def _fail(_stock_code: str):
-        assert get_session_config() is not outer_cfg
-        raise RuntimeError("timing callback failed")
-
-    with session_config_scope(outer_cfg):
-        with pytest.raises(RuntimeError, match="timing callback failed"):
-            library_curves._call_build_time_ok_for_payload(
-                _fail,
-                pd.DatetimeIndex(["2024-01-02"]),
-                {},
-            )
-        assert get_session_config() is outer_cfg
-
-    assert get_session_config() is process_cfg
 
 
 def test_web_output_overrides_claim_all_session_directories(tmp_path: Path) -> None:

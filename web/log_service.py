@@ -1,7 +1,7 @@
 """
 Structured logging helpers for the web subsystem.
 
-The service writes JSON Lines into web/data/logs by default and exposes
+The service writes JSON Lines into output/logs/web by default and exposes
 small read helpers for Flask API endpoints. Logging must never block the
 backtest path, so write failures are swallowed by log_event().
 """
@@ -18,8 +18,9 @@ import re
 import threading
 from typing import Any
 
-_WEB_ROOT = Path(__file__).resolve().parent
-_DEFAULT_LOG_DIR = _WEB_ROOT / "data" / "logs"
+from core.local_artifact_paths import operational_log_dir
+
+
 _LOGGER_NAME = "web.log_service"
 _SAFE_LOG_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.jsonl$")
 _MAX_TEXT_LENGTH = 2000
@@ -129,7 +130,11 @@ def _normalize_level(level: str | int | None) -> tuple[int, str]:
 
 def get_log_dir() -> Path:
     raw = str(os.environ.get("WEB_LOG_DIR") or "").strip()
-    return Path(raw).expanduser().resolve() if raw else _DEFAULT_LOG_DIR.resolve()
+    return (
+        Path(raw).expanduser().resolve()
+        if raw
+        else operational_log_dir("web")
+    )
 
 
 def _current_log_path() -> Path:

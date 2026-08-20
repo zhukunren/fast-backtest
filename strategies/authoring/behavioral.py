@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import pandas as pd
 
-from backtest.panel_native import (
+from core.panel_native import (
     ColumnStore,
     PanelView,
     PricePanel,
+)
+from strategies.market_features import (
     apply_cross_section_transforms,
     apply_market_features,
 )

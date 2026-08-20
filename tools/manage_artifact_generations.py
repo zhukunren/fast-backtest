@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from backtest.artifacts import (
     activate_generation,
@@ -12,6 +17,7 @@ from backtest.artifacts import (
     resolve_current_generation,
     resolve_generation,
 )
+from backtest.artifacts.generation_pruning import prune_artifact_generations
 from tools.inspect_run_artifacts import inspect_artifact_generation
 
 
@@ -57,6 +63,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     inspect_parser.add_argument("generation_id", nargs="?", default="current")
     activate_parser = commands.add_parser("activate", help="Atomically point current at a READY generation.")
     activate_parser.add_argument("generation_id")
+    prune_parser = commands.add_parser(
+        "prune",
+        help="Plan protected generation pruning; no files are changed without --apply.",
+    )
+    prune_parser.add_argument("--keep-last", type=int, default=3)
+    prune_parser.add_argument("--pin", dest="pinned_generation_ids", action="append", default=[])
+    prune_parser.add_argument("--stale-staging-hours", type=float, default=24.0)
+    prune_parser.add_argument("--apply", action="store_true")
     return parser
 
 
@@ -72,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
                 output_root,
                 None if generation_id.casefold() in {"", "current"} else generation_id,
             )
-        else:
+        elif args.command == "activate":
             snapshot = activate_generation(output_root, str(args.generation_id))
             payload = {
                 "ok": True,
@@ -80,6 +94,15 @@ def main(argv: list[str] | None = None) -> int:
                 "current_pointer_verified": resolve_current_generation(output_root).generation_id
                 == snapshot.generation_id,
             }
+        else:
+            payload = prune_artifact_generations(
+                output_root,
+                keep_last=args.keep_last,
+                pinned_generation_ids=tuple(args.pinned_generation_ids),
+                stale_staging_seconds=max(0.0, args.stale_staging_hours * 3600.0),
+                apply=bool(args.apply),
+            )
+            payload["ok"] = True
     except Exception as exc:
         payload = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     _write_payload(payload, args.json_out)

@@ -40,6 +40,16 @@ export interface InvestorConditionSection {
   groups: InvestorConditionGroup[]
 }
 
+export interface InvestorIndicator {
+  name: string
+  purpose?: string
+  formula: string[]
+  variables: string[]
+  parameters: string[]
+  usage: string[]
+  notes: string[]
+}
+
 export interface DetailSignalItem {
   code: string
   name: string
@@ -90,8 +100,14 @@ export interface DetailPageContext {
   reviewDataLoading: boolean
   reviewDataError: string
   supportingDataLoading: boolean
+  fullTradesLoading: boolean
+  fullHoldingsLoading: boolean
+  fullTradesLoaded: boolean
+  fullHoldingsLoaded: boolean
+  fullDataError: string
 
   investorConditionSections: InvestorConditionSection[]
+  investorIndicators: InvestorIndicator[]
   researchScore: LibraryAnalysisResponse['score'] | null
   researchScoreClass: string
   researchFactCards: DetailMetricCell[]
@@ -124,6 +140,7 @@ export interface DetailPageContext {
   researchYearlyRows: TableRow[]
   researchYearlyColumns: DetailTableColumn[]
   visibleTradeRecordsForDistribution: DetailTradeDistributionRecord[] | null
+  performanceChartsActivated: boolean
 
   holdingsStatusText: string
   holdingsDisplayMode: HoldingsDisplayMode
@@ -189,9 +206,10 @@ export interface DetailPageContext {
   openAllExecutionRecords: () => Promise<void>
   setDetailViewMode: (mode: 'simple' | 'advanced') => void
   loadReviewData: (token: number) => Promise<void>
-  exportFocusedHoldings: (format: 'csv' | 'xls') => void
-  exportExecutionRecordsCsv: () => void
-  exportOrderRecordsCsv: () => void
+  ensureFullDataForSection: (sectionId: string) => Promise<void>
+  exportFocusedHoldings: (format: 'csv' | 'xls') => Promise<void>
+  exportExecutionRecordsCsv: () => Promise<void>
+  exportOrderRecordsCsv: () => Promise<void>
   resetHoldingsHistoryFilters: () => void
   holdingHistoryRowKey: (row: TableRow, index: number) => string
   formatSignalItem: (item: DetailSignalItem) => string

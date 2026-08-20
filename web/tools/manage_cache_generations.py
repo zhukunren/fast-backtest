@@ -1,11 +1,10 @@
-"""Inspect, activate, and archive Web strategy-cache generations."""
+"""Inspect and activate Web strategy-cache generations."""
 from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +14,11 @@ if str(ROOT) not in sys.path:
 
 from web.cache_generation import (
     activate_web_cache_generation,
-    inspect_current_web_cache,
     list_web_cache_generations,
     resolve_current_web_cache,
     resolve_web_cache_generation,
 )
+from web.cache_management import inspect_current_web_cache, prune_web_cache_generations
 
 
 DEFAULT_LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "strategy_library"
@@ -119,41 +118,44 @@ def activate_cache_generation(
     }
 
 
-def archive_flat_caches(
+def prune_cache_generations(
     library_root: Path,
     names: list[str] | None = None,
     *,
+    keep_last: int = 3,
+    pinned_generation_ids: tuple[str, ...] = (),
+    stale_staging_seconds: float = 24 * 60 * 60,
     apply: bool = False,
-    archive_id: str | None = None,
-) -> list[dict[str, Any]]:
-    archive_id = str(archive_id or datetime.now().strftime("%Y%m%d_%H%M%S")).strip()
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", archive_id):
-        raise ValueError(f"invalid archive id: {archive_id!r}")
-    results: list[dict[str, Any]] = []
+) -> dict[str, Any]:
+    """Plan or apply protected pruning for selected Web strategy caches."""
+
+    items: list[dict[str, Any]] = []
     for name in _strategy_names(library_root, names):
-        strategy_dir = _strategy_dir(library_root, name)
-        source = (strategy_dir / "cache").resolve()
-        target = (strategy_dir / "cache_archive" / "schema-v1" / archive_id).resolve()
-        source.relative_to(strategy_dir)
-        target.relative_to(strategy_dir)
-        if source.parent != strategy_dir or target.parent.name != "schema-v1":
-            raise ValueError(f"unsafe cache archive path for {name}")
-        exists = source.is_dir()
-        moved = False
-        if exists and apply:
-            if target.exists():
-                raise FileExistsError(f"cache archive target already exists: {target}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            source.replace(target)
-            moved = True
-        results.append({
-            "name": name,
-            "source": str(source),
-            "target": str(target),
-            "exists": exists,
-            "moved": moved,
-        })
-    return results
+        report = prune_web_cache_generations(
+            _strategy_dir(library_root, name),
+            keep_last=keep_last,
+            pinned_generation_ids=pinned_generation_ids,
+            stale_staging_seconds=stale_staging_seconds,
+            apply=apply,
+        )
+        items.append({"name": name, **report})
+    return {
+        "library_root": str(Path(library_root).resolve()),
+        "dry_run": not apply,
+        "items": items,
+        "summary": {
+            "strategy_count": len(items),
+            "candidate_count": sum(
+                int(item["summary"].get("candidate_count") or 0) for item in items
+            ),
+            "removed_count": sum(
+                int(item["summary"].get("removed_count") or 0) for item in items
+            ),
+            "removed_size_bytes": sum(
+                int(item["summary"].get("removed_size_bytes") or 0) for item in items
+            ),
+        },
+    }
 
 
 def _write_json(payload: Any) -> None:
@@ -181,10 +183,15 @@ def main(argv: list[str] | None = None) -> int:
     activate_parser.add_argument("name")
     activate_parser.add_argument("generation_id")
 
-    archive_parser = subparsers.add_parser("archive-flat", help="归档旧平面 cache/ 目录。")
-    archive_parser.add_argument("--name", dest="names", action="append")
-    archive_parser.add_argument("--archive-id")
-    archive_parser.add_argument("--apply", action="store_true")
+    prune_parser = subparsers.add_parser(
+        "prune",
+        help="按 current/PIN/keep-last/staging 保护规则清理 generations；默认 dry-run。",
+    )
+    prune_parser.add_argument("--name", dest="names", action="append")
+    prune_parser.add_argument("--keep-last", type=int, default=3)
+    prune_parser.add_argument("--pin", dest="pinned_generation_ids", action="append", default=[])
+    prune_parser.add_argument("--stale-staging-hours", type=float, default=24.0)
+    prune_parser.add_argument("--apply", action="store_true")
 
     args = parser.parse_args(argv)
     try:
@@ -200,17 +207,16 @@ def main(argv: list[str] | None = None) -> int:
                     args.generation_id,
                 )
             )
-        else:
+        elif args.command == "prune":
             _write_json(
-                {
-                    "dry_run": not args.apply,
-                    "items": archive_flat_caches(
-                        args.library_root,
-                        args.names,
-                        apply=args.apply,
-                        archive_id=args.archive_id,
-                    ),
-                }
+                prune_cache_generations(
+                    args.library_root,
+                    args.names,
+                    keep_last=args.keep_last,
+                    pinned_generation_ids=tuple(args.pinned_generation_ids),
+                    stale_staging_seconds=max(0.0, args.stale_staging_hours * 3600.0),
+                    apply=bool(args.apply),
+                )
             )
     except Exception as exc:
         _write_json({"ok": False, "error": str(exc)})

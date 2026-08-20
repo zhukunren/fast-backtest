@@ -86,7 +86,7 @@ def test_capability_resolution_keeps_panel_execution_explicit() -> None:
     assert {"market_rank", "panel_features", "panel_signals"} <= set(resolved)
     market_rank = capability_payload("market_rank")
     assert market_rank["requires_full_panel"] is True
-    assert market_rank["accepted_panel_sources"] == ["auto", "parquet", "summary_table"]
+    assert market_rank["accepted_panel_sources"] == ["parquet"]
 
     with pytest.raises(ValueError, match="Cannot exclude required authoring capabilities"):
         resolve_capabilities("panel", excluded=["panel_signals"])

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
+from core.exceptions import DataSourceError
 from tools.build_summary_table import (
     SourceColumn,
     SourceTable,
     _build_target_columns,
     _normalize_tushare_stock_basic_frame,
+    _load_tushare_stock_basic,
     build_parser,
     build_insert_select_sql,
 )
@@ -85,3 +88,13 @@ def test_build_parser_defaults_to_replace_but_keeps_dry_run() -> None:
     assert default_args.dry_run is True
     assert no_replace_args.replace is False
     assert no_replace_args.dry_run is False
+
+
+def test_build_summary_table_requires_explicit_tushare_token(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "data.tushare_client.create_tushare_client",
+        lambda _token: (_ for _ in ()).throw(AssertionError("SDK must not be called")),
+    )
+
+    with pytest.raises(DataSourceError, match="tk.csv"):
+        _load_tushare_stock_basic(cfg=SimpleNamespace(tushare=SimpleNamespace(token="")))

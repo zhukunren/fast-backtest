@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,9 +14,12 @@ if str(ROOT) not in sys.path:
 
 from backtest.result import CurvePayload, VectorizedExecutionArtifacts
 from config import get_config
-from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE, prepare_sample_data, with_test_env
+from app.offline_smoke_service import (
+    OFFLINE_SMOKE_STOCK_CODE,
+    materialize_offline_smoke_data,
+    offline_smoke_environment,
+)
 from tests_support.run_result_factory import curve_result
-from web import data_reader as web_data_reader
 import web.exporter as web_exporter
 import web.execution as web_execution
 
@@ -134,8 +138,8 @@ def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> Non
 
 def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
     sample_dir = tmp_path / "offline_smoke"
-    prepare_sample_data(sample_dir)
-    with with_test_env(sample_dir):
+    materialize_offline_smoke_data(sample_dir)
+    with offline_smoke_environment(sample_dir, panel_path=sample_dir / "panel.parquet"):
         cfg = get_config(reload=True)
         monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
 
@@ -164,12 +168,11 @@ def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch,
 def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:
     web_data_root = tmp_path / "web_data"
     monkeypatch.setattr(web_exporter, "_web_data_dir", lambda run_id: web_data_root / run_id)
-    monkeypatch.setattr(web_data_reader, "_web_data_root", lambda: web_data_root)
     monkeypatch.setattr(web_exporter, "build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})
 
     sample_dir = tmp_path / "offline_smoke"
-    prepare_sample_data(sample_dir)
-    with with_test_env(sample_dir):
+    materialize_offline_smoke_data(sample_dir)
+    with offline_smoke_environment(sample_dir, panel_path=sample_dir / "panel.parquet"):
         cfg = get_config(reload=True)
 
         execution_result = web_execution.execute_web_backtest(
@@ -195,9 +198,10 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
     assert (export_dir / "trades.json").is_file()
     assert (export_dir / "market_state.json").is_file()
 
-    detail = web_data_reader.get_strategy_detail("strategy_library.builtin.offline_smoke", output_root=output_root)
-    net_value = web_data_reader.get_strategy_net_value("strategy_library.builtin.offline_smoke", output_root=output_root)
-    trades = web_data_reader.get_strategy_trades("strategy_library.builtin.offline_smoke", output_root=output_root)
+    detail_path = output_root / "run_meta" / f"{run_id}.json"
+    detail = json.loads(detail_path.read_text(encoding="utf-8"))
+    net_value = json.loads((export_dir / "net_value.json").read_text(encoding="utf-8"))
+    trades = json.loads((export_dir / "trades.json").read_text(encoding="utf-8"))
 
     assert detail is not None
     assert detail["run_id"] == run_id

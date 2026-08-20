@@ -426,7 +426,7 @@ def preload_ohlcv_frames(
     if normalized_symbol_type == "stock" and _get_local_data_dir() is None:
         from .market_panel import panel_source_from_env, preload_panel_ohlcv_frames
 
-        if panel_source_from_env(cfg) in {"parquet", "summary_table", "auto"}:
+        if panel_source_from_env(cfg) == "parquet":
             return preload_panel_ohlcv_frames(
                 requested,
                 start_date=start_date,

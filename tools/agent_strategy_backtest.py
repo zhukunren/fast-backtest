@@ -616,8 +616,7 @@ def _with_advisory_suggestion_fields(payload: Mapping[str, Any]) -> dict[str, An
         "first_class_evidence": list(FIRST_CLASS_EVIDENCE),
         "codex_may_inspect_full_workspace": True,
         "override_requires_reason": True,
-        "strict_contract_default": False,
-        "strict_contract_scope": "promotion_or_release",
+        "promotion_profile_scope": "promotion_or_release",
     }
     return out
 
@@ -836,12 +835,11 @@ def _run_agent_strategy_backtest_once(
     max_drawdown: float | None = None,
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
-    strict_contract: bool = False,
 ) -> dict[str, Any]:
     module, path = resolve_strategy_target(module_or_path)
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check),
-        promotion_check=bool(promotion_check or strict_contract),
+        promotion_check=bool(promotion_check),
     )
     out_dir = Path(output_dir) if output_dir is not None else default_output_dir(module)
     out_dir = out_dir.resolve()
@@ -860,8 +858,6 @@ def _run_agent_strategy_backtest_once(
         "skip_static_check": bool(skip_static_check),
         "promotion_check": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
         "static_check_profile": static_check_profile,
-        "strict_contract_requested": bool(strict_contract),
-        "strict_contract": static_check_profile == PROMOTION_STATIC_CHECK_PROFILE,
         "objective": {
             "min_return": min_return,
             "max_drawdown": max_drawdown,
@@ -1057,7 +1053,7 @@ def _run_agent_strategy_backtest_once(
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
     contract_check = _contract_check_from_descriptor(
         descriptor,
-        strict=bool(strict_contract or promotion_mode),
+        strict=bool(promotion_mode),
     )
     runtime_meta = _runtime_meta_from_ctx(ctx)
     runtime_protocol = _runtime_protocol_from_meta(runtime_meta)
@@ -1189,14 +1185,13 @@ def run_agent_strategy_backtest(
     max_drawdown: float | None = None,
     min_win_rate: float | None = None,
     min_slots: tuple[int, int] | None = None,
-    strict_contract: bool = False,
     campaign_id: str = "",
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
 ) -> dict[str, Any]:
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check),
-        promotion_check=bool(promotion_check or strict_contract),
+        promotion_check=bool(promotion_check),
     )
     campaign_id = str(campaign_id or "").strip()
     candidate_id = str(candidate_id or "").strip()
@@ -1288,7 +1283,6 @@ def run_agent_strategy_backtest(
         max_drawdown=max_drawdown,
         min_win_rate=min_win_rate,
         min_slots=min_slots,
-        strict_contract=strict_contract,
     )
     payload["identity"] = {
         "strategy_source_sha256": source_hash,
@@ -1335,7 +1329,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-time", required=True, help="Backtest start date, YYYYMMDD.")
     parser.add_argument("--end-time", required=True, help="Backtest end date, YYYYMMDD.")
     parser.add_argument("--output-dir", default="", help="Artifact directory; defaults under output/agent_strategy_runs/.")
-    parser.add_argument("--panel-source", default="parquet", choices=["summary_table", "parquet", "auto"])
+    parser.add_argument("--panel-source", default="parquet", choices=["parquet"])
     parser.add_argument("--panel-path", default="", help="Optional panel.path override.")
     parser.add_argument("--profile-timing", action="store_true", help="Enable stage timing in run config.")
     parser.add_argument("--allow-outside-generated", action="store_true", help="Allow non-generated strategy paths.")
@@ -1355,11 +1349,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-drawdown", type=float, default=None, help="Optional maximum drawdown, e.g. 0.35.")
     parser.add_argument("--min-win-rate", type=float, default=None, help="Optional minimum actual segment win rate, e.g. 0.55.")
     parser.add_argument("--min-slots", default="", help="Optional minimum portfolio slots as JxI, e.g. 2x2.")
-    parser.add_argument(
-        "--strict-contract",
-        action="store_true",
-        help="Compatibility alias for promotion-grade authoring and runtime contract checks.",
-    )
     parser.add_argument("--campaign-id", default="", help="Pre-registered Codex search campaign id.")
     parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
     parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
@@ -1391,7 +1380,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_drawdown=args.max_drawdown,
             min_win_rate=args.min_win_rate,
             min_slots=min_slots,
-            strict_contract=bool(args.strict_contract),
             campaign_id=str(args.campaign_id or "").strip(),
             candidate_id=str(args.candidate_id or "").strip(),
             campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),

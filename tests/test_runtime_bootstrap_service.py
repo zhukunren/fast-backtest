@@ -59,6 +59,21 @@ def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300"
     )
 
 
+def test_build_runtime_layout_keeps_run_log_with_run_metadata(tmp_path: Path) -> None:
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(signal_data=tmp_path / "output" / "pipeline" / "signal_data")
+    )
+
+    output_root, run_meta_dir, log_path = bootstrap_module._build_runtime_layout(
+        cfg,
+        run_id="run-001",
+    )
+
+    assert output_root == tmp_path / "output" / "pipeline"
+    assert run_meta_dir == output_root / "run_meta"
+    assert log_path == run_meta_dir / "backtest_run-001.log"
+
+
 def test_validate_and_log_config_marks_failed_once(monkeypatch) -> None:
     service = bootstrap_module.RuntimeBootstrapService()
     ctx = _make_ctx()

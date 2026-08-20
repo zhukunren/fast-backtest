@@ -15,8 +15,14 @@ LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web import library
-from web.strategy_source_policy import find_strategy_dependency_issues
+from web import library_cache
+from web.library_metadata import (
+    _library_strategy_source_issue,
+    _parse_strategy_config,
+    _resolve_library_strategy_file,
+    _source_file_signature,
+)
+from strategies.installation_validation import strategy_dependency_diagnostics
 
 
 @dataclass(slots=True)
@@ -27,10 +33,12 @@ class HealthEntry:
     cache_status: str
     cache_reason: str
     issues: list[str]
+    source_file: str = ""
+    source_sha256: str = ""
 
 
 def _sync_library_root() -> None:
-    library.LIBRARY_ROOT = LIBRARY_ROOT
+    library_cache.LIBRARY_ROOT = LIBRARY_ROOT
 
 
 def _strategy_dirs() -> list[Path]:
@@ -47,22 +55,29 @@ def _strategy_dirs() -> list[Path]:
 
 
 def _strategy_independence_issues(directory: Path, module: str) -> list[str]:
-    module_path = Path(module.replace("\\", "/"))
-    source_path = directory / module_path
-    if not source_path.is_file() or source_path.suffix.casefold() != ".py":
+    source_path = _resolve_library_strategy_file(directory, module)
+    if source_path is None or source_path.suffix.casefold() != ".py":
         return []
-    python_files = sorted(
-        path for path in directory.rglob("*.py") if path.is_file()
-    )
-    issues = [
-        f"strategy_auxiliary_python:{path.relative_to(directory).as_posix()}"
-        for path in python_files
-        if path.resolve() != source_path.resolve()
-    ]
+    # Auxiliary-file ownership and the Web upload dependency policy apply only
+    # to Web-local packages. Canonical modules are governed by the root
+    # strategy authoring gate and may share private strategy-library kernels.
+    try:
+        source_path.relative_to(directory.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return []
+    else:
+        python_files = sorted(
+            path for path in directory.rglob("*.py") if path.is_file()
+        )
+        issues = [
+            f"strategy_auxiliary_python:{path.relative_to(directory).as_posix()}"
+            for path in python_files
+            if path.resolve() != source_path.resolve()
+        ]
     try:
         with tokenize.open(source_path) as handle:
             source = handle.read()
-        issues.extend(find_strategy_dependency_issues(source))
+        issues.extend(strategy_dependency_diagnostics(source))
     except (OSError, SyntaxError, UnicodeError, tokenize.TokenError):
         return issues
     return list(dict.fromkeys(issues))
@@ -74,18 +89,21 @@ def check_strategy_library_health() -> list[HealthEntry]:
     for directory in _strategy_dirs():
         issues: list[str] = []
         cfg_path = directory / "config.ini"
-        cfg = library._parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+        cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
         module = str(cfg.get("strategy.module") or "").strip()
         if not cfg_path.is_file():
             issues.append("missing_config")
         else:
-            source_issue = library._library_strategy_source_issue(directory, module)
+            source_issue = _library_strategy_source_issue(directory, module)
             if source_issue:
                 issues.append(source_issue)
             else:
                 issues.extend(_strategy_independence_issues(directory, module))
 
-        diag: dict[str, Any] = library.diagnose_library_cache(directory.name)
+        source_path = _resolve_library_strategy_file(directory, module)
+        source_signature = _source_file_signature(directory, source_path)
+
+        diag: dict[str, Any] = library_cache.diagnose_library_cache(directory.name)
         cache_status = str(diag.get("cache_status") or "missing")
         cache_reason = str(diag.get("cache_reason") or "")
         if cache_status == "missing":
@@ -105,6 +123,8 @@ def check_strategy_library_health() -> list[HealthEntry]:
                 cache_status=cache_status,
                 cache_reason=cache_reason,
                 issues=issues,
+                source_file=str(source_signature.get("file") or ""),
+                source_sha256=str(source_signature.get("sha256") or ""),
             )
         )
     return entries

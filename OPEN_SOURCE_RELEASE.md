@@ -1,87 +1,82 @@
 # Open-Source Release Guide
 
-This checkout is the full JSHS development workspace. It contains internal
-engines, V2/V3 projects, research records, local integration code, and benchmark
-evidence that are not part of the public package. Do not publish the repository
-root as-is.
+This checkout contains the complete JSHS development workspace, including
+runtime outputs, local integration state, research records, and independent
+V2/V3 projects that do not belong in a public release. Do not publish the
+checkout root or its Git history as-is.
 
 ## Public Boundary
 
-The public release is the exported `jshs` snapshot produced by the repository's
-export tool. It contains the stable package under `src/jshs`, synthetic examples,
-public tests, public documentation, packaging metadata, and the release CI.
-The public documentation is intentionally limited to installation, quickstart,
-strategy, data, API, licensing, and limitations pages. V2/V3 projects, Web
-strategy snapshots, generated research candidates, benchmark evidence, and
-release-process documents are intentionally excluded. At most, a reference
-example may explain an authoring interface; it is not a published trading
-strategy or result.
+JSHS has one maintained implementation and one public source surface: the
+complete V1 workspace. The public candidate contains the V1 Python engine,
+command-line workflow, data adapters, strategy API, Web service, Vue frontend,
+offline fixtures, tests, and release checks needed to run that workspace.
 
+The candidate deliberately excludes:
 
-Create and verify a candidate from a clean checkout:
+- local credentials, configuration overrides, data, caches, logs, and output;
+- private, generated, validated, or research strategy candidates;
+- paper/research evidence and unrelated V2/V3 projects;
+- the internal repository history and local development artifacts.
+
+The export policy lives only in `tools/export_full_repo.py`. Do not maintain a
+second package tree, exporter, workflow, or release procedure.
+
+## Candidate Build
+
+Start from a clean commit and run the commit-bound full gate before exporting:
 
 ```powershell
-python tools\audit_open_source.py
-python tools\audit_public_hygiene.py
-python tools\audit_sample_data.py
-python tools\export_public_repo.py --target output\public_repo_release --clean
-python tools\smoke_public_snapshot.py --target output\public_repo_smoke --skip-installed-wheel-smoke
+$fullGateSha = git rev-parse HEAD
+$fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
+python tools\full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
+python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools\export_full_repo.py --clean
+python tools\audit_full_public_surface.py --root .tmp\jshs\public-repos\full_public_repo
+Set-Location .tmp\jshs\public-repos\full_public_repo
+python tools\smoke_full_public_repo.py
 ```
 
-The final snapshot smoke should be run without
-`--skip-installed-wheel-smoke` before publishing. Publish the contents of
-`output\public_repo_release` as a separate repository or a deliberately
-curated release branch. Never publish `output/`, `dist_public/`, local data, or
-the full internal workspace by accident.
+Before publishing, inspect `FULL_PUBLIC_RELEASE_MANIFEST.json` and require:
 
-## Paper Research Snapshot
+- `source_worktree_dirty` is `false`;
+- `untracked_release_inputs` is empty;
+- `generated_from_tracked_files` is `true`;
+- every included file has the expected path, size, and SHA-256.
 
-The small public `jshs` package is not the V1 system evaluated by the SoftwareX
-manuscript. A paper release must use a separate, reviewed research snapshot that
-contains the complete V1 command/runtime surface plus the frozen paper strategy,
-protocols, non-sensitive reports, figure code, focused tests, and a SHA-256
-manifest. Its exact inclusion and exclusion rules are defined in
-`docs/paper_submission/research_snapshot_release.md`.
+Publish the exported directory as a new source repository only after an
+independent history-wide secret scan, dependency/license review, and clean
+commit review. Never rewrite or force-push the internal repository as part of
+this process.
 
-Do not cite the alpha wheel as the evaluated artifact. Do not add licensed market
-data merely to make the snapshot self-contained; publish acquisition guidance,
-schema, manifest identity, and panel hash instead. Export the research snapshot
-from a clean reviewed commit, audit it separately, tag it immutably, and archive
-the exact snapshot under the DOI used by the article.
+## Data And Credentials
 
-## Before Pushing
+The source release includes deterministic offline fixtures, not licensed market
+data. Users obtain real data under their own provider agreements. Store actual
+passwords, vendor tokens, Web administrator tokens, database URLs, and absolute
+paths in ignored local files or environment variables. Never add them to source,
+fixtures, logs, manifests, or release evidence.
 
-- Run a secret scanner against the current tree and all Git history. Rotate any
-  credential that has ever been committed; deleting it from the current tree is
-  not sufficient.
-- Confirm that every bundled file is authored by the project or has a license
-  permitting redistribution. The public sample OHLCV files are synthetic;
-  vendor and real-market data must stay outside the public snapshot.
-- Review the exported file list and generated diff for personal names, local
-  paths, database hosts, run metadata, private strategy code, and credentials.
-- Use a new public repository (preferred) when the internal Git history contains
-  private work. An orphan branch is acceptable only after private refs are removed
-  and the hosting visibility has been verified. Do not rewrite or force-push the
-  internal repository without a separate backup and an explicit review.
-- Confirm the MIT license, dependency licenses, release version, changelog, and
-  security-reporting process before tagging a release.
+## Research Boundary
+
+The evaluated paper artifact and its immutable archive are historical research
+evidence, not an alternative product implementation or release mechanism. A
+public V1 source candidate may cite that evidence, but adaptive traces, generated
+strategies, private market data, and internal benchmark records remain excluded
+unless a separately reviewed research release explicitly includes them.
 
 ## Codex Companion Plugin
 
-The source-controlled `jshs-strategy-research` plugin is a companion to the complete checkout, not a replacement for the curated public `jshs` snapshot. It contains only Codex skills, a manifest, a local marketplace descriptor, and bundle tests. It must not add the engine, real or vendor market data, `output/`, credentials, or private run artifacts to a public release.
+The source-controlled `jshs-strategy-research` plugin is a skills-only companion
+to the complete checkout. It does not contain the engine, data, credentials, or
+run artifacts. Before distributing the plugin, run its validator,
+`python tests/test_codex_plugin_bundle.py`, and the repository authoring gate,
+then test installation from a clean complete checkout.
 
-Before publishing the plugin, run the plugin validator, `python tests/test_codex_plugin_bundle.py`, and the repository authoring gate. Test installation from a clean checkout and keep the standard marketplace copy at `.agents/plugins/marketplace.json` when the target Codex host requires that path.
+## Security And Disclaimer
 
-## Local Configuration
-
-Use `config/config.example.ini` and `.env.example` as templates. Store actual
-passwords, vendor tokens, Web admin tokens, database URLs, and absolute paths in
-ignored local files or environment variables only.
-
-## Data and Research Disclaimer
-
-The package is an offline backtesting library, not a data vendor or investment
-adviser. Backtest results depend on data quality, corporate actions, trading
-costs, execution assumptions, survivorship treatment, and point-in-time
-availability. Users are responsible for obtaining data legally and validating
-results before any research or production use.
+The Web service executes uploaded Python as trusted administrator code and is
+not a sandbox. Review `SECURITY.md` and `docs/full/web.md` before remote
+deployment. JSHS is backtesting software, not a data vendor or investment
+adviser; users remain responsible for lawful data access and for validating data
+quality, point-in-time correctness, costs, and execution assumptions.

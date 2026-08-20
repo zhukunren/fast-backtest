@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import importlib
-import json
+import configparser
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +19,6 @@ from tests_support.panel_native_fixtures import run_panel_strategy
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST_PATH = ROOT / "web" / "strategy_publication_manifest.json"
 MIGRATED_PRODUCTS = frozenset(
     {
         "codex_chase_dd_control_breakout",
@@ -39,18 +38,23 @@ KEY_AND_OHLCV = (
 )
 
 
-def _manifest_cases() -> tuple[tuple[str, str], ...]:
-    payload = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    entries = payload["entries"]
-    assert len(entries) == 7
-    cases = []
-    for entry in entries:
-        module_name = str(Path(entry["source"]).with_suffix("")).replace("\\", ".").replace("/", ".")
-        cases.append((entry["name"], module_name))
+def _canonical_cases() -> tuple[tuple[str, str], ...]:
+    cases: list[tuple[str, str]] = []
+    library_root = ROOT / "web" / "strategy_library"
+    for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
+        config_path = directory / "config.ini"
+        if not directory.is_dir() or not config_path.is_file():
+            continue
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(config_path, encoding="utf-8")
+        module_name = parser.get("strategy", "module", fallback="").strip()
+        if module_name.startswith("strategy_library."):
+            cases.append((directory.name, module_name))
+    assert len(cases) == 22
     return tuple(cases)
 
 
-PRODUCT_CASES = _manifest_cases()
+PRODUCT_CASES = _canonical_cases()
 
 
 def _price_frame(*, rows: int, stock_code: str, scale: float) -> pd.DataFrame:
@@ -126,14 +130,17 @@ def test_publication_products_expose_stateless_panel_contract(
     signals = first_run.signal_frame()
     _assert_price_contract(panel, signals)
     assert {
-        "score",
         SIGNAL_COL_BUY_RAW,
         SIGNAL_COL_SELL_RAW,
         SIGNAL_COL_DIRECTION,
     } <= set(signals.columns)
+    sort_columns = tuple(column for column, _ascending in spec.sort_spec)
+    assert sort_columns
+    assert set(sort_columns) <= set(signals.columns)
     assert set(signals[SIGNAL_COL_DIRECTION].unique()) <= {"", "buy", "sell"}
-    buy_scores = signals.loc[signals[SIGNAL_COL_BUY_RAW], "score"]
-    assert np.isfinite(buy_scores.to_numpy(dtype="float64", copy=False)).all()
+    for column in sort_columns:
+        buy_scores = signals.loc[signals[SIGNAL_COL_BUY_RAW], column]
+        assert np.isfinite(buy_scores.to_numpy(dtype="float64", copy=False)).all()
     assert product_name in {name for name, _ in PRODUCT_CASES}
 
 

@@ -17,7 +17,6 @@ import tools.data_quality_audit as data_quality_audit  # noqa: E402
 import tools.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.performance_budget as performance_budget  # noqa: E402
 import tools.run_long_window_validation as run_long_window_validation  # noqa: E402
-import tools.smoke_remote_install as smoke_remote_install  # noqa: E402
 
 
 pytestmark = pytest.mark.unit
@@ -54,7 +53,6 @@ def test_strategy_implementations_are_exempt_from_maintainability_gates(path: st
         "strategies/templates/runtime.py",
         "strategies/authoring/scaffold.py",
         "strategies/spec.py",
-        "tools/strategy_authoring/security.py",
         "tools/codex_strategy.py",
         "tools/agent_strategy_backtest.py",
         "tests/test_strategy_authoring.py",
@@ -98,6 +96,39 @@ def test_maintainability_scope_policy_keeps_legacy_reason_alias() -> None:
     assert policy["reason"] == policy["strategy_implementation_reason"]
     assert policy["codex_strategy_production_exemptions"]
     assert policy["codex_strategy_production_reason"]
+
+
+def test_maintainability_scope_skips_individually_inaccessible_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    readable = tmp_path / "app" / "readable.py"
+    blocked = tmp_path / "app" / "blocked.py"
+    readable.parent.mkdir()
+    readable.write_text("value = 1\n", encoding="utf-8")
+    blocked.write_text("value = 2\n", encoding="utf-8")
+    original_is_file = Path.is_file
+
+    def _is_file(path: Path) -> bool:
+        if path == blocked:
+            raise PermissionError("access denied")
+        return original_is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+    monkeypatch.setattr(
+        maintainability_scope.subprocess,
+        "run",
+        lambda *args, **kwargs: type(
+            "Completed",
+            (),
+            {"stdout": "app/readable.py\napp/blocked.py\n"},
+        )(),
+    )
+
+    assert maintainability_scope.collect_gated_python_files(
+        tmp_path,
+        active_roots=("app",),
+    ) == [readable]
 
 
 def test_maintainability_audit_detects_unbudgeted_oversize_files() -> None:
@@ -155,21 +186,6 @@ def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
         "complexity_budget_exceeded",
         "stale_complexity_budget",
     }
-
-
-def test_smoke_remote_install_builds_testpypi_install_command() -> None:
-    command = smoke_remote_install.build_install_command(
-        python_exe=Path("venv") / "Scripts" / "python.exe",
-        package="jshs",
-        version="0.1.0a1",
-        index_url=smoke_remote_install.DEFAULT_INDEX_URL,
-        extra_index_url=smoke_remote_install.DEFAULT_EXTRA_INDEX_URL,
-    )
-
-    assert command[-1] == "jshs==0.1.0a1"
-    assert "--index-url" in command
-    assert smoke_remote_install.DEFAULT_INDEX_URL in command
-    assert "--extra-index-url" in command
 
 
 def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:

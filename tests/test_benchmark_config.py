@@ -5,9 +5,14 @@ import sys
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
-from backtest.reporting.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.reporting.benchmark import (
+    _read_benchmark_daily_from_tushare,
+    build_benchmark_curves_from_net_value_payload,
+)
 from config.sections_runtime import build_backtest
+from core.exceptions import DataSourceError
 
 
 def test_build_backtest_parses_benchmark_config() -> None:
@@ -83,7 +88,7 @@ def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) 
         seen_tokens.append(token)
         return _FakePro()
 
-    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.setenv("TUSHARE_TOKEN", "stale-inherited-token")
     monkeypatch.setattr(
         "backtest.reporting.benchmark._read_benchmark_daily",
         lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("no local")),
@@ -109,3 +114,24 @@ def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) 
 
     assert seen_tokens == ["loader-token"]
     assert out["benchmark_net_value"] == [1.0]
+
+
+def test_benchmark_tushare_fallback_rejects_missing_token_before_sdk(monkeypatch) -> None:
+    calls: list[object] = []
+    monkeypatch.setitem(
+        sys.modules,
+        "tushare.pro.data_pro",
+        SimpleNamespace(pro_api=lambda **kwargs: calls.append(kwargs)),
+    )
+
+    with pytest.raises(DataSourceError, match="tk.csv"):
+        _read_benchmark_daily_from_tushare(
+            "000300.SH",
+            start_date="20240102",
+            end_date="20240102",
+            cfg=SimpleNamespace(
+                tushare=SimpleNamespace(token=""),
+            ),
+        )
+
+    assert calls == []

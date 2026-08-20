@@ -19,11 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PROTOCOL = (
     ROOT / "tools" / "paper_experiments" / "protocol_longitudinal_search_20260812.json"
 )
-DEFAULT_EVIDENCE_ROOT = (
-    ROOT / "output" / "paper_experiments" / "codex_longitudinal_search_20260812"
-)
-
-
 def _json_read(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -238,7 +233,12 @@ def freeze_protocol(protocol_path: Path, evidence_root: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--protocol", type=Path, default=DEFAULT_PROTOCOL)
-    parser.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE_ROOT)
+    parser.add_argument(
+        "--evidence-root",
+        type=Path,
+        required=True,
+        help="Required evidence directory; no implicit output/paper_experiments path is used.",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("freeze")
     run_parser = subparsers.add_parser("run")

@@ -13,8 +13,7 @@ Effective date: 2026-07-27
 - Codex 是唯一读取目标、修改策略、解释结果并决定下一轮代码的主动 agent。
 - `tools/codex_strategy.py backtest` 是默认策略生产命令；底层 worker 只执行确定性检查和回测。
 - `tools/codex_campaign.py`、`validate`、promotion 和 sealed holdout 只在用户显式要求正式验证时使用。
-- `integrations/agent_runtime/`、`integrations/openclaw/` 和 MCP surface 只保留 deprecated
-  compatibility，不得成为新的决策权或状态真相。
+- 旧 Agent/OpenClaw/MCP compatibility surface 已删除；不得恢复第二套决策入口。
 
 ## 2. 默认单策略生产
 
@@ -275,20 +274,11 @@ manifest 的数据只能用于 diagnostic，不能作为 promotion-grade 证据�
 - worker 安全检查、数据身份检查或 required validation case 失败。
 - 晋级需要人工审批。
 
-## 11. Deprecated Compatibility
+## 11. Single Research Surface
 
-下列入口只用于读取旧产物、迁移旧脚本或定向兼容测试：
-
-- `integrations/agent_runtime/`
-- `integrations/openclaw/`
-- `python -m integrations.agent_runtime.cli ...`
-- `python -m integrations.agent_runtime.mcp_server ...`
-- `docs/agent/CLI_CONTRACT.md`
-- `docs/agent/MCP_CONTRACT.md`
-
-不得为这些 surface 新增主动决策、候选记忆、晋级权威或另一套研究工作流。新文档、新自动化和
-日常操作只引用 `.agents/skills/strategy-research/SKILL.md`、`tools/codex_strategy.py`、
-`tools/codex_campaign.py` 与本文件。
+旧 Agent/OpenClaw/MCP compatibility surface 已物理删除。新文档、新自动化和日常操作只引用
+`.agents/skills/strategy-research/SKILL.md`、`tools/codex_strategy.py`、`tools/codex_campaign.py`
+与本文件；不得恢复旧命令、旧协议或兼容 wrapper。
 
 ## 12. 已知数据限制
 

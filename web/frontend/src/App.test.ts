@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./features/catalog/StrategyLibraryPage.vue', () => ({
   default: {
     name: 'StrategyLibraryPage',
-    template: '<section data-page="catalog">catalog</section>',
+    template: '<section data-page="catalog"><a data-link="detail" href="/strategy/alpha?returnTo=%2F">detail</a></section>',
   },
 }))
 
@@ -91,6 +91,18 @@ describe('App routing shell', () => {
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
     expect(wrapper.get('[data-page="detail"]').attributes('data-name')).toBe('%E0%A4%A')
+  })
+
+  it('opens catalog detail links without a document reload', async () => {
+    const wrapper = await mountAt('/')
+    const pushState = vi.spyOn(window.history, 'pushState')
+
+    await wrapper.get('[data-link="detail"]').trigger('click', { button: 0 })
+    await flushPromises()
+
+    expect(pushState).toHaveBeenCalledWith({ test: true }, '', '/strategy/alpha?returnTo=%2F')
+    expect(wrapper.get('[data-page="detail"]').attributes('data-name')).toBe('alpha')
+    wrapper.unmount()
   })
 
   it('normalizes compare names and follows browser history changes', async () => {

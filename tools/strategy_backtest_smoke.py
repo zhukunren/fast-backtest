@@ -28,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-FIXTURE_ROOT = ROOT / "tests_support" / "fixtures" / "offline_smoke"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "tools" / "strategy_backtest_smoke"
 DEFAULT_STRATEGY_DIR = ROOT / "strategy_library"
 DEFAULT_WEB_STRATEGY_DIR = ROOT / "web" / "strategy_library"
@@ -240,12 +239,9 @@ def select_targets(targets: Iterable[StrategyTarget], tokens: Iterable[str]) -> 
 
 
 def _copy_base_fixture(sample_dir: Path) -> None:
-    if not FIXTURE_ROOT.is_dir():
-        raise FileNotFoundError(f"offline smoke fixture root missing: {FIXTURE_ROOT}")
-    sample_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(FIXTURE_ROOT / "stock_basic.csv", sample_dir / "stock_basic.csv")
-    shutil.copy2(FIXTURE_ROOT / "trade_calendar.csv", sample_dir / "trade_calendar.csv")
-    shutil.copytree(FIXTURE_ROOT / "prices", sample_dir / "prices", dirs_exist_ok=True)
+    from app.offline_smoke_service import materialize_offline_smoke_data
+
+    materialize_offline_smoke_data(sample_dir)
 
 
 def _enrich_stock_frame(df: pd.DataFrame, *, stock_code: str) -> pd.DataFrame:
@@ -498,8 +494,8 @@ def run_strategy_smoke(
 
     try:
         fixture = prepare_smoke_fixture(sample_dir, stock_code=stock_code)
-        from tests_support.offline_smoke_support import build_sample_panel
-        build_sample_panel(sample_dir, sample_dir / "panel.parquet")
+        from app.offline_smoke_service import build_offline_smoke_panel
+        build_offline_smoke_panel(sample_dir, sample_dir / "panel.parquet")
         results = [
             _run_target_backtest(
                 target,

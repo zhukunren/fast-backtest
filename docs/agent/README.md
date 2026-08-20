@@ -4,8 +4,8 @@ Status: active
 
 Last verified: 2026-08-08
 
-Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检查、回测和落盘。默认策略生产、正式
-验证与 deprecated compatibility 是三条独立路径。
+Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检查、回测和落盘。默认策略生产与正式
+验证是两条独立路径；旧 Agent/OpenClaw/MCP 兼容入口已删除。
 
 ## 默认策略生产
 
@@ -28,20 +28,10 @@ Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检�
 - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`：`generated / validated / builtin`
   写入与审批边界。
 
-## Deprecated Compatibility
+## Single Integration Surface
 
-以下入口只用于旧脚本、旧产物读取和定向兼容测试：
-
-- `docs/agent/RUNBOOK.md`
-- `docs/agent/CLI_CONTRACT.md`
-- `docs/agent/MCP_CONTRACT.md`
-- `integrations/agent_runtime/README.md`
-- `integrations/openclaw/README.md`
-- `python -m integrations.agent_runtime.cli ...`
-- `python -m integrations.agent_runtime.mcp_server ...`
-
-这些 surface 不得新增主动决策、候选记忆或晋级权威。兼容 owner 是
-`V1 architecture maintainers`，复核日期为 `2027-01-14`；到期先复核外部消费者，不自动删除模块。
+旧 Agent/OpenClaw/MCP 兼容入口、协议文档和 wrapper 已物理删除。新自动化只能调用当前 V1
+工具链，不得恢复旧命令、旧协议或第二套研究工作流。
 
 ## 推荐阅读顺序
 

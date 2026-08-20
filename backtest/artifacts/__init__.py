@@ -2,12 +2,10 @@
 
 from .catalog import (
     ARTIFACT_CATALOG,
-    ArtifactCatalogEntry,
     ArtifactPathRule,
     ArtifactSpec,
     build_artifact_catalog,
     catalog_entry,
-    infer_catalog_key,
     validate_catalog_path,
 )
 from .generation import (
@@ -26,15 +24,15 @@ from .generation import (
     resolve_current_generation,
     stage_artifact_generation,
 )
+from .generation_pruning import plan_generation_prune, prune_artifact_generations
 from .policy import ArtifactPolicy
 from .runtime import stage_run_result_artifacts, write_run_result_artifacts
-from .sources import artifact_source_from_output_path, sources_from_output_paths
+from .sources import artifact_source_from_output_path
 
 __all__ = [
     "ARTIFACT_CATALOG",
     "GENERATION_PROTOCOL_VERSION",
     "RELEASE_ID",
-    "ArtifactCatalogEntry",
     "ArtifactGenerationError",
     "ArtifactPathRule",
     "ArtifactPolicy",
@@ -48,12 +46,12 @@ __all__ = [
     "catalog_entry",
     "current_pointer_path",
     "has_pending_generation",
-    "infer_catalog_key",
     "list_ready_generations",
+    "plan_generation_prune",
     "publish_artifact_generation",
+    "prune_artifact_generations",
     "resolve_generation",
     "resolve_current_generation",
-    "sources_from_output_paths",
     "stage_artifact_generation",
     "stage_run_result_artifacts",
     "validate_catalog_path",

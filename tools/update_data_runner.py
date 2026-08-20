@@ -6,24 +6,15 @@ import getpass
 import os
 import re
 import time
-from datetime import datetime
+import datetime as dt
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any
 
 import pandas as pd
 import tushare as ts
 from joblib import delayed
-
-_ROOT_CONTEXT: Any = None
-
-
-def _sync_runtime_to_root(*names: str) -> None:
-    if _ROOT_CONTEXT is None:
-        return
-    namespace = globals()
-    for name in names:
-        setattr(_ROOT_CONTEXT, name, namespace[name])
-
 
 _apply_symbol_meta: Any = None
 _effective_max_workers: Any = None
@@ -39,9 +30,7 @@ _warm_symbol_meta: Any = None
 API_MAX_CONCURRENCY: Any = None
 CHECK_MISSING_GAPS: Any = None
 DB_POOLS: Any = None
-dt: Any = None
 ETF_BASIC_FIELDS: Any = None
-ExtendedDataSpec: Any = None
 get_db_name: Any = None
 get_effective_start_date: Any = None
 get_open_trade_dates: Any = None
@@ -54,13 +43,11 @@ read_empty_daily_dates: Any = None
 read_existing_trade_dates: Any = None
 run_step: Any = None
 safe_table_name: Any = None
-timedelta: Any = None
 tqdm: Any = None
 TRADE_CAL_EXCHANGE: Any = None
 ts_call: Any = None
 ts_call_range: Any = None
 TS_MAX_ROWS_EXT: Any = None
-UpdateContext: Any = None
 write_df_to_mysql: Any = None
 
 MYSQL_HOST: Any = None
@@ -75,6 +62,60 @@ _CLI_TS_TOKENS: Any = None
 TS_TOKENS: Any = None
 _TS_POOL: Any = None
 DRY_RUN: Any = None
+_BOUND_RUNTIME_NAMESPACE: dict[str, Any] | None = None
+
+
+@dataclass
+class UpdateContext:
+    symbol_code: str
+    start_date: str
+    end_date: str
+    symbol_type: str
+    db_name: str
+    table: str
+    end_ts: pd.Timestamp
+    week_freq: str = "W-FRI"
+    gap_info: dict | None = None
+
+
+@dataclass(frozen=True)
+class ExtendedDataSpec:
+    name: str
+    api_fn: object
+    fields: str
+    columns: tuple[str, ...]
+    required: bool = False
+    fail_on_empty: bool = True
+
+
+_RUNTIME_BINDING_NAMES = (
+    "_apply_symbol_meta", "_effective_max_workers", "_format_date_list", "_INDUSTRY_MAPS",
+    "_joblib_parallel", "_log", "_NAME_MAPS", "_normalize_etf_basic_df", "_parse_tokens",
+    "_resolve_ts_tokens", "_warm_symbol_meta", "API_MAX_CONCURRENCY", "CHECK_MISSING_GAPS",
+    "DB_POOLS", "ETF_BASIC_FIELDS", "get_db_name", "get_effective_start_date", "get_open_trade_dates",
+    "MISSING_SCAN_MAX_DAYS", "preflight_mysql_for_symbol_types", "prepare_bar_df", "pro", "PRO_BAR_ADJ",
+    "read_empty_daily_dates", "read_existing_trade_dates", "run_step", "safe_table_name", "tqdm",
+    "TRADE_CAL_EXCHANGE", "ts_call", "ts_call_range", "TS_MAX_ROWS_EXT", "write_df_to_mysql",
+    "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PWD", "MYSQL_CHARSET", "MYSQL_STOCK_DB",
+    "MYSQL_INDEX_DB", "MYSQL_ETF_DB", "_CLI_TS_TOKENS", "TS_TOKENS", "_TS_POOL", "DRY_RUN",
+)
+
+
+def bind_runtime(namespace: dict[str, Any]) -> None:
+    """Bind data-service dependencies once before invoking the runner."""
+    missing = [name for name in _RUNTIME_BINDING_NAMES if name not in namespace]
+    if missing:
+        raise RuntimeError(f"update runner runtime bindings missing: {', '.join(missing)}")
+    for name in _RUNTIME_BINDING_NAMES:
+        globals()[name] = namespace[name]
+    global _BOUND_RUNTIME_NAMESPACE
+    _BOUND_RUNTIME_NAMESPACE = namespace
+
+
+def _publish_runtime(*names: str) -> None:
+    if _BOUND_RUNTIME_NAMESPACE is None:
+        return
+    _BOUND_RUNTIME_NAMESPACE.update({name: globals()[name] for name in names})
 
 def inspect_missing_trade_dates(conn, db_name: str, table: str, ts_code: str,
                                 symbol_type: str, user_start: str,
@@ -713,23 +754,13 @@ def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
         if not tokens:
             raise ValueError("TuShare token 为空")
         _CLI_TS_TOKENS = tokens
-        TS_TOKENS = _resolve_ts_tokens()
+        TS_TOKENS = tokens
         _TS_POOL = None
-
-    _sync_runtime_to_root(
-        "MYSQL_HOST",
-        "MYSQL_PORT",
-        "MYSQL_USER",
-        "MYSQL_PWD",
-        "MYSQL_CHARSET",
-        "MYSQL_STOCK_DB",
-        "MYSQL_INDEX_DB",
-        "MYSQL_ETF_DB",
-        "_CLI_TS_TOKENS",
-        "TS_TOKENS",
-        "_TS_POOL",
+    _publish_runtime(
+        "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PWD",
+        "MYSQL_CHARSET", "MYSQL_STOCK_DB", "MYSQL_INDEX_DB", "MYSQL_ETF_DB",
+        "_CLI_TS_TOKENS", "TS_TOKENS", "_TS_POOL",
     )
-
 
 def cli_main(argv: list[str] | None = None) -> int:
     """
@@ -793,7 +824,7 @@ def cli_main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         DRY_RUN = True
-        _sync_runtime_to_root("DRY_RUN")
+        _publish_runtime("DRY_RUN")
 
     if args.codes:
         code_lists = {args.symbol_type: [str(c).strip() for c in args.codes if c and str(c).strip()]}

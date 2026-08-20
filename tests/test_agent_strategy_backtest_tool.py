@@ -672,7 +672,7 @@ def test_agent_strategy_backtest_suggestion_iterates_when_objective_fails() -> N
     assert "next_action" not in suggestion
 
 
-def test_agent_strategy_backtest_strict_contract_rejects_legacy_meta() -> None:
+def test_agent_strategy_backtest_promotion_contract_rejects_minimal_meta() -> None:
     strategy = SimpleNamespace(
         STRATEGY_META={
             "sort_spec": ["-score"],

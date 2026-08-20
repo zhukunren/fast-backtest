@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { FileCode2, FileUp, RefreshCw, Search, Trash2, X } from '@lucide/vue'
+import { FileCode2, FileUp, Pencil, RefreshCw, Search, Trash2, X } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
-import { deleteStrategy, uploadStrategy } from '../../api/admin'
+import { deleteStrategy, renameStrategy, uploadStrategy } from '../../api/admin'
 import { fetchLibraryCatalog } from '../../api/library'
 import type { StrategyLibraryItem } from '../../types/library'
 
@@ -17,17 +17,17 @@ const emit = defineEmits<{
 
 const loading = ref(true)
 const uploading = ref(false)
+const renamingName = ref('')
 const deletingName = ref('')
 const items = ref<StrategyLibraryItem[]>([])
 const searchQuery = ref('')
 const selectedFile = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const strategyName = ref('')
-const title = ref('')
-const summary = ref('')
-const startDate = ref('2024-01-01')
-const endDate = ref(formatLocalDate(new Date()))
 const overwrite = ref(false)
+const renameTarget = ref<StrategyLibraryItem | null>(null)
+const renameName = ref('')
+const renameTitle = ref('')
 const deleteTarget = ref<StrategyLibraryItem | null>(null)
 
 const filteredItems = computed(() => {
@@ -38,15 +38,18 @@ const filteredItems = computed(() => {
     .join(' ')
     .includes(query))
 })
-const operationBusy = computed(() => props.busy || uploading.value || Boolean(deletingName.value))
+const operationBusy = computed(() => (
+  props.busy || uploading.value || Boolean(renamingName.value) || Boolean(deletingName.value)
+))
 const canUpload = computed(() => Boolean(selectedFile.value && strategyName.value.trim() && !operationBusy.value))
-
-function formatLocalDate(value: Date): string {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+const canRename = computed(() => {
+  const target = renameTarget.value
+  const name = renameName.value.trim()
+  const titleText = renameTitle.value.trim()
+  if (!target || operationBusy.value || !/^[A-Za-z0-9_-]{1,80}$/.test(name)) return false
+  if (!titleText || titleText.length > 160) return false
+  return name !== target.name || titleText !== (target.title || target.name)
+})
 
 function normalizeStrategyName(value: string): string {
   return value
@@ -89,35 +92,22 @@ function onFileChange(event: Event) {
   if (selectedFile.value && !strategyName.value.trim()) {
     strategyName.value = normalizeStrategyName(selectedFile.value.name)
   }
-  if (selectedFile.value && !title.value.trim()) {
-    title.value = strategyName.value.replaceAll('_', ' ')
-  }
 }
 
 function resetUploadForm() {
   selectedFile.value = null
   strategyName.value = ''
-  title.value = ''
-  summary.value = ''
   overwrite.value = false
   if (fileInput.value) fileInput.value.value = ''
 }
 
 async function submitUpload() {
   if (!canUpload.value || !selectedFile.value) return
-  if (startDate.value && endDate.value && startDate.value > endDate.value) {
-    emit('error', '回测起始日期不能晚于截止日期。')
-    return
-  }
   uploading.value = true
   try {
     const form = new FormData()
     form.append('file', selectedFile.value)
     form.append('strategy_name', strategyName.value.trim())
-    form.append('title', title.value.trim())
-    form.append('summary', summary.value.trim())
-    form.append('start_time', startDate.value)
-    form.append('end_time', endDate.value)
     form.append('overwrite', overwrite.value ? '1' : '0')
     const response = await uploadStrategy(form, props.token)
     const installed = response.strategy
@@ -129,6 +119,48 @@ async function submitUpload() {
     emit('error', errorMessage(reason))
   } finally {
     uploading.value = false
+  }
+}
+
+function openRenameDialog(item: StrategyLibraryItem) {
+  if (operationBusy.value) return
+  renameTarget.value = item
+  renameName.value = item.name
+  renameTitle.value = item.title || item.name
+}
+
+function closeRenameDialog() {
+  if (renamingName.value) return
+  renameTarget.value = null
+  renameName.value = ''
+  renameTitle.value = ''
+}
+
+async function confirmRename() {
+  const target = renameTarget.value
+  if (!target || !canRename.value) return
+  const requestedName = renameName.value.trim()
+  const requestedTitle = renameTitle.value.trim()
+  renamingName.value = target.name
+  try {
+    const response = await renameStrategy(
+      target.name,
+      { name: requestedName, title: requestedTitle },
+      props.token,
+    )
+    const renamed = response.strategy
+    emit(
+      'feedback',
+      `${target.title || target.name} 已重命名为 ${renamed?.title || requestedTitle}（${renamed?.name || requestedName}）。`,
+    )
+    renameTarget.value = null
+    renameName.value = ''
+    renameTitle.value = ''
+    await loadCatalog()
+  } catch (reason) {
+    emit('error', errorMessage(reason))
+  } finally {
+    renamingName.value = ''
   }
 }
 
@@ -175,27 +207,11 @@ onMounted(() => void loadCatalog())
     <form class="strategy-upload-form" @submit.prevent="submitUpload">
       <label class="strategy-upload-file">
         <span>策略文件</span>
-        <input ref="fileInput" type="file" accept=".py,.zip" :disabled="operationBusy" @change="onFileChange" />
+        <input ref="fileInput" type="file" accept=".zip" :disabled="operationBusy" @change="onFileChange" />
       </label>
       <label>
         <span>策略名称</span>
         <input v-model="strategyName" type="text" maxlength="80" placeholder="strategy_name" :disabled="operationBusy" />
-      </label>
-      <label>
-        <span>显示标题</span>
-        <input v-model="title" type="text" placeholder="策略标题" :disabled="operationBusy" />
-      </label>
-      <label>
-        <span>简介</span>
-        <input v-model="summary" type="text" placeholder="策略简介" :disabled="operationBusy" />
-      </label>
-      <label>
-        <span>回测起始</span>
-        <input v-model="startDate" type="date" :disabled="operationBusy" />
-      </label>
-      <label>
-        <span>回测截止</span>
-        <input v-model="endDate" type="date" :disabled="operationBusy" />
       </label>
       <label class="strategy-overwrite">
         <input v-model="overwrite" type="checkbox" :disabled="operationBusy" />
@@ -240,9 +256,14 @@ onMounted(() => void loadCatalog())
             <td>{{ formatDate(item.timestamp) }}</td>
             <td>{{ item.cache_status || '-' }}</td>
             <td>
-              <button type="button" title="删除策略" :aria-label="`删除 ${item.title || item.name}`" :disabled="operationBusy" @click="openDeleteDialog(item)">
-                <Trash2 :size="15" aria-hidden="true" />
-              </button>
+              <div class="strategy-row-actions">
+                <button class="is-rename" type="button" title="重命名策略" :aria-label="`重命名 ${item.title || item.name}`" :disabled="operationBusy" @click="openRenameDialog(item)">
+                  <Pencil :size="15" aria-hidden="true" />
+                </button>
+                <button class="is-delete" type="button" title="删除策略" :aria-label="`删除 ${item.title || item.name}`" :disabled="operationBusy" @click="openDeleteDialog(item)">
+                  <Trash2 :size="15" aria-hidden="true" />
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -250,8 +271,43 @@ onMounted(() => void loadCatalog())
     </div>
 
     <Teleport to="body">
+      <div v-if="renameTarget" class="strategy-dialog-backdrop" @mousedown.self="closeRenameDialog">
+        <section class="strategy-admin-dialog strategy-rename-dialog" role="dialog" aria-modal="true" aria-labelledby="strategy-rename-title">
+          <header>
+            <div>
+              <p>STRATEGY IDENTITY</p>
+              <h2 id="strategy-rename-title">重命名服务器策略</h2>
+            </div>
+            <button type="button" title="关闭" aria-label="关闭" :disabled="operationBusy" @click="closeRenameDialog">
+              <X :size="18" aria-hidden="true" />
+            </button>
+          </header>
+          <form @submit.prevent="confirmRename">
+            <div class="strategy-rename-fields">
+              <label>
+                <span>策略标识</span>
+                <input v-model="renameName" type="text" maxlength="80" pattern="[A-Za-z0-9_-]{1,80}" autocomplete="off" :disabled="operationBusy" />
+              </label>
+              <label>
+                <span>显示标题</span>
+                <input v-model="renameTitle" type="text" maxlength="160" autocomplete="off" :disabled="operationBusy" />
+              </label>
+            </div>
+            <footer>
+              <button class="is-secondary" type="button" :disabled="operationBusy" @click="closeRenameDialog">取消</button>
+              <button class="is-primary" type="submit" :disabled="!canRename">
+                <Pencil :size="15" aria-hidden="true" />
+                {{ renamingName ? '保存中' : '保存名称' }}
+              </button>
+            </footer>
+          </form>
+        </section>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
       <div v-if="deleteTarget" class="strategy-dialog-backdrop" @mousedown.self="closeDeleteDialog">
-        <section class="strategy-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="strategy-delete-title">
+        <section class="strategy-admin-dialog strategy-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="strategy-delete-title">
           <header>
             <div>
               <p>RECOVERABLE ARCHIVE</p>
@@ -291,8 +347,8 @@ onMounted(() => void loadCatalog())
 .strategy-admin-head > div,
 .strategy-admin-toolbar,
 .strategy-admin-toolbar label,
-.strategy-delete-dialog header,
-.strategy-delete-dialog footer {
+.strategy-admin-dialog header,
+.strategy-admin-dialog footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -307,7 +363,7 @@ onMounted(() => void loadCatalog())
 }
 
 .strategy-admin-head h2,
-.strategy-delete-dialog h2 {
+.strategy-admin-dialog h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 730;
@@ -322,7 +378,7 @@ onMounted(() => void loadCatalog())
 
 .strategy-icon-button,
 .strategy-admin-table button,
-.strategy-delete-dialog header button {
+.strategy-admin-dialog header button {
   display: grid;
   width: 34px;
   height: 34px;
@@ -396,7 +452,7 @@ onMounted(() => void loadCatalog())
 }
 
 .strategy-upload-button,
-.strategy-delete-dialog footer button {
+.strategy-admin-dialog footer button {
   display: inline-flex;
   min-height: 36px;
   align-items: center;
@@ -488,8 +544,21 @@ button:disabled {
   text-align: right;
 }
 
+.strategy-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .strategy-admin-table td:last-child button {
-  margin-left: auto;
+  margin: 0;
+}
+
+.strategy-admin-table td:last-child button.is-rename {
+  color: var(--accent);
+}
+
+.strategy-admin-table td:last-child button.is-delete {
   color: var(--negative);
 }
 
@@ -521,7 +590,7 @@ button:disabled {
   padding: 20px;
 }
 
-.strategy-delete-dialog {
+.strategy-admin-dialog {
   width: min(440px, 100%);
   overflow: hidden;
   border: 1px solid var(--line-strong);
@@ -530,21 +599,61 @@ button:disabled {
   box-shadow: 0 24px 70px rgba(17, 20, 27, 0.22);
 }
 
-.strategy-delete-dialog header,
-.strategy-delete-dialog footer,
+.strategy-admin-dialog header,
+.strategy-admin-dialog footer,
 .strategy-delete-target {
   padding: 15px 17px;
 }
 
-.strategy-delete-dialog header {
+.strategy-admin-dialog header {
   border-bottom: 1px solid var(--line);
 }
 
-.strategy-delete-dialog header p {
+.strategy-admin-dialog header p {
   margin: 0 0 5px;
-  color: var(--negative);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 750;
+}
+
+.strategy-delete-dialog header p {
+  color: var(--negative);
+}
+
+.strategy-rename-fields {
+  display: grid;
+  gap: 13px;
+  padding: 16px 17px;
+}
+
+.strategy-rename-fields label {
+  display: grid;
+  gap: 6px;
+}
+
+.strategy-rename-fields label > span {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 680;
+}
+
+.strategy-rename-fields input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.strategy-rename-fields input:focus {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent-soft);
 }
 
 .strategy-delete-target strong,
@@ -557,19 +666,39 @@ button:disabled {
   color: var(--ink-soft);
 }
 
-.strategy-delete-dialog footer {
+.strategy-admin-dialog footer {
   justify-content: flex-end;
   border-top: 1px solid var(--line);
   background: var(--surface-muted);
 }
 
-.strategy-delete-dialog footer .is-secondary {
+.strategy-admin-dialog footer button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 4px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.strategy-admin-dialog footer .is-secondary {
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--ink);
 }
 
-.strategy-delete-dialog footer .is-danger {
+.strategy-admin-dialog footer .is-primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.strategy-admin-dialog footer .is-danger {
   border: 1px solid var(--negative);
   background: var(--negative);
   color: #fff;

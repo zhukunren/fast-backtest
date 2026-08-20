@@ -7,9 +7,7 @@
       "config",
       "core",
       "data",
-      "integrations",
       "runtime_lifecycle",
-      "src/jshs",
       "strategies",
       "strategy_library",
       "trading",
@@ -21,9 +19,7 @@
       "config",
       "core",
       "data",
-      "integrations",
       "runtime_lifecycle",
-      "src",
       "strategies",
       "strategy_library",
       "trading",
@@ -36,7 +32,7 @@
       },
       {
         "pattern": "web/strategy_library/**",
-        "reason": "Published Web strategy snapshots are audited against their canonical source."
+        "reason": "Web catalog entries resolve canonical strategy_library modules directly; Web-only uploads remain outside product coverage."
       },
       {
         "pattern": "web/tests/**",
@@ -62,9 +58,7 @@
       "patterns": [
         "config/**",
         "core/*.py",
-        "integrations/**",
-        "runtime_lifecycle/**",
-        "src/**"
+        "runtime_lifecycle/**"
       ],
       "floors": {
         "branch": 72.5,

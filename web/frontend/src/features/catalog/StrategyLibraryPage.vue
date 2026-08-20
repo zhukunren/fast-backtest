@@ -1,40 +1,40 @@
 <script setup lang="ts">
 import { ArrowUpRight, Play, Search, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import { fetchLibraryCatalog } from '../../api/library'
-import type { BacktestProgress, BacktestRunResult, LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
+import type { LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
+import {
+  analyzeEvaluationComparability,
+  catalogItemState,
+  deriveCatalogStatusCounts,
+  hasEvaluationMetadata,
+  hasMeaningfulFilter,
+  matchesCatalogStatus,
+  sortCatalogItems,
+} from './catalogModel'
 import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
+import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
+import { useCatalogQueryState } from './useCatalogQueryState'
+import { useCompareSelection } from './useCompareSelection'
 
-const DEFAULT_FAMILY_FILTER = 'all'
-const DEFAULT_STATUS_FILTER = 'all'
-const DEFAULT_SORT_MODE = 'return_desc'
 const MAX_COMPARE_ITEMS = 4
-const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
 const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
-const VALID_SORT_MODES = new Set([
-  'return_desc',
-  'drawdown_asc',
-  'win_desc',
-  'trades_desc',
-  'updated_desc',
-  'name',
-])
 
-const initialCatalogState = readCatalogState()
 const loading = ref(true)
-const actionPending = ref(false)
 const error = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
-const searchQuery = ref(initialCatalogState.query)
-const familyFilter = ref(initialCatalogState.family)
-const statusFilter = ref(initialCatalogState.status)
-const sortMode = ref(initialCatalogState.sort)
-const selectedCompareNames = ref<string[]>(readCompareSelection())
-const backtestProgress = ref<BacktestProgress>({ running: false })
-const backtestMessage = ref('')
-const backtestMessageTitle = ref('')
+const {
+  searchQuery,
+  familyFilter,
+  statusFilter,
+  styleFilter,
+  portfolioFilter,
+  evaluationWindowFilter,
+  sortMode,
+  normalizeLoadedFilters,
+  resetFilters,
+} = useCatalogQueryState()
 const runDialogOpen = ref(false)
 const runTargets = ref<StrategyLibraryItem[]>([])
 const runStartDate = ref('')
@@ -43,52 +43,62 @@ const runDialogError = ref('')
 const runStartInput = ref<HTMLInputElement | null>(null)
 const runDialogPanel = ref<HTMLElement | null>(null)
 
-let backtestPollTimer: number | null = null
-let backtestStatusRequestPending = false
-let awaitingBacktestCompletion = false
-let trackedBacktestTaskId = ''
-let catalogRefreshedForBacktestTask = false
-const handledBacktestResultKeys = new Set<string>()
 let dialogReturnFocus: HTMLElement | null = null
-let syncingCatalogStateFromHistory = false
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
 const overview = computed(() => catalog.value?.overview)
-const selectedCompareItems = computed<StrategyLibraryItem[]>(() => {
-  const itemByName = new Map(items.value.map(item => [item.name, item]))
-  return selectedCompareNames.value
-    .map(name => itemByName.get(name))
-    .filter((item): item is StrategyLibraryItem => Boolean(item))
+const {
+  selectedNames: selectedCompareNames,
+  selectedItems: selectedCompareItems,
+  prune: pruneCompareSelection,
+  toggle: toggleCompare,
+  remove: removeCompareItem,
+  clear: clearCompareSelection,
+} = useCompareSelection(items, MAX_COMPARE_ITEMS)
+const {
+  actionPending,
+  progress: backtestProgress,
+  message: backtestMessage,
+  busy: backtestBusy,
+  percent: backtestPercent,
+  statusText: backtestStatusText,
+  statusTitle: backtestStatusTitle,
+  submit: submitBacktestRun,
+  syncStatus: syncBacktestStatus,
+} = useCatalogBacktestPolling({
+  refreshCatalog: loadCatalog,
+  resolveStrategyTitle: name => items.value.find(item => item.name === name)?.title || name,
 })
 const filteredItems = computed<StrategyLibraryItem[]>(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const rows = items.value.filter((item) => {
     if (familyFilter.value !== 'all' && item.family !== familyFilter.value) return false
-    if (statusFilter.value !== 'all' && item.status !== statusFilter.value) return false
+    if (!matchesCatalogStatus(item, statusFilter.value)) return false
+    if (styleFilter.value !== 'all' && item.style !== styleFilter.value && item.style_label !== styleFilter.value) return false
+    if (portfolioFilter.value !== 'all' && item.portfolio !== portfolioFilter.value && item.portfolio_label !== portfolioFilter.value) return false
+    if (
+      evaluationWindowFilter.value !== 'all'
+      && item.evaluation_window_label !== evaluationWindowFilter.value
+    ) return false
     if (!query) return true
     return [item.name, item.title, item.summary, item.style_label, item.family_label, item.portfolio_label]
       .map(value => String(value || '').toLowerCase())
       .join(' ')
       .includes(query)
   })
-
-  if (sortMode.value === 'return_desc') {
-    return rows.slice().sort((left, right) => numberOr(right.cum_return, -Infinity) - numberOr(left.cum_return, -Infinity))
-  }
-  if (sortMode.value === 'drawdown_asc') {
-    return rows.slice().sort((left, right) => Math.abs(numberOr(left.max_drawdown, Infinity)) - Math.abs(numberOr(right.max_drawdown, Infinity)))
-  }
-  if (sortMode.value === 'win_desc') {
-    return rows.slice().sort((left, right) => numberOr(right.win_rate, -Infinity) - numberOr(left.win_rate, -Infinity))
-  }
-  if (sortMode.value === 'trades_desc') {
-    return rows.slice().sort((left, right) => numberOr(right.trade_count, -Infinity) - numberOr(left.trade_count, -Infinity))
-  }
-  if (sortMode.value === 'updated_desc') {
-    return rows.slice().sort((left, right) => String(right.timestamp || '').localeCompare(String(left.timestamp || '')))
-  }
-  return rows.slice().sort((left, right) => String(left.title || left.name).localeCompare(String(right.title || right.name), 'zh-CN'))
+  return sortCatalogItems(rows, sortMode.value)
 })
+
+const familyOptions = computed(() => catalog.value?.filters.families ?? [])
+const statusOptions = computed(() => catalog.value?.filters.statuses ?? [])
+const styleOptions = computed(() => catalog.value?.filters.styles ?? [])
+const portfolioOptions = computed(() => catalog.value?.filters.portfolios ?? [])
+const evaluationWindowOptions = computed(() => catalog.value?.filters.evaluation_windows ?? [])
+const showFamilyFilter = computed(() => hasMeaningfulFilter(familyOptions.value))
+const showStatusFilter = computed(() => hasMeaningfulFilter(statusOptions.value))
+const showStyleFilter = computed(() => hasMeaningfulFilter(styleOptions.value))
+const showPortfolioFilter = computed(() => hasMeaningfulFilter(portfolioOptions.value))
+const showEvaluationWindowFilter = computed(() => hasMeaningfulFilter(evaluationWindowOptions.value))
 
 const countText = computed(() => {
   if (loading.value) return '正在同步策略目录'
@@ -99,41 +109,41 @@ const countText = computed(() => {
 const hasActiveFilters = computed(() => Boolean(
   searchQuery.value.trim()
   || familyFilter.value !== 'all'
-  || statusFilter.value !== 'all',
+  || statusFilter.value !== 'all'
+  || styleFilter.value !== 'all'
+  || portfolioFilter.value !== 'all'
+  || evaluationWindowFilter.value !== 'all',
 ))
 const latestUpdateText = computed(() => formatDate(overview.value?.latest_timestamp) || '暂无回测记录')
-const completionRateText = computed(() => formatPercent(overview.value?.completion_rate, 0))
-const positiveRateText = computed(() => {
-  const total = Number(overview.value?.total || 0)
-  const positive = Number(overview.value?.positive || 0)
-  return total ? `${((positive / total) * 100).toFixed(0)}% 占比` : '暂无样本'
-})
-const backtestBusy = computed(() => backtestProgress.value.running || actionPending.value)
-const backtestPercent = computed(() => {
-  const total = Number(backtestProgress.value.total || 0)
-  const completed = Number(backtestProgress.value.completed || 0)
-  if (!total) return 0
-  return Math.min(100, Math.max(0, (completed / total) * 100))
-})
-const backtestStatusText = computed(() => {
-  if (!backtestProgress.value.running) return backtestMessage.value
-  const total = Number(backtestProgress.value.total || 0)
-  const completed = Number(backtestProgress.value.completed || 0)
-  const current = String(backtestProgress.value.current || '').trim()
-  const elapsed = Number(backtestProgress.value.elapsed_sec || 0)
-  const parts = [`${completed}/${total}`]
-  if (current) {
-    const currentItem = items.value.find(item => item.name === current)
-    parts.push(currentItem?.title || current)
+const statusCounts = computed(() => {
+  const derived = deriveCatalogStatusCounts(items.value)
+  return {
+    valid: numberOr(overview.value?.valid, derived.valid),
+    failed: numberOr(overview.value?.failed, derived.failed),
+    stale: numberOr(overview.value?.stale, derived.stale),
+    idle: numberOr(overview.value?.idle ?? overview.value?.waiting, derived.idle),
   }
-  if (elapsed > 0) parts.push(`${elapsed.toFixed(0)} 秒`)
-  return parts.join(' · ')
 })
-const backtestStatusTitle = computed(() => (
-  backtestProgress.value.running
-    ? backtestStatusText.value
-    : backtestMessageTitle.value || backtestStatusText.value
+const completionRateText = computed(() => {
+  const total = Number(overview.value?.total ?? items.value.length)
+  return formatPercent(total > 0 ? statusCounts.value.valid / total : null, 0)
+})
+const riskLeader = computed(() => sortCatalogItems(
+  items.value.filter(item => catalogItemState(item) === 'ready'),
+  'risk_adjusted',
+)[0])
+const riskLeaderMetric = computed(() => {
+  const item = riskLeader.value
+  if (!item) return '-'
+  if (typeof item.sharpe === 'number') return `Sharpe ${item.sharpe.toFixed(2)}`
+  if (typeof item.calmar === 'number') return `Calmar ${item.calmar.toFixed(2)}`
+  if (typeof item.ann_return === 'number') return `年化 ${formatPercent(item.ann_return, 2, true)}`
+  return `回撤 ${formatPercent(-Math.abs(numberOr(item.max_drawdown, 0)), 2)}`
+})
+const hasEvaluationSummary = computed(() => Boolean(
+  catalog.value?.evaluation || items.value.some(hasEvaluationMetadata),
 ))
+const catalogEvaluation = computed(() => analyzeEvaluationComparability(items.value, catalog.value?.evaluation))
 const compareStatusText = computed(() => {
   const count = selectedCompareItems.value.length
   return count < 2
@@ -159,38 +169,6 @@ const runDialogTargetText = computed(() => {
   return item?.title || item?.name || ''
 })
 
-function readCatalogState(): { query: string; family: string; status: string; sort: string } {
-  const params = new URLSearchParams(window.location.search)
-  const requestedSort = params.get('sort') || DEFAULT_SORT_MODE
-  return {
-    query: params.get('q') || '',
-    family: params.get('family') || DEFAULT_FAMILY_FILTER,
-    status: params.get('status') || DEFAULT_STATUS_FILTER,
-    sort: VALID_SORT_MODES.has(requestedSort) ? requestedSort : DEFAULT_SORT_MODE,
-  }
-}
-
-function readCompareSelection(): string[] {
-  try {
-    const stored = JSON.parse(window.sessionStorage.getItem(COMPARE_SELECTION_KEY) || '[]')
-    if (!Array.isArray(stored)) return []
-    return stored
-      .map(value => String(value || '').trim())
-      .filter((value, index, values) => value && values.indexOf(value) === index)
-      .slice(0, MAX_COMPARE_ITEMS)
-  } catch {
-    return []
-  }
-}
-
-function persistCompareSelection() {
-  try {
-    window.sessionStorage.setItem(COMPARE_SELECTION_KEY, JSON.stringify(selectedCompareNames.value))
-  } catch {
-    // Session storage may be unavailable in restricted browser contexts.
-  }
-}
-
 function currentCatalogPath(): string {
   if (window.location.pathname !== '/') return '/'
   return `${window.location.pathname}${window.location.search}`
@@ -199,66 +177,6 @@ function currentCatalogPath(): string {
 function buildDetailHref(name: string): string {
   const params = new URLSearchParams({ returnTo: currentCatalogPath() })
   return `/strategy/${encodeURIComponent(name)}?${params.toString()}`
-}
-
-function syncCatalogUrlState() {
-  if (syncingCatalogStateFromHistory || window.location.pathname !== '/') return
-  const url = new URL(window.location.href)
-  setOptionalUrlParam(url.searchParams, 'q', searchQuery.value.trim(), '')
-  setOptionalUrlParam(url.searchParams, 'family', familyFilter.value, DEFAULT_FAMILY_FILTER)
-  setOptionalUrlParam(url.searchParams, 'status', statusFilter.value, DEFAULT_STATUS_FILTER)
-  setOptionalUrlParam(url.searchParams, 'sort', sortMode.value, DEFAULT_SORT_MODE)
-  const nextPath = `${url.pathname}${url.search}${url.hash}`
-  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (nextPath !== currentPath) window.history.replaceState(window.history.state, '', nextPath)
-}
-
-function setOptionalUrlParam(params: URLSearchParams, key: string, value: string, defaultValue: string) {
-  if (!value || value === defaultValue) params.delete(key)
-  else params.set(key, value)
-}
-
-function applyCatalogStateFromHistory() {
-  if (window.location.pathname !== '/') return
-  const state = readCatalogState()
-  syncingCatalogStateFromHistory = true
-  searchQuery.value = state.query
-  familyFilter.value = state.family
-  statusFilter.value = state.status
-  sortMode.value = state.sort
-  void nextTick(() => {
-    syncingCatalogStateFromHistory = false
-  })
-}
-
-function normalizeLoadedFilters() {
-  const familyValues = new Set((catalog.value?.filters.families ?? []).map(option => option.value))
-  const statusValues = new Set((catalog.value?.filters.statuses ?? []).map(option => option.value))
-  if (!familyValues.has(familyFilter.value)) familyFilter.value = DEFAULT_FAMILY_FILTER
-  if (!statusValues.has(statusFilter.value)) statusFilter.value = DEFAULT_STATUS_FILTER
-}
-
-function pruneCompareSelection() {
-  const knownNames = new Set(items.value.map(item => item.name))
-  selectedCompareNames.value = selectedCompareNames.value.filter(name => knownNames.has(name))
-}
-
-function toggleCompare(name: string) {
-  const selectedIndex = selectedCompareNames.value.indexOf(name)
-  if (selectedIndex >= 0) {
-    selectedCompareNames.value = selectedCompareNames.value.filter(selectedName => selectedName !== name)
-    return
-  }
-  if (selectedCompareNames.value.length >= MAX_COMPARE_ITEMS || !items.value.some(item => item.name === name)) return
-  selectedCompareNames.value = [...selectedCompareNames.value, name]
-}
-
-function removeCompareItem(name: string) {
-  selectedCompareNames.value = selectedCompareNames.value.filter(selectedName => selectedName !== name)
-}
-
-function clearCompareSelection() {
-  selectedCompareNames.value = []
 }
 
 function recordCatalogScroll() {
@@ -337,102 +255,13 @@ function compactDate(value: string): string {
   return normalizeDateInput(value).replaceAll('-', '')
 }
 
-function normalizeMessage(value: unknown): string {
-  return String(value || '').replace(/\s+/g, ' ').trim()
-}
-
-function truncateMessage(value: string, maxLength: number): string {
-  if (value.length <= maxLength) return value
-  return `${value.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`
-}
-
-function setBacktestMessage(message: string, title = message) {
-  backtestMessage.value = message
-  backtestMessageTitle.value = title
-}
-
-function completedBacktestMessage(progress: BacktestProgress): { text: string; title: string } {
-  if (progress.cancelled) {
-    const completed = Number(progress.completed || 0)
-    const total = Number(progress.total || 0)
-    const message = total > 0
-      ? `回测已取消，已完成 ${completed}/${total} 个策略。`
-      : '回测已取消。'
-    return { text: message, title: message }
-  }
-
-  const failedResults = (progress.results ?? []).filter((result) => {
-    const status = String(result.status || '').trim().toLowerCase()
-    return status.includes('failed') || status === 'error' || Boolean(normalizeMessage(result.error))
-  })
-  if (!failedResults.length) {
-    const message = '回测完成，结果已更新。'
-    return { text: message, title: message }
-  }
-
-  const firstFailure = failedResults.find(result => normalizeMessage(result.error)) || failedResults[0]
-  const resultName = normalizeMessage(firstFailure?.name || firstFailure?.module)
-  const catalogItem = items.value.find(item => item.name === resultName)
-  const itemTitle = normalizeMessage(catalogItem?.title)
-  const strategyLabel = itemTitle && resultName && itemTitle !== resultName
-    ? `${itemTitle}（${resultName}）`
-    : itemTitle || resultName || '未知策略'
-  const reason = normalizeMessage(firstFailure?.error) || '未返回错误详情'
-  const prefix = `回测完成，${failedResults.length} 个策略失败：`
-  const fullMessage = `${prefix}${strategyLabel}：${reason}`
-  const visibleMessage = `${prefix}${truncateMessage(strategyLabel, 36)}：${truncateMessage(reason, 88)}`
-  return { text: visibleMessage, title: fullMessage }
-}
-
-function backtestResultKey(result: BacktestRunResult, index: number): string {
-  return [
-    index,
-    String(result.name || result.module || '').trim(),
-    String(result.status || '').trim().toLowerCase(),
-    String(result.duration_sec ?? ''),
-    String(result.error || '').trim(),
-  ].join('|')
-}
-
-function beginBacktestResultTracking(progress?: BacktestProgress | null) {
-  trackedBacktestTaskId = String(progress?.task_id || '').trim()
-  catalogRefreshedForBacktestTask = false
-  handledBacktestResultKeys.clear()
-}
-
-function collectNewBacktestResults(progress: BacktestProgress): BacktestRunResult[] {
-  const taskId = String(progress.task_id || '').trim()
-  if (taskId && trackedBacktestTaskId && taskId !== trackedBacktestTaskId) {
-    trackedBacktestTaskId = taskId
-    catalogRefreshedForBacktestTask = false
-    handledBacktestResultKeys.clear()
-  } else if (taskId && !trackedBacktestTaskId) {
-    trackedBacktestTaskId = taskId
-  }
-
-  const results = Array.isArray(progress.results) ? progress.results : []
-  const fresh: BacktestRunResult[] = []
-  results.forEach((result, index) => {
-    const key = backtestResultKey(result, index)
-    if (handledBacktestResultKeys.has(key)) return
-    handledBacktestResultKeys.add(key)
-    fresh.push(result)
-  })
-  return fresh
-}
-
-function resetFilters() {
-  searchQuery.value = ''
-  familyFilter.value = DEFAULT_FAMILY_FILTER
-  statusFilter.value = DEFAULT_STATUS_FILTER
-}
-
 async function loadCatalog(): Promise<boolean> {
   loading.value = true
   error.value = ''
   try {
-    catalog.value = await fetchLibraryCatalog()
-    normalizeLoadedFilters()
+    const nextCatalog = await fetchLibraryCatalog()
+    catalog.value = nextCatalog
+    normalizeLoadedFilters(nextCatalog.filters)
     pruneCompareSelection()
     return true
   } catch (reason) {
@@ -517,91 +346,17 @@ async function submitBacktest() {
     }
   }
 
-  actionPending.value = true
   runDialogError.value = ''
-  try {
-    const response = await startBacktestRun({
-      names,
-      ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
-    })
-    if (response.ok) {
-      awaitingBacktestCompletion = true
-      backtestProgress.value = response.data?.progress || {
-        running: true,
-        total: names.length,
-        completed: 0,
-      }
-      beginBacktestResultTracking(backtestProgress.value)
-      setBacktestMessage(`已提交 ${names.length} 个策略。`)
-      runDialogOpen.value = false
-      ensureBacktestPolling()
-      await syncBacktestStatus()
-      return
-    }
-    if (response.status === 409 && response.data?.progress) {
-      awaitingBacktestCompletion = true
-      backtestProgress.value = response.data.progress
-      beginBacktestResultTracking(backtestProgress.value)
-      runDialogOpen.value = false
-      ensureBacktestPolling()
-      return
-    }
-    runDialogError.value = response.data?.error || '回测启动失败，请稍后重试。'
-  } catch (reason) {
-    runDialogError.value = reason instanceof Error ? reason.message : '回测启动失败，请稍后重试。'
-  } finally {
-    actionPending.value = false
+  const result = await submitBacktestRun({
+    names,
+    ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
+  })
+  if (result.accepted) {
+    runDialogOpen.value = false
+  } else {
+    runDialogError.value = result.error || '回测启动失败，请稍后重试。'
   }
 }
-
-async function syncBacktestStatus() {
-  if (backtestStatusRequestPending) return
-  backtestStatusRequestPending = true
-  const wasRunning = backtestProgress.value.running
-  try {
-    const progress = await fetchBacktestStatus()
-    const shouldTrackResults = Boolean(progress.running || wasRunning || awaitingBacktestCompletion)
-    const freshResults = shouldTrackResults ? collectNewBacktestResults(progress) : []
-    backtestProgress.value = progress
-    if (backtestProgress.value.running) {
-      awaitingBacktestCompletion = true
-      ensureBacktestPolling()
-      if (freshResults.length) {
-        catalogRefreshedForBacktestTask = (await loadCatalog()) || catalogRefreshedForBacktestTask
-      }
-      return
-    }
-    if (wasRunning || awaitingBacktestCompletion) {
-      awaitingBacktestCompletion = false
-      stopBacktestPolling()
-      const completionMessage = completedBacktestMessage(backtestProgress.value)
-      setBacktestMessage(completionMessage.text, completionMessage.title)
-      if (freshResults.length || !catalogRefreshedForBacktestTask) {
-        catalogRefreshedForBacktestTask = (await loadCatalog()) || catalogRefreshedForBacktestTask
-      }
-    }
-  } catch {
-    if (wasRunning) setBacktestMessage('回测状态同步失败，正在重试。')
-  } finally {
-    backtestStatusRequestPending = false
-  }
-}
-
-function ensureBacktestPolling() {
-  if (backtestPollTimer != null) return
-  backtestPollTimer = window.setInterval(() => {
-    void syncBacktestStatus()
-  }, 2000)
-}
-
-function stopBacktestPolling() {
-  if (backtestPollTimer == null) return
-  window.clearInterval(backtestPollTimer)
-  backtestPollTimer = null
-}
-
-watch([searchQuery, familyFilter, statusFilter, sortMode], () => syncCatalogUrlState())
-watch(selectedCompareNames, () => persistCompareSelection(), { deep: true })
 
 watch(runDialogOpen, async (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
@@ -617,16 +372,13 @@ watch(runDialogOpen, async (open) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleDialogKeydown)
-  window.addEventListener('popstate', applyCatalogStateFromHistory)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
   await restoreCatalogScroll()
 })
 
 onBeforeUnmount(() => {
-  stopBacktestPolling()
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleDialogKeydown)
-  window.removeEventListener('popstate', applyCatalogStateFromHistory)
 })
 </script>
 
@@ -653,36 +405,47 @@ onBeforeUnmount(() => {
       <div class="overview-metric">
         <span>策略总数</span>
         <strong>{{ overview?.total ?? '-' }}</strong>
-        <small>{{ overview?.waiting ?? 0 }} 个待回测</small>
+        <small>{{ statusCounts.idle }} 个待处理</small>
       </div>
       <div class="overview-metric">
-        <span>已有结果</span>
-        <strong>{{ overview?.completed ?? overview?.cached ?? '-' }}</strong>
+        <span>可用结果</span>
+        <strong>{{ statusCounts.valid }}</strong>
         <small>{{ completionRateText }} 覆盖</small>
       </div>
       <div class="overview-metric">
-        <span>正收益</span>
-        <strong class="metric-positive">{{ overview?.positive ?? '-' }}</strong>
-        <small>{{ positiveRateText }}</small>
+        <span>本次失败</span>
+        <strong :class="statusCounts.failed ? 'metric-negative' : ''">{{ statusCounts.failed }}</strong>
+        <small>{{ statusCounts.stale }} 个结果已过期</small>
       </div>
       <div class="overview-metric">
-        <span>平均累计收益</span>
-        <strong :class="numberOr(overview?.avg_return, 0) >= 0 ? 'metric-positive' : 'metric-negative'">
-          {{ formatPercent(overview?.avg_return, 2, true) }}
+        <span>评估口径</span>
+        <strong :class="catalogEvaluation.status === 'incompatible' ? 'metric-negative' : ''">
+          {{ catalogEvaluation.status === 'comparable' ? '一致' : catalogEvaluation.status === 'incompatible' ? '不一致' : '待确认' }}
         </strong>
-        <small>策略简单平均</small>
+        <small>{{ catalogEvaluation.windowText || '等待评估身份' }}</small>
       </div>
       <div class="overview-leader">
-        <span>领先策略</span>
-        <a v-if="overview?.best?.name" :href="buildDetailHref(overview.best.name)" @click="recordCatalogScroll">
-          <strong>{{ overview.best.title || overview.best.name }}</strong>
-          <small :class="numberOr(overview.best.cum_return, 0) >= 0 ? 'metric-positive' : 'metric-negative'">
-            {{ formatPercent(overview.best.cum_return, 2, true) }}
+        <span>风险调整优先</span>
+        <a v-if="riskLeader" :href="buildDetailHref(riskLeader.name)" @click="recordCatalogScroll">
+          <strong>{{ riskLeader.title || riskLeader.name }}</strong>
+          <small :class="riskLeaderMetric.includes('-') ? 'metric-negative' : 'metric-positive'">
+            {{ riskLeaderMetric }}
             <ArrowUpRight :size="14" aria-hidden="true" />
           </small>
         </a>
         <strong v-else>-</strong>
       </div>
+    </section>
+
+    <section
+      v-if="hasEvaluationSummary"
+      class="catalog-evaluation-notice"
+      :class="`is-${catalogEvaluation.status}`"
+      aria-live="polite"
+    >
+      <strong>{{ catalogEvaluation.label }}</strong>
+      <span>{{ catalogEvaluation.detail }}</span>
+      <span v-if="catalogEvaluation.windowText">评估区间：{{ catalogEvaluation.windowText }}</span>
     </section>
 
     <section v-if="backtestProgress.running || backtestMessage" class="catalog-run-status" aria-live="polite">
@@ -713,18 +476,42 @@ onBeforeUnmount(() => {
             <input v-model="searchQuery" type="search" placeholder="名称、代码或策略风格" />
           </div>
         </label>
-        <label>
+        <label v-if="showFamilyFilter">
           <span>来源</span>
           <select v-model="familyFilter">
-            <option v-for="option in catalog?.filters.families ?? []" :key="option.value" :value="option.value">
+            <option v-for="option in familyOptions" :key="option.value" :value="option.value">
               {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
             </option>
           </select>
         </label>
-        <label>
+        <label v-if="showStatusFilter">
           <span>状态</span>
           <select v-model="statusFilter">
-            <option v-for="option in catalog?.filters.statuses ?? []" :key="option.value" :value="option.value">
+            <option v-for="option in statusOptions" :key="option.value" :value="option.value">
+              {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
+            </option>
+          </select>
+        </label>
+        <label v-if="showStyleFilter">
+          <span>风格</span>
+          <select v-model="styleFilter">
+            <option v-for="option in styleOptions" :key="option.value" :value="option.value">
+              {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
+            </option>
+          </select>
+        </label>
+        <label v-if="showPortfolioFilter">
+          <span>持仓</span>
+          <select v-model="portfolioFilter">
+            <option v-for="option in portfolioOptions" :key="option.value" :value="option.value">
+              {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
+            </option>
+          </select>
+        </label>
+        <label v-if="showEvaluationWindowFilter">
+          <span>评估区间</span>
+          <select v-model="evaluationWindowFilter">
+            <option v-for="option in evaluationWindowOptions" :key="option.value" :value="option.value">
               {{ option.label }}{{ typeof option.count === 'number' ? ` (${option.count})` : '' }}
             </option>
           </select>
@@ -732,6 +519,10 @@ onBeforeUnmount(() => {
         <label>
           <span>排序</span>
           <select v-model="sortMode">
+            <option value="risk_adjusted">风险调整优先</option>
+            <option value="sharpe_desc">Sharpe 从高到低</option>
+            <option value="calmar_desc">Calmar 从高到低</option>
+            <option value="ann_return_desc">年化收益从高到低</option>
             <option value="return_desc">累计收益从高到低</option>
             <option value="drawdown_asc">最大回撤从低到高</option>
             <option value="win_desc">胜率从高到低</option>

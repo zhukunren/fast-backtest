@@ -178,25 +178,6 @@ export function readBoolean(value: unknown): boolean | null {
   return null
 }
 
-export function extractTimingConditions(values: string[]): string[] {
-  return values
-    .flatMap(value => value.split(/[；;。]/))
-    .flatMap(value => value.split(/[，,]/))
-    .map(value => value.trim())
-    .filter(value => /择时|指数|板块|广度|市场状态|市场环境|time_ok/i.test(value))
-    .slice(0, 3)
-}
-
-export function formatExecutionTiming(value: unknown, _side: 'buy' | 'sell'): string {
-  const timing = readString(value).toLowerCase()
-  if (timing === 'next_open' || timing === 'next-open') return '下一交易日开盘'
-  if (timing === 'signal_close' || timing === 'signal-close' || timing === 'close') return '信号日收盘'
-  if (timing === 'next_close' || timing === 'next-close') return '下一交易日收盘'
-  if (timing === 'open') return '信号日开盘'
-  if (timing) return timing
-  return '未提供（核对订单流水）'
-}
-
 export function readNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'string' && value.trim()) {

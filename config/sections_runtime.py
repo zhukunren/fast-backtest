@@ -82,21 +82,29 @@ def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathCo
     data_root_raw = _pick_path_text(parser, "data_root", env="DATA_ROOT", fallback=".")
     data_root = resolve_path(repo_root, data_root_raw or ".")
 
-    signal_dir_raw = _pick_path_text(parser, "signal_data", env="SIGNAL_DATA_DIR", fallback="output/signal_data")
-    stock_dir_raw = _pick_path_text(parser, "stock_data", env="STOCK_DATA_DIR", fallback="output/stock_data")
-    trade_dir_raw = _pick_path_text(parser, "trade_data", env="TRADE_DATA_DIR", fallback="output/trade_data")
-    return_dir_raw = _pick_path_text(parser, "return_date", env="RETURN_DATE_DIR", fallback="output/return_date")
+    signal_dir_raw = _pick_path_text(
+        parser, "signal_data", env="SIGNAL_DATA_DIR", fallback="output/pipeline/signal_data"
+    )
+    stock_dir_raw = _pick_path_text(
+        parser, "stock_data", env="STOCK_DATA_DIR", fallback="output/pipeline/stock_data"
+    )
+    trade_dir_raw = _pick_path_text(
+        parser, "trade_data", env="TRADE_DATA_DIR", fallback="output/pipeline/trade_data"
+    )
+    return_dir_raw = _pick_path_text(
+        parser, "return_date", env="RETURN_DATE_DIR", fallback="output/pipeline/return_date"
+    )
     return_wr_raw = _pick_path_text(
         parser,
         "return_date_with_returns",
         env="RETURN_DATE_WITH_RETURNS_DIR",
-        fallback="output/return_date_with_returns",
+        fallback="output/pipeline/return_date_with_returns",
     )
     net_value_raw = _pick_path_text(
         parser,
         "net_value_unique_date",
         env="NET_VALUE_UNIQUE_DATE_DIR",
-        fallback="output/net_value_unique_date",
+        fallback="output/pipeline/net_value_unique_date",
     )
 
     return PathConfig(
@@ -260,18 +268,11 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
 
 def _normalize_panel_source(raw: str) -> str:
     value = str(raw or "").strip().lower()
-    aliases = {
-        "summary_table": "summary_table",
-        "parquet": "parquet",
-        "auto": "auto",
-    }
     if not value:
         return "parquet"
-    if value not in aliases:
-        raise ValueError(
-            "panel.source must be one of: auto, parquet, summary_table"
-        )
-    return aliases[value]
+    if value != "parquet":
+        raise ValueError("panel.source only supports parquet")
+    return value
 
 
 def _normalize_incomplete_ohlcv_policy(raw: str) -> str:
@@ -292,37 +293,13 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
             lower=True,
         )
     )
-    table = _pick_section_text(
-        parser,
-        "panel",
-        "table",
-        env="PRICE_PANEL_TABLE",
-        fallback="stock_daily_all",
-        default="stock_daily_all",
-    )
     path = _pick_section_text(
         parser,
         "panel",
         "path",
         env="PRICE_PANEL_PATH",
-        fallback="data/panel_cache/stock_daily",
-        default="data/panel_cache/stock_daily",
-    )
-    batch_codes = _pick_section_int(
-        parser,
-        "panel",
-        "batch_codes",
-        env="PRICE_PANEL_BATCH_CODES",
-        fallback="0",
-        default=0,
-    )
-    read_workers = _pick_section_int(
-        parser,
-        "panel",
-        "read_workers",
-        env="PRICE_PANEL_READ_WORKERS",
-        fallback="1",
-        default=1,
+            fallback="data/panel_cache/stock_daily.parquet",
+            default="data/panel_cache/stock_daily.parquet",
     )
     incomplete_ohlcv_policy = _normalize_incomplete_ohlcv_policy(
         _pick_section_text(
@@ -337,10 +314,7 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
     )
     return PanelConfig(
         source=source,
-        table=table,
         path=path,
-        batch_codes=max(0, int(batch_codes)),
-        read_workers=max(1, int(read_workers)),
         incomplete_ohlcv_policy=incomplete_ohlcv_policy,
     )
 

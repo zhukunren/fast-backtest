@@ -6,7 +6,6 @@ import json
 import os
 import statistics
 import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -29,13 +28,6 @@ DEFAULT_PROTOCOL = (
     / "tools"
     / "paper_experiments"
     / "protocol_real_workflow_scaling_20260812.json"
-)
-DEFAULT_OUTPUT_DIR = (
-    ROOT
-    / "output"
-    / "paper_experiments"
-    / "codex_system_validation_20260812"
-    / "real_workflow_scaling"
 )
 REPORT_SCHEMA_VERSION = 1
 _REQUIRED_OHLCV = ("open", "high", "low", "close", "volume")
@@ -451,7 +443,12 @@ def run_real_workflow_scaling(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--protocol", type=Path, default=DEFAULT_PROTOCOL)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Required evidence directory; no implicit output/paper_experiments path is used.",
+    )
     args = parser.parse_args()
     report = run_real_workflow_scaling(
         protocol_path=args.protocol,

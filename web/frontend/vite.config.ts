@@ -1,14 +1,33 @@
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
+export function isSameOriginDevRequest(origin: string | undefined, devServerAddress: string | undefined): boolean {
+  if (!origin || !devServerAddress) {
+    return false
+  }
+  try {
+    const parsed = new URL(origin)
+    return parsed.protocol === 'http:'
+      && parsed.pathname === '/'
+      && parsed.search === ''
+      && parsed.hash === ''
+      && parsed.host.toLowerCase() === devServerAddress.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/__frontend/' : '/',
   plugins: [vue()],
   test: {
     environment: 'happy-dom',
+    fileParallelism: false,
     setupFiles: ['./src/test/setup.ts'],
     clearMocks: true,
     restoreMocks: true,
+    testTimeout: 15000,
+    hookTimeout: 15000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],

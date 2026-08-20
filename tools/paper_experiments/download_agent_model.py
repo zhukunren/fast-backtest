@@ -4,15 +4,26 @@ import argparse
 import concurrent.futures
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 from urllib.parse import quote
 
 import requests
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.local_artifact_paths import model_cache_dir
+
 
 MODEL_REPOSITORY = "Qwen/Qwen2.5-Coder-1.5B-Instruct"
 MODEL_REVISION = "2e1fd397ee46e1388853d2af2c993145b0f1098a"
+DEFAULT_OUTPUT_DIR = model_cache_dir(
+    "Qwen2.5-Coder-1.5B-Instruct",
+    MODEL_REVISION,
+)
 MODEL_FILES = (
     ".gitattributes",
     "LICENSE",
@@ -248,7 +259,7 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("output/paper_models/Qwen2.5-Coder-1.5B-Instruct"),
+        default=DEFAULT_OUTPUT_DIR,
     )
     parser.add_argument("--endpoint", default="https://hf-mirror.com")
     parser.add_argument("--weight-url", default=DEFAULT_WEIGHT_URL)

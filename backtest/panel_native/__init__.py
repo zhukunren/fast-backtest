@@ -6,19 +6,19 @@ from typing import Any
 
 
 _EXPORTS = {
-    "ColumnStore": ("backtest.panel_native.panel", "ColumnStore"),
-    "FeatureBatch": ("backtest.panel_native.contracts", "FeatureBatch"),
-    "PanelIndex": ("backtest.panel_native.panel", "PanelIndex"),
-    "PanelView": ("backtest.panel_native.panel", "PanelView"),
-    "PricePanel": ("backtest.panel_native.panel", "PricePanel"),
-    "QuoteStore": ("backtest.panel_native.panel", "QuoteStore"),
-    "SelectionBatch": ("backtest.panel_native.contracts", "SelectionBatch"),
-    "SignalBatch": ("backtest.panel_native.contracts", "SignalBatch"),
+    "ColumnStore": ("core.panel_native", "ColumnStore"),
+    "FeatureBatch": ("core.panel_contracts", "FeatureBatch"),
+    "PanelIndex": ("core.panel_native", "PanelIndex"),
+    "PanelView": ("core.panel_native", "PanelView"),
+    "PricePanel": ("core.panel_native", "PricePanel"),
+    "QuoteStore": ("core.panel_native", "QuoteStore"),
+    "SelectionBatch": ("core.panel_contracts", "SelectionBatch"),
+    "SignalBatch": ("core.panel_contracts", "SignalBatch"),
     "apply_cross_section_transforms": (
-        "backtest.panel_native.market",
+        "strategies.market_features",
         "apply_cross_section_transforms",
     ),
-    "apply_market_features": ("backtest.panel_native.market", "apply_market_features"),
+    "apply_market_features": ("strategies.market_features", "apply_market_features"),
     "build_basic_stock_summaries": (
         "backtest.panel_native.projection",
         "build_basic_stock_summaries",

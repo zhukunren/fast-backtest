@@ -94,9 +94,14 @@ python tools/run_curated_regression.py --group gate
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
   `deferred_external_data` 或 `not_production_capital_certification`。
 - 策略元信息校验也不依赖 Pydantic 开关。`strategies.spec.get_strategy_spec()` 接受
-  `use_market_features`、`market_rank_specs`、`market_aggregate_specs`、`market_feature_passthrough_cols`，
+  `feature_scope`、`use_market_features`、`market_rank_specs`、`market_aggregate_specs`、
+  `market_feature_passthrough_cols`，
   并拒绝已移除的 `use_market_rank`、`market_feature_source_col`、`market_rank_ascending`
   等旧单 rank 字段。
+  `feature_scope` 只接受 `stock`（默认）或 `cross_section`。`stock` 只允许股票内特征，并通过完整
+  panel 与单股输入的特征结果对照执行隔离测试；`cross_section` 允许完整 panel 横截面状态，不要求
+  单股等价，但仍必须通过完整 panel 验证、输入顺序不变和 prefix causality。两者都必须保持键、行序
+  和原始 OHLCV 不变。
   `use_market_features=True` 时必须至少声明非空 `market_rank_specs` 或 `market_aggregate_specs`；
   `market_aggregate_specs[].agg` 仅支持 `mean/sum/median/count/min/max/std`，输出列不能和源列、
   rank 输出列或 passthrough 列重名。
@@ -113,6 +118,10 @@ python tools/run_curated_regression.py --group gate
   这些 fail-fast 契约不受 `PYDANTIC_VALIDATE` 开关影响。
   `sort_spec` 引用列在买入候选行上必须是非布尔的有限实数；数字字符串、`NaN` 和正负无穷不会
   隐式转换。策略 guardrail 与 TopN 汇总层执行同一校验，任一层失败都会使本轮回测无效。
+  panel 策略的 `feature_scope` 只接受 `stock`（默认）或 `cross_section`：前者要求
+  `compute_features` 的特征可由单股历史独立重现，后者允许完整 panel 横截面状态；两者都必须通过
+  完整 panel、输入顺序和 prefix causality 验证，并保持键、行序与原始 OHLCV 不变。该字段只描述
+  特征所有权边界，不创建备用执行路径，也不会让策略绕过 `FeatureBatch` / `SignalBatch` 合同。
   `tools/agent_strategy_backtest.py` 写出的 `summary.suggested_decision`、`decision_authority=advisory`
   和 `evidence_policy` 是 agent 导航索引语义，不属于 Pydantic 校验模型；Codex 仍可读取源码、
   日志、CSV、run metadata 和完整协议产物，并在记录原因后覆盖 runner 建议。
@@ -124,7 +133,7 @@ python tools/run_curated_regression.py --group gate
   helper、逐股 fallback、跨模块私有 helper、信号阶段回调 feature builder、框架 market 输出和标准
   signal/finalization 所有权回流；即使 `STRATEGY_META` 含 `dict(PARAMS)` 等非字面量字段，也会独立解析
   rank/aggregate/cross-section 声明。`test_web_strategy_panel_migration.py` 对全部活动 V1 模块执行顺序、
-  股票隔离和 prefix causality 验证。
+  完整 panel 和 prefix causality 验证，并仅对 `feature_scope=stock` 执行单股特征隔离。
 - `STRATEGY_LIMITS` 默认可以为空。显式声明时，`tools/strategy_static_check.py` 对超预算的 rolling
   窗口/次数、df 列赋值数量和 buy/sell 条件复杂度只生成 warning；文件体积、圈复杂度和这些
   advisory warning 都不会阻断 Codex 策略生产。
@@ -137,6 +146,10 @@ python tools/run_curated_regression.py --group gate
   rule/factor/panel scaffold、权威模板与作者文档、capability 公共表面、`backtest`、`validate`、
   `capabilities`、`fields`、`scaffold`、`check` 六个 canonical 命令、结构化 backtest 产物和 offline
   引擎链。模板、authoring、策略公共 API、静态检查或 Codex 工具变更不得跳过或删除该门禁。
+- 新策略进入 Web 库前还必须运行 `python tools/strategy_static_check.py
+  strategy_library/generated/<name>.py --enforce-independence`。该独立性门禁拒绝完成策略导入，
+  要求唯一的 `signal_family` 与 `raw_market_data` 研究基础，并扫描既有 canonical/Web 源码，阻止
+  高相似度信号骨架或仅改参数的策略簇变体。
 - SoftwareX 论文的主证据是冻结历史测量合同下的真实 Codex 规则策略首次达标轨迹：只修改同一个
   generated 模块，所有轮次保留为 `Invalid / Unmet / Passed`，首次合同有效且所有严格目标通过后停止。
   `protocol_longitudinal_search_20260812.json` 不设置最大迭代数或搜索时间；worker timeout 只隔离基础设施
@@ -151,6 +164,11 @@ python tools/run_curated_regression.py --group gate
   两者都放行 `54/54` 个干净控制；该窄基线只隔离领域合同新增的故障可见性，不是 agent feedback、
   开发效率或替代回测器效果比较。独立复现应按 `docs/paper_submission/independent_reproduction_protocol.md`
   分开报告工件审计、离线 smoke、合成合同实验和授权行情重放。
+  所有论文 runner、snapshot builder 和 DOCX builder 必须显式提供 `--output-dir`、`--target` 或
+  `--output`；框架不再用隐式 `output/paper_experiments` 目标混合不同轮次。模型和文档工具缓存位于
+  版本化 `.cache/jshs`，comparison/replay scratch 位于 `.tmp/jshs`，两者都不是验证证据。
+  `output_gc.py` 和 generation prune 默认 dry-run，其清理计划或释放空间本身不能替代协议报告、hash
+  校验或 sealed/promotion 证据。
   历史 agent-repair/Qwen/Codex CLI 脚本可以保留作旧实验工具，但不属于当前投稿的主张或复现命令。
 - `check --profile promotion`、`backtest --promotion` 和 `validate --promotion` 才把严格 authoring 与
   研究合同作为晋级门禁；`research_governance.role=sealed_holdout` 会强制该 profile。draft、legacy
@@ -170,6 +188,13 @@ python tools/run_curated_regression.py --group gate
 - `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
   source 配置 hash 和逐股票覆盖摘要；CLI 还会重算当前 Parquet 实际 SHA-256。
   panel/manifest 缺失、`file_sha256` 缺失或实际内容不匹配都是 hard failure，不是 warning。
+- Panel manifest 当前为 schema-v3；identity 与行级 Pydantic 校验是两层独立合同：稳定 identity 包含 `dataset_id`、
+  `content_sha256`、`semantic_fingerprint`、`source_config_hash` 和 canonical manifest hash；
+  `created_at_utc`、绝对路径、输出名和 provenance 不参与 identity。普通 session 可读取 manifest/READY
+  缓存身份而不重算整 panel SHA-256。schema-v2 或缺少 nested `source_config` 的旧 manifest 只能
+  metadata fallback 并发 warning，不能 freeze 或用于 strict validation/benchmark；snapshot 控制面损坏、
+  panel build、promotion/sealed 的严格 validation 和 benchmark `verify-inputs` 仍 fail closed 并执行完整内容 hash。SHA-256 用于复现与
+  缓存完整性，不提供签名/HMAC 级恶意篡改保证。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 定义的是尚待
   实施的破坏性框架合同和 A/B 协议，不改变当前 Pydantic 行级开关。候选实现必须在计时范围外对 keys、
   行位置、dtype、OHLCV、特征、rank、信号、TopN、成交、账本和净值生成 canonical digest；任一不一致

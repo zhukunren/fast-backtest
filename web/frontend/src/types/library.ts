@@ -4,10 +4,47 @@ export interface FilterOption {
   count?: number
 }
 
+export interface EvaluationWindow {
+  start_time?: string | null
+  end_time?: string | null
+  start?: string | null
+  end?: string | null
+}
+
+export interface StrategyEvaluationIdentity extends Record<string, unknown> {
+  id?: string | null
+  context_id?: string | null
+  evaluation_id?: string | null
+  run_kind?: string | null
+  is_default?: boolean | null
+  effective_window?: EvaluationWindow | null
+  configured_window?: EvaluationWindow | null
+  data_cutoff?: string | null
+  execution_config_hash?: string | null
+  cost_model_hash?: string | null
+}
+
+export interface CatalogEvaluationSummary extends Record<string, unknown> {
+  comparable?: boolean | null
+  status?: string | null
+  status_label?: string | null
+  identity_id?: string | null
+  evaluation_id?: string | null
+  context_id?: string | null
+  effective_window?: EvaluationWindow | null
+  data_cutoff?: string | null
+  execution_config_hash?: string | null
+}
+
 export interface CatalogOverview {
   total: number
   cached: number
   completed: number
+  valid?: number
+  failed?: number
+  stale?: number
+  idle?: number
+  no_signal?: number
   waiting?: number
   positive: number
   high_risk?: number
@@ -18,6 +55,9 @@ export interface CatalogOverview {
     name?: string
     title?: string
     cum_return?: number | null
+    ann_return?: number | null
+    sharpe?: number | null
+    calmar?: number | null
     max_drawdown?: number | null
     timestamp?: string | null
   } | null
@@ -33,21 +73,9 @@ export interface StrategyLibraryItem {
   portfolio_label?: string | null
   family?: string | null
   family_label?: string | null
-  strategy_semantics?: Record<string, unknown> | null
-  strategy_description?: Record<string, unknown> | null
-  strategy_limits?: Record<string, unknown> | null
-  execution_rules?: StrategyExecutionRules | null
-  risk_control?: Record<string, unknown> | null
-  strategy_type?: string | null
-  holding_period?: string | null
-  market?: string | null
-  timeframe?: string | null
-  entry?: string | null
-  exit?: string | null
-  ranking?: string | null
-  use_index_timing?: boolean | null
-  use_board_timing?: boolean | null
-  require_board_member?: boolean | null
+  strategy_description?: StrategyDescriptionManifest | null
+  description_status?: string | null
+  description_diagnostics?: string[]
   rank?: number | null
   status?: string
   status_label?: string
@@ -55,6 +83,9 @@ export interface StrategyLibraryItem {
   end_time?: string | null
   timestamp?: string | null
   cum_return?: number | null
+  ann_return?: number | null
+  sharpe?: number | null
+  calmar?: number | null
   max_drawdown?: number | null
   win_rate?: number | null
   trade_count?: number | null
@@ -83,41 +114,65 @@ export interface StrategyLibraryItem {
   cache_actual_start_time?: string | null
   cache_actual_end_time?: string | null
   cache_date_source?: string | null
+  latest_attempt_generation_id?: string | null
+  latest_attempt_status?: string | null
+  latest_attempt_error?: string | null
+  latest_attempt_activated?: boolean | null
+  latest_attempt_evaluation_id?: string | null
+  latest_attempt_evaluation_context_id?: string | null
+  latest_attempt_run_kind?: string | null
+  evaluation_identity?: StrategyEvaluationIdentity | null
+  evaluation_id?: string | null
+  evaluation_context_id?: string | null
+  evaluation_status?: string | null
+  evaluation_status_label?: string | null
+  evaluation_comparable?: boolean | null
+  evaluation_window?: EvaluationWindow | null
+  evaluation_window_label?: string | null
+  style?: string | null
+  portfolio?: string | null
 }
 
-export type StrategyExecutionRule = string | {
+export type StrategyDescriptionRule = string | {
   text?: string
-  all?: StrategyExecutionRule[]
-  any?: StrategyExecutionRule[]
-  none?: StrategyExecutionRule[]
+  all?: StrategyDescriptionRule[]
+  any?: StrategyDescriptionRule[]
+  none?: StrategyDescriptionRule[]
 }
 
-export interface StrategyConditionNode {
-  operator?: 'and' | 'or' | 'not' | string
-  label?: string
-  text?: string
-  children?: StrategyConditionNode[]
-}
-
-export interface StrategyExecutionRules {
-  source?: string | null
+export interface StrategyDescriptionManifest {
+  schema_version: 2
+  authoring: {
+    method: 'llm_source_review'
+    language?: string
+  }
   source_file?: string | null
   source_sha256?: string | null
   manifest_file?: string | null
   source_status?: string | null
-  buy?: StrategyExecutionRule[]
-  sell?: StrategyExecutionRule[]
-  timing?: StrategyExecutionRule[]
-  risk?: StrategyExecutionRule[]
-  ranking?: StrategyExecutionRule[]
-  universe?: StrategyExecutionRule[]
-  data?: StrategyExecutionRule[]
-  dependencies?: StrategyExecutionRule[]
-  diagnostics?: StrategyExecutionRule[]
+  source?: { file: string; sha256: string }
+  profile: {
+    title: string
+    summary: string
+    buy_logic: string
+    sell_logic: string
+    position_text: string
+    style_label: string
+  }
+  runtime: Record<string, unknown>
+  semantics?: Record<string, unknown>
+  description?: Record<string, unknown>
+  limits?: Record<string, unknown>
+  buy: StrategyDescriptionRule[] | Record<string, unknown>
+  sell: StrategyDescriptionRule[] | Record<string, unknown>
+  timing?: StrategyDescriptionRule[] | Record<string, unknown>
+  risk?: StrategyDescriptionRule[] | Record<string, unknown>
+  ranking?: StrategyDescriptionRule[] | Record<string, unknown>
+  universe?: StrategyDescriptionRule[] | Record<string, unknown>
+  data?: StrategyDescriptionRule[] | Record<string, unknown>
+  dependencies?: StrategyDescriptionRule[] | Record<string, unknown>
   indicators?: StrategyIndicatorDefinition[]
   investor_explanation?: StrategyInvestorExplanation | null
-  condition_tree?: Record<string, StrategyConditionNode | null>
-  source_lines?: Record<string, number[]>
 }
 
 export interface StrategyInvestorExplanationItem {
@@ -157,7 +212,11 @@ export interface LibraryCatalogResponse {
   filters: {
     families: FilterOption[]
     statuses: FilterOption[]
+    styles?: FilterOption[]
+    portfolios?: FilterOption[]
+    evaluation_windows?: FilterOption[]
   }
+  evaluation?: CatalogEvaluationSummary | null
   items: StrategyLibraryItem[]
 }
 
@@ -172,21 +231,10 @@ export interface LibraryDetailResponse extends Record<string, unknown> {
   win_rate?: number | null
   trade_count?: number | null
   final_net_value?: number | null
-  execution_rules?: StrategyExecutionRules | null
-  execution_policy?: StrategyExecutionPolicy | null
+  strategy_description?: StrategyDescriptionManifest | null
   catalog_entry?: Record<string, unknown>
   result?: Record<string, unknown>
   extra?: Record<string, unknown>
-}
-
-export interface StrategyExecutionPolicy {
-  signal_available_at?: string | null
-  buy_timing?: string | null
-  sell_timing?: string | null
-  exec_buy_timing?: string | null
-  exec_sell_timing?: string | null
-  shift_t1_sell?: boolean | null
-  allow_intraday?: boolean | null
 }
 
 export interface LibraryMetricsResponse extends Record<string, unknown> {
@@ -377,9 +425,6 @@ export interface LibraryReviewResponse {
   name: string
   overview?: Record<string, number | null | undefined>
   stocks?: LibraryReviewStockRow[]
-  top_trades?: TableRow[]
-  daily_trades?: TableRow[]
-  position_changes?: TableRow[]
 }
 
 export interface EnhancedCompareStrategy extends Record<string, unknown> {
@@ -416,34 +461,6 @@ export interface LibraryReportResponse {
   content: string
 }
 
-export interface TimingState {
-  date: string
-  time_ok: boolean
-}
-
-export interface TimingRegion {
-  start: string
-  end: string
-  time_ok: boolean
-  label?: string
-}
-
-export interface TimingSummary {
-  ok_days?: number
-  blocked_days?: number
-  total_days?: number
-}
-
-export interface TimingPayload {
-  enabled?: boolean
-  label?: string
-  ok_label?: string
-  blocked_label?: string
-  states?: TimingState[]
-  regions?: TimingRegion[]
-  summary?: TimingSummary
-}
-
 export interface NetValuePayload {
   dates?: string[]
   net_value?: number[]
@@ -452,7 +469,6 @@ export interface NetValuePayload {
   benchmark_label?: string
   benchmark_name?: string
   benchmark_code?: string
-  timing?: TimingPayload
 }
 
 export type TableValue = string | number | boolean | null | undefined
@@ -467,6 +483,41 @@ export interface TradesPayload {
   order_columns?: string[]
   order_records?: TableRow[]
   order_meta?: Record<string, number>
+}
+
+export interface TradeSummaryPayload {
+  artifact_type?: string | null
+  schema_version?: number | string | null
+  view: 'summary'
+  columns: string[]
+  execution_columns: string[]
+  order_columns: string[]
+  records_preview: TableRow[]
+  execution_records_preview: TableRow[]
+  order_records_preview: TableRow[]
+  latest_signals: {
+    missing_code: boolean
+    buy: {
+      date: string
+      items: Array<{ code: string; name: string }>
+    }
+    sell: {
+      date: string
+      items: Array<{ code: string; name: string }>
+    }
+  }
+  execution_meta?: Record<string, number>
+  order_meta?: Record<string, number>
+  diagnostics?: Record<string, unknown>
+  summary: {
+    record_count: number
+    execution_record_count: number
+    order_record_count: number
+    record_date_range?: { first: string; last: string } | null
+    execution_date_range?: { first: string; last: string } | null
+    order_date_range?: { first: string; last: string } | null
+    fills_ledger_present?: boolean
+  }
 }
 
 export interface DailyHoldingRow extends Record<string, unknown> {
@@ -551,6 +602,24 @@ export interface DailyHoldingsPayload {
   dates: string[]
   holdings_by_date: Record<string, DailyHoldingRow[]>
   summary_by_date: Record<string, DailyHoldingsSummary>
+}
+
+export interface DailyHoldingsSummaryPayload {
+  artifact_type?: string | null
+  schema_version?: number | string | null
+  view: 'summary'
+  dates: string[]
+  summary_by_date: Record<string, DailyHoldingsSummary>
+  latest_date: string
+  latest_summary?: DailyHoldingsSummary | null
+  latest_holdings_preview: DailyHoldingRow[]
+  summary: {
+    date_count: number
+    populated_date_count: number
+    holding_row_count: number
+    latest_holding_count: number
+    latest_preview_truncated?: boolean
+  }
 }
 
 export interface BacktestWindow {

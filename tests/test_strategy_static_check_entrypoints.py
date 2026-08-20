@@ -72,6 +72,27 @@ class Strategy(BaseStrategy):
 '''
 
 
+INDEPENDENT_PANEL_SOURCE = VALID_PANEL_SOURCE.replace(
+    '    "portfolio_num_i": 1,',
+    '''    "portfolio_num_i": 1,
+    "independence": {
+        "signal_family": "five_day_momentum",
+        "research_basis": "raw_market_data",
+    },''',
+).replace(
+    "class Strategy(BaseStrategy):",
+    '''def _build_signal_logic(close):
+    score = close.pct_change(5).fillna(0.0)
+    buy_signal = score.gt(0.03) & close.gt(close.rolling(20).mean())
+    sell_signal = score.lt(-0.02) | close.lt(close.rolling(10).mean())
+    candidate_priority = score.rank(pct=True)
+    return buy_signal, sell_signal, candidate_priority
+
+
+class Strategy(BaseStrategy):''',
+)
+
+
 def _codes(report: dict[str, object]) -> set[str]:
     return {
         str(issue["code"])
@@ -175,6 +196,61 @@ def test_static_check_rejects_strategy_owned_standard_signal_columns() -> None:
     report = strategy_static_check.check_strategy_source(source)
 
     assert "direct_standard_signal_write" in _codes(report)
+
+
+def test_independence_check_rejects_completed_strategy_imports() -> None:
+    source = INDEPENDENT_PANEL_SOURCE.replace(
+        "import numpy as np",
+        (
+            "import numpy as np\n"
+            "from strategy_library.generated import completed_high_return_strategy"
+        ),
+    )
+
+    report = strategy_static_check.check_strategy_source(
+        source,
+        enforce_independence=True,
+    )
+
+    assert report["ok"] is False
+    assert "completed_strategy_source_reuse" in _codes(report)
+
+
+def test_independence_check_rejects_parameter_only_strategy_variants(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.py"
+    second = tmp_path / "second.py"
+    first.write_text(INDEPENDENT_PANEL_SOURCE, encoding="utf-8")
+    second.write_text(
+        INDEPENDENT_PANEL_SOURCE.replace(
+            '"signal_family": "five_day_momentum"',
+            '"signal_family": "nine_day_momentum"',
+        )
+        .replace("pct_change(5)", "pct_change(9)")
+        .replace("score.gt(0.03)", "score.gt(0.06)"),
+        encoding="utf-8",
+    )
+
+    report = strategy_static_check.check_strategy_files(
+        (first, second),
+        enforce_independence=True,
+    )
+
+    assert report["ok"] is False
+    assert {
+        issue["code"] for issue in report["independence_issues"]
+    } == {"strategy_cluster_variant"}
+
+
+def test_independence_check_requires_raw_data_family_metadata() -> None:
+    report = strategy_static_check.check_strategy_source(
+        VALID_PANEL_SOURCE,
+        enforce_independence=True,
+    )
+
+    assert report["ok"] is False
+    assert "missing_independence_metadata" in _codes(report)
 
 
 @pytest.mark.parametrize(

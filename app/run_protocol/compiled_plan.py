@@ -12,7 +12,8 @@ from core.artifact_schema import (
     COMPILED_PLAN_SCHEMA_VERSION,
     artifact_schema_fields,
 )
-from core.research_identity import panel_data_identity, strategy_source_identity
+from core.panel_identity import panel_data_identity
+from core.research_identity import strategy_source_identity
 
 from ..runtime import RuntimeContext
 
@@ -45,43 +46,15 @@ def _stable_hash(payload: Any) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _legacy_config_universe_payload(ctx: RuntimeContext) -> dict[str, Any]:
-    return {
-        "prefixes": list(
-            getattr(getattr(ctx.cfg, "backtest", None), "universe_prefixes", ()) or ()
-        ),
-        "exclude_bj": bool(
-            getattr(getattr(ctx.cfg, "backtest", None), "exclude_bj", False)
-        ),
-        "exclude_st": bool(
-            getattr(getattr(ctx.cfg, "backtest", None), "exclude_st", False)
-        ),
-        "benchmark_code": getattr(
-            getattr(ctx.cfg, "backtest", None),
-            "benchmark_code",
-            "",
-        ),
-        "benchmark_name": getattr(
-            getattr(ctx.cfg, "backtest", None),
-            "benchmark_name",
-            "",
-        ),
-    }
-
-
 def _runtime_universe_payload(ctx: RuntimeContext) -> dict[str, Any]:
     resolution = getattr(ctx, "universe_resolution", None)
     to_dict = getattr(resolution, "to_dict", None)
-    if callable(to_dict):
-        try:
-            payload = to_dict()
-        except Exception:
-            payload = {}
-        if isinstance(payload, dict):
-            legacy = _legacy_config_universe_payload(ctx)
-            legacy.update(payload)
-            return legacy
-    return _legacy_config_universe_payload(ctx)
+    if not callable(to_dict):
+        raise RuntimeError("compiled plan requires a resolved universe")
+    payload = to_dict()
+    if not isinstance(payload, dict):
+        raise TypeError("universe resolution must serialize to an object")
+    return payload
 
 
 def build_compiled_plan(

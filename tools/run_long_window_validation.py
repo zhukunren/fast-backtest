@@ -39,10 +39,7 @@ def build_profile_command(args: argparse.Namespace, *, profile_out: Path) -> lis
         ("--stock-codes", args.stock_codes),
         ("--offset-days", args.offset_days),
         ("--panel-source", args.panel_source),
-        ("--panel-table", args.panel_table),
         ("--panel-path", args.panel_path),
-        ("--panel-batch-codes", args.panel_batch_codes),
-        ("--panel-read-workers", args.panel_read_workers),
         ("--strategy-module", args.strategy_module),
         ("--jit", args.jit),
     )
@@ -140,11 +137,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stock-limit", default="500")
     parser.add_argument("--stock-codes", default="")
     parser.add_argument("--offset-days", default="")
-    parser.add_argument("--panel-source", default="")
-    parser.add_argument("--panel-table", default="")
+    parser.add_argument("--panel-source", default="", choices=["", "parquet"])
     parser.add_argument("--panel-path", default="")
-    parser.add_argument("--panel-batch-codes", default="")
-    parser.add_argument("--panel-read-workers", default="")
     parser.add_argument("--strategy-module", default="")
     parser.add_argument("--build-topn-trade-segments", action="store_true")
     parser.add_argument("--no-build-topn-trade-segments", action="store_true")

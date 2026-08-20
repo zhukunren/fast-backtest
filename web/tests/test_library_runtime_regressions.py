@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import web.library as library
+from tests_support.library_owners import library
 import web.run_config as run_config
 import web.server as server_module
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
@@ -179,11 +179,28 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
     assert alpha_review["realized_pnl"] is None
     assert alpha_review["realized_return_sum"] == 0.04
     assert alpha_review["total_pnl"] is None
-    assert review["position_changes"] == [
-        {"trade_date": "2024-01-05", "reason": "risk"}
-    ]
-    compare = library.compute_enhanced_compare(["demo_a", "demo_b"])
+    assert review["overview"]["position_change_count"] == 1
+    assert "top_trades" not in review
+    assert "daily_trades" not in review
+    assert "position_changes" not in review
+    compare = library.compute_enhanced_compare(["demo_a", "missing", "demo_b"])
     assert compare is not None
+    assert compare["requested_names"] == ["demo_a", "missing", "demo_b"]
+    assert compare["names"] == ["demo_a", "demo_b"]
+    assert compare["omitted"] == ["missing"]
+    assert compare["errors"] == [
+        {
+            "name": "missing",
+            "code": "cache_unavailable",
+            "message": "no current cache generation is available",
+        }
+    ]
+    assert compare["evaluation_window"] == {
+        "basis": "shared_daily_returns",
+        "start_date": "2024-01-03",
+        "end_date": "2024-01-08",
+        "date_count": 4,
+    }
     assert compare["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
     assert len(compare["rankings"]) == 2
 
@@ -193,9 +210,13 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
         payload = response.get_json()
         assert payload["overview"]["unique_stock_count"] == 2
 
-        compare_response = client.get("/api/compare/enhanced?names=demo_a,demo_b")
+        compare_response = client.get(
+            "/api/compare/enhanced?names=demo_a,missing,demo_b"
+        )
         assert compare_response.status_code == 200
         compare_payload = compare_response.get_json()
+        assert compare_payload["omitted"] == ["missing"]
+        assert compare_payload["errors"][0]["code"] == "cache_unavailable"
         assert compare_payload["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
         assert len(compare_payload["rankings"]) == 2
 
@@ -305,6 +326,12 @@ def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns
     assert result is not None
     assert result["equal_weight"]["dates"] == ["2024-01-04"]
     assert result["equal_weight"]["net_value"] == [1.5]
+    assert result["evaluation_window"] == {
+        "basis": "shared_daily_returns",
+        "start_date": "2024-01-04",
+        "end_date": "2024-01-04",
+        "date_count": 1,
+    }
     assert result["correlation_matrix"]["values"][0][1] is None
 
 
@@ -312,43 +339,20 @@ def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
     monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "20260318")
-    monkeypatch.setattr(library, "_latest_cached_strategy_date", lambda start_date, end_date: "20251231")
 
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
     assert end_time == "20260318"
 
 
-def test_resolve_latest_backtest_end_time_falls_back_to_cached_strategy_date(monkeypatch):
+def test_resolve_latest_backtest_end_time_uses_trade_calendar_without_stock_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
     monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "")
-    monkeypatch.setattr(library, "_latest_cached_strategy_date", lambda start_date, end_date: "20251231")
 
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
-    assert end_time == "20251231"
-
-
-def test_latest_cached_strategy_date_scans_net_value_dates(tmp_path, monkeypatch):
-    library_root = tmp_path / "strategy_library"
-    for name, last_date in (
-        ("older", "2025-12-31"),
-        ("latest", "2026-03-18"),
-    ):
-        cache_dir = library_root / name / "cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "net_value.json").write_text(
-            json.dumps({
-                "dates": ["2024-01-02", last_date],
-                "net_value": [1.0, 1.1],
-            }, ensure_ascii=False),
-            encoding="utf-8",
-        )
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-
-    assert library._latest_cached_strategy_date("20240101", "20260319") == "20260318"
+    assert end_time == "20260319"
 
 
 def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, monkeypatch):
@@ -543,7 +547,7 @@ def test_backtest_run_rejects_non_string_strategy_names():
 )
 def test_backtest_run_rejects_non_object_or_empty_payload(body: str, content_type: str, monkeypatch):
     calls: list[object] = []
-    monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "start_library_backtest", lambda names, **kwargs: calls.append(names) or True)
 
     with app.test_client() as client:

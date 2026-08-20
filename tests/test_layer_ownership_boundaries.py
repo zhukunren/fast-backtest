@@ -19,13 +19,6 @@ def test_domain_layers_do_not_depend_on_application_entrypoints() -> None:
     )
 
 
-def test_application_layer_does_not_depend_on_integrations() -> None:
-    _assert_no_forbidden_import_prefixes(
-        base_dirs=("app",),
-        forbidden_prefixes=("integrations",),
-    )
-
-
 def test_application_layer_does_not_depend_on_tool_entrypoints() -> None:
     _assert_no_forbidden_import_prefixes(
         base_dirs=("app",),
@@ -178,23 +171,30 @@ def test_web_insights_implementation_files_stay_below_500_lines() -> None:
     assert {path: lines for path, lines in line_counts.items() if lines >= 500} == {}
 
 
-def test_web_library_keeps_insights_public_entrypoints_stable() -> None:
-    from web import library
+def test_web_insight_owners_expose_explicit_entrypoints() -> None:
+    from web.insights.health import get_library_health
+    from web.insights.holding_review import compute_library_holding_trade_review
+    from web.insights.metrics import compute_derived_metrics
+    from web.insights.strategy_analysis import (
+        compute_enhanced_compare,
+        compute_library_market_state_analysis,
+        compute_library_strategy_analysis,
+    )
 
-    expected_parameters = {
-        "compute_derived_metrics": ("name", "snapshot"),
-        "compute_library_strategy_analysis": ("name", "snapshot"),
-        "compute_library_market_state_analysis": ("name",),
-        "compute_library_holding_trade_review": ("name",),
-        "compute_enhanced_compare": ("names",),
-        "get_library_health": (),
+    expected = {
+        compute_derived_metrics: ("name", "snapshot"),
+        compute_library_strategy_analysis: ("name", "snapshot"),
+        compute_library_market_state_analysis: ("name",),
+        compute_library_holding_trade_review: ("name",),
+        compute_enhanced_compare: ("names",),
+        get_library_health: (),
     }
-    for name, parameter_names in expected_parameters.items():
-        signature = inspect.signature(getattr(library, name))
+    for function, parameter_names in expected.items():
+        signature = inspect.signature(function)
         assert tuple(signature.parameters) == parameter_names
 
-    for name in ("compute_derived_metrics", "compute_library_strategy_analysis"):
-        snapshot = inspect.signature(getattr(library, name)).parameters["snapshot"]
+    for function in (compute_derived_metrics, compute_library_strategy_analysis):
+        snapshot = inspect.signature(function).parameters["snapshot"]
         assert snapshot.kind is inspect.Parameter.KEYWORD_ONLY
         assert snapshot.default is None
 

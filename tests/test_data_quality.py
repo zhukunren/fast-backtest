@@ -87,9 +87,10 @@ def test_audit_panel_manifest_payload_checks_hash_and_symbol_coverage_warnings()
     report = audit_panel_manifest_payload(
         {
             "format": "parquet",
-            "schema_version": 2,
+            "schema_version": 3,
             "created_at_utc": "2026-01-01T00:00:00+00:00",
             "source": "unit",
+            "source_config": {"source": "unit"},
             "output": "panel.parquet",
             "rows": 3,
             "stocks": 1,

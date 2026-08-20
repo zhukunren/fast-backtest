@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from strategies import static_check
+
+
+INDEPENDENT_SOURCE = '''
+from strategies.api import BaseStrategy
+
+STRATEGY_META = {
+    "execution_mode": "panel",
+    "independence": {
+        "signal_family": "new_breakout_family",
+        "research_basis": "raw_market_data",
+    },
+}
+
+def build_signal_logic(close):
+    score = close.pct_change(5).fillna(0.0)
+    buy_signal = score.gt(0.03) & close.gt(close.rolling(20).mean())
+    sell_signal = score.lt(-0.02) | close.lt(close.rolling(10).mean())
+    candidate_priority = score.rank(pct=True)
+    return buy_signal, sell_signal, candidate_priority
+
+class Strategy(BaseStrategy):
+    def compute_features(self, panel):
+        return panel
+
+    def compute_signals(self, panel):
+        return panel
+'''
+
+
+def test_reference_scan_rejects_completed_signal_logic_reuse(tmp_path: Path) -> None:
+    target = tmp_path / "new_strategy.py"
+    reference = tmp_path / "completed_strategy.py"
+    target.write_text(INDEPENDENT_SOURCE, encoding="utf-8")
+    reference.write_text(
+        INDEPENDENT_SOURCE.replace("new_breakout_family", "completed_breakout_family"),
+        encoding="utf-8",
+    )
+
+    report = static_check.check_strategy_files(
+        (target,),
+        enforce_independence=True,
+        independence_reference_paths=(reference,),
+    )
+
+    assert report["ok"] is False
+    assert "completed_strategy_cluster_reuse" in {
+        issue["code"] for issue in report["independence_issues"]
+    }
+    assert report["independence_reference_count"] == 1
+
+
+def test_cli_reference_discovery_excludes_the_target_web_mirror() -> None:
+    target = Path("strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py")
+    references = static_check._repository_independence_references((target,))
+    assert all(
+        not (
+            path.parent.name == target.stem
+            and path.name == "strategy.py"
+        )
+        for path in references
+    )
+
+
+def test_new_web_strategy_set_passes_repository_independence_gate() -> None:
+    names = (
+        "codex_2021_now_intraday_repair_reclaim_3x2",
+        "codex_2021_now_trend_pullback_reentry_3x2",
+        "codex_2021_now_post_burst_flag_reclaim_3x2",
+        "codex_2021_now_breadth_rotation_leaders_3x2",
+        "codex_2021_now_index_confirmed_acceleration_3x2",
+    )
+    paths = tuple(
+        Path("strategy_library/generated") / f"{name}.py"
+        for name in names
+    )
+    report = static_check.check_strategy_files(
+        paths,
+        enforce_independence=True,
+        independence_reference_paths=static_check._repository_independence_references(paths),
+    )
+    assert report["ok"] is True

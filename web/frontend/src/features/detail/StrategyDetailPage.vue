@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import {
   Activity,
   ArrowLeft,
@@ -24,11 +24,13 @@ import {
 import {
   fetchLibraryAnalysis,
   fetchLibraryDetail,
-  fetchLibraryHoldings,
+  fetchLibraryHoldingsHistory,
+  fetchLibraryHoldingsSummary,
   fetchLibraryMetrics,
   fetchLibraryNetValue,
   fetchLibraryReview,
-  fetchLibraryTrades,
+  fetchLibraryTradeSummary,
+  fetchLibraryTradeRecords,
   libraryReportUrl,
 } from '../../api/library'
 import DetailHoldingsSection from './components/DetailHoldingsSection.vue'
@@ -79,7 +81,6 @@ import {
   normalizeDateKey,
   normalizeDrawdownValue,
   parseLooseDate,
-  readBoolean,
   readNumber,
   readRateValue,
   readString,
@@ -98,11 +99,13 @@ import {
   type InvestorConditionGroup,
   type InvestorConditionItem,
   type InvestorConditionSection,
+  type InvestorIndicator,
 } from './detailPageContext'
 import type {
   DailyHoldingRow,
   DailyHoldingHistoryRow,
   DailyHoldingsPayload,
+  DailyHoldingsSummaryPayload,
   DailyHoldingsSummary,
   HoldingsCurrentView,
   HoldingsDisplayMode,
@@ -113,9 +116,9 @@ import type {
   NetValuePayload,
   SlotAggregatedHoldingRow,
   StockAggregatedHoldingRow,
-  StrategyConditionNode,
   TableRow,
   TradesPayload,
+  TradeSummaryPayload,
 } from '../../types/library'
 
 const NetValueChartPanel = defineAsyncComponent(() => import('../../components/NetValueChartPanel.vue'))
@@ -205,445 +208,13 @@ interface MetricSnapshot {
   avg_holding_days: number | null
 }
 
-const HUMAN_RULE_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/Prioritizes the strongest moderate leader return on each thrust day\.?/gi, '优先选择市场加速日中涨幅适中且领涨强度最高的股票'],
-  [/Prioritizes stronger intraday repair, deeper rejected gaps, and high closes\.?/gi, '优先选择日内修复更强、跳空下探后收回幅度更大且收盘位置更高的股票'],
-  [/Ranks breakout bars by same-day expansion strength\.?/gi, '按突破当日的价格扩张强度排序'],
-  [/Prioritizes same-day leadership after the dual-horizon restart filters\.?/gi, '通过长短周期重启条件后，优先选择当日领涨强度更高的股票'],
-  [/Ranks eligible stocks by same-day moderate leadership strength\.?/gi, '在合格股票中优先选择当日涨幅适中且领涨强度更高的股票'],
-  [/Ranks valid reclaims by same-day recovery strength\.?/gi, '按当日收复强度对合格股票排序'],
-  [/Uses OHLCV and amount only; market breadth and ranks are computed from the daily panel\.?/gi, '仅使用日线开盘价、最高价、最低价、收盘价、成交量和成交额；市场广度与排名按每日横截面计算'],
-  [/Daily cross-sectional acceptance score emphasizing five-day return acceleration, close quality, turnover, breadth, and rank\.?/gi, '按日横向评分，重点比较5日涨幅加速、收盘质量、成交活跃度、市场广度和相对排名'],
-  [/Daily cross-sectional repair score emphasizing intraday recovery, five-day context, breadth, and rank\.?/gi, '按日横向评分，重点比较日内修复、5日走势、市场广度和相对排名'],
-  [/Prioritizes stronger intraday repair, deeper rejected gaps, high close location, and constructive medium-horizon context\.?/gi, '优先选择日内修复更强、跳空下探后收回幅度更大、收盘位置更高且中期走势更健康的股票'],
-  [/idx\[['"]close['"]\]/gi, '指数收盘价'],
-  [/idx\[['"]hp['"]\]/gi, '指数前期高点'],
-  [/idx\[['"]ef['"]\]/gi, '指数短期均线'],
-  [/idx\[['"]es['"]\]/gi, '指数长期均线'],
-  [/STRATEGY_META\.use_index_timing\s*=\s*False/gi, '未启用指数择时'],
-  [/STRATEGY_META\.use_index_timing\s*=\s*True/gi, '已启用指数择时'],
-  [/use_index_timing\s*=\s*False/gi, '未启用指数择时'],
-  [/use_board_timing\s*=\s*False/gi, '未启用板块择时'],
-  [/use_board_timing\s*=\s*True/gi, '已启用板块择时'],
-  [/time_ok\s*=\s*True/gi, '择时通过'],
-  [/time_ok\s*==\s*True/gi, '择时通过'],
-  [/time_ok\s*!=\s*True/gi, '择时未通过'],
-  [/enable_nv\s*=\s*False/gi, '组合净值风控未启用'],
-  [/enable_dd\s*=\s*False/gi, '组合回撤风控未启用'],
-  [/enable_dd\s*=\s*True/gi, '组合回撤风控已启用'],
-  [/candidate_priority/gi, '候选优先级评分'],
-  [/mf_acceptance_score/gi, '市场环境与个股承接评分'],
-  [/score\s*=\s*/gi, '候选评分 = '],
-  [/\bscore\b/gi, '候选评分'],
-  [/\bpbqr_rank\b/gi, '回撤修复排名'],
-  [/\bburst_rank\b/gi, '爆发强度排名'],
-  [/\bpbqr_score\b/gi, '回撤修复评分'],
-  [/\bburst_score\b/gi, '爆发强度评分'],
-  [/\baccept_rank\b/gi, '承接质量排名'],
-  [/\bburst_seed\b/gi, '前期爆发信号'],
-  [/\bseed_lookback\b/gi, '前期爆发回看窗口'],
-  [/STRATEGY_META\.portfolio_num_j\s*\/\s*portfolio_num_i/gi, '策略设定的组合槽位数'],
-  [/\btrade_date\b/gi, '交易日'],
-  [/apply_guardrails/gi, '成交与风险约束'],
-  [/\btime_ok\b/gi, '择时许可'],
-  [/\bOHLCV\b/gi, '开盘价、最高价、最低价、收盘价和成交量'],
-  [/\bamount\b/gi, '成交额'],
-]
-
-function humanizeRuleText(value: string): string {
-  return HUMAN_RULE_REPLACEMENTS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value)
-    .replace(/源码说明\s*[:：]\s*/gi, '排序含义：')
-    .replace(/源码单位/gi, '策略数据单位')
-    .replace(/已静态展开共享函数\s*[:：]\s*[\w.]+/gi, '策略调用的共享计算条件已纳入上述规则')
-    .replace(/指数数据\s*[:：]\s*399006\.SZ/gi, '市场择时使用创业板指')
-    .replace(/源码只生成/gi, '策略仅设置')
-    .replace(/源码明确排除/gi, '策略明确排除')
-    .replace(/部分 PARAMS 使用环境变量覆盖；当前展示按源码默认值解析，实际运行环境变量优先。/gi, '部分参数可由运行环境调整；当前显示的是策略默认参数，实际回测以当次运行记录为准。')
-    .replace(/\s+/g, ' ')
-    .replace(/（\s*/g, '（')
-    .replace(/\s*）/g, '）')
-    .trim()
-}
-
-function humanizeConditionTree(node: StrategyConditionNode): StrategyConditionNode {
-  return {
-    ...node,
-    label: node.label ? humanizeRuleText(node.label) : node.label,
-    text: node.text ? humanizeRuleText(node.text) : node.text,
-    children: node.children?.map(humanizeConditionTree),
-  }
-}
-
-function investorNaturalText(value: string): string {
-  return humanizeRuleText(value)
-    .replace(/源码没有/gi, '策略没有')
-    .replace(/源码单位/gi, '行情数据口径')
-    .replace(/399006\.SZ/gi, '创业板指')
-    .replace(/000001\.SH/gi, '上证指数')
-    .replace(/EMA\((\d+)\)/gi, '$1日EMA')
-    .replace(/市场中位(\d+)日收益/g, '市场股票近$1个交易日涨跌幅的中位数')
-    .replace(/前一日收益/g, '前一交易日涨跌幅')
-    .replace(/单日收益/g, '当日涨跌幅')
-    .replace(/(\d+)日收益/g, '近$1个交易日涨跌幅')
-    .replace(/市场上涨比例/g, '市场中上涨股票的比例')
-    .replace(/全市场上涨比例/g, '全市场上涨股票的比例')
-    .replace(/上涨比例/g, '上涨股票的比例')
-    .replace(/强势股比例/g, '强势股票的比例')
-    .replace(/涨停样比例/g, '接近涨停的股票比例')
-    .replace(/实体占日内波动/g, 'K线实体占当日振幅')
-    .replace(/上影线占日内波动/g, '上影线占当日振幅')
-    .replace(/下影线占日内波动/g, '下影线占当日振幅')
-    .replace(/上影线占比/g, '上影线占当日振幅')
-    .replace(/下影线占比/g, '下影线占当日振幅')
-    .replace(/下影线\s*\/\s*收盘价/g, '下影线长度占收盘价的比例')
-    .replace(/成交量\/(\d+)日均量\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, days, operator, ratio) => (
-      `成交量${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}近${days}日平均成交量的${ratio}倍`
-    ))
-    .replace(/成交量\/(\d+)日均量/g, '成交量相对近$1日平均成交量')
-    .replace(/成交量\s*\/\s*均量\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, operator, ratio) => (
-      `成交量${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}平均成交量的${ratio}倍`
-    ))
-    .replace(/成交量\s*\/\s*均量/g, '成交量相对平均成交量')
-    .replace(/成交额\/(\d+)日均额\s*(≥|≤|>|<)\s*([\d.]+)倍/g, (_match, days, operator, ratio) => (
-      `成交额${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}近${days}日平均成交额的${ratio}倍`
-    ))
-    .replace(/成交额\/(\d+)日均额/g, '成交额相对近$1日平均成交额')
-    .replace(/([^；，。]+?)\s*(≥|≤|>|<)\s*([^；，。]+?)\s*×\s*([\d.]+%)/g, (_match, left, operator, right, percent) => (
-      `${left}${operator === '≥' ? '不低于' : operator === '≤' ? '不高于' : operator === '>' ? '高于' : '低于'}${right}的${percent}`
-    ))
-    .replace(/(?:回撤修复排名|pbqr_rank)\s*≤\s*(\d+)/gi, '爆发后整理质量位列当日候选前$1名')
-    .replace(/(?:爆发强度排名|burst_rank)\s*≤\s*(\d+)/gi, '爆发强度位列当日候选前$1名')
-    .replace(/(?:承接质量排名|accept_rank)\s*≤\s*(\d+)/gi, '承接质量位列当日候选前$1名')
-    .replace(/承接质量横截面排名/g, '承接质量在当日同类候选中的排名')
-    .replace(/横截面质量/g, '同日候选质量')
-    .replace(/（策略数据单位）/g, '（按行情数据口径）')
-    .replace(/股票质量：不满足（股票代码属于重复失败标的名单）/g, '股票代码不在重复失败标的名单中')
-    .replace(/股票代码前缀为\s*/g, '股票代码以 ')
-    .replace(/\s*≥\s*/g, '不低于')
-    .replace(/\s*≤\s*/g, '不高于')
-    .replace(/\s*>\s*/g, '高于')
-    .replace(/\s*<\s*/g, '低于')
-    .replace(/近(\d+)个交易日涨跌幅不高于-([\d.]+%)/g, '近$1个交易日跌幅达到$2或以上')
-    .replace(/近(\d+)个交易日涨跌幅低于-([\d.]+%)/g, '近$1个交易日跌幅超过$2')
-    .replace(/当日涨跌幅不高于-([\d.]+%)/g, '当日跌幅达到$1或以上')
-    .replace(/当日涨跌幅低于-([\d.]+%)/g, '当日跌幅超过$1')
-    .replace(/近(\d+)个交易日涨跌幅不低于([\d.]+%)/g, '近$1个交易日涨幅不低于$2')
-    .replace(/近(\d+)个交易日涨跌幅高于([\d.]+%)/g, '近$1个交易日涨幅高于$2')
-    .replace(/当日涨跌幅不低于([\d.]+%)/g, '当日涨幅不低于$1')
-    .replace(/当日涨跌幅高于([\d.]+%)/g, '当日涨幅高于$1')
-    .replace(/\s*且\s*/g, '，并且')
-    .replace(/(?:，并)+且/g, '，并且')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function conditionLeafTexts(node: StrategyConditionNode): string[] {
-  const ownText = node.text ? [investorNaturalText(node.text)] : []
-  return [...ownText, ...(node.children?.flatMap(conditionLeafTexts) || [])].filter(Boolean)
-}
-
-function buyRootNodes(nodes: StrategyConditionNode[]): StrategyConditionNode[] {
-  if (nodes.length === 1 && nodes[0]?.operator === 'and' && nodes[0].children?.length) {
-    return nodes[0].children
-  }
-  return nodes
-}
-
-function investorUniverseText(value: string): string {
-  const text = investorNaturalText(value)
-  const prefixMatch = text.match(/^股票代码前缀：(.+)$/)
-  if (prefixMatch) return `仅关注股票代码以 ${prefixMatch[1].replace(/[、,]/g, '、')} 开头的股票`
-  return text
-    .replace(/^排除北交所标的$/, '不包括北交所股票')
-    .replace(/^排除 ST 标的.*$/i, '不包括 ST 股票')
-}
-
-function buySelectionItems(rules: string[]): string[] {
-  const joined = rules.join('；')
-  const topMatch = joined.match(/前\s*(\d+)\s*名/)
-  const items = ['多只股票同时符合时，按策略综合评分从高到低选择']
-  if (topMatch) items.push(`每轮最多买入排名最高的 ${topMatch[1]} 只股票`)
-  return items
-}
-
-function sellGroupTitle(value: string): string {
-  if (/修复失败|失效|趋势破坏/.test(value)) return '信号失效卖出'
-  if (/到期|持有满|第\s*\d+\s*个交易日/.test(value)) return '到期卖出'
-  if (/止盈|获利/.test(value)) return '止盈卖出'
-  if (/止损|跌幅|跌破|收盘价.*低于|涨跌幅.*-[\d.]+%/.test(value)) return '止损卖出'
-  return '其他卖出信号'
-}
-
-function stripOuterParentheses(value: string): string {
-  let text = value.trim()
-  const pairs: Record<string, string> = { '(': ')', '（': '）' }
-  while (text.length >= 2 && pairs[text[0]] === text[text.length - 1]) {
-    let depth = 0
-    let enclosesWholeValue = true
-    for (let index = 0; index < text.length; index += 1) {
-      const character = text[index]
-      if (character === '(' || character === '（') depth += 1
-      if (character === ')' || character === '）') depth -= 1
-      if (depth === 0 && index < text.length - 1) {
-        enclosesWholeValue = false
-        break
-      }
-    }
-    if (!enclosesWholeValue || depth !== 0) break
-    text = text.slice(1, -1).trim()
-  }
-  return text
-}
-
-function splitTopLevel(value: string, separator: 'statement' | 'alternative'): string[] {
-  const parts: string[] = []
-  let current = ''
-  let depth = 0
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index]
-    if (character === '(' || character === '（') depth += 1
-    if (character === ')' || character === '）') depth = Math.max(0, depth - 1)
-    const statementBreak = separator === 'statement' && depth === 0 && (character === '；' || character === ';')
-    const alternativeBreak = separator === 'alternative'
-      && depth === 0
-      && character === '或'
-      && !/^(以下|以上)/.test(value.slice(index + 1))
-    if (!statementBreak && !alternativeBreak) {
-      current += character
-      continue
-    }
-    const normalized = current.replace(/[，、；;\s]+$/, '').trim()
-    if (normalized) parts.push(normalized)
-    current = ''
-    if (alternativeBreak && value[index + 1] === '者') index += 1
-  }
-  const normalized = current.replace(/^[，、；;\s]+|[，、；;\s]+$/g, '').trim()
-  if (normalized) parts.push(normalized)
-  return parts
-}
-
-function splitInvestorStatements(value: string, stripPrefix = false): string[] {
-  const statements = splitTopLevel(stripOuterParentheses(investorNaturalText(value)), 'statement')
-  return statements
-    .map((statement, index) => {
-      const cleaned = stripOuterParentheses(statement).replace(/[。；;]+$/, '').trim()
-      if (!stripPrefix || index > 0) return cleaned
-      return cleaned.replace(
-        /^(?:市场环境|市场广度|股票池|股票质量|趋势|回撤|K线形态|K线质量|个股接受度|接受日涨幅|流动性|同日候选质量|前一交易日冲击|确认K线|涨幅扩张约束|突破|加速)[:：]\s*/,
-        '',
-      )
-    })
-    .filter(Boolean)
-}
-
-function isMarketCondition(value: string): boolean {
-  return /市场环境|市场广度|全市场|市场股票|市场中位|市场收益波动|上涨股票的比例|强势股票的比例|接近涨停的股票比例|指数择时|创业板指|上证指数/.test(value)
-}
-
-function buyRequirementTitle(value: string): string {
-  if (/股票池|股票代码|排除北交所|排除\s*ST/i.test(value)) return '选股范围'
-  if (/股票质量|失败标的名单/.test(value)) return '股票质量'
-  if (/同一标的|重复买入|重复触发|信号间隔/.test(value)) return '信号间隔'
-  if (/^趋势[:：]|均线/.test(value)) return '趋势条件'
-  if (/^回撤[:：]/.test(value)) return '回撤条件'
-  if (/^突破[:：]/.test(value)) return '突破条件'
-  if (/^加速[:：]|^接受日涨幅[:：]|^个股接受度[:：]/.test(value)) return '涨幅与动量'
-  if (/^K线|收盘位置|上影线|下影线|实体占/.test(value)) return 'K线形态'
-  if (/^流动性[:：]|成交量|成交额/.test(value)) return '成交活跃度'
-  if (/^同日候选质量[:：]|排名/.test(value)) return '候选质量'
-  if (/RSI/i.test(value) && !/[；;]/.test(value)) return '动量确认'
-  if (/[；;]/.test(value)) return '共同买入条件'
-  return '其他必要条件'
-}
-
-function inferBuyPathTitle(items: string[], index: number): string {
-  const text = items.join('；')
-  const ordinal = ['一', '二', '三', '四'][index - 1] || String(index)
-  if (/高位旗形|前期爆发信号|爆发后/.test(text)) return `买入情形${ordinal}：爆发后整理`
-  if (/新鲜爆发|突破确认|新一轮/.test(text)) return `买入情形${ordinal}：放量突破`
-  if (/冲击|修复/.test(text)) return `买入情形${ordinal}：冲击后修复`
-  if (/回撤|反转|收复/.test(text)) return `买入情形${ordinal}：回撤后转强`
-  if (/突破/.test(text)) return `买入情形${ordinal}：突破`
-  return `买入情形${ordinal}`
-}
-
-function conditionGroupLogic(nodes: StrategyConditionNode[], fallback: string): string {
-  const operators = new Set(nodes.flatMap(node => {
-    const collect = (item: StrategyConditionNode): string[] => [
-      item.operator || '',
-      ...(item.children?.flatMap(collect) || []),
-    ]
-    return collect(node)
-  }).filter(Boolean))
-  if (operators.has('and') && operators.has('or')) return '按各条件中的“并且 / 或”关系判断'
-  if (operators.has('or')) return '任意一项成立即可'
-  if (operators.has('and')) return '需同时满足'
-  return fallback
-}
-
-function conditionSentence(node: StrategyConditionNode, stripPrefix = false): string {
-  if (node.text) return splitInvestorStatements(node.text, stripPrefix).join('，并且')
-  const children = node.children || []
-  if (!children.length) return ''
-  const childTexts = children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
-  if (node.operator === 'or') return `以下任一情形成立：${childTexts.join('；或者')}`
-  if (node.operator === 'not') return `以下情形均不成立：${childTexts.join('；')}`
-  return childTexts.join('，并且')
-}
-
-function conditionGroupItems(nodes: StrategyConditionNode[], stripPrefix = false): string[] {
-  if (nodes.length === 1 && nodes[0]?.operator === 'or' && nodes[0].children?.length) {
-    return nodes[0].children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
-  }
-  if (nodes.length === 1 && nodes[0]?.operator === 'and' && nodes[0].children?.length) {
-    return nodes[0].children.map(child => conditionSentence(child, stripPrefix)).filter(Boolean)
-  }
-  return nodes.map(node => conditionSentence(node, stripPrefix)).filter(Boolean)
-}
-
-function splitSellClauses(value: string): string[] {
-  const natural = stripOuterParentheses(investorNaturalText(value))
-    .replace(/[；;]?\s*任一(?:项)?满足即退出[。；;]?$/g, '')
-    .trim()
-  const labelledMatches = Array.from(natural.matchAll(/(?:持仓到期|到期|止盈|止损|修复失败|信号失效)[:：]/g))
-  if (labelledMatches.length > 1) {
-    return labelledMatches.map((match, index) => {
-      const nextIndex = labelledMatches[index + 1]?.index ?? natural.length
-      let segment = natural.slice(match.index, nextIndex)
-        .replace(/\s*或(?:者)?\s*[（(，；;]*$/g, '')
-        .replace(/[，；;。\s]+$/g, '')
-        .trim()
-      let balance = 0
-      for (const character of segment) {
-        if (character === '(' || character === '（') balance += 1
-        if (character === ')' || character === '）') balance -= 1
-      }
-      while (balance < 0 && /[）)]$/.test(segment)) {
-        segment = segment.slice(0, -1).trimEnd()
-        balance += 1
-      }
-      return segment
-    }).filter(Boolean)
-  }
-  const statements = splitTopLevel(natural, 'statement')
-  return statements.flatMap(statement => {
-    const cleaned = stripOuterParentheses(statement)
-    if (/^(?:持仓到期|到期|止盈|止损|修复失败|信号失效)[:：]/.test(cleaned)) return [cleaned]
-    if (/没有额外|未设置额外/.test(cleaned)) return []
-    const alternatives = splitTopLevel(cleaned, 'alternative')
-    return alternatives.length > 1 ? alternatives.flatMap(splitSellClauses) : [cleaned]
-  }).filter(Boolean)
-}
-
-function sellRuleItems(value: string): string[] {
-  const natural = stripOuterParentheses(investorNaturalText(value)
-    .replace(/^.*?：/, '')
-    .trim())
-  if (/没有额外止盈或止损/.test(natural)) return [natural]
-  const alternatives = splitTopLevel(natural, 'alternative')
-  return alternatives.map(item => stripOuterParentheses(item)).filter(Boolean)
-}
-
-const readStringList = (value: unknown): string[] => (
-  Array.isArray(value)
-    ? value.flatMap(item => readStringList(item)).filter(Boolean)
-    : typeof value === 'string'
-      ? [value.replace(/\s+/g, ' ').trim()].filter(Boolean)
-      : isRecord(value)
-        ? typeof value.text === 'string'
-          ? readStringList(value.text)
-          : [
-              Object.prototype.hasOwnProperty.call(value, 'all')
-                ? `同时满足：${readStringList(value.all).join('；')}`
-                : '',
-              Object.prototype.hasOwnProperty.call(value, 'any')
-                ? `任一满足：${readStringList(value.any).join('；')}`
-                : '',
-              Object.prototype.hasOwnProperty.call(value, 'none')
-                ? `均不满足：${readStringList(value.none).join('；')}`
-                : '',
-            ].filter(Boolean)
-        : []
-)
-
-const conditionOperator = (value: unknown): 'and' | 'or' | 'not' | '' => {
-  const normalized = readString(value).toLowerCase()
-  if (normalized === 'all' || normalized === 'and') return 'and'
-  if (normalized === 'any' || normalized === 'or') return 'or'
-  if (normalized === 'none' || normalized === 'not') return 'not'
-  return ''
-}
-
-function readConditionNodes(value: unknown): StrategyConditionNode[] {
-  if (typeof value === 'string') {
-    const text = value.replace(/\s+/g, ' ').trim()
-    return text ? [{ text }] : []
-  }
-  if (Array.isArray(value)) return value.flatMap(item => readConditionNodes(item))
-  if (!isRecord(value)) return []
-
-  const text = readString(value.text)
-  const children = Array.isArray(value.children)
-    ? readConditionNodes(value.children)
-    : []
-  const explicitOperator = conditionOperator(value.operator)
-  if (explicitOperator && children.length) {
-    return [{
-      operator: explicitOperator,
-      label: readString(value.label) || undefined,
-      text: text || undefined,
-      children,
-    }]
-  }
-
-  for (const [key, operator] of [['all', 'and'], ['any', 'or'], ['none', 'not']] as const) {
-    if (Object.prototype.hasOwnProperty.call(value, key)) {
-      const nested = readConditionNodes(value[key])
-      if (nested.length) return [{ operator, children: nested }]
-    }
-  }
-
-  return text ? [{ text }] : []
-}
-
-function conditionLeaves(items: string[]): StrategyConditionNode[] {
-  return items.map(text => ({ text }))
-}
-
-function collapseConditionNode(node: StrategyConditionNode): StrategyConditionNode {
-  const children = (node.children || []).map(collapseConditionNode)
-  if (node.operator === 'and' || node.operator === 'or') {
-    const flattened = children.flatMap(child => (
-      child.operator === node.operator
-        && !child.text
-        && (!child.label || child.label === node.label)
-        ? child.children || []
-        : [child]
-    ))
-    return { ...node, children: flattened }
-  }
-  return { ...node, children }
-}
-
-function resolveExecutionRules(payload: LibraryDetailResponse | null): Record<string, unknown> {
-  const data = payload && typeof payload === 'object' ? payload : {}
-  const catalogEntry = isRecord(data.catalog_entry) ? data.catalog_entry : {}
-  const extra = isRecord(data.extra) ? data.extra : {}
-  const candidates = [data.execution_rules, catalogEntry.execution_rules, extra.execution_rules]
-  return candidates.find(candidate => isRecord(candidate)) as Record<string, unknown> || {}
-}
-
 function readInvestorExplanationItem(value: unknown): InvestorConditionItem | null {
   if (!isRecord(value)) return null
   const description = readString(value.description)
   if (!description) return null
   const title = readString(value.title)
   const example = readString(value.example)
-  return {
-    description,
-    title: title || undefined,
-    example: example || undefined,
-  }
+  return { description, title: title || undefined, example: example || undefined }
 }
 
 function readInvestorExplanationGroups(value: unknown): InvestorConditionGroup[] {
@@ -671,16 +242,44 @@ function readInvestorExplanation(value: unknown): InvestorConditionSection[] | n
     {
       key: 'buy',
       label: '什么情况下买入',
-      summary: readString(buy.summary) || '先满足共同条件，再满足任意一种买入情形。',
+      summary: readString(buy.summary) || '策略描述未提供买入摘要。',
       groups: buyGroups,
     },
     {
       key: 'sell',
       label: '什么情况下卖出',
-      summary: readString(sell.summary) || '持仓后，只要任一卖出情形出现，策略就会触发卖出。',
+      summary: readString(sell.summary) || '策略描述未提供卖出摘要。',
       groups: sellGroups,
     },
   ]
+}
+
+function readDescriptionList(value: unknown): string[] {
+  if (typeof value === 'string') {
+    const text = value.trim()
+    return text ? [text] : []
+  }
+  if (!Array.isArray(value)) return []
+  return value.map(readString).filter(Boolean)
+}
+
+function readInvestorIndicators(value: unknown): InvestorIndicator[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(rawIndicator => {
+    if (!isRecord(rawIndicator)) return []
+    const name = readString(rawIndicator.name)
+    const formula = readDescriptionList(rawIndicator.formula)
+    if (!name || !formula.length) return []
+    return [{
+      name,
+      purpose: readString(rawIndicator.purpose) || undefined,
+      formula,
+      variables: readDescriptionList(rawIndicator.variables),
+      parameters: readDescriptionList(rawIndicator.parameters),
+      usage: readDescriptionList(rawIndicator.usage),
+      notes: readDescriptionList(rawIndicator.notes),
+    }]
+  })
 }
 
 interface SectionNavigationIntent {
@@ -877,13 +476,15 @@ const props = defineProps<{
 
 const loading = ref(true)
 const error = ref('')
-const detail = ref<LibraryDetailResponse | null>(null)
-const trades = ref<TradesPayload | null>(null)
-const holdings = ref<DailyHoldingsPayload | null>(null)
-const metrics = ref<LibraryMetricsResponse | null>(null)
-const analysis = ref<LibraryAnalysisResponse | null>(null)
-const review = ref<LibraryReviewResponse | null>(null)
-const netValue = ref<NetValuePayload | null>(null)
+const detail = shallowRef<LibraryDetailResponse | null>(null)
+const trades = shallowRef<TradesPayload | null>(null)
+const holdings = shallowRef<DailyHoldingsPayload | null>(null)
+const tradeSummary = shallowRef<TradeSummaryPayload | null>(null)
+const holdingsSummaryPayload = shallowRef<DailyHoldingsSummaryPayload | null>(null)
+const metrics = shallowRef<LibraryMetricsResponse | null>(null)
+const analysis = shallowRef<LibraryAnalysisResponse | null>(null)
+const review = shallowRef<LibraryReviewResponse | null>(null)
+const netValue = shallowRef<NetValuePayload | null>(null)
 const focusDate = ref('')
 const showcaseFocusDate = ref('')
 const holdingsDisplayMode = ref<HoldingsDisplayMode>('simple')
@@ -899,9 +500,16 @@ const activeSubsection = ref<DetailSubsectionId | null>(null)
 const compactNavigation = ref(false)
 const expandedPanels = ref<Record<DetailPanelId, boolean>>({ ...DEFAULT_EXPANDED_PANELS })
 const detailViewMode = ref<DetailViewMode>('simple')
+const performanceChartsActivated = ref(false)
 const activeRange = ref<DetailRangeId>('all')
 const supportingDataLoading = ref(false)
 const supportingDataError = ref('')
+const fullTradesLoading = ref(false)
+const fullHoldingsLoading = ref(false)
+const fullTradesError = ref('')
+const fullHoldingsError = ref('')
+const fullTradesLoaded = ref(false)
+const fullHoldingsLoaded = ref(false)
 const reviewDataLoading = ref(false)
 const reviewDataError = ref('')
 const coreDataWarning = ref('')
@@ -915,6 +523,13 @@ let pendingSupportReanchor: DetailNavigationTarget | null = null
 let pendingReviewReanchor: DetailNavigationTarget | null = null
 let holdingHistorySearchTimer: number | null = null
 let contextQueryReady = false
+let fullTradesRequest: Promise<void> | null = null
+let fullHoldingsRequest: Promise<void> | null = null
+
+const dataLoadInProgress = computed(() => (
+  supportingDataLoading.value || fullTradesLoading.value || fullHoldingsLoading.value
+))
+const fullDataError = computed(() => fullTradesError.value || fullHoldingsError.value)
 
 let loadToken = 0
 
@@ -952,9 +567,11 @@ const effectiveHoldingsView = computed<HoldingsCurrentView>(() => (
 ))
 const holdingsStatusText = computed(() => {
   if (loading.value) return '正在加载每日持仓...'
-  if (supportingDataLoading.value) return '正在加载每日持仓与成交账单...'
+  if (supportingDataLoading.value) return '正在加载持仓摘要...'
+  if (fullHoldingsLoading.value) return '正在加载完整持仓历史...'
   if (!effectiveHoldings.value) return '暂无每日持仓缓存，请先重新回测生成新版数据。'
   if (!holdingsDates.value.length) return '当前每日持仓缓存为空。'
+  if (!fullHoldingsLoaded.value) return `已加载 ${holdingsDates.value.length} 个交易日摘要，进入本区后读取完整快照。`
   return `已加载 ${holdingsDates.value.length} 个交易日，可按日期查看账户摘要、持仓与成交。`
 })
 const holdingsSummary = computed<DailyHoldingsSummary | null>(() => {
@@ -1172,31 +789,22 @@ const strategyPortfolioText = computed(() => {
     || readString(catalogEntry.position_text)
     || '-'
 })
-const strategyFrequencyText = computed(() => {
+const strategyDescriptionManifest = computed(() => {
+  const direct = detail.value?.strategy_description
+  if (isRecord(direct)) return direct
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const configured = readString(catalogEntry.timeframe)
-    || readString(catalogEntry.frequency)
-    || readString(catalogEntry.rebalance_frequency)
-  if (configured) return configured
-  return netValueDates.value.length ? '日频' : '-'
+  const catalogDescription = catalogEntry.strategy_description
+  return isRecord(catalogDescription) ? catalogDescription : null
+})
+const strategyFrequencyText = computed(() => {
+  const description = strategyDescriptionManifest.value
+  const semantics = isRecord(description?.semantics) ? description.semantics : {}
+  return readString(semantics.timeframe) || '未提供'
 })
 const strategyDescription = computed(() => {
-  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const buyLogic = readString(catalogEntry.buy_logic)
-  const rawSourceLike = /^源码(?:条件|规则)[:：]/.test(buyLogic) || buyLogic.length > 260
-  if (rawSourceLike) {
-    const style = readString(catalogEntry.style_label) || '规则驱动型'
-    const portfolio = readString(catalogEntry.portfolio_label) || readString(catalogEntry.position_text)
-    const portfolioText = portfolio ? `采用 ${portfolio} 组合，` : ''
-    return `${style}策略，${portfolioText}按市场环境、价格形态与成交活跃度筛选候选，并在卖出条件触发时离场。`
-  }
-  const buyOverview = buyLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
-  const sellLogic = readString(catalogEntry.sell_logic)
-  const sellOverview = sellLogic.split(/；(?:源码阈值|具体阈值|完整条件)[:：]?/)[0].trim()
-  if (buyOverview && sellOverview) return `${buyOverview}。退出上，${sellOverview.replace(/[。；]+$/, '')}。`
-  return buyOverview
-    || readString(catalogEntry.summary).split(/；(?:卖出条件|仓位|风格)[:：]/)[0].replace(/^买入条件[:：]/, '').trim()
-    || '当前策略尚未提供交易概览。'
+  const description = strategyDescriptionManifest.value
+  const profile = isRecord(description?.profile) ? description.profile : {}
+  return readString(profile.summary) || '未提供 LLM 策略描述'
 })
 const strategyCacheLabel = computed(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
@@ -1273,191 +881,12 @@ const headlineMetricCards = computed<DashboardMetricCard[]>(() => {
 })
 const strategyReportUrl = computed(() => libraryReportUrl(props.name))
 const investorConditionSections = computed<InvestorConditionSection[]>(() => {
-  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
-  const description = isRecord(catalogEntry.strategy_description) ? catalogEntry.strategy_description : {}
-  const riskControl = isRecord(catalogEntry.risk_control) ? catalogEntry.risk_control : {}
-  const executionRules = resolveExecutionRules(detail.value)
-  const authoredExplanation = readInvestorExplanation(executionRules.investor_explanation)
-  if (authoredExplanation) return authoredExplanation
-  const conditionTree = isRecord(executionRules.condition_tree) ? executionRules.condition_tree : {}
-  const readConditions = (key: string, fallback: unknown): StrategyConditionNode[] => (
-    readConditionNodes(conditionTree[key] ?? fallback)
-      .map(collapseConditionNode)
-      .map(humanizeConditionTree)
-  )
-  const buyFallback = readString(catalogEntry.buy_logic)
-    || readString(catalogEntry.entry)
-    || readString(description.entry)
-    || '按策略评分排序后买入符合条件的候选股。'
-  const sellFallback = readString(catalogEntry.sell_logic)
-    || readString(catalogEntry.exit)
-    || readString(description.exit)
-    || '出现策略卖出信号后调仓离场。'
-  const buyConditions = readConditions('buy', executionRules.buy)
-  const sellConditions = readConditions('sell', executionRules.sell)
-  const timingConditions = readConditions('timing', executionRules.timing)
-  const universeRules = readStringList(executionRules.universe)
-  const rankingRules = readStringList(executionRules.ranking)
-  const buyGroups: InvestorConditionGroup[] = []
-  const addBuyGroup = (title: string, items: string[], logic = '') => {
-    const normalized = Array.from(new Set(items.map(item => item.trim()).filter(Boolean)))
-    if (!normalized.length) return
-    const existing = buyGroups.find(group => group.title === title)
-    if (existing) {
-      existing.items = Array.from(new Set([
-        ...existing.items.map(item => item.description),
-        ...normalized,
-      ])).map(description => ({ description }))
-      existing.logic ||= logic || undefined
-      return
-    }
-    buyGroups.push({
-      title,
-      items: normalized.map(description => ({ description })),
-      logic: logic || undefined,
-    })
-  }
-
-  addBuyGroup('选股范围', universeRules.map(investorUniverseText))
-
-  const timingItems = conditionGroupItems(timingConditions, true)
-    .filter(item => !/未启用|不启用|disabled|false/i.test(item))
-  const timingConfigured = readBoolean(catalogEntry.use_index_timing) === true
-    || readBoolean(catalogEntry.use_board_timing) === true
-    || readBoolean(isRecord(netValue.value?.timing) ? netValue.value.timing.enabled : null) === true
-  if (timingItems.length) {
-    addBuyGroup(
-      '市场前提',
-      timingItems,
-      conditionGroupLogic(timingConditions, timingItems.some(item => /(?:^|[（(，；])或/.test(item)) ? '按条件中的“并且 / 或”关系判断' : '需同时满足'),
-    )
-  } else if (timingConfigured) {
-    addBuyGroup('市场前提', ['只在市场择时允许开仓时考虑买入；当前规则说明未提供具体判定阈值'])
-  }
-
-  const marketItems: string[] = []
-  const requirementGroups = new Map<string, string[]>()
-  const appendRequirement = (text: string) => {
-    for (const statement of splitInvestorStatements(text)) {
-      if (isMarketCondition(statement)) {
-        marketItems.push(...splitInvestorStatements(statement, true))
-        continue
-      }
-      const title = buyRequirementTitle(statement)
-      requirementGroups.set(title, [
-        ...(requirementGroups.get(title) || []),
-        ...splitInvestorStatements(statement, title !== '其他必要条件'),
-      ])
-    }
-  }
-
-  const roots = buyRootNodes(buyConditions.length ? buyConditions : conditionLeaves([buyFallback]))
-  let alternativeIndex = 0
-  const appendBuyNode = (node: StrategyConditionNode) => {
-    if (node.operator === 'and' && node.children?.length) {
-      node.children.forEach(appendBuyNode)
-      return
-    }
-    if (node.operator !== 'or' || !node.children?.length) {
-      conditionLeafTexts(node).forEach(appendRequirement)
-      return
-    }
-
-    const alternatives = node.children.map(child => conditionLeafTexts(child))
-    const shared = alternatives.length
-      ? alternatives[0].filter(item => alternatives.every(branch => branch.includes(item)))
-      : []
-    shared.forEach(appendRequirement)
-    const remaining = alternatives.map(branch => branch.filter(item => !shared.includes(item)))
-    const isFullPathChoice = remaining.every(branch => branch.length > 1)
-    if (isFullPathChoice) {
-      for (const branch of remaining) {
-        alternativeIndex += 1
-        addBuyGroup(
-          inferBuyPathTitle(branch, alternativeIndex),
-          branch.flatMap(item => splitInvestorStatements(item)),
-          '与其他买入情形任选其一；本组内需同时满足',
-        )
-      }
-    } else {
-      addBuyGroup(
-        '可选确认条件',
-        remaining.map(branch => branch.flatMap(item => splitInvestorStatements(item)).join('，并且')),
-        '任意一项成立即可',
-      )
-    }
-  }
-  roots.forEach(appendBuyNode)
-
-  if (marketItems.length) {
-    const insertAt = buyGroups[0]?.title === '选股范围' ? 1 : 0
-    buyGroups.splice(insertAt, 0, {
-      title: '市场环境',
-      items: Array.from(new Set(marketItems)).map(description => ({ description })),
-      logic: '需同时满足',
-    })
-  }
-  for (const [title, items] of requirementGroups) addBuyGroup(title, items, '需同时满足')
-  if (rankingRules.length) addBuyGroup('候选股选择', buySelectionItems(rankingRules))
-
-  const sellClauses = (sellConditions.length ? sellConditions : conditionLeaves([sellFallback]))
-    .flatMap(conditionLeafTexts)
-    .flatMap(splitSellClauses)
-  const sellGroupsByTitle = new Map<string, string[]>()
-  for (const clause of sellClauses) {
-    const title = sellGroupTitle(investorNaturalText(clause))
-    sellGroupsByTitle.set(title, [
-      ...(sellGroupsByTitle.get(title) || []),
-      ...sellRuleItems(clause),
-    ])
-  }
-  const clearThreshold = readNumber(riskControl.nv_clear)
-  if (readBoolean(riskControl.enable_nv) === true && clearThreshold != null) {
-    sellGroupsByTitle.set('组合风控卖出', [
-      ...(sellGroupsByTitle.get('组合风控卖出') || []),
-      `组合净值降至 ${formatPercent(clearThreshold)} 或以下时清仓`,
-    ])
-  }
-  for (const riskRule of readStringList(executionRules.risk)) {
-    const refersElsewhere = /未启用|不启用|见卖出条件|按卖出条件|卖出条件执行/.test(riskRule)
-    const triggersPortfolioExit = /清仓|强制卖出|减仓|退出持仓|触发调仓/.test(riskRule)
-    if (triggersPortfolioExit && !refersElsewhere) {
-      sellGroupsByTitle.set('组合风控卖出', [
-        ...(sellGroupsByTitle.get('组合风控卖出') || []),
-        investorNaturalText(riskRule),
-      ])
-    }
-  }
-  const sellOrder = ['到期卖出', '止盈卖出', '止损卖出', '信号失效卖出', '组合风控卖出', '其他卖出信号']
-  const sellOperator = sellConditions.length === 1 ? sellConditions[0]?.operator : ''
-  const sellGroups = sellOrder.flatMap(title => {
-    const items = Array.from(new Set(sellGroupsByTitle.get(title) || []))
-    const logic = items.length > 1
-      ? sellOperator === 'and' ? '需同时满足' : '任意一项触发'
-      : undefined
-    return items.length
-      ? [{ title, items: items.map(description => ({ description })), logic }]
-      : []
-  })
-
-  return [
-    {
-      key: 'buy',
-      label: '什么情况下买入',
-      summary: alternativeIndex
-        ? '先满足共同条件，再满足任意一种买入情形；多只股票符合时，最终按候选排名决定买入对象。'
-        : '下列买入条件成立后，如有多只股票符合，最终按候选排名决定买入对象。',
-      groups: buyGroups,
-    },
-    {
-      key: 'sell',
-      label: '什么情况下卖出',
-      summary: sellOperator === 'and'
-        ? '持仓后，只有下列卖出条件同时成立时，策略才会卖出。'
-        : '持仓后，只要下列任一卖出情形出现，策略就会触发卖出。',
-      groups: sellGroups,
-    },
-  ]
+  const description = strategyDescriptionManifest.value
+  return readInvestorExplanation(description?.investor_explanation) || []
+})
+const investorIndicators = computed<InvestorIndicator[]>(() => {
+  const description = strategyDescriptionManifest.value
+  return readInvestorIndicators(description?.indicators)
 })
 
 const researchScore = computed(() => analysis.value?.score ?? null)
@@ -1790,6 +1219,26 @@ const dailyTradeCards = computed(() => {
   ]
 })
 const latestSignalData = computed(() => {
+  const summarySignals = tradeSummary.value?.latest_signals
+  if (summarySignals) {
+    const normalizeSignal = (signal: typeof summarySignals.buy): LatestSignalSummary => ({
+      date: String(signal?.date || ''),
+      items: Array.isArray(signal?.items)
+        ? signal.items
+          .map(item => ({
+            code: String(item?.code || '').trim(),
+            name: String(item?.name || '').trim(),
+          }))
+          .filter(item => item.code)
+        : [],
+    })
+    return {
+      missingCode: Boolean(summarySignals.missing_code),
+      buy: normalizeSignal(summarySignals.buy),
+      sell: normalizeSignal(summarySignals.sell),
+    }
+  }
+
   const records = Array.isArray(trades.value?.records) ? trades.value.records : []
   const emptySignal: LatestSignalSummary = {
     date: '',
@@ -1966,6 +1415,7 @@ const holdingsCurrentNote = computed(() => {
 })
 const holdingsHistoryNote = computed(() => {
   if (!effectiveHoldings.value) return '当前策略还没有可展示的按日持仓历史表。'
+  if (!fullHoldingsLoaded.value) return '正在准备完整按日持仓历史表...'
   if (!holdingHistoryRows.value.length) return '暂无按日持仓历史记录'
   if (holdingHistoryFilteredRows.value.length === holdingHistoryRows.value.length) {
     return `${holdingHistoryRows.value.length} 条按日持仓记录`
@@ -1973,6 +1423,7 @@ const holdingsHistoryNote = computed(() => {
   return `${holdingHistoryFilteredRows.value.length}/${holdingHistoryRows.value.length} 条按日持仓记录`
 })
 const holdingHistoryEmptyText = computed(() => {
+  if (!fullHoldingsLoaded.value) return '正在加载完整按日持仓历史。'
   if (!effectiveHoldings.value || !holdingHistoryRows.value.length) return '当前策略还没有可展示的按日持仓历史表。'
   if (!holdingHistoryFilteredRows.value.length) return '当前筛选条件下没有匹配的持仓记录。'
   return '暂无按日持仓历史。'
@@ -2002,7 +1453,25 @@ const orderColumns = computed<TableColumn[]>(() => {
 const orderRows = computed<TableRow[]>(() => Array.isArray(trades.value?.order_records) ? trades.value.order_records : [])
 const filteredOrderRows = computed<TableRow[]>(() => filterLedgerRows(orderRows.value, orderSearch.value))
 const canExportOrderCsv = computed(() => filteredOrderRows.value.length > 0)
+const totalExecutionCount = computed(() => (
+  fullTradesLoaded.value
+    ? executionRows.value.length
+    : tradeSummary.value?.summary.execution_record_count ?? executionRows.value.length
+))
+const totalOrderCount = computed(() => (
+  fullTradesLoaded.value
+    ? orderRows.value.length
+    : tradeSummary.value?.summary.order_record_count ?? orderRows.value.length
+))
 const ledgerDateRangeText = computed(() => {
+  if (!fullTradesLoaded.value) {
+    const range = tradeSummary.value?.summary.execution_date_range
+    if (range?.first && range.last) {
+      return range.first === range.last
+        ? `成交日期 ${range.first}`
+        : `成交区间 ${range.first} 至 ${range.last}`
+    }
+  }
   const dates = executionRows.value
     .map(ledgerRowDate)
     .filter((value): value is string => Boolean(value))
@@ -2014,27 +1483,35 @@ const ledgerDateRangeText = computed(() => {
 })
 const ledgerSummaryCards = computed(() => {
   const directions = executionRows.value.map(ledgerRowDirection)
+  const previewBuyCount = directions.filter(value => value === 'buy').length
+  const previewSellCount = directions.filter(value => value === 'sell').length
+  const buyCount = fullTradesLoaded.value ? previewBuyCount : null
+  const sellCount = fullTradesLoaded.value ? previewSellCount : null
   return [
-    { label: '全周期逐笔成交', value: `${executionRows.value.length} 条` },
-    { label: '全周期买入', value: `${directions.filter(value => value === 'buy').length} 条` },
-    { label: '全周期卖出', value: `${directions.filter(value => value === 'sell').length} 条` },
-    { label: '全周期订单', value: `${orderRows.value.length} 条` },
+    { label: '全周期逐笔成交', value: `${totalExecutionCount.value} 条` },
+    { label: '全周期买入', value: buyCount == null ? '完整数据后统计' : `${buyCount} 条` },
+    { label: '全周期卖出', value: sellCount == null ? '完整数据后统计' : `${sellCount} 条` },
+    { label: '全周期订单', value: `${totalOrderCount.value} 条` },
   ]
 })
 const holdingHistoryPanelSummary = computed(() => {
+  if (!fullHoldingsLoaded.value) {
+    const count = holdingsSummaryPayload.value?.summary.holding_row_count ?? 0
+    return count ? `按日持仓历史：摘要已就绪，完整 ${count} 条` : '按日持仓历史：等待完整数据'
+  }
   if (!holdingHistoryRows.value.length) return '按日持仓历史：暂无数据'
   if (holdingHistoryFilteredRows.value.length === holdingHistoryRows.value.length) {
     return `按日持仓历史：${holdingHistoryRows.value.length} 条`
   }
   return `按日持仓历史：${holdingHistoryFilteredRows.value.length}/${holdingHistoryRows.value.length} 条`
 })
-const executionPanelSummary = computed(() => ledgerPanelSummary('逐笔成交', filteredExecutionRows.value.length, executionRows.value.length))
+const executionPanelSummary = computed(() => ledgerPanelSummary('逐笔成交', filteredExecutionRows.value.length, totalExecutionCount.value))
 const executionPreviewSummary = computed(() => (
-  executionRows.value.length
-    ? `最近 ${latestExecutionRows.value.length} 条 · 共 ${executionRows.value.length} 条成交`
+  totalExecutionCount.value
+    ? `最近 ${latestExecutionRows.value.length} 条 · 共 ${totalExecutionCount.value} 条成交${fullTradesLoaded.value ? '' : ' · 摘要预览'}`
     : '暂无逐笔成交记录'
 ))
-const orderPanelSummary = computed(() => ledgerPanelSummary('订单流水', filteredOrderRows.value.length, orderRows.value.length))
+const orderPanelSummary = computed(() => ledgerPanelSummary('订单流水', filteredOrderRows.value.length, totalOrderCount.value))
 const pageTitle = computed(() => entry.value.title || props.name)
 const detailStatusClass = computed(() => statusClass(entry.value.status))
 const strategyMetaItems = computed(() => {
@@ -2086,6 +1563,13 @@ function setPanelExpanded(panelId: DetailPanelId, isExpanded: boolean) {
   expandedPanels.value = {
     ...expandedPanels.value,
     [panelId]: isExpanded,
+  }
+  if (isExpanded) {
+    if (panelId === 'holdingHistory' || panelId === 'holdingsHeatmap') {
+      void ensureFullDataForSection('holdings', loadToken)
+    } else if (panelId === 'executionRecords' || panelId === 'orderRecords') {
+      void ensureFullDataForSection('details', loadToken)
+    }
   }
   void nextTick().then(scheduleScrollSpy)
 }
@@ -2174,6 +1658,7 @@ async function openStrategyRules() {
 async function openAllExecutionRecords() {
   setDetailViewMode('advanced')
   executionSearch.value = ''
+  void ensureFullDataForSection('details', loadToken)
   await scrollToSubsection('details/executions', { focus: false, intent: 'explicit' })
 }
 
@@ -2184,6 +1669,7 @@ function retrySupportingData() {
 
 function handleHoldingHistoryPanelToggle(isExpanded: boolean) {
   if (isExpanded) setDetailViewMode('advanced')
+  if (isExpanded) void ensureFullDataForSection('holdings', loadToken)
   setPanelExpanded('holdingHistory', isExpanded)
 }
 
@@ -2407,7 +1893,7 @@ async function scrollToSection(
   await nextTick()
   const section = document.getElementById(sectionId)
   if (!section) return
-  pendingSupportReanchor = supportingDataLoading.value ? { sectionId } : null
+  pendingSupportReanchor = dataLoadInProgress.value ? { sectionId } : null
   pendingReviewReanchor = null
   const targetTop = window.scrollY + section.getBoundingClientRect().top - getSectionActivationTop(section)
   window.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' })
@@ -2440,7 +1926,7 @@ async function scrollToSubsection(
   const target = document.getElementById(subsection.anchorId)
   if (!target) return
   const navigationTarget = { sectionId: subsection.sectionId, subsectionId }
-  pendingSupportReanchor = supportingDataLoading.value ? navigationTarget : null
+  pendingSupportReanchor = dataLoadInProgress.value ? navigationTarget : null
   pendingReviewReanchor = subsectionId === 'review/stocks' && !review.value
     ? navigationTarget
     : null
@@ -2524,6 +2010,7 @@ watch(
     executionSearch.value = ''
     orderSearch.value = ''
     pendingHashTarget = readDetailHashTarget()
+    performanceChartsActivated.value = pendingHashTarget?.sectionId === 'performance'
     initialSectionNavigationComplete = false
     void loadPage()
   },
@@ -2577,7 +2064,10 @@ watch(
 )
 
 watch([activeSection, loading], ([sectionId, isLoading]) => {
-  if (!isLoading && sectionId === 'review' && detail.value) void loadReviewData(loadToken)
+  if (sectionId === 'performance') performanceChartsActivated.value = true
+  if (isLoading || error.value || !detail.value) return
+  void ensureFullDataForSection(sectionId, loadToken)
+  if (sectionId === 'review') void loadReviewData(loadToken)
 })
 
 watch([loading, error], async ([isLoading, currentError]) => {
@@ -2592,12 +2082,12 @@ watch([loading, error], async ([isLoading, currentError]) => {
 
   if (target) {
     await scrollToNavigationTarget(target, { updateHash: false, focus: false, intent: 'restore' })
-    if (supportingDataLoading.value) pendingSupportReanchor = target
+    if (dataLoadInProgress.value) pendingSupportReanchor = target
   }
   scheduleScrollSpy()
 }, { flush: 'post' })
 
-watch(supportingDataLoading, async (isLoading, wasLoading) => {
+watch(dataLoadInProgress, async (isLoading, wasLoading) => {
   if (isLoading || !wasLoading || !pendingSupportReanchor) return
   const target = pendingSupportReanchor
   pendingSupportReanchor = null
@@ -2635,18 +2125,25 @@ async function loadPage() {
   detail.value = null
   trades.value = null
   holdings.value = null
+  tradeSummary.value = null
+  holdingsSummaryPayload.value = null
   metrics.value = null
   analysis.value = null
   review.value = null
   netValue.value = null
+  fullTradesLoaded.value = false
+  fullHoldingsLoaded.value = false
+  fullTradesLoading.value = false
+  fullHoldingsLoading.value = false
+  fullTradesError.value = ''
+  fullHoldingsError.value = ''
+  fullTradesRequest = null
+  fullHoldingsRequest = null
   showcaseFocusDate.value = ''
 
-  const [detailResult, netValueResult, metricsResult, analysisResult] = await Promise.allSettled([
+  const detailResult = await Promise.allSettled([
     fetchLibraryDetail(props.name),
-    fetchLibraryNetValue(props.name),
-    fetchLibraryMetrics(props.name),
-    fetchLibraryAnalysis(props.name),
-  ])
+  ]).then(results => results[0])
 
   if (currentToken !== loadToken) return
 
@@ -2654,21 +2151,29 @@ async function loadPage() {
     detail.value = detailResult.value
   }
 
-  if (netValueResult.status === 'fulfilled') {
-    netValue.value = netValueResult.value
-  }
-
-  if (metricsResult.status === 'fulfilled') {
-    metrics.value = metricsResult.value
-  }
-
-  if (analysisResult.status === 'fulfilled') {
-    analysis.value = analysisResult.value
-  }
-
   if (!detail.value) {
     error.value = '未找到该策略的缓存详情，请先确认策略名称有效并已完成回测。'
   }
+
+  loading.value = false
+  if (!detail.value) return
+
+  void loadCoreData(currentToken)
+  void loadSupportingSummary(currentToken)
+}
+
+async function loadCoreData(currentToken: number) {
+  const [netValueResult, metricsResult, analysisResult] = await Promise.allSettled([
+    fetchLibraryNetValue(props.name),
+    fetchLibraryMetrics(props.name),
+    fetchLibraryAnalysis(props.name),
+  ])
+
+  if (currentToken !== loadToken) return
+
+  if (netValueResult.status === 'fulfilled') netValue.value = netValueResult.value
+  if (metricsResult.status === 'fulfilled') metrics.value = metricsResult.value
+  if (analysisResult.status === 'fulfilled') analysis.value = analysisResult.value
 
   const failedCoreSources = [
     netValueResult.status === 'rejected' ? '净值' : '',
@@ -2678,31 +2183,66 @@ async function loadPage() {
   if (failedCoreSources.length) {
     coreDataWarning.value = `部分核心数据加载失败：${failedCoreSources.join('、')}`
   }
-
-  loading.value = false
-  if (detail.value) void loadSupportingData(currentToken)
 }
 
-async function loadSupportingData(currentToken: number) {
+function projectTradeSummary(summary: TradeSummaryPayload): TradesPayload {
+  const executionCount = summary.summary.execution_record_count
+  const orderCount = summary.summary.order_record_count
+  return {
+    columns: summary.columns,
+    records: summary.records_preview,
+    execution_columns: summary.execution_columns,
+    execution_records: summary.execution_records_preview,
+    execution_meta: {
+      ...(summary.execution_meta || {}),
+      record_count: executionCount,
+    },
+    order_columns: summary.order_columns,
+    order_records: summary.order_records_preview,
+    order_meta: {
+      ...(summary.order_meta || {}),
+      record_count: orderCount,
+    },
+  }
+}
+
+function projectHoldingsSummary(summary: DailyHoldingsSummaryPayload): DailyHoldingsPayload {
+  const latestDate = summary.latest_date || summary.dates[summary.dates.length - 1] || ''
+  return {
+    dates: summary.dates,
+    holdings_by_date: latestDate
+      ? { [latestDate]: summary.latest_holdings_preview }
+      : {},
+    summary_by_date: summary.summary_by_date,
+  }
+}
+
+async function loadSupportingSummary(currentToken: number) {
   supportingDataLoading.value = true
   supportingDataError.value = ''
 
-  const [tradesResult, holdingsResult] = await Promise.allSettled([
-    fetchLibraryTrades(props.name),
-    fetchLibraryHoldings(props.name),
+  const [tradeSummaryResult, holdingsSummaryResult] = await Promise.allSettled([
+    fetchLibraryTradeSummary(props.name),
+    fetchLibraryHoldingsSummary(props.name),
   ])
 
   if (currentToken !== loadToken) return
 
-  if (tradesResult.status === 'fulfilled') trades.value = tradesResult.value
-  if (holdingsResult.status === 'fulfilled') holdings.value = holdingsResult.value
+  if (tradeSummaryResult.status === 'fulfilled') {
+    tradeSummary.value = tradeSummaryResult.value
+    trades.value = projectTradeSummary(tradeSummaryResult.value)
+  }
+  if (holdingsSummaryResult.status === 'fulfilled') {
+    holdingsSummaryPayload.value = holdingsSummaryResult.value
+    holdings.value = projectHoldingsSummary(holdingsSummaryResult.value)
+  }
 
   const failedSources = [
-    tradesResult.status === 'rejected' ? '交易账单' : '',
-    holdingsResult.status === 'rejected' ? '每日持仓' : '',
+    tradeSummaryResult.status === 'rejected' ? '交易摘要' : '',
+    holdingsSummaryResult.status === 'rejected' ? '持仓摘要' : '',
   ].filter(Boolean)
   if (failedSources.length) {
-    supportingDataError.value = `部分明细数据加载失败：${failedSources.join('、')}`
+    supportingDataError.value = `部分摘要数据加载失败：${failedSources.join('、')}`
   }
 
   const requestedFocusDate = readContextFocusDate()
@@ -2710,6 +2250,66 @@ async function loadSupportingData(currentToken: number) {
     ? requestedFocusDate
     : resolveInitialFocusDate(effectiveHoldings.value)
   supportingDataLoading.value = false
+}
+
+async function loadFullTrades(currentToken: number): Promise<void> {
+  if (fullTradesLoaded.value || fullTradesRequest) return fullTradesRequest || Promise.resolve()
+  fullTradesLoading.value = true
+  fullTradesError.value = ''
+  let request!: Promise<void>
+  request = (async () => {
+    try {
+      const result = await fetchLibraryTradeRecords(props.name)
+      if (currentToken !== loadToken) return
+      trades.value = result
+      fullTradesLoaded.value = true
+    } catch {
+      if (currentToken === loadToken) fullTradesError.value = '完整交易账单加载失败，请稍后重试。'
+    } finally {
+      if (fullTradesRequest !== request) return
+      fullTradesRequest = null
+      if (currentToken === loadToken) fullTradesLoading.value = false
+    }
+  })()
+  fullTradesRequest = request
+  return request
+}
+
+async function loadFullHoldings(currentToken: number): Promise<void> {
+  if (fullHoldingsLoaded.value || fullHoldingsRequest) return fullHoldingsRequest || Promise.resolve()
+  fullHoldingsLoading.value = true
+  fullHoldingsError.value = ''
+  let request!: Promise<void>
+  request = (async () => {
+    try {
+      const result = await fetchLibraryHoldingsHistory(props.name)
+      if (currentToken !== loadToken) return
+      holdings.value = result
+      fullHoldingsLoaded.value = true
+    } catch {
+      if (currentToken === loadToken) fullHoldingsError.value = '完整持仓历史加载失败，请稍后重试。'
+    } finally {
+      if (fullHoldingsRequest !== request) return
+      fullHoldingsRequest = null
+      if (currentToken === loadToken) fullHoldingsLoading.value = false
+    }
+  })()
+  fullHoldingsRequest = request
+  return request
+}
+
+async function ensureFullDataForSection(sectionId: DetailSectionId, currentToken = loadToken) {
+  if (currentToken !== loadToken) return
+  if (sectionId === 'holdings') {
+    await Promise.all([loadFullHoldings(currentToken), loadFullTrades(currentToken)])
+  } else if (sectionId === 'details' || sectionId === 'performance') {
+    await loadFullTrades(currentToken)
+  }
+}
+
+async function loadSupportingData(currentToken: number) {
+  await loadSupportingSummary(currentToken)
+  await ensureFullDataForSection(activeSection.value, currentToken)
 }
 
 async function loadReviewData(currentToken: number) {
@@ -3168,7 +2768,8 @@ function buildHoldingsExcelHtml(rows: Array<Record<string, string | number | nul
     </html>`.trim()
 }
 
-function exportFocusedHoldings(format: 'csv' | 'xls') {
+async function exportFocusedHoldings(format: 'csv' | 'xls') {
+  await ensureFullDataForSection('holdings', loadToken)
   const dateKey = String(focusDate.value || '').trim()
   const rows = buildFocusedHoldingsExportRows(dateKey)
   if (!dateKey || !rows.length) return
@@ -3189,7 +2790,8 @@ function exportFocusedHoldings(format: 'csv' | 'xls') {
   )
 }
 
-function exportExecutionRecordsCsv() {
+async function exportExecutionRecordsCsv() {
+  await ensureFullDataForSection('details', loadToken)
   const rows = filteredExecutionRows.value
   if (!rows.length) return
   const strategyName = safeDownloadName(props.name || 'strategy')
@@ -3201,7 +2803,8 @@ function exportExecutionRecordsCsv() {
   )
 }
 
-function exportOrderRecordsCsv() {
+async function exportOrderRecordsCsv() {
+  await ensureFullDataForSection('details', loadToken)
   const rows = filteredOrderRows.value
   if (!rows.length) return
   const strategyName = safeDownloadName(props.name || 'strategy')
@@ -3265,7 +2868,13 @@ const detailPageContext = reactive({
   reviewDataLoading,
   reviewDataError,
   supportingDataLoading,
+  fullTradesLoading,
+  fullHoldingsLoading,
+  fullTradesLoaded,
+  fullHoldingsLoaded,
+  fullDataError,
   investorConditionSections,
+  investorIndicators,
   researchScore,
   researchScoreClass,
   researchFactCards,
@@ -3297,6 +2906,7 @@ const detailPageContext = reactive({
   researchYearlyRows,
   researchYearlyColumns: RESEARCH_YEARLY_COLUMNS,
   visibleTradeRecordsForDistribution,
+  performanceChartsActivated,
   holdingsStatusText,
   holdingsDisplayMode,
   holdingsCurrentView,
@@ -3360,6 +2970,7 @@ const detailPageContext = reactive({
   openAllExecutionRecords,
   setDetailViewMode,
   loadReviewData,
+  ensureFullDataForSection: (sectionId: string) => ensureFullDataForSection(sectionId as DetailSectionId, loadToken),
   exportFocusedHoldings,
   exportExecutionRecordsCsv,
   exportOrderRecordsCsv,
@@ -3591,6 +3202,7 @@ provide(
 
           <section class="strategy-showcase-grid" aria-label="全周期净值与核心表现">
             <NetValueChartPanel
+              v-if="netValue"
               class="showcase-chart-panel"
               :data="visibleNetValue"
               :baseline-value="activeRange === 'all' ? 1 : null"
@@ -3602,6 +3214,9 @@ provide(
               variant="workbench"
               @focus-date="showcaseFocusDate = $event"
             />
+            <section v-else class="panel showcase-chart-panel overview-holdings-loading" aria-live="polite">
+              <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入净值曲线...
+            </section>
 
             <section class="panel showcase-summary-panel" :class="researchConclusionTone">
               <header class="panel-head showcase-summary-head">
@@ -3652,12 +3267,18 @@ provide(
               aria-live="polite"
             >
               <span class="strategy-data-spinner" aria-hidden="true"></span>
-              正在载入持仓与交易数据...
+              正在载入持仓与交易摘要...
             </div>
             <div v-else-if="supportingDataError" class="strategy-data-notice danger" role="alert">
               <span>{{ supportingDataError }}</span>
               <button class="secondary-btn" type="button" @click="retrySupportingData">
                 <RefreshCw :size="14" aria-hidden="true" />重试明细
+              </button>
+            </div>
+            <div v-else-if="fullDataError" class="strategy-data-notice danger" role="alert">
+              <span>{{ fullDataError }}</span>
+              <button class="secondary-btn" type="button" @click="ensureFullDataForSection(activeSection)">
+                <RefreshCw :size="14" aria-hidden="true" />重试完整数据
               </button>
             </div>
             <div class="detail-section-stack">

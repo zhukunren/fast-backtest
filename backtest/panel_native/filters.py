@@ -16,7 +16,7 @@ from backtest.signal.board_cache import (
     get_board_time_series_cached,
 )
 
-from .panel import ColumnStore, PanelView, PricePanel
+from core.panel_native import ColumnStore, PanelView, PricePanel
 
 
 def _readonly_bool(values: np.ndarray) -> np.ndarray:

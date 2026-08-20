@@ -41,6 +41,13 @@ def test_log_event_writes_jsonl_and_tail_reads_recent_entries(tmp_path, monkeypa
     assert [entry["message"] for entry in tail["entries"]] == ["second event"]
 
 
+def test_default_log_dir_uses_central_operational_root(tmp_path, monkeypatch):
+    monkeypatch.delenv("WEB_LOG_DIR", raising=False)
+    monkeypatch.setenv("JSHS_LOG_ROOT", str(tmp_path / "logs"))
+
+    assert log_service.get_log_dir() == (tmp_path / "logs" / "web").resolve()
+
+
 def test_read_log_tail_rejects_unsafe_file_names(tmp_path, monkeypatch):
     monkeypatch.setenv("WEB_LOG_DIR", str(tmp_path))
     log_service.log_event("INFO", "unit", "safe event")

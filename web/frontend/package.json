@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/clean-dist.mjs",
     "test": "vitest",
     "test:unit": "vitest run --coverage",
     "test:coverage:all": "vitest run --config vitest.all.config.ts --coverage",

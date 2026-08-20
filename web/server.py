@@ -7,6 +7,7 @@ Usage:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sys
@@ -24,7 +25,6 @@ if str(_project_root) not in sys.path:
 
 from web.admin_routes import admin_api
 from web.api_request_support import (
-    build_curve_compare_payload,
     normalize_client_log_event,
     parse_bounded_int,
     parse_compare_names,
@@ -34,29 +34,36 @@ from web.backtest_request import (
     parse_backtest_submission,
 )
 from web.frontend_entry import resolve_vue_entry
-from web.library import (
-    LIBRARY_ROOT,
+from web.insights.health import get_library_health
+from web.insights.holding_review import compute_library_holding_trade_review
+from web.insights.metrics import compute_derived_metrics
+from web.insights.strategy_analysis import (
+    compute_enhanced_compare,
+    compute_library_market_state_analysis,
+    compute_library_strategy_analysis,
+)
+from web.library_catalog import (
+    get_library_catalog,
+    get_library_catalog_summary,
+    get_library_detail,
+)
+from web.library_curves import (
+    get_library_daily_holdings,
+    get_library_net_value,
+    get_library_trades,
+)
+from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
+from web.library_reports import (
     build_library_catalog_csv,
     build_library_export_payload,
     build_strategy_markdown_report,
-    clear_library_cache,
-    compute_derived_metrics,
-    compute_enhanced_compare,
-    compute_library_holding_trade_review,
-    compute_library_market_state_analysis,
-    compute_library_strategy_analysis,
-    get_library_daily_holdings,
-    get_library_catalog,
-    get_library_detail,
-    get_library_health,
-    get_library_net_value,
-    get_library_position_changes,
-    get_library_trades,
-    get_progress,
-    is_running,
-    _parse_strategy_config,
-    start_library_backtest,
 )
+from web.library_summary_views import (
+    get_library_daily_holdings_summary,
+    get_library_trades_summary,
+)
+from web.library_runtime import clear_library_cache, start_library_backtest
+from web.task_states import get_backtest_progress, is_backtest_running
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.library_route_support import (
     library_config_response,
@@ -75,6 +82,7 @@ from web.request_lifecycle import (
     log_api_error_response,
     log_unhandled_request_exception,
 )
+from web.response_compression import compress_response
 from web.server_runtime import serve_web_app
 from web.run_event_service import list_run_event_files, read_run_events_for_web
 from web.task_gate import reject_backtest_submission_if_busy
@@ -90,7 +98,17 @@ app.after_request(apply_security_response_headers)
 
 configure_cors(app, os.environ.get("WEB_CORS_ORIGINS"))
 
+
+@app.after_request
+def _compress_browser_response(response):
+    if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
+        return response
+    return compress_response(response, request=request)
+
+
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
+
+
 def _valid_name(name: object) -> bool:
     return isinstance(name, str) and bool(_SAFE_NAME.fullmatch(name))
 
@@ -167,16 +185,6 @@ def strategy_detail(name: str):
     return _render_frontend_entry()
 
 
-@app.route("/strategy/<name>/modern")
-@app.route("/strategy/<name>/modern/")
-def strategy_detail_modern(name: str):
-    if not _valid_name(name):
-        return "invalid name", 400
-    if not _strategy_dir(name).is_dir():
-        return "not found", 404
-    return _render_frontend_entry()
-
-
 @app.route("/compare")
 @app.route("/compare/")
 @app.route("/admin")
@@ -189,14 +197,33 @@ def compare_page():
 def frontend_asset(filename: str):
     if not _frontend_dist_root.is_dir():
         return "frontend build not found", 404
-    return send_from_directory(_frontend_dist_root, filename)
+    is_hashed_asset = filename.startswith("assets/")
+    response = send_from_directory(
+        _frontend_dist_root,
+        filename,
+        max_age=31_536_000 if is_hashed_asset else None,
+    )
+    if is_hashed_asset:
+        response.cache_control.public = True
+        response.cache_control.max_age = 31_536_000
+        response.cache_control.immutable = True
+
+    # send_file responses use direct passthrough by default. Materializing these
+    # bounded build artifacts lets the shared response compressor handle them.
+    response.direct_passthrough = False
+    return response
 
 
 # ---- 策略库列表 ----
 
 @app.route("/api/library")
 def api_library():
-    return jsonify(get_library_catalog())
+    response = jsonify(get_library_catalog_summary())
+    response.set_etag(hashlib.sha256(response.get_data()).hexdigest())
+    response.cache_control.private = True
+    response.cache_control.max_age = 0
+    response.cache_control.must_revalidate = True
+    return response
 
 
 @app.route("/api/library/health")
@@ -227,30 +254,45 @@ def api_library_net_value(name: str):
     return library_json_response(
         name,
         valid_name=_valid_name,
-        loader=lambda value: get_library_net_value(value, include_timing=True),
+        loader=get_library_net_value,
         missing_error="no data",
     )
 
 
-@app.route("/api/library/<name>/trades")
-def api_library_trades(name: str):
+@app.route("/api/library/<name>/trades/records")
+def api_library_trade_records(name: str):
     return library_json_response(
         name, valid_name=_valid_name, loader=get_library_trades, missing_error="no data"
     )
 
 
-@app.route("/api/library/<name>/holdings")
-def api_library_holdings(name: str):
+@app.route("/api/library/<name>/trades/summary")
+def api_library_trades_summary(name: str):
     return library_json_response(
-        name, valid_name=_valid_name, loader=get_library_daily_holdings, missing_error="no data"
+        name,
+        valid_name=_valid_name,
+        loader=get_library_trades_summary,
+        missing_error="no data",
     )
 
 
-@app.route("/api/library/<name>/position_changes")
-def api_library_position_changes(name: str):
-    """返回策略的仓位变化事件记录。"""
+@app.route("/api/library/<name>/holdings/history")
+def api_library_holdings_history(name: str):
     return library_json_response(
-        name, valid_name=_valid_name, loader=get_library_position_changes, missing_error="no data"
+        name,
+        valid_name=_valid_name,
+        loader=get_library_daily_holdings,
+        missing_error="no data",
+    )
+
+
+@app.route("/api/library/<name>/holdings/summary")
+def api_library_holdings_summary(name: str):
+    return library_json_response(
+        name,
+        valid_name=_valid_name,
+        loader=get_library_daily_holdings_summary,
+        missing_error="no data",
     )
 
 
@@ -399,7 +441,7 @@ def api_run_events_detail(run_id: str):
 
 @app.route("/api/backtest/run", methods=["POST"])
 def api_backtest_run():
-    busy_response = reject_backtest_submission_if_busy(backtest_running=is_running())
+    busy_response = reject_backtest_submission_if_busy(backtest_running=is_backtest_running())
     if busy_response is not None:
         return busy_response
 
@@ -436,25 +478,25 @@ def api_backtest_run():
         strategy_count=len(names) if names is not None else None,
         date_override_count=len(date_overrides or {}),
     )
-    return jsonify({"status": "started", "progress": get_progress()})
+    return jsonify({"status": "started", "progress": get_backtest_progress()})
 
 
 @app.route("/api/backtest/status")
 def api_backtest_status():
-    return jsonify(get_progress())
+    return jsonify(get_backtest_progress())
 
 
 # ---- Multi-strategy comparison ----
 
-@app.route("/api/compare")
-def api_compare():
-    try:
-        names = parse_compare_names(request.args.get("names", ""), valid_name=_valid_name)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    payload = build_curve_compare_payload(names, load_net_value=get_library_net_value)
-    if payload is None:
+
+def _comparison_api_response(payload: dict[str, object] | None):
+    if not isinstance(payload, dict):
         return jsonify({"error": "no data"}), 404
+    usable_names = payload.get("names")
+    if not isinstance(usable_names, list) or len(usable_names) < 2:
+        error_payload = dict(payload)
+        error_payload["error"] = "at least 2 valid curves required"
+        return jsonify(error_payload), 404
     return jsonify(payload)
 
 
@@ -465,9 +507,7 @@ def api_compare_enhanced():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     data = compute_enhanced_compare(names)
-    if data is None:
-        return jsonify({"error": "no data"}), 404
-    return jsonify(data)
+    return _comparison_api_response(data)
 
 
 def main():

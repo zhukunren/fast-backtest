@@ -88,12 +88,85 @@ def test_full_release_audit_rejects_tracked_generated_build_artifacts(monkeypatc
     artifact.write_bytes(b"wheel")
 
     class _Completed:
-        stdout = b"dist/package.whl\0src/jshs/__init__.py\0"
+        stdout = b"dist/package.whl\0strategies/base.py\0"
 
     monkeypatch.setattr(audit_full_release.subprocess, "run", lambda *args, **kwargs: _Completed())
 
     assert audit_full_release.check_tracked_build_artifacts(tmp_path) == [
         "tracked generated build artifact: dist/package.whl"
+    ]
+
+
+def test_tracked_build_audit_does_not_stat_non_build_paths(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".git").mkdir()
+    inaccessible = tmp_path / "web" / ".pytest_tmp" / "artifact.json"
+
+    class _Completed:
+        stdout = b"web/.pytest_tmp/artifact.json\0"
+
+    original_exists = Path.exists
+
+    def _exists(path: Path) -> bool:
+        if path == inaccessible:
+            raise PermissionError(path)
+        return original_exists(path)
+
+    monkeypatch.setattr(
+        audit_full_release.subprocess,
+        "run",
+        lambda *args, **kwargs: _Completed(),
+    )
+    monkeypatch.setattr(Path, "exists", _exists)
+
+    assert audit_full_release.check_tracked_build_artifacts(tmp_path) == []
+
+
+def test_full_release_audit_skips_candidate_removed_before_stat(tmp_path: Path) -> None:
+    candidate = tmp_path / "removed.py"
+    candidate.write_text("token = 'not-a-real-secret'", encoding="utf-8")
+    candidate.unlink()
+
+    assert audit_full_release.check_file(tmp_path, candidate) == []
+
+
+def test_full_release_audit_skips_candidate_removed_before_text_read(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    candidate = tmp_path / "removed.py"
+    candidate.write_text("token = 'not-a-real-secret'", encoding="utf-8")
+    original_read_text = Path.read_text
+
+    def _read_text(path: Path, *args, **kwargs) -> str:
+        if path == candidate:
+            candidate.unlink()
+        return original_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+
+    assert audit_full_release.check_file(tmp_path, candidate) == []
+
+
+def test_full_release_audit_reports_other_candidate_os_errors(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    candidate = tmp_path / "inaccessible.py"
+    candidate.write_text("pass\n", encoding="utf-8")
+    original_stat = Path.stat
+
+    def _stat(path: Path, *args, **kwargs):
+        if path == candidate:
+            raise PermissionError("access denied")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", _stat)
+
+    assert audit_full_release.check_file(tmp_path, candidate) == [
+        "inaccessible.py: unable to inspect full release candidate (PermissionError)"
     ]
 
 

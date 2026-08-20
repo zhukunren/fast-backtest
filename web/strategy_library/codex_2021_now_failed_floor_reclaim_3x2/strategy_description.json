@@ -1,0 +1,240 @@
+{
+  "schema_version": 2,
+  "authoring": {
+    "method": "llm_source_review",
+    "language": "zh-CN"
+  },
+  "source": {
+    "file": "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py",
+    "sha256": "0bf381ba858a0cbb56d6a1082479a01458f7607ecea12aa9f072fcf4ce02dd3c"
+  },
+  "profile": {
+    "title": "假跌破收复",
+    "summary": "寻找近期低点附近的假跌破收复：价格先测试前5日低点，随后当天收复并保持在中期均线附近。",
+    "buy_logic": "寻找近期低点附近的假跌破收复：价格先测试前5日低点，随后当天收复并保持在中期均线附近。",
+    "sell_logic": "没有额外价格止盈或止损，固定期限退出。",
+    "position_text": "3*2",
+    "style_label": "综合选股型"
+  },
+  "runtime": {
+    "top_n": 6,
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 2,
+    "use_index_timing": false,
+    "use_board_timing": false,
+    "require_board_member": false,
+    "risk_control": {
+      "enable_nv": false,
+      "enable_dd": false
+    }
+  },
+  "semantics": {
+    "strategy_type": "rule",
+    "market": "A_share_growth_boards",
+    "timeframe": "daily",
+    "style": "failed_floor_reclaim",
+    "holding_period": "three trading days"
+  },
+  "description": {
+    "entry": "Requires a same-day test near the prior five-day low, a close back above that floor, positive intraday repair, moderate total return, liquidity, and a repairing market.",
+    "exit": "Exits three trading days after the failed-floor reclaim.",
+    "ranking": "Ranks valid reclaims by same-day recovery strength."
+  },
+  "buy": [
+    "市场环境满足以下任一情形：市场普遍收在日内高位；或市场明显高开且近期上涨股票较多；或市场经历较深的中期下跌压力",
+    "假跌破收复形态：单日收益 在 2% 至 11.9% 之间（含边界）；前一日收益 ≤ 20.5%；相对前5日低点探底幅度 ≤ 18%；相对前5日低点收复幅度 ≥ -3%；日内收益 ≥ 0%；收盘位置 ≥ 30%；20日收益 在 -8% 至 100% 之间（含边界）；收盘价 ≥ 20日均线 × 95%；成交量/均量 在 0.45倍 至 6倍 之间（含边界）；20日平均成交额基准至少2,500千元，即250万元（成交额字段按千元计）"
+  ],
+  "sell": [
+    "买入信号后 3 个交易日到期"
+  ],
+  "ranking": [
+    "候选按candidate_priority 降序排序",
+    "每轮最多取排序前 6 名进入组合",
+    "源码说明：Ranks valid reclaims by same-day recovery strength."
+  ],
+  "universe": [
+    "股票代码前缀：300、301、688",
+    "排除北交所标的",
+    "排除 ST 标的"
+  ],
+  "risk": [
+    "未启用组合净值/回撤自动降仓；价格风险按卖出条件执行"
+  ],
+  "investor_explanation": {
+    "buy": {
+      "summary": "寻找近期低点附近的假跌破收复：价格先测试前5日低点，随后当天收复并保持在中期均线附近。",
+      "groups": [
+        {
+          "title": "股票范围",
+          "items": [
+            {
+              "title": "成长板股票池",
+              "description": "只看代码以300、301或688开头且排除北交所、ST股票。"
+            }
+          ]
+        },
+        {
+          "title": "市场环境",
+          "logic": "以下三种情形满足任意一种",
+          "items": [
+            {
+              "title": "情形一：多数股票收在日内高位",
+              "description": "逐股计算收盘位置“（收盘价－最低价）÷（最高价－最低价）×100%”，再取当天中位数；结果高于90%。这不是指数上涨90%。"
+            },
+            {
+              "title": "情形二：高开后仍有广泛参与",
+              "description": "市场收盘位置中位数不高于90%。逐股计算“收盘价 ÷ 开盘价－1”并取每日中位数，其此前10日算术平均不高于0.5%；逐股计算“开盘价 ÷ 前一交易日收盘价－1”并取当天中位数，结果高于0.8%；每天用“收涨股票数 ÷ 当天可比较股票总数”计算上涨股票比例，其此前10日算术平均高于46%。两个10日平均都不包含当天。"
+            },
+            {
+              "title": "情形三：中期压力后的修复",
+              "description": "市场收盘位置中位数不高于90%；逐股计算“收盘价 ÷ 开盘价－1”并取每日中位数，其此前10日算术平均不高于0.5%；当天开盘缺口中位数不高于0.8%；逐股计算20日涨跌幅并取每日中位数，其此前10日算术平均不高于-12%。两个10日平均都不包含当天；20日涨跌幅是行情窗口收益，不是持仓盈亏。"
+            }
+          ]
+        },
+        {
+          "title": "假跌破后收复",
+          "logic": "全部满足",
+          "items": [
+            {
+              "title": "当日涨幅2%至11.9%",
+              "description": "当天收盘价较前一交易日上涨2%至11.9%，且前一日涨幅不高于20.5%。"
+            },
+            {
+              "title": "测试前5日低点但未严重脱离",
+              "description": "当日最低价相对此前5个交易日最低价的探底幅度不超过18%；收盘价相对该低点不低于-3%。"
+            },
+            {
+              "title": "日内收盘不弱",
+              "description": "收盘价不低于开盘价，且收盘位置至少30%；收盘位置=（收盘价-最低价）÷（最高价-最低价）×100%。"
+            },
+            {
+              "title": "中期和成交条件",
+              "description": "20日涨跌幅在-8%至100%；收盘价至少为20日均线的95%；当天成交量为信号日前20日均量的0.45至6倍；信号日前20日平均成交额至少2,500千元，即250万元。两个平均都不包含当天，成交额字段按千元计。"
+            }
+          ]
+        },
+        {
+          "title": "同日选择",
+          "items": [
+            {
+              "title": "按收复日涨幅排序",
+              "description": "按当日涨幅从高到低排序，最多买入前6只。"
+            }
+          ]
+        }
+      ]
+    },
+    "sell": {
+      "summary": "没有额外价格止盈或止损，固定期限退出。",
+      "groups": [
+        {
+          "title": "到期卖出",
+          "items": [
+            {
+              "title": "第3个交易日退出",
+              "description": "买入信号后的第3个交易日无论盈亏都卖出。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "indicators": [
+    {
+      "name": "N日收盘收益率与前一日收益",
+      "purpose": "限定当日收复强度、20日位置，并避免前一日出现源码阈值之外的极端涨幅。",
+      "formula": [
+        "R_N(t) = C_t ÷ C_(t-N) - 1",
+        "PREV_R1(t) = R_1(t-1)"
+      ],
+      "parameters": [
+        "使用 N=1、20"
+      ],
+      "usage": [
+        "要求 R_1 在2%至11.9%、R_20 在-8%至100%、PREV_R1 ≤ 20.5%；按 R_1 降序选股"
+      ]
+    },
+    {
+      "name": "前5日低点、探底幅度与收复幅度",
+      "purpose": "识别当日测试近期价格底部后收回的形态。",
+      "formula": [
+        "PL_5(t) = min(L_(t-1), ..., L_(t-5))",
+        "探底幅度 FP(t) = L_t ÷ PL_5(t) - 1",
+        "收复幅度 FR(t) = C_t ÷ PL_5(t) - 1"
+      ],
+      "parameters": [
+        "前5日最低价明确排除当日"
+      ],
+      "usage": [
+        "要求 FP ≤ 18%，且 FR ≥ -3%"
+      ],
+      "notes": [
+        "FP ≤ 18% 并不等于必须跌破前低；它只是源码采用的上界，负值表示盘中跌破前低"
+      ]
+    },
+    {
+      "name": "日内收益与收盘位置",
+      "purpose": "确认当日从开盘到收盘没有走弱，并且收盘不在日内低位。",
+      "formula": [
+        "INTRA(t) = C_t ÷ O_t - 1",
+        "CP(t) = (C_t - L_t) ÷ (H_t - L_t)"
+      ],
+      "usage": [
+        "要求 INTRA ≥ 0%，CP ≥ 30%"
+      ],
+      "notes": [
+        "最高价等于最低价时 CP 为空值"
+      ]
+    },
+    {
+      "name": "20日简单移动平均线",
+      "purpose": "过滤明显跌离中期价格中枢的个股。",
+      "formula": "MA_20(t) = [C_t + C_(t-1) + ... + C_(t-19)] ÷ 20",
+      "parameters": [
+        "包含当日"
+      ],
+      "usage": [
+        "要求 C_t ≥ MA_20(t) × 95%"
+      ]
+    },
+    {
+      "name": "前20日成交基准与量比",
+      "purpose": "确认信号日参与度和历史流动性。",
+      "formula": [
+        "VBASE_20(t) = [V_(t-1) + ... + V_(t-20)] ÷ 20；VR(t) = V_t ÷ VBASE_20(t)",
+        "ABASE_20(t) = [A_(t-1) + ... + A_(t-20)] ÷ 20"
+      ],
+      "parameters": [
+        "均排除当日；成交额字段按千元计；2,500千元=250万元"
+      ],
+      "usage": [
+        "要求 VR 在0.45至6.00倍，ABASE_20 ≥ 2,500千元（250万元）"
+      ]
+    },
+    {
+      "name": "市场修复状态",
+      "purpose": "用股票横截面识别适合短线收复交易的市场环境。",
+      "formula": [
+        "POS = 当日上涨股票比例；MGAP、MINTRA、MRET20、MCP = 当日股票开盘缺口、日内收益、20日收益、收盘位置的横截面中位数",
+        "PRIOR10_X(t) = [X_(t-1) + ... + X_(t-10)] ÷ 10",
+        "深度压力修复 = MCP ≤ 90%，PRIOR10_MINTRA ≤ 0.5%，MGAP ≤ 0.8%，PRIOR10_MRET20 ≤ -12%",
+        "开盘重定价 = MCP ≤ 90%，PRIOR10_MINTRA ≤ 0.5%，MGAP > 0.8%，PRIOR10_POS > 46%",
+        "普遍强收盘 = MCP > 90%"
+      ],
+      "parameters": [
+        "前10日均值排除当日"
+      ],
+      "usage": [
+        "三条路径至少一条成立后，才接受个股假跌破收复信号"
+      ]
+    },
+    {
+      "name": "候选优先级 candidate_priority",
+      "purpose": "优先选择收复日涨幅更强的候选。",
+      "formula": "candidate_priority(t) = R_1(t)",
+      "usage": [
+        "降序排序，每轮最多选前6名"
+      ]
+    }
+  ]
+}

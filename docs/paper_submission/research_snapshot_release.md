@@ -1,10 +1,10 @@
 # Evaluated V1 Research Snapshot
 
-The SoftwareX release must identify the software actually evaluated in the article. The standalone `jshs` 0.1.0a1 wheel is a smaller alpha API and cannot be used as the paper artifact by itself.
+The SoftwareX release must identify the software actually evaluated in the article. The former standalone alpha package has been retired; the complete workspace is the paper artifact and cannot be split into a second package surface.
 
 ## Required contents
 
-- V1 runtime source needed by `tools/codex_strategy.py backtest`: `app`, `backtest`, `config`, `core`, `data`, `integrations`, `runtime_lifecycle`, `strategies`, `strategy_library`, and `trading`.
+- V1 runtime source needed by `tools/codex_strategy.py backtest`: `app`, `backtest`, `config`, `core`, `data`, `runtime_lifecycle`, `strategies`, `strategy_library`, and `trading`.
 - Canonical command and its direct tooling dependencies under `tools/`.
 - The original first-passage rule module and all six terminal modules from the open-ended campaign.
 - Paper experiment runners, workers, frozen protocols, the timestamped open-ended amendment, both workflow audits, and focused tests.
@@ -42,7 +42,8 @@ The release must document the panel schema, date span, row/security counts, acqu
 Build the declared surface from the workspace root:
 
 ```powershell
-python tools/paper_experiments/build_research_snapshot.py
+python tools/paper_experiments/build_research_snapshot.py `
+  --target output/paper_experiments/research_snapshot_v1_candidate
 ```
 
 Then change to `output/paper_experiments/research_snapshot_v1_candidate` and run:

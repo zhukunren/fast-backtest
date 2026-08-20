@@ -1,7 +1,7 @@
 # Product Boundary
 
 Status: active
-Last verified: 2026-07-24
+Last verified: 2026-08-18
 
 主产品线是性能优先的日线级 V1 回测系统。支持范围包括：
 
@@ -10,7 +10,7 @@ Last verified: 2026-07-24
 - 版本化策略源码与配置。
 - Web 策略目录、详情、比较、回测、导出和 cache generation。
 - 受限 Web 维护台：经校验的策略安装/可恢复删除、固定行情/panel 更新和 GitHub fast-forward 版本更新。
-- `src/jshs` 下的小型公开包。
+- 从已跟踪文件生成并独立验证的完整 V1 公共源码候选。
 
 不属于主产品线的内容：
 
@@ -23,6 +23,7 @@ Last verified: 2026-07-24
 - 外部 engine 注册、目录扫描、普通配置任意 import、package entry point 自动发现或 Web engine
   注册接口；五个 V1 engine 只来自代码内冻结的 built-in registry。
 - 生成缓存、日志、构建产物和本地凭据的 Git 跟踪。
+- 第二套策略、回测或数据实现，以及与完整工作区平行的包、导出器、CI 或发布流程。
 
 ## 变更规则
 
@@ -42,6 +43,7 @@ Last verified: 2026-07-24
   debug、配置至少 32 字符的 token，并由受控线程数的 Waitress 在可信 TLS 代理后运行。同机多进程
   必须共享 `WEB_TASK_STATE_DB`，由 SQLite owner lease 和事务互斥协调后台任务。
 - 不新增包装单一调用点的通用 facade、manager、plugin 或平行 cache 入口。
+- 不建立轻量包或兼容层；公共交付只裁剪完整工作区，不复制领域实现。
 - 不恢复已删除运行面，不把独立 V2/V3 接回 V1 CLI、Web、配置或策略加载链。
 - 不为 engine registry 增加运行期 mutation、第三方 discovery 或任意 artifact writer；外部扩展必须
   先有具名消费者、API/Artifact ownership、安全隔离和供应链方案，再单独批准产品边界变更。

@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import pandas as pd
 
 if TYPE_CHECKING:
-    from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+    from core.panel_contracts import FeatureBatch, SignalBatch
+    from core.panel_native import PanelView
     from .portfolio import TargetWeightContext
 
 

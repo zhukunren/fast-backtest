@@ -76,6 +76,7 @@ class StrategySpec:
     portfolio_num_j: int
     portfolio_num_i: int
     use_market_features: bool = False
+    feature_scope: str = "stock"
     market_rank_specs: tuple[MarketRankSpec, ...] = ()
     market_aggregate_specs: tuple[MarketAggregateSpec, ...] = ()
     market_feature_passthrough_cols: tuple[str, ...] = ()
@@ -99,6 +100,7 @@ class StrategySpec:
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
             "use_market_features": bool(self.use_market_features),
+            "feature_scope": str(self.feature_scope),
             "market_rank_specs": [item.to_dict() for item in self.market_rank_specs],
             "market_aggregate_specs": [item.to_dict() for item in self.market_aggregate_specs],
             "market_feature_passthrough_cols": list(self.market_feature_passthrough_cols),
@@ -870,6 +872,15 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
     use_market_features = _optional_bool(meta.get("use_market_features"), field="use_market_features", default=False)
+    feature_scope = _optional_string(
+        meta.get("feature_scope"),
+        field="feature_scope",
+        default="stock",
+    ).casefold()
+    if feature_scope not in {"stock", "cross_section"}:
+        raise ConfigurationError(
+            "feature_scope 必须为 'stock' 或 'cross_section'。"
+        )
     market_aggregate_specs = parse_market_aggregate_specs(meta.get("market_aggregate_specs"))
     market_rank_specs = parse_market_rank_specs(
         meta.get("market_rank_specs"),
@@ -941,6 +952,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
         use_market_features=use_market_features,
+        feature_scope=feature_scope,
         market_rank_specs=market_rank_specs,
         market_aggregate_specs=market_aggregate_specs,
         market_feature_passthrough_cols=market_feature_passthrough_cols,

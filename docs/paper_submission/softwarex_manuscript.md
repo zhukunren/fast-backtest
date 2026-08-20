@@ -27,7 +27,7 @@ JSHS operationalizes goal-driven rule-strategy production as a user-supervised C
 | C7 | If available, link to developer documentation/manual | `https://github.com/zhukunren/jshs-softwarex-snapshot/blob/softwarex-v1.0.0/REPRODUCING.md` |
 | C8 | Support email for questions | `zhukunren01@gmail.com` |
 
-The public `jshs` 0.1.0a1 wheel is an alpha library, not the evaluated V1 artifact. The release cited by C1-C2 contains the complete evaluated source, frozen protocols, final strategy, non-sensitive reports, figure code, tests, and hash manifest. The immutable release tag is archived at `https://doi.org/10.5281/zenodo.21979118`.
+The standalone alpha package has been retired; it is not a separate evaluated artifact. The release cited by C1-C2 contains the complete evaluated source, frozen protocols, final strategy, non-sensitive reports, figure code, tests, and hash manifest. The immutable release tag is archived at `https://doi.org/10.5281/zenodo.21979118`.
 
 ## 1. Motivation and significance
 
@@ -99,9 +99,9 @@ The evaluated case used after-close signals, next-open purchases, and same-date 
 
 ### 2.8 Evidence and release identity
 
-The evaluated V1 system is larger than the current public `jshs` 0.1.0a1 wheel. `MANIFEST.in` prunes the engine, strategies, tools, tests, and internal documentation, and `pyproject.toml` packages only `src/jshs`. Open-sourcing that alpha wheel alone would not resolve the artifact mismatch.
+The evaluated V1 system is the complete workspace described by the release manifest. The former standalone alpha package and its packaging-only surface have been removed; `MANIFEST.in` and `pyproject.toml` no longer define a second implementation or release contract.
 
-Submission therefore requires a reviewed research snapshot containing the evaluated V1 source, frozen protocols and amendment, the original and six campaign terminal strategies, non-sensitive candidate and sealed evidence, figure code, tests, and a manifest of hashes. Licensed market data may remain authorization-gated, with acquisition instructions, schema, manifest, and SHA-256. This snapshot, not the alpha wheel, must receive the immutable release tag and archival DOI cited by the article.
+Submission therefore requires a reviewed research snapshot containing the evaluated V1 source, frozen protocols and amendment, the original and six campaign terminal strategies, non-sensitive candidate and sealed evidence, figure code, tests, and a manifest of hashes. Licensed market data may remain authorization-gated, with acquisition instructions, schema, manifest, and SHA-256. This complete workspace snapshot must receive the immutable release tag and archival DOI cited by the article.
 
 ## 3. Illustrative examples
 
@@ -206,7 +206,7 @@ Execution remains approximate. The baseline close exit relies on participation i
 
 Reproducibility has three distinct levels. The original deterministic evaluation is repeatable in the same workspace and from a clean source export on the same host. The two audits can reverify the 22-candidate trace and the campaign's 28 candidates, six terminal sources, and six sealed results. Authorized users can rerun evaluations if they possess the identified market panel. The Codex decisions cannot be recreated exactly because serving identity, revision, seed, hidden state, and isolated prompt state were unavailable. Independent reproduction by another party remains untested.
 
-Reuse requires the evaluated artifact, not merely the public alpha wheel. The release root therefore provides `REPRODUCING.md`: verify the immutable tag/DOI and manifest first; run cache-disabled focused tests, the offline smoke, trace audit, and synthetic contract benchmark; then, only in a writable copy, add an authorized panel whose SHA-256 matches the released manifest and replay the frozen source. A new rule family should start from `scaffold`, declare its required fields and objective, use `backtest` for each same-module revision, retain every summary and source hash, and reserve `validate` for an explicitly separated validation design. Alternative agents or panels must record their identity, schema mapping, execution assumptions, deviations, and complete candidate evidence rather than claiming exact regeneration of the original Codex decisions.
+Reuse requires the evaluated workspace artifact. The release root therefore provides `REPRODUCING.md`: verify the immutable tag/DOI and manifest first; run cache-disabled focused tests, the offline smoke, trace audit, and synthetic contract benchmark; then, only in a writable copy, add an authorized panel whose SHA-256 matches the released manifest and replay the frozen source. A new rule family should start from `scaffold`, declare its required fields and objective, use `backtest` for each same-module revision, retain every summary and source hash, and reserve `validate` for an explicitly separated validation design. Alternative agents or panels must record their identity, schema mapping, execution assumptions, deviations, and complete candidate evidence rather than claiming exact regeneration of the original Codex decisions.
 
 ## 5. Conclusions
 
@@ -218,7 +218,7 @@ One longitudinal case stopped at candidate 22; six later tasks stopped at develo
 
 ### Code and data availability
 
-The software is licensed under MIT. The reviewed V1 research snapshot is public at `https://github.com/zhukunren/jshs-softwarex-snapshot/releases/tag/softwarex-v1.0.0` and archived at `https://doi.org/10.5281/zenodo.21979118`. The snapshot contains the evaluated source, base and amended campaign protocols, original and six campaign terminal strategies, non-sensitive candidate and sealed evidence, figure code, tests, `REPRODUCING.md`, `CITATION.cff` populated from confirmed author metadata, and a hash manifest. The current `jshs` 0.1.0a1 wheel alone is not the evaluated artifact.
+The software is licensed under MIT. The reviewed V1 research snapshot is public at `https://github.com/zhukunren/jshs-softwarex-snapshot/releases/tag/softwarex-v1.0.0` and archived at `https://doi.org/10.5281/zenodo.21979118`. The snapshot contains the evaluated source, base and amended campaign protocols, original and six campaign terminal strategies, non-sensitive candidate and sealed evidence, figure code, tests, `REPRODUCING.md`, `CITATION.cff` populated from confirmed author metadata, and a hash manifest. This complete workspace is the sole evaluated artifact.
 
 The licensed market panel cannot be redistributed unless its source license permits it. Authorized users can verify the manifest and SHA-256 and rerun the final evaluation. The final source and evaluator are reusable; exact stochastic reproduction of the original 22-step Codex search is not claimed. Provider state, unexposed seed, and model-service changes may produce different candidate sequences in a new search.
 

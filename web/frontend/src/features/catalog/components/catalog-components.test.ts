@@ -11,7 +11,6 @@ const failedItem: StrategyLibraryItem = {
   summary: '捕捉趋势延续。',
   style_label: '动量',
   portfolio_label: '双持仓',
-  timeframe: '日线',
   status: 'failed',
   error: '行情文件缺失',
   cum_return: -0.0312,
@@ -69,6 +68,37 @@ describe('StrategyCard', () => {
     expect(wrapper.get('.library-run-button').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.library-run-button').text()).toContain('运行中')
     expect(wrapper.find('svg[aria-label="Alpha 动量净值走势"]').exists()).toBe(true)
+  })
+
+  it('keeps a valid result visible while disclosing a failed latest attempt', () => {
+    const wrapper = mount(StrategyCard, {
+      props: {
+        item: {
+          ...failedItem,
+          status: 'completed',
+          status_label: '已完成',
+          cache_status: 'valid',
+          error: '',
+          cum_return: 0.12,
+          latest_attempt_status: 'failed',
+          latest_attempt_error: 'Tushare 连接超时',
+        },
+        displayRank: 1,
+        running: false,
+        runDisabled: false,
+        selectedForCompare: false,
+        compareDisabled: false,
+        detailHref: '/strategy/alpha',
+      },
+    })
+
+    expect(wrapper.get('.library-status').classes()).toContain('is-ready')
+    expect(wrapper.get('.library-status').text()).toContain('已完成')
+    expect(wrapper.get('.record-return strong').text()).toBe('+12.00%')
+    expect(wrapper.get('.record-attempt-warning').text()).toBe('最近运行失败')
+    expect(wrapper.get('.record-attempt-warning').attributes('title')).toContain('继续显示上次有效结果')
+    expect(wrapper.get('.record-attempt-warning').attributes('title')).toContain('Tushare 连接超时')
+    expect(wrapper.get('.library-status').attributes('title')).toContain('最近一次回测失败')
   })
 })
 

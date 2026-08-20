@@ -38,25 +38,15 @@ def parse_compare_names(
 ) -> list[str]:
     names = [name.strip() for name in str(raw or "").split(",") if name.strip()]
     if len(names) < 2:
-        raise ValueError("need >=2 names")
+        raise ValueError("need 2-4 unique strategy names")
+    if len(names) > 4:
+        raise ValueError("need 2-4 unique strategy names")
     for name in names:
         if not valid_name(name):
             raise ValueError(f"invalid name: {name}")
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError("strategy names must be unique")
     return names
-
-
-def build_curve_compare_payload(
-    names: list[str],
-    *,
-    load_net_value: Callable[[str], dict[str, Any] | None],
-) -> dict[str, Any] | None:
-    payloads: list[tuple[str, dict[str, Any]]] = []
-    for name in names:
-        net_value = load_net_value(name)
-        if not isinstance(net_value, dict):
-            continue
-        payloads.append((name, net_value))
-    return build_aligned_curve_payload(payloads)
 
 
 def _canonical_compare_date(value: object) -> str | None:
@@ -76,12 +66,12 @@ def _canonical_compare_date(value: object) -> str | None:
         return None
 
 
-def _curve_points(payload: dict[str, Any]) -> dict[str, float] | None:
+def normalize_compare_curve(payload: dict[str, Any]) -> dict[str, float] | None:
     dates = payload.get("dates")
     values = payload.get("net_value")
     if not isinstance(dates, list) or not isinstance(values, list):
         return None
-    if not dates or len(dates) != len(values):
+    if len(dates) < 2 or len(dates) != len(values):
         return None
 
     points: dict[str, float] = {}
@@ -97,36 +87,14 @@ def _curve_points(payload: dict[str, Any]) -> dict[str, float] | None:
             return None
         # Keep the final record for a duplicated date, matching cache readers.
         points[canonical_date] = number
-    return points or None
-
-
-def build_aligned_curve_payload(
-    payloads: list[tuple[str, dict[str, Any]]],
-) -> dict[str, Any] | None:
-    """Align strategy net-value curves to the sorted union of their dates."""
-    points_by_name: dict[str, dict[str, float]] = {}
-    all_dates: set[str] = set()
-    for name, payload in payloads:
-        points = _curve_points(payload)
-        if points is None:
-            continue
-        points_by_name[name] = points
-        all_dates.update(points)
-    if not points_by_name:
+    if len(points) < 2:
         return None
-
-    dates = sorted(all_dates)
-    curves = {
-        name: [points.get(trade_date) for trade_date in dates]
-        for name, points in points_by_name.items()
-    }
-    return {"dates": dates, "curves": curves}
+    return dict(sorted(points.items()))
 
 
 __all__ = [
-    "build_aligned_curve_payload",
-    "build_curve_compare_payload",
     "normalize_client_log_event",
+    "normalize_compare_curve",
     "parse_bounded_int",
     "parse_compare_names",
 ]

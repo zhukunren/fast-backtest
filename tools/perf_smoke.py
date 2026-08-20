@@ -23,6 +23,12 @@ import psutil
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.local_artifact_paths import performance_workspace_root  # noqa: E402
+
+
 DEFAULT_RSS_TOLERANCE_PCT = 5.0
 RSS_POLL_INTERVAL_SEC = 0.01
 
@@ -131,7 +137,7 @@ def _resolve_perf_tmp_root() -> Path:
     override = str(os.environ.get("PERF_SMOKE_TMP_ROOT") or "").strip()
     if override:
         return Path(override)
-    return ROOT / "output" / "tools" / "perf_smoke" / "_tmp"
+    return performance_workspace_root()
 
 
 def _resolve_perf_output_root() -> Path:
@@ -264,7 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     perf_tmp_root = _resolve_perf_tmp_root()
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
-    fixture_tmp_root = perf_tmp_root / f"offline_smoke_{run_id}"
+    run_tmp_root = perf_tmp_root / run_id
+    run_tmp_root.mkdir(parents=True, exist_ok=False)
+    fixture_tmp_root = run_tmp_root / "offline_smoke"
     fixture_tmp_root.mkdir(parents=True, exist_ok=False)
     env["OFFLINE_SMOKE_TMP_ROOT"] = str(fixture_tmp_root)
     env.setdefault("RUN_QUIET", "1")
@@ -272,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     repeat_runs = max(int(args.repeat_runs or 1), 1)
     samples: list[dict] = []
     for index in range(repeat_runs):
-        profile_json_path = perf_tmp_root / f"profile_{run_id}_{index + 1}.json"
+        profile_json_path = run_tmp_root / f"profile_{index + 1}.json"
         cmd = list(args.cmd) if args.cmd else _default_profile_command(
             profile_json_path=profile_json_path,
             case=args.case,

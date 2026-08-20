@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
 import DataTable from '../../components/DataTable.vue'
 import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem, TableRow } from '../../types/library'
+import { analyzeEvaluationComparability, formatEvaluationWindow, type EvaluationComparability } from '../catalog/catalogModel'
 
 const CompareChartsPanel = defineAsyncComponent(() => import('../../components/CompareChartsPanel.vue'))
 const CompareReturnHeatmapPanel = defineAsyncComponent(() => import('../../components/CompareReturnHeatmapPanel.vue'))
@@ -63,6 +64,12 @@ const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | nu
 const heatmapStrategies = ref<CompareHeatmapStrategy[]>([])
 const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
 const comparedNames = ref<string[]>([])
+const evaluationComparison = ref<EvaluationComparability>({
+  status: 'unknown',
+  label: '评估条件待确认',
+  windowText: '',
+  detail: '未获得足够的评估身份信息。',
+})
 
 let loadToken = 0
 let enhancedRequestToken = 0
@@ -89,6 +96,10 @@ const selectedEntries = computed<StrategyLibraryItem[]>(() => {
   return comparedNames.value
     .map(name => byName.get(name))
     .filter((item): item is StrategyLibraryItem => Boolean(item))
+})
+const selectedEvaluationWindow = computed(() => {
+  const windows = selectedEntries.value.map(formatEvaluationWindow).filter(Boolean)
+  return new Set(windows).size === 1 ? windows[0] : ''
 })
 const enhancedCompareRows = computed<TableRow[]>(() => {
   const rows = enhancedCompare.value?.rankings ?? enhancedCompare.value?.strategies ?? []
@@ -134,6 +145,12 @@ async function loadPage() {
   enhancedLoading.value = false
   enhancedError.value = ''
   comparedNames.value = []
+  evaluationComparison.value = {
+    status: 'unknown',
+    label: '评估条件待确认',
+    windowText: '',
+    detail: '未获得足够的评估身份信息。',
+  }
 
   if (normalized.length < 2) {
     error.value = '请至少选择 2 个策略后再进入对比页。'
@@ -183,15 +200,24 @@ async function loadPage() {
     const activeNames = successful.map(item => item.name)
     const payloads = successful.map(item => item.payload)
     comparedNames.value = activeNames
+    const activeItems = activeNames
+      .map(name => catalogPayload.items.find(item => item.name === name))
+      .filter((item): item is StrategyLibraryItem => Boolean(item))
+    evaluationComparison.value = analyzeEvaluationComparability(activeItems)
     curves.value = buildCompareCurves(activeNames, catalogPayload.items, payloads)
     correlationData.value = buildCorrelationData(activeNames, payloads)
-    heatmapStrategies.value = buildCompareHeatmapStrategies(activeNames, catalogPayload.items, payloads)
+    heatmapStrategies.value = buildCompareHeatmapStrategies(activeNames, catalogPayload.items, payloads, curves.value.dates)
     if (!curves.value.dates.length) {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
       return
     }
     loading.value = false
-    void loadEnhancedCompare(activeNames, currentToken)
+    if (evaluationComparison.value.status === 'incompatible') {
+      enhancedError.value = '评估窗口或运行配置不一致，增强评分已停用。请先统一回测条件。'
+      enhancedLoading.value = false
+    } else {
+      void loadEnhancedCompare(activeNames, currentToken)
+    }
   } catch (err) {
     if (currentToken !== loadToken) return
     if (isAbortError(err)) return
@@ -228,7 +254,11 @@ async function loadEnhancedCompare(names: string[], currentToken = loadToken) {
 }
 
 function retryEnhancedCompare() {
-  if (enhancedLoading.value || comparedNames.value.length < 2) return
+  if (
+    enhancedLoading.value
+    || comparedNames.value.length < 2
+    || evaluationComparison.value.status === 'incompatible'
+  ) return
   void loadEnhancedCompare(comparedNames.value)
 }
 
@@ -296,13 +326,12 @@ function hasUsableNetValue(payload: NetValuePayload): boolean {
 
 function buildCompareCurves(names: string[], items: StrategyLibraryItem[], payloads: Array<NetValuePayload | null>): CompareCurves {
   const byName = new Map(items.map(item => [item.name, item]))
-  const allDates = new Set<string>()
-  for (const payload of payloads) {
-    for (const date of Array.isArray(payload?.dates) ? payload.dates : []) {
-      allDates.add(String(date))
-    }
-  }
-  const dates = Array.from(allDates).sort((left, right) => left.localeCompare(right))
+  const dateSets = payloads.map(payload => new Set(
+    Array.isArray(payload?.dates) ? payload.dates.map(String) : [],
+  ))
+  const dates = dateSets.length
+    ? Array.from(dateSets[0]).filter(date => dateSets.every(set => set.has(date))).sort((left, right) => left.localeCompare(right))
+    : []
   const palette = ['#2563eb', '#0f766e', '#c2410c', '#7c3aed']
   const benchmarkLabels = new Set<string>()
 
@@ -326,15 +355,23 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
     })
 
     if (payload?.benchmark_label) benchmarkLabels.add(String(payload.benchmark_label))
+    const baseNet = dates.map(date => netMap.get(date)).find(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+    const baseExcess = dates.map(date => excessMap.get(date)).find(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
     netSeries.push({
       name: title,
       color,
-      data: dates.map(date => netMap.has(date) ? (netMap.get(date) ?? null) : null),
+      data: dates.map(date => {
+        const value = netMap.get(date)
+        return value != null && baseNet ? value / baseNet : null
+      }),
     })
     excessSeries.push({
       name: title,
       color,
-      data: dates.map(date => excessMap.has(date) ? (excessMap.get(date) ?? null) : null),
+      data: dates.map(date => {
+        const value = excessMap.get(date)
+        return value != null && baseExcess ? value / baseExcess : null
+      }),
     })
   })
 
@@ -387,14 +424,30 @@ function buildCompareHeatmapStrategies(
   names: string[],
   items: StrategyLibraryItem[],
   payloads: Array<NetValuePayload | null>,
+  commonDates: string[],
 ): CompareHeatmapStrategy[] {
   const byName = new Map(items.map(item => [item.name, item]))
   return names.map((name, index) => {
     const entry = byName.get(name)
+    const payload = payloads[index]
+    const dateSet = new Set(commonDates)
+    const dateList = Array.isArray(payload?.dates) ? payload.dates.map(String) : []
+    const values = Array.isArray(payload?.net_value) ? payload.net_value : []
+    const excess = Array.isArray(payload?.excess_net_value) ? payload.excess_net_value : []
+    const selectedIndexes = dateList
+      .map((date, dateIndex) => ({ date, dateIndex }))
+      .filter(({ date }) => dateSet.has(date))
     return {
       name,
       title: entry?.title || name,
-      data: payloads[index] || null,
+      data: payload
+        ? {
+            ...payload,
+            dates: selectedIndexes.map(item => item.date),
+            net_value: selectedIndexes.map(item => values[item.dateIndex]),
+            excess_net_value: selectedIndexes.map(item => excess[item.dateIndex]),
+          }
+        : null,
     }
   })
 }
@@ -466,6 +519,18 @@ function formatNumber(value?: number | null, digits = 2): string {
         </div>
       </section>
 
+      <section
+        class="compare-evaluation-notice"
+        :class="`is-${evaluationComparison.status}`"
+        aria-live="polite"
+      >
+        <strong>{{ evaluationComparison.label }}</strong>
+        <span>{{ evaluationComparison.detail }}</span>
+        <span v-if="evaluationComparison.windowText || selectedEvaluationWindow">
+          共同评估区间：{{ evaluationComparison.windowText || selectedEvaluationWindow }}
+        </span>
+      </section>
+
       <div class="compare-summary-grid">
         <article
           v-for="item in selectedEntries"
@@ -478,6 +543,7 @@ function formatNumber(value?: number | null, digits = 2): string {
             </a>
           </h3>
           <p class="compare-summary-note">{{ item.name }}</p>
+          <p v-if="formatEvaluationWindow(item)" class="compare-summary-note">评估区间：{{ formatEvaluationWindow(item) }}</p>
           <div class="compare-summary-metrics">
             <div>
               <span class="metric-label">累计收益</span>
@@ -508,7 +574,7 @@ function formatNumber(value?: number | null, digits = 2): string {
             <p class="panel-note">统一按收益、回撤、稳定性、交易质量、样本质量与市场状态稳健性排序。</p>
           </div>
           <button
-            v-if="enhancedError"
+            v-if="enhancedError && evaluationComparison.status !== 'incompatible'"
             class="secondary-btn"
             type="button"
             :disabled="enhancedLoading"

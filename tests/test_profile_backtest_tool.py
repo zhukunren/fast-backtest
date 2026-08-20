@@ -61,7 +61,7 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
             ),
         )
 
-    monkeypatch.setitem(sys.modules, "tests_support.offline_smoke_support", SimpleNamespace(
+    monkeypatch.setitem(sys.modules, "app.offline_smoke_service", SimpleNamespace(
         run_offline_smoke_backtest=_fake_run_offline_smoke_backtest
     ))
 
@@ -103,7 +103,7 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
     assert stock_codes == ("000001.SZ",)
 
 
-def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
+def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
     import strategies.api
 
     calls: dict[str, object] = {}
@@ -113,10 +113,7 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
         performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
         panel=SimpleNamespace(
             source="parquet",
-            table="stock_daily_all",
             path="data/panel_cache/stock_daily",
-            batch_codes=0,
-            read_workers=1,
         ),
         strategy=SimpleNamespace(module="strategy_library.generated.demo"),
         mysql=SimpleNamespace(stock_db="stock_data_qfq"),
@@ -188,10 +185,7 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
             "start_date": "",
             "end_date": "",
             "panel_source": "parquet",
-            "panel_table": "stock_daily_all",
             "panel_path": "data/panel_cache/stock_daily",
-            "panel_batch_codes": 250,
-            "panel_read_workers": 4,
             "strategy_module": "",
             "build_topn_trade_segments": True,
             "jit": "",
@@ -201,8 +195,6 @@ def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monk
     assert calls["overrides"]["run.profile_timing"] is True
     assert calls["overrides"]["run.build_topn_trade_segments_report"] is True
     assert calls["overrides"]["panel.source"] == "parquet"
-    assert calls["overrides"]["panel.batch_codes"] == 250
-    assert calls["overrides"]["panel.read_workers"] == 4
     assert calls["reset"] == {"clear_strategy_cache": True}
     assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
     assert calls["run_kwargs"]["strategy_descriptor"] is descriptor

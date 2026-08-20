@@ -44,6 +44,14 @@ P1-P5 的 15 对正式样本。当前工作树包含本轮及用户既有修改�
 baseline 身份、S6 配对 wall/RSS 门槛和最终关闭状态仍待独立 clean worktree A/B。因此本文不得标为
 `DONE`。
 
+2026-08-19/20 迁移审计补充：当前日常 panel SHA-256 为
+`2fdf9753062e82062433c191808266710be955a0b038b75605d928598271efd6`，manifest 文件 SHA-256 为
+`2e3490fa3b0199ee3b9a5344a689fe880202a64d4f2ebe424ad4c2d7e2037f59`，约 16,813,463 行、5,544
+只股票、最大日期 2026-08-18。它不是本节的冻结输入；未修改的 spec 仍要求 panel
+`204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e` 与 manifest
+`e9d8b6772d3977eaba653569b86e23c3ca5408eab5ccca4dd9210d0a27f5b4fe`，因此 `verify-inputs` 必须
+继续 fail closed。
+
 ## 1. 决策与完成定义
 
 本次重构采用以下唯一方向：
@@ -118,7 +126,7 @@ backtest/orchestration/signal_pipeline.py
 
 ### 3.2 当前方向性性能样本
 
-现有运行记录
+计划时的现有运行记录
 `output/pipeline/run_meta/20260805_210409_725786_37440_64544b42026294991cf1fcf5124d7802.json`
 覆盖 1,952 只股票，窗口为 2024-01-02 至 2026-06-23，主要阶段如下：
 
@@ -129,6 +137,9 @@ backtest/orchestration/signal_pipeline.py
 | panel 读取 | 1.9791 s |
 | 策略 feature | 0.8353 s |
 | 策略 signal | 0.4800 s |
+
+上述 panel/manifest 是 2026-08-06 计划时的方向性样本，不代表当前日常可变 panel，也不构成冻结
+benchmark input。
 | raw signal 处理 | 0.2203 s |
 | lazy price split | 0.5945 s |
 | signal split | 0.3441 s |
@@ -399,8 +410,10 @@ curve/assess 的决策始终在内存完成。删除信号文件作为决策输�
 当前生产调用点均位于 signal precheck、allocation、broker 和 TopN evaluation。它们全部迁移到
 `QuoteStore` 后直接删除 `PriceDataCache`，不保留同名 facade 或仅供测试使用的旧 cache 合同。
 
-不得新增以下配置或等价物：`panel_compute_mode`、`legacy`、`serial`、`shadow`、`process`、`auto`、
-`use_new_panel`、`fallback_to_old`。版本回退只通过 Git/发布物整体回滚。
+不得新增 panel compute/runtime backend 的选择器或等价物：`panel_compute_mode`、`legacy`、`serial`、
+`shadow`、`process`、`use_new_panel`、`fallback_to_old`。`panel.source` 只有 `parquet`；
+`auto/summary_table` 已删除，不提供运行时兼容回退。数据库 materialization 与回测读取是两个明确
+步骤，版本回退只通过 Git/发布物整体回滚。
 
 ## 9. 唯一策略作者协议与迁移
 
@@ -436,7 +449,7 @@ class Strategy:
 2. 迁移 `strategy_library/builtin`；
 3. 迁移 `strategy_library/generated` 和其他仓库受管策略；
 4. 对 manifest 中的 Web 产品先迁移 canonical source；
-5. 运行 `python tools/publish_web_strategy_snapshots.py` 生成受管 snapshot 和 hash；
+5. 校验 Web `config.ini` 直引 canonical module，描述与缓存 hash 绑定同一个根源码；
 6. 迁移不受 manifest 管理但仍属于产品面的 Web-only 策略；
 7. 真实 loader 枚举全部活动策略，旧 hook 和旧 helper 引用必须为零。
 
@@ -484,6 +497,10 @@ scaffold、authoring capability、策略公共 API、静态检查、Codex 策略
 - 记录 baseline commit、clean status、Python/依赖、CPU、内存、panel manifest 和实际文件 hash；
 - 对第 12 节全部 case 保存 keys、features、market columns、signals、selection、trades、ledger、equity digests；
 - 单独记录每阶段 wall、process CPU 和完整子进程树 peak RSS。
+
+Panel 日常 cache 与正式 freeze 分层：`tools/manage_panel_snapshots.py freeze` 复制并完整 hash panel，
+形成 immutable `versions/<dataset_id>`；benchmark 的 `freeze-inputs` 不替代该复制，只把已选冻结版本
+以及 universe/calendar/board 写入版本化 spec；不保留旧的 materialize 别名。
 
 退出条件：基线可从一个 clean worktree 重复运行两次，全部金融 digest 相同；禁止更新
 `tools/perf_baseline.json` 或 `tools/hotpath_baseline.json`。
@@ -638,6 +655,12 @@ tools/benchmarks/v1_panel_native/industry_board_snapshot_20260805.parquet
 排序。benchmark 禁止重新查询 stock_basic 或动态解析股票池。spec 必须记录每个文件 SHA-256、panel
 manifest SHA-256、panel 实际 SHA-256、策略 source hash、配置 hash 和依赖版本。
 
+正式 spec 同时保留 panel raw content SHA、manifest raw file SHA、canonical manifest SHA、`dataset_id`、
+`semantic_fingerprint` 和 `source_config_hash`。当前 manifest contract 为 schema-v3，并要求 nested
+`source_config`；schema-v2/flat 旧 manifest 不做运行时兼容，普通 session 只 metadata fallback 并 warning，
+strict validation、freeze 和 `verify-inputs` 直接失败。canonical identity 排除 `created_at_utc`、路径、
+输出名和 provenance；`verify-inputs` 每次重新计算所有冻结文件的 raw SHA，并交叉检查 manifest 的内容声明。
+
 正式 case 固定为：
 
 | Case | 策略 | eval window | offset | engine | 目的 |
@@ -660,6 +683,9 @@ S1 开始后不得更换 case 来改善结果。
 - 报告记录 commit、tree hash，且 `git status --porcelain` 必须为空；
 - 不允许以当前 dirty tree 直接建立正式 baseline；
 - 若必须包含未提交的前置修改，先形成一个可复现 baseline commit，不能只记录 `dirty=true`；
+- pre-panel-native 代码可从 `f56c006` 及其候选链恢复，但这些 commit 未跟踪旧 `data/panel_cache`
+  文件。旧冻结 panel 需从外部归档恢复；若改用当前 panel，必须显式 freeze 新输入、建立 clean baseline
+  并重跑 P0-P5，不能继承 2026-08-06 evidence。
 - 两边使用同一个 Python executable、lockfile、环境变量白名单、只读数据文件和 benchmark spec；
 - 记录 OS、CPU 型号、物理/逻辑核、内存、Python/pandas/NumPy/Numba/PyArrow 版本；
 - 每次 run 使用新子进程，不共享 Python runtime cache；不主动清 OS page cache，但用配对顺序抵消影响；
@@ -704,7 +730,8 @@ digest 不同会使整组 A/B 无效，不能当作慢样本丢弃。
 
 ## 13. 失败语义
 
-- 输入 hash、键唯一性、排序、dtype 或 panel index 不合法：构建前失败；
+- 输入 hash、键唯一性、排序、dtype 或 panel index 不合法：build/freeze/formal validation/benchmark 前失败；
+  普通 session 不做整文件 SHA-256，但 snapshot 控制面损坏仍 fail closed；
 - 策略缺新 hook、返回旧 DataFrame、长度错误、mutation 或覆盖列：整轮失败；
 - 外部数据重复键、PIT 违规或缺失超出声明：seal 前失败；
 - market、signal、precheck、TopN 或 portfolio 任一不变量失败：整轮失败；
@@ -735,14 +762,15 @@ digest 不同会使整组 A/B 无效，不能当作慢样本丢弃。
 
 计划关闭前逐项确认：
 
-- [ ] S0 输入、代码和环境身份完整且可复现；固定输入与 hash 已完成，独立 clean baseline 身份待补；
+- [ ] S0 spec 仍冻结旧 hash，但原 panel 不在 Git 且当前本地文件不匹配；需外部恢复原冻结输入，或
+  显式建立全新冻结输入和 clean baseline；
 - [x] 所有活动策略和 Web snapshot 已迁移到唯一合同；
 - [x] panel seal 后没有 row-key merge；
 - [x] 生产 import 图没有逐股 frame 字典路径；
 - [x] 旧 runtime、hook、config 和 fallback 引用为零；
 - [x] 两种 signal engine、fixed-rebalance 和 ArtifactPolicy 的候选财务不变量测试通过；
 - [ ] 正式配对 wall/RSS 门槛全部通过；
-- [x] 离线、perf、hotpath、TopN slice、snapshot publication 和完整 pytest 门禁通过；
+- [x] 离线、perf、hotpath、TopN slice、canonical Web source 合同和完整 pytest 门禁通过；
 - [x] LLM 策略生产能力门禁通过，且仍由 full quality gate 和 release audit 强制执行；
 - [x] 当前事实、使用、策略 API、模板、验证、benchmark 用法和索引文档已同步；
 - [ ] 本文状态改为 `DONE`，被替代计划继续保持 `ABANDONED`。

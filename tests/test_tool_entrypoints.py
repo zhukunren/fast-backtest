@@ -340,9 +340,10 @@ def test_data_quality_audit_panel_manifest_target_writes_report(tmp_path) -> Non
         json.dumps(
             {
                 "format": "parquet",
-                "schema_version": 2,
+                "schema_version": 3,
                 "created_at_utc": "2026-01-01T00:00:00+00:00",
                 "source": "unit",
+                "source_config": {"source": "unit"},
                 "output": "stock_daily.parquet",
                 "file_sha256": data_quality_audit.sha256_file(panel),
                 "source_config_hash": "b" * 64,
@@ -387,9 +388,10 @@ def test_data_quality_audit_panel_manifest_rejects_tampered_panel(tmp_path) -> N
         json.dumps(
             {
                 "format": "parquet",
-                "schema_version": 2,
+                "schema_version": 3,
                 "created_at_utc": "2026-01-01T00:00:00+00:00",
                 "source": "unit",
+                "source_config": {"source": "unit"},
                 "output": str(panel),
                 "file_sha256": data_quality_audit.sha256_file(panel),
                 "source_config_hash": "b" * 64,

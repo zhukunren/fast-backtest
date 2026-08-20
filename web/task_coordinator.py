@@ -83,7 +83,7 @@ def task_timing_from_environment(
 
 
 class SharedProgressState:
-    """ProgressState-compatible facade backed by a shared SQLite task store."""
+    """Shared Web progress state backed by a SQLite task store."""
 
     def __init__(
         self,

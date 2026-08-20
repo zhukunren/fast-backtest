@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.local_artifact_paths import codex_worker_cache_dirs
+
 
 _GIT_IDENTITY_ENV = "CODEX_GIT_IDENTITY_JSON"
 _VALIDATION_MODULE_PREFIXES = (
@@ -72,12 +74,12 @@ def _trusted_local_env(output_root: Path) -> dict[str, str]:
         for key, value in os.environ.items()
         if key.casefold() not in {"pythonhome", "pythonpath"}
     }
-    cache_root = output_root / ".worker_cache"
+    pycache_root, numba_root = codex_worker_cache_dirs()
     env.update(
         {
             "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONPYCACHEPREFIX": str(cache_root / "pycache"),
-            "NUMBA_CACHE_DIR": str(cache_root / "numba"),
+            "PYTHONPYCACHEPREFIX": str(pycache_root),
+            "NUMBA_CACHE_DIR": str(numba_root),
             "RUN_META_GIT": "0",
         }
     )
@@ -753,11 +755,6 @@ def _profiled_authoring_check(path: Path, *, profile: str = "draft") -> dict[str
     from strategies.authoring.checks import check_strategy_path
 
     return check_strategy_path(path, profile=profile)
-
-
-def _strict_authoring_check(path: Path) -> dict[str, Any]:
-    """Compatibility adapter for callers that explicitly request the old strict gate."""
-    return _profiled_authoring_check(path, profile="promotion")
 
 
 def _check_command(args: list[str]) -> int:

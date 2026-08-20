@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import sys
 import tarfile
 import time
@@ -21,6 +22,7 @@ from .common import (
     write_json,
 )
 from .final_strategy_replay import normalized_summary
+from core.local_artifact_paths import comparison_workspace_root
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,10 +94,11 @@ def _export_commit(*, commit: str, snapshot_root: Path, archive_path: Path) -> N
     _safe_extract(archive_path, snapshot_root)
 
 
-def run_clean_snapshot_replay(
+def _run_clean_snapshot_replay_in_workspace(
     *,
     protocol_path: Path,
     output_dir: Path,
+    workspace_root: Path,
 ) -> dict[str, Any]:
     protocol_path = protocol_path.resolve()
     protocol = read_json(protocol_path)
@@ -103,9 +106,9 @@ def run_clean_snapshot_replay(
     if output_dir.exists():
         raise FileExistsError(output_dir)
     output_dir.mkdir(parents=True)
-    snapshot_root = output_dir / "source_snapshot"
+    snapshot_root = Path(workspace_root) / "source_snapshot"
     snapshot_root.mkdir()
-    archive_path = output_dir / "source.tar"
+    archive_path = Path(workspace_root) / "source.tar"
 
     source = protocol.get("source_snapshot")
     replay = protocol.get("replay")
@@ -251,6 +254,26 @@ def run_clean_snapshot_replay(
     }
     write_json(output_dir / "report.json", report)
     return report
+
+
+def run_clean_snapshot_replay(
+    *,
+    protocol_path: Path,
+    output_dir: Path,
+) -> dict[str, Any]:
+    """Run a clean replay in disposable storage and retain only evidence."""
+
+    scratch_parent = comparison_workspace_root()
+    scratch_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="clean_snapshot_",
+        dir=str(scratch_parent),
+    ) as scratch:
+        return _run_clean_snapshot_replay_in_workspace(
+            protocol_path=protocol_path,
+            output_dir=output_dir,
+            workspace_root=Path(scratch),
+        )
 
 
 def false_value() -> bool:

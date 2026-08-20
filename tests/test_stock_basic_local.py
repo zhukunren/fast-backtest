@@ -147,7 +147,7 @@ def test_get_all_stocks_tushare_accepts_injected_config_loader() -> None:
     assert df["stock_code"].tolist() == ["AAA.SZ"]
 
 
-def test_get_all_stocks_tushare_without_token_uses_default_client() -> None:
+def test_get_all_stocks_tushare_without_token_fails_before_sdk_call() -> None:
     seen_token: list[object] = []
 
     class _FakePro:
@@ -176,9 +176,7 @@ def test_get_all_stocks_tushare_without_token_uses_default_client() -> None:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
         mp.setitem(sys.modules, "tushare", fake_tushare)
-        df = get_all_stocks(cfg=cfg)
+        with pytest.raises(DataSourceError, match="tk.csv"):
+            get_all_stocks(cfg=cfg)
 
-    assert seen_token == [None]
-    assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
-    assert df["stock_code"].tolist() == ["AAA.SZ"]
-    assert df["stock_name"].tolist() == ["AAA"]
+    assert seen_token == []

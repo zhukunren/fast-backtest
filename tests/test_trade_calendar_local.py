@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.exceptions import DataValidationError
+from core.exceptions import DataSourceError, DataValidationError
 from data.trade_calendar import (
     clear_trade_calendar_cache,
     create_trade_calendar_cache,
@@ -113,3 +114,17 @@ def test_get_trade_days_cached_accepts_injected_config_loader(monkeypatch: pytes
 
     assert loaded == ["called"]
     assert [d.strftime("%Y%m%d") for d in days] == ["20240102", "20240103"]
+
+
+def test_online_trade_calendar_without_token_fails_before_sdk_call(monkeypatch) -> None:
+    calls: list[object] = []
+    fake_tushare = ModuleType("tushare")
+    fake_tushare.pro_api = lambda token=None: calls.append(token) or SimpleNamespace()
+    cfg = SimpleNamespace(tushare=SimpleNamespace(exchange="SSE", token=""))
+    monkeypatch.setattr("data.trade_calendar._get_local_data_dir", lambda: None)
+    monkeypatch.setitem(sys.modules, "tushare", fake_tushare)
+
+    with pytest.raises(DataSourceError, match="tk.csv"):
+        get_trade_calendar("20240101", "20240131", cfg=cfg)
+
+    assert calls == []

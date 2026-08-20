@@ -48,7 +48,7 @@ The authors acknowledge Soochow Securities Co., Ltd. for supporting this researc
 - Evaluated V1 research-snapshot repository: https://github.com/zhukunren/jshs-softwarex-snapshot
 - Reviewed research-snapshot tag: `softwarex-v1.0.0`
 - Research-snapshot archival DOI: `10.5281/zenodo.21979118` (Zenodo record `https://zenodo.org/records/21979118`, minted for the exact `softwarex-v1.0.0` upload)
-- Alpha package repository/version: https://github.com/zhukunren/fast-backtest, `jshs` 0.1.0a1
+- Former alpha package repository/version: retired; not part of the evaluated release surface
 - Reproducible capsule: Not applicable
 - Developer documentation: https://github.com/zhukunren/jshs-softwarex-snapshot/blob/softwarex-v1.0.0/REPRODUCING.md
 - Support email: zhukunren01@gmail.com
@@ -78,7 +78,7 @@ Technical identifiers that must remain unchanged unless the experiments are reru
 - [x] Every author approved the manuscript, author order, and CRediT roles.
 - [x] The work is original and not under consideration elsewhere.
 - [x] Funding and competing-interest statements are accurate.
-- [x] The cited public repository/tag contains the evaluated V1 research snapshot, not only the alpha wheel.
+- [x] The cited public repository/tag contains the complete evaluated V1 research snapshot and no package subset.
 - [x] The snapshot contains source, protocols, final strategy, reports, figures/code, tests, and a hash manifest.
 - [x] The release tag and DOI are immutable and resolve publicly.
 - [x] The working-tree `CITATION.cff` matches the approved author order, ORCIDs, title, immutable tag, and DOI. The immutable Zenodo ZIP predates DOI minting and cannot be rewritten.

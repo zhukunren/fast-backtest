@@ -3,9 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -21,13 +19,6 @@ DEFAULT_VALIDATION_PROTOCOL = (
     / "tools"
     / "paper_experiments"
     / "protocol_codex_system_validation_v2_20260812.json"
-)
-DEFAULT_OUTPUT_DIR = (
-    ROOT
-    / "output"
-    / "paper_experiments"
-    / "codex_system_validation_20260812"
-    / "final_strategy_replay_v2"
 )
 REPLAY_SCHEMA_VERSION = 1
 
@@ -254,7 +245,12 @@ def main() -> int:
         type=Path,
         default=DEFAULT_VALIDATION_PROTOCOL,
     )
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Required evidence directory; no implicit output/paper_experiments path is used.",
+    )
     args = parser.parse_args()
     report = run_final_strategy_replay(
         validation_protocol_path=args.protocol,

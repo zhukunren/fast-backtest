@@ -14,9 +14,10 @@ pytestmark = pytest.mark.integration
 _LIBRARY_GETTERS = (
     ("detail", "get_library_detail", "not found"),
     ("net_value", "get_library_net_value", "no data"),
-    ("trades", "get_library_trades", "no data"),
-    ("holdings", "get_library_daily_holdings", "no data"),
-    ("position_changes", "get_library_position_changes", "no data"),
+    ("trades/records", "get_library_trades", "no data"),
+    ("trades/summary", "get_library_trades_summary", "no data"),
+    ("holdings/history", "get_library_daily_holdings", "no data"),
+    ("holdings/summary", "get_library_daily_holdings_summary", "no data"),
     ("metrics", "compute_derived_metrics", "no data"),
     ("analysis", "compute_library_strategy_analysis", "no data"),
     ("market_states", "compute_library_market_state_analysis", "no data"),
@@ -25,7 +26,7 @@ _LIBRARY_GETTERS = (
 )
 
 
-def test_vue_entry_fails_closed_and_supports_fallback_manifest_entry(tmp_path: Path) -> None:
+def test_vue_entry_requires_canonical_manifest_entry(tmp_path: Path) -> None:
     dist_root = tmp_path / "dist"
     manifest_path = dist_root / ".vite" / "manifest.json"
     manifest_path.parent.mkdir(parents=True)
@@ -38,9 +39,20 @@ def test_vue_entry_fails_closed_and_supports_fallback_manifest_entry(tmp_path: P
     ) is None
 
     manifest_path.write_text(
+        json.dumps({"fallback": {"isEntry": True, "file": "app.js"}}),
+        encoding="utf-8",
+    )
+
+    assert resolve_vue_entry(
+        frontend_dist_root=dist_root,
+        dev_server="",
+        asset_url=lambda name: f"/assets/{name}",
+    ) is None
+
+    manifest_path.write_text(
         json.dumps(
             {
-                "fallback": {
+                "index.html": {
                     "isEntry": True,
                     "file": "app.js",
                     "css": ["app.css", "", 7],
@@ -65,7 +77,18 @@ def test_vue_entry_fails_closed_and_supports_fallback_manifest_entry(tmp_path: P
     alternate_dist.mkdir()
     root_manifest = alternate_dist / "manifest.json"
     root_manifest.write_text("{}", encoding="utf-8")
-    assert frontend_manifest_path(alternate_dist) == root_manifest
+    assert frontend_manifest_path(alternate_dist) == alternate_dist / ".vite" / "manifest.json"
+
+
+def test_removed_legacy_web_routes_return_not_found() -> None:
+    with server.app.test_client() as client:
+        responses = [
+            client.get("/strategy/demo/modern"),
+            client.get("/api/compare?names=alpha,beta"),
+            client.get("/api/library/demo/position_changes"),
+        ]
+
+    assert [response.status_code for response in responses] == [404, 404, 404]
 
 
 @pytest.mark.parametrize(("route", "function_name", "missing_error"), _LIBRARY_GETTERS)
@@ -202,68 +225,53 @@ def test_run_event_api_validates_limits_and_translates_reader_errors(monkeypatch
     assert missing.status_code == 404
 
 
-@pytest.mark.parametrize(
-    ("path", "function_name"),
-    [
-        ("/api/compare", "get_library_net_value"),
-        ("/api/compare/enhanced", "compute_enhanced_compare"),
-    ],
-)
-def test_compare_endpoints_reject_bad_inputs_and_missing_data(
-    path: str, function_name: str, monkeypatch
-) -> None:
-    monkeypatch.setattr(server, function_name, lambda *args, **kwargs: None)
+def test_compare_endpoint_rejects_bad_inputs_and_missing_data(monkeypatch) -> None:
+    monkeypatch.setattr(server, "compute_enhanced_compare", lambda *args, **kwargs: None)
+    path = "/api/compare/enhanced"
 
     with server.app.test_client() as client:
         too_few = client.get(f"{path}?names=one")
+        too_many = client.get(f"{path}?names=one,two,three,four,five")
+        duplicate = client.get(f"{path}?names=one,ONE")
         invalid = client.get(f"{path}?names=good,bad.name")
         missing = client.get(f"{path}?names=one,two")
 
     assert too_few.status_code == 400
+    assert too_many.status_code == 400
+    assert duplicate.status_code == 400
     assert invalid.status_code == 400
     assert missing.status_code == 404
 
 
-def test_compare_aligns_partial_curves_to_union_of_dates(monkeypatch) -> None:
-    payloads = {
-        "missing": None,
-        "malformed": {"dates": ["ignored"]},
-        "ready": {"dates": ["2026-01-02"], "net_value": [1.0]},
-        "later": {"dates": ["2026-01-03"], "net_value": [1.1]},
-    }
-    monkeypatch.setattr(server, "get_library_net_value", lambda name: payloads[name])
+def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        server,
+        "compute_enhanced_compare",
+        lambda names: {
+            "requested_names": names,
+            "names": ["ready"],
+            "omitted": ["missing"],
+            "errors": [
+                {
+                    "name": "missing",
+                    "code": "cache_unavailable",
+                    "message": "no current cache generation is available",
+                }
+            ],
+        },
+    )
 
     with server.app.test_client() as client:
-        response = client.get("/api/compare?names=missing,malformed,ready,later")
+        response = client.get("/api/compare/enhanced?names=ready,missing")
 
-    assert response.status_code == 200
-    assert response.get_json() == {
-        "dates": ["2026-01-02", "2026-01-03"],
-        "curves": {"ready": [1.0, None], "later": [None, 1.1]},
-    }
-
-
-def test_compare_canonicalizes_dates_and_keeps_last_duplicate(monkeypatch) -> None:
-    payloads = {
-        "compact": {
-            "dates": ["20260103", "2026/01/02", "2026-01-03"],
-            "net_value": [1.2, 1.0, 1.3],
-        },
-        "other": {
-            "dates": ["2026-01-02T15:30:00"],
-            "net_value": [0.9],
-        },
-    }
-    monkeypatch.setattr(server, "get_library_net_value", lambda name: payloads[name])
-
-    with server.app.test_client() as client:
-        response = client.get("/api/compare?names=compact,other")
-
-    assert response.status_code == 200
-    assert response.get_json() == {
-        "dates": ["2026-01-02", "2026-01-03"],
-        "curves": {"compact": [1.0, 1.3], "other": [0.9, None]},
-    }
+    assert response.status_code == 404
+    payload = response.get_json()
+    assert payload["error"] == "at least 2 valid curves required"
+    assert payload["requested_names"] == ["ready", "missing"]
+    assert payload["omitted"] == ["missing"]
+    assert payload["errors"][0]["code"] == "cache_unavailable"
 
 
 @pytest.mark.parametrize(
@@ -283,7 +291,7 @@ def test_compare_canonicalizes_dates_and_keeps_last_duplicate(monkeypatch) -> No
 def test_backtest_run_rejects_invalid_date_override_contracts(
     payload: dict[str, object], expected_error: str, monkeypatch
 ) -> None:
-    monkeypatch.setattr(server, "is_running", lambda: False)
+    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}, {"name": "other"}]})
     monkeypatch.setattr(server, "_parse_strategy_config", lambda path: {})
 
@@ -296,7 +304,7 @@ def test_backtest_run_rejects_invalid_date_override_contracts(
 
 def test_backtest_run_deduplicates_names_and_reports_start_rejection(monkeypatch) -> None:
     calls: list[tuple[list[str], object]] = []
-    monkeypatch.setattr(server, "is_running", lambda: False)
+    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}]})
     monkeypatch.setattr(
         server,

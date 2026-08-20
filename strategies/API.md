@@ -22,6 +22,7 @@ class Strategy(BaseStrategy):
     STRATEGY_META = {
         "strategy_contract_version": "2.0",
         "execution_mode": "panel",
+        "feature_scope": "stock",
         "name": "my_daily_strategy",
         "sort_spec": ["-score"],
         "portfolio_num_j": 2,
@@ -96,6 +97,16 @@ read and normalize price panel
 数组。基础键、OHLCV 和框架列不可覆盖，共享可写底层数组会被拒绝。横截面变换由
 `cross_section_transform_specs` 声明；不要在单票 frame 中伪造市场排名。
 
+`feature_scope` 是 panel 策略的显式特征合同，默认值为 `stock`：
+
+- `stock`：`compute_features` 只允许使用各股票自身的历史行；迁移门禁会把完整 panel 中的单股特征
+  与同一股票的独立输入结果对照，执行单股隔离测试。
+- `cross_section`：`compute_features` 可以使用完整 panel 的横截面状态，因此不要求单股输入与完整
+  panel 子集相同；它仍必须接受完整 panel 流水线验证，保持输入顺序不变，并满足 prefix causality。
+
+两种 scope 都不能改变键、行数、行序或 OHLCV，也不能绕过 `FeatureBatch` / `SignalBatch` 的位置对齐
+和只读合同。`feature_scope` 不创建第二条运行时路径。
+
 rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接产生对齐列；panel profile 直接读取
 `PanelView`。两种 profile 最终都走同一个 `FeatureBatch`、
 `SignalBatch`、`SelectionBatch` 和 `QuoteStore` 执行链，不存在第二条运行时路径。
@@ -104,8 +115,9 @@ rule/factor profile 的完整 panel 公式由 batch helper 一次调用并直接
 候选排序值，返回 `(buy_raw, sell_raw, frame)`；它不写 `direction` 或任何标准 signal 列。
 `compute_signal_batch()` 将该 tuple 投影为对齐的 `SignalBatch`，之后的 finalization 完全属于框架。
 
-三阶段列所有权不可互换：feature 阶段生成股票内时序特征及声明的 `mf_*` 市场源；框架阶段生成
-rank、aggregate 和 cross-section 输出；signal 阶段可组合这些列形成分数和 raw bool 条件，但不得回调
+三阶段列所有权不可互换：`stock` scope 的 feature 阶段只生成股票内特征，`cross_section` scope
+可以生成依赖完整 panel 的横截面状态；声明的 `mf_*` 市场源及框架 rank、aggregate 和
+cross-section 输出仍由各自所有者生成。signal 阶段可组合这些列形成分数和 raw bool 条件，但不得回调
 feature builder、覆盖框架输出、读取未来 next-open，或写 `direction`、`buy_signal*`、
 `sell_signal*`、`next_up_limit_ok`。仓库不保留 `_add_features()`、
 `_add_market_source_features()` 别名。`tools/retired_panel_path_gate.py` 和活动策略迁移测试共同阻止这些
@@ -116,8 +128,8 @@ feature builder、覆盖框架输出、读取未来 next-open，或写 `directio
 `SelectionBatch`、`QuoteStore` 和 financial result，任何财务差异都是合同错误。
 
 panel、single、fixed_rebalance 是互斥执行阶段。panel 和 `use_market_features` 策略固定读取
-`auto`、`parquet` 或 `summary_table` 的完整 panel；缺少 panel 或所需 hook 会在执行前失败，
-不会回退到另一条路径。single 只解析 `build_single_signals(frame)`，fixed_rebalance 不解析信号 hook。
+唯一 canonical 的 `parquet` 完整 panel；缺少 panel 或所需 hook 会在执行前失败，不会回退到
+另一条路径。single 只解析 `build_single_signals(frame)`，fixed_rebalance 不解析信号 hook。
 
 ## 类型化参数
 
@@ -188,11 +200,13 @@ preflight 显式失败，而不是忽略数据合同。
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
 | position / portfolio / target weight | 不支持 | schema 和校验工具可用 | 标准 session preflight 拒绝 |
 
-2026-08-07 活动清单为 49 个 V1 运行模块：47 panel、1 single、1 fixed-rebalance。能力审计计数为
-48 time-series rules、47 panel features/signals、27 extra price columns 及 market
-features/breadth、14 index timing、12 market rank、1 board membership、1 drawdown risk 和
-1 single signal。全部 47 个 panel 模块接受完整流水线、输入顺序、股票隔离与 prefix causality 测试；
-21 个活动 Web 策略还在有效本地数据窗口经真实 Web execution chain 全部完成。该清单证明现有能力已
+当前活动清单为 69 个 V1 运行模块：67 panel、1 single、1 fixed-rebalance。能力审计计数为
+68 time-series rules、67 panel features、67 panel signals、40 extra price columns、
+30 market features、30 market breadth、20 index timing、13 market rank、1 board membership、
+1 drawdown risk 和 1 single signal。全部 67 个 panel 模块接受完整流水线、输入顺序不变与 prefix
+causality 测试；其中 `feature_scope=stock` 的模块还接受单股特征隔离测试，`cross_section` 模块则验证
+完整 panel 横截面合同，不宣称单股隔离。
+27 个活动 Web 策略还在有效本地数据窗口经真实 Web execution chain 全部完成。该清单证明现有能力已
 迁入唯一运行合同，不表示上表中 fail-closed 的高级能力已获得标准 session provider。
 
 能力注册表描述依赖、输入、hook 和运行前提，不是指标或模型白名单。日线 OHLCV 策略通常已经由
@@ -219,12 +233,19 @@ python tools/codex_strategy.py scaffold --name <name> --profile <rule|factor|pan
 python tools/codex_strategy.py backtest --module strategy_library.generated.<name> --start-time <yyyymmdd> --end-time <yyyymmdd>
 python tools/codex_strategy.py check --module strategy_library.generated.<name>
 python tools/validate_strategy_spec.py strategy_library.generated.<name>
+python tools/strategy_static_check.py strategy_library/generated/<name>.py --enforce-independence
 ```
 
 普通单策略循环直接运行固定的 `backtest` 命令；独立 `check` 和 spec validator 是按需诊断，不是
 前置门禁。capability 和 scaffold 同样不是普通 OHLCV 策略的前置步骤。scaffold 默认拒绝标准 V1
 不可用的能力；`--allow-unavailable-runtime` 只允许为 schema 或自备程序化 runtime 生成源码，
 不会使该模块在标准 V1 session 中变为可执行。
+
+当策略需要进入 Web 库或作为新策略集合交付时，必须启用 `--enforce-independence`。门禁拒绝
+完成策略命名空间（`builtin`、`generated`、`validated`、`web.strategy_library`）导入，要求
+`STRATEGY_META.independence.signal_family` 唯一且 `research_basis=raw_market_data`，并把目标源码
+与仓库中既有 canonical/Web 参考的归一化信号 AST 相似度限制在 0.92 以下；参数改名或阈值微调
+不能绕过该规则。研究只允许从原始 OHLCV/amount 重新构造信号逻辑。
 
 `validate_strategy_module()`、`probe_strategy_behavior()` 和 runtime preflight 均从
 `strategies.api` 暴露。不存在第二套 spec validator 或可选 loader fallback。

@@ -3,7 +3,7 @@ import { ChartNoAxesCombined } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
-import type { NetValuePayload, TimingRegion } from '../types/library'
+import type { NetValuePayload } from '../types/library'
 import {
   clamp,
   computeSliceMetrics,
@@ -103,7 +103,6 @@ const chartData = computed(() => {
     benchmarkValues: benchmarkValues.length === dates.length ? benchmarkValues : [],
     excessValues: excessValues.length === dates.length ? excessValues : [],
     benchmarkLabel: String(props.data?.benchmark_label || props.data?.benchmark_name || '创业板指 399006.SZ'),
-    timingRegions: normalizeTimingRegions(props.data, safeDates),
   }
 })
 
@@ -138,9 +137,6 @@ const chartNote = computed(() => {
   }
   if (chartData.value.excessValues.length) {
     parts.push('包含超额曲线')
-  }
-  if (chartData.value.timingRegions.length) {
-    parts.push('指数择时：绿色允许开仓，红色禁止开仓')
   }
   return parts.join(' · ')
 })
@@ -229,7 +225,6 @@ function disposeChart() {
 function buildOption(): EChartsOption {
   const hasBenchmark = chartData.value.benchmarkValues.length === chartData.value.dates.length
   const hasExcess = chartData.value.excessValues.length === chartData.value.dates.length
-  const hasTiming = chartData.value.timingRegions.length > 0
   const isWorkbench = props.variant === 'workbench'
   const palette = chartPalette.value
   const benchmarkSeriesName = isWorkbench
@@ -280,26 +275,6 @@ function buildOption(): EChartsOption {
       lineStyle: { width: 1.9, color: palette.excess },
       itemStyle: { color: palette.excess },
     })
-  }
-  if (hasTiming) {
-    series.push({
-      id: 'timing-background-series',
-      name: '',
-      type: 'line',
-      data: chartData.value.values,
-      showSymbol: false,
-      silent: true,
-      lineStyle: { opacity: 0 },
-      itemStyle: { opacity: 0 },
-      tooltip: { show: false },
-      markArea: {
-        silent: true,
-        label: { show: false },
-        itemStyle: { opacity: 1 },
-        data: buildTimingMarkAreaData(chartData.value.timingRegions, chartData.value.dates),
-      },
-      z: 0,
-    } as SeriesOption)
   }
   if (isWorkbench) {
     series.push({
@@ -431,49 +406,6 @@ function buildOption(): EChartsOption {
       : undefined,
     series,
   }
-}
-
-function normalizeTimingRegions(data: NetValuePayload | null, dates: string[]): TimingRegion[] {
-  const rawRegions = data?.timing?.regions
-  if (!Array.isArray(rawRegions) || !dates.length) return []
-  const dateOrder = new Map(dates.map((date, index) => [date, index]))
-  return rawRegions.reduce<TimingRegion[]>((regions, rawRegion) => {
-    const start = String(rawRegion?.start || '')
-    const end = String(rawRegion?.end || '')
-    const startIndex = dateOrder.get(start)
-    const endIndex = dateOrder.get(end)
-    if (startIndex === undefined || endIndex === undefined || endIndex < startIndex) {
-      return regions
-    }
-    if (typeof rawRegion?.time_ok !== 'boolean') {
-      return regions
-    }
-    regions.push({
-      start,
-      end,
-      time_ok: rawRegion.time_ok,
-      label: String(rawRegion.label || (rawRegion.time_ok ? '允许开仓' : '禁止开仓')),
-    })
-    return regions
-  }, [])
-}
-
-function buildTimingMarkAreaData(regions: TimingRegion[], dates: string[]) {
-  const dateOrder = new Map(dates.map((date, index) => [date, index]))
-  return regions.map(region => {
-    const endIndex = dateOrder.get(region.end) ?? dates.length - 1
-    const endBoundary = dates[Math.min(endIndex + 1, dates.length - 1)] || region.end
-    return [
-      {
-        name: region.label || (region.time_ok ? '允许开仓' : '禁止开仓'),
-        xAxis: region.start,
-        itemStyle: {
-          color: region.time_ok ? 'rgba(22, 163, 74, 0.035)' : 'rgba(220, 38, 38, 0.045)',
-        },
-      },
-      { xAxis: endBoundary },
-    ]
-  })
 }
 
 function buildDrawdownValues(values: number[], initialValue: number | null = null): number[] {

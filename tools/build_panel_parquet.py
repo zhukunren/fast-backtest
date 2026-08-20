@@ -20,8 +20,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config  # noqa: E402
-from core.data_quality import sha256_file, stable_hash_payload  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
+from core.panel_identity import (  # noqa: E402
+    PANEL_MANIFEST_SCHEMA_VERSION,
+    canonical_manifest_hash,
+    dataset_id_for_manifest,
+    semantic_fingerprint,
+    source_config_hash,
+)
+from core.research_identity import sha256_file  # noqa: E402
 from data.incomplete_ohlcv import (  # noqa: E402
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
     INCOMPLETE_OHLCV_DIAGNOSTIC_ATTR,
@@ -32,7 +39,15 @@ from data.incomplete_ohlcv import (  # noqa: E402
 )
 from data.local_source import _coerce_trade_date_series  # noqa: E402
 from data.mysql_support import _get_mysql_engine, _quote_sql_identifier  # noqa: E402
-from data.tushare_client import configure_tushare_client  # noqa: E402
+from data.tushare_client import (  # noqa: E402
+    create_tushare_client,
+    redact_tushare_error,
+    resolve_required_tushare_token,
+)
+from tools.panel_build_config import (  # noqa: E402
+    resolve_tushare_timeout as _resolve_tushare_timeout,
+    resolve_workers as _resolve_workers,
+)
 
 
 DEFAULT_OUTPUT = "data/panel_cache/stock_daily.parquet"
@@ -240,53 +255,29 @@ def _table_name_from_stock_code(stock_code: str) -> str:
     return f"{match.group('code')}_{match.group('market').lower()}"
 
 
-def _get_tushare_client(cfg, *, timeout: float | None = None):
+def _get_tushare_client(cfg, *, timeout: float | None = None, token: str | None = None):
+    token = token or resolve_required_tushare_token(cfg=cfg)
     try:
-        import tushare as ts
+        return create_tushare_client(token, timeout=timeout)
     except Exception as exc:
-        raise DataSourceError(f"tushare 未安装，无法读取股票列表: {exc}") from exc
-    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
-    kwargs = {"timeout": float(timeout)} if timeout is not None else {}
-    try:
-        pro = ts.pro_api(token, **kwargs) if token else ts.pro_api(**kwargs)
-        return configure_tushare_client(pro)
-    except Exception as exc:
+        message = redact_tushare_error(exc, token=token)
         raise DataSourceError(
-            f"TuShare pro_api 初始化失败: token={'set' if bool(token) else 'missing'} err={exc}"
-        ) from exc
+            f"TuShare pro_api 初始化失败: token=set err={message}"
+        ) from None
 
 
-def _resolve_tushare_timeout(raw: object) -> float:
-    text = str(raw if raw is not None else os.getenv("TUSHARE_TIMEOUT_SEC", "30")).strip() or "30"
-    try:
-        timeout = float(text)
-    except ValueError as exc:
-        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}") from exc
-    if timeout <= 0:
-        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}")
-    return timeout
-
-
-def _resolve_workers(raw: object, *, stock_count: int) -> int:
-    text = str(raw if raw is not None else "auto").strip().lower()
-    if text in {"", "auto"}:
-        auto_cap = max(1, int(os.getenv("PANEL_MYSQL_AUTO_WORKERS_MAX", "8") or "8"))
-        cpu_guess = max(1, (os.cpu_count() or 4) // 2)
-        return max(1, min(max(1, int(stock_count)), auto_cap, cpu_guess))
-    try:
-        workers = int(text)
-    except ValueError as exc:
-        raise DataValidationError(f"--workers 必须是正整数或 auto: {raw!r}") from exc
-    if workers <= 0:
-        raise DataValidationError(f"--workers 必须是正整数或 auto: {raw!r}")
-    return max(1, min(workers, max(1, int(stock_count))))
-
-
-def _load_tushare_stock_basic(pro, *, include: set[str] | None, stock_limit: int) -> list[dict[str, object]]:
+def _load_tushare_stock_basic(
+    pro,
+    *,
+    include: set[str] | None,
+    stock_limit: int,
+    token: str,
+) -> list[dict[str, object]]:
     try:
         df = pro.stock_basic(exchange="", list_status="L", fields=TUSHARE_STOCK_BASIC_FIELDS)
     except Exception as exc:
-        raise DataSourceError(f"TuShare stock_basic 获取失败: {exc}") from exc
+        error_text = redact_tushare_error(exc, token=token)
+        raise DataSourceError(f"TuShare stock_basic 获取失败: {error_text}") from None
     if df is None or df.empty:
         raise DataSourceError("TuShare stock_basic 返回为空")
     if "ts_code" not in df.columns:
@@ -493,18 +484,23 @@ def write_panel_manifest(
         "source_table": "mysql_stock_tables",
         "source_db": source_db,
         "columns": list(columns),
-        "output": str(dataset_path),
+        "price_adjustment": "source_native",
+        "partition_by_year": False,
+        "mode": "full",
+        "refresh_start_date": None,
+        "refresh_end_date": None,
         "incomplete_ohlcv_policy": incomplete_ohlcv.get("policy"),
     }
     payload = {
         "format": "parquet",
-        "schema_version": 2,
+        "schema_version": PANEL_MANIFEST_SCHEMA_VERSION,
         "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "dataset_type": "daily_a_share_price_panel",
         "source": "mysql_tables",
         "source_table": "mysql_stock_tables",
         "source_db": source_db,
-        "source_config_hash": stable_hash_payload(source_config),
+        "source_config": source_config,
+        "source_config_hash": source_config_hash({"source_config": source_config}),
         "output": str(dataset_path),
         "file_sha256": sha256_file(dataset_path) if dataset_path.exists() else "",
         "price_adjustment": "source_native",
@@ -521,8 +517,24 @@ def write_panel_manifest(
         "symbol_coverage": list(stats.symbol_coverage),
         "incomplete_ohlcv": dict(incomplete_ohlcv),
     }
+    payload["semantic_fingerprint"] = semantic_fingerprint(payload)
+    payload["dataset_id"] = dataset_id_for_manifest(payload)
+    payload["canonical_manifest_sha256"] = canonical_manifest_hash(payload)
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path = manifest_path.with_name(
+        f".{manifest_path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}"
+    )
+    try:
+        tmp_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, manifest_path)
+    finally:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
     return payload
 
 
@@ -632,7 +644,10 @@ def _load_parallel_stock_frames(
     sink: _PanelBuildSink,
 ) -> None:
     stock_iter = iter(stock_rows)
-    pending: dict[object, dict[str, object]] = {}
+    pending: dict[object, tuple[int, dict[str, object]]] = {}
+    ready: dict[int, tuple[dict[str, object], pd.DataFrame]] = {}
+    next_index = 0
+    next_submit_index = 0
     completed = 0
 
     def _submit_next(executor: ThreadPoolExecutor) -> bool:
@@ -647,7 +662,9 @@ def _load_parallel_stock_frames(
             stock_meta=stock_meta,
             columns=columns,
         )
-        pending[future] = stock_meta
+        nonlocal next_submit_index
+        pending[future] = (next_submit_index, stock_meta)
+        next_submit_index += 1
         return True
 
     executor = ThreadPoolExecutor(max_workers=workers)
@@ -658,11 +675,16 @@ def _load_parallel_stock_frames(
         while pending:
             done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
             for future in done:
-                stock_meta = pending.pop(future)
+                index, stock_meta = pending.pop(future)
+                stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
+                ready[index] = (stock_meta, future.result())
+                _submit_next(executor)
+            while next_index in ready:
+                stock_meta, frame = ready.pop(next_index)
                 stock_code = str(stock_meta.get("ts_code") or "").strip().upper()
                 completed += 1
-                sink.handle(completed, stock_code, future.result())
-                _submit_next(executor)
+                sink.handle(completed, stock_code, frame)
+                next_index += 1
     except Exception:
         for future in pending:
             future.cancel()
@@ -681,6 +703,10 @@ def _load_stock_frames(
     workers: int,
     sink: _PanelBuildSink,
 ) -> None:
+    stock_rows = sorted(
+        stock_rows,
+        key=lambda row: str(row.get("ts_code") or "").strip().casefold(),
+    )
     if workers <= 1:
         _load_serial_stock_frames(
             stock_rows=stock_rows,
@@ -740,11 +766,17 @@ def _build_mysql_tables_panel(
         except ImportError as exc:
             raise DataSourceError(f"写入 Parquet panel 需要 pyarrow: {exc}") from exc
 
-    pro = _get_tushare_client(cfg, timeout=_resolve_tushare_timeout(args.tushare_timeout))
+    token = resolve_required_tushare_token(cfg=cfg)
+    pro = _get_tushare_client(
+        cfg,
+        timeout=_resolve_tushare_timeout(args.tushare_timeout),
+        token=token,
+    )
     stock_rows = _load_tushare_stock_basic(
         pro,
         include=_parse_include_stock_codes(args.include),
         stock_limit=max(0, int(args.stock_limit or 0)),
+        token=token,
     )
     workers = _resolve_workers(args.workers, stock_count=len(stock_rows))
     engine = _get_panel_mysql_engine(db_name, cfg=cfg, workers=workers)

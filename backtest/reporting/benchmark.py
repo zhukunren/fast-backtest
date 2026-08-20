@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import math
-import os
 from typing import Any
 
 import pandas as pd
 
-from data.tushare_client import configure_tushare_client
+from data.tushare_client import (
+    create_tushare_client_from_factory,
+    redact_tushare_error,
+    resolve_required_tushare_token,
+)
 
 _BENCHMARK_NAME = "创业板指"
 _BENCHMARK_DISPLAY_CODE = "399006.SZ"
@@ -66,21 +69,14 @@ def _read_benchmark_daily_from_tushare(
     cfg,
     config_loader=None,
 ) -> pd.DataFrame:
-    token = str(os.environ.get("TUSHARE_TOKEN") or "").strip()
-    if not token and cfg is not None:
-        token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
-    if not token and config_loader is not None:
-        try:
-            token = str(config_loader().tushare.token or "").strip()
-        except Exception:
-            token = ""
+    token = resolve_required_tushare_token(cfg=cfg, config_loader=config_loader)
 
     try:
         from tushare.pro.data_pro import pro_api
     except Exception as exc:
         raise RuntimeError(f"Tushare 导入失败: {exc}") from exc
 
-    pro = configure_tushare_client(pro_api(token=token) if token else pro_api())
+    pro = create_tushare_client_from_factory(pro_api, token)
     try:
         df = pro.index_daily(
             ts_code=str(symbol_code),
@@ -89,9 +85,10 @@ def _read_benchmark_daily_from_tushare(
             fields="ts_code,trade_date,close",
         )
     except Exception as exc:
+        message = redact_tushare_error(exc, token=token)
         raise RuntimeError(
-            f"Tushare index_daily 获取失败: symbol_code={symbol_code!r} err={exc}"
-        ) from exc
+            f"Tushare index_daily 获取失败: symbol_code={symbol_code!r} err={message}"
+        ) from None
 
     if df is None or df.empty:
         raise FileNotFoundError(f"Tushare index_daily 返回为空: {symbol_code!r}")

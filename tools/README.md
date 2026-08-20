@@ -2,6 +2,8 @@
 
 `tools/` 只保留主项目 V1 回测、性能、数据和策略校验相关脚本。
 
+先从 [`tools/INDEX.md`](INDEX.md) 按任务查找入口；本页保留详细协议、参数示例和运维说明。
+
 大多数脚本支持：
 
 ```powershell
@@ -57,10 +59,41 @@ python tools/full_quality_gate.py --profile ci --include-web-build --include-top
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
+## 本地存储与清理
+
+- `tools/output_gc.py paths`：解析 `.cache/jshs` 与 `.tmp/jshs` 的共享路径；可用
+  `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT` 覆盖。
+- `tools/output_gc.py migrate`：盘点旧 `paper_models`、文档 QA 依赖、formal/public/comparison
+  工作区和旧 per-run `.worker_cache`；默认排除论文/发布研究证据。
+- `tools/output_gc.py prune`：盘点过期临时工作区、显式源码包白名单内嵌套的 pytest/build/cache 目录和
+  `.incomplete/.partial/.tmp` 缓存文件；`web/data` 证据与链接不递归触碰，`perf_smoke` 的逐次 scratch
+  位于 `.tmp/jshs/perf-smoke`。
+- `tools/manage_panel_snapshots.py`：对日常 flat panel 的 schema-v3 manifest 做显式完整内容校验，发布到
+  `versions/<dataset_id>`，并原子切换 `current.json`；普通回测不会借此重复计算全 panel SHA-256。
+  `freeze`、`inspect`、`activate` 分别负责发布、检查和切换；失败不会把 staging 半成品暴露为 current。
+- `tools/output_gc.py logs`：集中旧 Web/后台进程日志，并按保留期清理 `output/logs`；
+  `<run-output>/run_meta/`（默认 `output/pipeline/run_meta/`）内的 run 日志和 run event 不处理。
+
+```powershell
+python tools/output_gc.py paths
+python tools/output_gc.py migrate --older-than-hours 24
+python tools/output_gc.py prune --older-than-hours 168
+python tools/manage_panel_snapshots.py freeze --panel data/panel_cache/stock_daily.parquet --snapshot-root data/panel_snapshots
+python tools/manage_panel_snapshots.py inspect --snapshot-root data/panel_snapshots
+python tools/manage_panel_snapshots.py inspect --snapshot-root data/panel_snapshots --verify-content
+python tools/output_gc.py logs --retention-days 30
+```
+
+`migrate`、`prune` 均默认 dry-run；检查 JSON 后才显式追加 `--apply`。`PIN`、`ACTIVE`、新近路径、
+链接和冲突目标会被保护。`output/` 保留明确命名的运行/审计证据；可重建依赖进入 `.cache`，可丢弃
+worktree 和 scratch 进入 `.tmp`，非 run 运维日志进入 `output/logs`。三个根分别可用
+`JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT` 覆盖。
+
 ## Artifact generation 运维
 
 - `tools/inspect_run_artifacts.py`：既可检查旧 run metadata/protocol 文件，也可通过 generation reader 校验当前或指定 generation。
-- `tools/manage_artifact_generations.py`：确定性列出 READY generation、检查完整性，并原子切换 `current.json`。
+- `tools/manage_artifact_generations.py`：确定性列出 READY generation、检查完整性、原子切换
+  `current.json`，并按保护规则清理旧 generation。
 
 ```powershell
 python tools/inspect_run_artifacts.py --generation-root output current
@@ -68,40 +101,31 @@ python tools/inspect_run_artifacts.py --generation-root output <generation-id>
 python tools/manage_artifact_generations.py --output-root output list
 python tools/manage_artifact_generations.py --output-root output inspect current
 python tools/manage_artifact_generations.py --output-root output activate <generation-id>
+python tools/manage_artifact_generations.py --output-root output prune --keep-last 3
+python web/tools/manage_cache_generations.py prune --keep-last 3
 ```
 
 direct run 的 inspector scope 为 `run_result_only`，完整 application session 为 `session_complete`。
 `ArtifactPolicy.NONE` 不物化或发布 result generation；`ArtifactPolicy.FULL` 在组合执行后投影并发布。
 `run_log`/`run_events` 是 `external_append_only`，不受
 immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作为真实 release rollback drill
-的替代证据。Web 固定路径 cache 仍待 D4 integration/full rebuild。
+的替代证据。prune 默认 dry-run；current、`PIN`/`--pin`、最近 N 代、未过期或 `ACTIVE` staging 以及
+不可解析的 current/READY 状态均受保护，确认计划后才使用 `--apply`。
 
-## 公开包发布校验
+## 完整公共源码发布
 
-- `tools/audit_open_source.py`：检查公开包源码、文档、manifest 和依赖边界。
-- `tools/audit_public_hygiene.py`：检查公开候选文件中的秘钥、本机路径、带凭据连接串和过大文件。
-- `tools/audit_sample_data.py`：检查公开 sample data 的字段、排序、OHLCV 关系和 synthetic 声明。
-- `tools/benchmark_public_api.py`：运行公开 API 的可复现本地 benchmark，输出 JSON。
-- `tools/check_release_version.py`：检查 `pyproject.toml`、`jshs.__version__`、`CHANGELOG.md` 和发布 tag 的版本一致性；若同名本地 tag 已存在，必须剥离到当前 `HEAD`，否则要求提升版本。
-- `tools/check_release_artifacts.py`：检查 wheel/sdist 必须成对且版本一致，拒绝重复、链接、特殊成员、路径穿越、伪 dist-info/metadata 及 RECORD 哈希不一致。
-- `tools/export_public_repo.py`：导出不含内部顶层目录的公开仓库 snapshot。
-- `tools/smoke_installed_wheel.py`：安装构建后的 wheel 并运行公开示例。
-- `tools/smoke_public_snapshot.py`：导出公开 snapshot 后在 snapshot 内独立安装、测试、构建和运行示例。
-- `tools/smoke_remote_install.py`：从 TestPyPI/PyPI 等远端索引新建虚拟环境安装并运行公开示例。
+- `tools/export_full_repo.py`：只从已跟踪、明确允许的文件生成完整 V1 公共源码候选。
+- `tools/audit_full_public_surface.py`：检查候选路径、凭据、运行产物、策略与发布清单边界。
+- `tools/smoke_full_public_repo.py`：从候选仓库内部验证离线引擎、Web 后端和前端构建链。
 
 ```powershell
-python tools/audit_open_source.py
-python tools/audit_public_hygiene.py
-python tools/audit_sample_data.py
-python tools/benchmark_public_api.py --runs 10 --warmups 2 --repeat-factor 20 --json-out output/public_benchmark.json
-python tools/check_release_version.py
-python tools/export_public_repo.py --target output/public_repo_check --clean
-python tools/smoke_public_snapshot.py --target output/public_repo_smoke
-python -m build --outdir dist_public
-python tools/check_release_artifacts.py dist_public
-python tools/smoke_installed_wheel.py
-python tools/smoke_remote_install.py --version 0.1.0a1
+python tools/export_full_repo.py --clean
+python tools/audit_full_public_surface.py --root .tmp/jshs/public-repos/full_public_repo
+Set-Location .tmp/jshs/public-repos/full_public_repo
+python tools/smoke_full_public_repo.py
 ```
+
+该导出链是唯一公共交付实现；不得再增加平行包、导出器或发布门禁。
 
 ## 性能
 
@@ -147,17 +171,30 @@ python tools/benchmark_v1_panel_native.py compare-digests `
 `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节；单次
 candidate 或 smoke 不能替代该协议。
 
+`verify-inputs` 始终读取并 SHA-256 校验冻结 panel、原始 manifest 和其他固定输入，且交叉检查
+manifest 声明的 `file_sha256` 及 schema-v3 的四个稳定 identity 字段。日常回测只读取 manifest 的稳定身份，不执行这次全文件扫描。采用新
+panel 时不得手工改旧 hash；必须先冻结 immutable snapshot，再明确执行下面的 `freeze-inputs` 入口，
+由维护者审阅 spec/input diff 后在两个 clean worktree 上生成新的 evidence：
+
+```powershell
+python tools/benchmark_v1_panel_native.py freeze-inputs `
+  --source-compiled-plan <compiled-plan.json> `
+  --panel-path <frozen-panel.parquet>
+```
+
+`parquet` 是唯一 canonical panel source；`summary_table` 和 `auto` 不再是运行时入口，也没有
+兼容回退。需要数据库数据时先用 builder 生成 Parquet，再把该文件冻结为 evidence。原冻结 panel
+当前不能从 Git 历史恢复；若使用新 panel，必须建立新的 evidence series。
+
 CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普通用户安装仍使用 `requirements.txt`/`pyproject.toml` 的兼容下界；复现 CI 时追加 `-c constraints-ci.txt`。
 
 ## 数据
 
 - `tools/build_panel_parquet.py`：默认用 TuShare 拉正常上市股票列表，再依次从 MySQL 单股表全量流式写入本地 Parquet panel，并覆盖当前回测配置使用的 `data/panel_cache/stock_daily.parquet`。
-- `tools/update_panel_cache.py`：`build_panel_parquet.py` 的薄别名，默认追加 `--verify`。
 - `tools/data_quality_audit.py`：数据质量审计。
 - `tools/build_summary_table.py`：构建 `stock_daily_all` 总表。
 
 ```powershell
-python tools/update_panel_cache.py
 python tools/build_panel_parquet.py
 python tools/build_panel_parquet.py --db stock_data --verify
 python tools/build_panel_parquet.py --workers 4 --verify
@@ -171,11 +208,15 @@ python tools/data_quality_audit.py --target point-in-time --input data/factors.c
 数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
 
 ```powershell
-$env:TS_TOKENS="token1,token2"    # 或 $env:TS_TOKEN="token"
+$env:TUSHARE_TOKEN="token"        # 或 $env:TS_TOKEN="token"
 $env:MYSQL_PASSWORD="..."
 ```
 
-`build_panel_parquet.py` 只保留默认用途：TuShare 只用于 `stock_basic` 股票列表，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，全量模式默认覆盖旧 panel；写入采用临时文件，成功后再替换旧文件。
+所有在线 TuShare 入口都要求上述显式配置或工具自身的显式 token 参数；不会调用无参 `pro_api()`，
+也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
+`tools/updata_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。
+
+`build_panel_parquet.py` 只保留默认用途：TuShare 只用于 `stock_basic` 股票列表，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，全量模式默认覆盖日常可变 panel；写入采用临时文件，成功后再替换旧文件。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
 
 默认 MySQL 库来自 `config.mysql.stock_db`，也可以显式传 `--db stock_data`。`--tushare-timeout` 控制 TuShare `stock_basic` 请求超时，默认 30 秒。
 
@@ -188,12 +229,9 @@ $env:MYSQL_PASSWORD="..."
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
 - `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
-  生成 advisory warning，不直接代表 draft 能否进入回测。
+  生成 advisory warning；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
+  高相似度信号骨架和仅改参数的策略簇变体。
 - `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
-- `tools/publish_web_strategy_snapshots.py`：按显式 manifest 从根 `strategy_library` 单向发布 7 个
-  checked-in Web 快照；`--check` 只读验证 source/snapshot/config SHA，不管理 Web-only 或后台上传策略。
-- `tools/sync_web_strategy_snapshots.py`：按显式、casefold 排序映射同步 manifest 外的 9 个根/Web
-  同名历史快照；`--check` 只读拒绝漂移，不改变 manifest 所有权或 5 个 Web-only 策略。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
@@ -220,9 +258,8 @@ python tools/codex_strategy.py check --module strategy_library.generated.codex_d
 python tools/codex_strategy.py backtest --module strategy_library.generated.codex_demo_alpha --start-time 20240101 --end-time 20260626 --promotion
 python tools/codex_strategy.py validate --module strategy_library.generated.codex_demo_alpha --protocol <protocol.json> --promotion
 python tools/strategy_static_check.py strategies/templates/template.py
+python tools/strategy_static_check.py strategy_library/generated/<name>.py --enforce-independence
 python tools/strategy_backtest_smoke.py --no-web --limit 3
-python tools/publish_web_strategy_snapshots.py --check
-python tools/sync_web_strategy_snapshots.py --check
 python tools/validate_strategy_spec.py --module strategy_library.builtin.offline_smoke
 python tools/codex_strategy.py validate --module strategy_library.builtin.offline_smoke
 python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json

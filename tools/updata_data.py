@@ -20,7 +20,6 @@ import time
 import functools
 import io
 import warnings
-from dataclasses import dataclass
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -32,9 +31,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from config import get_config  # noqa: E402
-from data.tushare_client import configure_tushare_client  # noqa: E402
+from data.tushare_client import create_tushare_client, redact_tushare_error  # noqa: E402
 from tools import update_data_runner as _update_runner  # noqa: E402
-from tools.update_runner_facade import install_runner_facade  # noqa: E402
 
 # 过滤 TuShare 内部的 pandas FutureWarning（fillna method 参数已弃用）
 warnings.filterwarnings('ignore', message='Series.fillna with \'method\' is deprecated')
@@ -138,15 +136,15 @@ def _is_rate_limit_error(err: Exception) -> bool:
     return any(k.lower() in msg.lower() for k in keyw)
 
 class _TsTokenCallError(Exception):
-    def __init__(self, token_index: int, original: Exception):
-        super().__init__(str(original))
+    def __init__(self, token_index: int, original: Exception, *, token: str):
+        super().__init__(redact_tushare_error(original, token=token))
         self.token_index = token_index
         self.original = original
 
 class _TsTokenPool:
     def __init__(self, tokens: list[str], per_token_concurrency: int, cooldown_seconds: int = 60):
         self.tokens = tokens
-        self.pros = [configure_tushare_client(ts.pro_api(t)) for t in tokens]
+        self.pros = [create_tushare_client(t) for t in tokens]
         self.sems = [Semaphore(max(1, int(per_token_concurrency))) for _ in tokens]
         self.cooldown_until = [0.0 for _ in tokens]
         self.cooldown_seconds = int(cooldown_seconds)
@@ -184,7 +182,7 @@ class _TsTokenPool:
                 fn = getattr(self.pros[idx], method_name)
                 return idx, fn(**kwargs)
             except Exception as e:
-                raise _TsTokenCallError(idx, e) from e
+                raise _TsTokenCallError(idx, e, token=self.tokens[idx]) from None
         finally:
             sem.release()
 
@@ -201,7 +199,7 @@ class _TsTokenPool:
             try:
                 return idx, self.pros[idx].query(api_name, **kwargs)
             except Exception as e:
-                raise _TsTokenCallError(idx, e) from e
+                raise _TsTokenCallError(idx, e, token=self.tokens[idx]) from None
         finally:
             sem.release()
 
@@ -221,7 +219,8 @@ class _TsTokenPool:
                     df = ts.pro_bar(api=self.pros[idx], **kwargs)
                 return idx, df
             except Exception as e:
-                raise _TsTokenCallError(idx, _ProBarError(e, buf.getvalue())) from e
+                error = _ProBarError(e, buf.getvalue())
+                raise _TsTokenCallError(idx, error, token=self.tokens[idx]) from None
         finally:
             sem.release()
 
@@ -237,37 +236,6 @@ class _ProBarError(Exception):
         if out:
             return f"{self.original} | pro_bar: {out}"
         return str(self.original)
-
-# =========================
-# 更新步骤描述（用于表驱动的串行步骤）
-@dataclass(frozen=True)
-class StepSpec:
-    name: str
-    fn: object  # Callable[[], int | None]（避免引入 typing，保持脚本轻量）
-    required: bool = False
-
-
-@dataclass
-class UpdateContext:
-    symbol_code: str
-    start_date: str
-    end_date: str
-    symbol_type: str
-    db_name: str
-    table: str
-    end_ts: pd.Timestamp
-    week_freq: str = 'W-FRI'
-    gap_info: dict | None = None
-
-
-@dataclass(frozen=True)
-class ExtendedDataSpec:
-    name: str
-    api_fn: object
-    fields: str
-    columns: tuple[str, ...]
-    required: bool = False
-    fail_on_empty: bool = True
 
 # =========================
 # 全局配置（可通过环境变量覆盖）
@@ -360,7 +328,6 @@ def _ensure_tushare_runtime() -> _TsTokenPool:
     if _TS_POOL is not None and TS_TOKENS == tokens:
         return _TS_POOL
     TS_TOKENS = tokens
-    ts.set_token(tokens[0])
     _TS_POOL = _TsTokenPool(
         tokens,
         per_token_concurrency=API_MAX_CONCURRENCY_PER_TOKEN,
@@ -550,7 +517,7 @@ def ts_call(fn, **kwargs) -> pd.DataFrame:
             if _is_rate_limit_error(e.original) and len(TS_TOKENS) > 1:
                 pool.mark_rate_limited(e.token_index)
             last = pd.DataFrame()
-            _log(f"[ts_call] {fnn} 调用异常：{e.original}，退避 {0.5*(2**i):.1f}s 后重试")
+            _log(f"[ts_call] {fnn} 调用异常：{e}，退避 {0.5*(2**i):.1f}s 后重试")
         except Exception as e:
             last = pd.DataFrame()
             _log(f"[ts_call] {fnn} 调用异常：{e}，退避 {0.5*(2**i):.1f}s 后重试")
@@ -1146,14 +1113,13 @@ def prepare_bar_df(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-_RUNNER_API = install_runner_facade(globals(), _update_runner)
-chunk_iter = _RUNNER_API['chunk_iter']
-main = _RUNNER_API['main']
-cli_main = _RUNNER_API['cli_main']
+_update_runner.bind_runtime(globals())
+chunk_iter = _update_runner.chunk_iter
+main = _update_runner.main
+cli_main = _update_runner.cli_main
 
 
 if __name__ == '__main__':
-    # 兼容旧用法：不带参数时仍按脚本内默认配置执行。
     if len(sys.argv) == 1:
         main(
             start_date='20000101',

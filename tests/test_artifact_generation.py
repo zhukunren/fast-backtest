@@ -19,30 +19,32 @@ from backtest.artifacts import (
     current_pointer_path,
     build_artifact_catalog,
     has_pending_generation,
-    infer_catalog_key,
     list_ready_generations,
     publish_artifact_generation,
     resolve_current_generation,
     resolve_generation,
-    sources_from_output_paths,
     stage_artifact_generation,
     write_run_result_artifacts,
 )
-from tools import manage_artifact_generations
-from tools.inspect_run_artifacts import inspect_artifact_generation
 
 
 pytestmark = pytest.mark.unit
 
 
-def _source(tmp_path: Path, relative_path: str, content: str) -> ArtifactSource:
+def _source(
+    tmp_path: Path,
+    relative_path: str,
+    content: str,
+    *,
+    catalog_key: str,
+) -> ArtifactSource:
     source = tmp_path / "sources" / Path(*Path(relative_path).parts)
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(content, encoding="utf-8")
     return ArtifactSource(
         path=source,
         relative_path=relative_path,
-        catalog_key=infer_catalog_key(relative_path),
+        catalog_key=catalog_key,
     )
 
 
@@ -159,7 +161,6 @@ def test_artifact_path_rules_cover_fixed_dynamic_protocol_and_web_outputs() -> N
     }
     for catalog_key, relative_path in cases.items():
         assert ARTIFACT_CATALOG[catalog_key].allows_path(relative_path)
-        assert infer_catalog_key(relative_path) == catalog_key
 
 
 def test_artifact_spec_rejects_invalid_fields() -> None:
@@ -179,7 +180,12 @@ def test_artifact_spec_rejects_invalid_fields() -> None:
 
 def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publish(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
-    source = _source(tmp_path, "signal_data/merged_signals.csv", "stock_code\n300001.SZ\n")
+    source = _source(
+        tmp_path,
+        "signal_data/merged_signals.csv",
+        "stock_code\n300001.SZ\n",
+        catalog_key="decision_artifacts",
+    )
 
     staging_dir = stage_artifact_generation(output_root, "run-a", [source])
 
@@ -219,9 +225,19 @@ def test_generation_is_invisible_until_ready_manifest_and_current_pointer_publis
 
 def test_generation_manifest_is_independent_of_source_enumeration_order(tmp_path: Path) -> None:
     sources = [
-        _source(tmp_path, "signal_data/merged_signals.csv", "z"),
-        _source(tmp_path, "market_state.json", "{}"),
-        _source(tmp_path, "signal_data/all_trade_dates.csv", "a"),
+        _source(
+            tmp_path,
+            "signal_data/merged_signals.csv",
+            "z",
+            catalog_key="decision_artifacts",
+        ),
+        _source(tmp_path, "market_state.json", "{}", catalog_key="market_state"),
+        _source(
+            tmp_path,
+            "signal_data/all_trade_dates.csv",
+            "a",
+            catalog_key="decision_artifacts",
+        ),
     ]
     snapshots = []
     for generation_id, ordered_sources in (
@@ -259,7 +275,12 @@ def test_generation_reader_rejects_artifact_contract_and_integrity_corruption(
     message: str,
 ) -> None:
     output_root = tmp_path / field
-    source = _source(tmp_path, "signal_data/merged_signals.csv", "trade_date,stock_code\n")
+    source = _source(
+        tmp_path,
+        "signal_data/merged_signals.csv",
+        "trade_date,stock_code\n",
+        catalog_key="decision_artifacts",
+    )
     stage_artifact_generation(output_root, "run-a", [source])
     snapshot = publish_artifact_generation(output_root, "run-a")
 
@@ -274,7 +295,12 @@ def test_generation_reader_rejects_artifact_contract_and_integrity_corruption(
 
 def test_generation_reader_rejects_duplicate_manifest_paths(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
-    source = _source(tmp_path, "signal_data/merged_signals.csv", "trade_date,stock_code\n")
+    source = _source(
+        tmp_path,
+        "signal_data/merged_signals.csv",
+        "trade_date,stock_code\n",
+        catalog_key="decision_artifacts",
+    )
     stage_artifact_generation(output_root, "run-a", [source])
     snapshot = publish_artifact_generation(output_root, "run-a")
 
@@ -302,7 +328,7 @@ def test_generation_reader_classifies_ready_marker_corruption(
     message: str,
 ) -> None:
     output_root = tmp_path / field
-    source = _source(tmp_path, "market_state.json", "{}")
+    source = _source(tmp_path, "market_state.json", "{}", catalog_key="market_state")
     stage_artifact_generation(output_root, "run-a", [source])
     snapshot = publish_artifact_generation(output_root, "run-a")
     ready_path = snapshot.generation_dir / "READY.json"
@@ -316,11 +342,21 @@ def test_generation_reader_classifies_ready_marker_corruption(
 
 def test_generation_hash_failure_does_not_replace_current_and_cleans_staging(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
-    first = _source(tmp_path, "signal_data/merged_signals.csv", "first")
+    first = _source(
+        tmp_path,
+        "signal_data/merged_signals.csv",
+        "first",
+        catalog_key="decision_artifacts",
+    )
     stage_artifact_generation(output_root, "run-a", [first])
     publish_artifact_generation(output_root, "run-a")
 
-    second = _source(tmp_path, "signal_data/merged_signals.csv", "second")
+    second = _source(
+        tmp_path,
+        "signal_data/merged_signals.csv",
+        "second",
+        catalog_key="decision_artifacts",
+    )
     staging_dir = stage_artifact_generation(output_root, "run-b", [second])
     (staging_dir / "signal_data" / "merged_signals.csv").write_text("tampered", encoding="utf-8")
 
@@ -334,7 +370,7 @@ def test_generation_hash_failure_does_not_replace_current_and_cleans_staging(tmp
 
 def test_generation_reader_rejects_unsupported_current_pointer_version(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
-    source = _source(tmp_path, "market_state.json", "{}")
+    source = _source(tmp_path, "market_state.json", "{}", catalog_key="market_state")
     stage_artifact_generation(output_root, "run-a", [source])
     publish_artifact_generation(output_root, "run-a")
     pointer_path = current_pointer_path(output_root)
@@ -349,7 +385,12 @@ def test_generation_reader_rejects_unsupported_current_pointer_version(tmp_path:
 def test_ready_generation_can_be_reactivated_for_atomic_rollback(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     for generation_id, content in (("run-a", "first"), ("run-b", "second")):
-        source = _source(tmp_path, "signal_data/merged_signals.csv", content)
+        source = _source(
+            tmp_path,
+            "signal_data/merged_signals.csv",
+            content,
+            catalog_key="decision_artifacts",
+        )
         stage_artifact_generation(output_root, generation_id, [source])
         publish_artifact_generation(output_root, generation_id)
 
@@ -363,7 +404,7 @@ def test_ready_generation_can_be_reactivated_for_atomic_rollback(tmp_path: Path)
     assert list_ready_generations(output_root) == ("run-a", "run-b")
 
 
-def test_generation_rejects_path_traversal_and_unknown_catalog_paths(tmp_path: Path) -> None:
+def test_generation_rejects_path_traversal(tmp_path: Path) -> None:
     output_root = tmp_path / "output"
     source_path = tmp_path / "source.csv"
     source_path.write_text("value", encoding="utf-8")
@@ -375,8 +416,6 @@ def test_generation_rejects_path_traversal_and_unknown_catalog_paths(tmp_path: P
 
     with pytest.raises(ArtifactGenerationError, match="relative path"):
         stage_artifact_generation(output_root, "run-a", [source])
-    with pytest.raises(ValueError, match="no catalog entry"):
-        infer_catalog_key("unknown/output.bin")
 
 
 def test_generation_rejects_catalog_key_path_mismatch(tmp_path: Path) -> None:
@@ -407,45 +446,6 @@ def test_generation_rejects_catalog_cardinality_overflow(tmp_path: Path) -> None
 
     with pytest.raises(ArtifactGenerationError, match="cardinality exceeded"):
         stage_artifact_generation(tmp_path / "output", "run-c", sources)
-
-
-def test_production_artifact_paths_do_not_call_reverse_inference() -> None:
-    root = Path(__file__).resolve().parents[1]
-    scan_paths = [
-        *(root / "app").rglob("*.py"),
-        *(root / "backtest" / "reporting").rglob("*.py"),
-        root / "backtest" / "artifacts" / "runtime.py",
-        *(root / "web").rglob("*.py"),
-    ]
-    forbidden = ("infer_catalog_key(", "sources_from_output_paths(")
-    violations = []
-    for path in sorted(set(scan_paths), key=lambda item: str(item).casefold()):
-        text = path.read_text(encoding="utf-8")
-        if any(token in text for token in forbidden):
-            violations.append(str(path.relative_to(root)))
-    assert violations == []
-
-
-def test_sources_from_output_paths_uses_stable_logical_directories(tmp_path: Path) -> None:
-    output_root = tmp_path / "output"
-    paths = SimpleNamespace(
-        signal_data=output_root / "custom_signal",
-        stock_data=output_root / "custom_stock",
-        trade_data=output_root / "custom_trade",
-        return_date=output_root / "custom_return",
-        return_date_with_returns=output_root / "custom_processed",
-        net_value_unique_date=output_root / "custom_net_value",
-    )
-    cfg = SimpleNamespace(paths=paths)
-    source_path = paths.net_value_unique_date / "portfolio_fills.csv"
-    source_path.parent.mkdir(parents=True)
-    source_path.write_text("order_id\n", encoding="utf-8")
-
-    sources = sources_from_output_paths(cfg, [source_path])
-
-    assert len(sources) == 1
-    assert sources[0].relative_path == "net_value_unique_date/portfolio_fills.csv"
-    assert sources[0].catalog_key == "execution_ledger"
 
 
 @pytest.mark.parametrize("defer_publish", [False, True])
@@ -495,44 +495,3 @@ def test_runtime_facade_publishes_direct_runs_and_defers_session_runs(
     assert has_pending_generation(output_root, "run-a") is defer_publish
     assert current_pointer_path(output_root).exists() is not defer_publish
     assert (snapshot is None) is defer_publish
-
-
-def test_generation_management_cli_lists_and_atomically_activates(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    output_root = tmp_path / "output"
-    for generation_id, content in (("run-a", "first"), ("run-b", "second")):
-        source = _source(tmp_path, "signal_data/merged_signals.csv", content)
-        stage_artifact_generation(output_root, generation_id, [source])
-        publish_artifact_generation(output_root, generation_id)
-
-    list_rc = manage_artifact_generations.main(
-        ["--output-root", str(output_root), "list"]
-    )
-    listed = json.loads(capsys.readouterr().out)
-    activate_rc = manage_artifact_generations.main(
-        ["--output-root", str(output_root), "activate", "run-a"]
-    )
-    activated = json.loads(capsys.readouterr().out)
-
-    assert list_rc == 0
-    assert listed["current_generation_id"] == "run-b"
-    assert [item["generation_id"] for item in listed["generations"]] == ["run-a", "run-b"]
-    assert activate_rc == 0
-    assert activated["activated_generation_id"] == "run-a"
-    assert activated["current_pointer_verified"] is True
-    assert resolve_current_generation(output_root).generation_id == "run-a"
-
-
-def test_generation_inspector_accepts_hash_valid_run_result_only_scope(tmp_path: Path) -> None:
-    output_root = tmp_path / "output"
-    source = _source(tmp_path, "signal_data/merged_signals.csv", "trade_date,stock_code\n")
-    stage_artifact_generation(output_root, "run-a", [source])
-    publish_artifact_generation(output_root, "run-a")
-
-    inspection = inspect_artifact_generation(output_root)
-
-    assert inspection["ok"] is True
-    assert inspection["summary"] == {"pass": 1, "warn": 1, "fail": 0}
-    assert inspection["artifact_generation"]["scope"] == "run_result_only"

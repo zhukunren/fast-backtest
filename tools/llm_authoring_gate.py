@@ -20,6 +20,7 @@ AUTHORING_TESTS = tuple(
             "tests/test_retired_panel_paths.py",
             "tests/test_strategy_authoring.py",
             "tests/test_strategy_authoring_llm_gate.py",
+            "tests/test_strategy_independence_gate.py",
             "tests/test_strategy_static_check_entrypoints.py",
             "tests/test_strategy_template_contract.py",
             "tests/test_strategy_template_examples.py",

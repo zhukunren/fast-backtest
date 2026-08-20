@@ -6,12 +6,11 @@ from typing import Any
 from web.library_analysis import (
     _coerce_finite_float,
     _display_yyyymmdd,
-    _record_date_key,
     _record_number,
     _record_text,
     _round_optional,
 )
-from web.library_catalog import _resolve_library_cache_snapshot
+from web.library_cache import _resolve_library_cache_snapshot
 from web.library_curves import (
     get_library_daily_holdings,
     get_library_position_changes,
@@ -118,10 +117,8 @@ def _collect_holding_review_trades(
     trade_records: list[Any],
     execution_records: list[Any],
     stock_map: dict[str, dict[str, Any]],
-) -> tuple[dict[str, dict[str, Any]], int, list[dict[str, Any]]]:
-    daily_trade_map: dict[str, dict[str, Any]] = {}
+) -> int:
     risk_event_count = 0
-    top_trade_candidates: list[dict[str, Any]] = []
 
     for record in trade_records + execution_records:
         if not isinstance(record, dict):
@@ -133,23 +130,6 @@ def _collect_holding_review_trades(
         source = _record_text(record, ("source", "来源", "reason", "原因", "note", "备注"))
         is_risk_event = "risk" in source.lower() or "风控" in source
         risk_event_count += int(is_risk_event)
-
-        date_key = _record_date_key(record)
-        if date_key:
-            daily = daily_trade_map.setdefault(
-                date_key,
-                {
-                    "date": _display_yyyymmdd(date_key),
-                    "trade_count": 0,
-                    "buy_count": 0,
-                    "sell_count": 0,
-                    "risk_count": 0,
-                },
-            )
-            daily["trade_count"] += 1
-            daily["buy_count"] += int("buy" in side or "买" in side)
-            daily["sell_count"] += int("sell" in side or "卖" in side)
-            daily["risk_count"] += int(is_risk_event)
 
         realized_pnl = _record_number(
             record,
@@ -173,22 +153,7 @@ def _collect_holding_review_trades(
             if return_rate is not None:
                 item["realized_return_sum"] += return_rate
 
-        if realized_pnl is not None or return_rate is not None:
-            top_trade_candidates.append(
-                {
-                    "date": _display_yyyymmdd(date_key) if date_key else "",
-                    "code": code,
-                    "name": _record_text(
-                        record,
-                        ("name", "stock_name", "股票名称", "证券名称", "名称"),
-                    ),
-                    "side": side,
-                    "realized_pnl": _round_optional(realized_pnl, 6),
-                    "return_rate": _round_optional(return_rate, 6),
-                }
-            )
-
-    return daily_trade_map, risk_event_count, top_trade_candidates
+    return risk_event_count
 
 
 def _build_holding_review_stocks(
@@ -280,25 +245,13 @@ def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
     execution_records = (
         raw_execution_records if isinstance(raw_execution_records, list) else []
     )
-    daily_trade_map, risk_event_count, top_trade_candidates = (
-        _collect_holding_review_trades(
-            trade_records,
-            execution_records,
-            stock_map,
-        )
+    risk_event_count = _collect_holding_review_trades(
+        trade_records,
+        execution_records,
+        stock_map,
     )
 
     stocks = _build_holding_review_stocks(stock_map)
-    daily_trade_rows = [
-        daily_trade_map[key] for key in sorted(daily_trade_map, key=str.casefold)
-    ]
-    top_trade_candidates.sort(
-        key=lambda item: max(
-            abs(float(item.get("realized_pnl") or 0.0)),
-            abs(float(item.get("return_rate") or 0.0)),
-        ),
-        reverse=True,
-    )
     position_changes = get_library_position_changes(name, snapshot=snapshot) or []
     return {
         "name": name,
@@ -329,9 +282,4 @@ def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
             ),
         },
         "stocks": stocks[:200],
-        "top_trades": top_trade_candidates[:50],
-        "daily_trades": daily_trade_rows[-120:],
-        "position_changes": (
-            position_changes[:200] if isinstance(position_changes, list) else []
-        ),
     }

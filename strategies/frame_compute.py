@@ -12,7 +12,8 @@ from collections.abc import Callable, Iterable, Mapping
 import numpy as np
 import pandas as pd
 
-from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
+from core.panel_contracts import FeatureBatch, SignalBatch
+from core.panel_native import PanelView
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,

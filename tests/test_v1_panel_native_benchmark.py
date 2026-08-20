@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +9,14 @@ import pandas as pd
 import pytest
 
 from tools import benchmark_v1_panel_native as benchmark
+from tools import benchmark_v1_input_contracts as input_contracts
+from tools import benchmark_v1_input_freeze as input_freeze
+from core.panel_identity import (
+    canonical_manifest_hash,
+    dataset_id_for_manifest,
+    semantic_fingerprint,
+    source_config_hash,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -88,14 +98,264 @@ def test_digest_header_captures_column_order_and_logical_dtype(tmp_path: Path) -
     assert comparison["first_difference"]["stage"] == "fills"
 
 
-def test_fixed_input_spec_and_panel_hash_verify() -> None:
-    report = benchmark.verify_inputs(benchmark.DEFAULT_SPEC)
-
-    assert report["ok"] is True
-    assert report["errors"] == []
-    assert report["checked_inputs"]["panel"]["sha256"] == (
-        "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e"
+def test_fixed_input_verification_fails_closed_on_panel_change(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    panel = tmp_path / "panel.parquet"
+    manifest = tmp_path / "panel.manifest.json"
+    panel.write_bytes(b"frozen")
+    frozen_sha256 = hashlib.sha256(panel.read_bytes()).hexdigest()
+    manifest_payload = {
+        "format": "parquet",
+        "schema_version": 3,
+        "source": "fixture",
+        "source_config": {"source": "fixture", "columns": ["trade_date"]},
+        "file_sha256": frozen_sha256,
+    }
+    manifest_payload["source_config_hash"] = source_config_hash(manifest_payload)
+    manifest_payload["semantic_fingerprint"] = semantic_fingerprint(manifest_payload)
+    manifest_payload["dataset_id"] = dataset_id_for_manifest(manifest_payload)
+    manifest_payload["canonical_manifest_sha256"] = canonical_manifest_hash(manifest_payload)
+    manifest.write_text(json.dumps(manifest_payload), encoding="utf-8")
+    manifest_sha256 = benchmark.sha256_file(manifest)
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "schema_version": input_contracts.BENCHMARK_SCHEMA_VERSION,
+                "inputs": {
+                    "panel": {"path": "panel.parquet", "sha256": frozen_sha256},
+                    "panel_manifest": {
+                        "path": "panel.manifest.json",
+                        "sha256": manifest_sha256,
+                        "canonical_sha256": manifest_payload["canonical_manifest_sha256"],
+                        "dataset_id": manifest_payload["dataset_id"],
+                        "semantic_fingerprint": manifest_payload["semantic_fingerprint"],
+                        "source_config_hash": manifest_payload["source_config_hash"],
+                    },
+                },
+                "cases": [{"id": "P0"}],
+                "dependencies": {},
+            }
+        ),
+        encoding="utf-8",
     )
+    monkeypatch.setattr(input_contracts, "_verify_cases", lambda _value: [])
+    monkeypatch.setattr(input_contracts, "_verify_dependencies", lambda _value: [])
+    panel.write_bytes(b"changed")
+
+    report = input_contracts.verify_inputs(spec)
+
+    assert report["ok"] is False
+    assert any("input 'panel' hash mismatch" in error for error in report["errors"])
+    assert any("panel manifest content hash mismatch" in error for error in report["errors"])
+
+
+def test_fixed_input_verification_requires_complete_input_contract(tmp_path: Path) -> None:
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "schema_version": input_contracts.BENCHMARK_SCHEMA_VERSION,
+                "inputs": {"panel": {"path": "panel.parquet", "sha256": ""}},
+                "cases": [],
+                "dependencies": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = input_contracts.verify_inputs(spec)
+
+    assert report["ok"] is False
+    assert any("missing required entries" in error for error in report["errors"])
+
+
+def test_freeze_inputs_rejects_legacy_manifest_before_writing_inputs(tmp_path: Path) -> None:
+    panel = tmp_path / "panel.parquet"
+    panel.write_bytes(b"panel")
+    manifest = panel.with_suffix(".manifest.json")
+    manifest.write_text(
+        json.dumps({"format": "parquet", "schema_version": 2, "file_sha256": hashlib.sha256(b"panel").hexdigest()}),
+        encoding="utf-8",
+    )
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "universe_count": 1,
+                "inputs": {
+                    "panel": {"path": "panel.parquet", "sha256": ""},
+                    "panel_manifest": {"path": "panel.manifest.json", "sha256": ""},
+                    "universe": {"path": "universe.txt"},
+                    "trade_calendar": {"path": "calendar.parquet"},
+                    "industry_board": {"path": "board.parquet"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    compiled = tmp_path / "compiled.json"
+    compiled.write_text(json.dumps({"universe": {"stock_code_list": ["AAA.SZ"]}}), encoding="utf-8")
+
+    with pytest.raises(benchmark.BenchmarkError, match="not eligible for freeze-inputs"):
+        input_contracts.freeze_inputs(
+            spec,
+            source_compiled_plan=compiled,
+            panel_path=panel,
+        )
+
+    assert not (tmp_path / "universe.txt").exists()
+    assert not (tmp_path / "calendar.parquet").exists()
+    assert not (tmp_path / "board.parquet").exists()
+
+
+def test_freeze_inputs_failure_does_not_publish_partial_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    panel = tmp_path / "panel.parquet"
+    panel.write_bytes(b"panel")
+    content_sha256 = hashlib.sha256(panel.read_bytes()).hexdigest()
+    manifest_payload = {
+        "format": "parquet",
+        "schema_version": 3,
+        "source": "fixture",
+        "source_config": {"source": "fixture", "columns": ["trade_date"]},
+        "file_sha256": content_sha256,
+    }
+    manifest_payload["source_config_hash"] = source_config_hash(manifest_payload)
+    manifest_payload["semantic_fingerprint"] = semantic_fingerprint(manifest_payload)
+    manifest_payload["dataset_id"] = dataset_id_for_manifest(manifest_payload)
+    manifest_payload["canonical_manifest_sha256"] = canonical_manifest_hash(manifest_payload)
+    manifest = panel.with_suffix(".manifest.json")
+    manifest.write_text(json.dumps(manifest_payload), encoding="utf-8")
+
+    universe = tmp_path / "universe.txt"
+    calendar = tmp_path / "calendar.parquet"
+    board = tmp_path / "board.parquet"
+    universe.write_text("old\n", encoding="utf-8")
+    calendar.write_bytes(b"old-calendar")
+    board.write_bytes(b"old-board")
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "universe_count": 1,
+                "inputs": {
+                    "panel": {"path": "panel.parquet", "sha256": ""},
+                    "panel_manifest": {"path": "panel.manifest.json", "sha256": ""},
+                    "universe": {"path": "universe.txt"},
+                    "trade_calendar": {"path": "calendar.parquet"},
+                    "industry_board": {"path": "board.parquet"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    compiled = tmp_path / "compiled.json"
+    compiled.write_text(
+        json.dumps({"universe": {"stock_code_list": ["AAA.SZ"]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        input_freeze,
+        "_freeze_calendar",
+        lambda _panel: (_ for _ in ()).throw(RuntimeError("calendar materialization failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="calendar materialization failed"):
+        input_contracts.freeze_inputs(
+            spec,
+            source_compiled_plan=compiled,
+            panel_path=panel,
+        )
+
+    assert universe.read_text(encoding="utf-8") == "old\n"
+    assert calendar.read_bytes() == b"old-calendar"
+    assert board.read_bytes() == b"old-board"
+    assert not list(tmp_path.glob(".freeze-inputs-*"))
+
+
+def test_freeze_inputs_rolls_back_after_committed_verification_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    panel = tmp_path / "panel.parquet"
+    panel.write_bytes(b"panel")
+    content_sha256 = hashlib.sha256(panel.read_bytes()).hexdigest()
+    manifest_payload = {
+        "format": "parquet",
+        "schema_version": 3,
+        "source": "fixture",
+        "source_config": {"source": "fixture", "columns": ["trade_date"]},
+        "file_sha256": content_sha256,
+    }
+    manifest_payload["source_config_hash"] = source_config_hash(manifest_payload)
+    manifest_payload["semantic_fingerprint"] = semantic_fingerprint(manifest_payload)
+    manifest_payload["dataset_id"] = dataset_id_for_manifest(manifest_payload)
+    manifest_payload["canonical_manifest_sha256"] = canonical_manifest_hash(manifest_payload)
+    panel.with_suffix(".manifest.json").write_text(json.dumps(manifest_payload), encoding="utf-8")
+
+    universe = tmp_path / "universe.txt"
+    calendar = tmp_path / "calendar.parquet"
+    board = tmp_path / "board.parquet"
+    spec = tmp_path / "spec.json"
+    universe.write_text("old\n", encoding="utf-8")
+    calendar.write_bytes(b"old-calendar")
+    board.write_bytes(b"old-board")
+    spec.write_text(
+        json.dumps(
+            {
+                "universe_count": 1,
+                "inputs": {
+                    "panel": {"path": "panel.parquet", "sha256": ""},
+                    "panel_manifest": {"path": "panel.manifest.json", "sha256": ""},
+                    "universe": {"path": "universe.txt"},
+                    "trade_calendar": {"path": "calendar.parquet"},
+                    "industry_board": {"path": "board.parquet"},
+                },
+                "cases": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    compiled = tmp_path / "compiled.json"
+    compiled.write_text(
+        json.dumps({"universe": {"stock_code_list": ["AAA.SZ"]}}),
+        encoding="utf-8",
+    )
+    old_spec = spec.read_bytes()
+    monkeypatch.setattr(
+        input_freeze,
+        "_freeze_calendar",
+        lambda _panel: pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")]}),
+    )
+    calls = 0
+
+    def _verify_inputs(_spec_path, *, panel_path_override=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"ok": True, "errors": []}
+        return {"ok": False, "errors": ["injected committed verification failure"]}
+
+    monkeypatch.setattr(input_contracts, "verify_inputs", _verify_inputs)
+
+    with pytest.raises(benchmark.BenchmarkError, match="committed freeze verification failed"):
+        input_contracts.freeze_inputs(
+            spec,
+            source_compiled_plan=compiled,
+            panel_path=panel,
+        )
+
+    assert calls == 2
+    assert universe.read_text(encoding="utf-8") == "old\n"
+    assert calendar.read_bytes() == b"old-calendar"
+    assert board.read_bytes() == b"old-board"
+    assert spec.read_bytes() == old_spec
+    assert not list(tmp_path.glob(".freeze-inputs-*"))
 
 
 def test_ratio_bootstrap_is_deterministic() -> None:
@@ -130,7 +390,7 @@ def test_formal_paired_ab_rejects_dirty_identity(monkeypatch: pytest.MonkeyPatch
 
     with pytest.raises(benchmark.BenchmarkError, match="requires two clean worktrees"):
         benchmark._paired_report(
-            spec_path=benchmark.DEFAULT_SPEC,
+            spec_path=input_contracts.DEFAULT_SPEC,
             baseline_root=tmp_path / "baseline",
             candidate_root=tmp_path / "candidate",
             panel_path=tmp_path / "panel.parquet",

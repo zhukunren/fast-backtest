@@ -51,7 +51,6 @@ Build and verify the panel:
 
 ```powershell
 python tools\build_panel_parquet.py --verify
-python tools\update_panel_cache.py
 ```
 
 Run a fixed slice check when real data is available:

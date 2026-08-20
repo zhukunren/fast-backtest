@@ -14,9 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import web.library as library
+from tests_support.library_owners import library
 from tests_support.run_result_factory import curve_result, ledger_execution
-from web.cache_generation import resolve_current_web_cache
+from backtest.artifacts import ArtifactGenerationError
+from web.cache_generation import (
+    resolve_current_web_cache,
+    resolve_latest_web_cache_attempt,
+)
 
 
 def _write_strategy(strategy_dir: Path, config: str = "[strategy]\nmodule = strategy.py\n") -> None:
@@ -25,7 +29,7 @@ def _write_strategy(strategy_dir: Path, config: str = "[strategy]\nmodule = stra
     (strategy_dir / "config.ini").write_text(config, encoding="utf-8")
 
 
-def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, monkeypatch):
+def test_first_failure_is_inactive_and_catalog_reports_latest_attempt(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     cache_dir = strategy_dir / "cache"
@@ -55,20 +59,34 @@ def test_run_single_persists_failure_status_and_hides_stale_outputs(tmp_path, mo
 
     assert result["status"] == "failed"
     assert result["error"] == "database unavailable"
+    with pytest.raises(ArtifactGenerationError):
+        resolve_current_web_cache(strategy_dir)
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert latest is not None
+    latest_snapshot, latest_pointer = latest
+    assert latest_snapshot.generation_id == "demo_failed"
+    assert latest_pointer["status"] == "failed"
+    assert latest_pointer["error"] == "database unavailable"
+    assert latest_pointer["activated"] is False
     failure_meta = json.loads(
-        resolve_current_web_cache(strategy_dir).artifact_path("meta.json").read_text(encoding="utf-8")
+        latest_snapshot.artifact_path("meta.json").read_text(encoding="utf-8")
     )
     assert failure_meta["strategy_module"] == "strategy.py"
     assert failure_meta["extra"]["status"] == "failed"
     assert failure_meta["extra"]["error"] == "database unavailable"
     entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "missing"
     assert entry["status"] == "failed"
     assert entry["status_label"] == "回测失败"
     assert entry["error"] == "database unavailable"
+    assert entry["latest_attempt_generation_id"] == "demo_failed"
+    assert entry["latest_attempt_status"] == "failed"
+    assert entry["latest_attempt_error"] == "database unavailable"
+    assert entry["latest_attempt_activated"] is False
     assert library.get_library_net_value("demo") is None
 
 
-def test_run_single_publishes_current_failure_when_same_version_rerun_fails(tmp_path, monkeypatch):
+def test_failed_rerun_preserves_last_known_good_current(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     _write_strategy(
@@ -119,12 +137,25 @@ def test_run_single_publishes_current_failure_when_same_version_rerun_fails(tmp_
     second = library._run_single("demo")
 
     snapshot = resolve_current_web_cache(strategy_dir)
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
     catalog_entry = library.get_library_catalog()["items"][0]
 
     assert first["status"] == "completed"
     assert second["status"] == "failed"
-    assert snapshot.generation_id == "failed-run"
-    assert catalog_entry["cache_status"] == "failed"
-    assert catalog_entry["status"] == "failed"
-    assert catalog_entry["error"] == "temporary data source failure"
-    assert library.get_library_net_value("demo") is None
+    assert snapshot.generation_id == "successful-run"
+    assert latest is not None
+    latest_snapshot, latest_pointer = latest
+    assert latest_snapshot.generation_id == "failed-run"
+    assert latest_pointer["status"] == "failed"
+    assert latest_pointer["error"] == "temporary data source failure"
+    assert latest_pointer["activated"] is False
+    assert catalog_entry["cache_status"] == "valid"
+    assert catalog_entry["status"] == "completed"
+    assert catalog_entry["error"] == ""
+    assert catalog_entry["latest_attempt_generation_id"] == "failed-run"
+    assert catalog_entry["latest_attempt_status"] == "failed"
+    assert catalog_entry["latest_attempt_error"] == "temporary data source failure"
+    assert catalog_entry["latest_attempt_activated"] is False
+    net_value = library.get_library_net_value("demo")
+    assert net_value is not None
+    assert net_value["net_value"][-1] == pytest.approx(1.1)

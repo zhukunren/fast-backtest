@@ -41,8 +41,7 @@ strategy_library/generated/<candidate>.py
 - `summary.suggested_decision` 是默认建议；Codex 可以在读取更多证据后覆盖该建议，但必须说明原因。
 - draft 候选可以暂时缺少研究合同或在 compile、import、loader、signal、config、backtest 阶段失败；
   这些结果是迭代证据，不是 promotion 证据。
-- `research_contract` 是按需 authoring 能力。准备晋级时必须补齐研究字段并使用 `--promotion`；
-  `--strict-contract` 保留为 promotion-grade authoring 与运行期合同检查的兼容别名。
+- `research_contract` 是按需 authoring 能力。准备晋级时必须补齐研究字段并使用 `--promotion`。
 - `--skip-static-check` 只跳过 AST 诊断，不能跳过 compile 或源码安全检查。它与 `--promotion`
   互斥。
 
@@ -68,7 +67,7 @@ python tools/agent_strategy_backtest.py `
 - `--min-slots 2x2` 表示 `portfolio_num_j >= 2` 且 `portfolio_num_i >= 2`。
 - 不传 profile 选项时使用 `static_check_profile=draft`。authoring error 会成为诊断，不会单独阻止
   runner 尝试 compile 和真实框架；后续失败按实际阶段报告。
-- `--promotion` 同时启用严格 authoring 与运行期研究合同检查。`--strict-contract` 是兼容别名；
+- `--promotion` 同时启用严格 authoring 与运行期研究合同检查；
   promotion 合同失败仍保留已生成的诊断产物。
 - 调试时可显式加 `--skip-static-check`。该路径仍会写出 profile 为 `skipped` 的
   `static_check.json`；它只省略 AST 报告，security 与 compile 状态仍必须通过。
@@ -142,7 +141,7 @@ output/agent_strategy_runs/<module_slug>_<time>/runtime/
 - `status=security_check_failed`：源码含不允许的构造；所有 profile 都会阻断。
 - `status=compile_failed`：Python 编译失败；即使 draft 或 skipped 也不会继续导入。
 - `status=promotion_check_failed`：promotion authoring 门禁失败。
-- `status=static_check_failed`：legacy 兼容静态检查失败。
+- `status=static_check_failed`：静态检查失败。
 - `status=override_failed`：配置覆盖解析或安全校验失败。
 - `status=framework_import_failed`：runner 无法加载回测框架依赖。
 - `status=import_failed` / `loader_failed`：策略模块导入或 loader 合同失败。
@@ -178,13 +177,12 @@ CLI exit code：
 
 正常探索候选的 `request.static_check_profile` 和 `summary.static_check.profile` 默认均为 `draft`。
 该结果用于迭代，不可作为晋级证据。晋级候选必须显式得到 `promotion` profile 的 check/backtest
-结果并完成 formal validation；`legacy` 与 `skipped` 只具兼容或调试意义。源码安全、敏感 override
+结果并完成 formal validation；`skipped` 只具调试意义。源码安全、敏感 override
 拒绝和输出目录隔离不会因任何 profile 或 skip 选项而放宽。
 
 ## 与 main.py 的关系
 
 `main.py` 仍是人工直接运行完整项目的主入口。agent runner 的价值是把 `main.py` 背后的同一条 session 主链包成机器可读、目录隔离、默认安全的接口。
 
-本 runner 继续作为 `tools/codex_strategy.py` 的底层 worker。不得把活动工作流迁入已弃用的
-`integrations/agent_runtime`、`integrations/openclaw` 或 MCP surface，也不得让调用方自行拼接
-环境变量、临时 ini 或长期配置来绕过该入口。
+本 runner 继续作为 `tools/codex_strategy.py` 的底层 worker。不得恢复已删除的 Agent/OpenClaw/MCP
+入口，也不得让调用方自行拼接环境变量、临时 ini 或长期配置来绕过该入口。

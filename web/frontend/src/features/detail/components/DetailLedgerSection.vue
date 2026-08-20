@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, ListChecks, ReceiptText, TableProperties } from '@lucide/vue'
+import { ChevronRight, ListChecks, ReceiptText, RefreshCw, TableProperties } from '@lucide/vue'
 import PanelSummaryCard from '../../../components/PanelSummaryCard.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
@@ -24,8 +24,12 @@ const context = useDetailPageContext()
       <template #icon><ReceiptText :size="19" /></template>
     </DetailSectionHeader>
 
-    <section v-if="context.supportingDataLoading" class="panel compact-empty-panel overview-holdings-loading">
-      <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入全周期成交记录...
+    <section v-if="context.fullTradesLoading || !context.fullTradesLoaded" class="panel compact-empty-panel overview-holdings-loading">
+      <span v-if="context.fullTradesLoading" class="strategy-data-spinner" aria-hidden="true"></span>
+      <span>{{ context.fullDataError || (context.fullTradesLoading ? '正在载入全周期成交记录...' : '正在准备全周期成交记录...') }}</span>
+      <button v-if="context.fullDataError" class="secondary-btn" type="button" @click="context.ensureFullDataForSection('details')">
+        <RefreshCw :size="14" aria-hidden="true" />重试
+      </button>
     </section>
 
     <section
@@ -72,7 +76,7 @@ const context = useDetailPageContext()
       <DetailDataTable
         :columns="context.executionColumns"
         :rows="context.latestExecutionRows"
-        :empty-text="context.supportingDataLoading ? '正在加载逐笔成交记录...' : '暂无逐笔成交记录。'"
+        :empty-text="context.fullTradesLoading ? '正在加载逐笔成交记录...' : '暂无逐笔成交记录。'"
         aria-label="最近五条逐笔成交"
         sticky-first-column
         compact

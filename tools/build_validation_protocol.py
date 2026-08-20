@@ -173,7 +173,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-window-drawdown", type=float, default=0.20)
     parser.add_argument("--min-window-trades", type=float, default=5.0)
     parser.add_argument("--min-pass-fraction", type=float, default=0.70)
-    parser.add_argument("--panel-source", default="", help="Optional panel.source override.")
+    parser.add_argument(
+        "--panel-source",
+        default="",
+        choices=["", "parquet"],
+        help="Optional panel.source override; only parquet is supported.",
+    )
     parser.add_argument("--out", default="", help="Output JSON path. Defaults to stdout.")
     return parser
 

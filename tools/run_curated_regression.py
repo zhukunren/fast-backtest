@@ -93,7 +93,6 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_experiment_registry_tools.py",
         "tests/test_data_quality.py",
         "tests/test_tool_entrypoints.py",
-        "tests/test_agent_runtime.py",
         "tests/test_research_campaign.py",
         "tests/test_codex_strategy_runtime.py",
     ),

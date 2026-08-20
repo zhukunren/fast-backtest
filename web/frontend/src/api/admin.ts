@@ -98,6 +98,27 @@ export interface StrategyDeleteResponse {
   error?: string
 }
 
+export interface StrategyRenamePayload {
+  name: string
+  title?: string
+}
+
+export interface RenamedStrategy {
+  old_name: string
+  name: string
+  title: string
+  renamed: boolean
+  identifier_changed: boolean
+  title_changed: boolean
+  cache_preserved: boolean
+}
+
+export interface StrategyRenameResponse {
+  ok?: boolean
+  strategy?: RenamedStrategy
+  error?: string
+}
+
 export class AdminApiError extends Error {
   readonly status: number
   readonly data: Record<string, unknown> | null
@@ -192,6 +213,22 @@ export function uploadStrategy(form: FormData, token: string): Promise<StrategyU
     method: 'POST',
     body: form,
   }, token)
+}
+
+export function renameStrategy(
+  currentName: string,
+  payload: StrategyRenamePayload,
+  token: string,
+): Promise<StrategyRenameResponse> {
+  return mutateAdmin<StrategyRenameResponse>(
+    `/api/admin/strategies/${encodeURIComponent(currentName)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    token,
+  )
 }
 
 export function deleteStrategy(name: string, token: string): Promise<StrategyDeleteResponse> {

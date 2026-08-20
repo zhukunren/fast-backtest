@@ -17,10 +17,8 @@ SOURCE_DIRS = (
     "config",
     "core",
     "data",
-    "integrations",
     "strategies",
     "strategy_library",
-    "src",
     "tests",
     "tests_support",
     "tools",
@@ -246,7 +244,6 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
         preload_panel_ohlcv_result,
         read_price_panel,
         read_price_panel_from_parquet,
-        read_price_panel_from_summary_table,
     )
     from data.mysql_support import _get_mysql_engine, mysql_config_diagnostics
     from data.trade_calendar import compute_trade_date_offset, get_trade_calendar, get_trade_days_cached
@@ -264,7 +261,6 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
         "data.market_panel.preload_panel_ohlcv_result": preload_panel_ohlcv_result,
         "data.market_panel.read_price_panel": read_price_panel,
         "data.market_panel.read_price_panel_from_parquet": read_price_panel_from_parquet,
-        "data.market_panel.read_price_panel_from_summary_table": read_price_panel_from_summary_table,
         "data.mysql_support._get_mysql_engine": _get_mysql_engine,
         "data.mysql_support.mysql_config_diagnostics": mysql_config_diagnostics,
         "data.trade_calendar.compute_trade_date_offset": compute_trade_date_offset,
@@ -403,6 +399,18 @@ def test_data_layer_has_no_static_strategy_imports():
     )
 
 
+def test_data_layer_has_no_static_backtest_imports():
+    _assert_no_forbidden_import_prefixes(
+        base_dirs=("data",),
+        forbidden_prefixes=("backtest",),
+    )
+
+
+def test_diagnostics_do_not_import_the_session_orchestrator() -> None:
+    imported = _imported_modules(ROOT / "app" / "diagnostics" / "multi_start.py")
+    assert "app.backtest_session_service" not in imported
+
+
 def test_strategy_author_modules_use_only_strategies_api() -> None:
     author_files = [
         *sorted((ROOT / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
@@ -497,11 +505,16 @@ def test_engine_v2_source_does_not_import_main_project_packages() -> None:
     assert violations == []
 
 
-def test_web_entrypoints_use_shared_web_execution_facade():
-    library_imported = _imported_modules(ROOT / "web" / "library.py")
+def test_web_entrypoints_use_direct_web_owners_without_library_facade():
+    assert not (ROOT / "web" / "library.py").exists()
+    server_imported = _imported_modules(ROOT / "web" / "server.py")
     execution_imported = _imported_modules(ROOT / "web" / "execution.py")
 
-    assert "web.execution" in library_imported
+    assert {
+        "web.library_catalog",
+        "web.library_curves",
+        "web.library_runtime",
+    } <= server_imported
     assert "app.backtest_session_service" in execution_imported
 
 

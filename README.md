@@ -1,33 +1,26 @@
 # JSHS Full Workspace
 
 Complete daily A-share backtesting workspace for strategy prototyping, batch
-backtests, Web strategy-library review, and a small stable `jshs` public API.
+backtests, Web strategy-library review, and reproducible full-source delivery.
 
-> **Public release boundary:** this checkout is the full internal workspace. Do
-> not publish the repository root or its Git history as-is. Generate and review
-> the standalone public package snapshot with
-> `python tools\export_public_repo.py --target output\public_repo_release --clean`,
-> and follow [OPEN_SOURCE_RELEASE.md](OPEN_SOURCE_RELEASE.md) for the release checks.
+> **Public release boundary:** this checkout is the development workspace and
+> must not be published with its runtime outputs or Git history. There is one
+> supported source surface: the complete V1 workspace. Generate its curated
+> public candidate with
+> `python tools\export_full_repo.py --clean` (default target:
+> `.tmp\jshs\public-repos\full_public_repo`),
+> then verify the exported directory with
+> `python tools\smoke_full_public_repo.py`. See
+> [OPEN_SOURCE_RELEASE.md](OPEN_SOURCE_RELEASE.md) for the complete contract.
 
-This repository publishes two surfaces:
+The curated candidate contains the V1 CLI, Web UI, data adapters, strategy API,
+batch tools, and release gates. Private/generated strategy candidates, vendor
+data, credentials, runtime caches, research records, and unrelated V2/V3
+projects remain outside that candidate. The Codex plugin carries skills and an
+interface skeleton only; it does not publish strategy research results.
 
-- Full workspace: V1 CLI, Web UI, data adapters, strategy library, batch tools,
-  performance checks, and release gates.
-- Core package: lightweight `jshs` primitives under `src/jshs` for offline
-  examples and API hardening.
-
-The public release contains API examples, not the internal `strategy_library/` or
-private/generated strategy candidates. The Codex plugin carries an interface
-skeleton only; it does not publish strategy research results.
-
-The stable core API is intentionally small:
-
-```python
-from jshs import Backtest, Broker, Strategy
-```
-
-The alpha package runs offline with synthetic sample data and does not require a
-database, TuShare token, Web server, notebook environment, or private config.
+Tool discovery starts at [tools/INDEX.md](tools/INDEX.md); detailed command and
+protocol examples remain in [tools/README.md](tools/README.md).
 
 ## Full Workspace Setup
 
@@ -43,7 +36,7 @@ To reproduce the CI/release evidence environment exactly, install with
 the exact direct and transitive closure in `constraints-ci.txt`:
 
 ```powershell
-python -m pip install pip setuptools wheel -c constraints-ci.txt
+python -m pip install pip setuptools -c constraints-ci.txt
 python -m pip install -r requirements.txt -c constraints-ci.txt
 python -m pip install -e ".[dev]" -c constraints-ci.txt
 python tools/audit_ci_constraints.py
@@ -101,16 +94,23 @@ Sensitive browser requests must also be same-origin or come from an explicit
 `WEB_CORS_ORIGINS` entry. CLI requests
 without `Origin` remain supported. Remote maintenance must be placed behind
 TLS or a trusted VPN/reverse proxy, use a high-entropy token, rate limiting,
-and protected audit logs; never send the token over plaintext HTTP. The modern
-and legacy UIs share the session token; the legacy ECharts dependency is pinned
-to an exact version with SHA-384 SRI and a matching CSP source.
+and protected audit logs; never send the token over plaintext HTTP. The single
+Vue frontend uses the same authenticated Flask API in development and production.
 Uploaded strategies are displayed from the server-side `web/strategy_library/`
 directory. A successful code update requires restarting the Web service.
-Seven checked-in Web snapshots are instead published from canonical sources in
-the root `strategy_library/` according to `web/strategy_publication_manifest.json`.
-Use `python tools/publish_web_strategy_snapshots.py` to publish them and add
-`--check` for a read-only verification; Web-only and admin-uploaded strategies
-are outside that manifest.
+The Web maintenance console can rename a strategy identifier and display title
+without discarding its local cache or run history.
+Twenty-two checked-in Web catalog entries point directly to canonical modules in
+the root `strategy_library/`; they do not carry a second `strategy.py` copy.
+Five Web-only entries and admin uploads keep their source inside
+`web/strategy_library/`. The maintenance console treats canonical entries as
+read-only and only mutates Web-owned strategy packages.
+
+新策略进入 Web 库前必须启用独立性门禁。它禁止完成策略导入、重复信号家族和高相似度信号逻辑：
+
+```powershell
+python tools/strategy_static_check.py strategy_library/generated/<name>.py --enforce-independence
+```
 
 The Web app persists backtest and maintenance progress, owner leases, and
 mutual-exclusion records in local SQLite at `output/web/task_state.sqlite3` by
@@ -179,17 +179,23 @@ OHLCV, and restore deterministic `stock_code`, `trade_date` order. Direct array 
 `SignalBatch` arrays without replacing panel keys or prices. Strategies emit aligned
 boolean raw intent only; the V1 engine owns
 next-bar tradability, A-share limits, execution, costs, holdings, and NAV.
+Panel strategies declare `feature_scope`. `stock` restricts author-computed
+features to one stock's history and adds a single-stock isolation check;
+`cross_section` may use whole-panel cross-sectional state. Both scopes still
+run through complete-panel validation and must preserve input-order invariance
+and prefix causality.
 Strategy modules import author-facing contracts and tools only from
 `strategies.api`; see `strategies/API.md` for the complete lifecycle and the
 explicit boundary of advanced capabilities.
 Every `sort_spec` value on a buy-candidate row must be a finite, non-boolean
 real number; numeric strings, NaN, and infinities fail instead of being coerced.
 
-The active V1 inventory contains 49 runtime modules: 47 panel, one single, and
-one fixed-rebalance. All 47 panel modules are checked for full-pipeline execution,
-input-order invariance, stock isolation, and prefix causality. The 21 active Web
-strategies also complete the real Web execution chain on the local panel's valid
-date range. There are no `_add_features()` or `_add_market_source_features()`
+The active V1 inventory contains 69 runtime modules: 67 panel, one single, and
+one fixed-rebalance. All 67 panel modules are checked for full-pipeline execution,
+input-order invariance, and prefix causality; `stock` feature scopes additionally
+receive the single-stock isolation check. The Web library
+now contains 27 configured strategies; the previously audited 21 complete the
+real Web execution chain on the local panel's valid date range. There are no `_add_features()` or `_add_market_source_features()`
 compatibility aliases and no signal-stage feature fallback; framework-declared
 market outputs and final signal/tradability state remain framework-owned.
 
@@ -241,6 +247,60 @@ The five IDs, lazy factories, supported modes, strategy requirements, and
 decision kinds come from one immutable built-in registry. V1 does not scan for
 engines or expose runtime, config-driven, entry-point, or Web registration.
 
+## Local Storage Ownership
+
+`output/` is reserved for named run results, immutable generations, audit
+reports, and other evidence that a caller deliberately retains. Reusable but
+reconstructible dependencies live under `.cache/jshs/`; disposable worktrees,
+public-repository copies, and comparison scratch space live under `.tmp/jshs/`.
+Operational logs that are not owned by one run live under `output/logs/`; run
+logs stay with their run artifacts. Override these roots with `JSHS_CACHE_ROOT`,
+`JSHS_TMP_ROOT`, and `JSHS_LOG_ROOT`. Codex Python and
+Numba caches are shared by runtime version instead of being copied into every
+run, and the frozen paper model is cached by model revision.
+
+All migration and cleanup operations are dry-run unless `--apply` is present.
+The default migration set deliberately excludes `output/paper_experiments/`
+and `output/paper_release/`.
+
+```powershell
+python tools/output_gc.py paths
+python tools/output_gc.py migrate --older-than-hours 24
+python tools/output_gc.py prune --older-than-hours 168
+python tools/output_gc.py logs --retention-days 30
+```
+
+## Panel Identity And Snapshots
+
+The daily `data/panel_cache/stock_daily.parquet` file is a mutable cache. Stable
+panel identity is composed of `dataset_id`, `content_sha256`,
+`semantic_fingerprint`, `source_config_hash`, and the canonical manifest hash;
+timestamps, paths, output names, and provenance are audit metadata only. Normal
+backtests use the manifest/READY identity and do not rescan the whole panel.
+Only schema-v3 manifests with nested `source_config` are supported for stable
+identity. Older manifests may produce a metadata-only warning during ordinary
+runs, but cannot be frozen or used for strict validation or benchmark evidence;
+rebuild them first.
+
+Freeze a version before using it as research or benchmark evidence:
+
+```powershell
+python tools/manage_panel_snapshots.py freeze `
+  --panel data/panel_cache/stock_daily.parquet `
+  --snapshot-root data/panel_snapshots
+python tools/manage_panel_snapshots.py inspect --snapshot-root data/panel_snapshots
+python tools/manage_panel_snapshots.py activate `
+  --snapshot-root data/panel_snapshots --dataset-id <dataset-id>
+```
+
+The snapshot writer completes `.staging/<uuid>` before publishing a version and
+atomically replaces `current.json`; an incomplete freeze cannot become current.
+The runtime accepts only `parquet` as its panel source. `summary_table` and
+`auto` are removed rather than retained as compatibility paths; database
+materialization must happen before a backtest. SHA-256 here supports
+reproducibility and cache integrity, not malicious-tamper resistance; no
+signing or HMAC is used.
+
 ## Atomic V1 Artifacts
 
 Disk-writing V1 runs publish backend outputs as immutable, release-isolated
@@ -267,13 +327,21 @@ python tools\inspect_run_artifacts.py --generation-root output current
 python tools\manage_artifact_generations.py --output-root output list
 python tools\manage_artifact_generations.py --output-root output inspect current
 python tools\manage_artifact_generations.py --output-root output activate <generation-id>
+python tools\manage_artifact_generations.py --output-root output prune --keep-last 3
 ```
 
 `activate` only atomically moves the generation pointer; it is not an engine
 runtime switch or a substitute for a real release rollback drill. Web strategy
 caches now use independent schema-v2 immutable generations under each strategy's
 `web_cache/` root; readers verify manifest ownership, size, and SHA-256 before
-following the atomic `current` pointer.
+following the atomic `current` pointer. Both prune commands protect the current
+generation, `PIN` markers, configured pins, the newest retained generations,
+active/fresh staging directories, and unreadable current/READY state. Add
+`--apply` only after reviewing the JSON plan.
+
+```powershell
+python web/tools/manage_cache_generations.py prune --keep-last 3
+```
 
 ## Fixed Rebalance Mode
 
@@ -309,121 +377,11 @@ python tools\run_static_allocation_backtest.py --symbol-type etf --start 2024010
 
 The repository also contains the skills-only `jshs-strategy-research` Codex companion at `plugins/jshs-strategy-research/`. It requires a complete checkout and does not bundle the engine, market data, credentials, or `output/`. Start with [docs/agent/CODEX_PLUGIN.md](docs/agent/CODEX_PLUGIN.md) and [OPEN_SOURCE_RELEASE.md](OPEN_SOURCE_RELEASE.md).
 
-## Core API Quickstart
-
-For core package development, install the editable package:
-
-```powershell
-pip install -e .[dev]
-python -m jshs.doctor
-```
-
-```python
-from pathlib import Path
-
-from jshs import Backtest, Broker, Strategy
-
-
-class MomentumStrategy(Strategy):
-    def trade_function(self, data):
-        df = data.copy()
-        df = df.sort_values(["stock_code", "trade_date"], kind="mergesort")
-        momentum = df.groupby("stock_code")["close"].pct_change(2)
-        df["score"] = momentum.fillna(-1.0)
-        df["buy_signal"] = momentum > 0.02
-        df["sell_signal"] = momentum < -0.02
-        return df
-
-
-result = Backtest(
-    strategy=MomentumStrategy(),
-    data=Path("examples/sample_data/prices.csv"),
-    broker=Broker(cash=100_000, max_positions=2),
-).run()
-
-print(result.summary())
-print(result.trades)
-```
-
-Or run the bundled example:
-
-```powershell
-python examples\quickstart.py
-```
-
-## Examples
-
-- `examples/quickstart.py` - minimal offline momentum strategy.
-- `examples/custom_strategy.py` - custom moving-average strategy.
-- `examples/cross_sectional_rank.py` - cross-sectional ranking by `trade_date`.
-- `examples/sample_data/prices.csv` - synthetic daily OHLCV data.
-
-## Data Contract
-
-`jshs.load_prices()` accepts a CSV path or a pandas `DataFrame` with these
-columns:
-
-- `trade_date`
-- `stock_code`
-- `open`
-- `high`
-- `low`
-- `close`
-- `volume`
-
-Rows are sorted by `trade_date` and `stock_code`. Strategies should also sort by
-`stock_code` and `trade_date` before any rolling or shifting operation.
-The loader rejects empty data, duplicate `trade_date`/`stock_code` rows,
-invalid dates, empty codes, non-finite OHLCV values, non-positive prices,
-negative volume, and inconsistent OHLC rows.
-
-## Public API
-
-- `Strategy` - base class for user strategies.
-- `Backtest` - daily long-only backtest entry point.
-- `Broker` - cash, cost, slippage, lot-size, and position-limit settings.
-- `BacktestResult` - equity curve, trades, positions, metrics, and plotting.
-- `load_prices` - public data normalization helper.
-
-Public docs are indexed from `docs/public/README.md`.
-The public snapshot boundary and release procedure are maintained in
-`OPEN_SOURCE_RELEASE.md`; the full workspace intentionally keeps the internal
-release details outside the exported package.
-
-## Core Package Limits
-
-The `jshs` package alpha intentionally focuses on a small, stable surface:
-
-- Daily OHLCV bars only.
-- Long-only examples.
-- Next-open execution of prior-day signals.
-- Basic commission, stamp duty, slippage, lot-size rounding, and max-position
-  limits.
-- No built-in database or vendor data dependency in the base install.
-- No live trading adapter, minute-level engine, or generated strategy library in
-  the core package.
-
-See `docs/public/limitations.md` for details.
-
 ## Release Checks
 
 Before promoting a public candidate, run:
 
 ```powershell
-python -m ruff check src/jshs examples tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_public_documentation_contracts.py tools/audit_ci_constraints.py tools/audit_python_dependencies.py tools/audit_open_source.py tools/audit_public_hygiene.py tools/audit_sample_data.py tools/benchmark_public_api.py tools/check_release_version.py tools/check_release_artifacts.py tools/release_artifact_metadata.py tools/export_public_repo.py tools/smoke_installed_wheel.py tools/smoke_public_snapshot.py tools/smoke_remote_install.py
-python -m mypy src/jshs
-python -m pytest tests/test_public_api.py tests/test_public_benchmark_tool.py tests/test_public_contracts.py tests/test_public_release_surface.py tests/test_public_documentation_contracts.py --cov=src/jshs --cov-report=term-missing --cov-fail-under=85 -q
-python tools/audit_open_source.py
-python tools/audit_public_hygiene.py
-python tools/audit_sample_data.py
-python tools/check_release_version.py
-python tools/benchmark_public_api.py --runs 10 --warmups 2 --repeat-factor 20 --json-out output/public_benchmark.json
-python tools/export_public_repo.py --target output/public_repo_check --clean
-python tools/smoke_public_snapshot.py --target output/public_repo_smoke
-python -m build --outdir dist_public
-python tools/check_release_artifacts.py dist_public
-python tools/smoke_installed_wheel.py
-python tools/smoke_remote_install.py --version 0.1.0a1
 python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
@@ -435,6 +393,10 @@ $fullGateSha = git rev-parse HEAD
 $fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
 python tools/full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
 python tools/validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools/export_full_repo.py --clean
+python tools/audit_full_public_surface.py --root .tmp/jshs/public-repos/full_public_repo
+Set-Location .tmp/jshs/public-repos/full_public_repo
+python tools/smoke_full_public_repo.py
 ```
 
 The V1 panel-native breaking refactor has a separate reproducible benchmark.
@@ -455,6 +417,14 @@ canonical financial digest equality, paired wall-time samples, and process-tree
 peak RSS measurements. A dirty-worktree run fails closed and cannot establish a
 baseline. See the refactor plan's section 12 and `tools/README.md` for the full
 protocol.
+
+`verify-inputs` intentionally recomputes every frozen input SHA-256 and remains
+fail closed when the local daily panel differs from the historical spec. A new
+panel must first be frozen as an immutable snapshot, then passed through the
+explicit `freeze-inputs` workflow; editing the old spec hash is not a valid
+migration. The historical pre-panel-native code is recoverable from Git, but
+the old frozen panel is not tracked there, so this worktree is not formal
+benchmark or release evidence.
 
 The SoftwareX paper evaluates the repository's actual user-supervised,
 Codex-operated rule-strategy workflow. The original longitudinal case fixes one
@@ -534,12 +504,9 @@ are refreshed only by the explicit maintenance command
 
 ## Project Status
 
-Version `0.1.0a1` is an alpha package for public API hardening. APIs may change
-before `0.1.0`, and changes are tracked in `CHANGELOG.md`.
-
-Release-candidate artifacts are built by `.github/workflows/release-artifacts.yml`
-on `v*` tags or manual workflow dispatch. Release steps and the export boundary
-are documented in `OPEN_SOURCE_RELEASE.md`.
+The complete V1 workspace is the only maintained implementation and release
+surface. The `full-public-ci` workflow validates that curated surface; release
+steps and exclusions are documented in `OPEN_SOURCE_RELEASE.md`.
 
 ## License
 

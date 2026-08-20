@@ -1,48 +1,62 @@
 include pyproject.toml
-recursive-include src/jshs *.py py.typed
-recursive-include examples *.py *.md *.csv
+include README.md
+include LICENSE
+include requirements.txt
+include constraints-ci.txt
+recursive-include app *.py
+recursive-include backtest *.py
+recursive-include config *.py *.ini
+recursive-include core *.py
+recursive-include data *.py
+recursive-include runtime_lifecycle *.py
+recursive-include strategies *.py
+recursive-include strategy_library *.py
+recursive-include trading *.py
+include web/*.py
+recursive-include web/holdings *.py
+recursive-include web/insights *.py
+recursive-include web/tools *.py
+recursive-include web/templates *.html
+recursive-include web/static *.css *.js *.json
+recursive-include docs/full *.md
+recursive-include docs/validation *.md
+recursive-include tools *.py *.json
 
-prune app
-prune backtest
-prune config
-prune core
-prune data
-prune docs
-prune integrations
 prune output
+prune data/panel_cache
 prune projects
-prune runtime_lifecycle
-prune strategies
-prune strategy_library
 prune tests
 prune tests_support
-prune tools
-prune trading
-prune web
+prune .agents
 prune .githooks
+prune plugins
+prune docs/agent
+prune docs/archive
+prune docs/architecture
+prune docs/chinese_journal_submission
+prune docs/paper_submission
+prune web/data
+prune web/docs
+prune web/frontend
+prune web/tests
+prune web/.pytest_tmp*
+prune web/.codex_tmp*
+prune web/.vite
+prune web/user_workspaces
+prune .git
 prune .github
 
-exclude .gitignore
+exclude .env
+exclude .env.example
 exclude .webmux.yaml
+exclude .gitignore
+exclude config/config.ini
+exclude config/config.local.ini
 exclude AGENTS.md
-exclude CHANGELOG.md
 exclude CLAUDE.md
-exclude CODE_OF_CONDUCT.md
-exclude CONTRIBUTING.md
-exclude ROADMAP.md
-exclude SECURITY.md
 exclude conftest.py
-exclude constraints-ci.txt
-exclude main.py
-exclude mypy-v1-contracts.ini
-exclude mypy-v1-progressive.ini
 exclude pytest.ini
-exclude requirements.txt
-
-# Packaging metadata points at the standalone public README. Re-include that
-# single public file after pruning the internal docs tree.
-include docs/public/package_readme.md
-exclude README.md
+exclude New-upload-Zenodo.png
 
 global-exclude __pycache__
 global-exclude *.py[cod]

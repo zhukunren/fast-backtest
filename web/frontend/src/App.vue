@@ -70,13 +70,23 @@ function resolveReturnTarget(): string | null {
   }
 }
 
-function handleReturnLink(event: MouseEvent) {
-  if (route.value.kind === 'catalog' || event.defaultPrevented || event.button !== 0) return
+function handleInternalNavigation(event: MouseEvent) {
+  if (event.defaultPrevented || event.button !== 0) return
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   const source = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null
   if (!source || source.target || source.hasAttribute('download')) return
   const href = new URL(source.href, window.location.href)
-  if (href.origin !== window.location.origin || href.pathname !== '/' || href.search || href.hash) return
+  if (href.origin !== window.location.origin) return
+
+  if (/^\/strategy\/[^/]+\/?$/.test(href.pathname)) {
+    event.preventDefault()
+    window.history.pushState(window.history.state, '', `${href.pathname}${href.search}${href.hash}`)
+    syncRoute()
+    return
+  }
+
+  if (route.value.kind !== 'detail') return
+  if (href.pathname !== '/' || href.search || href.hash) return
   const returnTarget = resolveReturnTarget()
   if (!returnTarget) return
   event.preventDefault()
@@ -86,11 +96,11 @@ function handleReturnLink(event: MouseEvent) {
 
 onMounted(() => {
   window.addEventListener('popstate', syncRoute)
-  document.addEventListener('click', handleReturnLink)
+  document.addEventListener('click', handleInternalNavigation)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', syncRoute)
-  document.removeEventListener('click', handleReturnLink)
+  document.removeEventListener('click', handleInternalNavigation)
 })
 </script>
 

@@ -16,19 +16,9 @@ pytestmark = pytest.mark.unit
 
 FULL_WORKSPACE_AVAILABLE = (ROOT / "config" / "config.ini").is_file()
 
-PUBLIC_DOCS = (
+ACTIVE_DOCS = (
     ROOT / "README.md",
-    ROOT / "docs" / "public" / "README.md",
-    ROOT / "docs" / "public" / "quickstart.md",
-    ROOT / "docs" / "public" / "strategy_guide.md",
-    ROOT / "docs" / "public" / "data_guide.md",
-    ROOT / "docs" / "public" / "data_licensing.md",
-    ROOT / "docs" / "public" / "api_reference.md",
-    ROOT / "docs" / "public" / "limitations.md",
     ROOT / "tools" / "README.md",
-)
-
-INTERNAL_DOCS = (
     ROOT / "docs" / "README.md",
     ROOT / "docs" / "PRODUCT_BOUNDARY.md",
     ROOT / "docs" / "handbook.md",
@@ -52,7 +42,7 @@ INTERNAL_DOCS = (
     ROOT / "strategies" / "templates" / "README.md",
 )
 
-ACTIVE_DOCS = tuple(path for path in (*PUBLIC_DOCS, *INTERNAL_DOCS) if path.is_file())
+ACTIVE_DOCS = tuple(path for path in ACTIVE_DOCS if path.is_file())
 RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "ACTIVE_ENTRYPOINTS.md",
     ROOT / "docs" / "internal_workspace.md",
@@ -75,13 +65,10 @@ RETIRED_INTERNAL_DOCS = (
 )
 ACTIVE_AGENT_DOC_NAMES = {
     "AGENT_STRATEGY_BACKTEST_RUNNER.md",
-    "CLI_CONTRACT.md",
     "CODEX_ONLY_WORKFLOW.md",
     "CODEX_PLUGIN.md",
     "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
-    "MCP_CONTRACT.md",
     "README.md",
-    "RUNBOOK.md",
     "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md",
 }
 
@@ -99,20 +86,13 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     root_readme = _read(ROOT / "README.md")
     assert root_readme.startswith("# JSHS")
     assert "Complete daily A-share backtesting workspace" in root_readme
-    assert "Full workspace: V1 CLI, Web UI, data adapters" in root_readme
-    assert "from jshs import Backtest, Broker, Strategy" in root_readme
+    assert "supported source surface: the complete V1 workspace" in root_readme
+    assert "python tools\\export_full_repo.py" in root_readme
+    assert "from jshs import Backtest, Broker, Strategy" not in root_readme
+    assert "tools\\export_public_repo.py" not in root_readme
     assert "主项目只保留 V1 引擎" not in root_readme
-
-    public_index = _read(ROOT / "docs" / "public" / "README.md")
-    for name in (
-        "quickstart.md",
-        "strategy_guide.md",
-        "data_guide.md",
-        "data_licensing.md",
-        "api_reference.md",
-        "limitations.md",
-    ):
-        assert name in public_index
+    assert not (ROOT / "src").exists()
+    assert not (ROOT / "docs" / "public").exists()
 
     if not FULL_WORKSPACE_AVAILABLE:
         return
@@ -299,6 +279,7 @@ def test_web_docs_stay_within_product_boundary() -> None:
     assert "维护台" in readme
     assert "WEB_ADMIN_TOKEN" in readme
     assert "POST /api/admin/strategies/upload" in readme
+    assert "PATCH /api/admin/strategies/<name>" in readme
     assert "可恢复删除" in readme
     assert "静态源码风险筛查" in readme
     assert "不是沙箱" in readme

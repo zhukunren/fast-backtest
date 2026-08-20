@@ -219,7 +219,14 @@ def run_backtest_session(
 ) -> BacktestSessionOutcome:
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
-    diagnostics = diagnostics or BacktestDiagnosticsService()
+    diagnostics = diagnostics or BacktestDiagnosticsService(
+        session_runner=lambda *, cfg, overrides: run_backtest_session_with_overrides(
+            cfg,
+            overrides,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+        )
+    )
     artifact_policy = ArtifactPolicy.coerce(artifact_policy)
 
     warn_collector = WarningCollector()

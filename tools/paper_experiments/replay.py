@@ -20,6 +20,7 @@ from .common import (
     sha256_bytes,
     write_json,
 )
+from core.local_artifact_paths import comparison_workspace_root
 from .contracts import run_contract_experiment
 from .performance import execute_case, prepare_case
 from .synthetic import build_synthetic_panel, generator_identity
@@ -149,7 +150,12 @@ def run_replay_once(
 
     kernel_cases: list[dict[str, object]] = []
     failures: list[dict[str, object]] = []
-    with tempfile.TemporaryDirectory(prefix="paper_replay_", dir=output_dir) as scratch:
+    scratch_parent = comparison_workspace_root()
+    scratch_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="paper_replay_",
+        dir=str(scratch_parent),
+    ) as scratch:
         scratch_root = Path(scratch)
         for case in cases:
             try:

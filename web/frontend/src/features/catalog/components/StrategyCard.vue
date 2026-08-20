@@ -2,6 +2,7 @@
 import { ArrowUpRight, Play } from '@lucide/vue'
 import { computed } from 'vue'
 import type { StrategyLibraryItem } from '../../../types/library'
+import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 
 const props = defineProps<{
   item: StrategyLibraryItem
@@ -20,35 +21,50 @@ const emit = defineEmits<{
 }>()
 
 const title = computed(() => props.item.title || props.item.name)
-const description = computed(() => props.item.summary || props.item.buy_logic || '暂无策略说明')
+const description = computed(() => props.item.summary || '未提供 LLM 策略描述')
 const positive = computed(() => typeof props.item.cum_return === 'number' && props.item.cum_return >= 0)
 const rankLabel = computed(() => `当前排序第 ${props.displayRank} 名`)
-const itemStatus = computed(() => String(props.item.status || '').toLowerCase())
+const itemState = computed(() => catalogItemState(props.item))
+const latestAttemptFailed = computed(() => {
+  const status = String(props.item.latest_attempt_status || '').trim().toLowerCase()
+  return itemState.value === 'ready'
+    && (status === 'failed' || status === 'config_failed' || status === 'error' || status.includes('failed'))
+})
+const latestAttemptTitle = computed(() => {
+  if (!latestAttemptFailed.value) return ''
+  const reason = String(props.item.latest_attempt_error || '').replace(/\s+/g, ' ').trim()
+  return reason
+    ? `最近一次回测失败，当前继续显示上次有效结果：${reason}`
+    : '最近一次回测失败，当前继续显示上次有效结果。'
+})
 const statusLabel = computed(() => {
   if (props.running) return '回测中'
   const label = String(props.item.status_label || '').trim()
+  if (itemState.value === 'stale') return label && label !== '已完成' ? label : '结果已过期'
+  if (itemState.value === 'failed') return label && label !== '已完成' ? label : '回测失败'
+  if (itemState.value === 'ready') return label && label !== '待回测' ? label : '已完成'
   if (label) return label
-  if (itemStatus.value.includes('failed') || itemStatus.value === 'error' || props.item.error) return '回测失败'
-  if (itemStatus.value === 'completed' || itemStatus.value === 'cached') return '已完成'
   return '待回测'
 })
 const statusTitle = computed(() => {
   const itemError = String(props.item.error || '').replace(/\s+/g, ' ').trim()
-  if (!props.running && (itemStatus.value.includes('failed') || itemStatus.value === 'error' || props.item.error) && itemError) {
+  if (!props.running && itemState.value === 'failed' && itemError) {
     return `${statusLabel.value}：${itemError}`
   }
-  return statusLabel.value
+  const windowText = formatEvaluationWindow(props.item)
+  const currentResult = windowText ? `${statusLabel.value} · 评估区间 ${windowText}` : statusLabel.value
+  return latestAttemptTitle.value ? `${currentResult}；${latestAttemptTitle.value}` : currentResult
 })
 const statusClass = computed(() => {
   if (props.running) return 'is-running'
-  if (itemStatus.value === 'completed' || itemStatus.value === 'cached') return 'is-ready'
-  if (itemStatus.value === 'failed' || itemStatus.value === 'config_failed' || itemStatus.value === 'error' || props.item.error) return 'is-failed'
+  if (itemState.value === 'ready') return 'is-ready'
+  if (itemState.value === 'stale') return 'is-stale'
+  if (itemState.value === 'failed') return 'is-failed'
   return 'is-idle'
 })
 const tags = computed(() => [
   props.item.style_label,
   props.item.portfolio_label,
-  props.item.timeframe,
 ]
   .map(value => String(value || '').trim())
   .filter((value, index, values) => value && values.indexOf(value) === index)
@@ -130,6 +146,13 @@ const tradeCountText = computed(() => formatCount(props.item.trade_count))
             <span class="status-dot" aria-hidden="true"></span>
             {{ statusLabel }}
           </span>
+          <span
+            v-if="latestAttemptFailed && !running"
+            class="record-attempt-warning"
+            :title="latestAttemptTitle"
+          >
+            最近运行失败
+          </span>
           <label
             class="record-compare-option"
             :class="{ 'is-selected': selectedForCompare }"
@@ -189,9 +212,7 @@ const tradeCountText = computed(() => formatCount(props.item.trade_count))
     <div class="record-meta" role="cell">
       <span class="record-label">最近回测</span>
       <time>{{ formatDate(item.timestamp) }}</time>
-      <small v-if="item.cache_actual_start_time && item.cache_actual_end_time">
-        {{ formatDate(item.cache_actual_start_time) }} 至 {{ formatDate(item.cache_actual_end_time) }}
-      </small>
+      <small v-if="formatEvaluationWindow(item)">{{ formatEvaluationWindow(item) }}</small>
     </div>
 
     <div class="record-actions" role="cell">

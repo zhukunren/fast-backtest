@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import is_dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,7 @@ from config import AppConfig
 from ..runtime import RuntimeContext
 from ..session_metadata import read_session_meta_reason
 
-SessionRunner = Callable[[AppConfig, Mapping[str, Any]], Any]
+SessionRunner = Callable[..., Any]
 
 
 def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
@@ -75,17 +75,6 @@ def resolve_multi_start_report_kwargs(
     }
 
 
-def _default_session_runner(cfg: AppConfig, overrides: Mapping[str, Any]):
-    from app.backtest_session_service import run_backtest_session_with_overrides
-
-    return run_backtest_session_with_overrides(
-        cfg,
-        overrides,
-        raw_print=lambda *args, **kwargs: None,
-        print_summary=False,
-    )
-
-
 def _window_session_overrides(cfg: AppConfig, *, start_time: str, end_time: str) -> dict[str, Any]:
     overrides: dict[str, Any] = {
         "backtest.start_time": start_time,
@@ -102,10 +91,9 @@ def run_multi_start_window_metrics(
     cfg: AppConfig,
     start_time: str,
     end_time: str,
-    session_runner: SessionRunner | None = None,
+    session_runner: SessionRunner,
 ) -> dict[str, float]:
-    runner = session_runner or _default_session_runner
-    outcome = runner(
+    outcome = session_runner(
         cfg=cfg,
         overrides=_window_session_overrides(cfg, start_time=start_time, end_time=end_time),
     )
@@ -172,6 +160,9 @@ def maybe_attach_multi_start_summary(
 class MultiStartRerunDiagnosticsService:
     """只负责多起始点窗口复跑与稳健性摘要。"""
 
+    def __init__(self, *, session_runner: SessionRunner | None = None) -> None:
+        self._session_runner = session_runner
+
     @staticmethod
     def build_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
         return build_multi_start_rerun_cfg(cfg, root_dir=root_dir)
@@ -183,10 +174,13 @@ class MultiStartRerunDiagnosticsService:
         start_time: str,
         end_time: str,
     ) -> dict[str, float]:
+        if self._session_runner is None:
+            raise RuntimeError("multi-start diagnostics requires an injected session runner")
         return run_multi_start_window_metrics(
             cfg=cfg,
             start_time=start_time,
             end_time=end_time,
+            session_runner=self._session_runner,
         )
 
     def maybe_attach(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
+import json
 import sys
 import threading
 import time
@@ -16,14 +18,34 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import web.library as library
+from tests_support.library_owners import library
 from backtest.result import CurveMetrics
 from tests_support.run_result_factory import curve_result, ledger_execution
 from web.cache_generation import resolve_current_web_cache
+from web import library_metadata
 
 
 def _snapshot_progress() -> dict:
     return library.get_progress()
+
+
+def _assert_llm_description_is_source_bound(strategy_dir: Path, entry: dict) -> None:
+    manifest_path = strategy_dir / "strategy_description.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    config = library_metadata._parse_strategy_config(strategy_dir / "config.ini")
+    source_path = library_metadata._resolve_library_strategy_file(
+        strategy_dir,
+        config.get("strategy.module", ""),
+    )
+
+    assert source_path is not None
+    assert entry["description_status"] == "verified"
+    assert entry["strategy_description"] == manifest
+    assert manifest["authoring"]["method"] == "llm_source_review"
+    assert manifest["source"]["sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
+    assert entry["buy_logic"] == manifest["profile"]["buy_logic"]
+    assert entry["sell_logic"] == manifest["profile"]["sell_logic"]
+
 
 def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
@@ -355,58 +377,54 @@ def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
     strategy_path = strategy_dir / "strategy.py"
 
     assert cfg_path.is_file()
-    assert strategy_path.is_file()
+    assert not strategy_path.exists()
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    module = "strategy_library.builtin.codex_focus_medium_frontier_ge2"
+    assert parser.get("strategy", "module") == module
     assert parser.get("backtest", "end_time") == "20261231"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "codex_focus_medium_frontier_ge2")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == module
+    assert entry["family"] == "builtin"
+    assert entry["source_file"] == "strategy_library/builtin/codex_focus_medium_frontier_ge2.py"
+    assert entry["local_source_file"] is None
 
 
 @pytest.mark.parametrize(
-    ("name", "expected_end", "expected_title", "buy_logic_snippet"),
+    ("name", "expected_end", "expected_title"),
     [
         (
             "codex_2024_2026_qualified_reclaim_chase",
             "20260602",
             "双段追击修复",
-            "突破追击",
         ),
         (
             "codex_2024_now_ret400_win55_2x2",
             "20261231",
             "广度脉冲区间扩张",
-            "成长板块全市场上涨广度",
         ),
         (
             "codex_chase_dd_control_breakout",
             "20260506",
             "回撤受控追涨突破",
-            "强趋势回撤修复",
         ),
         (
             "codex_chase_momentum_breakout",
             "20261231",
             "动量追涨突破",
-            "创 20 日新高",
         ),
         (
             "codex_fresh_accel_chase_breakout",
             "20261231",
             "新高加速追涨",
-            "20 日高点突破",
         ),
         (
             "codex_post_burst_quiet_reclaim",
             "20261231",
             "爆发后静默修复",
-            "近期爆发 K",
         ),
     ],
 )
@@ -414,7 +432,6 @@ def test_unique_generated_strategies_are_registered_in_web_library(
     name: str,
     expected_end: str,
     expected_title: str,
-    buy_logic_snippet: str,
 ):
     strategy_dir = library.LIBRARY_ROOT / name
     cfg_path = strategy_dir / "config.ini"
@@ -422,23 +439,24 @@ def test_unique_generated_strategies_are_registered_in_web_library(
     generated_path = ROOT / "strategy_library" / "generated" / f"{name}.py"
 
     assert cfg_path.is_file()
-    assert strategy_path.is_file()
+    assert not strategy_path.exists()
     assert generated_path.is_file()
-    assert strategy_path.read_bytes() == generated_path.read_bytes()
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    module = f"strategy_library.generated.{name}"
+    assert parser.get("strategy", "module") == module
     assert parser.get("backtest", "start_time") == "20240101"
     assert parser.get("backtest", "end_time") == expected_end
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == name)
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == module
+    assert entry["family"] == "generated"
+    assert entry["source_file"] == f"strategy_library/generated/{name}.py"
+    assert entry["local_source_file"] is None
     assert entry["title"] == expected_title
-    assert buy_logic_snippet in entry["buy_logic"]
+    _assert_llm_description_is_source_bound(strategy_dir, entry)
 
 
 def test_duplicate_generated_strategy_wrapper_is_cleaned_from_library():
@@ -472,7 +490,7 @@ def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
     assert entry["local_source_file"] == "strategy.py"
     assert entry["title"] == "RSI回踩修复"
     assert entry["style_label"] == "超跌修复型"
-    assert "短周期 RSI 自低位上穿 32" in entry["buy_logic"]
+    _assert_llm_description_is_source_bound(strategy_dir, entry)
 
 
 @pytest.mark.parametrize(
@@ -504,8 +522,7 @@ def test_bulk_0312_rsi_reclaim_is_registered_as_generated_strategy():
     assert entry["local_source_file"] == "strategy.py"
     assert entry["title"] == "RSI回踩修复-沪指突破择时"
     assert entry["style_label"] == "指数择时修复型"
-    assert "上证指数突破近 28 日高点" in entry["buy_logic"]
-    assert "持有满 4 天" in entry["sell_logic"]
+    _assert_llm_description_is_source_bound(strategy_dir, entry)
 
 
 def test_bulk_0315_rsi_reclaim_is_registered_as_generated_strategy():
@@ -526,8 +543,7 @@ def test_bulk_0315_rsi_reclaim_is_registered_as_generated_strategy():
     assert entry["local_source_file"] == "strategy.py"
     assert entry["title"] == "RSI回踩修复-创业板择时"
     assert entry["style_label"] == "指数择时修复型"
-    assert "创业板指数 7 日均线站上 52 日均线" in entry["buy_logic"]
-    assert "持有满 7 天" in entry["sell_logic"]
+    _assert_llm_description_is_source_bound(strategy_dir, entry)
 
 
 def test_bulk_0316_rsi_reclaim_is_registered_as_generated_strategy():
@@ -549,5 +565,4 @@ def test_bulk_0316_rsi_reclaim_is_registered_as_generated_strategy():
     assert entry["local_source_file"] == "strategy.py"
     assert entry["title"] == "RSI回踩修复-双持仓快切"
     assert entry["style_label"] == "超跌修复型"
-    assert "3x2 组合分散持仓" in entry["buy_logic"]
-    assert "持有满 3 天" in entry["sell_logic"]
+    _assert_llm_description_is_source_bound(strategy_dir, entry)

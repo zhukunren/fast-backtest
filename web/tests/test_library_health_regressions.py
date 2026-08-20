@@ -12,52 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import web.library as library
+from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
-from web.strategy_source_policy import find_strategy_dependency_issues
+from strategies.source_policy import find_strategy_dependency_issues
 from web.tools import check_strategy_library_health as health_tool
-from web.tools import strip_legacy_library_metadata as strip_legacy_meta_tool
-
-
-def test_strip_legacy_library_metadata_removes_only_deprecated_config_fields(tmp_path):
-    library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
-    run_meta_dir = library_root / "demo_strategy" / "run_meta"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    run_meta_dir.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "strategy_module": "strategy.py",
-        "config": {
-            "run": {
-                "engine": "v1",
-                "v2_runner_mode": "batch",
-                "v2_rule_module": "strategies.templates.v2_rule_template",
-                "run_mode": "curve",
-            },
-            "ai": {"provider": "qwen"},
-            "factors": {"output_dir": "out"},
-            "backtest": {"start_time": "20240101"},
-        },
-        "result": {"final_net_value": 1.2},
-    }
-    meta_path = cache_dir / "meta.json"
-    run_meta_path = run_meta_dir / "20240101.json"
-    meta_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    run_meta_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-
-    dry_run = strip_legacy_meta_tool.strip_legacy_library_metadata(root=library_root, dry_run=True)
-    assert {item.path.name for item in dry_run} == {"meta.json", "20240101.json"}
-    assert "v2_rule_module" in meta_path.read_text(encoding="utf-8")
-
-    applied = strip_legacy_meta_tool.strip_legacy_library_metadata(root=library_root, dry_run=False)
-    assert len(applied) == 2
-    cleaned = json.loads(meta_path.read_text(encoding="utf-8"))
-    assert cleaned["config"]["run"] == {"run_mode": "curve"}
-    assert cleaned["config"]["backtest"] == {"start_time": "20240101"}
-    assert cleaned["result"] == {"final_net_value": 1.2}
-    assert "ai" not in cleaned["config"]
-    assert "factors" not in cleaned["config"]
 
 
 def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeypatch):
@@ -80,7 +39,7 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
         ),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)

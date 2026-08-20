@@ -13,7 +13,12 @@ from typing import Callable
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
-from data.tushare_client import configure_tushare_client
+from data.tushare_client import (
+    create_tushare_client,
+    redact_tushare_error,
+    require_tushare_token,
+    resolve_required_tushare_token,
+)
 
 
 ConfigLoader = Callable[[], object]
@@ -145,7 +150,7 @@ def _resolve_tushare_runtime(
     config_loader: ConfigLoader | None = None,
 ) -> tuple[str, str]:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    return (exchange or cfg.tushare.exchange, cfg.tushare.token)
+    return (exchange or cfg.tushare.exchange, resolve_required_tushare_token(cfg=cfg))
 
 
 def get_trade_calendar(
@@ -180,11 +185,8 @@ def get_trade_calendar(
         token = cfg_token
     else:
         exchange_val = exchange
-    try:
-        import tushare as ts
-    except Exception as e:
-        raise DataSourceError(f"Tushare 未安装，无法获取交易日历: {e}") from e
-    pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
+    token = require_tushare_token(token)
+    pro = create_tushare_client(token)
 
     try:
         df = pro.trade_cal(
@@ -194,7 +196,8 @@ def get_trade_calendar(
             is_open="1",
         )
     except Exception as e:
-        raise DataSourceError(f"Tushare trade_cal 获取失败: err={e}") from e
+        message = redact_tushare_error(e, token=token)
+        raise DataSourceError(f"Tushare trade_cal 获取失败: err={message}") from None
 
     df["cal_date"] = pd.to_datetime(df["cal_date"], format="%Y%m%d")
     df = df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)

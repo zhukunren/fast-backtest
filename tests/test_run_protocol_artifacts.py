@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-import logging
 import sys
-import time
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,101 +16,42 @@ from app.run_protocol_artifacts import build_compiled_plan, build_research_audit
 from app.session_metadata import write_completed_metadata
 from backtest.artifacts import (
     ArtifactGenerationError,
+    ArtifactSource,
     current_pointer_path,
     has_pending_generation,
     resolve_current_generation,
-    sources_from_output_paths,
     stage_artifact_generation,
 )
-from config import get_config
-from strategies.spec import RiskControlSpec, StrategySpec
+from strategies.spec import StrategySpec
 from core.universe import UniverseResolution, UniverseSpec
-from tools.inspect_run_artifacts import inspect_artifact_generation, inspect_run_artifacts
+from tests_support.run_protocol_artifacts import (
+    build_risk_control_spec,
+    build_run_protocol_context,
+    build_strategy_spec,
+)
+from tools.inspect_run_artifacts import (
+    inspect_artifact_generation,
+    inspect_run_artifacts,
+    resolve_run_meta_path,
+)
 
 
 pytestmark = pytest.mark.unit
 
 
-def _strategy_spec() -> StrategySpec:
-    return StrategySpec(
-        top_n=2,
-        sort_spec=(("score", False),),
-        price_columns=("open", "close"),
-        use_index_timing=False,
-        use_board_timing=False,
-        board_index_codes=(),
-        require_board_member=False,
-        portfolio_num_j=2,
-        portfolio_num_i=1,
-    )
+def test_resolve_run_meta_path_defaults_to_pipeline_root(tmp_path: Path, monkeypatch) -> None:
+    run_meta_dir = tmp_path / "output" / "pipeline" / "run_meta"
+    run_meta_dir.mkdir(parents=True)
+    metadata_path = run_meta_dir / "run-001.json"
+    metadata_path.write_text("{}", encoding="utf-8")
 
+    monkeypatch.chdir(tmp_path)
 
-def _risk_cfg() -> RiskControlSpec:
-    return RiskControlSpec(
-        enable_nv=False,
-        enable_dd=False,
-        warn_dd=-0.10,
-        danger_dd=-0.20,
-        lock_dd=-0.30,
-        nv_warn=0.9,
-        nv_danger=0.8,
-        nv_clear=0.5,
-        nv_ratios=(1.0, 0.8, 0.5, 0.3),
-        dd_ratios=(1.0, 0.8, 0.5, 0.3),
-    )
-
-
-def _ctx(tmp_path: Path, *, strategy_file: Path | None = None):
-    cfg = get_config(reload=True)
-    output_root = tmp_path / "run_out"
-    signal_data = output_root / "signal_data"
-    net_value_dir = output_root / "net_value_unique_date"
-    strategy_module = str(strategy_file) if strategy_file is not None else "strategy_library.builtin.breakout_20"
-    cfg = replace(
-        cfg,
-        paths=replace(
-            cfg.paths,
-            data_root=tmp_path,
-            signal_data=signal_data,
-            stock_data=output_root / "stock_data",
-            trade_data=output_root / "trade_data",
-            return_date=output_root / "return_date",
-            return_date_with_returns=output_root / "return_date_with_returns",
-            net_value_unique_date=net_value_dir,
-        ),
-        strategy=replace(cfg.strategy, module=strategy_module),
-        diagnostics=replace(cfg.diagnostics, enabled=True, multi_start_enabled=False),
-        transaction_cost=replace(cfg.transaction_cost, enable=False),
-    )
-    return SimpleNamespace(
-        cfg=cfg,
-        start_ts=time.time() - 1.0,
-        run_id="run_protocol_test",
-        output_root=output_root,
-        run_meta_dir=output_root / "run_meta",
-        tag_log_path=output_root / "logs" / "backtest_run_protocol_test.log",
-        logger=logging.getLogger("test_run_protocol_artifacts"),
-        raw_print=lambda *args: None,
-        warn_collector=None,
-        execution_policy=SimpleNamespace(
-            to_dict=lambda: {
-                "buy_timing": "next_open",
-                "sell_timing": "signal_close",
-                "shift_t1_sell": True,
-                "allow_intraday": False,
-            }
-        ),
-        strategy_spec=_strategy_spec(),
-        risk_cfg=_risk_cfg(),
-        meta=None,
-        diagnostic_report=None,
-        diagnostic_path=None,
-        event_logger=None,
-    )
+    assert resolve_run_meta_path() == Path("output") / "pipeline" / "run_meta" / "run-001.json"
 
 
 def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     ctx.universe_resolution = UniverseResolution(
         spec=UniverseSpec(
             kind="runtime_symbols",
@@ -133,8 +71,8 @@ def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path
             "transaction_cost": {"enable": False},
             "trade_constraints": {"require_next_bar": True},
         },
-        "strategy_meta": _strategy_spec().to_dict(),
-        "risk_control": _risk_cfg().to_dict(),
+        "strategy_meta": build_strategy_spec().to_dict(),
+        "risk_control": build_risk_control_spec().to_dict(),
         "execution_policy": ctx.execution_policy.to_dict(),
     }
 
@@ -154,6 +92,20 @@ def test_build_compiled_plan_freezes_strategy_universe_and_hashes(tmp_path: Path
     assert len(plan["compiled_plan_hash"]) == 64
 
 
+def test_build_compiled_plan_requires_resolved_universe(tmp_path: Path) -> None:
+    ctx = build_run_protocol_context(tmp_path)
+    ctx.universe_resolution = None
+    meta = {
+        "config": {"panel": {"source": "parquet"}},
+        "strategy_meta": build_strategy_spec().to_dict(),
+        "risk_control": build_risk_control_spec().to_dict(),
+        "execution_policy": ctx.execution_policy.to_dict(),
+    }
+
+    with pytest.raises(RuntimeError, match="resolved universe"):
+        build_compiled_plan(ctx, meta)
+
+
 def test_build_research_audit_combines_static_and_runtime_warnings(tmp_path: Path) -> None:
     strategy_path = tmp_path / "strategy.py"
     strategy_path.write_text(
@@ -169,7 +121,7 @@ def test_build_research_audit_combines_static_and_runtime_warnings(tmp_path: Pat
         ),
         encoding="utf-8",
     )
-    ctx = _ctx(tmp_path, strategy_file=strategy_path)
+    ctx = build_run_protocol_context(tmp_path, strategy_file=strategy_path)
     meta = {"git": {"dirty": True}}
 
     audit = build_research_audit(ctx, meta, result=None)
@@ -188,7 +140,7 @@ def test_build_research_audit_combines_static_and_runtime_warnings(tmp_path: Pat
 
 
 def test_build_research_audit_includes_strategy_contract_warnings(tmp_path: Path) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     meta = {"data_manifest": {"source": "unit"}}
 
     audit = build_research_audit(ctx, meta, result=None)
@@ -203,7 +155,7 @@ def test_build_research_audit_includes_strategy_contract_warnings(tmp_path: Path
 
 
 def test_build_research_audit_warns_on_universe_assumption_mismatch(tmp_path: Path) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     ctx.strategy_spec = StrategySpec(
         top_n=2,
         sort_spec=(("score", False),),
@@ -242,7 +194,7 @@ def test_completed_protocol_artifact_write_order_is_stable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     events: list[str] = []
     compiled_plan = {"compiled_plan_hash": "plan-hash"}
     audit_report = {
@@ -329,7 +281,7 @@ def test_completed_protocol_artifact_write_order_is_stable(
 
 
 def test_write_completed_metadata_writes_protocol_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     ctx.diagnostic_report = {
         "multi_start": {"robust_score": 0.2, "window_count": 2},
         "issues": [],
@@ -390,7 +342,7 @@ def test_inspect_run_artifacts_detects_compiled_plan_hash_mismatch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     result = SimpleNamespace(
         final_net_value=1.23,
         max_drawdown=0.1,
@@ -424,14 +376,20 @@ def test_completed_metadata_atomically_publishes_pending_run_generation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
     core_path.parent.mkdir(parents=True, exist_ok=True)
     core_path.write_text("trade_date,stock_code\n2024-01-02,300001.SZ\n", encoding="utf-8")
     stage_artifact_generation(
         ctx.output_root,
         ctx.run_id,
-        sources_from_output_paths(ctx.cfg, [core_path]),
+        (
+            ArtifactSource(
+                path=core_path,
+                relative_path="signal_data/merged_signals.csv",
+                catalog_key="decision_artifacts",
+            ),
+        ),
     )
     monkeypatch.setattr("app.run_protocol_artifacts.record_run_experiment", lambda *args, **kwargs: None)
 
@@ -477,14 +435,20 @@ def test_protocol_failure_aborts_pending_generation_without_switching_current(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx = _ctx(tmp_path)
+    ctx = build_run_protocol_context(tmp_path)
     core_path = ctx.cfg.paths.signal_data / "merged_signals.csv"
     core_path.parent.mkdir(parents=True, exist_ok=True)
     core_path.write_text("trade_date,stock_code\n", encoding="utf-8")
     stage_artifact_generation(
         ctx.output_root,
         ctx.run_id,
-        sources_from_output_paths(ctx.cfg, [core_path]),
+        (
+            ArtifactSource(
+                path=core_path,
+                relative_path="signal_data/merged_signals.csv",
+                catalog_key="decision_artifacts",
+            ),
+        ),
     )
     monkeypatch.setattr(
         "app.session_metadata.write_completed_run_protocol_artifacts",

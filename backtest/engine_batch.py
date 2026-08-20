@@ -10,9 +10,8 @@ from backtest.panel_native import (
     ColumnStore,
     PanelView,
     PricePanel,
-    apply_cross_section_transforms,
-    apply_market_features,
 )
+from strategies.market_features import apply_cross_section_transforms, apply_market_features
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
 from core.universe import UniverseResolution, build_config_universe_spec
@@ -29,7 +28,7 @@ from .engine_batch_support import (
 from .pipeline_result import BatchBacktestResult
 
 
-_PANEL_SOURCES = frozenset({"auto", "parquet", "summary_table"})
+_PANEL_SOURCES = frozenset({"parquet"})
 
 
 def panel_source_from_env(cfg=None) -> str:
@@ -38,20 +37,8 @@ def panel_source_from_env(cfg=None) -> str:
     return _impl(cfg)
 
 
-def summary_table_from_env(*, cfg=None) -> str:
-    from data.market_panel import summary_table_from_env as _impl
-
-    return _impl(cfg=cfg)
-
-
 def panel_path_from_env(*, cfg=None) -> str:
     from data.market_panel import panel_path_from_env as _impl
-
-    return _impl(cfg=cfg)
-
-
-def panel_batch_codes_from_env(*, cfg=None) -> int:
-    from data.market_panel import panel_batch_codes_from_env as _impl
 
     return _impl(cfg=cfg)
 
@@ -239,8 +226,7 @@ def run_backtest_all_stocks(
     source = panel_source_from_env(cfg)
     if source not in _PANEL_SOURCES:
         raise ConfigurationError(
-            "panel batch execution requires panel.source to be one of: "
-            "auto, parquet, summary_table"
+            "panel batch execution requires panel.source=parquet"
         )
 
     profile_timing = bool(getattr(cfg.run, "profile_timing", False))
@@ -272,8 +258,6 @@ def run_backtest_all_stocks(
         start_date=start_read,
         end_date=end_read,
         columns=getattr(ctx.spec, "price_columns", None),
-        table_name=summary_table_from_env(cfg=cfg),
-        batch_codes=panel_batch_codes_from_env(cfg=cfg),
         cfg=cfg,
     )
     _record_stage(
@@ -356,11 +340,9 @@ def run_backtest_all_stocks(
 
 __all__ = [
     "build_backtest_universe_df",
-    "panel_batch_codes_from_env",
     "panel_path_from_env",
     "panel_source_from_env",
     "preload_panel_ohlcv_result",
     "resolve_backtest_stock_codes",
     "run_backtest_all_stocks",
-    "summary_table_from_env",
 ]

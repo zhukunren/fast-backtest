@@ -71,6 +71,32 @@ def test_build_paths_resolves_output_dirs_from_data_root(tmp_path: Path, monkeyp
     assert cfg.trade_data == (cfg.data_root / "trades").resolve()
 
 
+def test_build_paths_defaults_to_pipeline_output_root(tmp_path: Path, monkeypatch) -> None:
+    for name in (
+        "DATA_ROOT",
+        "SIGNAL_DATA_DIR",
+        "STOCK_DATA_DIR",
+        "TRADE_DATA_DIR",
+        "RETURN_DATE_DIR",
+        "RETURN_DATE_WITH_RETURNS_DIR",
+        "NET_VALUE_UNIQUE_DATE_DIR",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = build_paths(_parser({"paths": {}}), repo_root=tmp_path)
+
+    assert cfg.signal_data == (tmp_path / "output" / "pipeline" / "signal_data").resolve()
+    assert cfg.stock_data == (tmp_path / "output" / "pipeline" / "stock_data").resolve()
+    assert cfg.trade_data == (tmp_path / "output" / "pipeline" / "trade_data").resolve()
+    assert cfg.return_date == (tmp_path / "output" / "pipeline" / "return_date").resolve()
+    assert cfg.return_date_with_returns == (
+        tmp_path / "output" / "pipeline" / "return_date_with_returns"
+    ).resolve()
+    assert cfg.net_value_unique_date == (
+        tmp_path / "output" / "pipeline" / "net_value_unique_date"
+    ).resolve()
+
+
 def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> None:
     monkeypatch.setenv("RUN_MODE", "signal")
     run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
@@ -210,7 +236,7 @@ def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeyp
     assert build_mysql(parser).allow_local_auth_fallback is True
 
 
-def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
+def test_build_tushare_prefers_explicit_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
     backtest_cfg = build_backtest(
@@ -229,7 +255,7 @@ def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) ->
         backtest=backtest_cfg,
     )
 
-    assert cfg.token == "token-from-alt-env"
+    assert cfg.token == "fallback-token"
     assert cfg.trade_cal_start == "20240115"
     assert cfg.trade_cal_end == "20240215"
 
@@ -248,10 +274,7 @@ def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
         )
     )
 
-    cfg = build_tushare(
-        _parser({"tushare": {"token": "fallback-token"}}),
-        backtest=backtest_cfg,
-    )
+    cfg = build_tushare(_parser({"tushare": {"token": ""}}), backtest=backtest_cfg)
 
     assert cfg.token == "token-from-primary-env"
 
@@ -274,7 +297,7 @@ def test_build_tushare_honors_custom_env_alias_names(monkeypatch) -> None:
         _parser(
             {
                 "tushare": {
-                    "token": "fallback-token",
+                    "token": "",
                     "token_env": "CUSTOM_TS_PRIMARY",
                     "token_env_alt": "CUSTOM_TS_SECONDARY",
                 }
@@ -297,35 +320,26 @@ def test_build_performance_honors_env_override(monkeypatch) -> None:
 
 
 def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
-    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
-    monkeypatch.setenv("PRICE_PANEL_TABLE", "stock_daily_all_test")
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "parquet")
     monkeypatch.setenv("PRICE_PANEL_PATH", "data/panel_cache/test_stock_daily")
-    monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
-    monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
     monkeypatch.setenv("PRICE_PANEL_INCOMPLETE_OHLCV_POLICY", "reject")
 
-    cfg = build_panel(_parser({"panel": {"source": "parquet", "table": "stock_daily_all"}}))
+    cfg = build_panel(_parser({"panel": {"source": "parquet"}}))
 
-    assert cfg.source == "summary_table"
-    assert cfg.table == "stock_daily_all_test"
+    assert cfg.source == "parquet"
     assert cfg.path == "data/panel_cache/test_stock_daily"
-    assert cfg.batch_codes == 500
-    assert cfg.read_workers == 4
     assert cfg.incomplete_ohlcv_policy == "reject"
 
 
 @pytest.mark.parametrize("source", ["off", "panel", "mysql"])
 def test_build_panel_rejects_removed_source_aliases(source: str) -> None:
-    with pytest.raises(ValueError, match="panel.source must be one of"):
+    with pytest.raises(ValueError, match="panel.source only supports parquet"):
         build_panel(_parser({"panel": {"source": source}}))
 
 
 def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "PRICE_PANEL_SOURCE" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_TABLE" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_PATH" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
-    assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
     assert "PRICE_PANEL_INCOMPLETE_OHLCV_POLICY" in TRACKED_CONFIG_ENV_KEYS
 
 

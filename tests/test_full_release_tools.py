@@ -49,7 +49,6 @@ def test_full_quality_gate_dry_run_contains_expected_steps() -> None:
     assert "llm_authoring_gate" in names
     assert "active_source_lint" in names
     assert "complexity_audit" in names
-    assert "strategy_snapshot_publication" in names
     assert "llm_authoring_gate" in names
     assert "web_backend_regressions" in names
     assert "offline_smoke" in names
@@ -63,7 +62,7 @@ def test_active_source_lint_excludes_web_runtime_data() -> None:
     assert "web/data" in config["tool"]["ruff"]["extend-exclude"]
 
 
-def test_full_quality_gate_ci_includes_complete_v1_and_type_check() -> None:
+def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="ci",
         dry_run=True,
@@ -75,21 +74,16 @@ def test_full_quality_gate_ci_includes_complete_v1_and_type_check() -> None:
 
     assert "full_v1_tests" in names
     assert "grouped_coverage_audit" in names
-    assert "strategy_snapshot_publication" in names
     assert "v1_progressive_type_check" in names
     assert "v1_contract_type_check" in names
-    assert "public_type_check" in names
     assert "tests" in full_v1["command"]
     assert "web/tests" in full_v1["command"]
     assert "--cov-config=config/coverage-v1.ini" in full_v1["command"]
-    assert "--cov=src/jshs" in full_v1["command"]
     assert "--cov=strategies" in full_v1["command"]
     assert "--cov=strategy_library" in full_v1["command"]
     assert "--cov-fail-under=75" in full_v1["command"]
     assert any(arg.startswith("--cov-report=json:") for arg in full_v1["command"])
     assert "web_backend_regressions" not in names
-    publication = next(step for step in payload["steps"] if step["name"] == "strategy_snapshot_publication")
-    assert publication["command"][-2:] == ["tools/publish_web_strategy_snapshots.py", "--check"]
     assert names.index("full_v1_tests") < names.index("grouped_coverage_audit")
     assert names.index("grouped_coverage_audit") < names.index("v1_progressive_type_check")
     assert names.index("v1_progressive_type_check") < names.index("v1_contract_type_check")
@@ -147,7 +141,7 @@ def test_full_quality_gate_topn_slice_is_opt_in_with_fixed_command() -> None:
     topn_json = Path(topn["command"][7])
     assert topn_json.name == "topn-slice.json"
     assert topn["command"][7].startswith("gate-tmp://")
-    assert names.index("public_type_check") < names.index("topn_slice")
+    assert names.index("v1_contract_type_check") < names.index("topn_slice")
     assert names.index("topn_slice") < names.index("web_frontend_dependency_audit")
     assert names.index("web_frontend_dependency_audit") < names.index("web_frontend_unit_tests")
 

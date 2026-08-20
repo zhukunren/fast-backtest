@@ -36,11 +36,8 @@ jobs:
       - name: Python lint
         run: >
           python -m ruff check
-          app backtest config core data integrations runtime_lifecycle
-          src strategies strategy_library tests tests_support tools trading web
-
-      - name: Public package type check
-        run: python -m mypy src/jshs
+          app backtest config core data runtime_lifecycle
+          strategies strategy_library tests tests_support tools trading web
 
       - name: Full release audit
         run: python tools/audit_full_release.py

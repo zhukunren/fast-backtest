@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from typing import Iterable
 
-from .catalog import infer_catalog_key
 from .generation import ArtifactGenerationError, ArtifactSource
 
 
@@ -31,22 +29,6 @@ def _relative_output_path(cfg, artifact_path: Path) -> str:
         raise ArtifactGenerationError(f"artifact source is outside configured output roots: {path}") from exc
 
 
-def sources_from_output_paths(cfg, paths: Iterable[Path]) -> tuple[ArtifactSource, ...]:
-    by_path: dict[str, ArtifactSource] = {}
-    for raw_path in paths:
-        path = Path(raw_path)
-        if not path.is_file():
-            continue
-        relative_path = _relative_output_path(cfg, path)
-        source = artifact_source_from_output_path(
-            cfg,
-            path,
-            catalog_key=infer_catalog_key(relative_path),
-        )
-        by_path[relative_path] = source
-    return tuple(by_path[key] for key in sorted(by_path, key=str.casefold))
-
-
 def artifact_source_from_output_path(
     cfg,
     path: Path,
@@ -63,4 +45,4 @@ def artifact_source_from_output_path(
     )
 
 
-__all__ = ["artifact_source_from_output_path", "sources_from_output_paths"]
+__all__ = ["artifact_source_from_output_path"]

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleDollarSign, ListChecks, ReceiptText } from '@lucide/vue'
+import { ChartNoAxesCombined, CircleDollarSign, ListChecks, ReceiptText } from '@lucide/vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailSectionHeader from './DetailSectionHeader.vue'
 import { useDetailPageContext } from '../detailPageContext'
@@ -14,7 +14,8 @@ const rulesSummary = computed(() => {
     (total, section) => total + section.groups.reduce((sectionTotal, group) => sectionTotal + group.items.length, 0),
     0,
   )
-  return sections.length ? `${groupCount} 组 · ${itemCount} 项条件` : '暂无可展示条件'
+  const indicatorText = context.investorIndicators.length ? ` · ${context.investorIndicators.length} 项指标` : ''
+  return sections.length ? `${groupCount} 组 · ${itemCount} 项条件${indicatorText}` : '暂无可展示条件'
 })
 
 const ruleOverviewCards = computed(() => context.investorConditionSections.map(section => ({
@@ -112,6 +113,58 @@ const ruleOverviewCards = computed(() => context.investorConditionSections.map(s
             </div>
           </article>
         </div>
+
+        <section
+          v-if="context.investorIndicators.length"
+          class="strategy-indicator-section"
+          aria-labelledby="strategy-indicators-title"
+        >
+          <header class="strategy-indicator-head">
+            <span class="strategy-indicator-icon" aria-hidden="true">
+              <ChartNoAxesCombined :size="18" />
+            </span>
+            <div>
+              <h3 id="strategy-indicators-title">指标说明</h3>
+              <p>这些指标用于判断市场环境、个股强弱和交易风险。</p>
+            </div>
+            <span class="strategy-indicator-count">{{ context.investorIndicators.length }} 项</span>
+          </header>
+
+          <div class="strategy-indicator-grid">
+            <article v-for="indicator in context.investorIndicators" :key="indicator.name" class="strategy-indicator-card">
+              <header>
+                <h4>{{ indicator.name }}</h4>
+                <p v-if="indicator.purpose">{{ indicator.purpose }}</p>
+              </header>
+
+              <dl class="strategy-indicator-facts">
+                <div v-if="indicator.formula.length">
+                  <dt>计算方式</dt>
+                  <dd>
+                    <code v-for="line in indicator.formula" :key="line">{{ line }}</code>
+                  </dd>
+                </div>
+                <div v-if="indicator.variables.length">
+                  <dt>变量口径</dt>
+                  <dd><span v-for="line in indicator.variables" :key="line">{{ line }}</span></dd>
+                </div>
+                <div v-if="indicator.parameters.length">
+                  <dt>参数范围</dt>
+                  <dd><span v-for="line in indicator.parameters" :key="line">{{ line }}</span></dd>
+                </div>
+              </dl>
+
+              <div v-if="indicator.usage.length" class="strategy-indicator-list">
+                <strong>在规则中的作用</strong>
+                <ul><li v-for="line in indicator.usage" :key="line">{{ line }}</li></ul>
+              </div>
+              <div v-if="indicator.notes.length" class="strategy-indicator-list is-note">
+                <strong>阅读提示</strong>
+                <ul><li v-for="line in indicator.notes" :key="line">{{ line }}</li></ul>
+              </div>
+            </article>
+          </div>
+        </section>
       </div>
     </CollapsiblePanel>
 

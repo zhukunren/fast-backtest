@@ -110,35 +110,6 @@ body {
   gap: 24px;
 }
 
-.strategy-index-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding-bottom: 4px;
-}
-
-.strategy-index-head h1 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 30px;
-  font-weight: 720;
-  line-height: 1.2;
-  letter-spacing: 0;
-}
-
-.strategy-index-count {
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.strategy-index-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
 .catalog-run-all,
 .library-run-button,
 .dialog-primary,
@@ -171,41 +142,6 @@ body {
 .dialog-secondary:disabled {
   cursor: not-allowed;
   opacity: 0.52;
-}
-
-.strategy-filter {
-  display: grid;
-  grid-template-columns: minmax(240px, 1.5fr) repeat(3, minmax(150px, 0.5fr));
-  gap: 10px;
-  padding: 14px 0 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-.strategy-filter label,
-.strategy-filter input,
-.strategy-filter select {
-  min-width: 0;
-  width: 100%;
-}
-
-.strategy-filter input,
-.strategy-filter select {
-  height: 42px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  outline: none;
-  background: var(--surface);
-  color: var(--ink);
-  padding: 0 12px;
-  font: inherit;
-  font-size: 14px;
-  letter-spacing: 0;
-}
-
-.strategy-filter input:focus,
-.strategy-filter select:focus {
-  border-color: var(--accent);
-  box-shadow: var(--ui-focus-shadow);
 }
 
 .catalog-run-status {
@@ -254,76 +190,6 @@ body {
   transition: width 240ms ease;
 }
 
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.library-card {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(18, 26, 39, 0.04);
-  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
-}
-
-.library-card:hover {
-  border-color: #b8c2cf;
-  box-shadow: 0 8px 22px rgba(18, 26, 39, 0.08);
-  transform: translateY(-2px);
-}
-
-.library-card-link {
-  display: grid;
-  grid-template-rows: auto auto 76px auto;
-  color: inherit;
-}
-
-.library-card-link:focus-visible {
-  outline: 3px solid rgba(36, 87, 167, 0.25);
-  outline-offset: -3px;
-}
-
-.library-card-head {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 18px 8px;
-}
-
-.library-card-title {
-  min-width: 0;
-}
-
-.library-card-title h2 {
-  margin: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 720;
-  line-height: 1.35;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-card-title > span {
-  display: block;
-  margin-top: 4px;
-  overflow: hidden;
-  color: var(--ink-faint);
-  font: 11px/1.4 Consolas, "Cascadia Mono", monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .library-status {
   flex: 0 0 auto;
   padding: 4px 7px;
@@ -349,119 +215,6 @@ body {
   color: var(--accent);
 }
 
-.library-tags {
-  display: flex;
-  min-height: 28px;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 18px;
-}
-
-.library-tags span {
-  color: var(--ink-soft);
-  font-size: 11px;
-}
-
-.library-tags span + span::before {
-  content: "·";
-  margin-right: 6px;
-  color: #b1b8c3;
-}
-
-.library-sparkline {
-  display: grid;
-  height: 76px;
-  place-items: center;
-  padding: 14px 18px 10px;
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.library-sparkline svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.library-sparkline line {
-  stroke: #e2e6eb;
-  stroke-width: 0.7;
-}
-
-.library-sparkline polyline {
-  fill: none;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.library-sparkline polyline.is-positive {
-  stroke: var(--positive);
-}
-
-.library-sparkline polyline.is-negative {
-  stroke: var(--negative);
-}
-
-.library-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  padding: 14px 18px;
-  border-top: 1px solid #edf0f3;
-}
-
-.library-metrics > div {
-  min-width: 0;
-}
-
-.library-metrics > div + div {
-  padding-left: 12px;
-  border-left: 1px solid #edf0f3;
-}
-
-.library-metrics dt {
-  color: var(--ink-faint);
-  font-size: 11px;
-}
-
-.library-metrics dd {
-  margin: 5px 0 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 720;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.metric-positive {
-  color: var(--positive) !important;
-}
-
-.metric-negative {
-  color: var(--negative) !important;
-}
-
-.library-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
-  border-top: 1px solid #edf0f3;
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.library-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .library-run-button {
   min-height: 30px;
   border: 1px solid var(--line-strong);
@@ -485,18 +238,6 @@ body {
 .library-result-link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.page-feedback {
-  display: grid;
-  min-height: 240px;
-  place-items: center;
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-
-.page-feedback-error {
-  color: var(--negative);
 }
 
 .backtest-dialog-backdrop {
@@ -619,16 +360,6 @@ body {
   color: var(--accent);
 }
 
-@media (max-width: 1040px) {
-  .library-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .strategy-filter {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 680px) {
   .site-header {
     min-height: 54px;
@@ -644,40 +375,9 @@ body {
     gap: 18px;
   }
 
-  .strategy-index-head h1 {
-    font-size: 26px;
-  }
-
-  .strategy-index-actions {
-    gap: 10px;
-  }
-
-  .strategy-index-count {
-    display: none;
-  }
-
   .catalog-run-status {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
-  }
-
-  .library-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .strategy-filter {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding-top: 8px;
-  }
-
-  .strategy-filter .strategy-search,
-  .strategy-filter label:last-child {
-    grid-column: 1 / -1;
-  }
-
-  .library-card-link {
-    grid-template-rows: auto auto 68px auto;
   }
 
   .backtest-dialog-backdrop {

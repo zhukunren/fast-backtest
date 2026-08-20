@@ -138,15 +138,18 @@ def collect_gated_python_files(root: Path, *, active_roots: Iterable[str]) -> li
     except (OSError, subprocess.SubprocessError):
         paths = list(root.rglob("*.py"))
 
-    return sorted(
-        (
-            path
-            for path in paths
-            if path.is_file()
-            and is_gated_python_path(path.resolve().relative_to(root.resolve()), active_roots=active_roots)
-        ),
-        key=lambda path: path.resolve().relative_to(root.resolve()).as_posix().casefold(),
-    )
+    root_resolved = root.resolve()
+    collected: list[tuple[str, Path]] = []
+    for path in paths:
+        try:
+            if not path.is_file():
+                continue
+            relative = path.resolve().relative_to(root_resolved)
+        except (OSError, ValueError):
+            continue
+        if is_gated_python_path(relative, active_roots=active_roots):
+            collected.append((relative.as_posix().casefold(), path))
+    return [path for _, path in sorted(collected, key=lambda item: item[0])]
 
 
 def scope_policy() -> dict[str, object]:

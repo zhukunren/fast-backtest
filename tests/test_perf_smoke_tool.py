@@ -17,6 +17,14 @@ import tools.perf_smoke as perf_smoke
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _isolate_shared_temp_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("JSHS_TMP_ROOT", str(tmp_path / "shared_tmp"))
+
+
 def _temp_test_dir(tmp_path: Path) -> Path:
     path = tmp_path / "perf_smoke"
     path.mkdir(parents=True, exist_ok=False)
@@ -126,9 +134,9 @@ def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch, tmp_path: Pa
         )
 
         assert rc == 0
-        assert seen["profile_path"].parent == tmp_path / "perf_tmp_override"
-        assert seen["fixture_path"].parent == tmp_path / "perf_tmp_override"
-        assert seen["fixture_path"].name.startswith("offline_smoke_")
+        assert seen["profile_path"].parent.parent == tmp_path / "perf_tmp_override"
+        assert seen["fixture_path"].parent == seen["profile_path"].parent
+        assert seen["fixture_path"].name == "offline_smoke"
         out_files = sorted((tmp_path / "perf_output_override").glob("perf_smoke_*.json"))
         assert out_files
     finally:

@@ -19,7 +19,7 @@ Git 保存实施过程。本文不维护 owner、状态流水、commit SHA、证
 
 ## 1. 固定产品面与已知起点
 
-`web/strategy_publication_manifest.json` 当前只有以下 7 个正式条目。本轮不得把其他 Web 目录加入 manifest。
+当时的 Web snapshot 清单只有以下 7 个正式条目；该中间发布层已在后续 canonical 直引改造中删除。
 
 | 产品 | 当前 panel hook | 本轮动作 |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ CLOSED = DONE | PARTIAL_COMPLETE | STOPPED_SCOPE_BLOCKER
 - 新 release controller、snapshot、journal、CAS pointer、rollback state machine 和生产部署；
 - 新 audit、gate、probe、evidence、validator、baseline、benchmark 或状态工具；
 - 384/500/5511、formal perf、配对 RSS/USS、coverage、全仓 Mypy/Ruff、tag/clone 和 full gate；
-- `core/` owner 搬迁、`projects/engine_v2/`、`projects/engine_v3/`、`src/jshs/`。
+- `core/` owner 搬迁、`projects/engine_v2/`、`projects/engine_v3/`，以及已删除的旧公共包目录。
 
 ## 4. 防扩边与预算规则
 
@@ -253,11 +253,11 @@ S3 的产品默认切换只在本阶段聚焦测试通过后生效。若一次�
   `backtest/orchestration/signal_pipeline.py` 及其直接聚焦测试；
 - 第 6 节列出的四个 canonical strategy source，以及三个已有 hook source 的直接缺陷；
 - 当前 7 项的 `web/strategy_library/<name>/config.ini`/snapshot；
-- `web/strategy_publication_manifest.json`、现有 publication/catalog/runtime/cache generation 的直接消费者；
+- 当时 publication/catalog/runtime/cache generation 的直接消费者；publication 层现已删除；
 - 一个参数化产品 panel 合同测试文件；
 - 完成后的当前事实和索引文档。
 
-禁止新增 runtime 模块、兼容 wrapper、工具脚本、状态文件或第二个测试框架。现有 snapshot publication 工具
+禁止新增 runtime 模块、兼容 wrapper、工具脚本、状态文件或第二个测试框架。当时的 snapshot 发布工具
 可以执行，但不得在本轮修改或复制。
 
 ### 7.2 阶段验证
@@ -273,7 +273,7 @@ S2 只运行新增/更新的产品参数化合同测试，以及直接受影响�
 S3 只运行：
 
 ```powershell
-python -m pytest tests/test_engine_batch_characterization.py tests/test_strategy_snapshot_publication.py web/tests/test_strategy_library_catalog.py web/tests/test_cache_generation.py -q
+python -m pytest tests/test_engine_batch_characterization.py web/tests/test_strategy_library_catalog.py web/tests/test_cache_generation.py -q
 ```
 
 已通过的阶段命令不在 S4 重跑。

@@ -10,7 +10,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_RELEASE_FILE_BYTES = 5_000_000
-GENERATED_BUILD_PREFIXES = ("dist", "dist_public", "src/jshs.egg-info")
+GENERATED_BUILD_PREFIXES = ("dist", "dist_public")
 
 REQUIRED_FILES = (
     "README.md",
@@ -208,11 +208,11 @@ def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
     offenders = [
         path.as_posix()
         for path in tracked
-        if (root / path).exists()
-        and any(
+        if any(
             path.as_posix() == prefix or path.as_posix().startswith(f"{prefix}/")
             for prefix in GENERATED_BUILD_PREFIXES
         )
+        and (root / path).exists()
     ]
     return [f"tracked generated build artifact: {path}" for path in sorted(offenders, key=str.casefold)]
 
@@ -220,9 +220,16 @@ def check_tracked_build_artifacts(root: Path = ROOT) -> list[str]:
 def collect_candidate_files(root: Path = ROOT) -> list[Path]:
     raw_paths = _git_candidate_paths(root)
     if raw_paths is None:
-        raw_paths = [path.relative_to(root) for path in root.rglob("*") if path.is_file()]
-    files = [root / path for path in raw_paths if not _is_excluded(path) and (root / path).is_file()]
+        raw_paths = [path.relative_to(root) for path in root.rglob("*") if _is_file(path)]
+    files = [root / path for path in raw_paths if not _is_excluded(path) and _is_file(root / path)]
     return sorted(files, key=lambda path: str(path.relative_to(root)).casefold())
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
 
 
 def check_required_files(root: Path = ROOT) -> list[str]:
@@ -248,7 +255,15 @@ def check_default_strategy(root: Path = ROOT) -> list[str]:
 def check_file(root: Path, path: Path) -> list[str]:
     relative = path.relative_to(root).as_posix()
     failures: list[str] = []
-    size = path.stat().st_size
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        return [
+            f"{relative}: unable to inspect full release candidate "
+            f"({type(exc).__name__})"
+        ]
     if size > MAX_RELEASE_FILE_BYTES:
         failures.append(f"{relative}: file too large for full release candidate ({size} bytes)")
     if path.suffix.lower() in BINARY_SUFFIXES:
@@ -257,7 +272,16 @@ def check_file(root: Path, path: Path) -> list[str]:
         return failures
     if relative in TEXT_SCAN_ALLOWLIST:
         return failures
-    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        failures.append(
+            f"{relative}: unable to read full release candidate "
+            f"({type(exc).__name__})"
+        )
+        return failures
     failures.extend(check_text(text, relative))
     return failures
 
@@ -304,6 +328,10 @@ def _is_excluded(relative: Path) -> bool:
     normalized = relative.as_posix()
     if normalized == ".coverage" or normalized.startswith(".coverage."):
         return True
+    if len(relative.parts) >= 2 and relative.parts[0].casefold() == "web":
+        runtime_root = relative.parts[1].casefold()
+        if runtime_root.startswith((".pytest_tmp", ".codex_tmp")):
+            return True
     if any(normalized == prefix or normalized.startswith(f"{prefix}/") for prefix in EXCLUDED_PREFIXES):
         return True
     return any(part in EXCLUDED_PARTS for part in relative.parts)

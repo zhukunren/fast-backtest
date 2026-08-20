@@ -13,7 +13,7 @@ Passing these stages reproduces the released evaluator and evidence checks. It d
 
 ## Release prerequisites
 
-Do not begin from the `jshs` 0.1.0a1 wheel. Obtain the evaluated V1 research snapshot identified by all of the following:
+Do not begin from a retired or partial package. Obtain the evaluated V1 research snapshot identified by all of the following:
 
 - the public repository recorded in manuscript metadata C2;
 - the immutable release tag cited by the article;
@@ -29,7 +29,7 @@ Record the repository URL, tag, DOI, resolved commit, retrieval date, operating 
 
 Start from a fresh checkout or DOI archive. Confirm that the checkout is clean and that the tag resolves to the expected commit. Review `LICENSE`, `THIRD_PARTY_NOTICES.md`, `snapshot_manifest.json`, and the licensed-data declaration before installing dependencies.
 
-The manifest must declare the artifact as the evaluated V1 runtime and paper evidence, not the alpha wheel. It must state that the vendor market panel is not redistributed. Do not add data or run tools inside this checkout until the initial manifest audit has passed.
+The manifest must declare the artifact as the evaluated V1 runtime and paper evidence, not a package subset. It must state that the vendor market panel is not redistributed. Do not add data or run tools inside this checkout until the initial manifest audit has passed.
 
 ## Stage 2: cache-disabled offline verification
 

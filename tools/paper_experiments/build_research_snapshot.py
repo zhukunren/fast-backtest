@@ -15,7 +15,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 ROOT_NATIVE = str(ROOT)
 ROOT_POSIX = ROOT.as_posix()
-DEFAULT_TARGET = ROOT / "output" / "paper_experiments" / "research_snapshot_v1_candidate"
 SNAPSHOT_SCHEMA_VERSION = 1
 SNAPSHOT_DATE = "2026-08-17"
 SOURCE_BASE_COMMIT = "32853ad1b383aff927ab5335473770a9aefb3dce"
@@ -28,7 +27,6 @@ RUNTIME_DIRS = (
     "config",
     "core",
     "data",
-    "integrations",
     "runtime_lifecycle",
     "strategies",
     "trading",
@@ -621,8 +619,9 @@ without that session log.
   figures, highlights, submission checklist, and the source reproduction
   protocol exported as root `REPRODUCING.md`.
 
-The `jshs` alpha wheel is not this artifact. The paper evaluates this larger V1
-source surface and must cite the immutable release of this snapshot instead.
+The former standalone alpha package has been retired. The paper evaluates this
+complete V1 workspace, which is the sole software artifact and must be cited by
+the immutable release of this snapshot.
 """
     (target / "README.md").write_text(text, encoding="utf-8", newline="\n")
 
@@ -805,7 +804,7 @@ def build_snapshot(target: Path) -> dict[str, Any]:
                 "archive that exact tagged snapshot and cite its DOI",
             ],
         },
-        "software_artifact_boundary": "evaluated V1 runtime and paper evidence; not the jshs alpha wheel",
+        "software_artifact_boundary": "evaluated V1 runtime and paper evidence; complete workspace only",
         "licensed_data": {
             "panel_manifest": PANEL_MANIFEST,
             "panel_sha256": "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e",
@@ -843,7 +842,12 @@ def build_snapshot(target: Path) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", type=Path, default=DEFAULT_TARGET)
+    parser.add_argument(
+        "--target",
+        type=Path,
+        required=True,
+        help="Required snapshot directory; no implicit output/paper_experiments path is used.",
+    )
     args = parser.parse_args()
     manifest = build_snapshot(args.target)
     target = args.target.resolve()

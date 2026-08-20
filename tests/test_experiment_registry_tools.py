@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from integrations.agent_runtime import memory_store
+from core import experiment_registry as memory_store
 from tools.compare_experiments import compare_experiments
 from tools.list_experiments import list_experiments
 
@@ -117,4 +117,3 @@ def test_list_and_compare_experiment_registry_records(tmp_path: Path) -> None:
     assert compared["winner"] == "candidate"
     assert compared["same_strategy_spec"] is True
     assert compared["same_compiled_plan"] is False
-

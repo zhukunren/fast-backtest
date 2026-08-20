@@ -1,6 +1,4 @@
-"""
-Panel price reader backed by the all-stock summary table.
-"""
+"""Parquet-backed price panel reader used by the runtime."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,13 +7,12 @@ import os
 from pathlib import Path
 import time
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataSourceError, DataValidationError, PriceDataError
+from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 from core.invariants import PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR
 from .incomplete_ohlcv import (
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
@@ -25,22 +22,14 @@ from .incomplete_ohlcv import (
     normalize_incomplete_ohlcv_policy,
 )
 from .local_source import _coerce_trade_date_series
-from .mysql_support import _get_mysql_engine, _quote_sql_identifier
+from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
 ConfigLoader = Callable[[], object]
 
-DEFAULT_SUMMARY_TABLE = "stock_daily_all"
-DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily"
-PANEL_SOURCE_SUMMARY_TABLE = "summary_table"
+DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily.parquet"
 PANEL_SOURCE_PARQUET = "parquet"
-PANEL_SOURCE_AUTO = "auto"
-_PANEL_SOURCE_ALIASES = {
-    "summary_table": PANEL_SOURCE_SUMMARY_TABLE,
-    "parquet": PANEL_SOURCE_PARQUET,
-    "auto": PANEL_SOURCE_AUTO,
-}
 
 _BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
 _PARQUET_FILTERED_ATTR = "_codex_parquet_filter_applied"
@@ -50,12 +39,6 @@ _PARQUET_FILTERED_ATTR = "_codex_parquet_filter_applied"
 class PanelPreloadResult:
     panel: pd.DataFrame
     frames_by_stock: dict[str, pd.DataFrame]
-    stage_timings_sec: dict[str, float] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PanelNativePreloadResult:
-    price_panel: object
     stage_timings_sec: dict[str, float] | None = None
 
 
@@ -71,19 +54,9 @@ def panel_source_from_env(cfg=None) -> str:
         raw = str(os.environ.get("PRICE_PANEL_SOURCE") or "parquet").strip().lower()
     if not raw:
         raw = PANEL_SOURCE_PARQUET
-    try:
-        return _PANEL_SOURCE_ALIASES[raw]
-    except KeyError:
-        raise DataValidationError(
-            "PRICE_PANEL_SOURCE must be one of: auto, parquet, summary_table"
-        ) from None
-
-
-def summary_table_from_env(default: str = DEFAULT_SUMMARY_TABLE, cfg=None) -> str:
-    panel = _cfg_panel(cfg)
-    if panel is not None and hasattr(panel, "table"):
-        return str(getattr(panel, "table", "") or default).strip() or default
-    return str(os.environ.get("PRICE_PANEL_TABLE") or default).strip() or default
+    if raw != PANEL_SOURCE_PARQUET:
+        raise DataValidationError("PRICE_PANEL_SOURCE only supports parquet")
+    return PANEL_SOURCE_PARQUET
 
 
 def panel_path_from_env(default: str = DEFAULT_PANEL_PARQUET_PATH, cfg=None) -> str:
@@ -91,32 +64,6 @@ def panel_path_from_env(default: str = DEFAULT_PANEL_PARQUET_PATH, cfg=None) -> 
     if panel is not None and hasattr(panel, "path"):
         return str(getattr(panel, "path", "") or default).strip() or default
     return str(os.environ.get("PRICE_PANEL_PATH") or default).strip() or default
-
-
-def panel_batch_codes_from_env(default: int = 0, cfg=None) -> int:
-    panel = _cfg_panel(cfg)
-    if panel is not None and hasattr(panel, "batch_codes"):
-        return max(0, int(getattr(panel, "batch_codes", default) or 0))
-    raw = str(os.environ.get("PRICE_PANEL_BATCH_CODES") or "").strip()
-    if not raw:
-        return int(default)
-    try:
-        return max(0, int(raw))
-    except ValueError:
-        raise DataValidationError(f"PRICE_PANEL_BATCH_CODES 无法解析为整数: {raw!r}") from None
-
-
-def panel_read_workers_from_env(default: int = 1, cfg=None) -> int:
-    panel = _cfg_panel(cfg)
-    if panel is not None and hasattr(panel, "read_workers"):
-        return max(1, int(getattr(panel, "read_workers", default) or default))
-    raw = str(os.environ.get("PRICE_PANEL_READ_WORKERS") or "").strip()
-    if not raw:
-        return max(1, int(default))
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        raise DataValidationError(f"PRICE_PANEL_READ_WORKERS 无法解析为整数: {raw!r}") from None
 
 
 def panel_incomplete_ohlcv_policy_from_env(
@@ -171,90 +118,6 @@ def _normalize_requested_columns(columns: Iterable[str] | None) -> list[str]:
         seen.add(key)
         out.append(name)
     return out
-
-
-def _chunk_codes(codes: list[str], batch_size: int) -> Iterable[list[str]]:
-    if batch_size <= 0:
-        yield codes
-        return
-    for idx in range(0, len(codes), batch_size):
-        yield codes[idx:idx + batch_size]
-
-
-def _build_panel_query(
-    *,
-    table_name: str,
-    columns: list[str],
-    has_volume: bool,
-    start_date: Optional[str],
-    end_date: Optional[str],
-) -> tuple[str, dict[str, object]]:
-    table_ident = _quote_sql_identifier(table_name, kind="table")
-    select_exprs: list[str] = []
-    for col in columns:
-        col_ident = _quote_sql_identifier(col, kind="column")
-        if col == "volume" and not has_volume:
-            select_exprs.append(f"`vol` AS {col_ident}")
-            continue
-        select_exprs.append(col_ident)
-
-    where = ["`stock_code` IN :stock_codes"]
-    params: dict[str, object] = {}
-    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-    if start_ts is not None:
-        where.append("`trade_date` >= :start_date")
-        params["start_date"] = start_ts.strftime("%Y%m%d")
-    if end_ts is not None:
-        where.append("`trade_date` < :end_excl")
-        params["end_excl"] = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
-
-    query = (
-        f"SELECT {', '.join(select_exprs)} "
-        f"FROM {table_ident} "
-        f"WHERE {' AND '.join(where)} "
-        f"ORDER BY `stock_code`, `trade_date`"
-    )
-    return query, params
-
-
-def _table_columns(engine, *, db_name: str, table_name: str) -> set[str]:
-    from sqlalchemy import text
-
-    query = text(
-        """
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema = :db_name
-          AND table_name = :table_name
-        """
-    )
-    with engine.connect() as conn:
-        rows = conn.execute(query, {"db_name": db_name, "table_name": table_name}).fetchall()
-    return {str(row[0]).lower() for row in rows}
-
-
-def _available_panel_columns(
-    *,
-    requested_columns: list[str],
-    table_columns: set[str],
-) -> tuple[list[str], bool]:
-    has_volume = "volume" in table_columns
-    has_vol = "vol" in table_columns
-    out: list[str] = []
-    missing: list[str] = []
-    for col in requested_columns:
-        key = col.lower()
-        if key in table_columns:
-            out.append(col)
-            continue
-        if key == "volume" and has_vol:
-            out.append(col)
-            continue
-        missing.append(col)
-    if missing:
-        raise DataValidationError(f"summary table 缺少请求列: {missing}")
-    return out, has_volume
 
 
 def _stock_date_keys_are_sorted_unique(df: pd.DataFrame) -> bool:
@@ -366,91 +229,22 @@ def _normalize_panel_frame(
     return attach_incomplete_ohlcv_diagnostic(out, diagnostic)
 
 
-def read_price_panel_from_summary_table(
-    stock_codes: Iterable[str],
-    *,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-    columns: Iterable[str] | None = None,
-    table_name: str | None = None,
-    batch_codes: int | None = None,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-) -> pd.DataFrame:
-    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    db_name = str(getattr(cfg.mysql, "stock_db", "") or "").strip()
-    if not db_name:
-        raise DataSourceError("mysql.stock_db 为空，无法读取 summary table panel")
-
-    codes = _clean_stock_codes(stock_codes)
-    if not codes:
-        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
-
-    table = table_name or summary_table_from_env(cfg=cfg)
-    _quote_sql_identifier(table, kind="table")
-    requested = _normalize_requested_columns(columns)
-    batch_size = panel_batch_codes_from_env(cfg=cfg) if batch_codes is None else max(0, int(batch_codes))
-
-    engine = _get_mysql_engine(db_name, cfg=cfg)
-    table_cols = _table_columns(engine, db_name=db_name, table_name=table)
-    if not table_cols:
-        raise PriceDataError(f"summary table 不存在或没有列: {db_name}.{table}")
-    query_cols, has_volume = _available_panel_columns(requested_columns=requested, table_columns=table_cols)
-    query, base_params = _build_panel_query(
-        table_name=table,
-        columns=query_cols,
-        has_volume=has_volume,
-        start_date=start_date,
-        end_date=end_date,
-    )
-
-    from sqlalchemy import bindparam, text
-
-    stmt = text(query).bindparams(bindparam("stock_codes", expanding=True))
-    chunks = list(_chunk_codes(codes, batch_size))
-    read_workers = panel_read_workers_from_env(cfg=cfg)
-    if batch_size <= 0 or len(chunks) <= 1:
-        read_workers = 1
-
-    def _read_chunk(chunk: list[str]) -> pd.DataFrame:
-        params = dict(base_params)
-        params["stock_codes"] = chunk
-        return pd.read_sql(stmt, con=engine, params=params)
-
-    frames: list[pd.DataFrame] = []
-    if read_workers <= 1:
-        for chunk in chunks:
-            frame = _read_chunk(chunk)
-            if not frame.empty:
-                frames.append(frame)
-    else:
-        with ThreadPoolExecutor(max_workers=read_workers) as pool:
-            futures = [pool.submit(_read_chunk, chunk) for chunk in chunks]
-            for fut in as_completed(futures):
-                frame = fut.result()
-                if not frame.empty:
-                    frames.append(frame)
-
-    if not frames:
-        return pd.DataFrame(columns=query_cols)
-    return _normalize_panel_frame(
-        pd.concat(frames, ignore_index=True),
-        copy_frame=False,
-        incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg),
-    )
-
-
 def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
     raw = str(raw_path or panel_path_from_env(cfg=cfg)).strip()
     path = Path(raw)
-    if path.is_absolute():
-        return path
-    repo_root = getattr(cfg, "repo_root", None)
-    if repo_root is None:
-        paths = getattr(cfg, "paths", None)
-        repo_root = getattr(paths, "repo_root", None)
-    base = Path(repo_root) if repo_root is not None else Path.cwd()
-    return (base / path).resolve()
+    if not path.is_absolute():
+        repo_root = getattr(cfg, "repo_root", None)
+        if repo_root is None:
+            paths = getattr(cfg, "paths", None)
+            repo_root = getattr(paths, "repo_root", None)
+        base = Path(repo_root) if repo_root is not None else Path.cwd()
+        path = base / path
+    resolved = path.resolve()
+    if resolved.is_dir() and (resolved / "current.json").is_file():
+        from core.panel_snapshot import resolve_panel_snapshot
+
+        return resolve_panel_snapshot(resolved).panel_path
+    return resolved
 
 
 def _panel_manifest_path(panel_path: Path) -> Path:
@@ -781,63 +575,22 @@ def read_price_panel(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     columns: Iterable[str] | None = None,
-    table_name: str | None = None,
     path: str | os.PathLike[str] | None = None,
-    batch_codes: int | None = None,
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    if source is None:
-        panel_source = panel_source_from_env(cfg)
-    else:
-        raw_source = str(source).strip().lower()
-        try:
-            panel_source = _PANEL_SOURCE_ALIASES[raw_source]
-        except KeyError:
-            raise DataValidationError(
-                "panel source must be one of: auto, parquet, summary_table"
-            ) from None
-    if panel_source == PANEL_SOURCE_PARQUET:
-        return read_price_panel_from_parquet(
-            stock_codes,
-            start_date=start_date,
-            end_date=end_date,
-            columns=columns,
-            path=path,
-            cfg=cfg,
-        )
-    if panel_source == PANEL_SOURCE_AUTO:
-        panel_path = _resolve_panel_path(path, cfg=cfg)
-        if panel_path.exists():
-            return read_price_panel_from_parquet(
-                stock_codes,
-                start_date=start_date,
-                end_date=end_date,
-                columns=columns,
-                path=panel_path,
-                cfg=cfg,
-            )
-        return read_price_panel_from_summary_table(
-            stock_codes,
-            start_date=start_date,
-            end_date=end_date,
-            columns=columns,
-            table_name=table_name,
-            batch_codes=batch_codes,
-            cfg=cfg,
-        )
-    if panel_source == PANEL_SOURCE_SUMMARY_TABLE:
-        return read_price_panel_from_summary_table(
-            stock_codes,
-            start_date=start_date,
-            end_date=end_date,
-            columns=columns,
-            table_name=table_name,
-            batch_codes=batch_codes,
-            cfg=cfg,
-        )
-    raise DataSourceError(f"无法读取 panel source: {panel_source}")
+    panel_source = panel_source_from_env(cfg) if source is None else str(source).strip().lower()
+    if panel_source != PANEL_SOURCE_PARQUET:
+        raise DataValidationError("panel source only supports parquet")
+    return read_price_panel_from_parquet(
+        stock_codes,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+        path=path,
+        cfg=cfg,
+    )
 
 
 def split_panel_by_stock(panel: pd.DataFrame, *, assume_normalized: bool = False) -> dict[str, pd.DataFrame]:
@@ -862,8 +615,6 @@ def preload_panel_ohlcv_result(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     columns: Iterable[str] | None = None,
-    table_name: str | None = None,
-    batch_codes: int | None = None,
     split_frames: bool = True,
     cfg,
     config_loader: ConfigLoader | None = None,
@@ -875,8 +626,6 @@ def preload_panel_ohlcv_result(
         start_date=start_date,
         end_date=end_date,
         columns=columns,
-        table_name=table_name,
-        batch_codes=batch_codes,
         cfg=cfg,
         config_loader=config_loader,
     )
@@ -894,49 +643,12 @@ def preload_panel_ohlcv_result(
     return PanelPreloadResult(panel=panel, frames_by_stock=frames, stage_timings_sec=timings)
 
 
-def preload_price_panel_result(
-    stock_codes: Iterable[str],
-    *,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-    columns: Iterable[str] | None = None,
-    table_name: str | None = None,
-    batch_codes: int | None = None,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-) -> PanelNativePreloadResult:
-    from backtest.panel_native import PricePanel
-
-    timings: dict[str, float] = {}
-    started = time.perf_counter()
-    frame = read_price_panel(
-        stock_codes,
-        start_date=start_date,
-        end_date=end_date,
-        columns=columns,
-        table_name=table_name,
-        batch_codes=batch_codes,
-        cfg=cfg,
-        config_loader=config_loader,
-    )
-    timings["panel_read_price_panel"] = time.perf_counter() - started
-    started = time.perf_counter()
-    price_panel = PricePanel.from_frame(frame)
-    timings["panel_seal"] = time.perf_counter() - started
-    return PanelNativePreloadResult(
-        price_panel=price_panel,
-        stage_timings_sec=timings,
-    )
-
-
 def preload_panel_ohlcv_frames(
     stock_codes: Iterable[str],
     *,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     columns: Iterable[str] | None = None,
-    table_name: str | None = None,
-    batch_codes: int | None = None,
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, pd.DataFrame]:
@@ -945,8 +657,6 @@ def preload_panel_ohlcv_frames(
         start_date=start_date,
         end_date=end_date,
         columns=columns,
-        table_name=table_name,
-        batch_codes=batch_codes,
         split_frames=True,
         cfg=cfg,
         config_loader=config_loader,
@@ -954,24 +664,15 @@ def preload_panel_ohlcv_frames(
 
 
 __all__ = [
-    "DEFAULT_SUMMARY_TABLE",
     "DEFAULT_PANEL_PARQUET_PATH",
-    "PANEL_SOURCE_AUTO",
     "PANEL_SOURCE_PARQUET",
-    "PANEL_SOURCE_SUMMARY_TABLE",
     "PanelPreloadResult",
-    "PanelNativePreloadResult",
     "_panel_manifest_path",
-    "panel_batch_codes_from_env",
     "panel_path_from_env",
-    "panel_read_workers_from_env",
     "panel_source_from_env",
     "preload_panel_ohlcv_frames",
     "preload_panel_ohlcv_result",
-    "preload_price_panel_result",
     "read_price_panel",
     "read_price_panel_from_parquet",
-    "read_price_panel_from_summary_table",
     "split_panel_by_stock",
-    "summary_table_from_env",
 ]

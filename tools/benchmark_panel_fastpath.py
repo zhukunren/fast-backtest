@@ -1,4 +1,4 @@
-"""Benchmark PRICE_PANEL_SOURCE modes on real backtest cases."""
+"""Benchmark the canonical Parquet panel path on real backtest cases."""
 from __future__ import annotations
 
 import argparse
@@ -83,14 +83,8 @@ def _profile_command(
         str(json_out),
         "--panel-source",
         str(panel_source),
-        "--panel-table",
-        str(args.panel_table),
         "--panel-path",
         str(args.panel_path),
-        "--panel-batch-codes",
-        str(args.panel_batch_codes),
-        "--panel-read-workers",
-        str(args.panel_read_workers),
     ]
     if args.no_build_topn_trade_segments:
         cmd.append("--no-build-topn-trade-segments")
@@ -145,9 +139,7 @@ def _run_profile_case(
     payload.update(
         {
             "panel_source": mode,
-            "panel_table": args.panel_table,
             "panel_path": args.panel_path,
-            "panel_batch_codes": int(args.panel_batch_codes),
             "strategy_label": _strategy_label(strategy),
             "repeat_index": int(repeat_index),
             "profile_wall_sec": float(wall_sec),
@@ -303,7 +295,7 @@ def _mode_plan(args: argparse.Namespace) -> list[str]:
     modes: list[str] = []
     for mode in _split_csv(args.modes):
         normalized = mode.strip().lower()
-        if normalized in {"summary_table", "parquet", "auto"}:
+        if normalized == "parquet":
             modes.append(normalized)
         else:
             raise ValueError(f"unsupported mode: {mode!r}")
@@ -312,11 +304,11 @@ def _mode_plan(args: argparse.Namespace) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Benchmark supported full-panel data sources on real backtest cases.",
+        description="Benchmark the canonical Parquet panel path on real backtest cases.",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Examples:\n"
-            "  python tools/benchmark_panel_fastpath.py --modes parquet,summary_table --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
+            "  python tools/benchmark_panel_fastpath.py --modes parquet --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429\n"
             "  python tools/benchmark_panel_fastpath.py --strategies strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py --offset-days 120\n"
         ),
     )
@@ -327,11 +319,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stock-limit", default="500")
     parser.add_argument("--offset-days", type=int, default=20)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--modes", default="parquet,summary_table", help="Comma-separated panel sources: summary_table,parquet,auto.")
-    parser.add_argument("--panel-table", default="stock_daily_all")
-    parser.add_argument("--panel-path", default="data/panel_cache/stock_daily")
-    parser.add_argument("--panel-batch-codes", type=int, default=0)
-    parser.add_argument("--panel-read-workers", type=int, default=1)
+    parser.add_argument("--modes", default="parquet", help="Must be parquet; no alternate panel source is supported.")
+    parser.add_argument("--panel-path", default="data/panel_cache/stock_daily.parquet")
     parser.add_argument("--out-dir", default="output/tools/panel_benchmark")
     parser.add_argument("--json-out", default="", help="Summary JSON path; defaults to <out-dir>/summary.json.")
     parser.add_argument("--tolerance", type=float, default=1e-10, help="final_net_value absolute tolerance.")

@@ -5,7 +5,7 @@ from typing import Any, Callable
 
 from backtest.result import CurvePayload, RunResult
 
-from .diagnostics.multi_start import MultiStartRerunDiagnosticsService
+from .diagnostics.multi_start import MultiStartRerunDiagnosticsService, SessionRunner
 from .diagnostics.reporting import diagnostic_output_path, write_diagnostic_report
 from .diagnostics.single_run import SingleRunDiagnosticsService
 from .diagnostics.snapshot import build_diagnostic_snapshot
@@ -15,9 +15,9 @@ from .runtime import RuntimeContext
 class BacktestDiagnosticsService:
     """回测结束后的诊断总服务，编排单次诊断与多起始点复跑诊断。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, session_runner: SessionRunner | None = None) -> None:
         self.single_run = SingleRunDiagnosticsService()
-        self.multi_start = MultiStartRerunDiagnosticsService()
+        self.multi_start = MultiStartRerunDiagnosticsService(session_runner=session_runner)
 
     @staticmethod
     def diagnostic_output_path(ctx: RuntimeContext) -> Path:

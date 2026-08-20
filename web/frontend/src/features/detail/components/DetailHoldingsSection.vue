@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import { CalendarDays, ChevronLeft, ChevronRight, WalletCards } from '@lucide/vue'
+import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, WalletCards } from '@lucide/vue'
 import PanelSummaryCard from '../../../components/PanelSummaryCard.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailDataTable from './DetailDataTable.vue'
@@ -27,8 +27,12 @@ const context = useDetailPageContext()
       <template #icon><WalletCards :size="19" /></template>
     </DetailSectionHeader>
 
-    <section v-if="context.supportingDataLoading" class="panel compact-empty-panel overview-holdings-loading">
-      <span class="strategy-data-spinner" aria-hidden="true"></span>正在载入历史持仓快照...
+    <section v-if="context.fullHoldingsLoading || context.fullTradesLoading || !context.fullHoldingsLoaded" class="panel compact-empty-panel overview-holdings-loading">
+      <span v-if="context.fullHoldingsLoading || context.fullTradesLoading" class="strategy-data-spinner" aria-hidden="true"></span>
+      <span>{{ context.fullDataError || (context.fullHoldingsLoading || context.fullTradesLoading ? '正在载入完整历史持仓快照...' : '正在准备完整历史持仓快照...') }}</span>
+      <button v-if="context.fullDataError" class="secondary-btn" type="button" @click="context.ensureFullDataForSection('holdings')">
+        <RefreshCw :size="14" aria-hidden="true" />重试
+      </button>
     </section>
 
     <section

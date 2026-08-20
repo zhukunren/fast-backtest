@@ -37,9 +37,9 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 
 - Open the final DOCX once in Editorial Manager and inspect its converted preview. Local LibreOffice rendering is clean, but it cannot establish platform-specific conversion behavior.
 
-The existing `jshs` 0.1.0a1 package is not the evaluated V1 artifact. Citing or open-sourcing only that wheel does not resolve reproducibility or artifact-identity concerns.
+The former standalone alpha package has been retired. The reviewed complete workspace is the only evaluated artifact and the only release surface; it must be cited and audited as a whole.
 
-The March 2026 SoftwareX template requires a public GitHub repository with a documented README and license file. The alpha package repository cannot be substituted for the evaluated V1 snapshot.
+The March 2026 SoftwareX template requires a public GitHub repository with a documented README and license file. Use the complete workspace snapshot as the repository artifact; do not substitute a retired package subset.
 
 ## Rebuild
 
@@ -48,7 +48,8 @@ Exact experiment, figure, and DOCX commands are in `supplementary_material.md`. 
 Build the curated evaluated-V1 candidate with:
 
 ```powershell
-python tools/paper_experiments/build_research_snapshot.py
+python tools/paper_experiments/build_research_snapshot.py `
+  --target output/paper_experiments/research_snapshot_v1_candidate
 ```
 
-The default local candidate is `output/paper_experiments/research_snapshot_v1_candidate`. It contains the complete `tests_support` tree, the official SoftwareX template as the sole retained `output/` exception, the generated DOCX, focused tests, offline fixture, selected scrubbed evidence, root `REPRODUCING.md`, a cache-disabled offline CI workflow, and a SHA-256 manifest. Run the cache-disabled validation sequence in `research_snapshot_release.md`, ending with a second `python -B tools/paper_experiments/audit_research_snapshot.py` so test-created residue cannot pass unnoticed. The reviewed public release is fixed by GitHub tag `softwarex-v1.0.0` and Zenodo DOI `10.5281/zenodo.21979118`; the local candidate remains the rebuild and audit input, not a replacement for that immutable archive.
+The reviewed local candidate path is `output/paper_experiments/research_snapshot_v1_candidate`; it is now explicit rather than a builder default. It contains the complete `tests_support` tree, the official SoftwareX template as the sole retained `output/` exception, the generated DOCX, focused tests, offline fixture, selected scrubbed evidence, root `REPRODUCING.md`, a cache-disabled offline CI workflow, and a SHA-256 manifest. Run the cache-disabled validation sequence in `research_snapshot_release.md`, ending with a second `python -B tools/paper_experiments/audit_research_snapshot.py` so test-created residue cannot pass unnoticed. The reviewed public release is fixed by GitHub tag `softwarex-v1.0.0` and Zenodo DOI `10.5281/zenodo.21979118`; the local candidate remains the rebuild and audit input, not a replacement for that immutable archive.

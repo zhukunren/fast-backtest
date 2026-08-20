@@ -368,7 +368,6 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
     assert 'python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt' in workflow
     assert "python -m ruff check" in workflow
     assert "strategy_library" in workflow
-    assert "python -m mypy src/jshs" in workflow
     assert "npm ci" in workflow
     assert "--include-web-build" in workflow
     assert "--json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json" in workflow
@@ -404,11 +403,9 @@ def test_frontend_all_source_coverage_gate_is_fail_closed() -> None:
         assert product_root not in config
 
 
-def test_all_dependency_install_workflows_use_ci_constraints() -> None:
+def test_managed_workspace_workflows_use_ci_constraints() -> None:
     workflow_paths = (
         ROOT / ".github" / "workflows" / "full-ci.yml",
-        ROOT / ".github" / "workflows" / "public-ci.yml",
-        ROOT / ".github" / "workflows" / "release-artifacts.yml",
         ROOT / ".github" / "workflows" / "nightly-long-window.yml",
     )
 
@@ -440,19 +437,13 @@ def test_workflow_actions_are_immutable_and_token_permissions_are_minimal() -> N
         ), path
 
 
-def test_public_release_workflows_fetch_tags_for_version_collision_checks() -> None:
-    for name in ("public-ci.yml", "release-artifacts.yml"):
-        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        checkout = workflow.index("uses: actions/checkout@")
-        setup_python = workflow.index("uses: actions/setup-python@", checkout)
-        checkout_block = workflow[checkout:setup_python]
-        assert "fetch-depth: 0" in checkout_block, name
+def test_full_public_workflow_validates_the_complete_workspace() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "full-public-ci.yml").read_text(
+        encoding="utf-8"
+    )
 
-
-def test_public_release_workflows_run_zero_budget_python_dependency_audit() -> None:
-    for name in ("public-ci.yml", "release-artifacts.yml"):
-        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        assert "python tools/audit_python_dependencies.py --json-out" in workflow, name
+    assert "python tools/audit_full_public_surface.py" in workflow
+    assert "python tools/smoke_full_public_repo.py" in workflow
 
 
 def test_nightly_verifies_panel_content_before_long_window() -> None:

@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { NetValuePayload, TimingRegion } from '../types/library'
+import type { NetValuePayload } from '../types/library'
 import NetValueChartPanel from './NetValueChartPanel.vue'
 
 const chartApi = vi.hoisted(() => ({
@@ -57,15 +57,6 @@ const payload: NetValuePayload = {
   benchmark_net_value: dates.map((_, index) => 1 + index * 0.001),
   excess_net_value: dates.map((_, index) => 1 + index * 0.0008),
   benchmark_label: '创业板指 399006.SZ',
-  timing: {
-    regions: [
-      { start: dates[0], end: dates[9], time_ok: true },
-      { start: dates[10], end: dates[69], time_ok: false, label: '风控关闭' },
-      { start: dates[20], end: dates[10], time_ok: true },
-      { start: 'missing', end: dates[30], time_ok: true },
-      { start: dates[30], end: dates[31], time_ok: undefined } as unknown as TimingRegion,
-    ],
-  },
 }
 
 type NetValueOption = {
@@ -107,7 +98,7 @@ beforeEach(() => {
 })
 
 describe('NetValueChartPanel', () => {
-  it('builds benchmark, excess, timing, accessibility, and range options from valid data', async () => {
+  it('builds benchmark, excess, accessibility, and range options from valid data', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
     const wrapper = mount(NetValueChartPanel, {
@@ -122,16 +113,9 @@ describe('NetValueChartPanel', () => {
       'net-value-series',
       'benchmark-series',
       'excess-series',
-      'timing-background-series',
     ])
-    const timingSeries = option.series[3] as { markArea: { data: Array<Array<Record<string, unknown>>> } }
-    expect(timingSeries.markArea.data).toHaveLength(2)
-    expect(timingSeries.markArea.data[0][0]).toMatchObject({ name: '允许开仓', xAxis: dates[0] })
-    expect(timingSeries.markArea.data[0][1]).toEqual({ xAxis: dates[10] })
-    expect(timingSeries.markArea.data[1][0]).toMatchObject({ name: '风控关闭', xAxis: dates[10] })
     expect(wrapper.get('.panel-note').text()).toContain('基准：创业板指 399006.SZ')
     expect(wrapper.get('.panel-note').text()).toContain('包含超额曲线')
-    expect(wrapper.get('.panel-note').text()).toContain('指数择时')
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain(`共${dates.length}个净值点`)
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('最大回撤')
     expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 5 })

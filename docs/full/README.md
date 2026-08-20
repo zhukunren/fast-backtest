@@ -1,9 +1,14 @@
-# Full Edition
+# Complete V1 Workspace
 
-The full edition is the complete V1 daily A-share backtesting workspace. It is
-different from the small public `jshs` package snapshot.
+This is the complete V1 daily A-share backtesting workspace and the only
+maintained implementation surface.
 
-Use the full edition when users need:
+For a public source release, use the curated full-workspace export and its
+dedicated candidate checks described in `docs/full/public_release.md`. The
+development checkout still contains private research, local data, and
+historical Git context and must not be pushed as-is.
+
+The workspace provides:
 
 - `python main.py` for the V1 CLI flow
 - `python -m web` for the strategy library UI

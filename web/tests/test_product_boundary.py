@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import web.admin_routes as admin_routes
-import web.library as library
+from tests_support.library_owners import library
 import web.server as server
 from web.request_security import redact_ini_secrets
 from web.server import app
@@ -56,6 +56,13 @@ def test_maintenance_control_surface_is_registered():
     assert "/api/admin/version-update/run" in routes
     assert "/api/admin/strategies/upload" in routes
     assert "/api/admin/strategies/<name>" in routes
+    rename_methods = {
+        method
+        for rule in app.url_map.iter_rules()
+        if rule.rule == "/api/admin/strategies/<name>"
+        for method in rule.methods
+    }
+    assert "PATCH" in rename_methods
 
 
 def test_product_ui_registers_compare_and_maintenance():
@@ -75,6 +82,40 @@ def test_admin_api_requires_configured_token(monkeypatch):
 
     assert unauthorized.status_code == 401
     assert unauthorized.get_json()["error"] == "admin_auth_required"
+
+
+def test_admin_strategy_rename_route_forwards_json_payload(monkeypatch):
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def fake_rename(name: str, **kwargs):
+        calls.append((name, kwargs))
+        return {
+            "old_name": name,
+            "name": kwargs["new_name"],
+            "title": kwargs["title"],
+            "renamed": True,
+        }
+
+    monkeypatch.setattr(admin_routes, "rename_strategy", fake_rename)
+    client = app.test_client()
+
+    invalid = client.patch(
+        "/api/admin/strategies/alpha",
+        headers={"X-Web-Admin-Token": "test-secret"},
+        data="not-json",
+        content_type="application/json",
+    )
+    response = client.patch(
+        "/api/admin/strategies/alpha",
+        headers={"X-Web-Admin-Token": "test-secret"},
+        json={"name": "renamed_alpha", "title": "重命名策略"},
+    )
+
+    assert invalid.status_code == 400
+    assert response.status_code == 200
+    assert response.get_json()["strategy"]["name"] == "renamed_alpha"
+    assert calls == [("alpha", {"new_name": "renamed_alpha", "title": "重命名策略"})]
 
 
 def test_web_responses_deny_cross_site_framing_and_sensitive_caching(monkeypatch):

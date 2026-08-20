@@ -12,7 +12,7 @@ from .fields import BASE_INPUT_FIELDS, normalize_field_names, validate_declared_
 
 
 REQUIREMENTS_SCHEMA_VERSION = "2.0"
-FULL_PANEL_SOURCES = ("auto", "parquet", "summary_table")
+FULL_PANEL_SOURCES = ("parquet",)
 STANDARD_RUNTIME_ID = "v1"
 STANDARD_RUNTIME_CAPABILITIES = frozenset({"cross_section_transforms"})
 PANEL_EXECUTION_STAGES = (

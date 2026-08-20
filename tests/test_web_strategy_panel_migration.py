@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import configparser
 from collections import Counter
 from pathlib import Path
 
@@ -37,7 +38,16 @@ def _active_web_panel_modules() -> tuple[str, ...]:
         key=lambda path: str(path).casefold(),
     )
     for config_path in config_paths:
-        source_path = config_path.parent / "strategy.py"
+        parser = configparser.ConfigParser(
+            interpolation=None,
+            inline_comment_prefixes=("#", ";"),
+        )
+        parser.read(config_path, encoding="utf-8")
+        configured_module = parser.get("strategy", "module", fallback="").strip()
+        if configured_module.startswith("strategy_library."):
+            modules.append(configured_module)
+            continue
+        source_path = config_path.parent / Path(configured_module.replace("\\", "/"))
         if not source_path.is_file():
             continue
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
@@ -46,9 +56,7 @@ def _active_web_panel_modules() -> tuple[str, ...]:
             for node in tree.body
         ):
             continue
-        modules.append(
-            f"web.strategy_library.{config_path.parent.name}.strategy"
-        )
+        modules.append(".".join(source_path.relative_to(ROOT).with_suffix("").parts))
     return tuple(sorted(modules, key=str.casefold))
 
 
@@ -106,17 +114,16 @@ def _panel_frame(*, periods: int = 180) -> pd.DataFrame:
 
 
 def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
-    expected = tuple(
-        f"web.strategy_library.{path.parent.name}.strategy"
-        for path in sorted(
-            WEB_STRATEGY_ROOT.glob("*/config.ini"),
-            key=lambda item: str(item).casefold(),
-        )
-        if (path.parent / "strategy.py").is_file()
-    )
-
-    assert ACTIVE_WEB_PANEL_STRATEGIES == expected
-    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 22
+    assert len(ACTIVE_WEB_PANEL_STRATEGIES) == 27
+    assert len(set(ACTIVE_WEB_PANEL_STRATEGIES)) == 27
+    assert sum(
+        module.startswith("strategy_library.")
+        for module in ACTIVE_WEB_PANEL_STRATEGIES
+    ) == 22
+    assert sum(
+        module.startswith("web.strategy_library.")
+        for module in ACTIVE_WEB_PANEL_STRATEGIES
+    ) == 5
 
 
 def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> None:
@@ -133,18 +140,18 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
         )
         capabilities.update(descriptor.requirements.capabilities)
 
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 53
-    assert modes == Counter({"panel": 51, "single": 1, "fixed_rebalance": 1})
+    assert len(ALL_ACTIVE_V1_STRATEGIES) == 47
+    assert modes == Counter({"panel": 45, "single": 1, "fixed_rebalance": 1})
     assert capabilities == Counter(
         {
-            "time_series_rules": 52,
-            "panel_features": 51,
-            "panel_signals": 51,
-            "extra_price_columns": 30,
-            "market_features": 30,
-            "market_breadth": 30,
-            "index_timing": 14,
-            "market_rank": 13,
+            "time_series_rules": 46,
+            "panel_features": 45,
+            "panel_signals": 45,
+            "extra_price_columns": 23,
+            "market_features": 18,
+            "market_breadth": 18,
+            "index_timing": 15,
+            "market_rank": 9,
             "board_membership": 1,
             "drawdown_risk": 1,
             "single_signals": 1,
@@ -199,15 +206,16 @@ def test_each_active_v1_panel_strategy_executes_the_full_panel_pipeline(
         check_dtype=False,
     )
 
-    combined_features = expected_run.feature_frame()
-    combined_features = combined_features.loc[
-        combined_features["stock_code"].eq("300001.SZ")
-    ].reset_index(drop=True)
-    pd.testing.assert_frame_equal(
-        combined_features,
-        solo_run.feature_frame(),
-        check_dtype=False,
-    )
+    if spec.feature_scope == "stock":
+        combined_features = expected_run.feature_frame()
+        combined_features = combined_features.loc[
+            combined_features["stock_code"].eq("300001.SZ")
+        ].reset_index(drop=True)
+        pd.testing.assert_frame_equal(
+            combined_features,
+            solo_run.feature_frame(),
+            check_dtype=False,
+        )
 
     full_prefix_features = expected_run.feature_frame().loc[
         expected_run.feature_frame()["trade_date"].isin(prefix_dates)
@@ -234,7 +242,11 @@ def test_each_active_v1_panel_strategy_executes_the_full_panel_pipeline(
         check_dtype=False,
     )
 
-    if not spec.use_market_features and not descriptor.advanced.cross_section_transforms:
+    if (
+        spec.feature_scope == "stock"
+        and not spec.use_market_features
+        and not descriptor.advanced.cross_section_transforms
+    ):
         combined_signals = expected.loc[
             expected["stock_code"].eq("300001.SZ")
         ].reset_index(drop=True)

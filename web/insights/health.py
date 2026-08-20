@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.library_catalog import (
-    _build_strategy_version_summary,
+from web.library_cache import (
     _diagnose_library_cache,
     _read_cached_meta_raw,
     _resolve_library_cache_context,
     _snapshot_artifact_path,
 )
+from web.library_cache_identity import _build_strategy_version_summary
 from web.library_metadata import (
     LIBRARY_ROOT,
     _library_strategy_source_issue,

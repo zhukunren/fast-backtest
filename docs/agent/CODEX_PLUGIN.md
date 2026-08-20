@@ -13,9 +13,10 @@ The plugin contains only:
 - one reference-only panel strategy skeleton for interface discovery;
 - a repo-local marketplace descriptor at `marketplace.json`.
 
-It deliberately excludes the backtest engine, real or vendor market data, database
-configuration, `output/`, credentials, and legacy MCP integrations. Those remain
-part of the checkout or the separately curated public package.
+It deliberately excludes the backtest engine, real or vendor market data,
+database configuration, `output/`, and credentials.
+The engine remains in the complete checkout and its curated full-public source
+export.
 
 ## Installation Shape
 
@@ -67,7 +68,7 @@ code and use process or container isolation for untrusted workloads.
 
 Before publishing a GitHub repository or plugin archive:
 
-- run `python tools/audit_open_source.py` and the public snapshot checks;
+- run `python tools/audit_full_release.py` and the full-public source checks;
 - run the plugin validator from the Codex plugin-creator skill;
 - run `python tests/test_codex_plugin_bundle.py`;
 - inspect the bundle list for secrets, local paths, data, and generated artifacts;

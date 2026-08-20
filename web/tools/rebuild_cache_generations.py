@@ -20,9 +20,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
-from web import library
-from web.cache_generation import inspect_current_web_cache
-from web.tools.manage_cache_generations import archive_flat_caches
+from web.cache_management import inspect_current_web_cache
+from web import library_catalog, library_runtime
 
 
 def _utc_now() -> str:
@@ -119,8 +118,6 @@ def rebuild_cache_generations(
     library_root: Path,
     names: list[str] | None = None,
     *,
-    archive_flat: bool = False,
-    archive_id: str | None = None,
     clear_outputs: bool = True,
 ) -> dict[str, Any]:
     root = Path(library_root).resolve()
@@ -128,16 +125,13 @@ def rebuild_cache_generations(
     if not selected:
         raise ValueError("no strategies selected for Web cache rebuild")
 
-    archive_results = (
-        archive_flat_caches(root, selected, apply=True, archive_id=archive_id)
-        if archive_flat
-        else []
-    )
     started_at = _utc_now()
     started = time.perf_counter()
     sampler = _PeakRssSampler()
-    previous_library_root = library.LIBRARY_ROOT
-    library.LIBRARY_ROOT = root
+    previous_library_root = library_runtime.LIBRARY_ROOT
+    previous_catalog_root = library_catalog.LIBRARY_ROOT
+    library_runtime.LIBRARY_ROOT = root
+    library_catalog.LIBRARY_ROOT = root
     sampler.start()
     results: list[dict[str, Any]] = []
     try:
@@ -145,7 +139,7 @@ def rebuild_cache_generations(
             strategy_dir = root / name
             before = inspect_current_web_cache(strategy_dir)
             item_started = time.perf_counter()
-            result = library._run_single(name, clear_outputs=clear_outputs)
+            result = library_runtime._run_single(name, clear_outputs=clear_outputs)
             elapsed = time.perf_counter() - item_started
             after = inspect_current_web_cache(strategy_dir)
             status = str(result.get("status") or "failed")
@@ -162,7 +156,8 @@ def rebuild_cache_generations(
             })
     finally:
         sampler.stop()
-        library.LIBRARY_ROOT = previous_library_root
+        library_runtime.LIBRARY_ROOT = previous_library_root
+        library_catalog.LIBRARY_ROOT = previous_catalog_root
 
     elapsed_sec = time.perf_counter() - started
     succeeded = sum(1 for item in results if item["ok"])
@@ -181,7 +176,6 @@ def rebuild_cache_generations(
             "peak_rss_bytes": int(sampler.peak_rss_bytes),
             "generation_size_bytes": sum(int(item["size_bytes"]) for item in results),
         },
-        "archive": archive_results,
         "results": results,
     }
 
@@ -190,8 +184,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="全量重建 Web 策略库 schema-v2 cache generations")
     parser.add_argument("--library-root", type=Path, default=DEFAULT_LIBRARY_ROOT)
     parser.add_argument("--name", dest="names", action="append")
-    parser.add_argument("--archive-flat", action="store_true")
-    parser.add_argument("--archive-id")
     parser.add_argument(
         "--preserve-outputs",
         action="store_true",
@@ -204,8 +196,6 @@ def main(argv: list[str] | None = None) -> int:
         report = rebuild_cache_generations(
             args.library_root,
             args.names,
-            archive_flat=args.archive_flat,
-            archive_id=args.archive_id,
             clear_outputs=not args.preserve_outputs,
         )
     except Exception as exc:

@@ -11,6 +11,8 @@ import sys
 
 import pandas as pd
 
+from core.local_artifact_paths import formal_worktree_root
+
 try:
     from tools.v1_d4_protocol import (
         compare_release_snapshots,
@@ -320,7 +322,11 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline-repo", default="output/worktrees/v1_d4_baseline_c2c98c0")
+    parser.add_argument(
+        "--baseline-repo",
+        default=str(formal_worktree_root("v1_d4_baseline_c2c98c0")),
+        help="Clean baseline worktree; defaults below the disposable workspace root.",
+    )
     parser.add_argument("--expected-baseline-commit", default=DEFAULT_BASELINE_COMMIT)
     parser.add_argument("--candidate-repo", default=".")
     parser.add_argument("--engines", default=",".join(ENGINE_IDS))

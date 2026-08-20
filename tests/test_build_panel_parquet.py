@@ -6,17 +6,21 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from core.exceptions import DataValidationError
+from core.exceptions import DataSourceError, DataValidationError
 import tools.build_panel_parquet as build_panel_parquet_module
 from tools.build_panel_parquet import (
+    _get_tushare_client,
+    _load_tushare_stock_basic,
     _manifest_path,
     _normalize_columns,
     _parse_include_stock_codes,
     _resolve_workers,
     _table_name_from_stock_code,
+    VerifyStats,
     build_panel_parquet,
     build_parser,
     verify_panel_parquet,
+    write_panel_manifest,
 )
 
 
@@ -139,6 +143,31 @@ def test_normalize_columns_deduplicates_and_keeps_required_front() -> None:
     ]
 
 
+def test_tushare_client_requires_explicit_configured_token() -> None:
+    cfg = SimpleNamespace(tushare=SimpleNamespace(token=""))
+
+    with pytest.raises(DataSourceError, match="TUSHARE_TOKEN"):
+        _get_tushare_client(cfg)
+
+
+def test_tushare_stock_basic_error_redacts_vendor_echoed_token() -> None:
+    class _FailingPro:
+        def stock_basic(self, **kwargs):
+            raise RuntimeError("token不对，您传过来的是fake-fixture请确认")
+
+    with pytest.raises(DataSourceError) as exc_info:
+        _load_tushare_stock_basic(
+            _FailingPro(),
+            include=None,
+            stock_limit=0,
+            token="fake-fixture",
+        )
+
+    message = str(exc_info.value)
+    assert "fake-fixture" not in message
+    assert "<redacted>" in message
+
+
 def test_resolve_workers_auto_uses_conservative_cap(monkeypatch) -> None:
     monkeypatch.setattr(build_panel_parquet_module.os, "cpu_count", lambda: 16)
     monkeypatch.delenv("PANEL_MYSQL_AUTO_WORKERS_MAX", raising=False)
@@ -172,10 +201,46 @@ def test_build_panel_parquet_reads_tushare_list_and_mysql_tables(monkeypatch, tm
     assert manifest.exists()
     manifest_payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert manifest_payload["source"] == "mysql_tables"
-    assert manifest_payload["schema_version"] == 2
+    assert manifest_payload["schema_version"] == 3
     assert manifest_payload["file_sha256"]
     assert manifest_payload["source_config_hash"]
+    assert "output" not in manifest_payload["source_config"]
+    assert manifest_payload["dataset_id"]
+    assert manifest_payload["semantic_fingerprint"]
+    assert manifest_payload["canonical_manifest_sha256"]
     assert manifest_payload["symbol_coverage"][0]["stock_code"] == "000001.SZ"
+
+
+def test_manifest_source_identity_does_not_depend_on_output_path(tmp_path) -> None:
+    stats = VerifyStats(
+        rows=1,
+        stocks=1,
+        min_trade_date="2024-01-02",
+        max_trade_date="2024-01-02",
+        duplicate_keys=0,
+        columns=["trade_date", "stock_code", "close"],
+        symbol_coverage=[],
+        incomplete_ohlcv={"policy": "drop_warn"},
+    )
+    manifests = []
+    for name in ("first", "second"):
+        output = tmp_path / name / "stock_daily.parquet"
+        output.parent.mkdir(parents=True)
+        output.write_bytes(b"same content")
+        manifests.append(
+            write_panel_manifest(
+                manifest_path=output.with_suffix(".manifest.json"),
+                source_db="stock_data",
+                output=output,
+                columns=stats.columns,
+                stats=stats,
+                incomplete_ohlcv=stats.incomplete_ohlcv,
+            )
+        )
+
+    assert manifests[0]["source_config_hash"] == manifests[1]["source_config_hash"]
+    assert manifests[0]["dataset_id"] == manifests[1]["dataset_id"]
+    assert manifests[0]["canonical_manifest_sha256"] == manifests[1]["canonical_manifest_sha256"]
 
 
 def test_build_panel_parquet_drops_incomplete_ohlcv_rows(monkeypatch, tmp_path) -> None:

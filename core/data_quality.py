@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-import hashlib
 import json
 from pathlib import Path
 from typing import Any, Iterable
@@ -11,6 +10,7 @@ from typing import Any, Iterable
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
+from core.panel_identity import PANEL_MANIFEST_SCHEMA_VERSION
 
 
 DATA_QUALITY_REPORT_SCHEMA_VERSION = 1
@@ -20,6 +20,7 @@ PANEL_MANIFEST_REQUIRED_KEYS = (
     "schema_version",
     "created_at_utc",
     "source",
+    "source_config",
     "output",
     "rows",
     "stocks",
@@ -237,22 +238,6 @@ def check_price_frame_quality(
     return report
 
 
-def sha256_file(path: Path | str, *, chunk_size: int = 1024 * 1024) -> str:
-    hasher = hashlib.sha256()
-    with Path(path).open("rb") as fh:
-        while True:
-            chunk = fh.read(chunk_size)
-            if not chunk:
-                break
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
-def stable_hash_payload(payload: Any) -> str:
-    blob = json.dumps(payload, ensure_ascii=True, sort_keys=True, default=str).encode("utf-8")
-    return hashlib.sha256(blob).hexdigest()
-
-
 def _parse_date_series(values: pd.Series) -> pd.Series:
     text = values.astype(str).str.strip()
     numeric_like = text.str.fullmatch(r"\d{8}", na=False)
@@ -359,6 +344,25 @@ def audit_panel_manifest_payload(
             code="missing_manifest_keys",
             message=f"panel manifest missing keys: {missing_keys}",
             count=len(missing_keys),
+        )
+
+    if payload.get("schema_version") != PANEL_MANIFEST_SCHEMA_VERSION:
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_schema_unsupported",
+            message=(
+                "panel manifest schema is unsupported: "
+                f"expected={PANEL_MANIFEST_SCHEMA_VERSION} actual={payload.get('schema_version')!r}"
+            ),
+        )
+    source_config = payload.get("source_config")
+    if not isinstance(source_config, dict) or not source_config:
+        _add_issue(
+            issues,
+            severity="error",
+            code="manifest_source_config_invalid",
+            message="panel manifest source_config must be a non-empty object",
         )
 
     rows = int(payload.get("rows") or 0)
@@ -475,7 +479,5 @@ __all__ = [
     "check_price_frame_quality",
     "check_point_in_time_frame",
     "read_panel_manifest",
-    "sha256_file",
-    "stable_hash_payload",
     "write_data_quality_report",
 ]

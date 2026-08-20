@@ -1,0 +1,253 @@
+{
+  "schema_version": 2,
+  "authoring": {
+    "method": "llm_source_review",
+    "language": "zh-CN"
+  },
+  "source": {
+    "file": "strategy_library/generated/codex_2021_now_growth_pullback_rebound_3x2.py",
+    "sha256": "027af2e99895e2f330707f1c967ecfef3e8e0cb5671f5a59abfb87684444e119"
+  },
+  "profile": {
+    "title": "市场修复错位温和领涨",
+    "summary": "在市场修复、开盘重定价或普遍强收盘环境中，选择当日温和领涨且流动性合格的股票。",
+    "buy_logic": "在市场修复、开盘重定价或普遍强收盘环境中，选择当日温和领涨且流动性合格的股票。",
+    "sell_logic": "没有单独止盈或止损，采用固定期限退出。",
+    "position_text": "3*2",
+    "style_label": "趋势反转型"
+  },
+  "runtime": {
+    "top_n": 6,
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 2,
+    "use_index_timing": false,
+    "use_board_timing": false,
+    "require_board_member": false,
+    "risk_control": {
+      "enable_nv": false,
+      "enable_dd": false
+    }
+  },
+  "semantics": {
+    "strategy_type": "rule",
+    "market": "A_share_growth_boards",
+    "timeframe": "daily",
+    "style": "market_repair_dislocation",
+    "holding_period": "three trading days"
+  },
+  "description": {
+    "entry": "Selects 2%-11.9% moderate leaders only when market-wide opening, intraday, close-location, and lagged breadth states align; the 12%-18.5% impulse band is explicitly excluded.",
+    "exit": "Exits three trading days after the signal.",
+    "ranking": "Ranks eligible stocks by same-day moderate leadership strength."
+  },
+  "buy": [
+    "市场环境满足以下任一情形：市场普遍收在日内高位；或市场明显高开且近期上涨股票较多；或市场经历较深的中期下跌压力",
+    "温和领涨形态：单日收益 在 2% 至 11.9% 之间（含边界）；20日收益 在 -8% 至 100% 之间（含边界）；收盘价 ≥ 20日均线 × 95%；成交量/均量 在 0.5倍 至 6倍 之间（含边界）；20日平均成交额基准至少2,500千元，即250万元（成交额字段按千元计）"
+  ],
+  "sell": [
+    "买入信号后 3 个交易日到期"
+  ],
+  "ranking": [
+    "候选按candidate_priority 降序排序",
+    "每轮最多取排序前 6 名进入组合",
+    "源码说明：Ranks eligible stocks by same-day moderate leadership strength."
+  ],
+  "universe": [
+    "股票代码前缀：300、301、688",
+    "排除北交所标的",
+    "排除 ST 标的"
+  ],
+  "risk": [
+    "未启用组合净值/回撤自动降仓；价格风险按卖出条件执行"
+  ],
+  "investor_explanation": {
+    "buy": {
+      "summary": "在市场修复、开盘重定价或普遍强收盘环境中，选择当日温和领涨且流动性合格的股票。",
+      "groups": [
+        {
+          "title": "股票范围",
+          "items": [
+            {
+              "title": "成长板股票池",
+              "description": "只看代码以300、301或688开头，排除北交所和ST股票。"
+            }
+          ]
+        },
+        {
+          "title": "市场环境",
+          "logic": "以下三种情形满足任意一种",
+          "items": [
+            {
+              "title": "情形一：多数股票收在日内高位",
+              "description": "对当天每只可比较股票计算收盘位置，即“（收盘价－最低价）÷（最高价－最低价）×100%”，再排序取中位数；市场收盘位置中位数必须高于90%。这表示典型股票接近当天最高价收盘，不是指数上涨90%。"
+            },
+            {
+              "title": "情形二：高开后仍有广泛参与",
+              "description": "市场收盘位置中位数不高于90%。逐股计算“收盘价 ÷ 开盘价－1”并取每日中位数，其此前10日算术平均不高于0.5%；逐股计算“开盘价 ÷ 前一交易日收盘价－1”并取当天中位数，结果高于0.8%；每天用“收涨股票数 ÷ 当天可比较股票总数”计算上涨股票比例，其此前10日算术平均高于46%。两个10日平均都不包含当天。"
+            },
+            {
+              "title": "情形三：中期压力后的修复",
+              "description": "市场收盘位置中位数不高于90%；逐股计算“收盘价 ÷ 开盘价－1”并取每日中位数，其此前10日算术平均不高于0.5%；当天开盘缺口中位数不高于0.8%；逐股计算20日涨跌幅并取每日中位数，其此前10日算术平均不高于-12%。两个10日平均都不包含当天；20日涨跌幅是行情窗口收益，不是持仓盈亏。"
+            }
+          ]
+        },
+        {
+          "title": "温和领涨条件",
+          "logic": "全部满足",
+          "items": [
+            {
+              "title": "当日涨幅2%至11.9%",
+              "description": "当天涨幅处于2%至11.9%。"
+            },
+            {
+              "title": "20日涨跌幅和均线位置合格",
+              "description": "20日涨跌幅在-8%至100%，收盘价至少达到20日均线的95%。"
+            },
+            {
+              "title": "成交量和成交额合格",
+              "description": "当天成交量为信号日前20日均量的0.5至6倍，信号日前20日平均成交额至少2,500千元，即250万元。两个平均都不包含当天，成交额字段按千元计。"
+            }
+          ]
+        },
+        {
+          "title": "同日选择",
+          "items": [
+            {
+              "title": "按当日涨幅排序",
+              "description": "合格候选按当日涨幅从高到低排序，每轮最多买入前6只。"
+            }
+          ]
+        }
+      ]
+    },
+    "sell": {
+      "summary": "没有单独止盈或止损，采用固定期限退出。",
+      "groups": [
+        {
+          "title": "到期卖出",
+          "items": [
+            {
+              "title": "第3个交易日退出",
+              "description": "买入信号后的第3个交易日无论盈亏都卖出。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "indicators": [
+    {
+      "name": "N日收盘收益率",
+      "purpose": "衡量个股当日强度、20日位置，并生成市场上涨比例和市场20日收益中位数。",
+      "formula": [
+        "R_N(t) = C_t ÷ C_(t-N) - 1",
+        "单日收益 R_1(t) = C_t ÷ C_(t-1) - 1"
+      ],
+      "variables": [
+        "C_t：当日收盘价；C_(t-N)：N个交易日前的收盘价"
+      ],
+      "parameters": [
+        "本策略实际决策使用 N=1 和 N=20"
+      ],
+      "usage": [
+        "个股买入要求 R_1 在 2% 至 11.9% 之间，R_20 在 -8% 至 100% 之间",
+        "R_1 还用于市场上涨比例和同日候选排序；R_20 用于市场状态判断"
+      ],
+      "notes": [
+        "这是相对历史收盘价的行情收益，不是持仓相对买入成本的盈亏"
+      ]
+    },
+    {
+      "name": "20日简单移动平均线",
+      "purpose": "确认个股尚未明显跌离中期价格中枢。",
+      "formula": "MA_20(t) = [C_t + C_(t-1) + ... + C_(t-19)] ÷ 20",
+      "parameters": [
+        "包含当日收盘价；必须累计满20个交易日才有效"
+      ],
+      "usage": [
+        "买入要求 C_t ≥ MA_20(t) × 95%"
+      ]
+    },
+    {
+      "name": "前20日均量、平均成交额与量比",
+      "purpose": "用信号日前的历史成交基准判断当日参与度和基础流动性。",
+      "formula": [
+        "前20日均量 VBASE_20(t) = [V_(t-1) + ... + V_(t-20)] ÷ 20",
+        "量比 VR(t) = V_t ÷ VBASE_20(t)",
+        "前20日平均成交额 ABASE_20(t) = [A_(t-1) + ... + A_(t-20)] ÷ 20"
+      ],
+      "variables": [
+        "V_t：当日成交量；A_t：当日成交额（千元）"
+      ],
+      "parameters": [
+        "两个20日基准都排除当日，必须有此前完整20个交易日"
+      ],
+      "usage": [
+        "买入要求量比在0.50至6.00倍之间，且前20日平均成交额不低于2,500"
+      ]
+    },
+    {
+      "name": "开盘缺口、日内收益与收盘位置",
+      "purpose": "描述全市场开盘重定价、开盘后的修复力度，以及收盘在日内区间的位置。",
+      "formula": [
+        "开盘缺口 GAP(t) = O_t ÷ C_(t-1) - 1",
+        "日内收益 INTRA(t) = C_t ÷ O_t - 1",
+        "收盘位置 CP(t) = (C_t - L_t) ÷ (H_t - L_t)"
+      ],
+      "variables": [
+        "O_t、H_t、L_t、C_t：当日开盘价、最高价、最低价、收盘价"
+      ],
+      "usage": [
+        "开盘缺口、日内收益和收盘位置先用于形成市场状态路径，再用于说明个股温和领涨发生时的市场承接。"
+      ],
+      "notes": [
+        "当日最高价等于最低价时，收盘位置记为空值，不参与中位数"
+      ]
+    },
+    {
+      "name": "市场横截面状态指标",
+      "purpose": "把同一交易日全部股票的表现汇总为市场层面的广度和典型状态。",
+      "formula": [
+        "市场上涨比例 POS(t) = 当日 R_1 > 0 的股票数 ÷ 当日股票总数",
+        "市场中位缺口 MGAP(t) = 当日全部股票 GAP(t) 的横截面中位数",
+        "市场中位日内收益 MINTRA(t) = 当日全部股票 INTRA(t) 的横截面中位数",
+        "市场中位20日收益 MRET20(t) = 当日全部股票 R_20(t) 的横截面中位数",
+        "市场中位收盘位置 MCP(t) = 当日全部股票 CP(t) 的横截面中位数",
+        "任一市场指标的前10日均值 PRIOR10_X(t) = [X_(t-1) + ... + X_(t-10)] ÷ 10"
+      ],
+      "parameters": [
+        "横截面范围是回测当日进入面板的股票；三个前10日均值均明确排除当日"
+      ],
+      "usage": [
+        "这些指标共同决定当日是否属于允许开仓的市场修复状态"
+      ]
+    },
+    {
+      "name": "市场修复状态",
+      "purpose": "用三条互斥程度较低的市场路径识别压力修复、开盘重定价或普遍强收盘。",
+      "formula": [
+        "深度压力修复 = MCP ≤ 90%，且 PRIOR10_MINTRA ≤ 0.5%，且 MGAP ≤ 0.8%，且 PRIOR10_MRET20 ≤ -12%",
+        "开盘重定价 = MCP ≤ 90%，且 PRIOR10_MINTRA ≤ 0.5%，且 MGAP > 0.8%，且 PRIOR10_POS > 46%",
+        "普遍强收盘 = MCP > 90%",
+        "允许开仓市场 = 深度压力修复 或 开盘重定价 或 普遍强收盘"
+      ],
+      "usage": [
+        "市场状态为真，并且个股温和领涨条件全部满足，才产生买入信号"
+      ],
+      "notes": [
+        "这是策略内部由全股票横截面计算的市场过滤，不是指数择时"
+      ]
+    },
+    {
+      "name": "候选优先级 candidate_priority",
+      "purpose": "同一交易日出现多个合格候选时，优先选择当日涨幅更强的股票。",
+      "formula": "candidate_priority(t) = R_1(t)",
+      "usage": [
+        "按 candidate_priority 从高到低排序，每轮最多选前6名"
+      ],
+      "notes": [
+        "缺失的单日收益在源码中被置为极小值，因此排在最后"
+      ]
+    }
+  ]
+}

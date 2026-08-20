@@ -32,9 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_PATH = ROOT / "output" / "paper_experiments" / "softwarex_official_template.docx"
 TEMPLATE_SHA256 = "9FCF40EDE96A2F188EE4EF77134E0596D01E1B65FD9DB63F2874D29F2ECB916D"
 DEFAULT_SOURCE = ROOT / "docs" / "paper_submission" / "softwarex_manuscript.md"
-DEFAULT_OUTPUT = ROOT / "docs" / "paper_submission" / "jshs_softwarex_manuscript.docx"
 HIGHLIGHTS_PATH = ROOT / "docs" / "paper_submission" / "highlights.txt"
-AUDIT_OUTPUT = ROOT / "output" / "paper_experiments" / "softwarex_template_package_audit.json"
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -638,12 +636,6 @@ def _replace_sectpr(generated_document: bytes, reference_document: bytes) -> byt
 
 
 def _merge_package(template: Path, temporary: Path, output: Path) -> dict[str, Any]:
-    editable = {
-        "word/document.xml",
-        "word/_rels/document.xml.rels",
-        "[Content_Types].xml",
-        "docProps/core.xml",
-    }
     with zipfile.ZipFile(template) as reference, zipfile.ZipFile(temporary) as generated:
         reference_bytes = {name: reference.read(name) for name in reference.namelist()}
         generated_bytes = {name: generated.read(name) for name in generated.namelist()}
@@ -782,7 +774,7 @@ def build_docx(
     output_path: Path,
     *,
     template_path: Path = TEMPLATE_PATH,
-    audit_output_path: Path | None = AUDIT_OUTPUT,
+    audit_output_path: Path | None = None,
 ) -> dict[str, Any]:
     if _sha256(template_path) != TEMPLATE_SHA256:
         raise ValueError("official SoftwareX template hash mismatch; refresh the template contract")
@@ -807,10 +799,21 @@ def build_docx(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--template", type=Path, default=TEMPLATE_PATH)
+    parser.add_argument(
+        "--audit-output",
+        type=Path,
+        default=None,
+        help="Optional audit JSON path; defaults to no sidecar file.",
+    )
     args = parser.parse_args()
-    audit = build_docx(args.source.resolve(), args.output.resolve(), template_path=args.template.resolve())
+    audit = build_docx(
+        args.source.resolve(),
+        args.output.resolve(),
+        template_path=args.template.resolve(),
+        audit_output_path=(args.audit_output.resolve() if args.audit_output else None),
+    )
     print(json.dumps(audit, indent=2, ensure_ascii=True))
     return 0
 

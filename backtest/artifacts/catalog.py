@@ -136,10 +136,6 @@ class ArtifactSpec:
         return self.path_rule.matches(relative_path)
 
 
-# Compatibility name retained for callers that only read catalog entry fields.
-ArtifactCatalogEntry = ArtifactSpec
-
-
 def build_artifact_catalog(specs: Iterable[ArtifactSpec]) -> Mapping[str, ArtifactSpec]:
     catalog: dict[str, ArtifactSpec] = {}
     for spec in specs:
@@ -237,28 +233,12 @@ def validate_catalog_path(catalog_key: str, relative_path: str) -> ArtifactSpec:
     return spec
 
 
-# Compatibility-only reverse lookup. Production writers must emit ArtifactSource directly.
-def infer_catalog_key(relative_path: str) -> str:
-    matches = [
-        key
-        for key, spec in ARTIFACT_CATALOG.items()
-        if spec.allows_path(relative_path)
-    ]
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise ValueError(f"artifact path has no catalog entry: {relative_path!r}")
-    raise ValueError(f"artifact path matches multiple catalog entries: {relative_path!r}: {matches}")
-
-
 __all__ = [
     "ARTIFACT_CATALOG",
-    "ArtifactCatalogEntry",
     "ArtifactCardinality",
     "ArtifactPathRule",
     "ArtifactSpec",
     "build_artifact_catalog",
     "catalog_entry",
-    "infer_catalog_key",
     "validate_catalog_path",
 ]

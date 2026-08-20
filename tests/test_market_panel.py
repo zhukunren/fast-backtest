@@ -13,14 +13,10 @@ from data.market_panel import (
     _normalize_panel_frame,
     _panel_manifest_path,
     _read_parquet_with_pyarrow_dataset,
-    panel_batch_codes_from_env,
     panel_path_from_env,
-    panel_read_workers_from_env,
     panel_incomplete_ohlcv_policy_from_env,
     panel_source_from_env,
-    preload_price_panel_result,
     read_price_panel_from_parquet,
-    summary_table_from_env,
 )
 
 
@@ -43,31 +39,24 @@ def _cfg_for_panel_path(path) -> SimpleNamespace:
     )
 
 
-def test_panel_source_from_env_accepts_summary_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_panel_source_from_env_rejects_removed_summary_alias(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
-    assert panel_source_from_env() == "summary_table"
+    with pytest.raises(DataValidationError, match="only supports parquet"):
+        panel_source_from_env()
 
 
 def test_panel_helpers_prefer_config_object(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PRICE_PANEL_SOURCE", "off")
-    monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "bad-env-value")
-    monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "bad-env-value")
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
-            source="summary_table",
-            table="stock_daily_all_cfg",
+            source="parquet",
             path="data/panel_cache/test_stock_daily",
-            batch_codes=300,
-            read_workers=3,
             incomplete_ohlcv_policy="reject",
         )
     )
 
-    assert panel_source_from_env(cfg) == "summary_table"
-    assert panel_batch_codes_from_env(cfg=cfg) == 300
-    assert panel_read_workers_from_env(cfg=cfg) == 3
+    assert panel_source_from_env(cfg) == "parquet"
     assert panel_incomplete_ohlcv_policy_from_env(cfg=cfg) == "reject"
-    assert summary_table_from_env(cfg=cfg) == "stock_daily_all_cfg"
     assert panel_path_from_env(cfg=cfg) == "data/panel_cache/test_stock_daily"
 
 
@@ -415,18 +404,6 @@ def test_read_price_panel_from_parquet_allows_end_date_beyond_manifest_for_offse
     assert len(out) == 1
 
 
-def test_panel_batch_codes_from_env_rejects_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "many")
-    with pytest.raises(Exception, match="PRICE_PANEL_BATCH_CODES"):
-        panel_batch_codes_from_env()
-
-
-def test_panel_read_workers_from_env_rejects_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "many")
-    with pytest.raises(Exception, match="PRICE_PANEL_READ_WORKERS"):
-        panel_read_workers_from_env()
-
-
 def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None:
     panel = pd.DataFrame(
         {
@@ -442,33 +419,3 @@ def test_normalize_panel_frame_rejects_duplicate_normalized_price_keys() -> None
 
     with pytest.raises(DataValidationError, match="重复主键.*stock_code.*trade_date"):
         _normalize_panel_frame(panel)
-
-
-def test_preload_price_panel_result_seals_native_panel(monkeypatch: pytest.MonkeyPatch) -> None:
-    panel = pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
-            "stock_code": ["AAA.SZ", "BBB.SZ"],
-            "open": [1.0, 2.0],
-            "high": [1.1, 2.1],
-            "low": [0.9, 1.9],
-            "close": [1.0, 2.0],
-            "volume": [100.0, 200.0],
-        }
-    )
-
-    monkeypatch.setattr(
-        "data.market_panel.read_price_panel",
-        lambda *args, **kwargs: panel,
-    )
-
-    result = preload_price_panel_result(
-        ["AAA.SZ", "BBB.SZ"],
-        cfg=SimpleNamespace(),
-    )
-
-    assert result.price_panel.row_count == 2
-    assert result.price_panel.index.stock_codes == ("AAA.SZ", "BBB.SZ")
-    assert result.price_panel.columns["close"].flags.writeable is False
-    assert result.stage_timings_sec["panel_read_price_panel"] >= 0.0
-    assert result.stage_timings_sec["panel_seal"] >= 0.0

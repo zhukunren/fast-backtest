@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from data.data_loader import _quote_sql_identifier
-from tools.strategy_authoring.security import validate_strategy_code_security
+from data.mysql_support import _quote_sql_identifier
+from strategies.code_security import validate_strategy_code_security
 
 
 pytestmark = pytest.mark.unit

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import runpy
 import sys
@@ -27,8 +28,17 @@ from core.research_campaign import (  # noqa: E402
     register_candidate,
 )
 from core.research_identity import stable_hash, strategy_source_identity  # noqa: E402
-from tests_support.offline_smoke_support import OFFLINE_SMOKE_STOCK_CODE  # noqa: E402
-from tests_support.offline_smoke_support import prepare_sample_data, with_test_env  # noqa: E402
+from core.panel_identity import (
+    canonical_manifest_hash,
+    dataset_id_for_manifest,
+    semantic_fingerprint,
+    source_config_hash,
+)
+from app.offline_smoke_service import (
+    OFFLINE_SMOKE_STOCK_CODE,
+    materialize_offline_smoke_data,
+    offline_smoke_environment,
+)  # noqa: E402
 
 
 pytestmark = pytest.mark.integration
@@ -79,6 +89,57 @@ class Strategy(BaseStrategy):
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(panel, _compute_signals)
 '''
+
+
+def _write_identity_panel(tmp_path: Path) -> Path:
+    """Create a small real Parquet input for promotion identity checks."""
+
+    panel_path = tmp_path / "identity_panel.parquet"
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2025-01-02"]),
+            "stock_code": ["000001.SZ"],
+            "open": [10.0],
+            "high": [10.2],
+            "low": [9.8],
+            "close": [10.1],
+            "volume": [1000.0],
+        }
+    )
+    frame.to_parquet(panel_path, index=False)
+    content_sha256 = hashlib.sha256(panel_path.read_bytes()).hexdigest()
+    manifest = {
+        "format": "parquet",
+        "schema_version": 3,
+        "created_at_utc": "2026-08-19T00:00:00+00:00",
+        "dataset_type": "daily_a_share_price_panel",
+        "source": "test_fixture",
+        "source_table": "fixture",
+        "source_db": "fixture",
+        "source_config": {
+            "source": "test_fixture",
+            "source_table": "fixture",
+            "source_db": "fixture",
+            "columns": list(frame.columns),
+        },
+        "output": str(panel_path),
+        "file_sha256": content_sha256,
+        "rows": 1,
+        "stocks": 1,
+        "min_trade_date": "2025-01-02",
+        "max_trade_date": "2025-01-02",
+        "duplicate_keys": 0,
+        "columns": list(frame.columns),
+    }
+    manifest["source_config_hash"] = source_config_hash(manifest)
+    manifest["semantic_fingerprint"] = semantic_fingerprint(manifest)
+    manifest["dataset_id"] = dataset_id_for_manifest(manifest)
+    manifest["canonical_manifest_sha256"] = canonical_manifest_hash(manifest)
+    panel_path.with_suffix(".manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=True),
+        encoding="utf-8",
+    )
+    return panel_path
 
 
 def _promotion_protocol() -> StrategyValidationProtocol:
@@ -533,8 +594,8 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_p
     )
 
     sample_dir = tmp_path / "offline_smoke"
-    prepare_sample_data(sample_dir)
-    with with_test_env(sample_dir):
+    materialize_offline_smoke_data(sample_dir)
+    with offline_smoke_environment(sample_dir, panel_path=sample_dir / "panel.parquet"):
         cfg = get_config(reload=True)
         report = StrategyValidationService().run(
             base_cfg=cfg,
@@ -695,7 +756,11 @@ def test_promotion_rejects_static_valid_source_with_runtime_contract_mutation(
     strategy = namespace["Strategy"]()
     cfg = apply_config_overrides(
         get_config(reload=True),
-        {"paths.repo_root": str(tmp_path)},
+        {
+            "paths.repo_root": str(tmp_path),
+            "panel.source": "parquet",
+            "panel.path": str(_write_identity_panel(tmp_path)),
+        },
     )
 
     report = StrategyValidationService(
@@ -731,7 +796,11 @@ def test_promotion_accepts_static_and_runtime_contract_pass(tmp_path: Path) -> N
     strategy = namespace["Strategy"]()
     cfg = apply_config_overrides(
         get_config(reload=True),
-        {"paths.repo_root": str(tmp_path)},
+        {
+            "paths.repo_root": str(tmp_path),
+            "panel.source": "parquet",
+            "panel.path": str(_write_identity_panel(tmp_path)),
+        },
     )
 
     report = StrategyValidationService(
@@ -918,7 +987,7 @@ def test_sealed_holdout_uses_preregistered_bonferroni_budget(monkeypatch, tmp_pa
     )
     cfg = SimpleNamespace(
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(source="parquet", path=""),
+        panel=SimpleNamespace(source="parquet", path=str(_write_identity_panel(tmp_path))),
     )
 
     def _sealed_case(**kwargs):

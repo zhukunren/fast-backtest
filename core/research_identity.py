@@ -12,7 +12,11 @@ def _json_safe(value: Any) -> Any:
         return str(value)
     if isinstance(value, Mapping):
         return {
-            str(key): _json_safe(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]).casefold())
+            str(key): _json_safe(item)
+            for key, item in sorted(
+                value.items(),
+                key=lambda item: str(item[0]).casefold(),
+            )
         }
     if isinstance(value, (set, frozenset)):
         return [_json_safe(item) for item in sorted(value, key=lambda item: repr(item).casefold())]
@@ -22,7 +26,13 @@ def _json_safe(value: Any) -> Any:
 
 
 def stable_hash(payload: Any) -> str:
-    text = json.dumps(_json_safe(payload), ensure_ascii=True, sort_keys=True, separators=(",", ":"), default=str)
+    text = json.dumps(
+        _json_safe(payload),
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -60,79 +70,34 @@ def resolve_strategy_source(module: str, *, repo_root: Path) -> Path | None:
 
 def strategy_source_identity(module: str, *, repo_root: Path) -> dict[str, Any]:
     source_path = resolve_strategy_source(module, repo_root=repo_root)
+    resolved_root = Path(repo_root).resolve()
     if source_path is None:
         return {
             "module": str(module or "").strip(),
             "path": "",
+            "provenance_path": "",
             "exists": False,
             "sha256": "",
             "size_bytes": 0,
         }
     stat = source_path.stat()
+    try:
+        stable_path = source_path.relative_to(resolved_root).as_posix()
+    except ValueError:
+        # Keep external source locations as provenance only.  The module name
+        # and source hash remain the stable identity for those sources.
+        stable_path = f"<external>/{source_path.name}"
     return {
         "module": str(module or "").strip(),
-        "path": str(source_path),
+        "path": stable_path,
+        "provenance_path": str(source_path),
         "exists": True,
         "sha256": sha256_file(source_path),
         "size_bytes": int(stat.st_size),
     }
 
 
-def _panel_manifest_path(panel_path: Path) -> Path:
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.with_suffix(".manifest.json")
-    return panel_path.with_name(f"{panel_path.name}.manifest.json")
-
-
-def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
-    panel_cfg = getattr(cfg, "panel", None)
-    source = str(getattr(panel_cfg, "source", "") or "").strip().casefold()
-    raw_path = str(getattr(panel_cfg, "path", "") or "").strip()
-    repo_root = Path(getattr(getattr(cfg, "paths", None), "repo_root", Path.cwd())).resolve()
-    panel_path = Path(raw_path)
-    if raw_path and not panel_path.is_absolute():
-        panel_path = (repo_root / panel_path).resolve()
-    elif raw_path:
-        panel_path = panel_path.resolve()
-
-    identity: dict[str, Any] = {
-        "source": source,
-        "path": str(panel_path) if raw_path else "",
-        "exists": bool(raw_path and panel_path.exists()),
-        "content_sha256": "",
-        "content_verified": False,
-        "manifest_path": "",
-        "manifest_sha256": "",
-        "declared_content_sha256": "",
-        "declared_matches_content": None,
-    }
-    if source != "parquet" or not raw_path:
-        identity["identity_hash"] = stable_hash(identity)
-        return identity
-
-    manifest_path = _panel_manifest_path(panel_path)
-    identity["manifest_path"] = str(manifest_path)
-    if manifest_path.is_file():
-        identity["manifest_sha256"] = sha256_file(manifest_path)
-        try:
-            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = {}
-        if isinstance(payload, dict):
-            identity["declared_content_sha256"] = str(payload.get("file_sha256") or "").strip()
-
-    if verify_content and panel_path.is_file():
-        actual = sha256_file(panel_path)
-        declared = str(identity.get("declared_content_sha256") or "")
-        identity["content_sha256"] = actual
-        identity["content_verified"] = True
-        identity["declared_matches_content"] = None if not declared else declared == actual
-    identity["identity_hash"] = stable_hash({key: value for key, value in identity.items() if key != "identity_hash"})
-    return identity
-
-
 __all__ = [
-    "panel_data_identity",
     "resolve_strategy_source",
     "sha256_file",
     "stable_hash",

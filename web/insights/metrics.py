@@ -15,7 +15,7 @@ from web.library_analysis import (
     _extract_trade_pnl_values,
     _median,
 )
-from web.library_catalog import _resolve_library_cache_snapshot
+from web.library_cache import _resolve_library_cache_snapshot
 from web.library_curves import get_library_net_value, get_library_trades
 
 
@@ -179,17 +179,10 @@ def _pnl_metrics(pnl_values: list[float]) -> dict[str, Any]:
     }
 
 
-def compute_derived_metrics(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None = None,
+def _compute_derived_metrics_from_payloads(
+    nv_data: dict[str, Any] | None,
+    trades_data: Any,
 ) -> dict[str, Any] | None:
-    """Compute return, drawdown, monthly, and trade metrics from one cache snapshot."""
-    snapshot = snapshot or _resolve_library_cache_snapshot(name)
-    if snapshot is None:
-        return None
-    nv_data = get_library_net_value(name, snapshot=snapshot)
-    trades_data = get_library_trades(name, snapshot=snapshot)
     if not nv_data or "net_value" not in nv_data:
         return None
 
@@ -206,3 +199,21 @@ def compute_derived_metrics(
     result.update(_pnl_metrics(pnl_values))
 
     return result
+
+
+def compute_derived_metrics(
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None = None,
+) -> dict[str, Any] | None:
+    """Compute return, drawdown, monthly, and trade metrics from one cache snapshot."""
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
+    if snapshot is None:
+        return None
+    nv_data = get_library_net_value(
+        name,
+        snapshot=snapshot,
+        include_benchmark=False,
+    )
+    trades_data = get_library_trades(name, snapshot=snapshot)
+    return _compute_derived_metrics_from_payloads(nv_data, trades_data)

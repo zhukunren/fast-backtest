@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import difflib
 import json
 import re
 from pathlib import Path
@@ -65,6 +66,42 @@ AUTHORING_PLACEHOLDER_RE = re.compile(
     re.IGNORECASE,
 )
 EDITABLE_OPEN_RE = re.compile(r"<editable\s+id=[\"']([^\"']+)[\"']")
+COMPLETED_STRATEGY_NAMESPACES = (
+    "strategy_library.builtin",
+    "strategy_library.generated",
+    "strategy_library.validated",
+    "web.strategy_library",
+)
+ALPHA_LOGIC_MARKERS = (
+    "buy",
+    "candidate",
+    "entry",
+    "priority",
+    "rank",
+    "score",
+    "sell",
+    "signal",
+)
+ALPHA_WRAPPER_NAMES = frozenset(
+    {
+        "build_board_time_ok",
+        "build_board_timing_signal",
+        "build_index_timing_signal",
+        "build_time_ok",
+        "compute_features",
+        "compute_signals",
+        "prepare_panel",
+        "restore_panel_order",
+    }
+)
+STRATEGY_CLUSTER_SIMILARITY_LIMIT = 0.92
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+INDEPENDENCE_REFERENCE_ROOTS = (
+    REPOSITORY_ROOT / "strategy_library" / "builtin",
+    REPOSITORY_ROOT / "strategy_library" / "generated",
+    REPOSITORY_ROOT / "strategy_library" / "validated",
+    REPOSITORY_ROOT / "web" / "strategy_library",
+)
 
 
 def _issue(severity: str, code: str, message: str) -> dict[str, str]:
@@ -297,6 +334,284 @@ def _future_data_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
                     )
                 )
     return issues
+
+
+def _completed_strategy_import_issues(
+    tree: ast.AST,
+    *,
+    path: str,
+) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    for node in ast.walk(tree):
+        modules: list[str] = []
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = str(node.module or "")
+            if node.level:
+                modules = [f"{'.' * node.level}{module}"]
+            elif any(
+                module == namespace or module.startswith(f"{namespace}.")
+                for namespace in COMPLETED_STRATEGY_NAMESPACES
+            ):
+                modules = [module]
+        for module in modules:
+            is_relative = module.startswith(".")
+            is_completed = any(
+                module == namespace or module.startswith(f"{namespace}.")
+                for namespace in COMPLETED_STRATEGY_NAMESPACES
+            )
+            if not (is_relative or is_completed):
+                continue
+            issues.append(
+                _issue(
+                    "error",
+                    "completed_strategy_source_reuse",
+                    (
+                        f"{path}:{getattr(node, 'lineno', '?')} imports {module!r}; "
+                        "independent research may use framework APIs and raw inputs, "
+                        "but not completed strategy modules or their private kernels"
+                    ),
+                )
+            )
+    return issues
+
+
+def _independence_meta(
+    tree: ast.AST,
+    *,
+    path: str,
+) -> tuple[str, list[dict[str, str]]]:
+    status, meta = _literal_meta(tree)
+    if status != "ok":
+        return "", []
+    independence = meta.get("independence")
+    if not isinstance(independence, dict):
+        return "", [
+            _issue(
+                "error",
+                "missing_independence_metadata",
+                f"{path}: STRATEGY_META.independence must declare signal_family and research_basis",
+            )
+        ]
+    family = str(independence.get("signal_family") or "").strip()
+    basis = str(independence.get("research_basis") or "").strip().casefold()
+    issues: list[dict[str, str]] = []
+    if not family:
+        issues.append(
+            _issue(
+                "error",
+                "missing_signal_family",
+                f"{path}: STRATEGY_META.independence.signal_family is required",
+            )
+        )
+    if basis != "raw_market_data":
+        issues.append(
+            _issue(
+                "error",
+                "invalid_independence_research_basis",
+                (
+                    f"{path}: STRATEGY_META.independence.research_basis must be "
+                    "'raw_market_data'"
+                ),
+            )
+        )
+    return family.casefold(), issues
+
+
+def _contains_alpha_marker(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        values: tuple[str, ...] = ()
+        if isinstance(child, ast.Name):
+            values = (child.id,)
+        elif isinstance(child, ast.Attribute):
+            values = (child.attr,)
+        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
+            values = (child.value,)
+        if any(
+            marker in value.casefold()
+            for value in values
+            for marker in ALPHA_LOGIC_MARKERS
+        ):
+            return True
+    return False
+
+
+def _logic_tokens(tree: ast.AST) -> tuple[str, ...]:
+    tokens: list[str] = []
+    functions = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name not in ALPHA_WRAPPER_NAMES
+        and _contains_alpha_marker(node)
+    ]
+    for function in sorted(functions, key=lambda node: int(node.lineno)):
+        for node in ast.walk(function):
+            tokens.append(type(node).__name__)
+            if isinstance(node, ast.Attribute):
+                tokens.append(f"attr:{node.attr.casefold()}")
+            elif isinstance(node, ast.Constant):
+                if isinstance(node.value, str):
+                    tokens.append(f"str:{node.value.casefold()}")
+                elif isinstance(node.value, bool) or node.value is None:
+                    tokens.append(f"literal:{node.value!r}")
+                elif isinstance(node.value, (int, float, complex)):
+                    tokens.append("number")
+            elif isinstance(node, ast.keyword):
+                tokens.append(f"keyword:{str(node.arg).casefold()}")
+    return tuple(tokens)
+
+
+def _strategy_independence_issues(
+    parsed: list[tuple[str, ast.AST]],
+) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    families: dict[str, str] = {}
+    logic: dict[str, tuple[str, ...]] = {}
+    for path, tree in parsed:
+        family, _ = _independence_meta(tree, path=path)
+        if family:
+            previous = families.get(family)
+            if previous is not None:
+                issues.append(
+                    _issue(
+                        "error",
+                        "duplicate_signal_family",
+                        f"{path} and {previous} declare the same signal family {family!r}",
+                    )
+                )
+            else:
+                families[family] = path
+        logic[path] = _logic_tokens(tree)
+
+    ordered_paths = sorted(logic, key=str.casefold)
+    for index, left_path in enumerate(ordered_paths):
+        left = logic[left_path]
+        if len(left) < 40:
+            issues.append(
+                _issue(
+                    "error",
+                    "insufficient_independent_signal_logic",
+                    f"{left_path}: could not identify enough local signal/ranking logic",
+                )
+            )
+            continue
+        for right_path in ordered_paths[index + 1 :]:
+            right = logic[right_path]
+            if len(right) < 40:
+                continue
+            similarity = difflib.SequenceMatcher(
+                None,
+                left,
+                right,
+                autojunk=False,
+            ).ratio()
+            if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
+                issues.append(
+                    _issue(
+                        "error",
+                        "strategy_cluster_variant",
+                        (
+                            f"{left_path} and {right_path} have normalized signal-logic "
+                            f"similarity {similarity:.3f} >= "
+                            f"{STRATEGY_CLUSTER_SIMILARITY_LIMIT:.2f}"
+                        ),
+                    )
+                )
+    return issues
+
+
+def _strategy_identity(path: Path) -> str:
+    return path.parent.name if path.name.casefold() == "strategy.py" else path.stem
+
+
+def _repository_independence_references(
+    targets: Iterable[Path],
+) -> tuple[Path, ...]:
+    target_paths = {path.resolve() for path in targets}
+    target_names = {_strategy_identity(path).casefold() for path in targets}
+    references: list[Path] = []
+    for root in INDEPENDENCE_REFERENCE_ROOTS:
+        if not root.is_dir():
+            continue
+        candidates = (
+            root.glob("*/strategy.py")
+            if root == REPOSITORY_ROOT / "web" / "strategy_library"
+            else root.glob("*.py")
+        )
+        for path in sorted(candidates, key=lambda item: str(item).casefold()):
+            if path.name == "__init__.py" or path.resolve() in target_paths:
+                continue
+            if _strategy_identity(path).casefold() in target_names:
+                continue
+            references.append(path)
+    return tuple(references)
+
+
+def _completed_strategy_reference_issues(
+    targets: list[tuple[str, ast.AST]],
+    references: Iterable[Path],
+) -> tuple[list[dict[str, str]], int]:
+    issues: list[dict[str, str]] = []
+    reference_count = 0
+    target_families = {
+        path: _independence_meta(tree, path=path)[0]
+        for path, tree in targets
+    }
+    target_logic = {path: _logic_tokens(tree) for path, tree in targets}
+    for reference in sorted((Path(path) for path in references), key=lambda item: str(item).casefold()):
+        try:
+            source = _read_source(reference)
+            tree = ast.parse(source, filename=str(reference))
+        except (OSError, SyntaxError, UnicodeError) as exc:
+            issues.append(
+                _issue(
+                    "warning",
+                    "independence_reference_unavailable",
+                    f"{reference}: could not inspect independence reference: {exc}",
+                )
+            )
+            continue
+        reference_count += 1
+        reference_path = str(reference)
+        reference_family, _ = _independence_meta(tree, path=reference_path)
+        reference_logic = _logic_tokens(tree)
+        for target_path, _ in targets:
+            family = target_families[target_path]
+            if family and reference_family and family == reference_family:
+                issues.append(
+                    _issue(
+                        "error",
+                        "completed_strategy_signal_family_reuse",
+                        (
+                            f"{target_path} and completed strategy {reference_path} "
+                            f"declare the same signal family {family!r}"
+                        ),
+                    )
+                )
+            logic = target_logic[target_path]
+            if len(logic) < 40 or len(reference_logic) < 40:
+                continue
+            similarity = difflib.SequenceMatcher(
+                None,
+                logic,
+                reference_logic,
+                autojunk=False,
+            ).ratio()
+            if similarity >= STRATEGY_CLUSTER_SIMILARITY_LIMIT:
+                issues.append(
+                    _issue(
+                        "error",
+                        "completed_strategy_cluster_reuse",
+                        (
+                            f"{target_path} and completed strategy {reference_path} have "
+                            f"normalized signal-logic similarity {similarity:.3f} >= "
+                            f"{STRATEGY_CLUSTER_SIMILARITY_LIMIT:.2f}"
+                        ),
+                    )
+                )
+    return issues, reference_count
 
 
 def _subscript_name(node: ast.Subscript) -> str | None:
@@ -577,6 +892,8 @@ def check_strategy_source(
     allow_get_config: bool = False,
     expected_editables: tuple[str, ...] = (),
     strict_authoring: bool = False,
+    enforce_independence: bool = False,
+    independence_reference_paths: Iterable[Path] = (),
 ) -> dict[str, Any]:
     try:
         tree = ast.parse(source, filename=path)
@@ -621,6 +938,10 @@ def check_strategy_source(
     issues.extend(_retired_symbol_issues(tree, path=path, mode=mode))
     issues.extend(_future_data_issues(tree, path=path))
     issues.extend(_standard_signal_write_issues(tree, path=path))
+    if enforce_independence:
+        issues.extend(_completed_strategy_import_issues(tree, path=path))
+        _, independence_issues = _independence_meta(tree, path=path)
+        issues.extend(independence_issues)
     issues.extend(
         _strategy_export_issues(
             tree,
@@ -655,22 +976,48 @@ def check_strategy_files(
     allow_get_config: bool = False,
     expected_editables: tuple[str, ...] = (),
     strict_authoring: bool = False,
+    enforce_independence: bool = False,
+    independence_reference_paths: Iterable[Path] = (),
 ) -> dict[str, Any]:
     ordered = sorted((Path(path) for path in paths), key=lambda item: str(item).casefold())
+    sources = [(path, _read_source(path)) for path in ordered]
     reports = [
         check_strategy_source(
-            _read_source(path),
+            source,
             path=str(path),
             allow_get_config=allow_get_config,
             expected_editables=expected_editables,
             strict_authoring=strict_authoring,
+            enforce_independence=enforce_independence,
         )
-        for path in ordered
+        for path, source in sources
     ]
+    independence_issues: list[dict[str, str]] = []
+    independence_reference_count = 0
+    if enforce_independence:
+        parsed: list[tuple[str, ast.AST]] = []
+        for path, source in sources:
+            try:
+                parsed.append((str(path), ast.parse(source, filename=str(path))))
+            except SyntaxError:
+                continue
+        independence_issues = _strategy_independence_issues(parsed)
+        reference_issues, independence_reference_count = (
+            _completed_strategy_reference_issues(
+                parsed,
+                independence_reference_paths,
+            )
+        )
+        independence_issues.extend(reference_issues)
     return {
-        "ok": all(bool(report["ok"]) for report in reports),
+        "ok": (
+            all(bool(report["ok"]) for report in reports)
+            and not any(issue["severity"] == "error" for issue in independence_issues)
+        ),
         "strategy_count": len(reports),
         "reports": reports,
+        "independence_issues": independence_issues,
+        "independence_reference_count": independence_reference_count,
     }
 
 
@@ -692,6 +1039,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Enable promotion metadata and placeholder checks.",
     )
+    parser.add_argument(
+        "--enforce-independence",
+        action="store_true",
+        help=(
+            "Reject completed-strategy imports, missing independent-research metadata, "
+            "duplicate signal families, and normalized signal-logic variants."
+        ),
+    )
     parser.add_argument("--json-out", default="", help="Optional output JSON path.")
     return parser
 
@@ -703,11 +1058,19 @@ def main(argv: list[str] | None = None) -> int:
         for item in str(args.expected_editables or "").split(",")
         if item.strip()
     )
+    target_paths = tuple(Path(item) for item in args.paths)
+    reference_paths = (
+        _repository_independence_references(target_paths)
+        if args.enforce_independence
+        else ()
+    )
     payload = check_strategy_files(
-        (Path(item) for item in args.paths),
+        target_paths,
         allow_get_config=bool(args.allow_get_config),
         expected_editables=expected,
         strict_authoring=bool(args.strict_authoring),
+        enforce_independence=bool(args.enforce_independence),
+        independence_reference_paths=reference_paths,
     )
     encoded = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
     if args.json_out:

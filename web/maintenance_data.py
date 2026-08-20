@@ -95,7 +95,7 @@ def build_data_update_tasks(payload: dict[str, Any]) -> list[MaintenanceTask]:
         raise MaintenanceRequestError("至少选择一种数据类型")
 
     update_script = PROJECT_ROOT / "tools" / "updata_data.py"
-    panel_script = PROJECT_ROOT / "tools" / "update_panel_cache.py"
+    panel_script = PROJECT_ROOT / "tools" / "build_panel_parquet.py"
     if not update_script.is_file():
         raise MaintenanceRequestError("数据更新脚本不存在", status_code=500)
     if rebuild_panel and not dry_run and not panel_script.is_file():
@@ -125,7 +125,7 @@ def build_data_update_tasks(payload: dict[str, Any]) -> list[MaintenanceTask]:
         tasks.append(MaintenanceTask(
             "rebuild_panel",
             "重建 Panel 缓存",
-            (sys.executable, str(panel_script)),
+            (sys.executable, str(panel_script), "--verify"),
         ))
     return tasks
 

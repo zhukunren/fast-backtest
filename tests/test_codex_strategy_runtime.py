@@ -401,7 +401,7 @@ def test_check_combines_strict_authoring_with_source_security(monkeypatch, tmp_p
         },
     )
 
-    payload = codex_strategy._strict_authoring_check(source)
+    payload = codex_strategy._profiled_authoring_check(source, profile="promotion")
 
     assert payload["ok"] is False
     assert payload["security"]["status"] == "fail"

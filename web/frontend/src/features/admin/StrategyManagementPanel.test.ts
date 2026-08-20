@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import type { LibraryCatalogResponse } from '../../types/library'
 import StrategyManagementPanel from './StrategyManagementPanel.vue'
 
 const adminApi = vi.hoisted(() => ({
   deleteStrategy: vi.fn(),
+  renameStrategy: vi.fn(),
   uploadStrategy: vi.fn(),
 }))
 
@@ -109,6 +111,18 @@ beforeEach(() => {
     },
   })
   adminApi.deleteStrategy.mockResolvedValue({ ok: true, archive_id: 'archive-001' })
+  adminApi.renameStrategy.mockResolvedValue({
+    ok: true,
+    strategy: {
+      old_name: 'alpha_momentum',
+      name: 'alpha_reclaim',
+      title: 'Alpha 修复',
+      renamed: true,
+      identifier_changed: true,
+      title_changed: true,
+      cache_preserved: true,
+    },
+  })
 })
 
 describe('StrategyManagementPanel', () => {
@@ -140,15 +154,15 @@ describe('StrategyManagementPanel', () => {
     expect(wrapper.get('.strategy-admin-empty').text()).toBe('没有匹配的策略')
   })
 
-  it('uploads an installable file with normalized defaults and all form fields', async () => {
+  it('uploads a complete strategy zip with the strict installation fields', async () => {
     adminApi.uploadStrategy.mockResolvedValueOnce({
       ok: true,
       strategy: {
         name: 'Alpha',
         module: 'strategies.Alpha',
-        source_file: 'Alpha.py',
-        file_count: 1,
-        size_bytes: 42,
+        source_file: 'strategy.py',
+        file_count: 3,
+        size_bytes: 420,
         overwritten: true,
         warnings: ['dynamic import', 'network access'],
       },
@@ -156,16 +170,10 @@ describe('StrategyManagementPanel', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await chooseFile(wrapper, new File(['def run(): pass'], 'Alpha 策略!!.py', { type: 'text/x-python' }))
+    const file = new File(['complete strategy package'], 'Alpha 策略!!.zip', { type: 'application/zip' })
+    await chooseFile(wrapper, file)
     const textInputs = wrapper.findAll('input[type="text"]')
     expect((textInputs[0].element as HTMLInputElement).value).toBe('Alpha')
-    expect((textInputs[1].element as HTMLInputElement).value).toBe('Alpha')
-
-    await textInputs[1].setValue('Alpha 展示标题')
-    await textInputs[2].setValue('策略简介')
-    const dates = wrapper.findAll('input[type="date"]')
-    await dates[0].setValue('2025-01-02')
-    await dates[1].setValue('2025-06-30')
     await wrapper.get('input[type="checkbox"]').setValue(true)
     await wrapper.get('.strategy-upload-form').trigger('submit')
     await flushPromises()
@@ -173,12 +181,12 @@ describe('StrategyManagementPanel', () => {
     expect(adminApi.uploadStrategy).toHaveBeenCalledTimes(1)
     const [form, token] = adminApi.uploadStrategy.mock.calls[0] as [FormData, string]
     expect(token).toBe('admin-secret')
-    expect((form.get('file') as File).name).toBe('Alpha 策略!!.py')
+    expect((form.get('file') as File).name).toBe('Alpha 策略!!.zip')
     expect(form.get('strategy_name')).toBe('Alpha')
-    expect(form.get('title')).toBe('Alpha 展示标题')
-    expect(form.get('summary')).toBe('策略简介')
-    expect(form.get('start_time')).toBe('2025-01-02')
-    expect(form.get('end_time')).toBe('2025-06-30')
+    expect(form.get('title')).toBeNull()
+    expect(form.get('summary')).toBeNull()
+    expect(form.get('start_time')).toBeNull()
+    expect(form.get('end_time')).toBeNull()
     expect(form.get('overwrite')).toBe('1')
     expect(wrapper.emitted('feedback')?.at(-1)).toEqual(['Alpha 已安装到服务器，2 项静态提示。'])
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
@@ -186,25 +194,17 @@ describe('StrategyManagementPanel', () => {
     expect((wrapper.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
   })
 
-  it('rejects reversed dates before upload and surfaces an upload failure without losing inputs', async () => {
+  it('surfaces an upload failure without losing the selected zip and strategy name', async () => {
     const wrapper = mountPanel()
     await flushPromises()
-    await chooseFile(wrapper, new File(['x'], 'retry.py'))
-    const dates = wrapper.findAll('input[type="date"]')
-    await dates[0].setValue('2025-12-31')
-    await dates[1].setValue('2025-01-01')
-    await wrapper.get('.strategy-upload-form').trigger('submit')
-
-    expect(adminApi.uploadStrategy).not.toHaveBeenCalled()
-    expect(wrapper.emitted('error')?.at(-1)).toEqual(['回测起始日期不能晚于截止日期。'])
-
-    await dates[0].setValue('2025-01-01')
+    await chooseFile(wrapper, new File(['x'], 'retry.zip', { type: 'application/zip' }))
     adminApi.uploadStrategy.mockRejectedValueOnce(new Error('安装校验失败'))
     await wrapper.get('.strategy-upload-form').trigger('submit')
     await flushPromises()
 
     expect(wrapper.emitted('error')?.at(-1)).toEqual(['安装校验失败'])
     expect((wrapper.findAll('input[type="text"]')[0].element as HTMLInputElement).value).toBe('retry')
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]?.name).toBe('retry.zip')
     expect(wrapper.get('.strategy-upload-button').attributes('disabled')).toBeUndefined()
   })
 
@@ -232,6 +232,60 @@ describe('StrategyManagementPanel', () => {
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.emitted('feedback')?.at(-1)).toEqual(['Alpha 动量 已从服务器策略库移除，归档 archive-001。'])
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
+  })
+
+  it('renames a strategy through the identity dialog and refreshes the catalog', async () => {
+    const renaming = deferred<{ ok: boolean; strategy: Record<string, unknown> }>()
+    adminApi.renameStrategy.mockReturnValueOnce(renaming.promise)
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.get('button[aria-label="重命名 Alpha 动量"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('重命名服务器策略')
+    const fields = dialog.findAll('input')
+    await fields[0].setValue('alpha_reclaim')
+    await fields[1].setValue('Alpha 修复')
+    await dialog.get('form').trigger('submit')
+
+    expect(adminApi.renameStrategy).toHaveBeenCalledWith(
+      'alpha_momentum',
+      { name: 'alpha_reclaim', title: 'Alpha 修复' },
+      'admin-secret',
+    )
+    await nextTick()
+    expect(wrapper.get('[role="dialog"]').findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+
+    renaming.resolve({
+      ok: true,
+      strategy: {
+        old_name: 'alpha_momentum',
+        name: 'alpha_reclaim',
+        title: 'Alpha 修复',
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.emitted('feedback')?.at(-1)).toEqual(['Alpha 动量 已重命名为 Alpha 修复（alpha_reclaim）。'])
+    expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the rename dialog open when the server rejects the mutation', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('button[aria-label="重命名 Alpha 动量"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    const fields = dialog.findAll('input')
+    await fields[0].setValue('alpha_reclaim')
+    adminApi.renameStrategy.mockRejectedValueOnce(new Error('名称已存在'))
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.emitted('error')?.at(-1)).toEqual(['名称已存在'])
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    await nextTick()
+    expect(wrapper.get('[role="dialog"]').findAll('button').every(button => button.attributes('disabled') === undefined)).toBe(true)
   })
 
   it('recovers from catalog and delete failures and honors an externally busy state', async () => {

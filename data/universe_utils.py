@@ -12,7 +12,7 @@ import pandas as pd
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 
 from .local_source import _get_local_data_dir
-from .tushare_client import configure_tushare_client
+from .tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
 
 
 ConfigLoader = Callable[[], object]
@@ -125,12 +125,8 @@ def _resolve_select_time_window(
 
 
 def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
-    token = cfg.tushare.token
-    try:
-        import tushare as ts
-    except Exception as exc:
-        raise DataSourceError(f"Tushare 未安装，无法获取股票列表: {exc}") from exc
-    pro = configure_tushare_client(ts.pro_api(token) if token else ts.pro_api())
+    token = resolve_required_tushare_token(cfg=cfg)
+    pro = create_tushare_client(token)
 
     try:
         data = pro.stock_basic(
@@ -139,9 +135,10 @@ def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
             fields="ts_code,symbol,name,area,industry,list_date",
         )
     except Exception as exc:
+        message = redact_tushare_error(exc, token=token)
         raise DataSourceError(
-            f"Tushare stock_basic 获取失败: token={'set' if bool(token) else 'missing'} err={exc}"
-        ) from exc
+            f"Tushare stock_basic 获取失败: token=set err={message}"
+        ) from None
 
     if cfg.performance.debug_stock_list:
         print(data)

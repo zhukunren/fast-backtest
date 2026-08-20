@@ -75,7 +75,7 @@ def _profile_payload_from_result(
 
 
 def _profile_offline_smoke() -> dict[str, object]:
-    from tests_support.offline_smoke_support import run_offline_smoke_backtest
+    from app.offline_smoke_service import run_offline_smoke_backtest
 
     # Keep the structured inner timer focused on the backtest path itself
     # rather than the one-time pandas/numpy import stack used by the runner.
@@ -156,45 +156,13 @@ def _unique_sorted_stock_codes(raw_codes: tuple[str, ...] | list[str]) -> tuple[
     return tuple(sorted(normalized, key=str.casefold))
 
 
-def _mysql_table_names(cfg) -> list[str]:
-    from sqlalchemy import text
-
-    from data.mysql_support import _get_mysql_engine
-
-    engine = _get_mysql_engine(cfg.mysql.stock_db, cfg=cfg)
-    query = text(
-        """
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = :db_name
-          AND table_type = 'BASE TABLE'
-        ORDER BY table_name
-        """
-    )
-    with engine.connect() as conn:
-        rows = conn.execute(query, {"db_name": cfg.mysql.stock_db}).fetchall()
-    return [str(row[0]) for row in rows]
-
-
-def _mysql_profile_table_code_allowed(cfg, code: str) -> bool:
+def _profile_stock_code_allowed(cfg, code: str) -> bool:
     if bool(getattr(cfg.backtest, "exclude_bj", False)) and code.endswith(".BJ"):
         return False
     prefixes = tuple(getattr(cfg.backtest, "universe_prefixes", ()) or ())
     if prefixes and not code.startswith(prefixes):
         return False
     return True
-
-
-def _list_mysql_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
-    codes = []
-    for table_name in _mysql_table_names(cfg):
-        code = _normalize_stock_code_token(table_name)
-        if code and _mysql_profile_table_code_allowed(cfg, code):
-            codes.append(code)
-    out = _unique_sorted_stock_codes(codes)
-    if stock_limit is not None and stock_limit > 0:
-        return out[:stock_limit]
-    return out
 
 
 def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[str, ...]:
@@ -216,7 +184,7 @@ def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[st
     out = tuple(
         code
         for code in _unique_sorted_stock_codes(codes)
-        if _mysql_profile_table_code_allowed(cfg, code)
+        if _profile_stock_code_allowed(cfg, code)
     )
     if stock_limit is not None and stock_limit > 0:
         return out[:stock_limit]
@@ -233,9 +201,9 @@ def _resolve_mysql_profile_stock_codes(
     if explicit:
         return explicit
     panel_source = str(getattr(getattr(cfg, "panel", None), "source", "") or "").strip().lower()
-    if panel_source == "parquet":
-        return _list_parquet_panel_stock_codes(cfg, stock_limit=stock_limit)
-    return _list_mysql_stock_codes(cfg, stock_limit=stock_limit)
+    if panel_source != "parquet":
+        raise RuntimeError("profile_mysql_real requires panel.source=parquet")
+    return _list_parquet_panel_stock_codes(cfg, stock_limit=stock_limit)
 
 
 def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, object]:
@@ -254,14 +222,8 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
         overrides["backtest.offset_days"] = int(options["offset_days"])
     if options.get("panel_source"):
         overrides["panel.source"] = str(options["panel_source"])
-    if options.get("panel_table"):
-        overrides["panel.table"] = str(options["panel_table"])
     if options.get("panel_path"):
         overrides["panel.path"] = str(options["panel_path"])
-    if options.get("panel_batch_codes") is not None:
-        overrides["panel.batch_codes"] = int(options["panel_batch_codes"])
-    if options.get("panel_read_workers") is not None:
-        overrides["panel.read_workers"] = int(options["panel_read_workers"])
     build_topn = options.get("build_topn_trade_segments")
     if build_topn is not None:
         overrides["run.build_topn_trade_segments_report"] = bool(build_topn)
@@ -338,10 +300,7 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "net_value_jit": bool(cfg.performance.net_value_jit),
             "mysql_stock_db": str(cfg.mysql.stock_db),
             "panel_source": str(getattr(cfg.panel, "source", "")),
-            "panel_table": str(getattr(cfg.panel, "table", "")),
             "panel_path": str(getattr(cfg.panel, "path", "")),
-            "panel_batch_codes": int(getattr(cfg.panel, "batch_codes", 0) or 0),
-            "panel_read_workers": int(getattr(cfg.panel, "read_workers", 1) or 1),
         },
     )
 
@@ -374,16 +333,7 @@ def _profile_options_from_args(args: argparse.Namespace) -> dict[str, object]:
             minimum=0,
         ),
         "panel_source": args.panel_source or os.environ.get("PRICE_PANEL_SOURCE", ""),
-        "panel_table": args.panel_table or os.environ.get("PRICE_PANEL_TABLE", ""),
         "panel_path": args.panel_path or os.environ.get("PRICE_PANEL_PATH", ""),
-        "panel_batch_codes": _parse_optional_int(
-            args.panel_batch_codes or os.environ.get("PRICE_PANEL_BATCH_CODES"),
-            minimum=0,
-        ),
-        "panel_read_workers": _parse_optional_int(
-            args.panel_read_workers or os.environ.get("PRICE_PANEL_READ_WORKERS"),
-            minimum=1,
-        ),
         "strategy_module": args.strategy_module or os.environ.get("PROFILE_MYSQL_STRATEGY_MODULE", ""),
         "build_topn_trade_segments": build_topn_cli,
         "jit": args.jit or os.environ.get("PROFILE_MYSQL_JIT", ""),
@@ -416,11 +366,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stock-limit", default="", help="mysql_real: 从 MySQL 行情表枚举时最多取多少只股票，默认 200。")
     parser.add_argument("--stock-codes", default="", help="mysql_real: 逗号分隔股票代码；传入后不枚举 MySQL 表。")
     parser.add_argument("--offset-days", default="", help="mysql_real: 覆盖 backtest.offset_days。")
-    parser.add_argument("--panel-source", default="", help="mysql_real: 覆盖 panel.source，支持 summary_table/parquet/auto。")
-    parser.add_argument("--panel-table", default="", help="mysql_real: 覆盖 panel.table。")
+    parser.add_argument(
+        "--panel-source",
+        default="",
+        choices=["", "parquet"],
+        help="mysql_real: 覆盖 panel.source；当前只支持 parquet。",
+    )
     parser.add_argument("--panel-path", default="", help="mysql_real: 覆盖 panel.path。")
-    parser.add_argument("--panel-batch-codes", default="", help="mysql_real: 覆盖 panel.batch_codes。")
-    parser.add_argument("--panel-read-workers", default="", help="mysql_real: 覆盖 panel.read_workers。")
     parser.add_argument("--strategy-module", default="", help="mysql_real: 覆盖策略模块路径。")
     parser.add_argument(
         "--build-topn-trade-segments",

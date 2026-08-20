@@ -41,9 +41,7 @@ ACTIVE_LINT_PATHS = (
     "config",
     "core",
     "data",
-    "integrations",
     "runtime_lifecycle",
-    "src",
     "strategies",
     "strategy_library",
     "tests",
@@ -108,9 +106,7 @@ def build_gate_commands(
                 "config",
                 "core",
                 "data",
-                "integrations",
                 "runtime_lifecycle",
-                "src",
                 "strategies",
                 "strategy_library",
                 "tools",
@@ -137,16 +133,14 @@ def build_gate_commands(
             ),
         ),
         GateCommand(
-            "public_contract_tests",
+            "workspace_contract_tests",
             (
                 sys.executable,
                 "-m",
                 "pytest",
-                "tests/test_public_api.py",
-                "tests/test_public_benchmark_tool.py",
-                "tests/test_public_contracts.py",
-                "tests/test_public_documentation_contracts.py",
-                "tests/test_public_release_surface.py",
+                "tests/test_basic.py",
+                "tests/test_offline_smoke.py",
+                "web/tests/test_strategy_description_contract.py",
                 "-q",
             ),
         ),
@@ -169,10 +163,6 @@ def build_gate_commands(
         ),
         GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", *ACTIVE_LINT_PATHS)),
         GateCommand("offline_smoke", (sys.executable, "tests/test_offline_smoke.py")),
-        GateCommand(
-            "strategy_snapshot_publication",
-            (sys.executable, "tools/publish_web_strategy_snapshots.py", "--check"),
-        ),
         GateCommand(
             "strategy_static",
             (
@@ -254,7 +244,6 @@ def build_gate_commands(
                     "v1_contract_type_check",
                     (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-contracts.ini"),
                 ),
-                GateCommand("public_type_check", (sys.executable, "-m", "mypy", "src/jshs")),
             ]
         )
     if include_topn_slice:

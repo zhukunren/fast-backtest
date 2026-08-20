@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 import main as main_module
 import app
 import web.__main__ as web_main_module
-from tests_support.offline_smoke_support import prepare_sample_data, with_test_env
+from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
 
 
 pytestmark = pytest.mark.unit
@@ -52,8 +52,8 @@ def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -
     )
 
     sample_dir = tmp_path / "offline_smoke"
-    prepare_sample_data(sample_dir)
-    with with_test_env(sample_dir):
+    materialize_offline_smoke_data(sample_dir)
+    with offline_smoke_environment(sample_dir):
         rc = main_module.main()
 
     assert rc == 0, captured.get("traceback", "")

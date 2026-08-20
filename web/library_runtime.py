@@ -1,373 +1,31 @@
-"""Backtest execution and cache persistence for the web strategy library."""
+"""Execution orchestration for Web strategy library backtests."""
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import tempfile
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
 
-from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
-from backtest.result import CurvePayload, RunResult
 from config import get_config
-from core.artifact_schema import (
-    MARKET_STATE_SCHEMA_VERSION,
-    RUN_METADATA_SCHEMA_VERSION,
-    artifact_schema_fields,
-)
-from web.cache_generation import (
-    clear_web_cache_generations,
-    publish_web_cache_generation,
-)
+from web import library_cache_publication, library_evaluation_identity
+from web.cache_generation import clear_web_cache_generations
 from web.execution import execute_web_backtest
-from web.exporter import (
-    build_daily_holdings_payload,
-    build_net_value_payload,
-    build_position_changes_payload,
-    build_positions_cache_payload,
-    build_trades_payload,
-)
-from web.log_service import log_event
-from web.task_states import BACKTEST_PROGRESS
-from web.run_config import build_library_run_overrides
-from web.run_result_payloads import apply_duration, build_library_run_result
-from web.library_catalog import (
-    _build_cache_config_signature,
-    invalidate_library_catalog_cache,
-    list_library,
-)
-from web.library_curves import _build_benchmark_curves
+from web.library_cache_identity import _build_cache_config_signature
+from web.library_catalog import invalidate_library_catalog_cache, list_library
 from web.library_metadata import (
     LIBRARY_ROOT,
     _is_local_strategy_module,
-    _local_source_file_name,
     _parse_strategy_config,
     _resolve_effective_backtest_window,
     _resolve_library_strategy_file,
 )
-from strategies.api import load_strategy_descriptor
+from web.log_service import log_event
+from web.run_config import build_library_run_overrides
+from web.run_result_payloads import apply_duration, build_library_run_result
+from web.task_states import BACKTEST_PROGRESS
+
 
 _progress_state = BACKTEST_PROGRESS
-
-
-def _publication_product_entry(name: str) -> dict[str, Any] | None:
-    manifest_path = LIBRARY_ROOT.parent / "strategy_publication_manifest.json"
-    if not manifest_path.is_file():
-        return None
-    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    entries = payload.get("entries")
-    if not isinstance(entries, list):
-        raise ValueError("strategy publication manifest entries must be a list")
-    matches = [
-        entry
-        for entry in entries
-        if isinstance(entry, dict) and str(entry.get("name") or "") == name
-    ]
-    if len(matches) > 1:
-        raise ValueError(f"duplicate strategy publication manifest entry: {name}")
-    return matches[0] if matches else None
-
-
-def _load_publication_product_descriptor(
-    name: str,
-    source_path: Path | None,
-):
-    entry = _publication_product_entry(name)
-    if entry is None:
-        return None
-    if source_path is None:
-        raise ValueError(f"publication product has no local strategy source: {name}")
-    snapshot_relative = str(entry.get("snapshot") or "").strip()
-    expected_snapshot = (LIBRARY_ROOT.parent.parent / snapshot_relative).resolve()
-    if source_path.resolve() != expected_snapshot:
-        raise ValueError(
-            f"publication product strategy source does not match manifest snapshot: {name}"
-        )
-    descriptor = load_strategy_descriptor(
-        str(source_path),
-        engine="v1",
-        reload_module=True,
-    )
-    strategy = descriptor.strategy
-    missing_hooks = [
-        hook
-        for hook in ("compute_features", "compute_signals")
-        if not callable(getattr(strategy, hook, None))
-    ]
-    if missing_hooks:
-        raise ValueError(
-            f"publication product is missing panel-native hooks: {name}: {missing_hooks}"
-        )
-    return descriptor
-
-def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(payload, ensure_ascii=False, default=default)
-    tmp_path = path.with_name(
-        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
-    )
-    try:
-        tmp_path.write_text(text, encoding="utf-8")
-        tmp_path.replace(path)
-    finally:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-def _remove_cache_file(path: Path) -> None:
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
-def _write_json_or_remove(
-    path: Path,
-    payload: Any,
-    *,
-    default: Any | None = None,
-) -> None:
-    if payload is None:
-        _remove_cache_file(path)
-        return
-    if isinstance(payload, (list, dict)) and not payload:
-        _remove_cache_file(path)
-        return
-    _write_json_atomic(path, payload, default=default)
-
-
-def _export_cache(
-    run_result: RunResult,
-    meta: dict,
-    cache_dir: Path,
-    *,
-    strategy_name: str = "",
-) -> None:
-    """将回测结果导出到策略缓存目录。"""
-    import pandas as pd
-
-    cache_dir.mkdir(parents=True, exist_ok=True)
-
-    payload = run_result.payload
-    nv_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
-    sparkline = None
-    if isinstance(nv_df, pd.DataFrame):
-        nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
-        arr = [round(float(v), 6) for v in nv_series]
-        step = max(1, len(arr) // 60)
-        sparkline = arr[::step]
-    meta = {
-        **meta,
-        **artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION),
-    }
-    meta["sparkline"] = sparkline
-    _write_json_atomic(cache_dir / "meta.json", meta, default=str)
-
-    nv_data = build_net_value_payload(run_result)
-    _write_json_or_remove(cache_dir / "net_value.json", nv_data)
-
-    market_state_nv_data = dict(nv_data) if isinstance(nv_data, dict) else None
-    if market_state_nv_data is not None:
-        benchmark_data = _build_benchmark_curves(market_state_nv_data)
-        if benchmark_data:
-            market_state_nv_data.update(benchmark_data)
-    market_state = (
-        compute_market_state_from_net_value_payload(
-            market_state_nv_data,
-            name=strategy_name or cache_dir.parent.name,
-        )
-        if isinstance(market_state_nv_data, dict)
-        else None
-    )
-    if isinstance(market_state, dict):
-        market_state = {
-            **market_state,
-            **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
-        }
-    _write_json_or_remove(cache_dir / "market_state.json", market_state)
-    print(summarize_market_state_payload(market_state, name=strategy_name or cache_dir.parent.name))
-
-    trades_data = build_trades_payload(run_result)
-    _write_json_or_remove(cache_dir / "trades.json", trades_data)
-
-    initial_asset_hint = (
-        meta.get("config", {})
-        .get("portfolio", {})
-        .get("initial_capital")
-        if isinstance(meta, dict)
-        else None
-    )
-    daily_holdings = build_daily_holdings_payload(
-        run_result,
-        initial_asset_hint=initial_asset_hint,
-    )
-    _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
-
-    positions_data = build_positions_cache_payload(run_result)
-    _write_json_or_remove(cache_dir / "positions.json", positions_data)
-    position_changes = build_position_changes_payload(run_result)
-    _write_json_or_remove(cache_dir / "position_changes.json", position_changes)
-
-
-def _cache_generation_id(meta: dict[str, Any], run_result: RunResult | None = None) -> str:
-    run_id = str(meta.get("run_id") or "").strip()
-    if not run_id and isinstance(run_result, RunResult):
-        run_id = str(run_result.identity.run_id or "").strip()
-    if run_id:
-        return run_id
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    return f"web_{stamp}_{uuid4().hex[:8]}"
-
-
-def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Path) -> None:
-    strategy_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
-        materialized = Path(temp_dir)
-        _export_cache(
-            run_result,
-            meta,
-            materialized,
-            strategy_name=strategy_dir.name,
-        )
-        publish_web_cache_generation(
-            strategy_dir,
-            _cache_generation_id(meta, run_result),
-            materialized,
-        )
-        invalidate_library_catalog_cache()
-
-
-def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
-    if not isinstance(run_result, RunResult) or cfg is None:
-        return
-    try:
-        from backtest.reporting.artifact_outputs import write_run_result_outputs
-
-        output_cfg = SimpleNamespace(
-            run=SimpleNamespace(
-                topn_candidate_factor=float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0),
-            ),
-            portfolio=SimpleNamespace(
-                engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy")),
-            ),
-            paths=SimpleNamespace(
-                signal_data=Path(getattr(getattr(cfg, "paths", None), "signal_data")),
-                return_date=Path(getattr(getattr(cfg, "paths", None), "return_date")),
-                return_date_with_returns=Path(getattr(getattr(cfg, "paths", None), "return_date_with_returns")),
-                net_value_unique_date=Path(getattr(getattr(cfg, "paths", None), "net_value_unique_date")),
-            ),
-        )
-        write_run_result_outputs(cfg=output_cfg, result=run_result)
-    except Exception as exc:
-        log_event(
-            "WARNING",
-            "backtest_output_persistence",
-            "传统回测产物写盘失败，Web 缓存仍已发布",
-            run_id=getattr(run_result, "run_id", ""),
-            error=str(exc),
-        )
-        return
-
-
-def _enrich_meta_with_run_result(
-    meta: dict[str, Any],
-    run_result: RunResult,
-    *,
-    status: str,
-) -> dict[str, Any]:
-    if not isinstance(meta, dict):
-        meta = {}
-    extra = meta.get("extra")
-    if not isinstance(extra, dict):
-        extra = {}
-        meta["extra"] = extra
-    extra["status"] = status
-
-    if not isinstance(run_result, RunResult):
-        raise TypeError("_enrich_meta_with_run_result requires RunResult")
-
-    result = meta.get("result")
-    if not isinstance(result, dict):
-        result = {}
-        meta["result"] = result
-
-    payload = run_result.payload
-    metrics = payload.metrics if isinstance(payload, CurvePayload) else None
-    if metrics is not None:
-        result["final_net_value"] = float(metrics.final_net_value)
-        result["cum_return"] = float(metrics.final_net_value) - 1.0
-        result["max_drawdown"] = float(metrics.max_drawdown)
-        result["actual_segment_trade_count"] = int(metrics.actual_segment_trade_count)
-        result["actual_segment_avg_trade_return"] = float(metrics.actual_segment_avg_trade_return)
-        result["actual_segment_win_rate"] = float(metrics.actual_segment_win_rate)
-
-    if meta.get("duration_sec") in (None, "") and run_result.duration_sec is not None:
-        meta["duration_sec"] = float(run_result.duration_sec)
-
-    return meta
-
-
-def _write_failure_cache(
-    name: str,
-    *,
-    module: str,
-    status: str,
-    error: str | None,
-    meta: dict[str, Any] | None = None,
-) -> None:
-    strategy_dir = LIBRARY_ROOT / name
-    failure_meta = dict(meta or {})
-    failure_meta.setdefault("timestamp", datetime.now().isoformat(timespec="seconds"))
-    if module:
-        failure_meta["strategy_module"] = module
-    extra = failure_meta.get("extra")
-    if not isinstance(extra, dict):
-        extra = {}
-        failure_meta["extra"] = extra
-    extra["status"] = status
-    if error:
-        extra["error"] = str(error)
-        failure_meta["error"] = str(error)
-    failure_meta.update(artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION))
-    strategy_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
-        materialized = Path(temp_dir)
-        _write_json_atomic(materialized / "meta.json", failure_meta, default=str)
-        publish_web_cache_generation(
-            strategy_dir,
-            _cache_generation_id(failure_meta),
-            materialized,
-        )
-        invalidate_library_catalog_cache()
-
-
-def _normalize_library_cache_meta(
-    meta: dict[str, Any],
-    *,
-    name: str,
-    module: str,
-    source_path: Path | None,
-) -> dict[str, Any]:
-    meta["strategy_module"] = module
-    meta["library_strategy"] = {
-        "name": name,
-        "module": module,
-        "source_file": _local_source_file_name(LIBRARY_ROOT / name, source_path),
-    }
-    config = meta.get("config")
-    if isinstance(config, dict):
-        strategy_config = config.get("strategy")
-        if isinstance(strategy_config, dict):
-            strategy_config["module"] = module
-    return meta
 
 
 def _run_single(
@@ -376,8 +34,8 @@ def _run_single(
     *,
     clear_outputs: bool = False,
 ) -> dict[str, Any]:
-    """运行单个策略库中的策略并缓存结果。"""
-    t0 = time.time()
+    """Run and publish one strategy from the Web strategy library."""
+    started_at = time.time()
     strategy_dir = LIBRARY_ROOT / name
     cfg_path = strategy_dir / "config.ini"
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
@@ -387,22 +45,31 @@ def _run_single(
         "start_time": strat_cfg.get("backtest.start_time", ""),
         "end_time": strat_cfg.get("backtest.end_time", ""),
     }
+    resolved_config: dict[str, Any] = {}
 
     def _failure_meta_base(initial: dict[str, Any] | None = None) -> dict[str, Any]:
-        failure_meta = _normalize_library_cache_meta(
+        failure_meta = library_cache_publication._normalize_library_cache_meta(
             dict(initial or {}),
             name=name,
             module=module,
             source_path=source_path,
         )
-        failure_meta["cache_config"] = _build_cache_config_signature(
+        cache_config = _build_cache_config_signature(
             strat_cfg,
             effective_window=effective_window,
             date_overrides=date_overrides,
             strategy_dir=strategy_dir,
             source_path=source_path,
         )
-        return failure_meta
+        return library_evaluation_identity._attach_evaluation_identity(
+            failure_meta,
+            name=name,
+            module=module,
+            cache_config=cache_config,
+            resolved_config=resolved_config,
+            effective_window=effective_window,
+            date_overrides=date_overrides,
+        )
 
     result = build_library_run_result(name, module=module)
     log_event(
@@ -416,7 +83,7 @@ def _run_single(
     if not module:
         result["status"] = "failed"
         result["error"] = "config.ini missing strategy.module"
-        _write_failure_cache(
+        library_cache_publication._write_failure_cache(
             name,
             module="",
             status="failed",
@@ -435,18 +102,21 @@ def _run_single(
         )
         return result
 
-    source_path = _resolve_library_strategy_file(strategy_dir, module) if _is_local_strategy_module(module) else None
-    if _is_local_strategy_module(module) and source_path is None:
+    source_path = _resolve_library_strategy_file(strategy_dir, module)
+    if source_path is None:
         result["status"] = "config_failed"
-        result["error"] = "config.ini strategy.module must point to a local strategy.py"
-        _write_failure_cache(
+        result["error"] = (
+            "config.ini strategy.module must point to a local strategy file or "
+            "a repository strategy_library.* module"
+        )
+        library_cache_publication._write_failure_cache(
             name,
             module=module,
             status="config_failed",
             error=result["error"],
             meta=_failure_meta_base(),
         )
-        apply_duration(result, started_at=t0)
+        apply_duration(result, started_at=started_at)
         log_event(
             "ERROR",
             "backtest_strategy",
@@ -459,8 +129,7 @@ def _run_single(
         )
         return result
 
-    strat_out = strategy_dir
-    strat_out.mkdir(parents=True, exist_ok=True)
+    strategy_dir.mkdir(parents=True, exist_ok=True)
 
     try:
         base_cfg = get_config(reload=True)
@@ -469,36 +138,38 @@ def _run_single(
             date_overrides=date_overrides,
         )
         runtime_cfg = dict(strat_cfg)
-        runtime_cfg["strategy.module"] = str(source_path) if source_path is not None else module
+        # Uploaded Web-only strategies are loaded by path.  Managed strategies
+        # retain their dotted canonical module so execution, cache metadata,
+        # and source identity all refer to the same repository owner.
+        runtime_cfg["strategy.module"] = (
+            str(source_path) if _is_local_strategy_module(module) else module
+        )
         if date_overrides is None:
             overrides = build_library_run_overrides(
                 runtime_cfg,
-                output_root=strat_out,
+                output_root=strategy_dir,
             )
         else:
             overrides = build_library_run_overrides(
                 runtime_cfg,
-                output_root=strat_out,
+                output_root=strategy_dir,
                 date_overrides=effective_window,
             )
         if clear_outputs:
             overrides["run.clear_outputs"] = True
-        product_descriptor = _load_publication_product_descriptor(name, source_path)
+        resolved_config = library_evaluation_identity._resolved_execution_config(
+            base_cfg,
+            overrides,
+        )
         execution = execute_web_backtest(
             base_cfg=base_cfg,
             overrides=overrides,
-            strategy=(
-                product_descriptor.strategy
-                if product_descriptor is not None
-                else None
-            ),
-            strategy_descriptor=product_descriptor,
         )
         if execution.status in {"config_failed", "failed"}:
             result["status"] = execution.status
             result["error"] = execution.error
             failure_meta = _failure_meta_base(dict(execution.meta or {}))
-            _write_failure_cache(
+            library_cache_publication._write_failure_cache(
                 name,
                 module=module,
                 status=execution.status,
@@ -512,35 +183,53 @@ def _run_single(
             result["status"] = "no_signal"
 
         if execution.run_result is not None:
-            meta = _enrich_meta_with_run_result(
+            meta = library_cache_publication._enrich_meta_with_run_result(
                 dict(execution.meta or {}),
                 execution.run_result,
                 status=result["status"],
             )
-            meta = _normalize_library_cache_meta(
+            meta = library_cache_publication._normalize_library_cache_meta(
                 meta,
                 name=name,
                 module=module,
                 source_path=source_path,
             )
-            meta["cache_config"] = _build_cache_config_signature(
+            cache_config = _build_cache_config_signature(
                 strat_cfg,
                 effective_window=effective_window,
                 date_overrides=date_overrides,
                 strategy_dir=strategy_dir,
                 source_path=source_path,
             )
-            _publish_cache(execution.run_result, meta, strategy_dir)
-            output_cfg = getattr(getattr(execution, "outcome", None), "ctx", None)
-            _persist_library_outputs(
+            meta = library_evaluation_identity._attach_evaluation_identity(
+                meta,
+                name=name,
+                module=module,
+                cache_config=cache_config,
+                resolved_config=resolved_config,
+                effective_window=effective_window,
+                date_overrides=date_overrides,
+                run_result=execution.run_result,
+            )
+            library_cache_publication._publish_cache(
                 execution.run_result,
-                getattr(output_cfg, "cfg", None),
+                meta,
+                strategy_dir,
+            )
+            outcome_context = getattr(
+                getattr(execution, "outcome", None),
+                "ctx",
+                None,
+            )
+            library_cache_publication._persist_library_outputs(
+                execution.run_result,
+                getattr(outcome_context, "cfg", None),
             )
     except Exception as exc:
         result["error"] = str(exc)
         result["status"] = "failed"
         try:
-            _write_failure_cache(
+            library_cache_publication._write_failure_cache(
                 name,
                 module=module,
                 status="failed",
@@ -550,7 +239,7 @@ def _run_single(
         except Exception:
             pass
     finally:
-        apply_duration(result, started_at=t0)
+        apply_duration(result, started_at=started_at)
         status = str(result.get("status") or "")
         log_event(
             "ERROR" if status in {"failed", "config_failed"} else "INFO",
@@ -566,20 +255,16 @@ def _run_single(
     return result
 
 
-# ---------------------------------------------------------------------------
-# 批量回测
-# ---------------------------------------------------------------------------
-
 def start_library_backtest(
     names: list[str] | None = None,
     *,
     date_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> bool:
-    """在后台线程中顺序回测策略库中的策略。"""
+    """Run selected library strategies sequentially in a background thread."""
     entries = list_library()
-    available_names = {str(e.get("name") or "") for e in entries}
+    available_names = {str(entry.get("name") or "") for entry in entries}
     if names is None:
-        names = [e["name"] for e in entries]
+        names = [entry["name"] for entry in entries]
     else:
         names = [name for name in names if name in available_names]
 
@@ -596,7 +281,7 @@ def start_library_backtest(
         names=names,
     )
 
-    def _worker():
+    def _worker() -> None:
         try:
             for name in names:
                 _progress_state.set_current(name)
@@ -605,12 +290,15 @@ def start_library_backtest(
                     per_strategy_dates = None
                     if isinstance(date_overrides, dict):
                         per_strategy_dates = date_overrides.get(name)
-                    res = _run_single(name, date_overrides=per_strategy_dates)
-                except Exception as e:
-                    res = {
+                    result = _run_single(
+                        name,
+                        date_overrides=per_strategy_dates,
+                    )
+                except Exception as exc:
+                    result = {
                         "name": name,
                         "status": "failed",
-                        "error": str(e),
+                        "error": str(exc),
                         "duration_sec": 0.0,
                     }
                     log_event(
@@ -618,11 +306,11 @@ def start_library_backtest(
                         "backtest_batch",
                         "Strategy backtest raised in worker",
                         name=name,
-                        error=str(e),
-                        exception_type=type(e).__name__,
+                        error=str(exc),
+                        exception_type=type(exc).__name__,
                     )
 
-                _progress_state.append_result(res, deep=True)
+                _progress_state.append_result(result, deep=True)
         finally:
             progress = _progress_state.finish(deep=True)
             completed = progress["completed"]
@@ -652,23 +340,10 @@ def start_library_backtest(
     return True
 
 
-# ---------------------------------------------------------------------------
-# 清除缓存
-# ---------------------------------------------------------------------------
-
 def clear_library_cache(name: str) -> bool:
-    """Delete all schema-v2 generations and any archived flat cache for one strategy."""
+    """Delete all current-generation Web cache artifacts for one strategy."""
     strategy_dir = LIBRARY_ROOT / name
     removed = clear_web_cache_generations(strategy_dir)
-    legacy_cache = strategy_dir / "cache"
-    if legacy_cache.is_dir():
-        shutil.rmtree(legacy_cache, ignore_errors=True)
-        removed = True
     if removed:
         invalidate_library_catalog_cache()
     return removed
-
-
-# ---------------------------------------------------------------------------
-# 衍生指标
-# ---------------------------------------------------------------------------

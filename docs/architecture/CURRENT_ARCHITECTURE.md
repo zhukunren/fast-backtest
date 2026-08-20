@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-08-07
+**更新日期**: 2026-08-19
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -16,9 +16,8 @@
 
 - 主项目只运行 V1 回测引擎。
 - `projects/engine_v2/` 和 `projects/engine_v3/` 是独立项目，不由主项目 CLI、Web、配置或策略 loader 调用。
-- `src/jshs/` 是独立的轻量公共包 surface，不是 V1 runtime 的替代入口。
+- 完整 V1 工作区是唯一实现；公共源码候选从该工作区裁剪，不复制领域代码。
 - Web 只保留策略库能力。
-- `integrations/` 只能依赖主系统稳定入口；`app/` 不得反向依赖 adapter 或 `tools/`。
 
 ## 2. 分层
 
@@ -41,8 +40,8 @@ main.py
   协议实现；`app/run_protocol_artifacts.py` 保留稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
-- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层；也是 manifest
-  管理的 Web 策略快照的 canonical source。
+- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层；Web 中的同名
+  catalog 条目通过 dotted module 直接引用这里的 canonical source。
 - `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
 - `backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
   `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
@@ -59,13 +58,13 @@ main.py
 - `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
   `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
-  policy、窗口校验与缓存 IO。原 `preload_support` iterator 已内联 facade，以一出一进保持运行时
-  模块预算不变。
-- `core/`：通用基础设施，不反向依赖 app/backtest/web/data。
+  policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
+  `core.panel_snapshot` 负责 immutable version、`READY.json` 和 `current.json` 原子切换。
+  原 `preload_support` iterator 已内联 facade，以一出一进保持运行时模块预算不变。
+- `core/`：通用基础设施，不反向依赖 app/backtest/web/data；其中 research identity 与 panel
+  snapshot 只提供数据身份和发布控制面，不提供第二套回测 runtime。
 - `trading/`：市场规则和信号 guardrails。
 - `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
-- `integrations/`：OpenClaw/agent adapter，不拥有领域实现。
-- `src/jshs/`：可单独安装、测试和发布的轻量公共 API。
 - `web/`：策略库 UI/API。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
 
@@ -98,16 +97,20 @@ manifest 产品的 Web curve 调用链为：
 
 ```text
 web.library_runtime
--> load manifest-owned Web snapshot descriptor
--> web.execution.execute_web_backtest(strategy, descriptor)
+-> build V1 session overrides from the manifest-owned snapshot
+-> web.execution.execute_web_backtest(...)
 -> run_backtest_session_with_overrides(...)
+-> app/runtime bootstrap owns strategy loading and validation
 -> SignalDecisionPipeline
 -> complete-panel signal batch result
 ```
 
+Web 只编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
+`app/` 与 V1 session owner。Web 不调用 descriptor loader、解释器、语义编译器或动态策略执行入口。
+
 V1 只有三条策略决策路径：
 
-- `curve/assess`：要求同一 descriptor 拥有的 strategy 提供
+- `curve/assess`：要求 V1 session owner 加载的 strategy 提供
   `compute_features(PanelView) -> FeatureBatch` 和
   `compute_signals(PanelView) -> SignalBatch`，返回与 sealed panel 逐行对齐的一维数组；
 - `single`：要求 strategy 提供 `build_single_signals(frame)`，只处理指定单股；
@@ -120,15 +123,22 @@ rule/factor scaffold 在一次完整 panel DataFrame 上表达 rolling/shift 公
 逐股 DataFrame buffer、隐式 callable 解析、per-stock market-rank 注入或 panel 失败后的回退路径。
 Web 与 CLI 使用同一合同；Web manifest 只决定快照所有权，不改变 backtest 路由。
 
-2026-08-07 的活动 V1 清单包含 49 个可加载运行模块：47 个 panel、1 个 single 和 1 个
-fixed-rebalance。47 个 panel 模块全部通过完整 panel 流水线、输入顺序不变、股票隔离和 prefix
-causality 测试。能力清单为：48 个 time-series rules、47 个 panel features/signals、27 个额外行情列
-及 market features/breadth、14 个 index timing、12 个 market rank、1 个 board membership、1 个
+panel 策略通过 `feature_scope` 声明 feature 阶段的状态边界。`stock` 只允许股票内特征，并以完整
+panel 中的单股结果对照独立单股输入；`cross_section` 可以读取完整 panel 的横截面状态，不适用单股
+等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
+输入键、行序与 OHLCV 不变。
+
+当前活动 V1 清单包含 69 个可加载运行模块：67 个 panel、1 个 single 和 1 个
+fixed-rebalance。67 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力清单为：68 个 time-series rules、
+67 个 panel features、67 个 panel signals、40 个 extra price columns、30 个 market features、
+30 个 market breadth、20 个 index timing、13 个 market rank、1 个 board membership、1 个
 drawdown risk 和 1 个 single signal。该清单同时覆盖根策略与活动 Web 快照，不把重复发布副本误算成
 新的算法能力。
 
-列所有权固定为三段：`compute_features` 只生成股票内派生列和声明式 `mf_*` 市场源列；框架只根据
-`market_rank_specs`、`market_aggregate_specs` 和 cross-section 声明生成横截面列；
+列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
+`feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
+`market_rank_specs`、`market_aggregate_specs` 及 cross-section 声明生成的列仍归各自所有者；
 `compute_signals` 消费前两段结果，只返回 raw bool 意图及排序分数。策略不得重新计算框架声明输出，
 不得在信号阶段回调特征构建器，也不得写 `direction`、最终买卖列、`next_up_limit_ok` 或自行读取
 next-open。`tools/retired_panel_path_gate.py` 对这些所有权、已删除 helper、逐股 fallback 和跨模块私有
@@ -224,7 +234,7 @@ SignalDecisionPipeline
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
-- batch orchestration 必须有受支持的 panel source、同一 strategy/descriptor 和两个 panel-native
+- batch orchestration 必须使用唯一受支持的 `panel.source=parquet`、同一 strategy/session descriptor 和两个 panel-native
   hooks；缺任一前置条件会明确失败。横截面 rank/aggregate 在已登记 feature 数组上按位置计算，之后
   统一进入 `SignalBatch`、`SelectionBatch`、TopN 和 `SignalDecision`。旧 worker、backend plan、
   `MarketDataView`、逐股收集器、通用 runtime/price cache adapter 和旧 panel runtime 已删除，并由
@@ -238,7 +248,35 @@ SignalDecisionPipeline
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
   alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
-### 6.1 可选运行时导入边界
+### 6.1 Panel 数据身份与冻结快照
+
+稳定 panel identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、
+`source_config_hash` 和 canonical manifest hash 组成。运行时返回的 `manifest_sha256` 是 canonical
+manifest hash；`READY.json` 的 `manifest_file_sha256` 和 benchmark spec 的
+`panel_manifest.sha256` 才是 manifest 原始字节 hash。`content_sha256` 是 Parquet 文件字节 hash；
+`semantic_fingerprint` 去掉内容 hash 和 volatile provenance 后描述 schema、覆盖范围和构建语义，
+不是逐行逻辑数据 digest。`dataset_id` 绑定 semantic fingerprint 与内容 hash。
+
+`created_at_utc`、`path`、`output`、`manifest_path` 和 `provenance` 只用于溯源，不参与稳定 identity。
+同一逻辑数据换目录或只改变生成时间时 identity 不变；重新编码导致文件字节变化时 identity 会变化。
+日常 flat `data/panel_cache/stock_daily.parquet` 是可变 cache；snapshot root 的
+`versions/<dataset_id>/stock_daily.parquet` 才是明确冻结版本。
+
+普通 session 的 compiled plan 使用 `verify_content=False`，只读取当前 schema-v3 manifest 或 READY/current
+身份，不会每次扫描整个 panel。schema-v2 或缺少 nested `source_config` 的旧 manifest 只能作为
+metadata fallback 并发 warning；不能 freeze 或进入 strict validation/benchmark，必须先重建。manifest
+缺失、schema/覆盖范围无效以及 schema-v3 已声明稳定字段与 canonical 推导不一致时，普通运行只发
+warning；strict validation、freeze 和 benchmark 仍 fail closed。snapshot 的 READY/current/manifest/size
+不一致也仍 fail closed。
+panel build、snapshot freeze、snapshot activate、promotion/sealed 的正式 strategy validation 和 benchmark
+`verify-inputs` 执行完整内容 SHA-256。SHA-256 只用于回测可复现性、版本追踪和缓存完整性，不是
+恶意篡改防护；项目不引入签名或 HMAC。
+
+snapshot freeze 先在 `<root>/.staging/<uuid>` 写完整 panel、manifest 和 READY，再整体 rename 到
+`versions/<dataset_id>`；activate 先完整校验内容，最后原子替换 `current.json`。失败不会暴露 staging，
+也不会改变旧 current。当前工作树已具备该能力，但 `data/panel_snapshots` 尚未形成正式冻结版本。
+
+### 6.2 可选运行时导入边界
 
 - `legacy + curve` 黄金路径不得加载 broker preset、slot-broker 账本投影、现金执行、
   fixed rebalance、single 或 assess 专属模块。
@@ -260,41 +298,24 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 
 策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，
 `strategy_analysis.py` 负责策略/市场态分析和增强比较，`holding_review.py` 负责持仓交易复盘，
-`health.py` 负责源码与缓存健康状态。`web/library.py` 将四个实现模块纳入既有动态 facade，
-包入口不做 compatibility re-export。
+`health.py` 负责源码与缓存健康状态。四个模块由 `server.py`、任务 owner 和报表入口按职责直接
+调用；生产包不存在聚合 `web.library` facade，也不通过 compatibility re-export 暴露第二套实现。
 
-`web/strategy_publication_manifest.json` 显式声明 7 个由根 `strategy_library` 单向发布的 Web
-快照；`tools/publish_web_strategy_snapshots.py` 先预检全部 source/config/path，再以逐文件原子替换和
-逆序回滚发布，SHA-256 对 UTF-8 LF 内容归一化。full gate 固定运行只读 `--check`，手工改动 managed
-snapshot 或 manifest/config hash 会失败。另有 9 个根/Web 同名历史快照由
-`tools/sync_web_strategy_snapshots.py` 的显式映射同步；剩余 5 个 Web-only 策略和 admin uploads
-保持 Web 侧所有权，不会被发布器覆盖。三类合计构成当前 21 个活动 Web 策略。
+22 个 Web catalog 目录在 `config.ini` 中直接声明根 `strategy_library.*` module。共享 resolver 将
+catalog、详情描述、缓存 hash、健康检查和执行统一绑定到根源码；这些目录没有本地 `strategy.py`，
+也没有 publication manifest 或同步工具。剩余 5 个 Web-only 策略和 admin uploads 保持 Web 侧
+所有权并使用目录内相对 `.py` 路径。维护台只修改 Web-owned 包，canonical 条目不可覆盖、重命名或
+删除。两类合计构成当前 27 个活动 Web 策略。
 
-这 7 个受管产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。所有 21 个活动
-Web 策略均提供当前 panel feature/signal hooks；Web runtime 加载并校验 snapshot descriptor 后直接
+这 22 个受管产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。所有 27 个活动
+Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析 canonical source 后直接
 进入统一 panel 路径。活动 Web 产品源码不定义或调用 `_add_features()`、
 `_add_market_source_features()`，不暴露逐股批量信号函数，也没有信号阶段特征回退。2026-08-07 使用
 本地 Parquet 的有效窗口 `2026-01-01..2026-07-22` 经真实
 `web.library_runtime._run_single -> web.execution.execute_web_backtest` 链隔离复测，结果为
 `21 completed / 0 failed / 0 config_failed`。
 
-### 7.1 Deprecated agent compatibility
-
-`integrations/agent_runtime`、`integrations/openclaw` 及其 CLI/MCP/HTTP 入口仍保持 callable，
-但只承担冻结兼容，不再接收新工作流、决策能力或晋级权威。所有兼容 JSON 响应在不改变既有
-`status` / `phase` 的前提下追加中央 `deprecation` 对象；owner 为
-`V1 architecture maintainers`，since 为 `2026-07-14`，复核和到期日期均为
-`2027-01-14`，canonical replacements 是 `tools/codex_strategy.py`、
-`tools/codex_campaign.py` 与 `docs/agent/CODEX_ONLY_WORKFLOW.md`。到期只触发外部消费者复核，
-不会自动删除兼容模块。
-
-合同测试以独立 literal golden 精确冻结 Agent CLI、MCP CLI/tool、OpenClaw CLI/workflow/HTTP
-surface：argparse action、option、default 与 choices，完整 MCP tool input schema，以及每条旧 HTTP
-route 可读取的 required/optional request 字段都属于合同，不能在旧名称下扩展能力。兼容模块库存递归
-扫描且固定为 13 项，新增或缺失均失败；逐项导入不得产生 warning、stdout 或 stderr。仓库内所有受
-Git 跟踪的非测试 Python，包括 `examples`、独立 `projects` 和未来新增顶层产品根，都不得静态或以
-可静态解析的 literal dynamic import 调用这些兼容包；扫描覆盖 `importlib.import_module`、
-`builtins.__import__` 及其常见 alias，兼容实现自身是唯一豁免。
+### 7.1 Web maintenance and artifact publication
 
 `web/maintenance_service.py` 是本地维护 facade；`web/maintenance_data.py` 和
 `web/repository_update.py` 分别拥有固定的数据/panel 任务与 GitHub fast-forward 更新，
@@ -321,12 +342,14 @@ Git 跟踪的非测试 Python，包括 `examples`、独立 `projects` 和未来�
 V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
 `ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、
 受限 exact/template path rule 和 cardinality；路径只正向验证显式 key，不再决定语义。生产
-`app/`、reporting/runtime 和 Web 主链不调用路径反推 adapter，兼容 adapter 只保留给过渡测试。
+`app/`、reporting/runtime 和 Web 主链不调用路径反推 adapter。
 
 写盘产物继续使用 `v1-schema-v2` release 隔离目录：先写 `.staging/<run_id>`，校验
 key/path/cardinality/catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename
 为 immutable `generations/<run_id>`，最后原子替换 `current.json`。reader 会同时验证
 manifest/READY/current 身份、协议版本和文件 hash；旧 READY generation 可用显式管理命令回切。
+`activate` 只证明既有 generation 的 reader/writer、hash 和 current 指针原语；它不切换旧代码、依赖、
+配置或 schema，也不是完整 release rollback。完整回滚证据仍须执行 D4 old-release drill。
 本轮没有改变 manifest shape、`GENERATION_PROTOCOL_VERSION=1` 或 `RELEASE_ID=v1-schema-v2`。
 
 direct `run_backtest()` 在 reporting 完成后发布 `scope=run_result_only`；application session 延迟到
@@ -371,12 +394,13 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   `34913/42746 (81.68%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`；策略组实测
   `83.98 / 65.30 / 79.34`，floor 提高到 `83.80 / 65.10 / 79.10`。PIT、目标权重、行为因果性、
   trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
-- 策略迁移：`test_web_strategy_panel_migration.py` 固定 49 个活动运行模块、模式/能力计数，以及每个
-  panel 策略的完整流水线、顺序、隔离和 prefix causality；`test_retired_panel_paths.py` 固定无逐股
+- 策略迁移：`test_web_strategy_panel_migration.py` 固定 69 个活动运行模块、模式/能力计数，以及每个
+  panel 策略的完整流水线、输入顺序不变和 prefix causality，并仅对 `feature_scope=stock` 执行单股
+  特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，
   不替代这些确定性合同测试。
-- 类型：严格 V1 contract Mypy（当前 15 个合同文件）、按 contracts/result、metrics/slot broker、
-  batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 14 个文件），以及 8 文件公共包 Mypy。
+- 类型：严格 V1 contract Mypy（当前 15 个合同文件），以及按 contracts/result、metrics/slot broker、
+  batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 14 个文件）。
 - 维护性：一般框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
@@ -385,13 +409,17 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   行情不变量、coverage、性能和研究治理仍是硬门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`benchmark_v1_panel_native.py` 另行固定真实 panel/universe/calendar/strategy/config hash、canonical financial digest schema v1、首差异报告、交替顺序配对 wall/RSS 与 bootstrap 协议；dirty worktree 只能运行 `formal_eligible=false` 的 candidate。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 smoke baseline。另有可选固定 TopN slice。离线门禁和 smoke 均不替代 panel-native 计划第 12 节要求的真实数据、独立 clean worktree 旧/新候选配对 wall/RSS 验收。
 - 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
-  strategy snapshot publication、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
+  canonical Web source 合同、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
   固定先运行单测，再构建和审计 bundle。固定 TopN 作为报告证据时，执行端
   `--include-topn-slice` 与校验端 `--require-topn-slice` 必须成对启用；目标日期 `rows >= top` 才是
   `topn_slice_ok`，零行和不足 `top` 分别是 `topn_slice_missing`、`topn_slice_incomplete`，均非零退出。
 - 证据报告：full gate 输出 portable schema v2；Python 使用可执行文件 SHA256/大小 token，临时
   产物使用 `gate-tmp://`，已复算的 TopN 来源使用 `repo://`。validator 递归拒绝宿主绝对路径，
   但本地 JSON 仍不是签名或第三方 attestation。
+- 历史恢复边界：pre-panel-native 代码可从 Git commit `f56c006` 恢复；候选链为
+  `6f45740 -> 6321d84 -> aba47ed`，保留于 `codex/v1-panel-native-formal-candidate-20260806`。
+  这些 commit 均未跟踪 `data/panel_cache`，所以旧冻结 panel 不能从 Git 恢复；只能从外部归档取回，
+  或显式建立新的冻结输入并重跑完整 evidence series。
 
 主命令：
 

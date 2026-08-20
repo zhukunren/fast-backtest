@@ -1,6 +1,7 @@
 import { getJson } from './http'
 import type {
   DailyHoldingsPayload,
+  DailyHoldingsSummaryPayload,
   EnhancedCompareResponse,
   LibraryAnalysisResponse,
   LibraryCatalogResponse,
@@ -12,6 +13,7 @@ import type {
   LibraryReviewResponse,
   NetValuePayload,
   TradesPayload,
+  TradeSummaryPayload,
 } from '../types/library'
 
 export function fetchLibraryCatalog(signal?: AbortSignal): Promise<LibraryCatalogResponse> {
@@ -30,12 +32,20 @@ export function fetchLibraryNetValue(name: string, signal?: AbortSignal): Promis
   return getJson<NetValuePayload>(`/api/library/${encodeURIComponent(name)}/net_value`, signal)
 }
 
-export function fetchLibraryTrades(name: string): Promise<TradesPayload> {
-  return getJson<TradesPayload>(`/api/library/${encodeURIComponent(name)}/trades`)
+export function fetchLibraryTradeRecords(name: string): Promise<TradesPayload> {
+  return getJson<TradesPayload>(`/api/library/${encodeURIComponent(name)}/trades/records`)
 }
 
-export function fetchLibraryHoldings(name: string): Promise<DailyHoldingsPayload> {
-  return getJson<DailyHoldingsPayload>(`/api/library/${encodeURIComponent(name)}/holdings`)
+export function fetchLibraryTradeSummary(name: string): Promise<TradeSummaryPayload> {
+  return getJson<TradeSummaryPayload>(`/api/library/${encodeURIComponent(name)}/trades/summary`)
+}
+
+export function fetchLibraryHoldingsHistory(name: string): Promise<DailyHoldingsPayload> {
+  return getJson<DailyHoldingsPayload>(`/api/library/${encodeURIComponent(name)}/holdings/history`)
+}
+
+export function fetchLibraryHoldingsSummary(name: string): Promise<DailyHoldingsSummaryPayload> {
+  return getJson<DailyHoldingsSummaryPayload>(`/api/library/${encodeURIComponent(name)}/holdings/summary`)
 }
 
 export function fetchLibraryMetrics(name: string): Promise<LibraryMetricsResponse> {

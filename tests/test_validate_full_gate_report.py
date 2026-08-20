@@ -127,7 +127,6 @@ def test_validate_full_gate_report_accepts_clean_current_evidence() -> None:
     assert {
         "grouped_coverage_audit",
         "llm_authoring_gate",
-        "strategy_snapshot_publication",
         "v1_progressive_type_check",
     }.issubset(result["required_steps"])
 

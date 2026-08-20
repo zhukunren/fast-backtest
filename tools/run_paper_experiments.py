@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.local_artifact_paths import model_cache_dir
+
 from tools.paper_experiments.common import (  # noqa: E402
     DEFAULT_PROTOCOL_PATH,
     PaperExperimentError,
@@ -50,7 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     performance.add_argument(
         "--output-dir",
         type=Path,
-        default=ROOT / "output" / "paper_experiments" / "formal_v1" / "performance",
+        required=True,
+        help="Required evidence directory; paper runs never choose an implicit output path.",
     )
 
     contracts = subparsers.add_parser(
@@ -61,7 +64,8 @@ def _parser() -> argparse.ArgumentParser:
     contracts.add_argument(
         "--output-dir",
         type=Path,
-        default=ROOT / "output" / "paper_experiments" / "formal_v1" / "contracts",
+        required=True,
+        help="Required evidence directory; paper runs never choose an implicit output path.",
     )
 
     agent_workflow = subparsers.add_parser(
@@ -72,7 +76,10 @@ def _parser() -> argparse.ArgumentParser:
     agent_workflow.add_argument(
         "--model-dir",
         type=Path,
-        default=ROOT / "output" / "paper_models" / "Qwen2.5-Coder-1.5B-Instruct",
+        default=model_cache_dir(
+            "Qwen2.5-Coder-1.5B-Instruct",
+            "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+        ),
     )
 
     codex_agent = subparsers.add_parser(
@@ -109,17 +116,14 @@ def _parser() -> argparse.ArgumentParser:
     codex_agent.add_argument(
         "--output-dir",
         type=Path,
-        default=(
-            ROOT
-            / "output"
-            / "paper_experiments"
-            / "codex_cli_agent_replication_20260812"
-        ),
+        required=True,
+        help="Required evidence directory; paper runs never choose an implicit output path.",
     )
     agent_workflow.add_argument(
         "--output-dir",
         type=Path,
-        default=ROOT / "output" / "paper_experiments" / "agent_study" / "agent_workflow",
+        required=True,
+        help="Required evidence directory; paper runs never choose an implicit output path.",
     )
 
     replay = subparsers.add_parser(
@@ -130,7 +134,8 @@ def _parser() -> argparse.ArgumentParser:
     replay.add_argument(
         "--output-dir",
         type=Path,
-        default=ROOT / "output" / "paper_experiments" / "formal_v1" / "replay" / "windows_native",
+        required=True,
+        help="Required evidence directory; paper runs never choose an implicit output path.",
     )
     replay.add_argument("--environment-label", default="windows_native")
     replay.add_argument("--cases", default="")

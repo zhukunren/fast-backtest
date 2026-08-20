@@ -61,7 +61,6 @@
 
 当前阶段补充：
 
-- 历史 `integrations.agent_runtime.cli promote` 仅保留兼容，不是晋级权威或推荐入口
 - 写入 `validated` 必须由用户明确授权，并保留 validation、smoke、slice/regression 证据
 - 主项目默认策略入口只能指向 `validated` 或 `builtin`；`generated` 仍是候选工作区，不能作为默认配置入口。
 
@@ -88,7 +87,7 @@
 
 当前阶段补充：
 
-- deprecated compatibility payload 中的 builtin assessment 不授权任何自动写入
+- 外部 payload 不授权任何自动写入；晋级只能由当前 V1 工具和人工审批完成
 
 ## 2. 当前阶段默认动作矩阵
 
@@ -197,6 +196,4 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 - 阶段：阶段 1 `Codex-native`
 - 本文件定位：R2 边界清单 + 生命周期治理补充
 - 当前主动合同：`docs/agent/CODEX_ONLY_WORKFLOW.md`
-- `docs/agent/CLI_CONTRACT.md`、`docs/agent/MCP_CONTRACT.md` 与
-  `integrations/agent_runtime/promote.py` 仅保留 deprecated compatibility
-- 活动树不再安排把晋级治理迁入 deprecated CLI/MCP 的路线图
+- 旧 CLI/MCP 合同与 promote 入口已删除；活动树不安排恢复旧入口

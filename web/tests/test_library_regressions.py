@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import web.library as library
+from tests_support.library_owners import library
 from backtest.artifacts import ArtifactGenerationError
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
@@ -24,15 +24,35 @@ from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
 
 
+def _write_current_strategy_fixture(
+    strategy_dir: Path,
+    *,
+    start_time: str = "20240101",
+    end_time: str = "20241231",
+) -> Path:
+    """Create the source/config pair required by a current cache generation."""
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "strategy.py").write_text(
+        "STRATEGY_META = {}\n",
+        encoding="utf-8",
+    )
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n"
+        f"[backtest]\nstart_time = {start_time}\nend_time = {end_time}\n",
+        encoding="utf-8",
+    )
+    return strategy_dir / "cache"
+
+
 def _snapshot_progress() -> dict:
     return library.get_progress()
 
 
 def test_sort_library_entries_treats_zero_return_as_real_value():
     entries = [
-        {"name": "zero", "status": "completed", "cum_return": 0.0, "family": "builtin"},
-        {"name": "neg", "status": "completed", "cum_return": -0.1, "family": "builtin"},
-        {"name": "pos", "status": "completed", "cum_return": 0.2, "family": "builtin"},
+        {"name": "zero", "status": "completed", "cum_return": 0.0, "family": "builtin", "evaluation_context_id": "context"},
+        {"name": "neg", "status": "completed", "cum_return": -0.1, "family": "builtin", "evaluation_context_id": "context"},
+        {"name": "pos", "status": "completed", "cum_return": 0.2, "family": "builtin", "evaluation_context_id": "context"},
     ]
 
     sorted_entries = library._sort_library_entries(entries)
@@ -330,18 +350,19 @@ def test_build_net_value_payload_counts_initial_capital_as_drawdown_peak():
     assert payload["drawdown"] == [-0.01, 0.0, -0.029703]
 
 
-def test_compute_derived_metrics_sorts_net_value_and_derives_calmar_without_drawdown(
+def test_compute_derived_metrics_derives_calmar_without_drawdown(
     tmp_path,
     monkeypatch,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
             {
-                "dates": ["2024-01-03", "2024-01-02", "2024-01-04"],
-                "net_value": [1.2, 1.0, 1.1],
+                "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+                "net_value": [1.0, 1.2, 1.1],
             },
             ensure_ascii=False,
         ),
@@ -370,7 +391,8 @@ def test_compute_derived_metrics_includes_first_point_relative_to_initial_capita
     monkeypatch,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
@@ -384,7 +406,13 @@ def test_compute_derived_metrics_includes_first_point_relative_to_initial_capita
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        library,
+        "_build_benchmark_curves",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("derived metrics must not query benchmark data")
+        ),
+    )
 
     metrics = library.compute_derived_metrics("demo_strategy")
 
@@ -415,7 +443,8 @@ def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(
     monkeypatch,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
@@ -546,7 +575,8 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
     monkeypatch,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps({
@@ -590,7 +620,8 @@ def test_get_library_net_value_can_skip_catalog_enrichment(
     monkeypatch,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps({
@@ -610,7 +641,6 @@ def test_get_library_net_value_can_skip_catalog_enrichment(
     payload = library.get_library_net_value(
         "demo_strategy",
         include_benchmark=False,
-        normalize=False,
     )
 
     assert payload == {
@@ -621,17 +651,26 @@ def test_get_library_net_value_can_skip_catalog_enrichment(
     }
 
 
-def test_get_library_net_value_normalizes_legacy_curve_order_and_duplicates(
+@pytest.mark.parametrize(
+    ("dates", "message"),
+    [
+        (["20240103", "2024-01-02", "2024-01-03"], "canonical YYYY-MM-DD"),
+        (["2024-01-03", "2024-01-02", "2024-01-03"], "unique and strictly increasing"),
+    ],
+)
+def test_web_cache_rejects_noncanonical_curve_order_and_duplicates(
     tmp_path,
-    monkeypatch,
+    dates,
+    message,
 ):
     library_root = tmp_path / "strategy_library"
-    cache_dir = library_root / "demo_strategy" / "cache"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = _write_current_strategy_fixture(strategy_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "net_value.json").write_text(
         json.dumps(
             {
-                "dates": ["20240103", "2024-01-02", "2024-01-03"],
+                "dates": dates,
                 "net_value": [1.3, 1.0, 1.2],
                 "drawdown": [-0.1, 0.0, -0.05],
                 "portfolios": {"slot_a": [1.3, 1.0, 1.2]},
@@ -640,120 +679,11 @@ def test_get_library_net_value_normalizes_legacy_curve_order_and_duplicates(
         ),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
-
-    payload = library.get_library_net_value("demo_strategy")
-
-    assert payload is not None
-    assert payload["dates"] == ["2024-01-02", "2024-01-03"]
-    assert payload["net_value"] == [1.0, 1.2]
-    assert payload["drawdown"] == [0.0, -0.05]
-    assert payload["portfolios"] == {"slot_a": [1.0, 1.2]}
-
-
-def test_get_library_net_value_adds_index_timing_regions(tmp_path, monkeypatch):
-    library_root = tmp_path / "strategy_library"
-    strategy_dir = library_root / "demo_strategy"
-    cache_dir = strategy_dir / "cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    (strategy_dir / "config.ini").write_text(
-        "\n".join([
-            "[strategy]",
-            "module = strategy.py",
-            "",
-            "[backtest]",
-            "start_time = 20240101",
-            "end_time = 20240105",
-            "offset_days = 250",
-        ]),
-        encoding="utf-8",
-    )
-    (strategy_dir / "strategy.py").write_text(
-        "\n".join([
-            "import pandas as pd",
-            "STRATEGY_META = {'use_index_timing': True}",
-            "def build_time_ok(stock_code):",
-            "    return pd.DataFrame({",
-            "        'trade_date': ['2023-12-29', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05'],",
-            "        'time_ok': [True, True, False, False, True],",
-            "    })",
-        ]),
-        encoding="utf-8",
-    )
-    (cache_dir / "meta.json").write_text(
-        json.dumps(
-            {
-                "strategy_module": "strategy.py",
-                "strategy_meta": {"use_index_timing": True},
-                "extra": {"status": "completed"},
-                "cache_config": {
-                    "schema": 2,
-                    "static": {
-                        "module": "strategy.py",
-                        "backtest": {
-                            "offset_days": 250,
-                            "universe_prefixes": [],
-                            "exclude_bj": False,
-                            "exclude_st": False,
-                        },
-                        "run": {
-                            "compute_metrics": False,
-                            "build_topn_trade_segments_report": False,
-                            "exec_buy_timing": "",
-                            "exec_sell_timing": "",
-                            "exec_shift_t1": False,
-                        },
-                        "portfolio": {"engine": "", "initial_capital": ""},
-                        "transaction_cost": {"enable": False},
-                    },
-                    "source": library._source_file_signature(strategy_dir, strategy_dir / "strategy.py"),
-                    "configured_window": {"start_time": "20240101", "end_time": "20240105"},
-                    "date_source": "config",
-                },
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    (cache_dir / "net_value.json").write_text(
-        json.dumps(
-            {
-                "dates": ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"],
-                "net_value": [1.0, 1.1, 1.05, 1.2],
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
-
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_build_benchmark_curves", lambda payload: {})
-
-    default_payload = library.get_library_net_value("demo_strategy")
-    assert default_payload is not None
-    assert "timing" not in default_payload
-
-    payload = library.get_library_net_value("demo_strategy", include_timing=True)
-
-    assert payload is not None
-    timing = payload["timing"]
-    assert timing["enabled"] is True
-    assert timing["summary"] == {"ok_days": 2, "blocked_days": 2, "total_days": 4}
-    assert timing["states"] == [
-        {"date": "2024-01-02", "time_ok": True},
-        {"date": "2024-01-03", "time_ok": False},
-        {"date": "2024-01-04", "time_ok": False},
-        {"date": "2024-01-05", "time_ok": True},
-    ]
-    assert timing["regions"] == [
-        {"start": "2024-01-02", "end": "2024-01-02", "time_ok": True, "label": "允许开仓"},
-        {"start": "2024-01-03", "end": "2024-01-04", "time_ok": False, "label": "禁止开仓"},
-        {"start": "2024-01-05", "end": "2024-01-05", "time_ok": True, "label": "允许开仓"},
-    ]
+    with pytest.raises(ArtifactGenerationError, match=message):
+        publish_web_cache_fixture(
+            library_root / "demo_strategy",
+            flat_cache_dir=cache_dir,
+        )
 
 
 def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monkeypatch):
@@ -801,8 +731,9 @@ def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monk
     assert entry["module"] == "strategy.py"
     assert entry["family"] == "library"
     assert entry["has_cache"] is False
-    assert entry["status"] == "idle"
-    assert entry["cum_return"] is None
+    assert entry["status"] == "stale"
+    assert entry["evaluation_comparable"] is None
+    assert entry["cum_return"] == 9.99
     assert library.get_library_detail("demo_strategy") is None
     assert library.get_library_net_value("demo_strategy") is None
     assert library.get_library_trades("demo_strategy") is None
@@ -841,18 +772,18 @@ def test_cache_with_mismatched_backtest_window_is_ignored(tmp_path, monkeypatch)
         json.dumps({"dates": ["2021-01-04"], "net_value": [2.23]}, ensure_ascii=False),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["has_cache"] is False
     assert entry["cache_status"] == "invalid"
-    assert "回测起始日不一致" in entry["cache_reason"]
-    assert entry["cache_actual_start_time"] == "20210101"
-    assert entry["cache_actual_end_time"] == "20231231"
-    assert entry["status"] == "idle"
-    assert entry["cum_return"] is None
+    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
+    assert entry["cache_actual_start_time"] == ""
+    assert entry["cache_actual_end_time"] == ""
+    assert entry["status"] == "stale"
+    assert entry["cum_return"] == 1.23
     assert library.get_library_detail("demo_strategy") is None
     assert library.get_library_net_value("demo_strategy") is None
 
@@ -885,13 +816,13 @@ def test_legacy_cache_without_end_date_is_ignored_for_closed_config_window(
         json.dumps({"dates": ["2024-01-02"], "net_value": [1.1]}),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "invalid"
-    assert entry["cache_reason"] == "旧缓存缺少回测截止日"
+    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
     assert entry["has_cache"] is False
     assert library.get_library_net_value("demo_strategy") is None
 
@@ -960,7 +891,9 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
     assert entry["cache_status"] == "valid"
     assert entry["version_status"] == "verified"
     assert entry["has_cache"] is True
-    assert entry["top_n"] == 1
+    assert entry["description_status"] == "missing"
+    assert entry["strategy_description"] is None
+    assert entry["top_n"] is None
 
     source_path.write_text("STRATEGY_META = {'top_n': 99}\n", encoding="utf-8")
 
@@ -969,7 +902,7 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
     assert entry["version_status"] == "changed"
     assert entry["cache_reason"] == "策略源码不一致"
     assert entry["has_cache"] is False
-    assert entry["top_n"] == 99
+    assert entry["top_n"] is None
     assert library.get_library_net_value("demo_strategy") is None
 
 
@@ -1005,15 +938,17 @@ def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(
         ),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "invalid"
-    assert entry["cache_reason"] == "缓存缺少源码指纹"
+    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
     assert entry["has_cache"] is False
-    assert entry["top_n"] == 3
+    assert entry["description_status"] == "missing"
+    assert entry["strategy_description"] is None
+    assert entry["top_n"] is None
 
 
 @pytest.mark.parametrize(
@@ -1057,7 +992,7 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
-    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
+    publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(clean_cache_tool, "LIBRARY_ROOT", library_root)
