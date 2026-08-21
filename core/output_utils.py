@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+from .output_lock import output_run_lock
+
 
 def clear_output_files(
     cfg,
@@ -10,8 +12,6 @@ def clear_output_files(
     printer: Callable[[str], None] = print,
 ) -> None:
     """清理输出文件（限定在 config.paths.* 输出目录）。"""
-    from backtest.artifacts import output_run_lock
-
     output_root = Path(cfg.paths.signal_data).parent
     with output_run_lock(output_root, purpose="clear_outputs"):
         _clear_output_files_unlocked(cfg, printer=printer)
