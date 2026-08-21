@@ -26,7 +26,7 @@ tqdm==4.67.3
 tushare==1.4.13
 
 # Build frontend for PEP 517 isolation.
-pip==26.1.2
+pip==26.2
 pip-audit==2.10.1
 setuptools==83.0.0
 wheel==0.46.2
