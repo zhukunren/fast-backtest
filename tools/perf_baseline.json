@@ -1,175 +1,25 @@
 {
-  "timestamp": "2026-08-05T20:59:24",
+  "timestamp": "2026-08-21T18:49:58",
   "command": [
     "python",
     "tools/profile_backtest.py",
     "--case",
     "offline_smoke",
     "--json-out",
-    "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_3.json"
+    "output\\tools\\perf_smoke\\_tmp\\profile_20260821_184952_066598_3.json"
   ],
-  "elapsed_sec": 1.0202834000010625,
   "python": "3.12.5",
   "platform": "win32",
   "warmup_runs": 1,
   "repeat_runs": 3,
-  "samples": [
-    {
-      "index": 1,
-      "command": [
-        "python",
-        "tools/profile_backtest.py",
-        "--case",
-        "offline_smoke",
-        "--json-out",
-        "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_1.json"
-      ],
-      "elapsed_sec": 0.9817978999999468,
-      "peak_rss_bytes": 116449280,
-      "profile_json": "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_1.json",
-      "profile": {
-        "case": "offline_smoke",
-        "elapsed_sec": 0.09937209999770857,
-        "duration_sec": 0.05852317810058594,
-        "signal_stock_count": 1,
-        "final_net_value": 1.2451471702583727,
-        "stage_timings_sec": {
-          "backtest_all_stocks": 0.03256450000117184,
-          "batch_panel_apply_raw_signals": 0.0013930999994045123,
-          "batch_panel_build_features": 0.0026854999996430706,
-          "batch_panel_build_signals": 0.00217519999932847,
-          "batch_panel_lazy_price_split": 0.0024412000020674895,
-          "batch_panel_preload_call": 0.00903209999887622,
-          "batch_panel_signal_split": 0.008740899997064844,
-          "batch_panel_signal_total": 0.015308899997762637,
-          "decision_build": 0.04214710000087507,
-          "engine_run": 0.01557909999974072,
-          "panel_read_price_panel": 0.009022999998705927,
-          "panel_split_by_stock": 0.0,
-          "result_projection": 0.0006023000023560598,
-          "run_signal_pipeline": 0.008474500002193963
-        },
-        "setup_elapsed_sec": 0.029920400000264635,
-        "backtest_elapsed_sec": 0.06382859999939683,
-        "price_cache_mode": "none"
-      },
-      "comparison_elapsed_sec": 0.06382859999939683,
-      "comparison_source": "profile.backtest_elapsed_sec"
-    },
-    {
-      "index": 2,
-      "command": [
-        "python",
-        "tools/profile_backtest.py",
-        "--case",
-        "offline_smoke",
-        "--json-out",
-        "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_2.json"
-      ],
-      "elapsed_sec": 1.0621530000025814,
-      "peak_rss_bytes": 116600832,
-      "profile_json": "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_2.json",
-      "profile": {
-        "case": "offline_smoke",
-        "elapsed_sec": 0.11869350000051782,
-        "duration_sec": 0.06686568260192871,
-        "signal_stock_count": 1,
-        "final_net_value": 1.2451471702583727,
-        "stage_timings_sec": {
-          "backtest_all_stocks": 0.04111380000176723,
-          "batch_panel_apply_raw_signals": 0.0015940000012051314,
-          "batch_panel_build_features": 0.0028597999989870004,
-          "batch_panel_build_signals": 0.0027036999999836553,
-          "batch_panel_lazy_price_split": 0.002907699999923352,
-          "batch_panel_preload_call": 0.012090799998986768,
-          "batch_panel_signal_split": 0.010636800001520896,
-          "batch_panel_signal_total": 0.018290199997863965,
-          "decision_build": 0.05147450000004028,
-          "engine_run": 0.014796100000239676,
-          "panel_read_price_panel": 0.012075100003130501,
-          "panel_split_by_stock": 0.0,
-          "result_projection": 0.000609200000326382,
-          "run_signal_pipeline": 0.00918680000177119
-        },
-        "setup_elapsed_sec": 0.03893009999956121,
-        "backtest_elapsed_sec": 0.07314530000076047,
-        "price_cache_mode": "none"
-      },
-      "comparison_elapsed_sec": 0.07314530000076047,
-      "comparison_source": "profile.backtest_elapsed_sec"
-    },
-    {
-      "index": 3,
-      "command": [
-        "python",
-        "tools/profile_backtest.py",
-        "--case",
-        "offline_smoke",
-        "--json-out",
-        "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_3.json"
-      ],
-      "elapsed_sec": 1.0202834000010625,
-      "peak_rss_bytes": 115994624,
-      "profile_json": "output\\tools\\perf_smoke\\_tmp\\profile_20260805_205920_174284_3.json",
-      "profile": {
-        "case": "offline_smoke",
-        "elapsed_sec": 0.09894610000264947,
-        "duration_sec": 0.058099985122680664,
-        "signal_stock_count": 1,
-        "final_net_value": 1.2451471702583727,
-        "stage_timings_sec": {
-          "backtest_all_stocks": 0.03352230000018608,
-          "batch_panel_apply_raw_signals": 0.0011095999980170745,
-          "batch_panel_build_features": 0.002617300000565592,
-          "batch_panel_build_signals": 0.0019240999972680584,
-          "batch_panel_lazy_price_split": 0.002360399997996865,
-          "batch_panel_preload_call": 0.010971200001222314,
-          "batch_panel_signal_split": 0.008701599999767495,
-          "batch_panel_signal_total": 0.014318800000182819,
-          "decision_build": 0.04454970000006142,
-          "engine_run": 0.01253309999810881,
-          "panel_read_price_panel": 0.010956599999190075,
-          "panel_split_by_stock": 0.0,
-          "result_projection": 0.000638900000922149,
-          "run_signal_pipeline": 0.009910900000249967
-        },
-        "setup_elapsed_sec": 0.029883500003052177,
-        "backtest_elapsed_sec": 0.06315009999889298,
-        "price_cache_mode": "none"
-      },
-      "comparison_elapsed_sec": 0.06315009999889298,
-      "comparison_source": "profile.backtest_elapsed_sec"
-    }
-  ],
-  "comparison_peak_rss_bytes": 116449280,
-  "peak_rss_sample_max_bytes": 116600832,
+  "comparison_elapsed_sec": 0.42320289999770466,
+  "comparison_source": "median_sample",
+  "comparison_peak_rss_bytes": 126644224,
   "rss_comparison_source": "median_sample_peak",
   "profile": {
     "case": "offline_smoke",
-    "elapsed_sec": 0.09894610000264947,
-    "duration_sec": 0.058099985122680664,
-    "signal_stock_count": 1,
-    "final_net_value": 1.2451471702583727,
-    "stage_timings_sec": {
-      "backtest_all_stocks": 0.03352230000018608,
-      "batch_panel_apply_raw_signals": 0.0011095999980170745,
-      "batch_panel_build_features": 0.002617300000565592,
-      "batch_panel_build_signals": 0.0019240999972680584,
-      "batch_panel_lazy_price_split": 0.002360399997996865,
-      "batch_panel_preload_call": 0.010971200001222314,
-      "batch_panel_signal_split": 0.008701599999767495,
-      "batch_panel_signal_total": 0.014318800000182819,
-      "decision_build": 0.04454970000006142,
-      "engine_run": 0.01253309999810881,
-      "panel_read_price_panel": 0.010956599999190075,
-      "panel_split_by_stock": 0.0,
-      "result_projection": 0.000638900000922149,
-      "run_signal_pipeline": 0.009910900000249967
-    },
-    "setup_elapsed_sec": 0.029883500003052177,
-    "backtest_elapsed_sec": 0.06315009999889298,
+    "final_net_value": 1.0384321361512943,
+    "backtest_elapsed_sec": 0.42320289999770466,
     "price_cache_mode": "none"
-  },
-  "comparison_elapsed_sec": 0.06382859999939683,
-  "comparison_source": "median_sample"
+  }
 }
