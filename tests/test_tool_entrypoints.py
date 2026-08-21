@@ -28,6 +28,8 @@ def test_static_allocation_tool_requires_tushare_calendar_before_quote_loading(
 ) -> None:
     import config
 
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.delenv("TS_TOKEN", raising=False)
     cfg = SimpleNamespace(tushare=SimpleNamespace(exchange="SSE", token=""))
     monkeypatch.setattr(config, "get_config", lambda: cfg)
     monkeypatch.setattr(
