@@ -4,12 +4,10 @@ Describe the user-visible change.
 
 ## Verification
 
-- [ ] Relevant Python and Web tests
-- [ ] `python tests\test_offline_smoke.py`
-- [ ] `python tools\llm_authoring_gate.py` for strategy authoring/framework changes
-- [ ] `python tools\perf_smoke.py` if code or architecture changed
-- [ ] `python tools\hotpath_smoke.py` if a hot path, cache, state machine, NAV, scheduler, or panel path changed
-- [ ] Full gate profile appropriate to the change
+- [ ] `python tools\verify_changed.py` reviewed the change-impact plan
+- [ ] `python tools\verify_changed.py --execute` completed all automatable local gates
+- [ ] Any manual validation listed by the planner was completed (for example, the target strategy backtest)
+- [ ] Full CI workflow is expected to pass; release/D4 evidence is included only when the change is a release candidate
 
 ## Public Boundary
 

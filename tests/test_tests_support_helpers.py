@@ -90,7 +90,6 @@ def test_write_local_market_dataset_writes_expected_fixture_files(tmp_path: Path
                 {"stock_code": "300001.SZ", "stock_name": "ALPHA"},
                 {"stock_code": "300002.SZ", "stock_name": "BETA"},
             ],
-            trade_days=trade_days,
         )
 
         prices_dir = sample_dir / "prices"
@@ -100,9 +99,8 @@ def test_write_local_market_dataset_writes_expected_fixture_files(tmp_path: Path
 
         stock_basic = pd.read_csv(sample_dir / "stock_basic.csv")
         assert stock_basic["stock_code"].tolist() == ["300001.SZ", "300002.SZ"]
+        assert not (sample_dir / "trade_calendar.csv").exists()
 
-        trade_calendar = pd.read_csv(sample_dir / "trade_calendar.csv")
-        assert trade_calendar["cal_date"].astype(str).tolist() == ["20240102", "20240103"]
     finally:
         shutil.rmtree(sample_dir, ignore_errors=True)
 

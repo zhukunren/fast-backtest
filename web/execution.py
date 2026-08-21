@@ -15,6 +15,7 @@ from backtest.result import CurvePayload, RunResult
 
 from .exporter import export_run
 from .log_service import log_event
+from .runtime_jit import install_shared_jit_dispatchers
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,7 @@ def execute_web_backtest(
     stock_code_list: tuple[str, ...] | None = None,
 ) -> WebExecutionResult:
     try:
+        install_shared_jit_dispatchers()
         outcome = run_backtest_session_with_overrides(
             base_cfg,
             overrides,

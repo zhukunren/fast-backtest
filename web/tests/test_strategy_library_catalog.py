@@ -721,6 +721,42 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
     }
 
 
+def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_alpha"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    def fake_start_library_backtest(names=None, *, date_overrides=None):
+        captured["names"] = names
+        captured["date_overrides"] = date_overrides
+        return True
+
+    monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
+    monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
+    monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
+    monkeypatch.setattr(server_module, "get_backtest_progress", lambda: {"running": True, "total": 1, "completed": 0})
+
+    with app.test_client() as client:
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                "names": ["demo_alpha"],
+                "date_overrides": {
+                    "demo_alpha": {"start_time": "2024-01-01", "end_time": "20240131"},
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured == {"names": ["demo_alpha"], "date_overrides": {}}
+
+
 def test_api_backtest_run_rejects_unknown_strategy_name(monkeypatch):
     monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})

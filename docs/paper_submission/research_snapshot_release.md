@@ -10,8 +10,8 @@ The SoftwareX release must identify the software actually evaluated in the artic
 - Paper experiment runners, workers, frozen protocols, the timestamped open-ended amendment, both workflow audits, and focused tests.
 - Non-sensitive longitudinal trace; the six-task bundle of 28 candidate sources/summaries, six terminal identities, and six sealed records; privacy-preserving workflow audit; excluded feedback-experiment audit; replay, sensitivity, contract, parity/performance, and scaling reports.
 - Manuscript source, supplement, figures, figure-generation code, release notes, environment/dependency metadata, and a SHA-256 file manifest.
-- The staged independent protocol under `docs/paper_submission/`, an identical root `REPRODUCING.md`, and a cache-disabled offline GitHub Actions workflow.
-- Synthetic/offline data sufficient to run smoke tests without a vendor account.
+- The staged independent protocol under `docs/paper_submission/`, an identical root `REPRODUCING.md`, and a cache-disabled local-price GitHub Actions workflow that receives a configured TuShare token.
+- Synthetic price data sufficient to run smoke tests with configured TuShare calendar access.
 - The official SoftwareX template used by the deterministic DOCX builder and the generated submission DOCX. The template is the only retained file under the snapshot's `output/` path.
 
 ## Required exclusions
@@ -32,7 +32,7 @@ The release must document the panel schema, date span, row/security counts, acqu
 2. Start from a clean commit and run the full V1 release audit and quality gate.
 3. Export only the declared research-snapshot surface and add the non-sensitive ignored reports deliberately.
 4. Run secret, path, license, and manifest audits on the exported tree.
-5. Rerun the offline smoke and focused paper tests from the exported snapshot.
+5. Rerun the local-price smoke and focused paper tests from the exported snapshot with a configured TuShare token.
 6. Confirm that the original final-evaluation identity and the campaign's 28 candidates, six terminal sources, amendment, and six sealed outcomes match the article.
 7. Verify that `CITATION.cff` matches the confirmed three-author order, includes Kunren Zhu's ORCID, records the release tag, and records the minted archival DOI in the post-archive working-tree metadata.
 8. Publish an immutable tag, archive the exact snapshot, mint a DOI, and place those identifiers in the manuscript. This release gate is complete for `softwarex-v1.0.0` and `10.5281/zenodo.21979118`.
@@ -50,6 +50,7 @@ Then change to `output/paper_experiments/research_snapshot_v1_candidate` and run
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = "1"
+$env:TUSHARE_TOKEN = "..."
 python -B tools/paper_experiments/audit_research_snapshot.py
 python -B -m pytest tests/test_paper_experiments.py -q -p no:cacheprovider
 python -B tests/test_offline_smoke.py
@@ -63,7 +64,7 @@ The rebuilt candidate contains 596 manifest-listed payload files plus `snapshot_
 
 - the pre-test audit reported `[OK] research snapshot audit: files=597`;
 - `tests/test_paper_experiments.py` reported `27 passed`;
-- `tests/test_offline_smoke.py` reported `[OK] offline smoke passed`;
+- `tests/test_offline_smoke.py` reported `[OK] offline smoke passed` with the then-configured TuShare calendar access;
 - the required post-test audit again reported 597 files, with no `__pycache__` or pytest-cache residue; and
 - the independent workflow-trace rerun reported `valid=true`, 22 candidates, 21 source revisions, `Invalid=0`, `Unmet=21`, `Passed=1`, and first passage at candidate 22.
 

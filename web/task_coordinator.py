@@ -7,6 +7,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -22,7 +23,13 @@ from web.task_store import SQLiteTaskStore
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TASK_STATE_PATH = PROJECT_ROOT / "output" / "web" / "task_state.sqlite3"
+WEB_ROOT = Path(__file__).resolve().parent
+# Keep the default coordination database inside the Web subsystem.  The
+# repository-level ``output`` directory may be read-only in packaged or
+# sandboxed launches, while task coordination must be writable before any
+# backtest request can be accepted.  Deployments that share state across
+# workers can still set WEB_TASK_STATE_DB explicitly.
+DEFAULT_TASK_STATE_PATH = WEB_ROOT / "data" / "task_state.sqlite3"
 DEFAULT_LEASE_TIMEOUT_SEC = 120.0
 DEFAULT_HEARTBEAT_SEC = 5.0
 DEFAULT_EXCLUSIVE_GROUP = "web-exclusive-task"
@@ -82,6 +89,66 @@ def task_timing_from_environment(
     return lease_timeout, heartbeat
 
 
+@dataclass(frozen=True)
+class TaskLease:
+    """Immutable ownership handle for one background task execution."""
+
+    _state: "SharedProgressState" = field(repr=False, compare=False)
+    task_id: str
+    _owner_token: str = field(repr=False, compare=False)
+    _heartbeat_stop: threading.Event = field(repr=False, compare=False)
+
+    def checkpoint(self) -> None:
+        """Verify and refresh ownership before the next unit of work."""
+        self._state._checkpoint_lease(self)
+
+    def set_current(self, current: str) -> None:
+        self._state._mutate_lease(
+            self,
+            lambda progress: progress.__setitem__(self._state._current_key, current),
+        )
+
+    def append_result(self, result: Any, *, deep: bool = False) -> None:
+        item = copy.deepcopy(result) if deep else result
+
+        def _append(progress: dict[str, Any]) -> None:
+            progress.setdefault("results", []).append(item)
+            progress["completed"] = int(progress.get("completed", 0) or 0) + 1
+
+        self._state._mutate_lease(self, _append)
+
+    def update_metadata(self, **values: Any) -> None:
+        self._state._mutate_lease(self, lambda progress: progress.update(values))
+
+    def replace(self, progress: Mapping[str, Any]) -> None:
+        self._state._replace_lease(self, progress)
+
+    def finish(self, *, deep: bool = False) -> dict[str, Any]:
+        payload = self._state._mutate_lease(
+            self,
+            lambda progress: finish_progress(progress, current_key=self._state._current_key),
+        )
+        self._state._stop_heartbeat(self)
+        self._state._clear_thread_lease(self)
+        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+
+    def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
+        payload = self._state._mutate_lease(
+            self,
+            lambda progress: cancel_progress(
+                progress,
+                current_key=self._state._current_key,
+                reason=reason,
+            ),
+        )
+        self._state._stop_heartbeat(self)
+        self._state._clear_thread_lease(self)
+        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+
+    def reset(self, *, deep: bool = False) -> dict[str, Any]:
+        return self._state._reset_lease(self, deep=deep)
+
+
 class SharedProgressState:
     """Shared Web progress state backed by a SQLite task store."""
 
@@ -103,10 +170,8 @@ class SharedProgressState:
         self._include_error = bool(include_error)
         self._include_task_metadata = bool(include_task_metadata)
         self._heartbeat_sec = float(heartbeat_sec)
-        self._owner_token = f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}"
-        self._active_lock = threading.Lock()
-        self._active_task_id = ""
-        self._heartbeat_stop: threading.Event | None = None
+        self._owner_prefix = f"{socket.gethostname()}:{os.getpid()}"
+        self._thread_leases = threading.local()
 
     def empty(self) -> dict[str, Any]:
         return empty_progress(
@@ -132,27 +197,46 @@ class SharedProgressState:
         updated = float(progress.get("updated_at", 0.0) or progress.get("start_time", 0.0) or 0.0)
         return updated > 0 and time.time() - updated > float(stale_after_sec)
 
-    def _set_active_task(self, task_id: str) -> None:
-        with self._active_lock:
-            self._active_task_id = task_id
+    def _new_lease(self, task_id: str) -> TaskLease:
+        return TaskLease(
+            self,
+            task_id=str(task_id),
+            _owner_token=f"{self._owner_prefix}:{uuid4().hex}",
+            _heartbeat_stop=threading.Event(),
+        )
 
-    def _get_active_task(self) -> str:
-        with self._active_lock:
-            return self._active_task_id
+    def _bind_thread_lease(self, lease: TaskLease) -> None:
+        self._thread_leases.lease = lease
 
-    def _start_heartbeat(self, task_id: str) -> None:
-        stop = threading.Event()
-        self._heartbeat_stop = stop
+    def _thread_lease(self) -> TaskLease | None:
+        lease = getattr(self._thread_leases, "lease", None)
+        return lease if isinstance(lease, TaskLease) and lease._state is self else None
+
+    def _require_thread_lease(self) -> TaskLease:
+        lease = self._thread_lease()
+        if lease is None:
+            raise TaskOwnershipError(
+                f"no task lease is bound for {self._state_key}; use start_task() in workers"
+            )
+        return lease
+
+    def _clear_thread_lease(self, lease: TaskLease) -> None:
+        if self._thread_lease() is lease:
+            self._thread_leases.lease = None
+
+    def _start_heartbeat(self, lease: TaskLease) -> None:
+        stop = lease._heartbeat_stop
 
         def _heartbeat() -> None:
             while not stop.wait(self._heartbeat_sec):
                 payload = self._store.mutate(
                     state_key=self._state_key,
-                    owner_token=self._owner_token,
-                    task_id=task_id,
+                    owner_token=lease._owner_token,
+                    task_id=lease.task_id,
                     transform=lambda _progress: None,
                 )
                 if payload is None:
+                    self._stop_heartbeat(lease)
                     return
 
         _HEARTBEAT_THREAD_FACTORY(
@@ -161,37 +245,141 @@ class SharedProgressState:
             daemon=True,
         ).start()
 
-    def _stop_heartbeat(self) -> None:
-        stop = self._heartbeat_stop
-        self._heartbeat_stop = None
-        if stop is not None:
-            stop.set()
+    @staticmethod
+    def _stop_heartbeat(lease: TaskLease) -> None:
+        lease._heartbeat_stop.set()
 
-    def replace(self, progress: Mapping[str, Any]) -> None:
-        expected_task_id = self._get_active_task()
-        self._stop_heartbeat()
+    def _ownership_lost(self, lease: TaskLease) -> TaskOwnershipError:
+        self._stop_heartbeat(lease)
+        self._clear_thread_lease(lease)
+        return TaskOwnershipError(
+            f"task ownership lost for {self._state_key}:{lease.task_id}"
+        )
+
+    def _ownership_lost_without_expiry(self, lease: TaskLease) -> TaskOwnershipError:
+        self._stop_heartbeat(lease)
+        self._clear_thread_lease(lease)
+        return TaskOwnershipError(
+            f"task ownership lost for {self._state_key}:{lease.task_id}"
+        )
+
+    def _lease_matches_current_record(self, lease: TaskLease) -> bool:
+        connection = self._store._connect()
+        try:
+            row = connection.execute(
+                "SELECT owner_token, task_id, payload_json FROM web_task_state WHERE state_key = ?",
+                (self._state_key,),
+            ).fetchone()
+        finally:
+            connection.close()
+        if row is None:
+            return False
+        payload = self._store._row_payload(row)
+        return (
+            bool(payload.get("running"))
+            and str(row["owner_token"]) == lease._owner_token
+            and str(row["task_id"]) == lease.task_id
+        )
+
+    def _mutate_lease(
+        self,
+        lease: TaskLease,
+        transform: Callable[[dict[str, Any]], None],
+    ) -> dict[str, Any]:
+        # ``SQLiteTaskStore.mutate`` may expire an unrelated replacement while
+        # checking a stale lease. Reject that lease before invoking store logic.
+        if not self._lease_matches_current_record(lease):
+            raise self._ownership_lost_without_expiry(lease)
+        payload = self._store.mutate(
+            state_key=self._state_key,
+            owner_token=lease._owner_token,
+            task_id=lease.task_id,
+            transform=transform,
+        )
+        if payload is None:
+            raise self._ownership_lost(lease)
+        return payload
+
+    def _checkpoint_lease(self, lease: TaskLease) -> None:
+        self._mutate_lease(lease, lambda _progress: None)
+
+    def _replace_lease(self, lease: TaskLease, progress: Mapping[str, Any]) -> None:
         payload = dict(progress)
-        task_id = str(payload.get("task_id") or "")
+        payload_task_id = str(payload.get("task_id") or "")
+        if payload_task_id and payload_task_id != lease.task_id:
+            raise ValueError("task lease cannot replace progress for another task")
+        if self._include_task_metadata:
+            payload["task_id"] = lease.task_id
         replaced = self._store.replace(
             state_key=self._state_key,
             exclusive_group=self._exclusive_group,
             current_key=self._current_key,
-            owner_token=self._owner_token,
-            task_id=task_id,
+            owner_token=lease._owner_token,
+            task_id=lease.task_id,
             payload=payload,
-            expected_owner_token=self._owner_token,
-            expected_task_id=expected_task_id,
+            expected_owner_token=lease._owner_token,
+            expected_task_id=lease.task_id,
         )
         if not replaced:
-            self._set_active_task("")
-            raise TaskOwnershipError(
-                f"task ownership lost for {self._state_key}:{expected_task_id}"
-            )
-        self._set_active_task(task_id if bool(payload.get("running")) else "")
-        if task_id and bool(payload.get("running")):
-            self._start_heartbeat(task_id)
+            raise self._ownership_lost(lease)
+        if not bool(payload.get("running")):
+            self._stop_heartbeat(lease)
+            self._clear_thread_lease(lease)
 
-    def start(self, *, total: int, task_id: str | None = None) -> bool:
+    def _reset_lease(self, lease: TaskLease, *, deep: bool) -> dict[str, Any]:
+        payload = self.empty()
+        replaced = self._store.replace(
+            state_key=self._state_key,
+            exclusive_group=self._exclusive_group,
+            current_key=self._current_key,
+            owner_token=lease._owner_token,
+            task_id="",
+            payload=payload,
+            expected_owner_token=lease._owner_token,
+            expected_task_id=lease.task_id,
+        )
+        if not replaced:
+            raise self._ownership_lost(lease)
+        self._stop_heartbeat(lease)
+        self._clear_thread_lease(lease)
+        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+
+    def replace(self, progress: Mapping[str, Any]) -> None:
+        lease = self._thread_lease()
+        if lease is not None:
+            lease.replace(progress)
+            return
+
+        payload = dict(progress)
+        task_id = str(payload.get("task_id") or "")
+        if bool(payload.get("running")):
+            task_id = task_id or f"task-{uuid4().hex}"
+            if self._include_task_metadata:
+                payload["task_id"] = task_id
+        owner_token = f"{self._owner_prefix}:replace:{uuid4().hex}"
+        replaced = self._store.replace(
+            state_key=self._state_key,
+            exclusive_group=self._exclusive_group,
+            current_key=self._current_key,
+            owner_token=owner_token,
+            task_id=task_id,
+            payload=payload,
+        )
+        if not replaced:
+            raise TaskOwnershipError(
+                f"cannot replace progress owned by another task: {self._state_key}"
+            )
+        if bool(payload.get("running")):
+            replacement_lease = TaskLease(
+                self,
+                task_id=task_id,
+                _owner_token=owner_token,
+                _heartbeat_stop=threading.Event(),
+            )
+            self._bind_thread_lease(replacement_lease)
+            self._start_heartbeat(replacement_lease)
+
+    def start_task(self, *, total: int, task_id: str | None = None) -> TaskLease | None:
         selected_task_id = str(task_id or "").strip() or f"task-{uuid4().hex}"
         payload = start_progress(
             total=total,
@@ -200,51 +388,38 @@ class SharedProgressState:
             include_task_metadata=self._include_task_metadata,
             task_id=selected_task_id,
         )
+        lease = self._new_lease(selected_task_id)
         started = self._store.try_start(
             state_key=self._state_key,
             exclusive_group=self._exclusive_group,
             current_key=self._current_key,
-            owner_token=self._owner_token,
+            owner_token=lease._owner_token,
             task_id=selected_task_id,
             payload=payload,
         )
         if not started:
+            return None
+        self._start_heartbeat(lease)
+        return lease
+
+    def start(self, *, total: int, task_id: str | None = None) -> bool:
+        """Compatibility entry point for synchronous, same-thread callers."""
+        lease = self.start_task(total=total, task_id=task_id)
+        if lease is None:
             return False
-        self._set_active_task(selected_task_id)
-        self._start_heartbeat(selected_task_id)
+        self._bind_thread_lease(lease)
         return True
 
-    def _mutate(self, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-        task_id = self._get_active_task()
-        if not task_id:
-            raise TaskOwnershipError(f"no active task owned by {self._state_key}")
-        payload = self._store.mutate(
-            state_key=self._state_key,
-            owner_token=self._owner_token,
-            task_id=task_id,
-            transform=transform,
-        )
-        if payload is None:
-            self._stop_heartbeat()
-            self._set_active_task("")
-            raise TaskOwnershipError(f"task ownership lost for {self._state_key}:{task_id}")
-        return payload
-
     def set_current(self, current: str) -> None:
-        self._mutate(lambda progress: progress.__setitem__(self._current_key, current))
+        self._require_thread_lease().set_current(current)
 
     def append_result(self, result: Any, *, deep: bool = False) -> None:
-        item = copy.deepcopy(result) if deep else result
-
-        def _append(progress: dict[str, Any]) -> None:
-            progress.setdefault("results", []).append(item)
-            progress["completed"] = int(progress.get("completed", 0) or 0) + 1
-
-        self._mutate(_append)
+        self._require_thread_lease().append_result(result, deep=deep)
 
     def update_metadata(self, **values: Any) -> None:
-        if self._get_active_task():
-            self._mutate(lambda progress: progress.update(values))
+        lease = self._thread_lease()
+        if lease is not None:
+            lease.update_metadata(**values)
             return
         payload = self.snapshot(deep=True)
         if bool(payload.get("running")):
@@ -256,7 +431,7 @@ class SharedProgressState:
             state_key=self._state_key,
             exclusive_group=self._exclusive_group,
             current_key=self._current_key,
-            owner_token=self._owner_token,
+            owner_token=f"{self._owner_prefix}:metadata:{uuid4().hex}",
             task_id=str(payload.get("task_id") or ""),
             payload=payload,
         )
@@ -266,43 +441,27 @@ class SharedProgressState:
             )
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        payload = self._mutate(
-            lambda progress: finish_progress(progress, current_key=self._current_key)
-        )
-        self._stop_heartbeat()
-        self._set_active_task("")
-        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+        return self._require_thread_lease().finish(deep=deep)
 
     def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
-        payload = self._mutate(
-            lambda progress: cancel_progress(
-                progress,
-                current_key=self._current_key,
-                reason=reason,
-            )
-        )
-        self._stop_heartbeat()
-        self._set_active_task("")
-        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+        return self._require_thread_lease().cancel(reason=reason, deep=deep)
 
     def reset(self, *, deep: bool = False) -> dict[str, Any]:
-        expected_task_id = self._get_active_task()
-        self._stop_heartbeat()
+        lease = self._thread_lease()
+        if lease is not None:
+            return lease.reset(deep=deep)
         payload = self.empty()
         replaced = self._store.replace(
             state_key=self._state_key,
             exclusive_group=self._exclusive_group,
             current_key=self._current_key,
-            owner_token=self._owner_token,
+            owner_token=f"{self._owner_prefix}:reset:{uuid4().hex}",
             task_id="",
             payload=payload,
-            expected_owner_token=self._owner_token,
-            expected_task_id=expected_task_id,
         )
-        self._set_active_task("")
         if not replaced:
             raise TaskOwnershipError(
-                f"task ownership lost for {self._state_key}:{expected_task_id}"
+                f"cannot reset progress owned by another task: {self._state_key}"
             )
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
@@ -339,6 +498,7 @@ __all__ = [
     "DEFAULT_TASK_STATE_PATH",
     "SQLiteTaskStore",
     "SharedProgressState",
+    "TaskLease",
     "TaskOwnershipError",
     "create_web_progress_state",
     "resolve_task_state_path",

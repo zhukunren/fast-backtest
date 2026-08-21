@@ -530,3 +530,113 @@ def test_run_backtest_session_binds_runtime_stock_code_universe(monkeypatch) -> 
     assert ctx.universe_resolution.stock_code_list == ("AAA.SZ", "BBB.SZ")
     assert calls[0]["kwargs"]["stock_code_list"] == ("AAA.SZ", "BBB.SZ")
     assert calls[0]["kwargs"]["universe_resolution"] is ctx.universe_resolution
+
+
+def test_run_backtest_session_emits_terminal_progress_for_long_runs(monkeypatch) -> None:
+    cfg = _make_cfg()
+    cfg.run.quiet = False
+    printed: list[str] = []
+    ctx = _make_ctx(cfg)
+    ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
+    spec = SimpleNamespace(top_n=3, universe_assumption={"type": "runtime_symbols"})
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=strategy,
+        spec=spec,
+        risk_cfg=SimpleNamespace(enabled=False),
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+    fake_result = curve_result(equity_curve=pd.DataFrame())
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda *args, **kwargs: {"duration_sec": 1.0},
+    )
+    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: fake_result)
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        stock_code_list=("aaa.sz", "BBB.SZ"),
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert outcome.result is fake_result
+    assert printed == [
+        "[RUN] 正在解析回测股票池...",
+        "[RUN] 股票池解析完成: stocks=2",
+        "[RUN] 正在执行回测...",
+        "[RUN] 回测计算完成，正在整理结果...",
+    ]
+
+
+def test_run_backtest_session_marks_universe_resolution_failure(monkeypatch) -> None:
+    cfg = _make_cfg()
+    printed: list[str] = []
+    ctx = _make_ctx(cfg)
+    ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
+    strategy = SimpleNamespace(
+        build_panel_features=lambda panel: panel,
+        build_panel_signals=lambda panel: panel,
+    )
+    spec = SimpleNamespace(top_n=3)
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=strategy,
+        spec=spec,
+        risk_cfg=SimpleNamespace(enabled=False),
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_failed_metadata",
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {
+            "extra": {"status": "failed", "reason": reason}
+        },
+    )
+
+    def _raise_universe_failure(*args, **kwargs):
+        _ = args, kwargs
+        raise RuntimeError("stock source unavailable")
+
+    monkeypatch.setattr(session_service, "_bind_runtime_universe", _raise_universe_failure)
+
+    with pytest.raises(RuntimeError, match="stock source unavailable"):
+        session_service.run_backtest_session(
+            cfg,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+            bootstrap=bootstrap,
+            summary=_SummaryStub(),
+            diagnostics=_DiagnosticsStub(),
+        )
+
+    assert ctx.meta == {
+        "extra": {
+            "status": "failed",
+            "reason": "universe_resolution: RuntimeError: stock source unavailable",
+        }
+    }
+    assert printed == [
+        "[ERROR] 回测失败 [universe_resolution]: RuntimeError: stock source unavailable",
+        f"详情见日志: {ctx.tag_log_path}",
+    ]

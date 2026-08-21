@@ -7,7 +7,7 @@ import pandas as pd
 import pandas.testing as pdt
 
 from backtest.panel_native import ColumnStore, PricePanel
-from backtest.panel_native.market import (
+from strategies.market_features import (
     apply_cross_section_transforms,
     apply_market_features,
 )

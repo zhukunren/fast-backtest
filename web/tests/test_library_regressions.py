@@ -20,6 +20,8 @@ from tests_support.run_result_factory import curve_result, ledger_execution, vec
 from tests_support.web_cache import publish_web_cache_fixture
 from web.library_analysis import _build_period_stats, _record_date_key
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
+from web.export_common import _clean_float, _clean_int
+from web.holdings import broker
 from web.tools import rebuild_daily_holdings_cache as holdings_cache_tool
 from web.tools import clean_invalid_library_cache as clean_cache_tool
 
@@ -348,6 +350,46 @@ def test_build_net_value_payload_counts_initial_capital_as_drawdown_peak():
     assert payload is not None
     assert payload["net_value"] == [0.99, 1.01, 0.98]
     assert payload["drawdown"] == [-0.01, 0.0, -0.029703]
+
+
+def test_build_net_value_payload_rejects_curve_without_required_net_value_column():
+    result = curve_result(
+        equity_curve=pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "utilization_rate": [0.0, 0.5],
+        }),
+    )
+
+    assert build_net_value_payload(result) is None
+
+
+def test_broker_fill_snapshots_ignore_fills_without_stock_code():
+    result = curve_result(
+        equity_curve=pd.DataFrame({
+            "trade_date": ["2024-01-02"],
+            "sum_net_value": [1.0],
+        }),
+        execution=ledger_execution(
+            fills_df=pd.DataFrame({
+                "trade_date": ["2024-01-02"],
+                "side": ["buy"],
+                "qty": [100],
+            }),
+        ),
+    )
+
+    states, realized = broker.build_fill_accounting_snapshots(
+        result,
+        ordered_dates=["2024-01-02"],
+    )
+
+    assert states == {}
+    assert realized == {}
+
+
+def test_export_numeric_cleaners_reject_non_finite_values():
+    assert _clean_float(float("inf")) is None
+    assert _clean_int(float("-inf")) is None
 
 
 def test_compute_derived_metrics_derives_calmar_without_drawdown(

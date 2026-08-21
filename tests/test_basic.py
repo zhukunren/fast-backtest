@@ -43,7 +43,6 @@ def _prepare_sample_data(sample_dir: Path) -> None:
         sample_dir,
         price_frames={stock_code: price_df},
         stock_rows=[{"stock_code": stock_code, "stock_name": "BASIC_TEST"}],
-        trade_days=trade_days,
     )
 
 
@@ -53,7 +52,6 @@ def _get_sample_dir() -> Path:
     sample_dir.mkdir(parents=True, exist_ok=True)
     if not (
         (sample_dir / "stock_basic.csv").is_file()
-        and (sample_dir / "trade_calendar.csv").is_file()
         and (sample_dir / "prices" / "300001.SZ.csv").is_file()
     ):
         _prepare_sample_data(sample_dir)

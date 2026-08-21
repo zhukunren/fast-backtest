@@ -119,6 +119,16 @@ class BacktestOrchestrator:
             validate_panel_signal_context(self.ctx)
 
     def run(self) -> RunResult:
+        from backtest.artifacts import output_run_lock
+
+        with output_run_lock(
+            self.output_root,
+            run_id=self.ctx.run_id,
+            purpose="backtest_run",
+        ):
+            return self._run_locked()
+
+    def _run_locked(self) -> RunResult:
         started_at = time.time()
         self._log_run_header()
         self._write_strategy_contract()
@@ -314,13 +324,23 @@ class BacktestOrchestrator:
 
     def _run_fixed_rebalance(self) -> RunResult:
         from backtest.fixed_rebalance_runner import build_target_weight_decision
+        from backtest.signal.inputs import get_trade_days
 
         with self.timer.measure("decision_build"):
+            with self.timer.measure("fixed_rebalance_trade_calendar"):
+                trade_days = get_trade_days(
+                    self.start_time,
+                    self.end_time,
+                    exchange=self.cfg.tushare.exchange or "",
+                    cfg=self.cfg,
+                    calendar_cache=self.ctx.trade_calendar_cache,
+                )
             with self.timer.measure("build_target_weight_decision"):
                 decision = build_target_weight_decision(
                     cfg=self.cfg,
                     start_time=self.start_time,
                     end_time=self.end_time,
+                    trade_days=trade_days,
                     logger=self.logger,
                 )
         with self.timer.measure("engine_run"):

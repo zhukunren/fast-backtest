@@ -10,7 +10,6 @@
     "tests/test_paper_experiments.py",
     "tests_support/fixtures/offline_smoke/prices/300001.SZ.csv",
     "tests_support/fixtures/offline_smoke/stock_basic.csv",
-    "tests_support/fixtures/offline_smoke/trade_calendar.csv",
     "tools/paper_experiments/Dockerfile.replay",
     "tools/paper_experiments/__init__.py",
     "tools/paper_experiments/common.py",

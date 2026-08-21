@@ -12,7 +12,7 @@ from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qt
 logger = logging.getLogger(__name__)
 
 
-def _finite_positive_price(value: float) -> float | None:
+def _finite_positive_price(value: object) -> float | None:
     try:
         price = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -164,6 +164,34 @@ class SimpleBroker:
     def _record_fill(self, fill: Fill) -> None:
         self.fills.append(fill)
 
+    def record_skipped_order(
+        self,
+        *,
+        trade_date: str,
+        stock_code: str,
+        side: Literal["buy", "sell"],
+        qty: int,
+        price: float | None,
+        reason: str,
+    ) -> None:
+        """Record a runner-level execution attempt that could not reach the broker."""
+        try:
+            requested_qty = max(int(qty), 0)
+        except (TypeError, ValueError, OverflowError):
+            requested_qty = 0
+        self._record_order(
+            Order(
+                order_id=self._next_order_id(),
+                trade_date=str(trade_date),
+                stock_code=str(stock_code),
+                side=side,
+                qty=requested_qty,
+                price=_finite_positive_price(price) or math.nan,
+                status="skipped",
+                reason=str(reason or ""),
+            )
+        )
+
     def position_qty(self, stock_code: str) -> int:
         pos = self.positions.get(stock_code)
         return int(pos.qty) if pos else 0
@@ -178,7 +206,7 @@ class SimpleBroker:
         position_values: list[float] = []
         date_key = str(trade_date) if trade_date is not None else ""
         for code, pos in self.positions.items():
-            price = price_map.get(code)
+            price = _finite_positive_price(price_map.get(code))
             if price is None:
                 if log_missing and trade_date is not None:
                     key = (code, date_key)
@@ -190,10 +218,10 @@ class SimpleBroker:
                             pos.last_price,
                         )
                         self._missing_price_logs.add(key)
-                price = pos.last_price
+                price = _finite_positive_price(pos.last_price)
             if price is None:
                 continue
-            pos.last_price = float(price)
+            pos.last_price = price
             if trade_date is not None:
                 pos.last_date = str(trade_date)
             position_values.append(float(pos.qty) * float(pos.last_price))
@@ -207,6 +235,10 @@ class SimpleBroker:
         price: float,
         qty: int,
     ) -> Optional[Fill]:
+        raw_price = _finite_positive_price(price)
+        if raw_price is None:
+            return None
+
         if qty <= 0:
             self._record_order(
                 Order(
@@ -215,7 +247,7 @@ class SimpleBroker:
                     stock_code=stock_code,
                     side="buy",
                     qty=0,
-                    price=float(price),
+                    price=raw_price,
                     status="skipped",
                     reason="qty<=0",
                 )
@@ -232,7 +264,7 @@ class SimpleBroker:
                     stock_code=stock_code,
                     side="buy",
                     qty=0,
-                    price=float(price),
+                    price=raw_price,
                     status="skipped",
                     reason="below_lot_size",
                 )
@@ -248,7 +280,7 @@ class SimpleBroker:
                     stock_code=stock_code,
                     side="buy",
                     qty=qty,
-                    price=float(price),
+                    price=raw_price,
                     status="rejected",
                     reason="max_positions",
                 )
@@ -257,9 +289,9 @@ class SimpleBroker:
 
         tc = get_tc(self.cost_cfg)
         slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = _execution_price(price, side="buy", slippage_bps=slippage_bps)
+        exec_price = _execution_price(raw_price, side="buy", slippage_bps=slippage_bps)
         notional = float(qty) * float(exec_price)
-        slippage_cost = max(exec_price - float(price), 0.0) * qty
+        slippage_cost = max(exec_price - raw_price, 0.0) * qty
 
         if not math.isfinite(notional) or notional <= 0:
             self._record_order(
@@ -320,7 +352,7 @@ class SimpleBroker:
                     )
                 )
                 return None
-            slippage_cost = max(exec_price - float(price), 0.0) * qty
+            slippage_cost = max(exec_price - raw_price, 0.0) * qty
             needed = float(math.fsum([notional, float(total_cost)]))
 
         order_id = self._next_order_id()
@@ -374,6 +406,10 @@ class SimpleBroker:
         qty: Optional[int] = None,
         note: str = "",
     ) -> Optional[Fill]:
+        raw_price = _finite_positive_price(price)
+        if raw_price is None:
+            return None
+
         pos = self.positions.get(stock_code)
         if pos is None or pos.qty <= 0:
             self._record_order(
@@ -383,7 +419,7 @@ class SimpleBroker:
                     stock_code=stock_code,
                     side="sell",
                     qty=0,
-                    price=float(price),
+                    price=raw_price,
                     status="skipped",
                     reason="no_position",
                 )
@@ -402,9 +438,9 @@ class SimpleBroker:
 
         tc = get_tc(self.cost_cfg)
         slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = _execution_price(price, side="sell", slippage_bps=slippage_bps)
+        exec_price = _execution_price(raw_price, side="sell", slippage_bps=slippage_bps)
         notional = float(qty_to_sell) * float(exec_price)
-        slippage_cost = max(float(price) - exec_price, 0.0) * qty_to_sell
+        slippage_cost = max(raw_price - exec_price, 0.0) * qty_to_sell
         if not math.isfinite(notional) or notional <= 0:
             return None
 

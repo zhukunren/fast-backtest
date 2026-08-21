@@ -11,6 +11,8 @@ retired distribution experiments remains available in Git history.
 - Consolidated public delivery on the curated complete V1 source export.
 - Made `tools/export_full_repo.py`, `tools/audit_full_public_surface.py`, and
   `tools/smoke_full_public_repo.py` the single public release chain.
+- Made public exports read committed `HEAD` content so uncommitted workspace
+  changes cannot contaminate a release candidate.
 - Strategy descriptions displayed by Web are now source-bound LLM-authored
   manifests; Web validates and renders them without compiling source semantics.
 

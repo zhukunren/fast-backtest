@@ -71,7 +71,7 @@ def test_benchmark_payload_uses_configured_label_and_source_codes(monkeypatch) -
     assert out["benchmark_net_value"] == [1.0, 1.05, 1.1]
 
 
-def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) -> None:
+def test_benchmark_tushare_fallback_prefers_environment_token(monkeypatch) -> None:
     seen_tokens: list[str] = []
 
     class _FakePro:
@@ -112,7 +112,7 @@ def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) 
         config_loader=lambda: SimpleNamespace(tushare=SimpleNamespace(token="loader-token")),
     )
 
-    assert seen_tokens == ["loader-token"]
+    assert seen_tokens == ["stale-inherited-token"]
     assert out["benchmark_net_value"] == [1.0]
 
 

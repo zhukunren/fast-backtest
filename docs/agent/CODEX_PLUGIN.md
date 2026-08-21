@@ -59,7 +59,7 @@ The plugin assumes:
 - the dependencies in `requirements.txt`;
 - the canonical commands in `tools/codex_strategy.py`;
 - a writable checkout for generated strategies and run outputs;
-- no database or vendor token for the offline smoke.
+- a configured TuShare token for curve/assess and the local-price smoke; no database is required for that fixture.
 
 It does not claim to sandbox uploaded Python. Treat strategies as trusted local
 code and use process or container isolation for untrusted workloads.

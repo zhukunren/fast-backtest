@@ -224,6 +224,17 @@ def precheck_tradable_rows(
         low_price = np.asarray(quotes.column("low")[execution_rows], dtype=np.float64)
         close_price = np.asarray(quotes.column("close")[execution_rows], dtype=np.float64)
         previous_close = np.full(len(active_positions), np.nan, dtype=np.float64)
+        supplied_pre_close = None
+        if "pre_close" in quotes.columns:
+            supplied_pre_close = np.asarray(
+                quotes.column("pre_close")[execution_rows],
+                dtype=np.float64,
+            )
+            valid_supplied = np.isfinite(supplied_pre_close) & (supplied_pre_close > FLOAT_TOLERANCE)
+            previous_close[valid_supplied] = supplied_pre_close[valid_supplied]
+        else:
+            valid_supplied = np.zeros(len(active_positions), dtype=bool)
+        needs_fallback = ~valid_supplied
         if signal_close:
             previous_rows = signal_rows - 1
             same_stock = (
@@ -232,7 +243,8 @@ def precheck_tradable_rows(
                 quotes.index.stock_id_by_row[np.maximum(previous_rows, 0)]
                 == quotes.index.stock_id_by_row[signal_rows]
             )
-            previous_close[same_stock] = quotes.column("close")[previous_rows[same_stock]]
+            fallback = same_stock & needs_fallback
+            previous_close[fallback] = quotes.column("close")[previous_rows[fallback]]
             finite = (
                 np.isfinite(open_price)
                 & np.isfinite(high_price)
@@ -240,7 +252,7 @@ def precheck_tradable_rows(
                 & np.isfinite(close_price)
             )
         else:
-            previous_close[:] = quotes.column("close")[signal_rows]
+            previous_close[needs_fallback] = quotes.column("close")[signal_rows[needs_fallback]]
             finite = (
                 np.isfinite(previous_close)
                 & np.isfinite(open_price)

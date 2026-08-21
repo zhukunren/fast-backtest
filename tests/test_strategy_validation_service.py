@@ -39,6 +39,7 @@ from app.offline_smoke_service import (
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )  # noqa: E402
+from tests_support import stub_tushare_trade_calendar  # noqa: E402
 
 
 pytestmark = pytest.mark.integration
@@ -573,7 +574,15 @@ def test_run_validation_case_reaches_v1_session_with_case_overrides(tmp_path: Pa
     assert captured["print_summary"] is False
 
 
-def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
+def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
+    stub_tushare_trade_calendar(
+        monkeypatch,
+        pd.bdate_range("2025-01-02", "2025-03-31"),
+    )
     protocol = StrategyValidationProtocol(
         version="v1",
         description="runtime smoke",

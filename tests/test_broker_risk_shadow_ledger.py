@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.broker.runner import _snapshot_positions
 from core.exceptions import DataValidationError
+from trading.market_rules import limit_price
 
 
 pytestmark = pytest.mark.integration
@@ -311,6 +312,47 @@ def test_shadow_ledger_fails_fast_when_current_position_has_no_volume():
         )
 
 
+def test_shadow_ledger_values_non_tradable_quote_at_snapshot_mark():
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
+    non_tradable_snapshot = {
+        "trade_date": str(dates[1].date()),
+        "positions": _snapshot_positions(
+            SimpleNamespace(
+                positions={"AAA.SZ": SimpleNamespace(qty=100, last_price=12.0)}
+            ),
+            close_map={"AAA.SZ": 12.0},
+            current_quote_validity={"AAA.SZ": False},
+        ),
+    }
+
+    result = build_synthetic_risk_fill_result(
+        df_out=_risk_frame(
+            dates,
+            raw_ratios=[1.0, 1.0],
+            effective_ratios=[1.0, 1.0],
+            risk_states=["NORMAL", "NORMAL"],
+        ),
+        fills_df=pd.DataFrame(
+            [_strategy_fill("order_1", dates[0], "AAA.SZ", "buy", 100, 10.0, -1000.0)]
+        ),
+        daily_position_snapshots=[
+            _position_snapshot(dates[0], "AAA.SZ", qty=100, close=10.0),
+            non_tradable_snapshot,
+        ],
+        initial_cash=1000.0,
+        lot_size=1,
+        allow_partial_fill=True,
+        cost_cfg=None,
+    )
+
+    assert result.fills_df.empty
+    assert result.daily_accounting_df["position_value"].tolist() == pytest.approx(
+        [1000.0, 1200.0]
+    )
+    assert result.daily_accounting_df["equity"].tolist() == pytest.approx([1000.0, 1200.0])
+    assert result.daily_position_snapshots[1]["positions"][0]["current_quote_valid"] is False
+
+
 def test_shadow_target_uses_equity_and_rotation_cannot_create_leverage():
     dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
     result = build_synthetic_risk_fill_result(
@@ -343,10 +385,12 @@ def test_shadow_target_uses_equity_and_rotation_cannot_create_leverage():
     assert (accounting["cash"] >= -1e-12).all()
     assert accounting["cash"].iloc[-1] == pytest.approx(0.0)
     assert accounting["position_value"].iloc[-1] == pytest.approx(1500.0)
-    last_risk_fill = result.fills_df.iloc[-1]
-    assert last_risk_fill["stock_code"] == "BBB.SZ"
-    assert last_risk_fill["side"] == "sell"
-    assert int(last_risk_fill["shares_after"]) == 75
+    rotation_buy = result.strategy_fills_df.iloc[-1]
+    assert rotation_buy["stock_code"] == "BBB.SZ"
+    assert rotation_buy["side"] == "buy"
+    assert int(rotation_buy["qty"]) == 75
+    assert rotation_buy["reason"] == "partial_fill"
+    assert set(result.fills_df["stock_code"]) == {"AAA.SZ"}
 
 
 def test_rotation_accounts_for_minimum_commission_before_targeting():
@@ -385,9 +429,223 @@ def test_rotation_accounts_for_minimum_commission_before_targeting():
     )
 
     accounting = result.daily_accounting_df
-    final_fill = result.fills_df.iloc[-1]
     assert (accounting["cash"] >= -1e-9).all()
-    assert final_fill["stock_code"] == "BBB.SZ"
-    assert int(final_fill["qty"]) == 2
-    assert int(final_fill["shares_after"]) == 98
-    assert float(accounting["cash"].iloc[-1]) == pytest.approx(9.9)
+    rotation_buy = result.strategy_fills_df.iloc[-1]
+    assert rotation_buy["stock_code"] == "BBB.SZ"
+    assert int(rotation_buy["qty"]) == 99
+    assert rotation_buy["reason"] == "partial_fill"
+    assert float(accounting["cash"].iloc[-1]) == pytest.approx(4.95)
+
+
+def test_shadow_strategy_rotation_stays_within_persistent_risk_cap() -> None:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
+    result = build_synthetic_risk_fill_result(
+        df_out=_risk_frame(
+            dates,
+            raw_ratios=[1.0, 1.0],
+            effective_ratios=[0.5, 0.5],
+            risk_states=["REDUCE_50", "REDUCE_50"],
+        ),
+        fills_df=pd.DataFrame(
+            [
+                _strategy_fill("order_1", dates[0], "AAA.SZ", "buy", 100, 10.0, -1000.0),
+                _strategy_fill("order_2", dates[1], "AAA.SZ", "sell", 100, 20.0, 2000.0),
+                _strategy_fill("order_3", dates[1], "BBB.SZ", "buy", 100, 10.0, -1000.0),
+            ]
+        ),
+        daily_position_snapshots=[
+            _position_snapshot(dates[0], "AAA.SZ", qty=100, close=10.0),
+            _position_snapshot(dates[1], "BBB.SZ", qty=100, close=10.0),
+        ],
+        initial_cash=1000.0,
+        lot_size=1,
+        allow_partial_fill=True,
+        cost_cfg=None,
+    )
+
+    rotation_sell, rotation_buy = result.strategy_fills_df.iloc[-2:].to_dict("records")
+    assert (rotation_sell["qty"], rotation_sell["reason"]) == (50, "partial_fill")
+    assert (rotation_buy["qty"], rotation_buy["reason"]) == (75, "partial_fill")
+    assert rotation_buy["constraint_reason"] == "risk_position_cap"
+    assert result.fills_df[["stock_code", "side", "qty"]].to_dict("records") == [
+        {"stock_code": "AAA.SZ", "side": "sell", "qty": 50}
+    ]
+    accounting = result.daily_accounting_df
+    assert (accounting["cash"] >= -1e-12).all()
+    assert accounting["utilization_rate"].iloc[-1] == pytest.approx(0.5)
+
+
+def test_shadow_strategy_risk_cap_rejection_is_published_separately() -> None:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
+    result = build_synthetic_risk_fill_result(
+        df_out=_risk_frame(
+            dates,
+            raw_ratios=[1.0, 1.0],
+            effective_ratios=[0.5, 0.5],
+            risk_states=["REDUCE_50", "REDUCE_50"],
+        ),
+        fills_df=pd.DataFrame(
+            [
+                _strategy_fill("order_1", dates[0], "AAA.SZ", "buy", 100, 10.0, -1000.0),
+                _strategy_fill("order_2", dates[1], "AAA.SZ", "sell", 100, 20.0, 2000.0),
+                _strategy_fill("order_3", dates[1], "BBB.SZ", "buy", 100, 10.0, -1000.0),
+            ]
+        ),
+        daily_position_snapshots=[
+            _position_snapshot(dates[0], "AAA.SZ", qty=100, close=10.0),
+            _position_snapshot(dates[1], "BBB.SZ", qty=100, close=10.0),
+        ],
+        initial_cash=1000.0,
+        lot_size=1,
+        allow_partial_fill=False,
+        cost_cfg=None,
+    )
+
+    rejected = result.strategy_rejections_df.iloc[0]
+    assert rejected["order_id"] == "order_3"
+    assert rejected["status"] == "rejected"
+    assert rejected["reason"] == "risk_position_cap"
+    assert int(rejected["filled_qty"]) == 0
+    assert "order_3" not in set(result.strategy_fills_df["order_id"])
+
+
+def test_shadow_risk_sell_waits_for_limit_down_then_retries() -> None:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    locked_price = limit_price(10.0, 0.098, side="down")
+    snapshots = [
+        _position_snapshot(dates[0], "AAA.SZ", qty=100, close=10.0),
+        {
+            "trade_date": str(dates[1].date()),
+            "positions": [
+                {
+                    "stock_code": "AAA.SZ",
+                    "qty": 100,
+                    "close": locked_price,
+                    "execution_close": locked_price,
+                    "open": locked_price,
+                    "high": locked_price,
+                    "low": locked_price,
+                    "volume": 1_000.0,
+                    "pre_close": 10.0,
+                    "current_quote_valid": True,
+                }
+            ],
+        },
+        {
+            "trade_date": str(dates[2].date()),
+            "positions": [
+                {
+                    "stock_code": "AAA.SZ",
+                    "qty": 100,
+                    "close": 9.5,
+                    "execution_close": 9.5,
+                    "open": 9.5,
+                    "high": 9.6,
+                    "low": 9.4,
+                    "volume": 1_000.0,
+                    "pre_close": locked_price,
+                    "current_quote_valid": True,
+                }
+            ],
+        },
+    ]
+    constraints = SimpleNamespace(
+        enable_no_trade_day=True,
+        enable_limit=True,
+        limit_up_pct=0.098,
+        limit_down_pct=0.098,
+        enable_volume_limit=False,
+        max_participation_rate=1.0,
+    )
+
+    result = build_synthetic_risk_fill_result(
+        df_out=_risk_frame(
+            dates,
+            raw_ratios=[1.0, 1.0, 1.0],
+            effective_ratios=[1.0, 0.5, 0.5],
+            risk_states=["NORMAL", "REDUCE_50", "REDUCE_50"],
+        ),
+        fills_df=pd.DataFrame(
+            [_strategy_fill("order_1", dates[0], "AAA.SZ", "buy", 100, 10.0, -1000.0)]
+        ),
+        daily_position_snapshots=snapshots,
+        initial_cash=1000.0,
+        lot_size=1,
+        allow_partial_fill=True,
+        cost_cfg=None,
+        trade_constraints=constraints,
+    )
+
+    assert result.fills_df["trade_date"].tolist() == [str(dates[2].date())]
+    assert result.fills_df["side"].tolist() == ["sell"]
+    assert result.fills_df["qty"].tolist() == [50]
+
+
+def test_shadow_risk_sell_respects_volume_cap_and_retries() -> None:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    snapshots = [
+        _position_snapshot(dates[0], "AAA.SZ", qty=100, close=10.0),
+        {
+            "trade_date": str(dates[1].date()),
+            "positions": [
+                {
+                    "stock_code": "AAA.SZ",
+                    "qty": 100,
+                    "close": 10.0,
+                    "execution_close": 10.0,
+                    "open": 10.0,
+                    "high": 10.1,
+                    "low": 9.9,
+                    "volume": 20.0,
+                    "pre_close": 10.0,
+                    "current_quote_valid": True,
+                }
+            ],
+        },
+        {
+            "trade_date": str(dates[2].date()),
+            "positions": [
+                {
+                    "stock_code": "AAA.SZ",
+                    "qty": 100,
+                    "close": 10.0,
+                    "execution_close": 10.0,
+                    "open": 10.0,
+                    "high": 10.1,
+                    "low": 9.9,
+                    "volume": 100.0,
+                    "pre_close": 10.0,
+                    "current_quote_valid": True,
+                }
+            ],
+        },
+    ]
+    constraints = SimpleNamespace(
+        enable_no_trade_day=True,
+        enable_limit=True,
+        limit_up_pct=0.098,
+        limit_down_pct=0.098,
+        enable_volume_limit=True,
+        max_participation_rate=0.5,
+    )
+
+    result = build_synthetic_risk_fill_result(
+        df_out=_risk_frame(
+            dates,
+            raw_ratios=[1.0, 1.0, 1.0],
+            effective_ratios=[1.0, 0.5, 0.5],
+            risk_states=["NORMAL", "REDUCE_50", "REDUCE_50"],
+        ),
+        fills_df=pd.DataFrame(
+            [_strategy_fill("order_1", dates[0], "AAA.SZ", "buy", 100, 10.0, -1000.0)]
+        ),
+        daily_position_snapshots=snapshots,
+        initial_cash=1000.0,
+        lot_size=1,
+        allow_partial_fill=True,
+        cost_cfg=None,
+        trade_constraints=constraints,
+    )
+
+    assert result.fills_df["trade_date"].tolist() == [str(dates[1].date()), str(dates[2].date())]
+    assert result.fills_df["qty"].tolist() == [10, 40]

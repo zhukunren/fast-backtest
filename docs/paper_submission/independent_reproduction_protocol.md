@@ -5,7 +5,7 @@
 This protocol is the entry point for a party who was not involved in the reported JSHS workflows. It separates four questions that require different evidence:
 
 1. Is the released artifact complete, immutable, and internally consistent?
-2. Can its offline software and retained evidence be checked without licensed market data?
+2. Can its local-price software and retained evidence be checked without licensed market data?
 3. Can the modeled contract benchmark be reproduced from synthetic inputs?
 4. Can an authorized party replay the frozen strategy against the identified market panel?
 
@@ -31,25 +31,26 @@ Start from a fresh checkout or DOI archive. Confirm that the checkout is clean a
 
 The manifest must declare the artifact as the evaluated V1 runtime and paper evidence, not a package subset. It must state that the vendor market panel is not redistributed. Do not add data or run tools inside this checkout until the initial manifest audit has passed.
 
-## Stage 2: cache-disabled offline verification
+## Stage 2: cache-disabled local-price verification
 
 Install the dependencies declared by the release in an isolated environment. From the snapshot root, run:
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = "1"
+$env:TUSHARE_TOKEN = "..."
 python -B tools/paper_experiments/audit_research_snapshot.py
 python -B -m pytest tests/test_paper_experiments.py -q -p no:cacheprovider
 python -B tests/test_offline_smoke.py
 python -B tools/paper_experiments/audit_research_snapshot.py
 ```
 
-The second manifest audit is required: it confirms that the tests did not leave bytecode, pytest caches, modified evidence, or unmanifested files. The release-provided `.github/workflows/research-snapshot-offline.yml` runs the same cache-disabled test and audit boundary on GitHub Actions without dependency or test-result caching.
+The second manifest audit is required: it confirms that the tests did not leave bytecode, pytest caches, modified evidence, or unmanifested files. The release-provided `.github/workflows/research-snapshot-offline.yml` runs the same cache-disabled test and audit boundary on GitHub Actions without dependency or test-result caching, with its configured `TUSHARE_TOKEN` secret.
 
 Expected outcome:
 
 - both snapshot audits report `ok` with no failures;
 - every focused paper-experiment test passes;
-- the offline smoke completes without a vendor account or external market-data file; and
+- the local-price smoke completes with configured TuShare calendar access and without an external market-data file; and
 - the checkout remains byte-for-byte consistent with `snapshot_manifest.json`.
 
 ## Stage 3: re-audit retained workflow evidence

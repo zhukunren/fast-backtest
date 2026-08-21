@@ -26,6 +26,7 @@ from .generation import (
 )
 from .generation_pruning import plan_generation_prune, prune_artifact_generations
 from .policy import ArtifactPolicy
+from .output_lock import OutputRunLockTimeout, output_run_lock
 from .runtime import stage_run_result_artifacts, write_run_result_artifacts
 from .sources import artifact_source_from_output_path
 
@@ -38,6 +39,7 @@ __all__ = [
     "ArtifactPolicy",
     "ArtifactSource",
     "ArtifactSpec",
+    "OutputRunLockTimeout",
     "GenerationSnapshot",
     "abort_pending_generation",
     "activate_generation",
@@ -50,6 +52,7 @@ __all__ = [
     "plan_generation_prune",
     "publish_artifact_generation",
     "prune_artifact_generations",
+    "output_run_lock",
     "resolve_generation",
     "resolve_current_generation",
     "stage_artifact_generation",

@@ -19,6 +19,7 @@ from .decisions import (
     TargetWeightDecisionArtifacts,
 )
 from backtest.panel_native import PricePanel, QuoteStore
+from backtest.static_allocation_contracts import validate_explicit_trade_days
 
 
 def _coerce_weight_mapping(payload: Mapping[object, object]) -> dict[str, float]:
@@ -160,6 +161,7 @@ def build_target_weight_decision(
     cfg,
     start_time: str,
     end_time: str,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None,
     logger: Any = None,
 ) -> TargetWeightDecision:
     fixed_cfg = getattr(cfg, "fixed_rebalance", None)
@@ -172,6 +174,13 @@ def build_target_weight_decision(
     if symbol_type not in {"stock", "index", "etf"}:
         raise DataValidationError(f"fixed_rebalance.symbol_type must be stock/index/etf, got {symbol_type!r}")
 
+    official_trade_days = validate_explicit_trade_days(
+        trade_days,
+        start_date=start_time,
+        end_date=end_time,
+        name="fixed_rebalance.trade_days",
+    )
+
     quote_store = load_fixed_rebalance_quote_store(
         sorted(weights, key=str.casefold),
         cfg=cfg,
@@ -179,12 +188,11 @@ def build_target_weight_decision(
         start_date=start_time,
         end_date=end_time,
     )
-    trade_days = quote_store.trade_days
     if logger is not None:
         logger.info(
             "fixed_rebalance decision built symbols=%d trade_days=%d",
             len(weights),
-            len(trade_days),
+            len(official_trade_days),
         )
     immutable_weights = MappingProxyType(dict(weights))
     return TargetWeightDecision(
@@ -201,6 +209,7 @@ def build_target_weight_decision(
         normalize_weights=bool(getattr(fixed_cfg, "normalize_weights", False)),
         quote_store=quote_store,
         artifacts=TargetWeightDecisionArtifacts(target_weights=immutable_weights),
+        trade_days=official_trade_days,
     )
 
 

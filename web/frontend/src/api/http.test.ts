@@ -81,11 +81,16 @@ describe('HTTP helpers', () => {
     })
   })
 
-  it('propagates network failures without replacing the original error', async () => {
+  it('normalizes a network failure into an actionable HTTP error', async () => {
     const networkError = new TypeError('network unavailable')
     fetchMock.mockRejectedValueOnce(networkError)
 
-    await expect(getJson('/api/items')).rejects.toBe(networkError)
+    await expect(getJson('/api/items')).rejects.toMatchObject({
+      name: 'HttpError',
+      message: '无法连接 Web 服务，请确认服务正在运行后刷新页面重试。',
+      status: 0,
+      data: null,
+    })
   })
 
   it('rejects a successful GET whose response is not JSON', async () => {

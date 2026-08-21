@@ -8,6 +8,7 @@ from typing import Any
 
 from config import get_config
 from web import library_cache_publication, library_evaluation_identity
+from web.batch_stock_basic import batch_stock_basic_scope
 from web.cache_generation import clear_web_cache_generations
 from web.execution import execute_web_backtest
 from web.library_cache_identity import _build_cache_config_signature
@@ -22,10 +23,27 @@ from web.library_metadata import (
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
+from web.task_coordinator import TaskOwnershipError
 from web.task_states import BACKTEST_PROGRESS
 
 
 _progress_state = BACKTEST_PROGRESS
+
+
+def _start_progress_task(*, total: int):
+    """Return a task-bound progress handle, retaining local-test compatibility."""
+    start_task = getattr(_progress_state, "start_task", None)
+    if callable(start_task):
+        return start_task(total=total)
+    if _progress_state.start(total=total):
+        return _progress_state
+    return None
+
+
+def _checkpoint_progress_task(progress_task: Any) -> None:
+    checkpoint = getattr(progress_task, "checkpoint", None)
+    if callable(checkpoint):
+        checkpoint()
 
 
 def _run_single(
@@ -90,6 +108,7 @@ def _run_single(
             error=result["error"],
             meta=_failure_meta_base(),
         )
+        apply_duration(result, started_at=started_at)
         log_event(
             "ERROR",
             "backtest_strategy",
@@ -271,7 +290,8 @@ def start_library_backtest(
     if not names:
         return False
 
-    if not _progress_state.start(total=len(names)):
+    progress_task = _start_progress_task(total=len(names))
+    if progress_task is None:
         return False
     log_event(
         "INFO",
@@ -282,37 +302,99 @@ def start_library_backtest(
     )
 
     def _worker() -> None:
+        stock_basic_cache = None
+        completed_count = 0
         try:
-            for name in names:
-                _progress_state.set_current(name)
+            with batch_stock_basic_scope() as stock_basic_cache:
+                for name in names:
+                    _checkpoint_progress_task(progress_task)
+                    progress_task.set_current(name)
 
+                    try:
+                        per_strategy_dates = None
+                        if isinstance(date_overrides, dict):
+                            per_strategy_dates = date_overrides.get(name)
+                        result = _run_single(
+                            name,
+                            date_overrides=per_strategy_dates,
+                        )
+                    except Exception as exc:
+                        result = {
+                            "name": name,
+                            "status": "failed",
+                            "error": str(exc),
+                            "duration_sec": 0.0,
+                        }
+                        log_event(
+                            "ERROR",
+                            "backtest_batch",
+                            "Strategy backtest raised in worker",
+                            name=name,
+                            error=str(exc),
+                            exception_type=type(exc).__name__,
+                        )
+
+                    _checkpoint_progress_task(progress_task)
+                    progress_task.append_result(result, deep=True)
+                    completed_count += 1
+        except TaskOwnershipError as exc:
+            log_event(
+                "WARNING",
+                "backtest_batch",
+                "Library backtest worker stopped after task ownership loss",
+                error=str(exc),
+            )
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            remaining_names = names[completed_count:]
+            log_event(
+                "ERROR",
+                "backtest_batch",
+                "Batch setup failed; marking remaining strategies failed",
+                error=error,
+                exception_type=type(exc).__name__,
+                remaining_count=len(remaining_names),
+            )
+            for name in remaining_names:
                 try:
-                    per_strategy_dates = None
-                    if isinstance(date_overrides, dict):
-                        per_strategy_dates = date_overrides.get(name)
-                    result = _run_single(
-                        name,
-                        date_overrides=per_strategy_dates,
+                    _checkpoint_progress_task(progress_task)
+                    progress_task.set_current(name)
+                    progress_task.append_result(
+                        {
+                            "name": name,
+                            "status": "failed",
+                            "error": error,
+                            "duration_sec": 0.0,
+                        },
+                        deep=True,
                     )
-                except Exception as exc:
-                    result = {
-                        "name": name,
-                        "status": "failed",
-                        "error": str(exc),
-                        "duration_sec": 0.0,
-                    }
+                except TaskOwnershipError as ownership_error:
                     log_event(
-                        "ERROR",
+                        "WARNING",
                         "backtest_batch",
-                        "Strategy backtest raised in worker",
-                        name=name,
-                        error=str(exc),
-                        exception_type=type(exc).__name__,
+                        "Library backtest worker stopped while recording setup failure",
+                        error=str(ownership_error),
                     )
-
-                _progress_state.append_result(result, deep=True)
+                    break
         finally:
-            progress = _progress_state.finish(deep=True)
+            if stock_basic_cache is not None:
+                stats = stock_basic_cache.stats().to_dict()
+                log_event(
+                    "WARNING" if stats["error"] else "INFO",
+                    "backtest_batch",
+                    "Batch stock_basic cache summary",
+                    **stats,
+                )
+            try:
+                progress = progress_task.finish(deep=True)
+            except TaskOwnershipError as exc:
+                log_event(
+                    "WARNING",
+                    "backtest_batch",
+                    "Library backtest worker did not finish after task ownership loss",
+                    error=str(exc),
+                )
+                return
             completed = progress["completed"]
             elapsed_sec = progress["elapsed_sec"]
             results = progress["results"]
@@ -335,7 +417,10 @@ def start_library_backtest(
     try:
         thread.start()
     except Exception:
-        _progress_state.reset(deep=True)
+        try:
+            progress_task.reset(deep=True)
+        except TaskOwnershipError:
+            pass
         raise
     return True
 

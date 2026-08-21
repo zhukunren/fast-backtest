@@ -114,7 +114,6 @@ def _known_artifact_paths(
     net_value_dir = Path(ctx.cfg.paths.net_value_unique_date)
     known = {
         "run_metadata": Path(ctx.run_meta_dir) / f"{ctx.run_id}.json",
-        "strategy_spec": signal_dir / "strategy_spec.json",
         "backtest_summary": output_root / "backtest_summary.csv",
         "market_state": output_root / "market_state.json",
         "merged_signals": signal_dir / "merged_signals.csv",
@@ -132,6 +131,8 @@ def _known_artifact_paths(
         "risk_control_events": net_value_dir / "risk_control_events.csv",
         "portfolio_daily_state": net_value_dir / "portfolio_daily_state.csv",
     }
+    if getattr(ctx, "strategy_spec", None) is not None:
+        known["strategy_spec"] = signal_dir / "strategy_spec.json"
     known.update(paths)
     return known
 

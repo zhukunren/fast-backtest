@@ -372,6 +372,7 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
     assert "--include-web-build" in workflow
     assert "--json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json" in workflow
     assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" in workflow
     assert "engine-v2" in workflow
     assert "engine-v3" in workflow
     assert workflow.count('python-version: ["3.11", "3.12"]') == 2
@@ -444,6 +445,7 @@ def test_full_public_workflow_validates_the_complete_workspace() -> None:
 
     assert "python tools/audit_full_public_surface.py" in workflow
     assert "python tools/smoke_full_public_repo.py" in workflow
+    assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" in workflow
 
 
 def test_nightly_verifies_panel_content_before_long_window() -> None:

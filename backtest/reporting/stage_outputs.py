@@ -195,6 +195,12 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
         )
         written.append(
             _fixed_source(
+                _write_csv(execution.rejections_df, output_dir / "portfolio_rejections.csv"),
+                catalog_key="execution_ledger",
+            )
+        )
+        written.append(
+            _fixed_source(
                 _write_csv(
                     _merge_ledger_frames(execution.fills_df, execution.risk_fills_df),
                     output_dir / "portfolio_fills.csv",

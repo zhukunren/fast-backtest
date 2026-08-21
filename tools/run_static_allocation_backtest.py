@@ -90,6 +90,7 @@ def _write_metadata(path: Path, payload: dict[str, Any]) -> None:
 def run(args: argparse.Namespace) -> dict[str, Any]:
     from config import get_config
     from backtest.fixed_rebalance_runner import parse_fixed_rebalance_dates
+    from backtest.signal.inputs import get_trade_days
     from backtest.static_allocation import (
         StaticAllocationConfig,
         StaticAllocationCostConfig,
@@ -99,6 +100,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     weights = _load_weights(args.weights)
     weight_schedule = _load_weight_schedule(args.weight_schedule)
     cfg = get_config()
+    if not args.start or not args.end:
+        raise ValueError("--start and --end are required to load the official trade calendar.")
+    trade_days = get_trade_days(
+        args.start,
+        args.end,
+        exchange=cfg.tushare.exchange or "",
+        cfg=cfg,
+    )
     load_codes = sorted(
         {
             *weights,
@@ -117,6 +126,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         quote_store,
         StaticAllocationConfig(
             target_weights=weights,
+            trade_days=trade_days,
             target_weight_schedule=weight_schedule,
             initial_capital=float(args.initial_capital),
             lot_size=int(args.lot_size),
@@ -125,6 +135,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             rebalance_dates=parse_fixed_rebalance_dates(args.rebalance_dates),
             start_date=args.start,
             end_date=args.end,
+            trade_constraints=cfg.trade_constraints,
             normalize_weights=bool(args.normalize_weights),
             cost=StaticAllocationCostConfig(
                 enable=not bool(args.no_cost),
@@ -157,6 +168,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "weight_schedule": weight_schedule or {},
         "start": args.start,
         "end": args.end,
+        "trade_days_count": len(trade_days),
         "symbol_type": args.symbol_type,
         "rebalance_frequency": args.rebalance_frequency,
         "rebalance_dates": parse_fixed_rebalance_dates(args.rebalance_dates),
@@ -194,8 +206,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional JSON object or path: {effective_date: {stock_code: weight}}.",
     )
     parser.add_argument("--symbol-type", choices=["stock", "index", "etf"], default="stock")
-    parser.add_argument("--start", default=None, help="Optional start date, e.g. 20200101 or 2020-01-01.")
-    parser.add_argument("--end", default=None, help="Optional end date, e.g. 20251231 or 2025-12-31.")
+    parser.add_argument("--start", required=True, help="Start date, e.g. 20200101 or 2020-01-01.")
+    parser.add_argument("--end", required=True, help="End date, e.g. 20251231 or 2025-12-31.")
     parser.add_argument("--rebalance-frequency", default="month_start")
     parser.add_argument("--rebalance-dates", default="", help="Comma/space separated dates or JSON list for custom dates.")
     parser.add_argument("--initial-capital", type=float, default=1_000_000.0)

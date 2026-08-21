@@ -48,15 +48,29 @@ def _normalized_portfolio_fills(artifacts: RunResult) -> pd.DataFrame:
     work = work.dropna(subset=["trade_date"])
     if work.empty:
         return pd.DataFrame()
-    work["stock_code"] = work.get("stock_code", "").map(_normalize_holding_code_text)
+    # Fills from a partially populated broker result are valid input to the
+    # exporter, but cannot contribute to holdings without a security code.
+    # ``DataFrame.get`` returns a scalar default, so calling ``.map`` on it
+    # would raise when the column is absent.
+    if "stock_code" not in work.columns:
+        return pd.DataFrame()
+    work["stock_code"] = work["stock_code"].map(_normalize_holding_code_text)
     work = work.loc[work["stock_code"].ne("")].copy()
     if work.empty:
         return pd.DataFrame()
-    work["side"] = work.get("side", "").astype(str).str.strip().str.lower()
-    work["qty"] = pd.to_numeric(work.get("qty"), errors="coerce").fillna(0).astype(int)
-    work["cash_delta"] = pd.to_numeric(work.get("cash_delta"), errors="coerce")
-    work["price"] = pd.to_numeric(work.get("price"), errors="coerce")
-    work["total_cost"] = pd.to_numeric(work.get("total_cost"), errors="coerce")
+    if "side" in work.columns:
+        work["side"] = work["side"].astype(str).str.strip().str.lower()
+    else:
+        work["side"] = ""
+    if "qty" in work.columns:
+        work["qty"] = pd.to_numeric(work["qty"], errors="coerce").fillna(0).astype(int)
+    else:
+        work["qty"] = 0
+    for column in ("cash_delta", "price", "total_cost"):
+        if column in work.columns:
+            work[column] = pd.to_numeric(work[column], errors="coerce")
+        else:
+            work[column] = float("nan")
     work["_seq"] = pd.Series(range(len(work)), index=work.index, dtype="int64")
     if "order_id" in work.columns:
         order_num = work["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)

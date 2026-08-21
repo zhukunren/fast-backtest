@@ -24,10 +24,6 @@ from core.panel_contracts import SelectionBatch
 from core.panel_native import ColumnStore, PricePanel, QuoteStore
 
 
-def _quote_columns(panel: PricePanel, store: ColumnStore) -> dict[str, np.ndarray]:
-    return {**panel.columns, **store.columns}
-
-
 def project_selection_frame(
     panel: PricePanel,
     store: ColumnStore,

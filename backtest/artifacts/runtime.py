@@ -30,15 +30,22 @@ def stage_run_result_artifacts(
 
 
 def write_run_result_artifacts(*, cfg, result, defer_publish: bool) -> GenerationSnapshot | None:
+    from .output_lock import output_run_lock
     from backtest.reporting.artifact_outputs import write_run_result_outputs
 
-    sources = write_run_result_outputs(cfg=cfg, result=result)
-    return stage_run_result_artifacts(
-        cfg=cfg,
+    output_root = Path(cfg.paths.signal_data).parent
+    with output_run_lock(
+        output_root,
         run_id=result.identity.run_id,
-        sources=sources,
-        defer_publish=defer_publish,
-    )
+        purpose="artifact_projection",
+    ):
+        sources = write_run_result_outputs(cfg=cfg, result=result)
+        return stage_run_result_artifacts(
+            cfg=cfg,
+            run_id=result.identity.run_id,
+            sources=sources,
+            defer_publish=defer_publish,
+        )
 
 
 __all__ = ["stage_run_result_artifacts", "write_run_result_artifacts"]

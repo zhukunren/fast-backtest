@@ -60,18 +60,6 @@ def _record_stage(
         timings[name] = timings.get(name, 0.0) + (time.perf_counter() - started)
 
 
-def _merge_stage_timings(
-    timings: dict[str, float],
-    values: dict[str, float] | None,
-    *,
-    enabled: bool,
-) -> None:
-    if not enabled or not isinstance(values, dict):
-        return
-    for name, value in sorted(values.items(), key=lambda item: item[0].casefold()):
-        timings[name] = timings.get(name, 0.0) + float(value)
-
-
 def _resolve_batch_window(start_time: str, end_time: str, *, cfg, trade_calendar_cache):
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     if offset_days <= 0:

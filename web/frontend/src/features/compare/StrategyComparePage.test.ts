@@ -166,4 +166,18 @@ describe('StrategyComparePage', () => {
     expect(libraryApi.fetchEnhancedCompare).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('rejects non-positive net values before building comparison charts', async () => {
+    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) => Promise.resolve({
+      dates: ['2025-01-02', '2025-01-03'],
+      net_value: name === 'alpha' ? [1, 0] : [1, -0.2],
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('.error-state').text()).toContain('至少需要 2 条有效净值曲线才能对比')
+    expect(wrapper.findComponent(CompareChartsPanelStub).exists()).toBe(false)
+    expect(libraryApi.fetchEnhancedCompare).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

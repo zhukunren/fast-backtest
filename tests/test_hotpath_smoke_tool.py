@@ -191,6 +191,70 @@ def test_hotpath_smoke_main_writes_json_report_when_explicitly_updating_baseline
     assert "price_slice" in capsys.readouterr().out
 
 
+def test_hotpath_smoke_quick_is_diagnostic_and_uses_reduced_protocol(tmp_path: Path, monkeypatch, capsys) -> None:
+    baseline_path = tmp_path / "missing-baseline.json"
+    out_path = tmp_path / "quick.json"
+    seen: dict[str, object] = {}
+
+    def _fake_benchmark(**kwargs):
+        seen.update(kwargs)
+        return _report(
+            {"price_normalize": 1.0, "price_slice": 1.0},
+            rows=500,
+            repeat=1,
+            benchmark_rounds=1,
+            warmup=0,
+            min_sample_ms=1.0,
+        )
+
+    monkeypatch.setattr(hotpath_smoke, "run_hotpath_benchmark", _fake_benchmark)
+
+    rc = hotpath_smoke.main(
+        [
+            "--quick",
+            "--case",
+            "all",
+            "--baseline",
+            str(baseline_path),
+            "--json-out",
+            str(out_path),
+        ]
+    )
+
+    assert rc == 0
+    assert seen == {
+        "cases": ("price_normalize", "price_slice"),
+        "rows": 500,
+        "repeat": 1,
+        "warmup": 0,
+        "min_sample_ms": 1.0,
+        "benchmark_rounds": 1,
+    }
+    assert not baseline_path.exists()
+    assert set(json.loads(out_path.read_text(encoding="utf-8"))["cases"]) == {"price_normalize", "price_slice"}
+    assert "canonical hotpath baseline was not read or updated" in capsys.readouterr().out
+
+
+def test_hotpath_smoke_quick_enforces_max_ms(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        hotpath_smoke,
+        "run_hotpath_benchmark",
+        lambda **_kwargs: _report(
+            {"price_normalize": 1.0, "price_slice": 2.0},
+            rows=500,
+            repeat=1,
+            benchmark_rounds=1,
+            warmup=0,
+            min_sample_ms=1.0,
+        ),
+    )
+
+    rc = hotpath_smoke.main(["--quick", "--max-ms", "1.5"])
+
+    assert rc == 1
+    assert "hotpath case exceeded max_ms=1.5: ['price_slice']" in capsys.readouterr().out
+
+
 def test_hotpath_smoke_main_rejects_json_output_aliasing_baseline(
     tmp_path: Path,
     monkeypatch,

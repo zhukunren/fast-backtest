@@ -108,7 +108,6 @@ repo-local guard 由以下文件组成：
 
 - `.githooks/pre-commit`
 - `tools/git_path_guard.py`
-- `tools/install_track_isolation.py`
 
 作用：
 
@@ -119,16 +118,19 @@ repo-local guard 由以下文件组成：
 
 ## 8. 安装与启用
 
-先执行：
+在每个需要启用 guard 的 checkout 中执行：
 
 ```powershell
-python tools/install_track_isolation.py
+git config --local core.hooksPath .githooks
 ```
 
-它会做两件事：
+这只修改当前仓库的本地 Git 配置。建议创建独立工作树时使用：
 
-1. 把 repo-local hooks 路径设置为 `.githooks`
-2. 打印推荐的 V2 / V3 / integration worktree 创建命令
+```powershell
+git worktree add "..\<repo>_v2" -b track/v2/main HEAD
+git worktree add "..\<repo>_v3" -b track/v3/main HEAD
+git worktree add "..\<repo>_integration" -b integration/main HEAD
+```
 
 启用后：
 

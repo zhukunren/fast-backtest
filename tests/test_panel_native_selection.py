@@ -177,6 +177,33 @@ def test_precheck_can_warn_and_keep_missing_next_bar() -> None:
     assert diagnostics["drop_missing_price"] == 0
 
 
+def test_precheck_prefers_execution_day_pre_close_on_adjustment_day() -> None:
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "open": [20.0, 11.0],
+            "high": [20.0, 11.0],
+            "low": [20.0, 11.0],
+            "close": [20.0, 11.0],
+            "pre_close": [float("nan"), 10.0],
+            "volume": [1000.0, 1000.0],
+        }
+    )
+    panel, _ = _price_panel(frame)
+
+    kept, diagnostics = precheck_tradable_rows(
+        panel.quote_store(),
+        np.array([0], dtype=np.int64),
+        cfg=_cfg(enable_no_trade_day=False, enable_limit=True),
+        execution_policy=_policy("next_open"),
+        end_eval="2024-01-03",
+    )
+
+    assert kept.tolist() == []
+    assert diagnostics["drop_limit"] == 1
+
+
 def _ranking_panel() -> tuple[PricePanel, ColumnStore]:
     frame = pd.DataFrame(
         {

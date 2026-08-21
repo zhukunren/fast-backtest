@@ -38,6 +38,11 @@ def test_merge_attaches_slot_broker_risk_fills():
             initial_capital=1000.0,
             lot_size=1,
         ),
+        trade_constraints=replace(
+            base_cfg.trade_constraints,
+            enable_no_trade_day=False,
+            enable_limit=False,
+        ),
     )
     spec = get_strategy_spec(module=strategy)
     policy = get_execution_policy(cfg)

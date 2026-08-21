@@ -7,6 +7,7 @@ from core.exceptions import DataValidationError
 
 from backtest.allocation.allocator import build_trade_segments
 from backtest.decisions import SignalDecision
+from backtest.ledger_rejections import merge_ledger_rejections
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts
 
@@ -78,7 +79,10 @@ class VectorizedPreset:
                 fills_df=_frame_or_empty(merge_result.portfolio_fills_df),
                 risk_orders_df=_frame_or_empty(merge_result.risk_orders_df),
                 risk_fills_df=_frame_or_empty(merge_result.risk_fills_df),
-                rejections_df=pd.DataFrame(),
+                rejections_df=merge_ledger_rejections(
+                    merge_result.portfolio_orders_df,
+                    merge_result.strategy_rejections_df,
+                ),
                 daily_state_df=merge_result.merged_df,
                 trading_frames=dict(allocation.trading_dfs),
                 processed_frames=dict(merge_result.processed_dfs),

@@ -13,7 +13,7 @@ from web import library_curves
 pytestmark = pytest.mark.unit
 
 
-def test_benchmark_fallback_uses_main_config_over_inherited_token(monkeypatch) -> None:
+def test_benchmark_fallback_prefers_environment_token(monkeypatch) -> None:
     seen_tokens: list[str | None] = []
 
     class _FakePro:
@@ -48,7 +48,7 @@ def test_benchmark_fallback_uses_main_config_over_inherited_token(monkeypatch) -
         end_date="20240102",
     )
 
-    assert seen_tokens == ["fake-configured-token"]
+    assert seen_tokens == ["stale-inherited-token"]
     assert frame["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
 
 

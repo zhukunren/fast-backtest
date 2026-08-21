@@ -13,6 +13,7 @@ python -m venv .venv
 .\.venv\Scripts\activate
 python -m pip install -r requirements.txt
 Copy-Item config\config.example.ini config\config.local.ini
+$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 ```
 
@@ -32,10 +33,11 @@ security are documented in `docs/full/public_release.md`,
 
 ## Data and credentials
 
-Use your own licensed daily OHLCV data. Configure MySQL and TuShare through
-environment variables such as `MYSQL_PASSWORD`, `TUSHARE_TOKEN`, and the
-optional `TUSHARE_HTTP_URL` relay override. No real data or working token is
-distributed with this release.
+Use your own licensed daily OHLCV data. Configure MySQL and the official
+TuShare service through environment variables such as `MYSQL_PASSWORD` and
+`TUSHARE_TOKEN`. No real data or working token is distributed with this
+release. The local-price smoke replaces only OHLCV input; its curve execution
+still requires TuShare calendar access.
 
 ## Scope
 

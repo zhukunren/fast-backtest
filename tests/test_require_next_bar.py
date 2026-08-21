@@ -179,6 +179,32 @@ def test_hard_rule_constraint_check_supports_meta_fallback_path():
     assert reason == "ok"
 
 
+def test_hard_rule_constraint_prefers_execution_day_pre_close_on_adjustment_day():
+    cons = SimpleNamespace(
+        require_next_bar=True,
+        enable_no_trade_day=False,
+        enable_limit=True,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+    )
+    constraint = HardRuleConstraint(buy_timing="next_open")
+    meta = {
+        "open": [20.0, 11.0],
+        "high": [20.0, 11.0],
+        "low": [20.0, 11.0],
+        "close": [20.0, 11.0],
+        "pre_close": [float("nan"), 10.0],
+        "volume": [1000.0, 1000.0],
+        "last_idx": 1,
+        "limit_up_pct": 0.1,
+    }
+
+    ok, reason = constraint.check(meta=meta, idx=0, cons_cfg=cons)
+
+    assert ok is False
+    assert reason == "limit_locked"
+
+
 def test_hard_rule_constraint_check_rejects_partial_meta_compatibility_args():
     cons = SimpleNamespace(
         require_next_bar=True,

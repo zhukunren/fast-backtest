@@ -29,6 +29,7 @@ class NetValueMergeResult:
     portfolio_fills_df: pd.DataFrame | None = None
     risk_orders_df: pd.DataFrame | None = None
     risk_fills_df: pd.DataFrame | None = None
+    strategy_rejections_df: pd.DataFrame | None = None
 
 
 __all__ = ["NetValueMergeResult", "PositionAccountingResult"]

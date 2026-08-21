@@ -5,6 +5,7 @@ import json
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from types import SimpleNamespace
+import threading
 
 import pytest
 
@@ -153,6 +154,7 @@ def test_artifact_path_rules_cover_fixed_dynamic_protocol_and_web_outputs() -> N
         "decision_artifacts": "signal_data/merged_signals.csv",
         "trading_frames": "return_date/position_1.csv",
         "processed_frames": "return_date_with_returns/position_1_with_returns.csv",
+        "execution_ledger": "net_value_unique_date/portfolio_rejections.csv",
         "single_signal": "signal_data/300001.SZ_signal.csv",
         "run_metadata": "run_meta/run-001.json",
         "compiled_plan": "run_meta/run-001_compiled_plan.json",
@@ -495,3 +497,76 @@ def test_runtime_facade_publishes_direct_runs_and_defers_session_runs(
     assert has_pending_generation(output_root, "run-a") is defer_publish
     assert current_pointer_path(output_root).exists() is not defer_publish
     assert (snapshot is None) is defer_publish
+
+
+def test_runtime_facade_serializes_shared_output_projection_per_generation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_root = tmp_path / "output"
+    paths = SimpleNamespace(
+        signal_data=output_root / "signal_data",
+        stock_data=output_root / "stock_data",
+        trade_data=output_root / "trade_data",
+        return_date=output_root / "return_date",
+        return_date_with_returns=output_root / "return_date_with_returns",
+        net_value_unique_date=output_root / "net_value_unique_date",
+    )
+    cfg = SimpleNamespace(paths=paths)
+    first_writer_started = threading.Event()
+    second_writer_started = threading.Event()
+    release_first_writer = threading.Event()
+    failures: list[Exception] = []
+
+    def _write_outputs(*, cfg, result):
+        run_id = result.identity.run_id
+        artifact_path = cfg.paths.signal_data / "merged_signals.csv"
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_text(run_id, encoding="utf-8")
+        if run_id == "run-a":
+            first_writer_started.set()
+            assert release_first_writer.wait(5)
+        else:
+            second_writer_started.set()
+        return (
+            ArtifactSource(
+                path=artifact_path,
+                relative_path="signal_data/merged_signals.csv",
+                catalog_key="decision_artifacts",
+            ),
+        )
+
+    monkeypatch.setattr(
+        "backtest.reporting.artifact_outputs.write_run_result_outputs",
+        _write_outputs,
+    )
+
+    def _run(run_id: str) -> None:
+        try:
+            write_run_result_artifacts(
+                cfg=cfg,
+                result=SimpleNamespace(identity=SimpleNamespace(run_id=run_id)),
+                defer_publish=False,
+            )
+        except Exception as exc:  # pragma: no cover - reported by assertion below
+            failures.append(exc)
+
+    first = threading.Thread(target=_run, args=("run-a",))
+    second = threading.Thread(target=_run, args=("run-b",))
+    first.start()
+    assert first_writer_started.wait(5)
+    second.start()
+    assert not second_writer_started.wait(0.15)
+    release_first_writer.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert not failures
+    assert resolve_generation(output_root, "run-a").artifact_path(
+        "signal_data/merged_signals.csv"
+    ).read_text(encoding="utf-8") == "run-a"
+    assert resolve_generation(output_root, "run-b").artifact_path(
+        "signal_data/merged_signals.csv"
+    ).read_text(encoding="utf-8") == "run-b"

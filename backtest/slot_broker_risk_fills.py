@@ -16,6 +16,8 @@ from trading.lot_rules import buy_qty_step, normalize_buy_qty
 from .broker.engine import _max_affordable_buy_qty
 from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
+from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
+from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 from .risk_lot_rules import feasible_risk_target_quantity as _feasible_target_quantity
@@ -28,7 +30,7 @@ _USE_RISK_COST_CONFIG = object()
 class _RiskDayContext:
     slot_id: str
     trade_date: pd.Timestamp
-    raw_positions: dict[str, dict[str, float | int]]
+    raw_positions: dict[str, dict[str, Any]]
     raw_ratio: float
     effective_ratio: float
     risk_state: str
@@ -50,7 +52,9 @@ class _SlotShadowState:
     last_prices: dict[str, float] = field(default_factory=dict)
     rows: list[dict[str, object]] = field(default_factory=list)
     strategy_rows: list[dict[str, object]] = field(default_factory=list)
+    strategy_rejections: list[dict[str, object]] = field(default_factory=list)
     daily_rows: list[dict[str, object]] = field(default_factory=list)
+    has_prior_risk_reduction: bool = False
 
     @property
     def qty(self) -> dict[str, int]:
@@ -61,6 +65,7 @@ class _SlotShadowState:
 class SlotBrokerRiskFillResult:
     fills_df: pd.DataFrame
     strategy_fills_df: pd.DataFrame
+    strategy_rejections_df: pd.DataFrame
     daily_accounting_by_slot: dict[str, pd.DataFrame]
 
 
@@ -98,7 +103,7 @@ def _build_risk_day_context(
     *,
     slot_id: str,
     row: pd.Series,
-    raw_positions: dict[str, dict[str, float | int]],
+    raw_positions: dict[str, dict[str, Any]],
     raw_util_col: str,
 ) -> _RiskDayContext:
     trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
@@ -167,33 +172,80 @@ def _normalize_strategy_slot_fills(
 
 def _build_slot_snapshot_by_date(
     df: pd.DataFrame,
-) -> dict[pd.Timestamp, dict[str, dict[str, float | int]]]:
-    """Build last-row-wins end-of-day snapshots for one processed slot."""
-    snapshots: dict[pd.Timestamp, dict[str, dict[str, float | int]]] = {}
+) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
+    """Build last-row-wins snapshots with separate valuation and trade prices.
+
+    ``mark_price`` is emitted by cash accounting and is valid for valuation
+    only.  A risk rebalance still requires a current valid raw close through
+    ``trade_price``; carrying a mark forward must never create a synthetic
+    executable quote.
+    """
+    snapshots: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
     work = ensure_trade_date_normalized(df.copy(), col=COL_TRADE_DATE)
+    work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    has_mark_price = "mark_price" in work.columns
+    has_open = "open" in work.columns
+    has_high = "high" in work.columns
+    has_low = "low" in work.columns
+    has_volume = "volume" in work.columns
+    has_pre_close = "pre_close" in work.columns
+    has_stock_name = "stock_name" in work.columns
+    last_close_by_code: dict[str, float] = {}
     for row in work.itertuples(index=False):
         trade_date = pd.Timestamp(getattr(row, COL_TRADE_DATE)).normalize()
         stock_code = str(getattr(row, "stock_code", "") or "").strip()
         shares = int(pd.to_numeric(getattr(row, "shares", 0), errors="coerce") or 0)
         close_value = pd.to_numeric(getattr(row, "close", 0.0), errors="coerce")
         close = float(close_value) if pd.notna(close_value) else 0.0
+        open_value = pd.to_numeric(getattr(row, "open", None), errors="coerce") if has_open else None
+        high_value = pd.to_numeric(getattr(row, "high", None), errors="coerce") if has_high else None
+        low_value = pd.to_numeric(getattr(row, "low", None), errors="coerce") if has_low else None
+        volume_value = pd.to_numeric(getattr(row, "volume", None), errors="coerce") if has_volume else None
+        pre_close_value = pd.to_numeric(getattr(row, "pre_close", None), errors="coerce") if has_pre_close else None
+        open_price = float(open_value) if pd.notna(open_value) else None
+        high_price = float(high_value) if pd.notna(high_value) else None
+        low_price = float(low_value) if pd.notna(low_value) else None
+        volume = float(volume_value) if pd.notna(volume_value) else None
+        previous_close = float(pre_close_value) if pd.notna(pre_close_value) else None
+        if previous_close is None or not math.isfinite(previous_close) or previous_close <= 0:
+            previous_close = last_close_by_code.get(stock_code)
+        stock_name = (
+            str(getattr(row, "stock_name", "") or "").strip() or None
+            if has_stock_name
+            else None
+        )
+        if stock_code and math.isfinite(close) and close > 0:
+            last_close_by_code[stock_code] = close
+        mark_value = pd.to_numeric(getattr(row, "mark_price", None), errors="coerce")
+        mark_price = float(mark_value) if pd.notna(mark_value) else 0.0
+        if not math.isfinite(mark_price) or mark_price <= 0:
+            mark_price = close if math.isfinite(close) and close > 0 else 0.0
         if not stock_code or shares <= 0:
             snapshots[trade_date] = {}
             continue
-        item: dict[str, float | int] = {
+        item: dict[str, Any] = {
             "qty": shares,
             "close": close if math.isfinite(close) and close > 0 else 0.0,
         }
+        if has_open:
+            item["open"] = open_price
+        if has_high:
+            item["high"] = high_price
+        if has_low:
+            item["low"] = low_price
+        if has_volume:
+            item["volume"] = volume
+        if has_pre_close or previous_close is not None:
+            item["pre_close"] = previous_close
+        if has_stock_name:
+            item["stock_name"] = stock_name
+        if has_mark_price:
+            item["mark_price"] = mark_price
         quote_valid_value = getattr(row, "current_quote_valid", None)
         if quote_valid_value is not None and pd.notna(quote_valid_value):
             current_quote_valid = bool(quote_valid_value)
         else:
-            volume_value = getattr(row, "volume", None)
-            try:
-                volume = float(volume_value) if volume_value is not None else math.nan
-            except (TypeError, ValueError):
-                volume = math.nan
-            current_quote_valid = True if volume_value is None else math.isfinite(volume) and volume > 0
+            current_quote_valid = volume is None or (math.isfinite(volume) and volume > 0)
         if not current_quote_valid or not math.isfinite(close) or close <= 0:
             item["trade_price"] = 0.0
         snapshots[trade_date] = {stock_code: item}
@@ -232,11 +284,26 @@ def _replay_strategy_fills(
     fills: list[dict[str, object]],
     *,
     slot_id: str,
+    day: _RiskDayContext,
+    lot_size: int,
+    allow_partial_fill: bool,
     strategy_cost_cfg: Any,
 ) -> list[dict[str, object]]:
-    applied_rows = _apply_strategy_fills(state, cast(list[dict[str, Any]], fills), cost_cfg=strategy_cost_cfg)
+    rejected_rows: list[dict[str, Any]] = []
+    applied_rows = _apply_strategy_fills(
+        state,
+        cast(list[dict[str, Any]], fills),
+        cost_cfg=strategy_cost_cfg,
+        lot_size=lot_size,
+        allow_partial_fill=allow_partial_fill,
+        buy_guard=_strategy_buy_guard(state, day),
+        rejections=rejected_rows,
+    )
     for row in applied_rows:
         row["slot_id"] = str(row.get("slot_id", slot_id) or slot_id)
+    for row in rejected_rows:
+        row["slot_id"] = str(row.get("slot_id", slot_id) or slot_id)
+    state.strategy_rejections.extend(cast(list[dict[str, object]], rejected_rows))
     return applied_rows
 
 
@@ -245,8 +312,9 @@ def _valuation_price(
     day: _RiskDayContext,
     stock_code: str,
 ) -> float:
+    item = day.raw_positions.get(stock_code, {})
     value = pd.to_numeric(
-        day.raw_positions.get(stock_code, {}).get("close", 0.0),
+        item.get("mark_price", item.get("close", 0.0)),
         errors="coerce",
     )
     price = float(value) if pd.notna(value) else 0.0
@@ -263,6 +331,111 @@ def _trade_price(day: _RiskDayContext, stock_code: str) -> float:
     )
     price = float(value) if pd.notna(value) else 0.0
     return price if math.isfinite(price) and price > 0 else 0.0
+
+
+def _has_execution_state(item: dict[str, Any]) -> bool:
+    return any(
+        key in item
+        for key in ("open", "high", "low", "volume", "pre_close", "stock_name")
+    )
+
+
+def _risk_trade_rejection(
+    day: _RiskDayContext,
+    *,
+    stock_code: str,
+    side: str,
+    trade_constraints: Any,
+) -> str | None:
+    """Apply the shared execution constraints before creating a risk fill."""
+    if trade_constraints is None:
+        return None
+    item = day.raw_positions.get(stock_code, {})
+    if not _has_execution_state(item):
+        return "missing_execution_state"
+    if bool(getattr(trade_constraints, "enable_no_trade_day", False)) and is_no_trade_day(
+        open_price=item.get("open"),
+        high_price=item.get("high"),
+        low_price=item.get("low"),
+        close_price=item.get("execution_close", item.get("close")),
+        volume=item.get("volume"),
+    ):
+        return "no_trade_day"
+    if bool(getattr(trade_constraints, "enable_limit", False)) and is_limit_locked(
+        open_price=item.get("open"),
+        high_price=item.get("high"),
+        low_price=item.get("low"),
+        close_price=item.get("execution_close", item.get("close")),
+        prev_close=item.get("pre_close"),
+        limit_up_pct=float(getattr(trade_constraints, "limit_up_pct", 0.098)),
+        limit_down_pct=float(getattr(trade_constraints, "limit_down_pct", 0.098)),
+        side=side,
+        stock_code=stock_code,
+        stock_name=item.get("stock_name"),
+    ):
+        return "limit_locked"
+    return None
+
+
+def _overlay_snapshot_execution_quote(
+    raw_positions: dict[pd.Timestamp, dict[str, dict[str, Any]]],
+    *,
+    quote_resolver: Any,
+) -> None:
+    """Fill execution metadata from the canonical quote source when available."""
+    if quote_resolver is None:
+        return
+    for trade_date, positions in raw_positions.items():
+        for stock_code, item in positions.items():
+            quote = quote_resolver(stock_code, trade_date.strftime("%Y-%m-%d"))
+            if quote is None:
+                item["trade_price"] = 0.0
+                continue
+            item.update(
+                {
+                    "open": quote.open,
+                    "high": quote.high,
+                    "low": quote.low,
+                    "volume": quote.volume,
+                    "pre_close": quote.previous_close,
+                    "stock_name": quote.stock_name,
+                    "execution_close": quote.close,
+                }
+            )
+            if not bool(quote.tradable):
+                item["trade_price"] = 0.0
+            elif math.isfinite(float(quote.close)) and float(quote.close) > 0:
+                item["trade_price"] = float(quote.close)
+            else:
+                item["trade_price"] = 0.0
+
+
+def _constrained_risk_qty(
+    day: _RiskDayContext,
+    *,
+    stock_code: str,
+    side: str,
+    qty: int,
+    position_qty: int | None,
+    lot_size: int,
+    trade_constraints: Any,
+) -> int:
+    if qty <= 0 or trade_constraints is None or not bool(
+        getattr(trade_constraints, "enable_volume_limit", False)
+    ):
+        return max(int(qty), 0)
+    volume = day.raw_positions.get(stock_code, {}).get("volume")
+    if volume is None:
+        return max(int(qty), 0)
+    max_qty = max_trade_qty(
+        volume=volume,
+        participation_rate=float(getattr(trade_constraints, "max_participation_rate", 0.0)),
+        lot_size=lot_size,
+        stock_code=stock_code,
+        side=side,
+        position_qty=position_qty,
+    )
+    return min(max(int(qty), 0), max_qty)
 
 
 def _project_post_sell_account(
@@ -446,6 +619,40 @@ def _desired_quantities(
     )
 
 
+def _strategy_buy_guard(
+    state: _SlotShadowState,
+    day: _RiskDayContext,
+) -> Any:
+    """Cap later strategy entries after a prior risk-driven reduction."""
+    cap = max(float(day.effective_ratio), 0.0)
+    if not state.has_prior_risk_reduction or cap >= 1.0 - 1e-12:
+        return None
+
+    def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
+        stock_code = str(fill.get("stock_code", "")).strip()
+        quantities = dict(state.quantities)
+        quantities[stock_code] = int(quantities.get(stock_code, 0) or 0) + int(qty)
+        position_value = 0.0
+        for held_code, held_qty in quantities.items():
+            if int(held_qty) <= 0:
+                continue
+            price = _valuation_price(state, day, held_code)
+            if held_code == stock_code and (not math.isfinite(price) or price <= 0):
+                value = pd.to_numeric(fill.get("price"), errors="coerce")
+                price = float(value) if pd.notna(value) else 0.0
+            if not math.isfinite(price) or price <= 0:
+                return "missing_valuation_price"
+            position_value += int(held_qty) * price
+        equity = float(state.cash + cash_delta + position_value)
+        if not math.isfinite(equity) or equity <= 0:
+            return "risk_position_cap"
+        if position_value > cap * equity + 1e-9:
+            return "risk_position_cap"
+        return None
+
+    return _guard
+
+
 def _build_risk_fill_row(
     day: _RiskDayContext,
     state: _SlotShadowState,
@@ -627,9 +834,20 @@ def _apply_risk_delta(
     lot_size: int,
     allow_partial_fill: bool,
     cost_cfg: Any,
+    trade_constraints: Any,
 ) -> None:
     current_qty = int(state.quantities.get(stock_code, 0) or 0)
     delta = target_qty - current_qty
+    if delta == 0:
+        return
+    side = "sell" if delta < 0 else "buy"
+    if _risk_trade_rejection(
+        day,
+        stock_code=stock_code,
+        side=side,
+        trade_constraints=trade_constraints,
+    ) is not None:
+        return
     price_value = pd.to_numeric(
         day.raw_positions.get(stock_code, {}).get(
             "trade_price",
@@ -639,9 +857,7 @@ def _apply_risk_delta(
     )
     price = float(price_value) if pd.notna(price_value) else 0.0
     if delta != 0 and (not math.isfinite(price) or price <= 0):
-        raise DataValidationError(
-            f"{day.slot_id} {day.trade_date_text}: 风控调仓缺少 {stock_code} 的有效收盘价。"
-        )
+        return
     if delta < 0:
         qty = _normalize_risk_sell_qty(
             stock_code,
@@ -649,7 +865,15 @@ def _apply_risk_delta(
             position_qty=current_qty,
             lot_size=lot_size,
         )
-        side = "sell"
+        qty = _constrained_risk_qty(
+            day,
+            stock_code=stock_code,
+            side=side,
+            qty=qty,
+            position_qty=current_qty,
+            lot_size=lot_size,
+            trade_constraints=trade_constraints,
+        )
     elif delta > 0:
         qty = _affordable_risk_buy_qty(
             day,
@@ -661,9 +885,15 @@ def _apply_risk_delta(
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
         )
-        side = "buy"
-    else:
-        return
+        qty = _constrained_risk_qty(
+            day,
+            stock_code=stock_code,
+            side=side,
+            qty=qty,
+            position_qty=None,
+            lot_size=lot_size,
+            trade_constraints=trade_constraints,
+        )
     if qty <= 0:
         return
     risk_row = _build_risk_fill_row(
@@ -677,6 +907,8 @@ def _apply_risk_delta(
     )
     if risk_row is not None:
         _append_risk_fill(state, risk_row)
+        if side == "sell":
+            state.has_prior_risk_reduction = True
 
 
 def _reconcile_risk_day(
@@ -686,6 +918,7 @@ def _reconcile_risk_day(
     lot_size: int,
     allow_partial_fill: bool,
     cost_cfg: Any,
+    trade_constraints: Any,
 ) -> None:
     desired = _desired_quantities(
         state,
@@ -705,6 +938,7 @@ def _reconcile_risk_day(
                 lot_size=lot_size,
                 allow_partial_fill=allow_partial_fill,
                 cost_cfg=cost_cfg,
+                trade_constraints=trade_constraints,
             )
     for stock_code in stock_codes:
         target_qty = int(desired.get(stock_code, 0) or 0)
@@ -717,6 +951,7 @@ def _reconcile_risk_day(
                 lot_size=lot_size,
                 allow_partial_fill=allow_partial_fill,
                 cost_cfg=cost_cfg,
+                trade_constraints=trade_constraints,
             )
 
 
@@ -729,7 +964,7 @@ def _record_daily_accounting(
 ) -> None:
     for stock_code, item in day.raw_positions.items():
         close_value = pd.to_numeric(
-            item.get("trade_price", item.get("close", 0.0)),
+            item.get("mark_price", item.get("close", 0.0)),
             errors="coerce",
         )
         close = float(close_value) if pd.notna(close_value) else 0.0
@@ -810,9 +1045,15 @@ def _build_slot_risk_rows(
     allow_partial_fill: bool,
     cost_cfg: Any,
     strategy_cost_cfg: Any,
+    trade_constraints: Any,
+    quote_resolver: Any,
 ) -> None:
     fills_by_date = _normalize_strategy_slot_fills(strategy_fills_df)
     snapshots_by_date = _build_slot_snapshot_by_date(raw_df)
+    _overlay_snapshot_execution_quote(
+        snapshots_by_date,
+        quote_resolver=quote_resolver,
+    )
     work = risk_df.copy()
     work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
     if work[COL_TRADE_DATE].isna().any():
@@ -821,19 +1062,22 @@ def _build_slot_risk_rows(
     raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
-        strategy_rows = _replay_strategy_fills(
-            state,
-            fills_by_date.get(trade_date, []),
-            slot_id=slot_id,
-            strategy_cost_cfg=strategy_cost_cfg,
-        )
-        state.strategy_rows.extend(strategy_rows)
         day = _build_risk_day_context(
             slot_id=slot_id,
             row=row,
             raw_positions=snapshots_by_date.get(trade_date, {}),
             raw_util_col=raw_util_col,
         )
+        strategy_rows = _replay_strategy_fills(
+            state,
+            fills_by_date.get(trade_date, []),
+            slot_id=slot_id,
+            day=day,
+            lot_size=lot_size,
+            allow_partial_fill=allow_partial_fill,
+            strategy_cost_cfg=strategy_cost_cfg,
+        )
+        state.strategy_rows.extend(strategy_rows)
         emitted_start = len(state.rows)
         _reconcile_risk_day(
             day,
@@ -841,6 +1085,7 @@ def _build_slot_risk_rows(
             lot_size=lot_size,
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
+            trade_constraints=trade_constraints,
         )
         _record_daily_accounting(
             day,
@@ -861,11 +1106,14 @@ def build_slot_broker_risk_fill_result(
     cost_cfg: Any,
     strategy_cost_cfg: Any = _USE_RISK_COST_CONFIG,
     starting_order_index: int = 1,
+    trade_constraints: Any = None,
+    quote_resolver: Any = None,
 ) -> SlotBrokerRiskFillResult:
     if not isinstance(raw_processed_dfs, dict) or not isinstance(risk_processed_dfs, dict):
         return SlotBrokerRiskFillResult(
             fills_df=pd.DataFrame(),
             strategy_fills_df=pd.DataFrame(),
+            strategy_rejections_df=pd.DataFrame(),
             daily_accounting_by_slot={},
         )
     strategy_fills = strategy_fills_dfs if isinstance(strategy_fills_dfs, dict) else {}
@@ -901,9 +1149,12 @@ def build_slot_broker_risk_fill_result(
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
             strategy_cost_cfg=resolved_strategy_cost_cfg,
+            trade_constraints=trade_constraints,
+            quote_resolver=quote_resolver,
         )
         state.rows.extend(slot_state.rows)
         state.strategy_rows.extend(slot_state.strategy_rows)
+        state.strategy_rejections.extend(slot_state.strategy_rejections)
         state.next_order_idx = slot_state.next_order_idx
         daily_accounting_by_slot[str(slot_id)] = (
             pd.DataFrame(slot_state.daily_rows) if slot_state.daily_rows else pd.DataFrame()
@@ -911,6 +1162,9 @@ def build_slot_broker_risk_fill_result(
     return SlotBrokerRiskFillResult(
         fills_df=pd.DataFrame(state.rows) if state.rows else pd.DataFrame(),
         strategy_fills_df=_strategy_fills_frame(cast(list[dict[str, Any]], state.strategy_rows)),
+        strategy_rejections_df=_strategy_rejections_frame(
+            cast(list[dict[str, Any]], state.strategy_rejections)
+        ),
         daily_accounting_by_slot=daily_accounting_by_slot,
     )
 
@@ -926,6 +1180,8 @@ def build_slot_broker_risk_fills(
     cost_cfg: Any,
     strategy_cost_cfg: Any = _USE_RISK_COST_CONFIG,
     starting_order_index: int = 1,
+    trade_constraints: Any = None,
+    quote_resolver: Any = None,
 ) -> pd.DataFrame:
     return build_slot_broker_risk_fill_result(
         raw_processed_dfs=raw_processed_dfs,
@@ -937,6 +1193,8 @@ def build_slot_broker_risk_fills(
         cost_cfg=cost_cfg,
         strategy_cost_cfg=strategy_cost_cfg,
         starting_order_index=starting_order_index,
+        trade_constraints=trade_constraints,
+        quote_resolver=quote_resolver,
     ).fills_df
 
 

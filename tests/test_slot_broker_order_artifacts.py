@@ -13,7 +13,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.netvalue.result import PositionAccountingResult
+from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
+from backtest.decisions import DecisionIdentity, SignalDecision
+from backtest.engines.vectorized import VectorizedPreset
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.execution_policy import get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
@@ -24,6 +26,7 @@ from tests_support.slot_broker_engine import (
     make_slot_broker_cfg as _make_slot_broker_cfg,
     make_trading_df as _make_trading_df,
 )
+from tests_support.panel_native_fixtures import make_panel_selection
 
 
 pytestmark = pytest.mark.integration
@@ -255,3 +258,134 @@ def test_merge_keeps_rejected_slot_broker_orders_without_fills():
     assert result.portfolio_orders_df["status"].tolist() == ["rejected"]
     assert result.portfolio_orders_df["reason"].tolist() == ["insufficient_cash"]
     assert result.portfolio_fills_df.empty
+
+
+def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    dates = pd.DatetimeIndex(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": ["AAA.SZ"] * len(dates),
+            "open": [10.0] * len(dates),
+            "high": [10.0] * len(dates),
+            "low": [10.0] * len(dates),
+            "close": [10.0] * len(dates),
+            "volume": [1000.0] * len(dates),
+        }
+    )
+    panel, selection = make_panel_selection(
+        {"AAA.SZ": price_frame},
+        pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
+    )
+    merge_result = NetValueMergeResult(
+        merged_df=pd.DataFrame({"trade_date": dates, "sum_net_value": [1.0, 1.0, 1.0]}),
+        processed_dfs={},
+        trade_segments_df=pd.DataFrame(),
+        trade_segments_summary_df=pd.DataFrame(),
+        portfolio_orders_df=pd.DataFrame(
+            [
+                {
+                    "order_id": "order_1",
+                    "slot_id": "slot_1",
+                    "trade_date": "2024-01-02",
+                    "stock_code": "AAA.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "filled_qty": 100,
+                    "status": "filled",
+                    "reason": "",
+                    "source": "strategy",
+                },
+                {
+                    "order_id": "order_8",
+                    "slot_id": "slot_1",
+                    "trade_date": "2024-01-04",
+                    "stock_code": "AAA.SZ",
+                    "side": "sell",
+                    "qty": 100,
+                    "filled_qty": 0,
+                    "status": "skipped",
+                    "reason": "limit_locked",
+                    "source": "strategy",
+                },
+            ]
+        ),
+        portfolio_fills_df=pd.DataFrame(),
+        risk_orders_df=pd.DataFrame(),
+        risk_fills_df=pd.DataFrame(),
+        strategy_rejections_df=pd.DataFrame(
+            [
+                {
+                    "order_id": "order_7",
+                    "slot_id": "slot_1",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "BBB.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "requested_qty": 100,
+                    "filled_qty": 0,
+                    "status": "rejected",
+                    "reason": "risk_position_cap",
+                    "constraint_reason": "risk_position_cap",
+                    "source": "strategy",
+                },
+                {
+                    "order_id": "order_7",
+                    "slot_id": "slot_1",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "BBB.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "requested_qty": 100,
+                    "filled_qty": 0,
+                    "status": "rejected",
+                    "reason": "risk_position_cap",
+                    "constraint_reason": "risk_position_cap",
+                    "source": "strategy",
+                },
+            ]
+        ),
+    )
+    request = SimpleNamespace(
+        engine_spec=SimpleNamespace(
+            engine_id="slot_broker",
+            strategy_spec=object(),
+            runtime_config=SimpleNamespace(),
+        ),
+        decision=SignalDecision(
+            identity=DecisionIdentity(source="test"),
+            selection=selection,
+            quote_store=panel.quote_store(),
+            trade_days=dates,
+        ),
+        execution_policy=object(),
+        risk_policy=object(),
+        run_spec=SimpleNamespace(mode="curve"),
+        services=SimpleNamespace(net_value_runtime=None),
+    )
+    monkeypatch.setattr(
+        "backtest.engines.vectorized.build_trade_segments",
+        lambda **kwargs: SimpleNamespace(trading_dfs={"slot_1": pd.DataFrame()}, diagnostics={}),
+    )
+    monkeypatch.setattr(
+        "backtest.engines.vectorized.merge_net_value_result_from_trading_dfs",
+        lambda *args, **kwargs: merge_result,
+    )
+
+    execution = VectorizedPreset("slot_broker").run(request).execution
+
+    assert execution.rejections_df["order_id"].tolist() == ["order_7", "order_8"]
+    assert execution.rejections_df["reason"].tolist() == ["risk_position_cap", "limit_locked"]
+    output_cfg = SimpleNamespace(
+        paths=SimpleNamespace(
+            return_date=tmp_path / "return_date",
+            return_date_with_returns=tmp_path / "return_date_with_returns",
+            net_value_unique_date=tmp_path / "net_value_unique_date",
+        )
+    )
+    write_execution_outputs(cfg=output_cfg, execution=execution)
+    persisted = pd.read_csv(tmp_path / "net_value_unique_date" / "portfolio_rejections.csv")
+    assert persisted["order_id"].tolist() == ["order_7", "order_8"]

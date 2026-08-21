@@ -94,16 +94,6 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _is_missing(value: object) -> bool:
-    if value is None or value is pd.NA or value is pd.NaT:
-        return True
-    try:
-        result = pd.isna(value)
-    except (TypeError, ValueError):
-        return False
-    return bool(result) if isinstance(result, (bool, np.bool_)) else False
-
-
 def _string_bytes(value: object) -> bytes:
     if isinstance(value, (Mapping, list, tuple)) or dataclasses.is_dataclass(value):
         return _canonical_json_bytes(value)

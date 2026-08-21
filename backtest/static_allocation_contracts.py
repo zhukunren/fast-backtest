@@ -36,7 +36,13 @@ class StaticAllocationConfig:
     start_date: str | pd.Timestamp | None = None
     end_date: str | pd.Timestamp | None = None
     cost: StaticAllocationCostConfig = StaticAllocationCostConfig()
+    # The standalone allocation kernel can be used without framework
+    # constraints, while V1 engine/CLI callers inject the shared configuration.
+    trade_constraints: object | None = None
     normalize_weights: bool = False
+    # The execution axis is deliberately supplied by the caller.  It must come
+    # from the configured market calendar rather than from the available quote rows.
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +52,59 @@ class StaticAllocationResult:
     fills_df: pd.DataFrame
     positions_df: pd.DataFrame
     target_weights: dict[str, float]
+
+
+def validate_explicit_trade_days(
+    trade_days: object,
+    *,
+    start_date: str | pd.Timestamp | None = None,
+    end_date: str | pd.Timestamp | None = None,
+    name: str = "trade_days",
+) -> pd.DatetimeIndex:
+    """Validate a caller-owned execution calendar without repairing its order."""
+    if trade_days is None:
+        raise DataValidationError(
+            f"{name} must be explicitly supplied from the configured trade calendar."
+        )
+    if isinstance(trade_days, (str, bytes, pd.DataFrame)):
+        raise DataValidationError(f"{name} must be an ordered sequence of dates.")
+    try:
+        raw_days = list(trade_days)
+    except TypeError as exc:
+        raise DataValidationError(f"{name} must be an ordered sequence of dates.") from exc
+    if not raw_days:
+        raise DataValidationError(f"{name} must be non-empty.")
+
+    try:
+        index = pd.DatetimeIndex(pd.to_datetime(raw_days, errors="raise"))
+    except (TypeError, ValueError) as exc:
+        raise DataValidationError(f"{name} contains an invalid date.") from exc
+    if index.tz is not None:
+        raise DataValidationError(f"{name} must use timezone-naive trading dates.")
+    if bool(index.isna().any()):
+        raise DataValidationError(f"{name} contains an empty date.")
+
+    index = index.normalize()
+    if not index.is_monotonic_increasing:
+        raise DataValidationError(f"{name} must be sorted in ascending order.")
+    if index.has_duplicates:
+        raise DataValidationError(f"{name} must not contain duplicate dates.")
+
+    start = _normalize_bound(start_date)
+    end = _normalize_bound(end_date)
+    if start is not None and end is not None and start > end:
+        raise DataValidationError(f"{name} has an invalid requested window: start_date > end_date.")
+    outside = np.zeros(len(index), dtype=bool)
+    if start is not None:
+        outside |= index < start
+    if end is not None:
+        outside |= index > end
+    if bool(outside.any()):
+        sample = [pd.Timestamp(day).strftime("%Y-%m-%d") for day in index[outside][:5]]
+        raise DataValidationError(
+            f"{name} contains dates outside the requested window: {sample}"
+        )
+    return index
 
 
 def normalize_target_weights(
@@ -159,4 +218,5 @@ __all__ = [
     "_target_weights_for_date",
     "normalize_target_weight_schedule",
     "normalize_target_weights",
+    "validate_explicit_trade_days",
 ]

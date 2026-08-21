@@ -9,39 +9,20 @@ import pytest
 
 from core.exceptions import DataSourceError
 from data.tushare_client import (
-    DEFAULT_TUSHARE_HTTP_URL,
-    configure_tushare_client,
     create_tushare_client_from_factory,
     redact_tushare_error,
     require_tushare_token,
     resolve_required_tushare_token,
-    resolve_tushare_http_url,
 )
 
 
-def test_configure_tushare_client_uses_default_relay(monkeypatch) -> None:
-    monkeypatch.delenv("TUSHARE_HTTP_URL", raising=False)
+def test_factory_uses_sdk_default_endpoint_without_mutating_client() -> None:
     client = SimpleNamespace()
 
-    configured = configure_tushare_client(client)
+    configured = create_tushare_client_from_factory(lambda **kwargs: client, "token-a")
 
     assert configured is client
-    assert client._DataApi__http_url == DEFAULT_TUSHARE_HTTP_URL
-
-
-def test_configure_tushare_client_honors_environment_override(monkeypatch) -> None:
-    monkeypatch.setenv("TUSHARE_HTTP_URL", "https://relay.example/dataapi")
-    client = SimpleNamespace()
-
-    configure_tushare_client(client)
-
-    assert client._DataApi__http_url == "https://relay.example/dataapi"
-
-
-def test_explicit_tushare_http_url_precedes_environment(monkeypatch) -> None:
-    monkeypatch.setenv("TUSHARE_HTTP_URL", "https://environment.example/")
-
-    assert resolve_tushare_http_url("https://explicit.example/") == "https://explicit.example/"
+    assert not hasattr(client, "_DataApi__http_url")
 
 
 @pytest.mark.parametrize("token", [None, "", "   "])
@@ -58,13 +39,26 @@ def test_tushare_token_is_required_before_sdk_factory_call(token) -> None:
     assert calls == []
 
 
-def test_empty_cfg_token_uses_explicit_config_loader() -> None:
+def test_empty_cfg_token_uses_explicit_config_loader(monkeypatch) -> None:
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.delenv("TS_TOKEN", raising=False)
+
     token = resolve_required_tushare_token(
         cfg=SimpleNamespace(tushare=SimpleNamespace(token="")),
         config_loader=lambda: SimpleNamespace(tushare=SimpleNamespace(token="loader-token")),
     )
 
     assert token == "loader-token"
+
+
+def test_environment_token_precedes_configured_token(monkeypatch) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "environment-token")
+
+    token = resolve_required_tushare_token(
+        cfg=SimpleNamespace(tushare=SimpleNamespace(token="configured-token")),
+    )
+
+    assert token == "environment-token"
 
 
 def test_tushare_factory_error_redacts_token_and_suppresses_cause() -> None:
@@ -114,6 +108,8 @@ def test_production_tushare_calls_never_use_sdk_credential_fallback() -> None:
             excluded = {"__pycache__", "tests"}
             if current_path == root / "web":
                 excluded.add("data")
+            if "strategy_library" in current_path.relative_to(root).parts:
+                excluded.add("web_cache")
             dirnames[:] = sorted(
                 (
                     name

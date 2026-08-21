@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pandas as pd
-
 from core.exceptions import DataValidationError
 
 from backtest.broker.cost_summary import build_broker_cost_summary
@@ -14,6 +12,7 @@ from backtest.evaluation.assess import (
     build_actual_trade_segments_from_broker,
     build_actual_trade_segments_summary_from_broker,
 )
+from backtest.ledger_rejections import merge_ledger_rejections
 from backtest.result import LedgerExecutionArtifacts
 from backtest.slot_broker import build_slot_broker_risk_orders
 
@@ -71,7 +70,10 @@ class BrokerPreset:
             fills_df=broker_result.fills_df,
             risk_orders_df=risk_orders_df,
             risk_fills_df=broker_result.risk_fills_df,
-            rejections_df=pd.DataFrame(),
+            rejections_df=merge_ledger_rejections(
+                broker_result.orders_df,
+                broker_result.strategy_rejections_df,
+            ),
             daily_state_df=broker_result.merged_df,
             daily_position_snapshots=broker_result.daily_position_snapshots,
             trade_segments_df=trade_segments_df,

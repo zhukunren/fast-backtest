@@ -176,12 +176,12 @@ def test_direct_rotation_orders_strategy_before_same_day_risk_deterministically(
     first = _rotation_result()
     second = _rotation_result()
 
-    assert first.fills_df["order_id"].tolist() == ["risk_4", "risk_5"]
+    assert first.fills_df["order_id"].tolist() == ["risk_4"]
     assert second.fills_df["order_id"].tolist() == first.fills_df["order_id"].tolist()
     published = _merge_ledger_frames(first.strategy_fills_df, first.fills_df)
     day_two = published.loc[published["trade_date"].eq(pd.Timestamp("2024-01-03"))]
-    assert day_two["order_id"].tolist() == ["order_2", "order_3", "risk_5"]
-    assert day_two["source"].tolist() == ["strategy", "strategy", "risk"]
+    assert day_two["order_id"].tolist() == ["order_2", "order_3"]
+    assert day_two["source"].tolist() == ["strategy", "strategy"]
     _assert_never_oversold(published)
 
 

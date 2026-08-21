@@ -11,7 +11,7 @@ This directory contains the submission-facing package for “JSHS: A Codex-Opera
 - `highlights.txt`: five submission highlights.
 - `author_metadata_and_declarations.md`: confirmed author/affiliation/email/funding fields, authorship declarations, acknowledgement, workflow-operator attribution, public-data rights confirmation, and the 2026-08-17 SoftwareX/Elsevier policy review; only Editorial Manager conversion remains unchecked.
 - `research_snapshot_release.md`: mandatory evaluated-V1 release boundary.
-- `independent_reproduction_protocol.md`: staged third-party checks for release identity, offline evidence, the synthetic contract benchmark, and authorized real-data replay; exported as root `REPRODUCING.md`.
+- `independent_reproduction_protocol.md`: staged third-party checks for release identity, cache-disabled local-price evidence with configured TuShare calendar access, the synthetic contract benchmark, and authorized real-data replay; exported as root `REPRODUCING.md`.
 - `figures/`: four workflow-first main figures and four supplementary provenance/evaluator figures in 300-dpi PNG and vector PDF form after the current reports are rendered.
 
 ## Technical status

@@ -223,7 +223,7 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
             parser, "run", "exec_buy_timing", env="EXEC_BUY_TIMING", fallback="next_open", lower=True
         ),
         exec_sell_timing=_pick_section_text(
-            parser, "run", "exec_sell_timing", env="EXEC_SELL_TIMING", fallback="signal_close", lower=True
+            parser, "run", "exec_sell_timing", env="EXEC_SELL_TIMING", fallback="next_open", lower=True
         ),
         exec_shift_t1=_pick_section_bool(parser, "run", "exec_shift_t1", env="EXEC_SHIFT_T1", fallback="1", default=True),
         exec_allow_intraday=_pick_section_bool(

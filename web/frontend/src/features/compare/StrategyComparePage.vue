@@ -321,7 +321,13 @@ function hasUsableNetValue(payload: NetValuePayload): boolean {
   const dates = Array.isArray(payload?.dates) ? payload.dates : []
   const values = Array.isArray(payload?.net_value) ? payload.net_value : []
   if (dates.length < 2 || dates.length !== values.length) return false
-  return values.every(value => Number.isFinite(Number(value)))
+  // The API/cache contract requires strictly positive net values. Accepting
+  // zero or negative values here produces a curve that cannot be normalized
+  // against its first point and leaves the comparison charts blank/NaN.
+  return values.every(value => {
+    const normalized = Number(value)
+    return Number.isFinite(normalized) && normalized > 0
+  })
 }
 
 function buildCompareCurves(names: string[], items: StrategyLibraryItem[], payloads: Array<NetValuePayload | null>): CompareCurves {

@@ -190,7 +190,7 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 - `AssessPayload` 持有 summary、decision artifacts 和 execution；
 - `SinglePayload` 持有单票 frame；
 - `VectorizedExecutionArtifacts` 显式持有 trading/processed frames、交易段、风控和成本表；
-- `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和 position snapshots；
+- `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和 position snapshots；其中 `portfolio_rejections.csv` 是 orders 中所有非 `filled` 项的独立审计投影。
 - `RebalanceExecutionArtifacts` 显式持有权益、订单、成交、日状态和持仓。
 
 读侧按 payload/execution 类型收窄后读取字段。运行结果不再使用可选容器、反射 accessor 或
@@ -214,7 +214,8 @@ SignalDecisionPipeline
 -> result/artifact DataFrame projection
 ```
 
-- 数据源、交易日历和股票池函数显式接收 `cfg`。
+- 数据源、交易日历和股票池函数显式接收 `cfg`；运行时交易日历只从配置的 TuShare client 获取，
+  `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 及已加载 panel 均不提供日历后备。
 - engine 只接收受限 `EngineRuntimeConfig`，不调用 `get_config()`。
 - 配置中没有旧/新热路径选择器；curve/assess 只有 panel-native 生产路径。
 - mode-specific 重依赖延迟导入。

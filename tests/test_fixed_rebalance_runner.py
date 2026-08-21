@@ -19,6 +19,7 @@ from backtest.fixed_rebalance_runner import (
     parse_fixed_rebalance_dates,
     parse_fixed_rebalance_weights,
 )
+from core.exceptions import DataValidationError
 from tests_support.panel_native_fixtures import make_quote_store
 
 
@@ -102,21 +103,43 @@ def test_build_target_weight_decision_routes_symbol_type_and_market_data(monkeyp
         return make_quote_store({code: _price_frame(code) for code in codes})
 
     monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_quote_store", _fake_loader)
+    official_trade_days = pd.DatetimeIndex(
+        ["2024-01-02", "2024-01-03", "2024-01-04", "2024-02-01"]
+    )
 
     decision = build_target_weight_decision(
         cfg=_cfg(tmp_path),
         start_time="20240101",
         end_time="20240201",
+        trade_days=official_trade_days,
     )
 
     assert captured["codes"] == ("AAA.SH", "BBB.SH")
     assert captured["symbol_type"] == "etf"
     assert dict(decision.target_weights) == {"AAA.SH": 0.5, "BBB.SH": 0.5}
     assert decision.symbol_type == "etf"
+    assert decision.trade_days.equals(official_trade_days)
     assert decision.quote_store.trade_days.tolist() == pd.to_datetime(
         ["2024-01-02", "2024-01-03", "2024-02-01"]
     ).tolist()
     assert decision.quote_store.stock_codes == ("AAA.SH", "BBB.SH")
+
+
+def test_build_target_weight_decision_requires_explicit_calendar_before_loading_quotes(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    def _unexpected_quote_load(*args, **kwargs):
+        raise AssertionError("quote loading must not run without the official calendar")
+
+    monkeypatch.setattr(fixed_runner, "load_fixed_rebalance_quote_store", _unexpected_quote_load)
+
+    with pytest.raises(DataValidationError, match="fixed_rebalance.trade_days"):
+        build_target_weight_decision(
+            cfg=_cfg(tmp_path),
+            start_time="20240101",
+            end_time="20240201",
+        )
 
 
 def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_path: Path) -> None:

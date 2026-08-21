@@ -66,14 +66,19 @@ def _normalize_one_override(
         raise BacktestRequestError(str(exc)) from exc
 
     config = strategy_config(str(name))
-    effective_start = start_time or normalize_backtest_date(config.get("backtest.start_time"))
-    effective_end = end_time or normalize_backtest_date(config.get("backtest.end_time"))
+    configured_start = normalize_backtest_date(config.get("backtest.start_time"))
+    configured_end = normalize_backtest_date(config.get("backtest.end_time"))
+    effective_start = start_time or configured_start
+    effective_end = end_time or configured_end
     if effective_start and effective_end and effective_start > effective_end:
         raise BacktestRequestError(f"invalid date range for {name}")
     override: dict[str, str] = {}
-    if start_time:
+    # The catalog dialog pre-fills the strategy's configured window. Treating
+    # those values as an explicit override turns a normal run into an ad-hoc
+    # generation, which is intentionally not activated as the current result.
+    if start_time and start_time != configured_start:
         override["start_time"] = start_time
-    if end_time:
+    if end_time and end_time != configured_end:
         override["end_time"] = end_time
     return override
 

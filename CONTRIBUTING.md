@@ -12,10 +12,12 @@ python -m venv .venv
 .\.venv\Scripts\activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python tests\test_offline_smoke.py
-python tools\llm_authoring_gate.py
-python tools\perf_smoke.py
+python tools\verify_changed.py
+python tools\verify_changed.py --execute
 ```
+
+本地默认验证由 `tools/verify_changed.py` 按 `config/change-impact.json` 选择；完整 CI/full gate 不作为每次
+修改的默认本地步骤。authoring、性能敏感路径和发布候选仍按规划器或 release 协议执行专项 gate。
 
 For a public V1 source release, first run the commit-bound full gate, then
 export only tracked, reviewed files and run the candidate checks from the
@@ -37,15 +39,17 @@ history-wide secret scan, license review, and clean-commit review. Do not
 include vendor data, local credentials, runtime caches, generated research
 strategies, or `libreoffice1.cab`.
 
-For ordinary framework changes, run at least:
+For ordinary changes, start with the change-aware planner:
 
 ```powershell
-python tests\test_offline_smoke.py
-python tools\perf_smoke.py
+python tools\verify_changed.py
+python tools\verify_changed.py --execute
 ```
 
-Run `python tools\hotpath_smoke.py` when touching hot paths, panel data,
-caches, state machines, batch scheduling, net value, or portfolio execution.
+The planner selects offline, quick performance, hot-path, authoring, Web, and
+documentation checks from `config/change-impact.json`. The quick performance
+checks are diagnostic only; run the canonical `perf_smoke.py` /
+`hotpath_smoke.py` without `--quick` when producing release evidence.
 
 ## Workspace Rules
 

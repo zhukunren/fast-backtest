@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from typing import Any
 
 import pandas as pd
@@ -29,7 +30,7 @@ ORDER_COLUMNS = [
 def _safe_float(value: Any) -> float:
     try:
         number = float(value)
-        return 0.0 if pd.isna(number) else number
+        return 0.0 if pd.isna(number) or not math.isfinite(number) else number
     except Exception:
         return 0.0
 
@@ -81,7 +82,7 @@ def _clean_float(value: Any, *, digits: int | None = None) -> float | None:
         number = float(value)
     except Exception:
         return None
-    if pd.isna(number):
+    if pd.isna(number) or not math.isfinite(number):
         return None
     return round(number, digits) if isinstance(digits, int) else number
 
@@ -91,7 +92,7 @@ def _clean_int(value: Any) -> int | None:
         number = float(value)
     except Exception:
         return None
-    if pd.isna(number):
+    if pd.isna(number) or not math.isfinite(number):
         return None
     rounded = round(number)
     return int(rounded) if abs(number - rounded) <= 1e-9 else int(number)

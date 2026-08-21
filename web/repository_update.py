@@ -10,15 +10,17 @@ from urllib.parse import urlsplit, urlunsplit
 
 from web.log_service import log_event
 from web.maintenance_common import (
-    MAINTENANCE_PROGRESS,
     PROJECT_ROOT,
     MaintenanceRequestError,
     MaintenanceTask,
+    checkpoint_task,
     command_environment,
     finish_task,
     run_command,
     set_last_task_kind,
+    start_maintenance_task,
 )
+from web.task_coordinator import TaskOwnershipError
 
 
 _REMOTE_NAME = "origin"
@@ -190,9 +192,10 @@ def _skipped_update_result(message: str) -> dict[str, Any]:
 
 def start_version_update() -> bool:
     preflight = _validate_version_preflight()
-    if not MAINTENANCE_PROGRESS.start(total=2):
+    task_lease = start_maintenance_task(total=2)
+    if task_lease is None:
         return False
-    set_last_task_kind("version_update")
+    set_last_task_kind("version_update", task_lease=task_lease)
     update_branch = str(preflight["update_branch"])
     target_ref = f"refs/remotes/{_REMOTE_NAME}/{update_branch}"
     previous_revision = str(preflight["revision"])
@@ -213,18 +216,21 @@ def start_version_update() -> bool:
                 "获取 GitHub 最新版本",
                 ("git", "fetch", "--prune", _REMOTE_NAME, update_branch),
             )
-            MAINTENANCE_PROGRESS.set_current(fetch_task.label)
+            checkpoint_task(task_lease)
+            task_lease.set_current(fetch_task.label)
             fetch_result = run_command(fetch_task, timeout=300.0)
-            MAINTENANCE_PROGRESS.append_result(fetch_result, deep=True)
+            checkpoint_task(task_lease)
+            task_lease.append_result(fetch_result, deep=True)
             if fetch_result["status"] == "failed":
                 failed_count += 1
-                MAINTENANCE_PROGRESS.append_result(
+                task_lease.append_result(
                     _skipped_update_result("GitHub 获取失败，未修改本地文件。"),
                     deep=True,
                 )
                 return
 
-            MAINTENANCE_PROGRESS.set_current("应用最新版本")
+            checkpoint_task(task_lease)
+            task_lease.set_current("应用最新版本")
             refreshed = _validate_version_preflight()
             ahead = refreshed.get("ahead")
             behind = refreshed.get("behind")
@@ -255,18 +261,37 @@ def start_version_update() -> bool:
                     })
             if result["status"] == "failed":
                 failed_count += 1
-            MAINTENANCE_PROGRESS.append_result(result, deep=True)
+            checkpoint_task(task_lease)
+            task_lease.append_result(result, deep=True)
         except MaintenanceRequestError as exc:
             failed_count += 1
             result = {**_skipped_update_result(str(exc)), "status": "failed"}
-            MAINTENANCE_PROGRESS.append_result(result, deep=True)
+            try:
+                checkpoint_task(task_lease)
+                task_lease.append_result(result, deep=True)
+            except TaskOwnershipError:
+                pass
+        except TaskOwnershipError as exc:
+            log_event(
+                "WARNING",
+                "maintenance",
+                "Version update worker stopped after task ownership loss",
+                error=str(exc),
+            )
         finally:
-            finish_task("version_update", failed_count=failed_count)
+            finish_task(
+                "version_update",
+                failed_count=failed_count,
+                task_lease=task_lease,
+            )
 
     try:
         threading.Thread(target=_worker, name="web-version-update", daemon=True).start()
     except Exception:
-        MAINTENANCE_PROGRESS.reset(deep=True)
+        try:
+            task_lease.reset(deep=True)
+        except TaskOwnershipError:
+            pass
         raise
     return True
 

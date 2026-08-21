@@ -1,4 +1,5 @@
 """Lazy quote lookup for cash-accounted slot positions."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -8,9 +9,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from core.constants import COL_TRADE_DATE
-from core.exceptions import ConfigurationError
 from backtest.panel_native import QuoteStore
+
+from .cash_execution import build_last_valid_mark_prices
 
 if TYPE_CHECKING:
     from .cash_execution import _CashExecutionContext
@@ -39,45 +40,10 @@ class _PriceFrameIndex:
     high: np.ndarray
     low: np.ndarray
     close: np.ndarray
+    mark_close: np.ndarray
     previous_close: np.ndarray
     volume: np.ndarray | None
     stock_name: str
-
-
-def _numeric_values(frame: pd.DataFrame, column: str) -> np.ndarray:
-    return pd.to_numeric(frame[column], errors="coerce").to_numpy(
-        dtype="float64",
-        copy=False,
-    )
-
-
-def _index_price_frame(code: str, frame: pd.DataFrame) -> _PriceFrameIndex:
-    dates = pd.to_datetime(frame[COL_TRADE_DATE], errors="raise").dt.normalize().to_numpy()
-    if len(dates) > 1 and not bool(np.all(dates[:-1] < dates[1:])):
-        raise ConfigurationError(f"{code}: price frame dates must be strictly increasing and unique")
-    closes = _numeric_values(frame, "close")
-    previous_closes = np.empty(len(closes), dtype="float64")
-    if len(closes):
-        previous_closes[0] = np.nan
-    if len(closes) > 1:
-        previous_closes[1:] = closes[:-1]
-    if "pre_close" in frame.columns:
-        supplied = _numeric_values(frame, "pre_close")
-        previous_closes = np.where(np.isfinite(supplied), supplied, previous_closes)
-    return _PriceFrameIndex(
-        dates=dates,
-        open=_numeric_values(frame, "open"),
-        high=_numeric_values(frame, "high"),
-        low=_numeric_values(frame, "low"),
-        close=closes,
-        previous_close=previous_closes,
-        volume=_numeric_values(frame, "volume") if "volume" in frame.columns else None,
-        stock_name=(
-            str(frame["stock_name"].iloc[0]).strip()
-            if "stock_name" in frame.columns and len(frame)
-            else ""
-        ),
-    )
 
 
 def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
@@ -95,7 +61,7 @@ def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
 
 
 def _stale_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
-    last_close = float(index.close[position])
+    last_close = float(index.mark_close[position])
     return CashQuote(
         open=last_close,
         high=last_close,
@@ -166,6 +132,7 @@ def restore_scheduled_quote(
 def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
     stock_slice = quotes.stock_slice(code)
     dates = quotes.index.trade_dates[stock_slice]
+    opens = np.asarray(quotes.column("open")[stock_slice], dtype=np.float64)
     closes = np.asarray(quotes.column("close")[stock_slice], dtype=np.float64)
     previous_closes = np.empty(len(closes), dtype=np.float64)
     if len(closes):
@@ -174,25 +141,24 @@ def _index_quote_store(code: str, quotes: QuoteStore) -> _PriceFrameIndex:
         previous_closes[1:] = closes[:-1]
     if "pre_close" in quotes.columns:
         supplied = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
-        previous_closes = np.where(np.isfinite(supplied), supplied, previous_closes)
+        previous_closes = np.where(
+            np.isfinite(supplied) & (supplied > 0),
+            supplied,
+            previous_closes,
+        )
     names = quotes.columns.get("stock_name")
     return _PriceFrameIndex(
         dates=dates,
-        open=np.asarray(quotes.column("open")[stock_slice], dtype=np.float64),
+        open=opens,
         high=np.asarray(quotes.column("high")[stock_slice], dtype=np.float64),
         low=np.asarray(quotes.column("low")[stock_slice], dtype=np.float64),
         close=closes,
+        mark_close=build_last_valid_mark_prices(opens, closes),
         previous_close=previous_closes,
         volume=(
-            np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
-            if "volume" in quotes.columns
-            else None
+            np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64) if "volume" in quotes.columns else None
         ),
-        stock_name=(
-            str(names[int(stock_slice.start or 0)]).strip()
-            if names is not None and len(dates)
-            else ""
-        ),
+        stock_name=(str(names[int(stock_slice.start or 0)]).strip() if names is not None and len(dates) else ""),
     )
 
 
@@ -224,11 +190,7 @@ def build_cash_quote_resolver(
         mark_position = position if exact else position - 1
         if mark_position < 0:
             return None
-        return (
-            _exact_quote(index, mark_position)
-            if exact
-            else _stale_quote(index, mark_position)
-        )
+        return _exact_quote(index, mark_position) if exact else _stale_quote(index, mark_position)
 
     return resolve
 

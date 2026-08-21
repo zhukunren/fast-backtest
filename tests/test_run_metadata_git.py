@@ -244,6 +244,7 @@ def test_data_manifest_collection_does_not_write_into_input_directory_by_default
     manifest = _build_data_manifest()
 
     assert manifest is not None
+    assert "trade_calendar" not in manifest
     assert "manifest_path" not in manifest
     assert not (tmp_path / "manifest.json").exists()
 

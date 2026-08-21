@@ -16,7 +16,7 @@ http://127.0.0.1:5000
 ```
 
 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite，默认数据库为
-`output/web/task_state.sqlite3`。它用于审计、stale-owner 恢复和所有权检查；同机外部 WSGI worker
+`web/data/task_state.sqlite3`。它用于审计、stale-owner 恢复和所有权检查；同机外部 WSGI worker
 共享 `WEB_TASK_STATE_DB` 时由 SQLite 事务协调任务，但这不是策略沙箱。development 模式只允许
 loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 部署必须显式设置 `WEB_SERVE_MODE=production`、关闭 debug，并由 Waitress 运行在可信 TLS 反向代理

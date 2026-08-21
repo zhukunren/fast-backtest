@@ -2,11 +2,13 @@
 
 The full workspace supports three data modes.
 
-## Offline Demo
+## Local-Price Smoke
 
-Use this first. It requires no vendor token or database:
+Use this first after configuring a TuShare token. It requires no database or external price file, but
+curve execution still obtains the official trading calendar from TuShare:
 
 ```powershell
+$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 python tools\data_quality_audit.py --target offline-smoke --sample-size 200
 ```
@@ -30,6 +32,9 @@ Then build or point `panel.path` to a local Parquet dataset:
 source = parquet
 path = data/panel_cache/stock_daily.parquet
 ```
+
+运行时交易日历始终要求配置 TuShare token；不要在本地数据目录放置 `trade_calendar.csv`，也不要将
+价格 panel 的日期当作交易日历后备。
 
 Validate before running long jobs:
 

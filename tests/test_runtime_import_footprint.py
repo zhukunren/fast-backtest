@@ -50,8 +50,29 @@ pytestmark = [pytest.mark.integration, pytest.mark.slow]
 def _legacy_runtime_modules() -> set[str]:
     script = f"""
 import json
+import os
 from pathlib import Path
 import sys
+from types import ModuleType
+
+import pandas as pd
+
+
+class _CalendarClient:
+    def trade_cal(self, *, exchange, start_date, end_date, is_open):
+        del exchange
+        if is_open != "1":
+            raise AssertionError(f"expected open-day query, got {{is_open!r}}")
+        start = pd.to_datetime(start_date, format="%Y%m%d", errors="raise")
+        end = pd.to_datetime(end_date, format="%Y%m%d", errors="raise")
+        days = pd.bdate_range(start, end)
+        return pd.DataFrame({{"cal_date": days.strftime("%Y%m%d")}})
+
+
+fake_tushare = ModuleType("tushare")
+fake_tushare.pro_api = lambda token, **kwargs: _CalendarClient()
+sys.modules["tushare"] = fake_tushare
+os.environ["TUSHARE_TOKEN"] = "runtime-import-test-token"
 
 from app.offline_smoke_service import run_offline_smoke_backtest
 

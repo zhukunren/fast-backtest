@@ -43,7 +43,6 @@ def _prepare_sample_data(sample_dir: Path) -> None:
         sample_dir,
         price_frames={stock_code: price_df},
         stock_rows=[{"stock_code": stock_code, "stock_name": "SMOKE_SINGLE"}],
-        trade_days=trade_days,
     )
 
 

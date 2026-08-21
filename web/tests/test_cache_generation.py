@@ -28,7 +28,9 @@ from web import execution as web_execution
 from web import (
     library_cache,
     library_cache_publication,
+    library_catalog,
     library_curves,
+    library_metadata,
     library_runtime,
 )
 from web.insights import metrics as library_metrics
@@ -494,3 +496,51 @@ def test_full_web_cache_rebuild_report_is_sorted_and_measured(tmp_path: Path, mo
     assert report["summary"]["failed"] == 0
     assert report["summary"]["peak_rss_bytes"] > 0
     assert report["summary"]["generation_size_bytes"] > 0
+
+
+def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n",
+        encoding="utf-8",
+    )
+
+    original_roots = {
+        "cache": library_cache.LIBRARY_ROOT,
+        "publication": library_cache_publication.LIBRARY_ROOT,
+        "catalog": library_catalog.LIBRARY_ROOT,
+        "metadata": library_metadata.LIBRARY_ROOT,
+        "runtime": library_runtime.LIBRARY_ROOT,
+    }
+
+    def _fake_run(name: str, *, clear_outputs: bool = False):
+        assert name == "demo"
+        assert library_cache.LIBRARY_ROOT == library_root.resolve()
+        assert library_cache_publication.LIBRARY_ROOT == library_root.resolve()
+        assert library_catalog.LIBRARY_ROOT == library_root.resolve()
+        assert library_metadata.LIBRARY_ROOT == library_root.resolve()
+        assert library_runtime.LIBRARY_ROOT == library_root.resolve()
+        publish_web_cache_generation(
+            strategy_dir,
+            "run-demo",
+            _write_payloads(tmp_path / "source-demo"),
+        )
+        return {"name": name, "status": "completed", "error": ""}
+
+    monkeypatch.setattr(rebuild_tool.library_runtime, "_run_single", _fake_run)
+
+    report = rebuild_tool.rebuild_cache_generations(library_root)
+
+    assert report["summary"]["failed"] == 0
+    assert {
+        "cache": library_cache.LIBRARY_ROOT,
+        "publication": library_cache_publication.LIBRARY_ROOT,
+        "catalog": library_catalog.LIBRARY_ROOT,
+        "metadata": library_metadata.LIBRARY_ROOT,
+        "runtime": library_runtime.LIBRARY_ROOT,
+    } == original_roots

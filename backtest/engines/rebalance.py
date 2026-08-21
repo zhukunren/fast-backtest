@@ -32,6 +32,7 @@ class FixedRebalancePreset:
             decision.quote_store,
             StaticAllocationConfig(
                 target_weights=decision.target_weights,
+                trade_days=decision.trade_days,
                 target_weight_schedule=decision.artifacts.weight_schedule,
                 initial_capital=float(runtime.portfolio.initial_capital),
                 lot_size=int(runtime.portfolio.lot_size),
@@ -52,6 +53,7 @@ class FixedRebalancePreset:
                     include_buy_commission=tc.include_buy_commission,
                     include_sell_commission=tc.include_sell_commission,
                 ),
+                trade_constraints=getattr(runtime, "trade_constraints", None),
                 normalize_weights=decision.normalize_weights,
             ),
         )

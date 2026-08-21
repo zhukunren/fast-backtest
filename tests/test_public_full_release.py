@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -19,6 +20,35 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert not public_audit._is_forbidden("web/strategy_library/public_offline_smoke/config.ini")
     assert public_export._include("web/server.py")
     assert public_export._include("web/frontend/package-lock.json")
+
+
+def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch) -> None:
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    source = repository / "tracked.txt"
+    source.write_text("committed\n", encoding="utf-8")
+
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "add", "tracked.txt"],
+        [
+            "git",
+            "-c",
+            "user.name=Public Export Test",
+            "-c",
+            "user.email=public-export-test@example.invalid",
+            "commit",
+            "-qm",
+            "add tracked file",
+        ],
+    ):
+        subprocess.run(command, cwd=repository, check=True)
+    source.write_text("dirty working copy\n", encoding="utf-8")
+
+    monkeypatch.setattr(public_export, "ROOT", repository)
+
+    assert public_export._committed_paths() == ["tracked.txt"]
+    assert public_export._committed_file_bytes("tracked.txt") == b"committed\n"
 
 
 def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:

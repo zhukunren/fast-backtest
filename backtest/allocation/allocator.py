@@ -474,6 +474,11 @@ def _build_price_meta(
         "close": quote_store.column("close")[stock_slice],
         "high": quote_store.column("high")[stock_slice],
         "low": quote_store.column("low")[stock_slice],
+        "pre_close": (
+            quote_store.column("pre_close")[stock_slice]
+            if "pre_close" in quote_store.columns
+            else None
+        ),
         "dir": dirs,
         "volume": (
             quote_store.column("volume")[stock_slice]

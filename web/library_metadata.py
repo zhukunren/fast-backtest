@@ -174,10 +174,11 @@ def _min_yyyymmdd_text(*values: Any) -> str:
 
 
 def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
+    from config import get_config
     from data import get_trade_calendar
 
     try:
-        calendar = get_trade_calendar(start_date, end_date, cfg=None)
+        calendar = get_trade_calendar(start_date, end_date, cfg=get_config(reload=True))
     except Exception:
         return ""
     if calendar is None or calendar.empty or "cal_date" not in calendar.columns:

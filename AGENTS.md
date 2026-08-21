@@ -29,20 +29,23 @@
 
 ## 3. 测试与回归建议
 
+- 本地默认先运行 `python tools/verify_changed.py`；它按 `config/change-impact.json` 输出并可执行改动面相关的
+  最小充分验证。未知路径 fail closed，不能把未分类改动当作无需验证。
 - 修改合并/交易逻辑后，必须提供**可复现验证**
 - generated 策略源码的普通迭代以本轮真实目标回测为验证，不要求额外运行性能 smoke
 - 修改策略模板、scaffold、authoring capability、策略公共 API、静态检查、Codex 策略工具或作者文档时，
   必须运行 `python tools/llm_authoring_gate.py`。该门禁必须持续覆盖 rule/factor/panel scaffold、六个
   canonical `codex_strategy` 命令、结构化 backtest 产物和 offline 引擎链，不得在未来版本中删除、
   跳过或用单个策略 compile/backtest 替代
-- 修改模板、authoring 公共实现、框架代码或架构后必须运行性能测试：
+- 修改模板、authoring 公共实现、框架代码或架构后必须通过规划器运行本地快速性能诊断：
   ```
-  python tools/perf_smoke.py
+  python tools/perf_smoke.py --quick
   ```
 - 若改动触及热路径、行情切片、缓存、状态机、净值、批量调度或 panel 路径，还需补充：
   ```
-  python tools/hotpath_smoke.py
+  python tools/hotpath_smoke.py --quick
   ```
+- `--quick` 只验证命令和测量链，不构成性能回退证明；canonical baseline 比较由 CI/release 的默认协议完成。
 - 推荐固定日期切片对比：
   ```
   python tools/check_topn_slice.py --date 2025-05-16 --top 10
@@ -51,6 +54,9 @@
   ```
   python tests/test_offline_smoke.py
   ```
+
+- 完整 `full_quality_gate`、覆盖率、类型、前端全量测试和 release/D4 证据默认在 CI 或正式发布流程运行；
+  本地仍可按需显式执行，不能用本地规划器替代 required CI。
 
 ---
 
@@ -77,6 +83,7 @@
 完整项目与流程说明在：
 - `docs/handbook.md`
   - 控制台 TAG 汇总与日志细节说明也在该文档
+- 变更到验证命令的路由表在 `docs/CHANGE_RECIPES.md`
 
 Codex 策略研究：
 - 操作流程使用 `.agents/skills/strategy-research/SKILL.md`

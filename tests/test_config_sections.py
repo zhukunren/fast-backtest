@@ -145,6 +145,8 @@ def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
     assert run_cfg.pydantic_validate is False
     assert run_cfg.pydantic_validate_sample == 200
     assert run_cfg.signal_available_at == "after_close"
+    assert run_cfg.exec_buy_timing == "next_open"
+    assert run_cfg.exec_sell_timing == "next_open"
 
 
 def test_build_run_supports_signal_available_at_env_override(monkeypatch) -> None:
@@ -236,7 +238,7 @@ def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeyp
     assert build_mysql(parser).allow_local_auth_fallback is True
 
 
-def test_build_tushare_prefers_explicit_token_and_backtest_window(monkeypatch) -> None:
+def test_build_tushare_prefers_environment_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
     backtest_cfg = build_backtest(
@@ -255,7 +257,7 @@ def test_build_tushare_prefers_explicit_token_and_backtest_window(monkeypatch) -
         backtest=backtest_cfg,
     )
 
-    assert cfg.token == "fallback-token"
+    assert cfg.token == "token-from-alt-env"
     assert cfg.trade_cal_start == "20240115"
     assert cfg.trade_cal_end == "20240215"
 
@@ -274,7 +276,7 @@ def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
         )
     )
 
-    cfg = build_tushare(_parser({"tushare": {"token": ""}}), backtest=backtest_cfg)
+    cfg = build_tushare(_parser({"tushare": {"token": "fallback-token"}}), backtest=backtest_cfg)
 
     assert cfg.token == "token-from-primary-env"
 

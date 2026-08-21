@@ -1,7 +1,7 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-08-20
+Last verified: 2026-08-21
 
 本页是 `tools/` 的全量导航，覆盖 101 个 Python 文件：67 个可直接执行入口和 34 个内部模块。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
@@ -24,8 +24,9 @@ Last verified: 2026-08-20
 | 更新 TuShare/MySQL 数据 | [`updata_data.py`](updata_data.py) | 项目保留的历史文件名 |
 | 审计数据质量 | [`data_quality_audit.py`](data_quality_audit.py) | local source、manifest、PIT 等检查 |
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
-| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和离线链门禁 |
+| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和本地价格链门禁（需 TuShare 日历） |
 | 运行完整交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 发布级综合编排 |
+| 按变更面规划验证 | [`verify_changed.py`](verify_changed.py) | 输出并可执行本地最小充分验证 |
 | 检查性能回退 | [`perf_smoke.py`](perf_smoke.py) / [`hotpath_smoke.py`](hotpath_smoke.py) | 端到端与热路径基线 |
 | 检查运行产物 | [`inspect_run_artifacts.py`](inspect_run_artifacts.py) | run metadata 和 generation |
 | 盘点/清理本地存储 | [`output_gc.py`](output_gc.py) | 迁移旧 output 缓存、集中日志并清理共享临时目录；默认 dry-run |
@@ -43,7 +44,7 @@ Last verified: 2026-08-20
 | [`codex_strategy.py`](codex_strategy.py) | 主入口 | fields、capabilities、scaffold、check、backtest、validate |
 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 入口 | 顺序批量回测、超时隔离、checkpoint 和汇总 |
 | [`run_static_allocation_backtest.py`](run_static_allocation_backtest.py) | 入口 | 运行声明式固定权重 ETF 配置回测 |
-| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用离线 fixture 验证策略库完整回测链 |
+| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格 fixture 验证策略库完整回测链，仍需 TuShare 日历 |
 | [`strategy_static_check.py`](strategy_static_check.py) | 门禁 | 策略 AST、安全、独立性和合同静态检查 |
 | [`validate_strategy.py`](validate_strategy.py) | 入口 | 按结构化协议执行诊断或 promotion 验真 |
 | [`validate_strategy_spec.py`](validate_strategy_spec.py) | 门禁 | 校验声明式 `STRATEGY_META` 合同 |
@@ -72,13 +73,13 @@ Last verified: 2026-08-20
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 编排 V1、Web、覆盖率、审计、性能和前端检查 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
-| [`install_track_isolation.py`](install_track_isolation.py) | 运维 | 安装 repo-local Git hooks 并提示隔离 worktree 命令 |
 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 门禁 | 固定 Codex 策略生产能力回归 |
 | [`retired_panel_path_gate.py`](retired_panel_path_gate.py) | 门禁 | 拒绝已退役的逐股 panel 兼容路径回流 |
 | [`run_curated_regression.py`](run_curated_regression.py) | 主入口 | 按固定分组运行回归测试 |
 | [`syntax_check.py`](syntax_check.py) | 门禁 | 不生成 `.pyc` 的 Python 语法检查 |
 | [`validate_external_validation_report.py`](validate_external_validation_report.py) | 门禁 | 校验未来外部数据证据报告 |
 | [`validate_full_gate_report.py`](validate_full_gate_report.py) | 门禁 | 校验 full-gate 报告完整性及 Git 身份绑定 |
+| [`verify_changed.py`](verify_changed.py) | 主入口 | 根据 change-impact manifest 路由本地验证 |
 
 ## 性能与基准
 
@@ -87,7 +88,7 @@ Last verified: 2026-08-20
 | [`benchmark_panel_fastpath.py`](benchmark_panel_fastpath.py) | 探索 | 比较受支持 panel 数据源的旧探索性基准 |
 | [`benchmark_v1_panel_native.py`](benchmark_v1_panel_native.py) | 正式入口 | 固定输入 candidate、paired A/B 和 digest 比较 |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |
-| [`perf_smoke.py`](perf_smoke.py) | 门禁 | 离线回测耗时和进程树峰值内存基线 |
+| [`perf_smoke.py`](perf_smoke.py) | 门禁 | 本地价格回测耗时和进程树峰值内存基线，仍需 TuShare 日历 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
@@ -108,7 +109,7 @@ Last verified: 2026-08-20
 | --- | --- | --- |
 | [`audit_full_public_surface.py`](audit_full_public_surface.py) | 门禁 | 审计公共候选的路径、凭据、产物和策略边界 |
 | [`export_full_repo.py`](export_full_repo.py) | 主入口 | 从 Git tracked 文件导出完整 V1 公共候选 |
-| [`smoke_full_public_repo.py`](smoke_full_public_repo.py) | 门禁 | 在导出候选内部验证离线、Web 和前端链 |
+| [`smoke_full_public_repo.py`](smoke_full_public_repo.py) | 门禁 | 在导出候选内部验证本地价格、Web 和前端链，仍需 TuShare 日历 |
 
 ## 专项协议入口
 

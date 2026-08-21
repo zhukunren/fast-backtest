@@ -116,17 +116,6 @@ def _parse_tokens(raw: str | None) -> list[str]:
     parts = re.split(r"[,\s;]+", str(raw).strip())
     return [p.strip() for p in parts if p and p.strip()]
 
-def _parse_int_tokens(raw: str | None) -> list[int]:
-    vals: list[int] = []
-    for p in _parse_tokens(raw):
-        try:
-            n = int(p)
-        except Exception:
-            continue
-        if n > 0:
-            vals.append(n)
-    return sorted({*vals})
-
 def _is_rate_limit_error(err: Exception) -> bool:
     msg = str(err)
     keyw = (

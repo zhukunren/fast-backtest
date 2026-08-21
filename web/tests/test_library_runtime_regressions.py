@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 from tests_support.library_owners import library
 import web.run_config as run_config
 import web.server as server_module
+from web import library_metadata
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
 from web.exporter import build_trades_payload
@@ -353,6 +354,28 @@ def test_resolve_latest_backtest_end_time_uses_trade_calendar_without_stock_data
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
     assert end_time == "20260319"
+
+
+def test_latest_trade_calendar_day_passes_resolved_config(monkeypatch) -> None:
+    import config
+    import data
+
+    cfg = object()
+    captured: dict[str, object] = {}
+
+    def _calendar(start_date, end_date, *, cfg):
+        captured.update({"start_date": start_date, "end_date": end_date, "cfg": cfg})
+        return pd.DataFrame({"cal_date": pd.to_datetime(["2026-03-19"])})
+
+    monkeypatch.setattr(config, "get_config", lambda reload=True: cfg)
+    monkeypatch.setattr(data, "get_trade_calendar", _calendar)
+
+    assert library_metadata._latest_trade_calendar_day("20240101", "20260319") == "20260319"
+    assert captured == {
+        "start_date": "20240101",
+        "end_date": "20260319",
+        "cfg": cfg,
+    }
 
 
 def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, monkeypatch):

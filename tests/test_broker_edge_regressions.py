@@ -166,7 +166,7 @@ def test_broker_topn_candidate_backfills_when_max_positions_one(tmp_path: Path):
     buy_codes = fills.loc[fills["side"].astype(str).str.lower().eq("buy"), "stock_code"].astype(str).tolist()
     assert buy_codes == ["BBB.SZ"]
 
-def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
+def test_broker_plans_but_zero_fills_records_skipped_execution(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()
     policy = _make_policy()
@@ -206,7 +206,8 @@ def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
     )
 
     assert result.orders_df is not None
-    assert result.orders_df.empty
+    assert result.orders_df["status"].tolist() == ["skipped"]
+    assert result.orders_df["reason"].tolist() == ["no_trade_day"]
     assert result.fills_df is not None
     assert result.fills_df.empty
 

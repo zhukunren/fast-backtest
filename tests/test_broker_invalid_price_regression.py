@@ -134,6 +134,27 @@ def test_close_all_rejects_invalid_held_quote_without_fill(invalid_price: float)
     assert _account_state(broker) == before
 
 
+@pytest.mark.parametrize("invalid_price", INVALID_RAW_PRICES)
+def test_mark_to_market_keeps_last_valid_quote_for_invalid_quote(invalid_price: float) -> None:
+    broker = _broker()
+    assert broker.buy(
+        trade_date="2024-01-02",
+        stock_code="AAA.SZ",
+        price=10.0,
+        qty=100,
+    ) is not None
+    last_valid_price = broker.positions["AAA.SZ"].last_price
+    expected_equity = broker.mark_to_market({}, trade_date="2024-01-02")
+
+    equity = broker.mark_to_market(
+        {"AAA.SZ": invalid_price},
+        trade_date="2024-01-03",
+    )
+
+    assert equity == expected_equity
+    assert broker.positions["AAA.SZ"].last_price == last_valid_price
+
+
 def test_sell_cash_overflow_does_not_leave_a_filled_order_or_change_account() -> None:
     broker = SimpleBroker(
         cfg=BrokerConfig(

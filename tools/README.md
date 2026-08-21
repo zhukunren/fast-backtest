@@ -4,20 +4,30 @@
 
 先从 [`tools/INDEX.md`](INDEX.md) 按任务查找入口；本页保留详细协议、参数示例和运维说明。
 
+日常开发先运行：
+
+```powershell
+python tools/verify_changed.py
+python tools/verify_changed.py --execute
+```
+
+路径规则和验证矩阵由 `config/change-impact.json` 管理；完整质量门禁由 CI 和发布流程负责。
+
 大多数脚本支持：
 
 ```powershell
 python tools/<script>.py --help
 ```
 
-## 必跑验证
+## 本地验证入口
 
 ```powershell
-python tests/test_offline_smoke.py
-python tools/perf_smoke.py
-python tools/hotpath_smoke.py
-python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/verify_changed.py
+python tools/verify_changed.py --execute
 ```
+
+`--execute` 对性能敏感路径使用 `perf_smoke.py --quick` 和 `hotpath_smoke.py --quick`；它们只验证
+本地测量链可完成，不比较或更新 canonical baseline。CI/release 的正式协议仍使用不带 `--quick` 的命令。
 
 ## 回归
 
@@ -129,8 +139,9 @@ python tools/smoke_full_public_repo.py
 
 ## 性能
 
-- `tools/perf_smoke.py`：offline smoke 性能与内存基线；每次调用使用唯一 fixture 子目录，默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
+- `tools/perf_smoke.py`：local-price curve smoke 的性能与内存基线；每次调用使用唯一 fixture 子目录，且仍要求配置 TuShare 日历。默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
 - `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema-v2 固定 3 轮、每轮 5 个至少 100ms 的墙钟批量样本、3 次预热和循环 GC 隔离，按单位调用最小值比较并记录进程 CPU 诊断。schema/rows/rounds/repeat/协议/case 集必须与 canonical baseline 完全一致，缺失、损坏、非法样本或 tolerance 都会 fail closed，且不会隐式创建 baseline。
+- 两个性能工具的 `--quick` 只运行轻量诊断协议，不读取或更新正式 baseline；它不能替代 canonical 回退比较。
 - `tools/profile_backtest.py`：结构化 profile JSON。
 - `tools/performance_budget.py`：对比 baseline 或预算。
 - `tools/run_long_window_validation.py`：真实数据长窗口 profile 和可选预算门禁包装。
@@ -231,7 +242,7 @@ $env:MYSQL_PASSWORD="..."
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
   生成 advisory warning；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
   高相似度信号骨架和仅改参数的策略簇变体。
-- `tools/strategy_backtest_smoke.py`：离线 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路。
+- `tools/strategy_backtest_smoke.py`：本地价格 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路；仍需配置 TuShare 日历。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。

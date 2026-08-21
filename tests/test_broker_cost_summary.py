@@ -202,6 +202,119 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
     assert float(summary.iloc[0]["total_cost"]) == pytest.approx(10.0)
 
 
+def test_broker_preset_exposes_nonfilled_orders_as_rejections(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    broker_result, cost_cfg = _broker_result_with_partial_strategy_exit()
+    broker_result = BrokerPortfolioResult(
+        merged_df=broker_result.merged_df,
+        orders_df=pd.DataFrame(
+            [
+                {
+                    "order_id": "order_1",
+                    "trade_date": "2024-01-02",
+                    "stock_code": "AAA.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "filled_qty": 100,
+                    "status": "filled",
+                    "reason": "",
+                    "source": "strategy",
+                },
+                {
+                    "order_id": "order_4",
+                    "trade_date": "2024-01-04",
+                    "stock_code": "AAA.SZ",
+                    "side": "sell",
+                    "qty": 100,
+                    "filled_qty": 0,
+                    "status": "skipped",
+                    "reason": "limit_locked",
+                    "source": "strategy",
+                },
+            ]
+        ),
+        fills_df=broker_result.fills_df,
+        risk_fills_df=broker_result.risk_fills_df,
+        daily_position_snapshots=broker_result.daily_position_snapshots,
+        strategy_rejections_df=pd.DataFrame(
+            [
+                {
+                    "order_id": "order_3",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "BBB.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "requested_qty": 100,
+                    "filled_qty": 0,
+                    "status": "rejected",
+                    "reason": "risk_position_cap",
+                    "constraint_reason": "risk_position_cap",
+                    "source": "strategy",
+                },
+                {
+                    "order_id": "order_3",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "BBB.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "requested_qty": 100,
+                    "filled_qty": 0,
+                    "status": "rejected",
+                    "reason": "risk_position_cap",
+                    "constraint_reason": "risk_position_cap",
+                    "source": "strategy",
+                },
+            ]
+        ),
+    )
+    dates = pd.DatetimeIndex(broker_result.merged_df["trade_date"])
+    price_frame = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": ["AAA.SZ"] * len(dates),
+            "open": [10.0] * len(dates),
+            "high": [10.0] * len(dates),
+            "low": [10.0] * len(dates),
+            "close": [10.0] * len(dates),
+            "volume": [100.0] * len(dates),
+        }
+    )
+    panel, selection = make_panel_selection(
+        {"AAA.SZ": price_frame},
+        pd.DataFrame({"trade_date": [dates[0]], "stock_code": ["AAA.SZ"]}),
+    )
+    request = SimpleNamespace(
+        engine_spec=SimpleNamespace(
+            engine_id="broker",
+            strategy_spec=object(),
+            runtime_config=SimpleNamespace(
+                portfolio=SimpleNamespace(initial_capital=1000.0),
+                transaction_cost=cost_cfg,
+            ),
+        ),
+        decision=SignalDecision(
+            identity=DecisionIdentity(source="test"),
+            selection=selection,
+            quote_store=panel.quote_store(),
+            trade_days=dates,
+        ),
+        execution_policy=object(),
+        risk_policy=object(),
+        services=SimpleNamespace(logger=None, run_id=None, output_root=tmp_path, net_value_runtime=None),
+    )
+    monkeypatch.setattr("backtest.engines.broker.run_broker_portfolio", lambda *args, **kwargs: broker_result)
+    monkeypatch.setattr("backtest.engines.broker.build_actual_trade_segments_from_broker", lambda **kwargs: pd.DataFrame())
+    monkeypatch.setattr("backtest.engines.broker.build_actual_trade_segments_summary_from_broker", lambda **kwargs: pd.DataFrame())
+
+    execution = BrokerPreset().run(request).execution
+
+    assert execution.rejections_df["order_id"].tolist() == ["order_3", "order_4"]
+    assert execution.rejections_df["reason"].tolist() == ["risk_position_cap", "limit_locked"]
+    assert execution.rejections_df["status"].tolist() == ["rejected", "skipped"]
+
+
 def test_direct_broker_cost_summary_is_absent_when_costs_are_disabled() -> None:
     broker_result, cost_cfg = _broker_result_with_partial_strategy_exit()
     cost_cfg.enable = False

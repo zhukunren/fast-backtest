@@ -49,13 +49,22 @@ MySQL authentication is fail-closed by default: the resolved configuration is
 the only credential source. Local INI credential fallback is available only
 when `[mysql] allow_local_auth_fallback = 1` (or
 `MYSQL_ALLOW_LOCAL_AUTH_FALLBACK=1`) is explicitly set for local development.
+Trading calendars are fetched only through the configured TuShare client;
+`LOCAL_DATA_DIR`, `SAMPLE_DATA_DIR`, and the price panel do not provide a
+calendar fallback. The offline smoke owns only its price fixture and still
+requires TuShare calendar access for curve/assess execution.
+For `fixed_rebalance`, target quantities are frozen from opening prices before
+the day's orders run. An opening sale may fund a closing purchase; closing-sale
+proceeds cannot fund an opening purchase. Execution prices are limited to
+`open` and `close` so the order phase remains causal.
 Run metadata can collect a local-data manifest without modifying the input
 directory; writing `manifest.json` beside input data additionally requires
 `DATA_MANIFEST_WRITE=1`.
 
-Start with the offline path, then run the CLI and Web app:
+After configuring TuShare, start with the local-price curve smoke, then run the CLI and Web app:
 
 ```powershell
+$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 python main.py
 python -m web
@@ -361,6 +370,9 @@ symbol_type = etf
 rebalance_frequency = month_start
 ```
 
+`fixed_rebalance` uses the shared `[trade_constraints]` checks for suspension/no-volume,
+limit-locked, and configured volume participation before each rebalance fill.
+
 Then run the normal workspace entry point:
 
 ```powershell
@@ -372,6 +384,19 @@ For ad hoc runs, use:
 ```powershell
 python tools\run_static_allocation_backtest.py --symbol-type etf --start 20240101 --end 20260702 --weights '{"159919.SZ":0.30,"511010.SH":0.15,"511260.SH":0.40,"518880.SH":0.075,"510170.SH":0.075}'
 ```
+
+## Development Verification
+
+Use the change-aware planner for normal local work:
+
+```powershell
+python tools\verify_changed.py
+python tools\verify_changed.py --execute
+```
+
+It reads `config/change-impact.json` and selects the smallest sufficient
+local checks. Full quality, coverage, type, frontend, and release gates run
+in CI or the release workflow.
 
 ## Codex Companion Plugin
 
@@ -387,6 +412,8 @@ python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
+python tools/verify_changed.py
+python tools/verify_changed.py --execute
 python tools/llm_authoring_gate.py
 python -m mypy --config-file mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
@@ -490,8 +517,9 @@ parity for all 20 pairs in each of seven cases. See
 reproduction commands, and limitations.
 The staged third-party procedure is
 `docs/paper_submission/independent_reproduction_protocol.md`; the evaluated
-release exports it as root `REPRODUCING.md` and runs cache-disabled offline
-checks before any authorized market panel is added.
+release exports it as root `REPRODUCING.md` and runs cache-disabled local-price
+checks, with configured TuShare calendar access but before any authorized market
+panel is added.
 
 Both performance gates fail closed. `hotpath_smoke.py` requires the canonical
 schema, benchmark parameters, and complete four-case set to match
@@ -501,6 +529,8 @@ of at least 100 ms per case and round, explicit warmups, GC isolation, and the
 minimum per-call sample; process CPU time is retained as diagnostics. Baselines
 are refreshed only by the explicit maintenance command
 `python tools/hotpath_smoke.py --update-baseline`.
+The `--quick` variants are local diagnostics only; they do not read or update
+the canonical baselines and do not constitute regression evidence.
 
 ## Project Status
 

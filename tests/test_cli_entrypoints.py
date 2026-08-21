@@ -4,6 +4,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,9 +15,18 @@ import main as main_module
 import app
 import web.__main__ as web_main_module
 from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
+from tests_support import stub_tushare_trade_calendar
 
 
 pytestmark = pytest.mark.unit
+
+
+def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
+    stub_tushare_trade_calendar(
+        monkeypatch,
+        pd.bdate_range("2025-01-02", "2025-03-31"),
+    )
 
 
 def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
@@ -35,6 +45,7 @@ def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
 
 
 def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -> None:
+    _install_offline_smoke_calendar(monkeypatch)
     get_config, run_backtest_session, read_status, read_reason = app._load_run_application_deps()
     captured: dict[str, str] = {}
 

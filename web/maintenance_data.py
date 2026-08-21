@@ -9,14 +9,16 @@ from typing import Any
 
 from web.log_service import log_event
 from web.maintenance_common import (
-    MAINTENANCE_PROGRESS,
     PROJECT_ROOT,
     MaintenanceRequestError,
     MaintenanceTask,
+    checkpoint_task,
     finish_task,
     run_command,
     set_last_task_kind,
+    start_maintenance_task,
 )
+from web.task_coordinator import TaskOwnershipError
 
 
 _SAFE_CODE = re.compile(r"^[A-Za-z0-9_.-]{1,24}$")
@@ -132,9 +134,10 @@ def build_data_update_tasks(payload: dict[str, Any]) -> list[MaintenanceTask]:
 
 def start_data_update(payload: dict[str, Any]) -> bool:
     tasks = build_data_update_tasks(payload)
-    if not MAINTENANCE_PROGRESS.start(total=len(tasks)):
+    task_lease = start_maintenance_task(total=len(tasks))
+    if task_lease is None:
         return False
-    set_last_task_kind("data_update")
+    set_last_task_kind("data_update", task_lease=task_lease)
     log_event("INFO", "maintenance", "Data update started", tasks=[task.kind for task in tasks])
 
     def _worker() -> None:
@@ -142,7 +145,8 @@ def start_data_update(payload: dict[str, Any]) -> bool:
         failed_count = 0
         try:
             for task in tasks:
-                MAINTENANCE_PROGRESS.set_current(task.label)
+                checkpoint_task(task_lease)
+                task_lease.set_current(task.label)
                 if task.kind == "rebuild_panel" and has_failure:
                     result = {
                         "task": task.kind,
@@ -158,14 +162,29 @@ def start_data_update(payload: dict[str, Any]) -> bool:
                 if result["status"] == "failed":
                     has_failure = True
                     failed_count += 1
-                MAINTENANCE_PROGRESS.append_result(result, deep=True)
+                checkpoint_task(task_lease)
+                task_lease.append_result(result, deep=True)
+        except TaskOwnershipError as exc:
+            log_event(
+                "WARNING",
+                "maintenance",
+                "Data update worker stopped after task ownership loss",
+                error=str(exc),
+            )
         finally:
-            finish_task("data_update", failed_count=failed_count)
+            finish_task(
+                "data_update",
+                failed_count=failed_count,
+                task_lease=task_lease,
+            )
 
     try:
         threading.Thread(target=_worker, name="web-data-update", daemon=True).start()
     except Exception:
-        MAINTENANCE_PROGRESS.reset(deep=True)
+        try:
+            task_lease.reset(deep=True)
+        except TaskOwnershipError:
+            pass
         raise
     return True
 

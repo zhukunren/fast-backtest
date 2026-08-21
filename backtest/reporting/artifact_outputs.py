@@ -257,7 +257,7 @@ def write_run_result_outputs(*, cfg, result: RunResult) -> tuple[ArtifactSource,
             written.append(market_state_source)
     written.extend(_single_stock_sources(cfg, result))
     strategy_spec_path = Path(cfg.paths.signal_data) / "strategy_spec.json"
-    if strategy_spec_path.is_file():
+    if result.identity.strategy_name is not None and strategy_spec_path.is_file():
         written.append(
             ArtifactSource(
                 path=strategy_spec_path,

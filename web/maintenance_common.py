@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from web.log_service import log_event
+from web.task_coordinator import TaskLease, TaskOwnershipError
 from web.task_states import MAINTENANCE_PROGRESS
 
 
@@ -77,8 +78,26 @@ def run_command(task: MaintenanceTask, *, timeout: float | None = None) -> dict[
         }
 
 
-def set_last_task_kind(kind: str) -> None:
-    MAINTENANCE_PROGRESS.update_metadata(task_kind=str(kind))
+def set_last_task_kind(kind: str, *, task_lease: TaskLease | None = None) -> None:
+    target = task_lease or MAINTENANCE_PROGRESS
+    target.update_metadata(task_kind=str(kind))
+
+
+def start_maintenance_task(*, total: int) -> TaskLease | Any | None:
+    """Start maintenance work and return the task-bound progress writer."""
+    start_task = getattr(MAINTENANCE_PROGRESS, "start_task", None)
+    if callable(start_task):
+        return start_task(total=total)
+    if MAINTENANCE_PROGRESS.start(total=total):
+        return MAINTENANCE_PROGRESS
+    return None
+
+
+def checkpoint_task(task_lease: TaskLease | Any) -> None:
+    """Stop a worker before it starts more work after lease loss."""
+    checkpoint = getattr(task_lease, "checkpoint", None)
+    if callable(checkpoint):
+        checkpoint()
 
 
 def get_maintenance_progress() -> dict[str, Any]:
@@ -91,8 +110,24 @@ def is_maintenance_running() -> bool:
     return MAINTENANCE_PROGRESS.is_running()
 
 
-def finish_task(kind: str, *, failed_count: int) -> None:
-    progress = MAINTENANCE_PROGRESS.finish(deep=True)
+def finish_task(
+    kind: str,
+    *,
+    failed_count: int,
+    task_lease: TaskLease | None = None,
+) -> bool:
+    target = task_lease or MAINTENANCE_PROGRESS
+    try:
+        progress = target.finish(deep=True)
+    except TaskOwnershipError as exc:
+        log_event(
+            "WARNING",
+            "maintenance",
+            "Maintenance worker did not finish after task ownership loss",
+            task_kind=kind,
+            error=str(exc),
+        )
+        return False
     log_event(
         "ERROR" if failed_count else "INFO",
         "maintenance",
@@ -101,6 +136,7 @@ def finish_task(kind: str, *, failed_count: int) -> None:
         failed=failed_count,
         elapsed_sec=progress.get("elapsed_sec"),
     )
+    return True
 
 
 __all__ = [
@@ -109,9 +145,11 @@ __all__ = [
     "MaintenanceRequestError",
     "MaintenanceTask",
     "command_environment",
+    "checkpoint_task",
     "finish_task",
     "get_maintenance_progress",
     "is_maintenance_running",
     "run_command",
     "set_last_task_kind",
+    "start_maintenance_task",
 ]

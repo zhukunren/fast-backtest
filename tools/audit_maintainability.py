@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 try:
-    from maintainability_scope import collect_gated_python_files, is_gated_python_path, scope_policy
+    from maintainability_scope import collect_gated_python_files, scope_policy
 except ModuleNotFoundError:
-    from tools.maintainability_scope import collect_gated_python_files, is_gated_python_path, scope_policy
+    from tools.maintainability_scope import collect_gated_python_files, scope_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
@@ -195,10 +195,6 @@ def main(argv: list[str] | None = None) -> int:
             f"large_lines={payload['large_file_lines']} threshold={args.large_file_threshold}"
         )
     return 0
-
-
-def _is_active_source_path(root: Path, path: Path) -> bool:
-    return is_gated_python_path(_relative(root, path), active_roots=ACTIVE_SOURCE_ROOTS)
 
 
 def _relative(root: Path, path: Path) -> str:

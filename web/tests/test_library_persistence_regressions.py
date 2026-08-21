@@ -22,7 +22,7 @@ from tests_support.library_owners import library
 from backtest.result import CurveMetrics
 from tests_support.run_result_factory import curve_result, ledger_execution
 from web.cache_generation import resolve_current_web_cache
-from web import library_metadata
+from web import library_cache_publication, library_metadata, library_runtime
 
 
 def _snapshot_progress() -> dict:
@@ -107,6 +107,77 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     assert meta["result"]["actual_segment_win_rate"] == 0.571
 
 
+def test_run_single_records_duration_for_missing_strategy_module(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "missing_module"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text("[strategy]\n", encoding="utf-8")
+
+    first_time = True
+
+    def fake_time() -> float:
+        nonlocal first_time
+        if first_time:
+            first_time = False
+            return 100.0
+        return 101.234
+
+    monkeypatch.setattr(library_runtime.time, "time", fake_time)
+    monkeypatch.setattr(
+        library_cache_publication,
+        "_write_failure_cache",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    result = library._run_single("missing_module")
+
+    assert result["status"] == "failed"
+    assert result["error"] == "config.ini missing strategy.module"
+    assert result["duration_sec"] == 1.23
+
+
+def test_export_cache_skips_malformed_curve_without_sum_net_value(tmp_path):
+    result = curve_result(
+        equity_curve=pd.DataFrame({
+            "trade_date": ["2024-01-02"],
+            "utilization_rate": [0.0],
+        }),
+    )
+    cache_dir = tmp_path / "cache"
+
+    library_cache_publication._export_cache(
+        result,
+        {"extra": {"status": "completed"}},
+        cache_dir,
+    )
+
+    assert (cache_dir / "meta.json").is_file()
+    assert not (cache_dir / "net_value.json").exists()
+
+
+def test_export_cache_does_not_materialize_nonfinite_sparkline(tmp_path):
+    result = curve_result(
+        equity_curve=pd.DataFrame({
+            "trade_date": ["2024-01-02"],
+            "sum_net_value": [float("nan")],
+        }),
+    )
+    cache_dir = tmp_path / "cache"
+
+    library_cache_publication._export_cache(
+        result,
+        {"extra": {"status": "no_signal"}},
+        cache_dir,
+    )
+
+    meta_text = (cache_dir / "meta.json").read_text(encoding="utf-8")
+    assert "NaN" not in meta_text
+    assert "Infinity" not in meta_text
+    assert json.loads(meta_text)["sparkline"] is None
+    assert not (cache_dir / "net_value.json").exists()
+
+
 # Failure cache/current lifecycle coverage lives in
 # test_library_failure_cache_lifecycle.py.
 #
@@ -164,6 +235,69 @@ def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(t
     assert net_value is not None
     assert net_value["schema_version"] == 2
     assert net_value["net_value"] == [1.0, 1.1]
+
+
+def test_run_single_treats_config_equivalent_date_overrides_as_default_generation(
+    tmp_path,
+    monkeypatch,
+):
+    """A dialog-filled configured window must activate the new current cache."""
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text(
+        "STRATEGY_META = {}\n",
+        encoding="utf-8",
+    )
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n"
+        "[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    equity_curve = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-30", "2024-01-31"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    fake_result = curve_result(
+        run_id="configured-window-run",
+        equity_curve=equity_curve,
+        execution=ledger_execution(equity_curve=equity_curve),
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(
+        library,
+        "_resolve_latest_backtest_end_time",
+        lambda start_time: "20240131",
+    )
+    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={"run_id": "configured-window-run", "extra": {"status": "running"}},
+            run_result=fake_result,
+            outcome=None,
+        ),
+    )
+
+    result = library._run_single(
+        "demo",
+        date_overrides={"start_time": "20240101", "end_time": "20240131"},
+    )
+
+    assert result["status"] == "completed"
+    snapshot = resolve_current_web_cache(strategy_dir)
+    assert snapshot.generation_id == "configured-window-run"
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "valid"
+    assert entry["status"] == "completed"
 
 
 def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(tmp_path, monkeypatch):

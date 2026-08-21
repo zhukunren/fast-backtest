@@ -1,4 +1,8 @@
-"""Self-contained deterministic offline backtest used by local validation tools."""
+"""Deterministic local-price fixture for smoke backtests.
+
+The price panel is self-contained, but curve execution still obtains its
+official trading calendar from the configured TuShare client.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -114,10 +118,6 @@ def materialize_offline_smoke_data(sample_dir: Path) -> None:
     pd.DataFrame(
         {"stock_code": [OFFLINE_SMOKE_STOCK_CODE], "stock_name": ["OFFLINE_SMOKE"]}
     ).to_csv(sample_dir / "stock_basic.csv", index=False)
-    pd.DataFrame({"cal_date": frame["trade_date"]}).to_csv(
-        sample_dir / "trade_calendar.csv",
-        index=False,
-    )
 
 
 def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
@@ -187,6 +187,9 @@ def _env_overrides(
         "RETURN_DATE_WITH_RETURNS_DIR": str(isolated_output_root / "return_date_with_returns"),
         "NET_VALUE_UNIQUE_DATE_DIR": str(isolated_output_root / "net_value_unique_date"),
         "STRATEGY_MODULE": "strategy_library.builtin.offline_smoke",
+        "START_TIME": "20250102",
+        "END_TIME": "20250331",
+        "DEFAULT_STOCK_CODE": OFFLINE_SMOKE_STOCK_CODE,
         "COMPUTE_METRICS": "1",
         "RUN_QUIET": "1",
         "PROFILE_TIMING": "1" if profile_timing else "0",
@@ -212,8 +215,8 @@ def offline_smoke_environment(
     panel_path: Path | str | None = None,
     output_root: Path | str | None = None,
 ) -> Iterator[None]:
-    effective_panel_path = Path(panel_path) if panel_path is not None else None
-    if effective_panel_path is not None and not effective_panel_path.is_file():
+    effective_panel_path = Path(panel_path) if panel_path is not None else sample_dir / "panel.parquet"
+    if not effective_panel_path.is_file():
         build_offline_smoke_panel(sample_dir, effective_panel_path)
     overrides = _env_overrides(
         sample_dir,
@@ -221,9 +224,8 @@ def offline_smoke_environment(
         panel_path=effective_panel_path,
         output_root=output_root,
     )
-    if effective_panel_path is not None:
-        overrides["PRICE_PANEL_SOURCE"] = "parquet"
-        overrides["PRICE_PANEL_PATH"] = str(effective_panel_path.resolve())
+    overrides["PRICE_PANEL_SOURCE"] = "parquet"
+    overrides["PRICE_PANEL_PATH"] = str(effective_panel_path.resolve())
     keys = tuple(sorted(overrides, key=str.casefold))
     previous = {key: os.environ.get(key) for key in keys}
     for key in keys:

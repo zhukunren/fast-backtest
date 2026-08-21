@@ -5,6 +5,7 @@
 
 用法:
 - 使用默认基线检查：`python tools/perf_smoke.py`
+- 使用本地快速诊断（不比较或更新正式基线）：`python tools/perf_smoke.py --quick`
 - 更新基线：`python tools/perf_smoke.py --update-baseline`
 - 指定自定义命令：`python tools/perf_smoke.py --cmd python tools/profile_backtest.py --case offline_smoke`"""
 from __future__ import annotations
@@ -264,7 +265,19 @@ def main(argv: list[str] | None = None) -> int:
         default=int(os.environ.get("PERF_SMOKE_REPEAT_RUNS", "3") or "3"),
         help="正式采样次数；>1 时用中位数与基线比较。",
     )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="快速诊断：0 次预热、1 次采样，只验证离线性能命令成功，不读取或更新正式基线。",
+    )
     args = parser.parse_args(argv)
+
+    if args.quick and args.update_baseline:
+        print("[FAIL] --quick cannot update the canonical performance baseline")
+        return 2
+    if args.quick:
+        args.warmup_runs = 0
+        args.repeat_runs = 1
 
     env = os.environ.copy()
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -328,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
         "comparison_peak_rss_bytes": comparison_peak_rss_bytes,
         "peak_rss_sample_max_bytes": peak_rss_sample_max_bytes,
         "rss_comparison_source": "median_sample_peak" if repeat_runs > 1 else "sample_peak",
+        "quick": bool(args.quick),
     }
     if profile_payload is not None:
         record["profile"] = profile_payload
@@ -343,6 +357,10 @@ def main(argv: list[str] | None = None) -> int:
         f"rss={comparison_peak_rss_bytes / (1024 * 1024):.1f}MiB "
         f"source={comparison_source} output={out_path}"
     )
+
+    if args.quick:
+        print("[OK] quick diagnostic completed; canonical performance baseline was not read or updated")
+        return 0
 
     baseline_path = Path(args.baseline)
     baseline = _load_json(baseline_path)

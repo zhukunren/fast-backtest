@@ -15,10 +15,38 @@ if str(ROOT) not in sys.path:
 
 import tools.data_quality_audit as data_quality_audit  # noqa: E402
 import tools.run_curated_regression as run_curated_regression  # noqa: E402
+import tools.run_static_allocation_backtest as static_allocation_tool  # noqa: E402
 import tools.validate_strategy as validate_strategy  # noqa: E402
+from core.exceptions import DataSourceError
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_static_allocation_tool_requires_tushare_calendar_before_quote_loading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import config
+
+    cfg = SimpleNamespace(tushare=SimpleNamespace(exchange="SSE", token=""))
+    monkeypatch.setattr(config, "get_config", lambda: cfg)
+    monkeypatch.setattr(
+        static_allocation_tool,
+        "_load_quote_store",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("quote loading must not start without a calendar")
+        ),
+    )
+
+    with pytest.raises(DataSourceError, match="token 未配置"):
+        static_allocation_tool.run(
+            SimpleNamespace(
+                weights='{"AAA.SH": 1.0}',
+                weight_schedule="",
+                start="20240102",
+                end="20240131",
+            )
+        )
 
 
 def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsys) -> None:

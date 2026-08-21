@@ -105,6 +105,26 @@ def test_stage_output_writer_persists_portfolio_daily_state_csv(tmp_path: Path, 
 
 
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_stage_output_writer_persists_portfolio_rejections_csv(tmp_path: Path, engine: str) -> None:
+    cfg = _make_cfg(tmp_path, engine=engine)
+    rejections_df = pd.DataFrame(
+        [{"order_id": "order_1", "status": "skipped", "reason": "limit_locked"}]
+    )
+    execution = ledger_execution(
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        orders_df=pd.DataFrame(),
+        fills_df=pd.DataFrame(),
+        rejections_df=rejections_df,
+    )
+
+    write_execution_outputs(cfg=cfg, execution=execution)
+
+    out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_rejections.csv")
+    assert out_df["order_id"].tolist() == ["order_1"]
+    assert out_df["reason"].tolist() == ["limit_locked"]
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
 def test_stage_output_writer_persists_risk_fills_into_portfolio_fills_csv(tmp_path: Path, engine: str) -> None:
     cfg = _make_cfg(tmp_path, engine=engine)
     fills_df = pd.DataFrame(
@@ -254,6 +274,20 @@ def test_artifact_output_writer_preserves_empty_topn_schema_from_candidates(tmp_
     assert merged_signals_path.exists()
     merged_signals_df = pd.read_csv(merged_signals_path)
     assert list(merged_signals_df.columns) == ["trade_date", "stock_code", "score"]
+
+
+def test_fixed_rebalance_result_does_not_publish_stale_strategy_spec(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path / "fixed", engine="fixed_rebalance")
+    stale_spec = cfg.paths.signal_data / "strategy_spec.json"
+    stale_spec.parent.mkdir(parents=True, exist_ok=True)
+    stale_spec.write_text('{"stale": true}', encoding="utf-8")
+
+    sources = write_run_result_outputs(
+        cfg=cfg,
+        result=curve_result(engine_id="fixed_rebalance"),
+    )
+
+    assert all(source.relative_path != "signal_data/strategy_spec.json" for source in sources)
 
 
 def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path, capsys, monkeypatch) -> None:

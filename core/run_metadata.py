@@ -225,11 +225,6 @@ def _build_data_manifest() -> dict[str, Any] | None:
     rows_max_bytes = max(rows_max_mb, 1) * 1024 * 1024
     max_files = int(os.environ.get("DATA_MANIFEST_MAX_FILES", "200000") or "200000")
 
-    manifest["trade_calendar"] = _file_stats(
-        local_dir / "trade_calendar.csv",
-        hash_max_bytes=hash_max_bytes,
-        rows_max_bytes=rows_max_bytes,
-    )
     manifest["stock_basic"] = _file_stats(
         local_dir / "stock_basic.csv",
         hash_max_bytes=hash_max_bytes,

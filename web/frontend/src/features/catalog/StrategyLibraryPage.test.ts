@@ -240,6 +240,38 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
   })
 
+  it('uses the configured window when the previous cache was an ad-hoc run', async () => {
+    const original = { ...catalog.items[0] }
+    Object.assign(catalog.items[0], {
+      cache_date_source: 'override',
+      cache_actual_start_time: '20240101',
+      cache_actual_end_time: '20240630',
+    })
+
+    try {
+      const wrapper = mountPage()
+      await flushPromises()
+
+      await wrapper.get('button[aria-label="回测 Alpha 动量"]').trigger('click')
+      const dateInputs = wrapper.findAll('input[type="date"]')
+      expect((dateInputs[0].element as HTMLInputElement).value).toBe('2024-01-01')
+      expect((dateInputs[1].element as HTMLInputElement).value).toBe('2024-12-31')
+
+      await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+      await flushPromises()
+
+      expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({
+        names: ['alpha'],
+        date_overrides: {
+          alpha: { start_time: '20240101', end_time: '20241231' },
+        },
+      })
+      wrapper.unmount()
+    } finally {
+      Object.assign(catalog.items[0], original)
+    }
+  })
+
   it('keeps the dialog actionable after a failed submission and accepts a retry', async () => {
     backtestApi.startBacktestRun
       .mockResolvedValueOnce({ ok: false, status: 422, data: { error: '配置无效' } })

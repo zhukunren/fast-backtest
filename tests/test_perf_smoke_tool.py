@@ -109,6 +109,40 @@ def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeyp
         shutil.rmtree(tmp_path, ignore_errors=True)
 
 
+def test_perf_smoke_quick_is_diagnostic_and_does_not_read_or_update_baseline(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    tmp_path = _temp_test_dir(tmp_path)
+    try:
+        monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
+        baseline_path = tmp_path / "missing-baseline.json"
+        seen: list[list[str]] = []
+
+        def _fake_run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float, int]:
+            _ = env
+            seen.append(cmd)
+            profile_path = Path(cmd[-1])
+            profile_path.parent.mkdir(parents=True, exist_ok=True)
+            profile_path.write_text(json.dumps({"elapsed_sec": 0.1}), encoding="utf-8")
+            return 0, 0.2, 1024
+
+        monkeypatch.setattr(perf_smoke, "_run", _fake_run)
+
+        rc = perf_smoke.main(["--quick", "--baseline", str(baseline_path)])
+
+        assert rc == 0
+        assert len(seen) == 1
+        assert not baseline_path.exists()
+        out_files = sorted((tmp_path / "output" / "tools" / "perf_smoke").glob("perf_smoke_*.json"))
+        payload = json.loads(out_files[-1].read_text(encoding="utf-8"))
+        assert payload["quick"] is True
+        assert payload["warmup_runs"] == 0
+        assert payload["repeat_runs"] == 1
+    finally:
+        shutil.rmtree(tmp_path, ignore_errors=True)
+
+
 def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch, tmp_path: Path) -> None:
     tmp_path = _temp_test_dir(tmp_path)
     try:

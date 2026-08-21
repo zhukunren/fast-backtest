@@ -8,6 +8,7 @@ Usage after a backtest run:
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -46,12 +47,21 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
         rec = {}
         for col in df.columns:
             val = row[col]
-            if pd.isna(val):
+            missing = pd.isna(val)
+            if isinstance(missing, bool) and missing:
                 rec[col] = None
             elif isinstance(val, (pd.Timestamp,)):
                 rec[col] = val.strftime("%Y-%m-%d")
             elif hasattr(val, "item"):
-                rec[col] = val.item()
+                scalar = val.item()
+                rec[col] = (
+                    None
+                    if isinstance(scalar, (int, float))
+                    and not math.isfinite(float(scalar))
+                    else scalar
+                )
+            elif isinstance(val, (int, float)) and not math.isfinite(float(val)):
+                rec[col] = None
             else:
                 rec[col] = val
         records.append(rec)
@@ -80,12 +90,23 @@ def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
         "dates": df["trade_date"].tolist(),
     }
 
-    if "sum_net_value" in df.columns:
-        nv = pd.to_numeric(df["sum_net_value"], errors="coerce").fillna(1.0)
-        data["net_value"] = [round(_safe_float(v), 6) for v in nv]
-        peak = nv.cummax().clip(lower=1.0)
-        dd = (nv - peak) / peak
-        data["drawdown"] = [round(_safe_float(v), 6) for v in dd]
+    # ``net_value`` is the required body of this artifact.  Returning a
+    # dates-only payload produces a generation that cannot pass the cache
+    # contract and hides the actual malformed result behind a publication
+    # failure, so reject it before materializing anything.
+    if "sum_net_value" not in df.columns:
+        return None
+
+    nv = pd.to_numeric(df["sum_net_value"], errors="coerce")
+    if nv.isna().any():
+        return None
+    nv_values = [float(value) for value in nv]
+    if any(not math.isfinite(value) or value <= 0 for value in nv_values):
+        return None
+    data["net_value"] = [round(value, 6) for value in nv_values]
+    peak = nv.cummax().clip(lower=1.0)
+    dd = (nv - peak) / peak
+    data["drawdown"] = [round(_safe_float(v), 6) for v in dd]
 
     if "utilization_rate" in df.columns:
         util = pd.to_numeric(df["utilization_rate"], errors="coerce").fillna(0.0)

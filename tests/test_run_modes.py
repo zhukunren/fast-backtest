@@ -33,7 +33,7 @@ from backtest.result import (
     RebalanceExecutionArtifacts,
     SinglePayload,
 )
-from core.exceptions import DataValidationError
+from core.exceptions import DataSourceError, DataValidationError
 from backtest.panel_native import ColumnStore
 from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
 from tests_support.run_result_factory import ledger_execution, vectorized_execution
@@ -81,6 +81,7 @@ def _make_cfg(
             symbol_type="stock",
             rebalance_frequency="monthly",
         ),
+        tushare=SimpleNamespace(exchange="SSE", token="test-token"),
         paths=SimpleNamespace(
             repo_root=tmp_path,
             signal_data=tmp_path / "signal_data",
@@ -530,6 +531,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
         normalize_weights=True,
         quote_store=quote_store,
         artifacts=TargetWeightDecisionArtifacts(target_weights={"510300.SH": 1.0}),
+        trade_days=trade_days,
     )
     equity_curve = pd.DataFrame(
         {
@@ -547,9 +549,12 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
     engine = _RecordingEngine(engine_id="fixed_rebalance", execution=execution)
 
     with patch(
+        "backtest.signal.inputs.get_trade_days",
+        return_value=list(trade_days),
+    ) as calendar_mock, patch(
         "backtest.fixed_rebalance_runner.build_target_weight_decision",
         return_value=decision,
-    ), patch(
+    ) as decision_mock, patch(
         "backtest.orchestration.runner.compose_engine",
         return_value=engine,
     ), patch(
@@ -573,6 +578,29 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
     assert result.request.signal_stock_count == 1
     assert engine.requests[0].decision is decision
     assert engine.requests[0].engine_spec.strategy_spec is None
+    assert calendar_mock.call_count == 1
+    assert decision_mock.call_args.kwargs["trade_days"] == list(trade_days)
+
+
+def test_fixed_rebalance_requires_tushare_calendar_before_quote_loading(tmp_path: Path) -> None:
+    cfg = _make_cfg(tmp_path, engine="fixed_rebalance")
+    cfg.tushare.token = ""
+
+    with patch(
+        "backtest.fixed_rebalance_runner.build_target_weight_decision",
+        side_effect=AssertionError("quote loading must not start without a calendar"),
+    ) as decision_mock:
+        with pytest.raises(DataSourceError, match="token 未配置"):
+            run_backtest(
+                "20240101",
+                "20240131",
+                cfg=cfg,
+                spec=None,
+                execution_policy=_make_policy(),
+                risk_cfg=_make_risk_policy(),
+            )
+
+    decision_mock.assert_not_called()
 
 
 def test_curve_plotting_receives_explicit_equity_curve(tmp_path: Path) -> None:

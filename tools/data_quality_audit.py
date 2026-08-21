@@ -42,7 +42,6 @@ def build_audit_command(*, target: str) -> list[str]:
             "-m",
             "pytest",
             "tests/test_local_source.py",
-            "tests/test_trade_calendar_local.py",
             "tests/test_thsindex_local_source.py",
             "-q",
         ]
@@ -51,7 +50,7 @@ def build_audit_command(*, target: str) -> list[str]:
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_trade_calendar_local.py",
+            "tests/test_trade_calendar_tushare.py",
             "tests/test_trade_calendar_offsets.py",
             "-q",
         ]

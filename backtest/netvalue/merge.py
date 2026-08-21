@@ -384,7 +384,9 @@ def _build_slot_broker_artifacts(
     raw_processed: dict[str, pd.DataFrame],
     risk_processed: dict[str, pd.DataFrame],
     accounting_results: dict[str, PositionAccountingResult],
+    quote_store,
 ) -> tuple[
+    pd.DataFrame | None,
     pd.DataFrame | None,
     pd.DataFrame | None,
     pd.DataFrame | None,
@@ -393,12 +395,13 @@ def _build_slot_broker_artifacts(
     dict[str, pd.DataFrame],
 ]:
     if not collect_ledger_artifacts and not build_risk_accounting:
-        return None, None, None, None, {}, {}
+        return None, None, None, None, None, {}, {}
     from ..slot_broker import (
         build_slot_broker_orders_and_fills,
         build_slot_broker_risk_orders,
     )
     from ..slot_broker_risk_fills import build_slot_broker_risk_fill_result
+    from .cash_quotes import build_cash_quote_resolver
 
     slot_orders = {
         name: result.orders_df
@@ -424,6 +427,7 @@ def _build_slot_broker_artifacts(
             for slot_id, frame in fills_df.groupby("slot_id", sort=False)
         }
     starting_order_index = (len(fills_df) + 1) if isinstance(fills_df, pd.DataFrame) else 1
+    quote_resolver = build_cash_quote_resolver(quote_store)
     risk_result = build_slot_broker_risk_fill_result(
         raw_processed_dfs=raw_processed,
         risk_processed_dfs=risk_processed,
@@ -434,6 +438,8 @@ def _build_slot_broker_artifacts(
         cost_cfg=cfg.transaction_cost,
         strategy_cost_cfg=cfg.transaction_cost,
         starting_order_index=starting_order_index,
+        trade_constraints=cfg.trade_constraints,
+        quote_resolver=quote_resolver,
     )
     no_cost_daily: dict[str, pd.DataFrame] = {}
     if build_risk_accounting:
@@ -448,10 +454,12 @@ def _build_slot_broker_artifacts(
             cost_cfg=None,
             strategy_cost_cfg=None,
             starting_order_index=starting_order_index,
+            trade_constraints=cfg.trade_constraints,
+            quote_resolver=quote_resolver,
         )
         no_cost_daily = no_cost_result.daily_accounting_by_slot
     if not collect_ledger_artifacts:
-        return None, None, None, None, risk_result.daily_accounting_by_slot, no_cost_daily
+        return None, None, None, None, None, risk_result.daily_accounting_by_slot, no_cost_daily
     if not isinstance(fills_df, pd.DataFrame):
         fills_df = pd.DataFrame()
     if not isinstance(orders_df, pd.DataFrame):
@@ -465,6 +473,7 @@ def _build_slot_broker_artifacts(
         fills_df,
         risk_orders_df,
         risk_fills_df,
+        risk_result.strategy_rejections_df,
         risk_result.daily_accounting_by_slot,
         no_cost_daily,
     )
@@ -730,6 +739,7 @@ def _build_merge_result(
     portfolio_fills_df: pd.DataFrame | None,
     risk_orders_df: pd.DataFrame | None,
     risk_fills_df: pd.DataFrame | None,
+    strategy_rejections_df: pd.DataFrame | None,
 ) -> NetValueMergeResult:
     return NetValueMergeResult(
         merged_df=merged_df,
@@ -743,6 +753,7 @@ def _build_merge_result(
         portfolio_fills_df=portfolio_fills_df,
         risk_orders_df=risk_orders_df,
         risk_fills_df=risk_fills_df,
+        strategy_rejections_df=strategy_rejections_df,
     )
 
 
@@ -795,6 +806,7 @@ def merge_net_value_result_from_trading_dfs(
         portfolio_fills_df,
         risk_orders_df,
         risk_fills_df,
+        strategy_rejections_df,
         risk_daily_by_slot,
         no_cost_risk_daily_by_slot,
     ) = _build_slot_broker_artifacts(
@@ -805,6 +817,7 @@ def merge_net_value_result_from_trading_dfs(
         raw_processed=raw_processed,
         risk_processed=processed,
         accounting_results=accounting_results,
+        quote_store=quote_store,
     )
     initial_slot_capital = _slot_initial_capital(cfg, spec=spec)
     if build_risk_accounting:
@@ -846,6 +859,7 @@ def merge_net_value_result_from_trading_dfs(
         portfolio_fills_df=portfolio_fills_df,
         risk_orders_df=risk_orders_df,
         risk_fills_df=risk_fills_df,
+        strategy_rejections_df=strategy_rejections_df,
     )
 
 

@@ -368,12 +368,6 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
 
 
 def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    def _sort_metric(value: Any) -> float:
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return float("-inf")
-
     status_order = {
         "completed": 0,
         "no_signal": 1,

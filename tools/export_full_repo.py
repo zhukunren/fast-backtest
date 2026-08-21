@@ -1,8 +1,9 @@
 """Export a curated, installable V1 full-workspace public repository.
 
-This exporter reads only tracked workspace files, applies an explicit allow/deny policy,
-and writes a standalone candidate under the disposable workspace root.  It deliberately does not
-rewrite Git history or remove files from the internal checkout.
+This exporter reads committed workspace content from ``HEAD``, applies an explicit
+allow/deny policy, and writes a standalone candidate under the disposable workspace
+root. It deliberately does not rewrite Git history or remove files from the internal
+checkout.
 """
 from __future__ import annotations
 
@@ -171,32 +172,44 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
         shutil.rmtree(target)
     target.mkdir(parents=True, exist_ok=True)
 
-    tracked = _tracked_paths()
-    if tracked is None:
+    committed = _committed_paths()
+    if committed is None:
         failures.append("full public export requires a Git checkout")
         return failures
 
-    tracked_set = set(tracked)
+    committed_set = set(committed)
     copied: list[str] = []
     untracked_release_inputs: list[str] = []
-    for relative in sorted(tracked_set | EXTRA_FILES, key=str.casefold):
+    for relative in sorted(committed_set | EXTRA_FILES, key=str.casefold):
         if not _include(relative):
             continue
-        source = ROOT / relative
-        if not source.is_file():
-            continue
-        if relative not in tracked_set:
-            untracked_release_inputs.append(relative)
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
+        if relative in committed_set:
+            contents = _committed_file_bytes(relative)
+            if contents is None:
+                failures.append(f"cannot read committed exporter source: {relative}")
+                continue
+            destination.write_bytes(contents)
+        else:
+            source = ROOT / relative
+            if not source.is_file():
+                continue
+            untracked_release_inputs.append(relative)
+            shutil.copy2(source, destination)
         copied.append(relative)
 
-    _copy_text(ROOT / "docs" / "full" / "public_release.md", target / "docs" / "full" / "public_release.md", failures)
-    _copy_text(ROOT / "docs" / "full" / "public_readme.md", target / "README.md", failures)
-    _copy_text(
-        ROOT / "config" / "config.example.ini",
+    _copy_release_text(
+        "docs/full/public_release.md",
+        target / "docs" / "full" / "public_release.md",
+        committed_set,
+        failures,
+    )
+    _copy_release_text("docs/full/public_readme.md", target / "README.md", committed_set, failures)
+    _copy_release_text(
+        "config/config.example.ini",
         target / "config" / "config.ini",
+        committed_set,
         failures,
     )
     _write_public_config(target, failures)
@@ -296,10 +309,10 @@ def _include(relative: str) -> bool:
     return any(normalized == root or normalized.startswith(f"{root}/") for root in SOURCE_ROOTS)
 
 
-def _tracked_paths() -> list[str] | None:
+def _committed_paths() -> list[str] | None:
     try:
         completed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached"],
+            ["git", "ls-tree", "-r", "-z", "--name-only", "HEAD"],
             cwd=ROOT,
             capture_output=True,
             check=True,
@@ -312,12 +325,42 @@ def _tracked_paths() -> list[str] | None:
     )
 
 
-def _copy_text(source: Path, destination: Path, failures: list[str]) -> None:
-    if not source.is_file():
-        failures.append(f"missing exporter source: {source.relative_to(ROOT)}")
+def _committed_file_bytes(relative: str) -> bytes | None:
+    try:
+        return subprocess.run(
+            ["git", "show", f"HEAD:{relative}"],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _copy_release_text(
+    relative: str,
+    destination: Path,
+    committed_set: set[str],
+    failures: list[str],
+) -> None:
+    if relative in committed_set:
+        contents = _committed_file_bytes(relative)
+        if contents is None:
+            failures.append(f"cannot read committed exporter source: {relative}")
+            return
+    else:
+        source = ROOT / relative
+        if not source.is_file():
+            failures.append(f"missing exporter source: {relative}")
+            return
+        contents = source.read_bytes()
+    try:
+        text = contents.decode("utf-8")
+    except UnicodeDecodeError:
+        failures.append(f"exporter source is not UTF-8 text: {relative}")
         return
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    destination.write_text(text, encoding="utf-8", newline="\n")
 
 
 def _write_public_config(target: Path, failures: list[str]) -> None:

@@ -65,6 +65,28 @@ def _limit_price(prev_close: float, pct: float, *, side: str) -> float:
     return limit_price(prev_close, pct, side=side)
 
 
+def _finite_positive_at(values: object, idx: int) -> float:
+    if values is None or idx < 0:
+        return math.nan
+    try:
+        value = float(values[idx])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return math.nan
+    return value if math.isfinite(value) and value > FLOAT_TOLERANCE else math.nan
+
+
+def _execution_previous_close(
+    meta: dict,
+    *,
+    execution_idx: int,
+    fallback_idx: int,
+) -> float:
+    supplied = _finite_positive_at(meta.get("pre_close"), execution_idx)
+    if math.isfinite(supplied):
+        return supplied
+    return _finite_positive_at(meta.get("close"), fallback_idx)
+
+
 
 def is_limit_locked(
     *,
@@ -180,6 +202,11 @@ class HardRuleConstraint(BaseTradeConstraint):
         high_price = meta["high"][exec_idx]
         low_price = meta["low"][exec_idx]
         close_price = meta["close"][exec_idx]
+        prev_close = _execution_previous_close(
+            meta,
+            execution_idx=exec_idx,
+            fallback_idx=prev_idx,
+        )
 
         if not (
             math.isfinite(open_price)
@@ -201,7 +228,6 @@ class HardRuleConstraint(BaseTradeConstraint):
 
         # 3. 涨跌停检查
         if getattr(cons_cfg, "enable_limit", True):
-            prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else math.nan
             if math.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
                 limit_up = limit_price(prev_close, meta.get("limit_up_pct", 0.1), side="up")
                 if low_price >= limit_up - FLOAT_TOLERANCE and close_price >= limit_up - FLOAT_TOLERANCE:
@@ -263,6 +289,16 @@ def is_tradable(
 
     try:
         prev_close = _get(bar_today, "close")
+        try:
+            supplied_pre_close = _get(bar_next, "pre_close")
+        except Exception:
+            supplied_pre_close = None
+        try:
+            supplied_pre_close = float(supplied_pre_close)
+        except (TypeError, ValueError):
+            supplied_pre_close = math.nan
+        if math.isfinite(supplied_pre_close) and supplied_pre_close > FLOAT_TOLERANCE:
+            prev_close = supplied_pre_close
         open_price = _get(bar_next, "open")
         high_price = _get(bar_next, "high")
         low_price = _get(bar_next, "low")

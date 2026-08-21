@@ -1,4 +1,5 @@
 """Performance-sensitive cash execution for slot-like net-value engines."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +13,33 @@ from trading.lot_rules import normalize_buy_qty
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage
 from .cost_helpers import _calc_order_costs, _max_affordable_buy_qty, _require_portfolio_fraction
+from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
+
+
+def last_valid_mark_price(
+    open_arr: np.ndarray,
+    close_arr: np.ndarray,
+) -> float | None:
+    marks = build_last_valid_mark_prices(open_arr, close_arr)
+    if len(marks) == 0:
+        return None
+    price = marks[-1]
+    return float(price) if is_valid_quote_price(price) else None
+
+
+def _execution_price(
+    raw_price: object,
+    *,
+    side: str,
+    slippage_bps: object,
+) -> float | None:
+    if not is_valid_quote_price(raw_price):
+        return None
+    try:
+        price = apply_slippage(float(raw_price), side, slippage_bps)
+    except (ArithmeticError, TypeError, ValueError, OverflowError):
+        return None
+    return float(price) if is_valid_quote_price(price) else None
 
 
 def _resolve_text(values: np.ndarray | None, idx: int) -> str:
@@ -152,11 +180,20 @@ class _CashExecutionContext:
 
 
 def _previous_close(ctx: _CashExecutionContext, idx: int) -> float | None:
-    value = ctx.prev_close_arr[idx]
-    return None if isinstance(value, float) and np.isnan(value) else value
+    try:
+        value = float(ctx.prev_close_arr[idx])
+    except (IndexError, TypeError, ValueError):
+        return None
+    return value if np.isfinite(value) and value > FLOAT_TOLERANCE else None
 
 
 def _buy_budget(ctx: _CashExecutionContext, *, cash: float, shares: int, close_price: float) -> float:
+    if not np.isfinite(cash) or cash <= 0:
+        return 0.0
+    if shares > 0 and not is_valid_quote_price(close_price):
+        return 0.0
+    if shares <= 0:
+        close_price = 0.0
     equity = cash + shares * close_price
     invested = shares * close_price
     remaining_target = max(equity * ctx.max_gross_exposure - invested, 0.0)
@@ -168,7 +205,7 @@ def _buy_budget(ctx: _CashExecutionContext, *, cash: float, shares: int, close_p
 
 
 def _buy_qty(ctx: _CashExecutionContext, *, code: str | None, budget: float, price: float) -> int:
-    if budget <= 0 or price <= 0:
+    if not np.isfinite(budget) or budget <= 0 or not is_valid_quote_price(price):
         return 0
     return normalize_buy_qty(code, int(budget // price), lot_size=ctx.lot_size)
 
@@ -248,7 +285,25 @@ def _execute_buy(
 ) -> tuple[float, int, float, float, str | None, bool]:
     price_type = "close" if ctx.buy_timing == "signal_close" else "open"
     raw_price = ctx.close_arr[idx] if ctx.buy_timing == "signal_close" else ctx.open_arr[idx]
-    exec_price = apply_slippage(raw_price, "buy", ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
+    exec_price = _execution_price(
+        raw_price,
+        side="buy",
+        slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0,
+    )
+    if exec_price is None:
+        _skip_order(
+            ctx,
+            idx=idx,
+            side="buy",
+            qty=0,
+            price=raw_price,
+            reason="invalid_price",
+            cash=cash,
+            shares=shares,
+            price_type=price_type,
+        )
+        return cash, shares, cycle_buy_cash, cycle_sell_cash, active_stock_code, False
+
     budget = _buy_budget(ctx, cash=cash, shares=shares, close_price=ctx.close_arr[idx])
     requested_qty = _buy_qty(ctx, code=stock_code, budget=budget, price=exec_price)
     rejection = _is_untradable(
@@ -436,6 +491,25 @@ def _execute_sell(
 ) -> tuple[float, int, bool, str, str | None, float, float]:
     price_type = pending_sell_price_type if pending_sell else ctx.default_sell_price_type
     raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
+    exec_price = _execution_price(
+        raw_price,
+        side="sell",
+        slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0,
+    )
+    if exec_price is None:
+        _skip_order(
+            ctx,
+            idx=idx,
+            side="sell",
+            qty=shares,
+            price=raw_price,
+            reason="invalid_price",
+            cash=cash,
+            shares=shares,
+            price_type=price_type,
+        )
+        return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
+
     rejection = _is_untradable(
         ctx,
         idx=idx,
@@ -457,7 +531,6 @@ def _execute_sell(
         )
         return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
 
-    exec_price = apply_slippage(raw_price, "sell", ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     requested_qty = int(shares)
     qty = shares
     if ctx.cons.enable_volume_limit and ctx.vol_arr is not None:
@@ -568,7 +641,25 @@ def _force_window_close(
 ) -> tuple[float, int]:
     idx = len(ctx.close_arr) - 1
     raw_price = ctx.close_arr[idx]
-    exec_price = apply_slippage(raw_price, "sell", ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
+    exec_price = _execution_price(
+        raw_price,
+        side="sell",
+        slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0,
+    )
+    if exec_price is None:
+        _skip_order(
+            ctx,
+            idx=idx,
+            side="sell",
+            qty=shares,
+            price=raw_price,
+            reason="invalid_price",
+            cash=cash,
+            shares=shares,
+            price_type="close",
+        )
+        return cash, shares
+
     qty = shares
     cash_before = cash
     shares_before = shares
@@ -661,12 +752,19 @@ def _build_context(
     max_single_position_ratio: float | None,
     fill_events: list[dict[str, object]],
     order_events: list[dict[str, object]],
+    pre_close_arr: np.ndarray | None = None,
 ) -> _CashExecutionContext:
     prev_close_arr = np.empty(len(close_arr), dtype="float64")
     if len(close_arr) > 0:
-        prev_close_arr[0] = 0.0
+        prev_close_arr[0] = np.nan
     if len(close_arr) > 1:
         prev_close_arr[1:] = close_arr[:-1]
+    if pre_close_arr is not None:
+        supplied = np.asarray(pre_close_arr, dtype="float64")
+        if len(supplied) != len(close_arr):
+            raise ValueError("pre_close_arr and close_arr must have the same length")
+        valid_supplied = np.isfinite(supplied) & (supplied > FLOAT_TOLERANCE)
+        prev_close_arr[valid_supplied] = supplied[valid_supplied]
     return _CashExecutionContext(
         open_arr=open_arr,
         high_arr=high_arr,
@@ -694,9 +792,7 @@ def _build_context(
             getattr(cfg.portfolio, "max_gross_exposure", 1.0),
             name="portfolio.max_gross_exposure",
         ),
-        single_position_cap_ratio=(
-            None if max_single_position_ratio is None else float(max_single_position_ratio)
-        ),
+        single_position_cap_ratio=(None if max_single_position_ratio is None else float(max_single_position_ratio)),
         cons=cons,
         cfg=cfg,
         tc=tc,

@@ -24,16 +24,18 @@ npm run build
 cd ..\..
 ```
 
-Run the offline path first:
+Configure TuShare, then run the local-price curve smoke first:
 
 ```powershell
+$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 python main.py
 python -m web
 ```
 
-The Web service defaults to `http://127.0.0.1:5000`. The offline path uses
-synthetic fixtures and does not require a database or vendor token.
+The Web service defaults to `http://127.0.0.1:5000`. The local fixture uses
+synthetic price data and does not require a database, but curve/assess execution
+still requires a configured TuShare calendar token.
 
 ## Market data
 
@@ -47,13 +49,11 @@ Keep credentials outside Git:
 ```powershell
 $env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
-$env:TUSHARE_HTTP_URL = "https://your-approved-endpoint/"
 ```
 
-The Python data adapter defaults to the configured public relay and accepts
-`TUSHARE_HTTP_URL` as an override for a deployment-owned endpoint. Verify the
-relay's availability and terms before use. Never publish a working personal
-token in source, examples, fixtures, logs, or release artifacts.
+The Python data adapter uses the official TuShare service through the SDK.
+Never publish a working personal token in source, examples, fixtures, logs, or
+release artifacts.
 
 ## Web security
 

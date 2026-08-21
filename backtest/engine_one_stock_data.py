@@ -85,7 +85,11 @@ def _check_trade_calendar(
                     f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
                 )
     except Exception as exc:
+        # This check establishes the runtime trading-day axis.  Continuing
+        # without it can silently validate a price series against the wrong
+        # calendar, so retain the diagnostic but fail the run.
         log_info(f"[CALENDAR_GAP] stock={stock_code} check_failed={exc}")
+        raise
 
 
 def _resolve_trade_calendar_warn_ratio(cfg) -> float:

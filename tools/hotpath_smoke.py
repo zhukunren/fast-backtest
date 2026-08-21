@@ -307,6 +307,11 @@ def _parse_cases(raw: str) -> tuple[str, ...]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="运行本地核心 hot-path smoke timing。")
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="快速诊断：运行两个轻量 case，不读取或更新 canonical baseline。",
+    )
     parser.add_argument("--case", default="all", help="逗号分隔 case；默认 all。")
     parser.add_argument("--rows", type=int, default=DEFAULT_ROWS, help="生成的本地价格行数。")
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT, help="每个 case 的正式批量样本数。")
@@ -326,18 +331,43 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _enforce_max_ms(payload: dict[str, object], max_ms: float) -> bool:
+    if max_ms <= 0:
+        return True
+    slow = {
+        name: result
+        for name, result in payload["cases"].items()
+        if isinstance(result, dict) and float(result.get("elapsed_ms") or 0.0) > max_ms
+    }
+    if slow:
+        print(f"[FAIL] hotpath case exceeded max_ms={max_ms}: {sorted(slow)}")
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.quick and args.update_baseline:
+        print("[FAIL] --quick cannot update the canonical hotpath baseline")
+        return 2
     tolerance_pct = float(args.tolerance_pct)
     if not math.isfinite(tolerance_pct) or tolerance_pct < 0:
         print("[FAIL] hotpath tolerance_pct must be finite and non-negative")
         return 2
-    selected_cases = _parse_cases(args.case)
-    rows = int(args.rows)
-    repeat = int(args.repeat)
-    benchmark_rounds = int(args.rounds)
-    warmup = int(args.warmup)
-    min_sample_ms = float(args.min_sample_ms)
+    if args.quick:
+        selected_cases = ("price_normalize", "price_slice")
+        rows = 500
+        repeat = 1
+        benchmark_rounds = 1
+        warmup = 0
+        min_sample_ms = 1.0
+    else:
+        selected_cases = _parse_cases(args.case)
+        rows = int(args.rows)
+        repeat = int(args.repeat)
+        benchmark_rounds = int(args.rounds)
+        warmup = int(args.warmup)
+        min_sample_ms = float(args.min_sample_ms)
     if (
         rows <= 0
         or repeat <= 0
@@ -382,6 +412,13 @@ def main(argv: list[str] | None = None) -> int:
         _write_json(out_path, payload)
     print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
 
+    max_ms = float(args.max_ms or 0.0)
+    if args.quick:
+        if not _enforce_max_ms(payload, max_ms):
+            return 1
+        print("[OK] quick diagnostic completed; canonical hotpath baseline was not read or updated")
+        return 0
+
     if args.update_baseline:
         _write_json(baseline_path, payload)
         print(f"[OK] hotpath baseline updated: {baseline_path}")
@@ -405,16 +442,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"[OK] hotpath within tolerance: tol={tolerance_pct:.1f}% status={comparison['status']}")
 
-    max_ms = float(args.max_ms or 0.0)
-    if max_ms > 0:
-        slow = {
-            name: result
-            for name, result in payload["cases"].items()
-            if isinstance(result, dict) and float(result.get("elapsed_ms") or 0.0) > max_ms
-        }
-        if slow:
-            print(f"[FAIL] hotpath case exceeded max_ms={max_ms}: {sorted(slow)}")
-            return 1
+    if not _enforce_max_ms(payload, max_ms):
+        return 1
     return 0
 
 

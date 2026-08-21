@@ -278,12 +278,11 @@ function openBacktestDialog(target?: StrategyLibraryItem | StrategyLibraryItem[]
   if (!targets.length) return
   runTargets.value = targets
   const item = targets.length === 1 ? targets[0] : undefined
-  const useActualWindow = item?.cache_date_source === 'override'
   runStartDate.value = item
-    ? normalizeDateInput(useActualWindow ? item.cache_actual_start_time : item.start_time)
+    ? normalizeDateInput(item.start_time)
     : ''
   runEndDate.value = item
-    ? normalizeDateInput(useActualWindow ? item.cache_actual_end_time : item.end_time)
+    ? normalizeDateInput(item.end_time)
     : ''
   dialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   runDialogError.value = ''

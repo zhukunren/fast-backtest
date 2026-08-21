@@ -41,8 +41,6 @@ os.environ["DATA_MANIFEST_WRITE"] = "0"
 
 import config.app_config as app_config_module
 from config import get_config
-from data import compute_trade_date_offset
-from backtest.engine_batch import resolve_backtest_stock_codes
 from backtest.engines import ENGINE_REGISTRY
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
@@ -107,11 +105,6 @@ class StrategyResult:
     timed_out: bool = False
     exit_code: Optional[int] = None
     checkpoint_path: Optional[Path] = None
-
-
-@dataclass(frozen=True)
-class BatchSessionPlan:
-    stock_code_list: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -388,32 +381,6 @@ def _resolve_cli_path(path: str | Path) -> Path:
     if repo_candidate.exists() or _looks_repo_relative(candidate):
         return repo_candidate
     return candidate
-
-
-def _resolve_preload_window(cfg) -> tuple[str, str]:
-    start_time = str(cfg.backtest.start_time)
-    end_time = str(cfg.backtest.end_time)
-    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
-    if offset_days <= 0:
-        return start_time, end_time
-    start_time_read, end_time_read = compute_trade_date_offset(
-        start_time,
-        end_time,
-        offset_days,
-        cfg=cfg,
-        exchange=cfg.tushare.exchange,
-        cal_start=cfg.tushare.trade_cal_start,
-        cal_end=cfg.tushare.trade_cal_end,
-        allow_clamp=True,
-        stock_code="ALL",
-        offset_clamp_log=False,
-    )
-    return start_time_read, end_time_read
-
-
-def _build_batch_session_plan(cfg, *, target_count: int) -> BatchSessionPlan:
-    stock_code_list = tuple(resolve_backtest_stock_codes(cfg=cfg))
-    return BatchSessionPlan(stock_code_list=stock_code_list)
 
 
 @contextmanager

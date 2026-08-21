@@ -52,18 +52,7 @@ def _assert_allclose(a: np.ndarray, b: np.ndarray, name: str) -> None:
         raise AssertionError(f"{name} mismatch: {a} vs {b}")
 
 
-def main() -> None:
-    if not getattr(nvp, "_NUMBA_AVAILABLE", False):
-        print("[SKIP] numba not available")
-        return
-
-    df = _make_df()
-    cfg = get_config()
-    policy = type("Policy", (), {"sell_timing": "signal_close", "allow_intraday": False})()
-
-    out_py = add_position_and_returns_close(df, execution_policy=policy, apply_costs=False, cfg=cfg)
-    out_jit = add_position_and_returns_close_jit(df, allow_intraday=False)
-
+def _assert_matching_outputs(out_py: pd.DataFrame, out_jit: pd.DataFrame) -> None:
     if len(out_py) != len(out_jit):
         raise AssertionError(f"length mismatch: {len(out_py)} vs {len(out_jit)}")
 
@@ -79,12 +68,78 @@ def main() -> None:
     if dir_py != dir_jit:
         raise AssertionError(f"direction mismatch: {dir_py} vs {dir_jit}")
 
-    print("[OK] net_value_positions_close_jit")
+
+def test_net_value_positions_close_jit_matches_python_when_numba_available() -> None:
+    runtime = nvp.create_net_value_runtime()
+    if nvp._get_close_return_jit(runtime=runtime) is None:
+        pytest.skip("numba unavailable")
+
+    cfg = get_config()
+    policy = type("Policy", (), {"sell_timing": "signal_close", "allow_intraday": False})()
+    out_py = add_position_and_returns_close(
+        _make_df(),
+        execution_policy=policy,
+        apply_costs=False,
+        cfg=cfg,
+    )
+    out_jit = add_position_and_returns_close_jit(_make_df(), allow_intraday=False, runtime=runtime)
+
+    _assert_matching_outputs(out_py, out_jit)
 
 
-def test_net_value_positions_close_jit():
-    main()
+def test_net_value_positions_close_jit_invokes_dedicated_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]] = []
+
+    def compiled(
+        open_arr: np.ndarray,
+        close_arr: np.ndarray,
+        entry_arr: np.ndarray,
+        exit_arr: np.ndarray,
+        allow_intraday: bool,
+    ):
+        calls.append((open_arr, close_arr, entry_arr, exit_arr, allow_intraday))
+        n = len(open_arr)
+        return (
+            np.full(n, 7, dtype=np.int8),
+            np.full(n, 11.0, dtype="float64"),
+            np.full(n, 12.0, dtype="float64"),
+            np.full(n, 0.01, dtype="float64"),
+            np.full(n, 0.02, dtype="float64"),
+            np.linspace(1.01, 1.01 + 0.01 * (n - 1), n),
+        )
+
+    monkeypatch.setattr(nvp, "_get_close_return_jit", lambda *, runtime=None: compiled)
+
+    out = add_position_and_returns_close_jit(_make_df(), allow_intraday=False)
+
+    assert len(calls) == 1
+    _, _, entry_arr, exit_arr, allow_intraday = calls[0]
+    assert entry_arr.tolist() == [False, True, False, False, True, False, False]
+    assert exit_arr.tolist() == [False, False, True, False, False, True, False]
+    assert not allow_intraday
+    assert out["position"].tolist() == [7] * len(out)
+    assert out["daily_return"].tolist() == pytest.approx([0.01] * len(out))
+    assert out["net_value"].tolist() == pytest.approx(np.linspace(1.01, 1.07, len(out)).tolist())
 
 
-if __name__ == "__main__":
-    main()
+def test_net_value_positions_close_jit_uses_python_path_for_pending_open_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def compiled(*_args, **_kwargs):
+        raise AssertionError("pending open exits must not use the close-only JIT kernel")
+
+    monkeypatch.setattr(nvp, "_get_close_return_jit", lambda *, runtime=None: compiled)
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.date_range("2024-01-01", periods=4, freq="D"),
+            "open": [10.0, 10.0, 11.0, 13.0],
+            "close": [10.0, 10.0, 0.0, 12.0],
+            "direction": [DIRECTION_BUY, "", DIRECTION_SELL, ""],
+        }
+    )
+
+    out = add_position_and_returns_close_jit(frame, allow_intraday=False)
+
+    assert out["position"].tolist() == [0, 1, 1, 0]
+    assert pd.isna(out["sell_price"].iloc[2])
+    assert out["sell_price"].iloc[3] == pytest.approx(13.0)

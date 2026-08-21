@@ -52,10 +52,16 @@ def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
         errors.append("fixed_rebalance.rebalance_frequency invalid.")
     if frequency in {"custom", "fixed_dates", "dates"} and not custom_dates:
         errors.append("fixed_rebalance.rebalance_dates is required for custom fixed rebalance dates.")
-    for field_name in ("buy_price_col", "sell_price_col", "mark_price_col"):
+    for field_name in ("buy_price_col", "sell_price_col"):
         price_col = str(getattr(fixed, field_name, "") or "").strip().lower()
-        if price_col not in {"open", "high", "low", "close"}:
-            errors.append(f"fixed_rebalance.{field_name} invalid: expected open/high/low/close.")
+        if price_col not in {"open", "close"}:
+            errors.append(
+                f"fixed_rebalance.{field_name} invalid: expected open/close; "
+                "high/low do not define a causal execution phase."
+            )
+    mark_price_col = str(getattr(fixed, "mark_price_col", "") or "").strip().lower()
+    if mark_price_col not in {"open", "high", "low", "close"}:
+        errors.append("fixed_rebalance.mark_price_col invalid: expected open/high/low/close.")
 
 
 def _validate_portfolio_config(
@@ -156,8 +162,12 @@ def _validate_backtest_dates(cfg, errors: List[str]) -> None:
 
 
 def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> None:
-    if not cfg.tushare.token:
-        warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
+    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
+    if not token:
+        errors.append(
+            "tushare.token is required for runtime execution; "
+            "the official trade calendar has no local fallback."
+        )
 
     if cfg.run.plot_net_value:
         try:
@@ -228,14 +238,15 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
             errors.append(
                 f"run.signal_available_at invalid: {signal_available_at!r} (expected {expected})"
             )
-        elif (
-            str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower() == "signal_close"
-            and signal_available_at != "before_close"
-        ):
-            errors.append(
-                "exec_buy_timing=signal_close requires run.signal_available_at=before_close; "
-                "after-close signals must use exec_buy_timing=next_open to avoid lookahead."
-            )
+        elif signal_available_at != "before_close":
+            buy_timing = str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower()
+            sell_timing = str(getattr(cfg.run, "exec_sell_timing", "")).strip().lower()
+            if buy_timing == "signal_close" or sell_timing == "signal_close":
+                errors.append(
+                    "exec_buy_timing/exec_sell_timing=signal_close requires "
+                    "run.signal_available_at=before_close; after-close signals must use "
+                    "next_open on both sides to avoid lookahead."
+                )
     except Exception as e:
         errors.append(f"invalid execution policy: {e}")
 

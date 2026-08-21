@@ -93,12 +93,12 @@ def test_panel_native_broker_financial_parity_truth_table(tmp_path: Path) -> Non
     expected_fills = pd.DataFrame(
         {
             "trade_date": ["2024-01-03", "2024-01-03", "2024-01-08", "2024-01-08"],
-            "stock_code": ["BBB.SZ", "CCC.SZ", "CCC.SZ", "BBB.SZ"],
+            "stock_code": ["BBB.SZ", "CCC.SZ", "BBB.SZ", "CCC.SZ"],
             "side": ["buy", "buy", "sell", "sell"],
-            "qty": [50, 49, 49, 50],
-            "price": [10.0, 10.0, 12.0, 8.0],
-            "commission": [5.0, 4.9, 5.88, 4.0],
-            "stamp_tax": [0.0, 0.0, 11.76, 8.0],
+            "qty": [50, 49, 50, 49],
+            "price": [10.0, 10.0, 8.0, 12.0],
+            "commission": [5.0, 4.9, 4.0, 5.88],
+            "stamp_tax": [0.0, 0.0, 8.0, 11.76],
             "note": ["", "", "", ""],
         }
     )

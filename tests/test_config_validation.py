@@ -89,7 +89,7 @@ def main():
     _assert_contains(errors, "trade_constraints limit pct must be non-negative")
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
 
-    _assert_contains(warnings, "tushare.token is empty")
+    _assert_contains(errors, "tushare.token is required for runtime execution")
     _assert_contains(warnings, "mysql.driver contains whitespace")
     _assert_contains(warnings, "trade_constraints max_participation_rate")
 
@@ -100,6 +100,19 @@ def test_validate_config_rejects_candidate_factor_below_one():
     cfg = _make_cfg()
     errors, _warnings = validate_config(cfg)
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
+
+
+@pytest.mark.parametrize("check_trade_calendar", [False, True])
+def test_validate_config_requires_tushare_token_regardless_of_calendar_check(
+    check_trade_calendar: bool,
+) -> None:
+    cfg = _make_cfg()
+    cfg.run.check_trade_calendar = check_trade_calendar
+
+    errors, warnings = validate_config(cfg)
+
+    _assert_contains(errors, "tushare.token is required for runtime execution")
+    assert not any("tushare.token is empty" in str(item) for item in warnings)
 
 
 def test_validate_config_rejects_invalid_portfolio_caps():
@@ -239,6 +252,28 @@ def test_validate_config_rejects_fixed_rebalance_without_weights():
     _assert_contains(errors, "fixed_rebalance.target_weights is required")
 
 
+@pytest.mark.parametrize("field_name", ["buy_price_col", "sell_price_col"])
+def test_validate_config_rejects_noncausal_fixed_rebalance_execution_columns(
+    field_name: str,
+) -> None:
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "fixed_rebalance"
+    cfg.fixed_rebalance = SimpleNamespace(
+        target_weights='{"159919.SZ": 1.0}',
+        symbol_type="etf",
+        rebalance_frequency="month_start",
+        rebalance_dates="",
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+    )
+    setattr(cfg.fixed_rebalance, field_name, "high")
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, f"fixed_rebalance.{field_name} invalid: expected open/close")
+
+
 def test_validate_config_warns_on_force_close_mode_force():
     cfg = _make_cfg()
     cfg.portfolio.engine = "broker"
@@ -265,7 +300,7 @@ def test_validate_config_rejects_signal_close_buy_for_after_close_signal():
 
     errors, _warnings = validate_config(cfg)
 
-    _assert_contains(errors, "exec_buy_timing=signal_close requires run.signal_available_at=before_close")
+    _assert_contains(errors, "exec_buy_timing/exec_sell_timing=signal_close requires")
 
 
 def test_validate_config_accepts_signal_close_buy_for_before_close_signal():
@@ -276,7 +311,19 @@ def test_validate_config_accepts_signal_close_buy_for_before_close_signal():
 
     errors, _warnings = validate_config(cfg)
 
-    assert not any("exec_buy_timing=signal_close requires" in str(item) for item in errors)
+    assert not any("exec_buy_timing/exec_sell_timing=signal_close requires" in str(item) for item in errors)
+
+
+def test_validate_config_rejects_signal_close_sell_for_after_close_signal():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "next_open"
+    cfg.run.exec_sell_timing = "signal_close"
+    cfg.run.signal_available_at = "after_close"
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "exec_buy_timing/exec_sell_timing=signal_close requires")
 
 
 def test_validate_config_rejects_invalid_signal_available_at():

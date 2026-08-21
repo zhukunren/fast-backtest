@@ -34,6 +34,21 @@ class TradePlan:
     signal_row: int = -1
     entry_row: int = -1
     exit_row: int = -1
+    priority: int = 10**9
+
+
+@dataclass(frozen=True, slots=True)
+class EntryRetryIntent:
+    """A later signal that may replace an unfilled entry in the same cycle."""
+
+    stock_code: str
+    signal_date: pd.Timestamp
+    entry_date: pd.Timestamp
+    entry_price_type: str
+    signal_row: int
+    entry_row: int
+    cycle_signal_row: int
+    priority: int
 
 
 def ordered_selection_rows(
@@ -185,6 +200,7 @@ def build_trade_plan(
                     signal_row=signal_row,
                     entry_row=stock_start + int(window.entry_idx),
                     exit_row=stock_start + int(window.exit_idx),
+                    priority=rank_by_row.get(signal_row, 10**9),
                 )
             )
 
@@ -198,4 +214,115 @@ def build_trade_plan(
     return plans
 
 
-__all__ = ["TradePlan", "build_trade_plan", "ordered_selection_rows"]
+def build_entry_retry_intents(
+    selection: SelectionBatch,
+    quotes: QuoteStore,
+    *,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
+    execution_policy=None,
+    cfg=None,
+    include_candidates: bool = True,
+) -> list[EntryRetryIntent]:
+    """Return suppressed same-cycle buy signals as conditional broker intents.
+
+    The state machine intentionally emits one entry per uninterrupted signal
+    cycle. Broker fills are not known when that static plan is built, though.
+    A later raw buy becomes eligible only when the cycle's earlier entry never
+    filled; the runner enforces that condition against its real ledger.
+    """
+    if cfg is None:
+        raise ConfigurationError("build_entry_retry_intents 需要显式传入 cfg。")
+    if execution_policy is None:
+        raise ConfigurationError("build_entry_retry_intents 需要显式传入 execution_policy。")
+    semantics = resolve_execution_semantics(execution_policy)
+    signal_rows, trade_days_idx, _, _ = ordered_selection_rows(
+        selection,
+        quotes,
+        trade_days=trade_days,
+        buy_timing=semantics.buy_timing,
+        include_candidates=include_candidates,
+    )
+    if not len(signal_rows):
+        return []
+
+    window_end = np.datetime64(pd.Timestamp(trade_days_idx[-1]).normalize(), "ns")
+    rank_by_row = {int(row): rank for rank, row in enumerate(signal_rows.tolist())}
+    signal_mask = np.zeros(quotes.index.row_count, dtype=bool)
+    signal_mask[signal_rows] = True
+    stock_ids = np.unique(quotes.index.stock_id_by_row[signal_rows])
+    intents: list[EntryRetryIntent] = []
+
+    for stock_id in stock_ids:
+        stock_id_int = int(stock_id)
+        code = quotes.stock_codes[stock_id_int]
+        stock_slice = quotes.index.stock_slice(stock_id_int)
+        stock_start = int(stock_slice.start or 0)
+        dates_all = quotes.index.trade_dates[stock_slice]
+        stop = int(np.searchsorted(dates_all, window_end, side="right"))
+        if stop <= 0:
+            continue
+        dates = dates_all[:stop]
+        buy_raw = signal_mask[stock_slice][:stop]
+        sell_raw = selection.final_sell[stock_slice][:stop]
+        buy_trade, _sell_trade = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=None,
+            stock_code=code,
+            print_on_shift=False,
+            shift_t1_sell=semantics.shift_t1_sell,
+            allow_terminal_buy=semantics.allow_terminal_buy,
+            cfg=cfg,
+        )
+        cycle_signal_pos: int | None = None
+        date_series = pd.Series(pd.DatetimeIndex(dates), copy=False)
+        last_idx = len(dates) - 1
+
+        for pos in range(len(dates)):
+            if buy_trade[pos]:
+                cycle_signal_pos = pos
+                continue
+            if cycle_signal_pos is None:
+                continue
+            # A sale signal ends the static cycle even when its actual sell is
+            # T+1-shifted. Its same-bar buy signal was intentionally suppressed.
+            if sell_raw[pos]:
+                cycle_signal_pos = None
+                continue
+            if not buy_raw[pos]:
+                continue
+            if semantics.buy_timing == "next_open" and pos >= last_idx:
+                continue
+            entry_idx = pos if semantics.buy_timing == "signal_close" else pos + 1
+            entry_date = pd.Timestamp(date_series.iloc[entry_idx]).normalize()
+            entry_price_type = "close" if semantics.buy_timing == "signal_close" else "open"
+            intents.append(
+                EntryRetryIntent(
+                    stock_code=code,
+                    signal_date=pd.Timestamp(dates[pos]).normalize(),
+                    entry_date=pd.Timestamp(entry_date).normalize(),
+                    entry_price_type=entry_price_type,
+                    signal_row=stock_start + pos,
+                    entry_row=stock_start + int(entry_idx),
+                    cycle_signal_row=stock_start + int(cycle_signal_pos),
+                    priority=rank_by_row.get(stock_start + pos, 10**9),
+                )
+            )
+
+    intents.sort(
+        key=lambda item: (
+            item.entry_date,
+            rank_by_row.get(item.signal_row, 10**9),
+            item.stock_code,
+        )
+    )
+    return intents
+
+
+__all__ = [
+    "EntryRetryIntent",
+    "TradePlan",
+    "build_entry_retry_intents",
+    "build_trade_plan",
+    "ordered_selection_rows",
+]

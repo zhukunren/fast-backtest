@@ -113,6 +113,15 @@ def test_entry_exit_and_buy_price_helpers_respect_all_execution_modes() -> None:
         frame, buy_exec=[False, True], buy_timing="next_open"
     ).iloc[1] == 11.0
 
+    object_quotes = pd.DataFrame({"open": ["10.0", "not-a-price"], "close": ["10.5", "11.5"]})
+    buy_prices = positions._buy_exec_price_series(
+        object_quotes,
+        buy_exec=[True, True],
+        buy_timing="next_open",
+    )
+    assert buy_prices.iloc[0] == pytest.approx(10.0)
+    assert pd.isna(buy_prices.iloc[1])
+
 
 def test_position_cost_helpers_cover_disabled_zero_and_enabled_rates() -> None:
     trade_return = pd.Series([np.nan, 0.1])
@@ -223,6 +232,12 @@ def test_trade_return_and_exec_flag_inference_cover_price_and_direction_paths() 
         pd.Series([np.nan]), pd.Series([10.0]), sell_exec=pd.Series([True])
     )
     assert missing_entry.iloc[0] == 0.0
+    object_prices = positions._build_trade_return(
+        pd.Series(["10.0", None]),
+        pd.Series([None, "11.0"]),
+        sell_exec=pd.Series([False, True]),
+    )
+    assert object_prices.iloc[1] == pytest.approx(0.1)
 
     priced = pd.DataFrame({"buy_price": [10.0, np.nan], "sell_price": [np.nan, 11.0]})
     close_buy, close_sell = positions._infer_exec_flags_close(priced, allow_intraday=False)

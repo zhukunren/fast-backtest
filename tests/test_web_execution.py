@@ -19,12 +19,21 @@ from app.offline_smoke_service import (
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
+from tests_support import stub_tushare_trade_calendar
 from tests_support.run_result_factory import curve_result
 import web.exporter as web_exporter
 import web.execution as web_execution
 
 
 pytestmark = pytest.mark.unit
+
+
+def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
+    stub_tushare_trade_calendar(
+        monkeypatch,
+        pd.bdate_range("2025-01-02", "2025-03-31"),
+    )
 
 
 def test_execute_web_backtest_returns_completed_with_explicit_result(monkeypatch) -> None:
@@ -137,6 +146,7 @@ def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> Non
 
 
 def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
+    _install_offline_smoke_calendar(monkeypatch)
     sample_dir = tmp_path / "offline_smoke"
     materialize_offline_smoke_data(sample_dir)
     with offline_smoke_environment(sample_dir, panel_path=sample_dir / "panel.parquet"):
@@ -166,6 +176,7 @@ def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch,
 
 
 def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:
+    _install_offline_smoke_calendar(monkeypatch)
     web_data_root = tmp_path / "web_data"
     monkeypatch.setattr(web_exporter, "_web_data_dir", lambda run_id: web_data_root / run_id)
     monkeypatch.setattr(web_exporter, "build_benchmark_curves_from_net_value_payload", lambda payload, cfg=None: {})

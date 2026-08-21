@@ -1,0 +1,59 @@
+# Change Recipes
+
+Status: active
+Authority: reference
+Source of truth: `config/change-impact.json`
+
+本页是验证路由的可读说明。实际变更路径由
+`python tools/verify_changed.py` 读取 `config/change-impact.json` 后计算；如果本页与脚本输出不一致，
+以脚本输出和 manifest 为准。
+
+## 默认流程
+
+```powershell
+# 规划当前工作树（默认不启动重型 gate）
+python tools/verify_changed.py
+
+# 执行可以自动化的本地 gate；策略目标回测等手工项会明确列出
+python tools/verify_changed.py --execute
+
+# 规划当前分支相对 base 的提交差异，并包含当前工作树改动
+python tools/verify_changed.py --base origin/main
+```
+
+每次有变更时，CI 仍运行 `.github/workflows/full-ci.yml` 的完整工作区门禁。路径规则不能让 required
+full CI check 消失；它们只负责降低本地反馈成本。
+
+所有列出的 curve/assess smoke 都只自带本地价格 fixture，仍要求配置 TuShare 日历；它们不读取
+`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 下的交易日历文件。
+
+## 变更矩阵
+
+| 改动面 | 本地默认验证 | CI / 发布验证 |
+| --- | --- | --- |
+| `strategy_library/{generated,builtin,custom,validated}` 策略 | 本轮真实目标回测；Ruff 只作诊断 | full CI |
+| 模板、scaffold、authoring API、Codex 工具 | `llm_authoring_gate` + 定向测试 | full CI |
+| panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | full CI 的 canonical 性能协议 |
+| 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | full CI 的 canonical 性能协议 |
+| Web 后端/API/catalog | `web/tests` | full CI；前端发布时包含 build |
+| `web/frontend` | frontend unit | full CI；发布时包含 coverage/build/bundle audit |
+| 配置、schema、依赖约束 | 配置合同 + offline smoke | full CI |
+| active docs、handbook、架构和索引 | 文档合同测试 | full CI |
+| 测试文件 | changed test files | full suite + coverage |
+| release、rollback、正式快照 | 不作为普通日常步骤 | `full` profile、必要时 TopN/D4 |
+| 未映射路径 | fail closed，运行本地 `full_quality_gate --profile quick` | full CI |
+
+## 不变量
+
+- generated 策略普通迭代以本轮真实目标回测为验证；无效回测不得保存为合格结果。
+- authoring gate 不能由单个 compile 或单个策略回测替代。
+- canonical `perf_smoke` / `hotpath_smoke` 基线只能由正式默认协议更新；本地规划器不会自动更新基线。
+- `--quick` 只验证命令、输入和测量链可完成，不提供性能回退证明；canonical baseline 比较仍由 CI/release 的默认协议完成。
+- D4 是 release/rollback 协议，不是普通 Markdown、配置或论文编辑的默认步骤。
+- unknown 或高风险路径不允许静默降级为“无需验证”。
+
+## 规则维护
+
+新增代码边界时先修改 `config/change-impact.json`，再补充
+`tests/test_verify_changed.py`。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
+`README.md` 和 `docs/handbook.md`。

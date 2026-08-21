@@ -52,6 +52,7 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
     )
     direct_config = StaticAllocationConfig(
         target_weights=weights,
+        trade_days=quotes.trade_days,
         initial_capital=10_000.0,
         lot_size=1,
         cash_buffer_pct=0.0,
@@ -76,6 +77,7 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
         normalize_weights=False,
         quote_store=quotes,
         artifacts=TargetWeightDecisionArtifacts(target_weights=weights),
+        trade_days=quotes.trade_days,
     )
     runtime = SimpleNamespace(
         portfolio=SimpleNamespace(
@@ -104,3 +106,61 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
     assert float(actual.equity_curve["sum_net_value"].iloc[-1]) == float(
         expected.merged_df["sum_net_value"].iloc[-1]
     )
+
+
+def test_fixed_rebalance_preset_injects_shared_trade_constraints() -> None:
+    quotes = make_quote_store(
+        {
+            "AAA.SH": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SH"],
+                    "open": [10.0],
+                    "high": [10.0],
+                    "low": [10.0],
+                    "close": [10.0],
+                    "volume": [0.0],
+                }
+            )
+        }
+    )
+    decision = TargetWeightDecision(
+        identity=DecisionIdentity(source="test.fixed_rebalance.constraints"),
+        target_weights={"AAA.SH": 1.0},
+        symbol_type="etf",
+        rebalance_frequency="daily",
+        rebalance_dates=(),
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+        normalize_weights=False,
+        quote_store=quotes,
+        artifacts=TargetWeightDecisionArtifacts(target_weights={"AAA.SH": 1.0}),
+        trade_days=quotes.trade_days,
+    )
+    runtime = SimpleNamespace(
+        portfolio=SimpleNamespace(
+            initial_capital=10_000.0,
+            lot_size=1,
+            cash_buffer_pct=0.0,
+        ),
+        transaction_cost=StaticAllocationCostConfig(enable=False),
+        trade_constraints=SimpleNamespace(
+            enable_no_trade_day=True,
+            enable_limit=False,
+            limit_up_pct=0.098,
+            limit_down_pct=0.098,
+            enable_volume_limit=False,
+            max_participation_rate=0.05,
+        ),
+    )
+    request = SimpleNamespace(
+        run_spec=SimpleNamespace(mode="curve", start_time="20240102", end_time="20240102"),
+        engine_spec=SimpleNamespace(engine_id="fixed_rebalance", runtime_config=runtime),
+        decision=decision,
+    )
+
+    actual = FixedRebalancePreset().run(request).execution
+
+    assert actual.fills_df.empty
+    assert int(actual.equity_curve.loc[0, "qty_AAA.SH"]) == 0

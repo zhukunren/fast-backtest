@@ -4,6 +4,7 @@ Integration-oriented config section loaders.
 from __future__ import annotations
 
 import configparser
+import os
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, DiagnosticsConfig, MysqlConfig, TushareConfig
@@ -128,7 +129,13 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
     token_cfg = _pick_section_text(parser, "tushare", "token", fallback="", default="")
     token_env = _pick_section_text(parser, "tushare", "token_env", fallback="TUSHARE_TOKEN")
     token_env_alt = _pick_section_text(parser, "tushare", "token_env_alt", fallback="TS_TOKEN")
-    token = token_cfg or pick_env_aliases(token_env, token_env_alt, fallback="")
+    token = ""
+    for env_name in (token_env, token_env_alt):
+        env_token = str(os.environ.get(env_name) or "").strip()
+        if env_token:
+            token = env_token
+            break
+    token = token or token_cfg
 
     exchange = _pick_section_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
     cal_start = _pick_section_text(

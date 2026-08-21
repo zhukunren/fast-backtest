@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -82,18 +83,25 @@ def _export_cache(
     strategy_name: str = "",
 ) -> None:
     """Export one run result into a materialized cache directory."""
-    import pandas as pd
-
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    payload = run_result.payload
-    nv_df = payload.equity_curve if isinstance(payload, CurvePayload) else None
+    # Build the validated net-value artifact once and derive the sparkline from
+    # that same data. Reading the raw DataFrame here used to turn NaN values
+    # into fake 1.0 points (or serialize Infinity) even when the net-value
+    # artifact itself was rejected as invalid.
+    nv_data = build_net_value_payload(run_result)
     sparkline = None
-    if isinstance(nv_df, pd.DataFrame):
-        nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
-        arr = [round(float(value), 6) for value in nv_series]
-        step = max(1, len(arr) // 60)
-        sparkline = arr[::step]
+    if isinstance(nv_data, dict):
+        raw_values = nv_data.get("net_value")
+        if isinstance(raw_values, list):
+            try:
+                values = [float(value) for value in raw_values]
+            except (TypeError, ValueError):
+                values = []
+            if values and all(math.isfinite(value) and value > 0 for value in values):
+                arr = [round(value, 6) for value in values]
+                step = max(1, len(arr) // 60)
+                sparkline = arr[::step]
     meta = {
         **meta,
         **artifact_schema_fields("run_metadata", RUN_METADATA_SCHEMA_VERSION),
@@ -101,7 +109,6 @@ def _export_cache(
     meta["sparkline"] = sparkline
     _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
-    nv_data = build_net_value_payload(run_result)
     _write_json_or_remove(cache_dir / "net_value.json", nv_data)
 
     market_state_nv_data = dict(nv_data) if isinstance(nv_data, dict) else None

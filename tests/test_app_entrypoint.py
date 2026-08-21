@@ -53,7 +53,7 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
 
     assert seen["get_config_called"] is True
     assert seen["cfg"] == "cfg-object"
-    assert seen["raw_print"] is print
+    assert callable(seen["raw_print"])
     assert seen["print_summary"] is True
     assert rc == 0
 
@@ -89,7 +89,7 @@ def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason:
     assert app.run_application() == expected_rc
 
 
-def test_run_application_returns_execution_failure_code_when_session_raises(monkeypatch) -> None:
+def test_run_application_returns_execution_failure_code_when_session_raises(monkeypatch, capsys) -> None:
     def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
         _ = cfg, raw_print, print_summary
         raise RuntimeError("execution failed")
@@ -106,3 +106,25 @@ def test_run_application_returns_execution_failure_code_when_session_raises(monk
     )
 
     assert app.run_application() == 4
+    assert "[ERROR] 回测启动或执行失败: RuntimeError: execution failed" in capsys.readouterr().out
+
+
+def test_run_application_does_not_repeat_session_error(monkeypatch, capsys) -> None:
+    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+        _ = cfg, print_summary
+        raw_print("[ERROR] 回测失败: database offline")
+        raise RuntimeError("database offline")
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (
+            lambda: "cfg-object",
+            _fake_run_backtest_session,
+            lambda meta: "",
+            lambda meta: "",
+        ),
+    )
+
+    assert app.run_application() == 4
+    assert capsys.readouterr().out.splitlines() == ["[ERROR] 回测失败: database offline"]

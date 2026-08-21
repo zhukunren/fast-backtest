@@ -30,19 +30,29 @@ def _failed_reason_exit_code(reason: str) -> int:
 
 
 def run_application() -> int:
-    (
-        get_config,
-        run_backtest_session,
-        read_session_meta_status,
-        read_session_meta_reason,
-    ) = _load_run_application_deps()
+    error_emitted = False
+
+    def raw_print(*args, **kwargs) -> None:
+        nonlocal error_emitted
+        if any(str(arg).lstrip().startswith("[ERROR]") for arg in args):
+            error_emitted = True
+        print(*args, **kwargs)
+
     try:
+        (
+            get_config,
+            run_backtest_session,
+            read_session_meta_status,
+            read_session_meta_reason,
+        ) = _load_run_application_deps()
         outcome = run_backtest_session(
             get_config(),
-            raw_print=print,
+            raw_print=raw_print,
             print_summary=True,
         )
-    except Exception:
+    except Exception as exc:
+        if not error_emitted:
+            raw_print(f"[ERROR] 回测启动或执行失败: {type(exc).__name__}: {exc}")
         return 4
     if outcome is None:
         return 4
@@ -56,4 +66,3 @@ def run_application() -> int:
     return 4
 
 __all__ = ["run_application"]
-

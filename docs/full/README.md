@@ -60,9 +60,11 @@ explicit selection.
 
 ## First Run
 
-Start with the offline path:
+All curve/assess runs, including the local-price smoke, require a configured TuShare token for the
+official execution calendar. The fixture avoids a database and external price file only:
 
 ```powershell
+$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 python main.py
 ```

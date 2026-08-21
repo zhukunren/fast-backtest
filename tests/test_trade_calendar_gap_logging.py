@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_one_stock_data import _check_trade_calendar, _resolve_trade_calendar_warn_ratio
 from core.constants import DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
+from core.exceptions import DataSourceError
 
 
 pytestmark = pytest.mark.unit
@@ -96,3 +97,27 @@ def test_check_trade_calendar_skips_gap_log_below_override_threshold() -> None:
         )
 
     log_mock.assert_not_called()
+
+
+def test_check_trade_calendar_propagates_calendar_source_failure() -> None:
+    cfg = _make_cfg(warn_ratio=0.5)
+    df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"])})
+
+    with patch(
+        "backtest.engine_one_stock_data.get_trade_days_cached",
+        side_effect=DataSourceError("TuShare token 未配置"),
+    ), patch("backtest.engine_one_stock_data.log_info") as log_mock, pytest.raises(
+        DataSourceError,
+        match="TuShare token 未配置",
+    ):
+        _check_trade_calendar(
+            df,
+            stock_code="AAA.SZ",
+            start_eval=None,
+            end_eval=None,
+            start_ts=pd.Timestamp("2024-01-02"),
+            end_ts=pd.Timestamp("2024-01-02"),
+            cfg=cfg,
+        )
+
+    assert "check_failed=TuShare token 未配置" in str(log_mock.call_args[0][0])

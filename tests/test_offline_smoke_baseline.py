@@ -14,10 +14,19 @@ if str(ROOT) not in sys.path:
 from app.offline_smoke_service import run_offline_smoke_backtest
 from backtest.decisions import SignalDecisionArtifacts
 from backtest.result import CurvePayload
+from tests_support import stub_tushare_trade_calendar
 
 
 BASELINE_PATH = ROOT / "tests" / "baselines" / "offline_smoke_curve_baseline.json"
 pytestmark = pytest.mark.integration
+
+
+def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
+    stub_tushare_trade_calendar(
+        monkeypatch,
+        pd.bdate_range("2025-01-02", "2025-03-31"),
+    )
 
 
 def _normalize_merged_signals(df: pd.DataFrame) -> list[dict[str, object]]:
@@ -48,7 +57,8 @@ def _normalize_net_value_records(df: pd.DataFrame) -> list[dict[str, object]]:
     return out.to_dict("records")
 
 
-def test_offline_smoke_curve_baseline_is_stable():
+def test_offline_smoke_curve_baseline_is_stable(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_offline_smoke_calendar(monkeypatch)
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     run = run_offline_smoke_backtest(artifact_policy="full")
     payload = run.result.payload

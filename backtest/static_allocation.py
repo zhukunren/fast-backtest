@@ -12,6 +12,7 @@ from core.exceptions import DataValidationError
 from trading.lot_rules import normalize_buy_qty
 
 from .broker.engine import BrokerConfig, SimpleBroker
+from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .panel_native import QuoteStore
 from .static_allocation_contracts import (
     StaticAllocationConfig,
@@ -22,7 +23,12 @@ from .static_allocation_contracts import (
     _target_weights_for_date,
     normalize_target_weight_schedule,
     normalize_target_weights,
+    validate_explicit_trade_days,
 )
+
+
+_EXECUTION_PHASE_BY_PRICE_COLUMN = {"open": 0, "close": 1}
+_REBALANCE_SIZING_PRICE_COLUMN = "open"
 
 
 def _validate_quote_store(
@@ -67,27 +73,6 @@ def _validate_quote_store(
                 raise DataValidationError(
                     f"{code}: invalid {column} values, dates={sample}"
                 )
-
-
-def _build_trade_days(
-    quotes: QuoteStore,
-    *,
-    output_codes: tuple[str, ...],
-    start_date: pd.Timestamp | None,
-    end_date: pd.Timestamp | None,
-) -> pd.DatetimeIndex:
-    date_arrays: list[np.ndarray] = []
-    for code in output_codes:
-        dates = quotes.index.trade_dates[quotes.stock_slice(code)]
-        if start_date is not None:
-            dates = dates[dates >= np.datetime64(start_date, "ns")]
-        if end_date is not None:
-            dates = dates[dates <= np.datetime64(end_date, "ns")]
-        if len(dates):
-            date_arrays.append(dates)
-    if not date_arrays:
-        raise DataValidationError("QuoteStore contains no trade days in the requested window.")
-    return pd.DatetimeIndex(np.unique(np.concatenate(date_arrays)))
 
 
 def _build_period_start_days(
@@ -167,13 +152,164 @@ def _price_map_for_date(
     return out
 
 
+def _quote_value(quotes: QuoteStore, column: str, row: int) -> float | None:
+    if column not in quotes.columns:
+        return None
+    try:
+        value = float(quotes.column(column)[row])
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if np.isfinite(value) else None
+
+
+def _positive_quote_value(quotes: QuoteStore, column: str, row: int) -> float | None:
+    value = _quote_value(quotes, column, row)
+    return value if value is not None and value > 0 else None
+
+
+def _quote_bar_for_date(
+    quotes: QuoteStore,
+    *,
+    code: str,
+    date: pd.Timestamp,
+) -> dict[str, float | str | None] | None:
+    row = quotes.position(code, date)
+    if row < 0:
+        return None
+    stock_slice = quotes.stock_slice(code)
+    previous_close = _positive_quote_value(quotes, "pre_close", row)
+    if previous_close is None and row > int(stock_slice.start or 0):
+        previous_close = _positive_quote_value(quotes, "close", row - 1)
+    stock_name = None
+    if "stock_name" in quotes.columns:
+        raw_name = quotes.column("stock_name")[row]
+        stock_name = str(raw_name).strip() if raw_name is not None else None
+    return {
+        "open": _quote_value(quotes, "open", row),
+        "high": _quote_value(quotes, "high", row),
+        "low": _quote_value(quotes, "low", row),
+        "close": _quote_value(quotes, "close", row),
+        "volume": _quote_value(quotes, "volume", row),
+        "previous_close": previous_close,
+        "stock_name": stock_name,
+    }
+
+
+def _trade_rejection(
+    *,
+    bar: dict[str, float | str | None] | None,
+    code: str,
+    side: str,
+    config: StaticAllocationConfig,
+) -> str | None:
+    constraints = config.trade_constraints
+    if constraints is None:
+        return None
+    if bar is None:
+        return "missing_quote"
+    if bool(getattr(constraints, "enable_no_trade_day", False)) and is_no_trade_day(
+        open_price=bar["open"],
+        high_price=bar["high"],
+        low_price=bar["low"],
+        close_price=bar["close"],
+        volume=bar["volume"],
+    ):
+        return "no_trade_day"
+    if bool(getattr(constraints, "enable_limit", False)) and is_limit_locked(
+        open_price=bar["open"],
+        high_price=bar["high"],
+        low_price=bar["low"],
+        close_price=bar["close"],
+        prev_close=bar["previous_close"],
+        limit_up_pct=float(getattr(constraints, "limit_up_pct", 0.098)),
+        limit_down_pct=float(getattr(constraints, "limit_down_pct", 0.098)),
+        side=side,
+        stock_code=code,
+        stock_name=bar["stock_name"],
+    ):
+        return "limit_locked"
+    return None
+
+
+def _constrained_qty(
+    *,
+    qty: int,
+    bar: dict[str, float | str | None] | None,
+    code: str,
+    side: str,
+    position_qty: int | None,
+    config: StaticAllocationConfig,
+) -> int:
+    constraints = config.trade_constraints
+    if qty <= 0 or constraints is None or not bool(getattr(constraints, "enable_volume_limit", False)):
+        return max(int(qty), 0)
+    if bar is None:
+        return 0
+    max_qty = max_trade_qty(
+        volume=bar["volume"],
+        participation_rate=float(getattr(constraints, "max_participation_rate", 0.0)),
+        lot_size=int(config.lot_size),
+        stock_code=code,
+        side=side,
+        position_qty=position_qty,
+    )
+    return min(max(int(qty), 0), max_qty)
+
+
 def _position_value(broker: SimpleBroker, code: str, price: float | None) -> float:
-    if price is None:
-        return 0.0
     position = broker.positions.get(code)
     if position is None or int(position.qty) <= 0:
         return 0.0
-    return float(position.qty) * float(price)
+    value_price = position.last_price if price is None else price
+    try:
+        value_price = float(value_price)
+    except (TypeError, ValueError):
+        return 0.0
+    if not np.isfinite(value_price) or value_price <= 0:
+        return 0.0
+    return float(position.qty) * value_price
+
+
+def _normalize_execution_price_column(value: object, *, field_name: str) -> str:
+    column = str(value or "").strip().lower()
+    if column not in _EXECUTION_PHASE_BY_PRICE_COLUMN:
+        raise DataValidationError(
+            f"{field_name} must be open or close; high/low cannot define a causal execution phase."
+        )
+    return column
+
+
+def _planned_rebalance_delta(
+    *,
+    code: str,
+    current_qty: int,
+    target_value: float,
+    sizing_price: float | None,
+    lot_size: int,
+) -> tuple[str, int, float] | None:
+    if sizing_price is None or sizing_price <= 0:
+        return None
+    try:
+        current_value = float(current_qty) * float(sizing_price)
+    except (OverflowError, ValueError):
+        return None
+    excess_value = current_value - float(target_value)
+    if excess_value > sizing_price:
+        try:
+            qty = int(excess_value // sizing_price)
+        except (OverflowError, ValueError):
+            return None
+        return ("sell", qty, excess_value) if qty > 0 else None
+
+    gap_value = float(target_value) - current_value
+    if gap_value > sizing_price:
+        try:
+            raw_qty = int(gap_value // sizing_price)
+        except (OverflowError, ValueError):
+            return None
+        qty = normalize_buy_qty(code, raw_qty, lot_size=lot_size)
+        return ("buy", qty, gap_value) if qty > 0 else None
+    return None
 
 
 def _run_rebalance(
@@ -184,23 +320,33 @@ def _run_rebalance(
     output_codes: tuple[str, ...],
     target_weights: Mapping[str, float],
     config: StaticAllocationConfig,
+    buy_price_col: str,
+    sell_price_col: str,
 ) -> None:
     sell_prices = _price_map_for_date(
         quotes,
         codes=output_codes,
         date=date,
-        column=config.sell_price_col,
+        column=sell_price_col,
     )
     buy_prices = _price_map_for_date(
         quotes,
         codes=output_codes,
         date=date,
-        column=config.buy_price_col,
+        column=buy_price_col,
     )
-    rebalance_prices = dict(sell_prices)
-    rebalance_prices.update(buy_prices)
+
+    # Target shares are frozen at the opening phase.  high/low/close are
+    # end-of-day reference fills, so their realized prices cannot feed back
+    # into same-day order quantities.
+    sizing_prices = _price_map_for_date(
+        quotes,
+        codes=output_codes,
+        date=date,
+        column=_REBALANCE_SIZING_PRICE_COLUMN,
+    )
     equity_before = broker.mark_to_market(
-        rebalance_prices,
+        sizing_prices,
         trade_date=str(date.date()),
         log_missing=True,
     )
@@ -211,51 +357,97 @@ def _run_rebalance(
         for code, weight in target_weights.items()
     }
 
-    sell_codes = sorted(set(broker.positions) | set(target_weights), key=str.casefold)
-    for code in sell_codes:
-        price = sell_prices.get(code)
-        if price is None or price <= 0:
+    sell_plans: list[tuple[str, int]] = []
+    buy_plans: list[tuple[str, int, float]] = []
+    plan_codes = sorted(set(broker.positions) | set(target_weights), key=str.casefold)
+    for code in plan_codes:
+        current_qty = broker.position_qty(code)
+        if code not in target_weights:
+            if current_qty > 0:
+                sell_plans.append((code, current_qty))
             continue
-        current_value = _position_value(broker, code, price)
-        excess_value = current_value - float(targets.get(code, 0.0))
-        if excess_value <= price:
+        planned_delta = _planned_rebalance_delta(
+            code=code,
+            current_qty=current_qty,
+            target_value=targets[code],
+            sizing_price=sizing_prices.get(code),
+            lot_size=int(config.lot_size),
+        )
+        if planned_delta is None:
             continue
-        qty_to_sell = int(excess_value // price)
-        if qty_to_sell > 0:
-            broker.sell(
-                trade_date=str(date.date()),
-                stock_code=code,
-                price=price,
-                qty=qty_to_sell,
-                note="rebalance",
+        side, qty, value_delta = planned_delta
+        if side == "sell":
+            sell_plans.append((code, qty))
+        else:
+            buy_plans.append((code, qty, value_delta))
+
+    def _execute_sells() -> None:
+        for code, planned_qty in sell_plans:
+            price = sell_prices.get(code)
+            if price is None or price <= 0:
+                continue
+            bar = _quote_bar_for_date(quotes, code=code, date=date)
+            if _trade_rejection(bar=bar, code=code, side="sell", config=config) is not None:
+                continue
+            qty = _constrained_qty(
+                qty=planned_qty,
+                bar=bar,
+                code=code,
+                side="sell",
+                position_qty=broker.position_qty(code),
+                config=config,
             )
+            if qty > 0:
+                broker.sell(
+                    trade_date=str(date.date()),
+                    stock_code=code,
+                    price=price,
+                    qty=qty,
+                    note="rebalance",
+                )
 
-    gaps: list[tuple[str, float]] = []
-    for code in sorted(target_weights, key=str.casefold):
-        price = buy_prices.get(code)
-        if price is None or price <= 0:
-            continue
-        gap_value = targets[code] - _position_value(broker, code, price)
-        if gap_value > price:
-            gaps.append((code, gap_value))
-    gaps.sort(key=lambda item: (-item[1], item[0].casefold()))
-
-    for code, gap_value in gaps:
-        price = buy_prices.get(code)
-        if price is None or price <= 0:
-            continue
-        available_cash = float(broker.cash) * (1.0 - float(config.cash_buffer_pct))
-        if available_cash <= 0:
-            break
-        budget = min(float(gap_value), available_cash)
-        qty = normalize_buy_qty(code, int(budget // price), lot_size=int(config.lot_size))
-        if qty > 0:
-            broker.buy(
-                trade_date=str(date.date()),
-                stock_code=code,
-                price=price,
+    def _execute_buys() -> None:
+        for code, planned_qty, _gap_value in sorted(
+            buy_plans,
+            key=lambda item: (-item[2], item[0].casefold()),
+        ):
+            price = buy_prices.get(code)
+            if price is None or price <= 0:
+                continue
+            bar = _quote_bar_for_date(quotes, code=code, date=date)
+            if _trade_rejection(bar=bar, code=code, side="buy", config=config) is not None:
+                continue
+            available_cash = float(broker.cash) * (1.0 - float(config.cash_buffer_pct))
+            if available_cash <= 0:
+                break
+            cash_limited_qty = normalize_buy_qty(
+                code,
+                int(available_cash // price),
+                lot_size=int(config.lot_size),
+            )
+            qty = min(planned_qty, cash_limited_qty)
+            qty = _constrained_qty(
                 qty=qty,
+                bar=bar,
+                code=code,
+                side="buy",
+                position_qty=None,
+                config=config,
             )
+            if qty > 0:
+                broker.buy(
+                    trade_date=str(date.date()),
+                    stock_code=code,
+                    price=price,
+                    qty=qty,
+                )
+
+    if _EXECUTION_PHASE_BY_PRICE_COLUMN[sell_price_col] <= _EXECUTION_PHASE_BY_PRICE_COLUMN[buy_price_col]:
+        _execute_sells()
+        _execute_buys()
+    else:
+        _execute_buys()
+        _execute_sells()
 
 
 def _build_daily_row(
@@ -339,6 +531,14 @@ def run_static_allocation_backtest(
         raise DataValidationError("lot_size must be at least 1.")
     if not (0.0 <= float(config.cash_buffer_pct) < 1.0):
         raise DataValidationError("cash_buffer_pct must be in [0, 1).")
+    buy_price_col = _normalize_execution_price_column(
+        config.buy_price_col,
+        field_name="buy_price_col",
+    )
+    sell_price_col = _normalize_execution_price_column(
+        config.sell_price_col,
+        field_name="sell_price_col",
+    )
 
     target_weights = normalize_target_weights(
         config.target_weights,
@@ -357,11 +557,11 @@ def run_static_allocation_backtest(
         start_date=start_date,
         end_date=end_date,
     )
-    trade_days = _build_trade_days(
-        quotes,
-        output_codes=output_codes,
+    trade_days = validate_explicit_trade_days(
+        config.trade_days,
         start_date=start_date,
         end_date=end_date,
+        name="StaticAllocationConfig.trade_days",
     )
     rebalance_days = _build_rebalance_days(
         trade_days,
@@ -395,6 +595,8 @@ def run_static_allocation_backtest(
                 output_codes=output_codes,
                 target_weights=active_weights,
                 config=config,
+                buy_price_col=buy_price_col,
+                sell_price_col=sell_price_col,
             )
         rows.append(
             _build_daily_row(

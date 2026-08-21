@@ -195,6 +195,8 @@ def build_slot_broker_risk_fills(
     allow_partial_fill: bool,
     cost_cfg,
     starting_order_index: int = 1,
+    trade_constraints=None,
+    quote_resolver=None,
 ) -> pd.DataFrame:
     from .slot_broker_risk_fills import build_slot_broker_risk_fills as _impl
 
@@ -207,6 +209,8 @@ def build_slot_broker_risk_fills(
         allow_partial_fill=allow_partial_fill,
         cost_cfg=cost_cfg,
         starting_order_index=starting_order_index,
+        trade_constraints=trade_constraints,
+        quote_resolver=quote_resolver,
     )
 
 

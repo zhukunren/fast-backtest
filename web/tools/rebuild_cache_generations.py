@@ -21,7 +21,13 @@ if str(ROOT) not in sys.path:
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from web.cache_management import inspect_current_web_cache
-from web import library_catalog, library_runtime
+from web import (
+    library_cache,
+    library_cache_publication,
+    library_catalog,
+    library_metadata,
+    library_runtime,
+)
 
 
 def _utc_now() -> str:
@@ -130,8 +136,14 @@ def rebuild_cache_generations(
     sampler = _PeakRssSampler()
     previous_library_root = library_runtime.LIBRARY_ROOT
     previous_catalog_root = library_catalog.LIBRARY_ROOT
+    previous_cache_root = library_cache.LIBRARY_ROOT
+    previous_publication_root = library_cache_publication.LIBRARY_ROOT
+    previous_metadata_root = library_metadata.LIBRARY_ROOT
     library_runtime.LIBRARY_ROOT = root
     library_catalog.LIBRARY_ROOT = root
+    library_cache.LIBRARY_ROOT = root
+    library_cache_publication.LIBRARY_ROOT = root
+    library_metadata.LIBRARY_ROOT = root
     sampler.start()
     results: list[dict[str, Any]] = []
     try:
@@ -158,6 +170,9 @@ def rebuild_cache_generations(
         sampler.stop()
         library_runtime.LIBRARY_ROOT = previous_library_root
         library_catalog.LIBRARY_ROOT = previous_catalog_root
+        library_cache.LIBRARY_ROOT = previous_cache_root
+        library_cache_publication.LIBRARY_ROOT = previous_publication_root
+        library_metadata.LIBRARY_ROOT = previous_metadata_root
 
     elapsed_sec = time.perf_counter() - started
     succeeded = sum(1 for item in results if item["ok"])

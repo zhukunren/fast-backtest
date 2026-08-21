@@ -56,6 +56,8 @@ class TargetWeightDecision:
     normalize_weights: bool
     quote_store: QuoteStore
     artifacts: TargetWeightDecisionArtifacts
+    # This is the official calendar execution axis, not QuoteStore.trade_days.
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
 
 
 Decision: TypeAlias = SignalDecision | TargetWeightDecision

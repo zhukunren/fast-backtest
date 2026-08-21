@@ -20,6 +20,7 @@ ACTIVE_DOCS = (
     ROOT / "README.md",
     ROOT / "tools" / "README.md",
     ROOT / "docs" / "README.md",
+    ROOT / "docs" / "CHANGE_RECIPES.md",
     ROOT / "docs" / "PRODUCT_BOUNDARY.md",
     ROOT / "docs" / "handbook.md",
     ROOT / "docs" / "full" / "README.md",
@@ -104,6 +105,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
 
     for token in (
         "`docs/PRODUCT_BOUNDARY.md`",
+        "`docs/CHANGE_RECIPES.md`",
         "`docs/handbook.md`",
         "`docs/architecture/CURRENT_ARCHITECTURE.md`",
         "`tools/README.md`",

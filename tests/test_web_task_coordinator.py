@@ -26,7 +26,6 @@ def test_production_task_call_sites_do_not_restore_process_local_state() -> None
     task_states = (root / "web" / "task_states.py").read_text(encoding="utf-8")
     assert "create_web_progress_state" in task_states
     for relative in (
-        "web/library.py",
         "web/library_runtime.py",
         "web/maintenance_common.py",
     ):
@@ -78,11 +77,11 @@ def test_exclusive_group_start_is_atomic_across_task_kinds(tmp_path: Path) -> No
     maintenance = _state(path, "maintenance")
     backtest.snapshot()
     barrier = threading.Barrier(3)
-    results: dict[str, bool] = {}
+    results: dict[str, object] = {}
 
     def _start(name: str, state: SharedProgressState) -> None:
         barrier.wait()
-        results[name] = state.start(total=1, task_id=f"{name}-task")
+        results[name] = state.start_task(total=1, task_id=f"{name}-task")
 
     threads = [
         threading.Thread(target=_start, args=("backtest", backtest)),
@@ -94,13 +93,14 @@ def test_exclusive_group_start_is_atomic_across_task_kinds(tmp_path: Path) -> No
     for thread in threads:
         thread.join(timeout=5.0)
 
-    assert sorted(results.values()) == [False, True]
-    winner = backtest if results["backtest"] else maintenance
-    loser = maintenance if results["backtest"] else backtest
-    assert loser.start(total=1) is False
-    winner.finish()
-    assert loser.start(total=1) is True
-    loser.finish()
+    assert sorted(lease is not None for lease in results.values()) == [False, True]
+    loser = maintenance if results["backtest"] is not None else backtest
+    winner_lease = results["backtest"] or results["maintenance"]
+    assert loser.start_task(total=1) is None
+    winner_lease.finish()
+    loser_lease = loser.start_task(total=1)
+    assert loser_lease is not None
+    loser_lease.finish()
 
 
 def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path) -> None:
@@ -240,6 +240,62 @@ def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
         stale_owner.reset()
 
     active = replacement.snapshot()
+    assert active["running"] is True
+    assert active["task_id"] == "replacement-task"
+    replacement.finish()
+
+
+@pytest.mark.parametrize("action", ("finish", "cancel", "reset"))
+def test_stale_lease_cannot_terminate_replacement_started_by_same_instance(
+    tmp_path: Path,
+    action: str,
+) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    state = _state(
+        path,
+        "backtest",
+        lease_timeout_sec=0.2,
+        heartbeat_sec=0.01,
+    )
+
+    old_lease = state.start_task(total=1, task_id="old-task")
+    assert old_lease is not None
+    old_lease._heartbeat_stop.set()
+    time.sleep(0.25)
+
+    new_lease = state.start_task(total=1, task_id="new-task")
+    assert new_lease is not None
+    assert state.snapshot()["task_id"] == "new-task"
+
+    with pytest.raises(TaskOwnershipError, match="ownership lost"):
+        getattr(old_lease, action)(deep=True)
+
+    active = state.snapshot()
+    assert active["running"] is True
+    assert active["task_id"] == "new-task"
+
+    new_lease.finish()
+
+
+def test_stale_lease_checkpoint_stops_worker_before_next_step(tmp_path: Path) -> None:
+    path = tmp_path / "task-state.sqlite3"
+    state = _state(
+        path,
+        "backtest",
+        lease_timeout_sec=0.05,
+        heartbeat_sec=0.005,
+    )
+    old_lease = state.start_task(total=1, task_id="old-task")
+    assert old_lease is not None
+    old_lease._heartbeat_stop.set()
+    time.sleep(0.08)
+    replacement = state.start_task(total=1, task_id="replacement-task")
+    assert replacement is not None
+
+    with pytest.raises(TaskOwnershipError, match="ownership lost"):
+        old_lease.checkpoint()
+
+    active = state.snapshot()
     assert active["running"] is True
     assert active["task_id"] == "replacement-task"
     replacement.finish()

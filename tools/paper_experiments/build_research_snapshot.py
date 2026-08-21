@@ -553,16 +553,17 @@ exact release, and add its DOI to the citation metadata.
 The evaluated runtime paths are verified during export to match Git commit
 `32853ad1b383aff927ab5335473770a9aefb3dce` and tree
 `e59a9e46584d951862710575678ab6fa4dfa63a7` exactly. Manuscript, evidence,
-release tooling, and the independently runnable offline test support are
+release tooling, and the synthetic local-price test support are
 release-layer files whose exact identities are recorded by the file manifest;
 they are not represented as part of that historical runtime tree.
 
-## Run the offline checks
+## Run the local-price checks
 
 From this directory, install the declared Python dependencies and run:
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = "1"
+$env:TUSHARE_TOKEN = "..."
 python -B tools/paper_experiments/audit_research_snapshot.py
 python -B -m pytest tests/test_paper_experiments.py -q -p no:cacheprovider
 python -B tests/test_offline_smoke.py
@@ -571,8 +572,9 @@ python -B tools/paper_experiments/audit_research_snapshot.py
 
 The release also includes `.github/workflows/research-snapshot-offline.yml`,
 which runs the same bytecode- and pytest-cache-disabled boundary without a
-dependency cache. See root `REPRODUCING.md` for expected results, immutable
-output locations, the synthetic contract comparator, and authorized-data replay.
+dependency cache and receives its TuShare credential from the configured secret.
+See root `REPRODUCING.md` for expected results, immutable output locations, the
+synthetic contract comparator, and authorized-data replay.
 
 The official SoftwareX template used by the deterministic document-builder test
 is included at `output/paper_experiments/softwarex_official_template.docx`.
@@ -631,7 +633,7 @@ def _write_reproduction_guide(target: Path) -> None:
 
 
 def _write_offline_workflow(target: Path) -> None:
-    text = """name: Research snapshot offline verification
+    text = """name: Research snapshot local-price verification
 
 on:
   workflow_dispatch:
@@ -644,8 +646,12 @@ permissions:
   contents: read
 
 jobs:
-  offline-verification:
+  local-price-verification:
     runs-on: windows-latest
+    env:
+      # The fixture supplies prices only; curve execution still needs the
+      # configured official TuShare trading calendar.
+      TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -655,7 +661,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Verify manifest, tests, and offline smoke without caches
+      - name: Verify manifest, tests, and local-price smoke without caches
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |

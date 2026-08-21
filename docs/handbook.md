@@ -18,7 +18,7 @@ runtime_lifecycle/       # 进程级 reset 边界
 trading/                 # 市场规则与策略信号 guardrails
 strategies/              # 策略运行时契约、loader、校验、templates
 strategy_library/        # builtin / generated / custom / validated 具体策略
-data/                    # 本地 CSV、MySQL、交易日历、股票池、panel 读取
+data/                    # 本地 CSV/MySQL 行情、TuShare 交易日历、股票池、panel 读取
 backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
@@ -166,6 +166,10 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - `panel.source` 只支持 `parquet`；批量执行始终从完整 Parquet panel 读取。
   `summary_table` 和 `auto` 已从运行时合同删除，不存在 panel source 兼容回退；需要从数据库构建
   panel 时先运行 builder，不能把数据库 reader 当作回测数据源。
+- 执行日历始终通过配置的 TuShare client 获取，不能从 `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 读取
+  `trade_calendar.csv`，也不能从价格 panel 推导。offline smoke 仅自带价格 fixture，curve/assess
+  仍需要有效的 TuShare 日历访问。client 直接使用官方 TuShare SDK，endpoint 由 SDK 管理；token 优先读取
+  非空 `TUSHARE_TOKEN`/`TS_TOKEN`，配置文件中的 token 仅作兜底。
 - Panel manifest 当前使用 schema-v3；稳定 identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、
   `source_config_hash` 和 canonical manifest hash 组成。`created_at_utc`、绝对 `path`/`output`、
   `manifest_path` 和 `provenance` 只作溯源，不参与 identity；source config hash 也不包含输出路径。
@@ -197,15 +201,19 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   built-in registry 统一拥有 ID、惰性 factory 和通用 capability，`single` 不进入组合 engine，
   `fixed_rebalance` 只支持 `curve`。
 - `legacy/slot/slot_broker` 共享 vectorized preset，但由 preset 显式选择 close/cash 记账和账本投影；`broker` 使用订单、成交和持仓账本；`fixed_rebalance` 消费目标权重 Decision。
+- `fixed_rebalance` 在每次目标权重调仓前也应用共享 `trade_constraints`：停牌/无量、涨跌停和启用的成交量参与率会阻止或缩减对应成交；当日仍按可用收盘价估值。
+- `fixed_rebalance` 的目标数量先按当日开盘价冻结，再按订单 phase 执行。`open -> close` 时开盘卖出资金可用于收盘买入；`close -> open` 时收盘卖出资金不能提前用于开盘买入。成交价只允许 `open`/`close`，`high`/`low` 会被拒绝，因为不能定义因果执行阶段。
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
 - 各引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
 - 默认验真协议中的 `broker_replay_full` 只是可选跨引擎观察，不是 legacy/broker 数值一致性 gate，也不替代同引擎比较。
-- 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须使用 `exec_buy_timing=next_open`。
-- `exec_buy_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
+- 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须在买卖两侧都使用 `next_open`，因此默认在下一交易日开盘成交。
+- `exec_buy_timing=signal_close` 或 `exec_sell_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
 - `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。
 - `portfolio.force_close_mode=tradable_only` 会在窗口末尝试普通卖出，并继续遵守停牌、无量、涨跌停和成交量约束。
 - `portfolio.force_close_mode=force` 保留旧强平行为，会绕过窗口末可交易性检查，仅用于复现旧基线。
+- 涨跌停判定优先使用执行日行情的 `pre_close`；仅在该字段缺失或无效时才回退到前一条收盘价，避免除权除息日使用复权前后不一致的价格基准。
 - T+1 顺延失败时不再回退为同日卖出；状态机会记录 `shift_fail`，持仓交由窗口末估值或后续扩展行情处理。
+- 共享 V1 输出根由 `output_run_lock` 在一次会话的清理、回测、诊断、协议元数据和 generation 发布期间串行保护；锁等待上限可由 `BACKTEST_OUTPUT_LOCK_TIMEOUT_SEC` 配置。
 
 常用性能命令：
 
@@ -287,6 +295,10 @@ output/artifact_generations/v1-schema-v2/
   `READY.json`，最后 rename generation 并用 `os.replace` 切换 `current.json`；失败时旧 current 保持不变。
 - reader 拒绝路径穿越、非法 generation id、未登记或 key/path 不匹配的 catalog、错误 cardinality、
   版本/身份不一致及 size/hash 篡改。
+- 账本型引擎还发布 `portfolio_rejections.csv`，其中保留所有未成交订单（`skipped` 或 `rejected`）及原因；
+  `portfolio_orders.csv` 仍是完整订单账本，`portfolio_fills.csv` 仅包含成交。
+- 为兼容固定输出文件名，写入、staging 和清理同一输出根的 V1 运行使用跨进程 `.backtest_output.lock` 串行化；
+  每个 run 仍先复制进自己的 generation staging 目录，再原子发布 `current.json`，因此并发 CLI/API 运行不会把另一运行的文件复制进本轮 generation。
 - `run_log` 与 `run_events` 完成后仍可能追加，catalog 将其标为 `external_append_only`，不纳入 immutable hash generation。
 - manifest shape、generation protocol 1 和 `v1-schema-v2` release id 保持兼容；旧 READY generation
   继续可读和可回切。
@@ -409,12 +421,33 @@ Codex 是仓库内唯一主动策略研究 agent：
 
 ## 11. 验证
 
-最小 smoke：
+本地默认验证入口：
+
+```powershell
+python tools/verify_changed.py
+python tools/verify_changed.py --execute
+```
+
+`verify_changed.py` 读取 `config/change-impact.json`，合并 staged、工作树和可选 `--base` 差异，输出
+定向测试、专项 gate、权威文档和 required CI 计划。默认只规划，不启动重型命令；`--execute` 只运行可
+自动化的本地 gate，策略目标回测等手工项会明确列出。未映射路径 fail closed，要求本地
+`python tools/full_quality_gate.py --profile quick`。
+
+完整 `full_quality_gate`、覆盖率、类型和前端全量测试默认由 `.github/workflows/full-ci.yml` 在每次 push/PR
+运行。发布候选仍必须使用同 SHA 的 `full` profile、必要的 TopN 和 release/D4 协议；CI full gate 不是
+本地规划器的替代品。
+
+常用专项命令仍可直接调用：
 
 ```powershell
 python tests/test_offline_smoke.py
-python tools/perf_smoke.py
+python tools/perf_smoke.py --quick
+python tools/hotpath_smoke.py --quick
 ```
+
+`--quick` 是本地诊断协议：减少预热、采样轮次和 hot-path case，只确认命令、输入和测量链能完成；它不
+读取或更新 canonical baseline，也不提供性能回退证明。CI/full 和 release 仍使用不带 `--quick` 的正式
+协议并 fail closed。
 
 修改模板、scaffold、capability、策略公共 API、静态检查、Codex 工具或作者文档时必须运行：
 
