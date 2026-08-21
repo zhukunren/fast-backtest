@@ -55,7 +55,7 @@ def test_environment_token_precedes_configured_token(monkeypatch) -> None:
     monkeypatch.setenv("TUSHARE_TOKEN", "environment-token")
 
     token = resolve_required_tushare_token(
-        cfg=SimpleNamespace(tushare=SimpleNamespace(token="configured-token")),
+        cfg=SimpleNamespace(tushare=SimpleNamespace(token="example-token")),
     )
 
     assert token == "environment-token"

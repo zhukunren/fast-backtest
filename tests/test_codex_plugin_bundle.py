@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "jshs-strategy-research"
 MANIFEST_PATH = PLUGIN_ROOT / ".codex-plugin" / "plugin.json"
 MARKETPLACE_PATH = ROOT / "marketplace.json"
+CONVENTIONAL_MARKETPLACE_PATH = ROOT / ".agents" / "plugins" / "marketplace.json"
 REFERENCE_SKELETON = PLUGIN_ROOT / "skills" / "strategy-research" / "references" / "panel_strategy_skeleton.py"
 
 FORBIDDEN_PARTS = {
@@ -35,6 +36,8 @@ def test_manifest_has_a_supported_skills_only_shape() -> None:
 
 def test_marketplace_entry_points_to_the_plugin() -> None:
     marketplace = json.loads(MARKETPLACE_PATH.read_text(encoding="utf-8"))
+    conventional = json.loads(CONVENTIONAL_MARKETPLACE_PATH.read_text(encoding="utf-8"))
+    assert conventional == marketplace
     assert marketplace["name"] == "jshs-local"
     assert marketplace["plugins"][0]["name"] == PLUGIN_ROOT.name
     assert marketplace["plugins"][0]["source"] == {

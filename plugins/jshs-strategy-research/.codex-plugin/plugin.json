@@ -1,6 +1,6 @@
 {
   "name": "jshs-strategy-research",
-  "version": "0.1.0",
+  "version": "0.1.0+codex.20260821092429",
   "description": "Codex companion plugin for authoring and validating daily A-share strategies in a complete JSHS checkout.",
   "author": {
     "name": "JSHS contributors",

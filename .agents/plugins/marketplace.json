@@ -1,0 +1,20 @@
+{
+  "name": "jshs-local",
+  "interface": {
+    "displayName": "JSHS Local Plugins"
+  },
+  "plugins": [
+    {
+      "name": "jshs-strategy-research",
+      "source": {
+        "source": "local",
+        "path": "./plugins/jshs-strategy-research"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Research"
+    }
+  ]
+}
