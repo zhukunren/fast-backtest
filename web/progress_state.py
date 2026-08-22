@@ -97,8 +97,38 @@ def snapshot_progress(progress: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def finish_progress(progress: dict[str, Any], *, current_key: str) -> dict[str, Any]:
+    total = int(progress.get("total", 0) or 0)
+    completed = int(progress.get("completed", 0) or 0)
+    results = progress.get("results")
+    result_count = len(results) if isinstance(results, list) else 0
+    failed_results = []
+    if isinstance(results, list):
+        for item in results:
+            if not isinstance(item, Mapping):
+                failed_results.append(item)
+                continue
+            status = str(item.get("status") or "").strip().lower()
+            if (
+                status in {"failed", "config_failed", "error"}
+                or "failed" in status
+                or bool(str(item.get("error") or "").strip())
+            ):
+                failed_results.append(item)
     progress["running"] = False
     progress[current_key] = ""
+    if total > 0 and (completed != total or result_count != total):
+        progress["failed"] = True
+        progress["error"] = (
+            "task finished before all work completed: "
+            f"completed={completed} results={result_count} total={total}"
+        )
+    elif failed_results:
+        progress["failed"] = True
+        progress.setdefault("error", "")
+        if not str(progress.get("error") or "").strip():
+            progress["error"] = f"{len(failed_results)} task result(s) failed"
+    else:
+        progress["failed"] = bool(progress.get("failed", False))
     progress["elapsed_sec"] = round(time.time() - float(progress.get("start_time", 0.0) or 0.0), 1)
     _touch_progress(progress, finished=True)
     _update_task_age(progress)
@@ -109,8 +139,8 @@ def cancel_progress(progress: dict[str, Any], *, current_key: str, reason: str =
     progress["running"] = False
     progress[current_key] = ""
     progress["cancelled"] = True
-    if "error" in progress:
-        progress["error"] = str(reason or "cancelled")
+    progress["failed"] = False
+    progress["error"] = str(reason or "cancelled")
     progress["elapsed_sec"] = round(time.time() - float(progress.get("start_time", 0.0) or 0.0), 1)
     _touch_progress(progress, finished=True)
     _update_task_age(progress)

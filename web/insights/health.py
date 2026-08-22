@@ -25,6 +25,7 @@ _LIBRARY_HEALTH_ERROR_ISSUES = frozenset(
         "invalid_config",
         "external_module_reference",
         "strategy_file_not_found",
+        "failed_cache",
     }
 )
 

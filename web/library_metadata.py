@@ -57,6 +57,7 @@ _STATUS_LABELS: dict[str, str] = {
     "no_signal": "无信号",
     "config_failed": "回测失败",
     "failed": "回测失败",
+    "error": "回测失败",
     "running": "运行中",
     "cached": "已回测",
     "idle": "待回测",
@@ -73,6 +74,12 @@ _DESCRIPTION_STATUS_TEXT = {
 _BENCHMARK_NAME = "创业板指"
 _BENCHMARK_DISPLAY_CODE = "399006.SZ"
 _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (_BENCHMARK_DISPLAY_CODE, "399006.SH")
+
+
+class BacktestWindowError(ValueError):
+    """Raised when a Web backtest window cannot be validated safely."""
+
+    status_code = 400
 
 
 def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
@@ -160,6 +167,18 @@ def _normalize_yyyymmdd_text(value: Any) -> str:
         return text.replace("-", "")
 
 
+def _require_valid_yyyymmdd(value: Any, *, field: str) -> str:
+    normalized = _normalize_yyyymmdd_text(value)
+    try:
+        if len(normalized) != 8:
+            raise ValueError
+        return datetime.strptime(normalized, "%Y%m%d").strftime("%Y%m%d")
+    except (TypeError, ValueError):
+        raise BacktestWindowError(
+            f"回测日期格式无效: {field}={value!r}"
+        ) from None
+
+
 def _today_yyyymmdd() -> str:
     return datetime.now().strftime("%Y%m%d")
 
@@ -178,15 +197,42 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
     from data import get_trade_calendar
 
     try:
-        calendar = get_trade_calendar(start_date, end_date, cfg=get_config(reload=True))
-    except Exception:
-        return ""
-    if calendar is None or calendar.empty or "cal_date" not in calendar.columns:
-        return ""
+        cfg = get_config(reload=True)
+    except Exception as exc:
+        raise BacktestWindowError(f"无法读取回测配置以校验交易日历: {exc}") from exc
+    exchange = str(getattr(getattr(cfg, "tushare", None), "exchange", "") or "")
+
     try:
-        return calendar["cal_date"].iloc[-1].strftime("%Y%m%d")
+        calendar = get_trade_calendar(start_date, end_date, cfg=cfg)
+    except Exception as exc:
+        raise BacktestWindowError(f"交易日历获取失败: {exc}") from exc
+    if calendar is None or calendar.empty or "cal_date" not in calendar.columns:
+        raise BacktestWindowError(
+            "trade_cal 为空: "
+            f"exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
+        )
+    try:
+        normalized = []
+        for value in calendar["cal_date"].tolist():
+            candidate = _normalize_yyyymmdd_text(value)
+            try:
+                candidate = datetime.strptime(candidate, "%Y%m%d").strftime("%Y%m%d")
+            except (TypeError, ValueError):
+                continue
+            if start_date <= candidate <= end_date:
+                normalized.append(candidate)
+        normalized.sort()
     except (AttributeError, IndexError, TypeError, ValueError):
-        return ""
+        raise BacktestWindowError(
+            "trade_cal 无有效 cal_date: "
+            f"start_date={start_date!r} end_date={end_date!r}"
+        ) from None
+    if not normalized or normalized[-1] < start_date:
+        raise BacktestWindowError(
+            "trade_cal 在请求区间内没有交易日: "
+            f"exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
+        )
+    return normalized[-1]
 
 
 def _probe_latest_stock_data_date(start_date: str, end_date: str) -> str:
@@ -216,27 +262,39 @@ def _probe_latest_stock_data_date(start_date: str, end_date: str) -> str:
     if frame is None or frame.empty or "trade_date" not in frame.columns:
         return ""
     try:
-        latest = frame["trade_date"].iloc[-1]
-    except (IndexError, KeyError):
+        dates = []
+        for value in frame["trade_date"].tolist():
+            candidate = _normalize_yyyymmdd_text(value)
+            try:
+                candidate = datetime.strptime(candidate, "%Y%m%d").strftime("%Y%m%d")
+            except (TypeError, ValueError):
+                continue
+            if start_date <= candidate <= end_date:
+                dates.append(candidate)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return ""
-    if hasattr(latest, "strftime"):
-        try:
-            return latest.strftime("%Y%m%d")
-        except (AttributeError, TypeError, ValueError):
-            pass
-    return _normalize_yyyymmdd_text(latest)
+    return max(dates, default="")
 
 
 def _resolve_latest_backtest_end_time(start_time: Any) -> str:
-    start_date = _normalize_yyyymmdd_text(start_time)
-    today = _today_yyyymmdd()
-    if not start_date:
-        return today
-    trade_latest = _latest_trade_calendar_day(start_date, today) or today
+    start_date = _require_valid_yyyymmdd(start_time, field="start_date")
+    today = _require_valid_yyyymmdd(_today_yyyymmdd(), field="today")
+    trade_latest = _latest_trade_calendar_day(start_date, today)
     stock_latest = _probe_latest_stock_data_date(start_date, trade_latest)
     if stock_latest:
         return _min_yyyymmdd_text(trade_latest, stock_latest) or trade_latest
     return trade_latest
+
+
+def validate_backtest_window(start_time: Any, end_time: Any) -> None:
+    """Fail closed unless the requested interval contains an open trade day."""
+    start_date = _require_valid_yyyymmdd(start_time, field="start_date")
+    end_date = _require_valid_yyyymmdd(end_time, field="end_date")
+    if start_date > end_date:
+        raise BacktestWindowError(
+            f"回测日期范围无效: start_date={start_date!r} end_date={end_date!r}"
+        )
+    _latest_trade_calendar_day(start_date, end_date)
 
 
 def _resolve_effective_backtest_window(
@@ -245,18 +303,24 @@ def _resolve_effective_backtest_window(
 ) -> dict[str, str]:
     strat_cfg = strat_cfg or {}
     date_overrides = date_overrides or {}
-    start_time = _normalize_yyyymmdd_text(
+    start_time = _require_valid_yyyymmdd(
         date_overrides.get("start_time")
         or strat_cfg.get("backtest.start_time")
-        or _WEB_BACKTEST_START
+        or _WEB_BACKTEST_START,
+        field="start_date",
     )
-    requested_end = _normalize_yyyymmdd_text(
+    requested_end = _require_valid_yyyymmdd(
         date_overrides.get("end_time")
         or strat_cfg.get("backtest.end_time")
-        or _WEB_BACKTEST_END
+        or _WEB_BACKTEST_END,
+        field="end_date",
     )
     latest_end = _resolve_latest_backtest_end_time(start_time)
     effective_end = _min_yyyymmdd_text(requested_end, latest_end) or requested_end or latest_end
+    if start_time and effective_end and start_time > effective_end:
+        raise BacktestWindowError(
+            f"回测有效日期范围无效: start_date={start_time!r} end_date={effective_end!r}"
+        )
     return {"start_time": start_time, "end_time": effective_end}
 
 

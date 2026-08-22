@@ -327,6 +327,39 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('renders an explicit error detail as a failed backtest', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
+      ...detail,
+      status: 'error',
+      status_label: '回测失败',
+      error: 'trade_cal 为空: exchange= start_date=20260822 end_date=20260822',
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('.status-pill').classes()).toContain('status-failed')
+    expect(wrapper.get('.status-pill').text()).toContain('回测失败')
+    expect(wrapper.get('.strategy-failure-alert').text()).toContain('trade_cal 为空')
+    wrapper.unmount()
+  })
+
+  it('reloads the detail when it observes an already-settled task', async () => {
+    backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
+      running: false,
+      task_id: 'task-finished',
+      total: 1,
+      completed: 1,
+      results: [{ name: 'alpha', status: 'completed' }],
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('keeps one current-state overview and defers repeated detail', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -514,12 +547,14 @@ describe('StrategyDetailPage', () => {
         status: 202,
         data: { progress: { running: true, total: 1, completed: 0, current: 'alpha' } },
       })
-    backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
-      running: false,
-      total: 1,
-      completed: 1,
-      results: [{ name: 'alpha', status: 'completed' }],
-    })
+    backtestApi.fetchBacktestStatus
+      .mockResolvedValueOnce({ running: false })
+      .mockResolvedValueOnce({
+        running: false,
+        total: 1,
+        completed: 1,
+        results: [{ name: 'alpha', status: 'completed' }],
+      })
     const wrapper = mountPage()
     await flushPromises()
 
@@ -548,6 +583,7 @@ describe('StrategyDetailPage', () => {
       },
     })
     backtestApi.fetchBacktestStatus
+      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: true,
         task_id: 'task-1',

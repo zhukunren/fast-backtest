@@ -21,9 +21,15 @@ function truncateMessage(value: string, maxLength: number): string {
   return `${value.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`
 }
 
-function isFailedResult(result: BacktestRunResult): boolean {
+function isSuccessfulResult(result: BacktestRunResult): boolean {
+  if (!result || typeof result !== 'object') return false
   const status = String(result.status || '').trim().toLowerCase()
-  return status.includes('failed') || status === 'error' || Boolean(normalizeMessage(result.error))
+  return !normalizeMessage(result.error)
+    && (status === 'completed' || status === 'cached' || status === 'no_signal')
+}
+
+function isFailedResult(result: BacktestRunResult): boolean {
+  return !isSuccessfulResult(result)
 }
 
 export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOptions) {
@@ -34,8 +40,11 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
 
   let pollTimer: number | null = null
   let statusRequestPending = false
+  let statusSyncQueued = false
   let trackingActive = false
   let trackedTaskId = ''
+  let trackingEpoch = 0
+  let disposed = false
   const handledResultKeys = new Set<string>()
 
   const busy = computed(() => progress.value.running || actionPending.value)
@@ -75,7 +84,27 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       return { text, title: text }
     }
 
-    const failedResults = (value.results ?? []).filter(isFailedResult)
+    const total = Number(value.total)
+    const completed = Number(value.completed)
+    const results = Array.isArray(value.results) ? value.results : []
+    const progressError = normalizeMessage(value.error)
+    if (
+      !Number.isInteger(total)
+      || total <= 0
+      || !Number.isInteger(completed)
+      || completed !== total
+      || results.length !== total
+    ) {
+      const detail = progressError ? `：${truncateMessage(progressError, 88)}` : ''
+      const text = `回测失败：任务未完整结束（已完成 ${Number.isFinite(completed) ? completed : 0}/${Number.isFinite(total) ? total : 0}）。${detail}`
+      return { text, title: text }
+    }
+
+    const failedResults = results.filter(isFailedResult)
+    if (value.failed && !failedResults.length) {
+      const text = `回测失败：${progressError || '任务执行失败，未生成可用结果。'}`
+      return { text, title: text }
+    }
     if (!failedResults.length) {
       const text = '回测完成，结果已更新。'
       return { text, title: text }
@@ -87,8 +116,10 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     const strategyLabel = title && resultName && title !== resultName
       ? `${title}（${resultName}）`
       : title || resultName || '未知策略'
-    const reason = normalizeMessage(firstFailure?.error) || '未返回错误详情'
-    const prefix = `回测完成，${failedResults.length} 个策略失败：`
+    const reason = normalizeMessage(firstFailure?.error)
+      || normalizeMessage(firstFailure?.status)
+      || '未返回错误详情'
+    const prefix = `回测失败：${failedResults.length} 个策略失败：`
     return {
       text: `${prefix}${truncateMessage(strategyLabel, 36)}：${truncateMessage(reason, 88)}`,
       title: `${prefix}${strategyLabel}：${reason}`,
@@ -108,8 +139,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
   function collectNewResults(nextProgress: BacktestProgress): BacktestRunResult[] {
     const taskId = String(nextProgress.task_id || '').trim()
     if (taskId && trackedTaskId && taskId !== trackedTaskId) {
-      trackedTaskId = taskId
-      handledResultKeys.clear()
+      return []
     } else if (taskId && !trackedTaskId) {
       trackedTaskId = taskId
     }
@@ -125,6 +155,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
   }
 
   function beginTracking(initial?: BacktestProgress | null) {
+    trackingEpoch += 1
     trackingActive = true
     trackedTaskId = String(initial?.task_id || '').trim()
     handledResultKeys.clear()
@@ -132,11 +163,41 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
   }
 
   async function syncStatus() {
-    if (statusRequestPending) return
+    if (disposed) return
+    if (statusRequestPending) {
+      statusSyncQueued = true
+      return
+    }
     statusRequestPending = true
+    const requestEpoch = trackingEpoch
     const wasRunning = progress.value.running
     try {
       const nextProgress = await fetchBacktestStatus()
+      if (disposed || requestEpoch !== trackingEpoch) return
+      const nextTaskId = String(nextProgress.task_id || '').trim()
+      const hasSettledTask = Boolean(
+        nextTaskId
+        && !nextProgress.running
+        && (
+          (Array.isArray(nextProgress.results) && nextProgress.results.length > 0)
+          || Boolean(nextProgress.failed)
+          || Boolean(normalizeMessage(nextProgress.error))
+        ),
+      )
+      if (trackingActive && trackedTaskId && nextTaskId !== trackedTaskId) {
+        trackingActive = false
+        stopPolling()
+        actionPending.value = false
+        const failedProgress: BacktestProgress = {
+          ...nextProgress,
+          running: false,
+          failed: true,
+          error: '回测任务身份已变化，未确认原任务结果。',
+        }
+        progress.value = failedProgress
+        setMessage('回测失败：任务身份已变化，未确认原任务结果。')
+        return
+      }
       const shouldTrackResults = Boolean(nextProgress.running || wasRunning || trackingActive)
       const freshResults = shouldTrackResults ? collectNewResults(nextProgress) : []
       progress.value = nextProgress
@@ -148,17 +209,35 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
         // full catalog scan for every completed strategy.
         return
       }
-      if (!trackingActive && !wasRunning) return
+      if (!trackingActive && !wasRunning) {
+        if (hasSettledTask) {
+          const refreshed = await options.refreshCatalog()
+          if (!refreshed) setMessage('回测已结束，但结果刷新失败，请刷新页面重试。')
+        }
+        return
+      }
 
       trackingActive = false
       stopPolling()
       const completed = completionMessage(nextProgress)
       setMessage(completed.text, completed.title)
-      if (freshResults.length || wasRunning) await options.refreshCatalog()
+      if (freshResults.length || wasRunning) {
+        const refreshed = await options.refreshCatalog()
+        if (!refreshed) {
+          const refreshNote = '结果刷新失败，请刷新页面重试。'
+          setMessage(`${completed.text} ${refreshNote}`, `${completed.title}；${refreshNote}`)
+        }
+      }
     } catch {
-      if (trackingActive || wasRunning) setMessage('回测状态同步失败，正在重试。')
+      if (!disposed && requestEpoch === trackingEpoch && (trackingActive || wasRunning)) {
+        setMessage('回测状态同步失败，正在重试。')
+      }
     } finally {
       statusRequestPending = false
+      if (statusSyncQueued && !disposed) {
+        statusSyncQueued = false
+        void syncStatus()
+      }
     }
   }
 
@@ -210,7 +289,12 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     }
   }
 
-  onBeforeUnmount(stopPolling)
+  onBeforeUnmount(() => {
+    disposed = true
+    trackingEpoch += 1
+    statusSyncQueued = false
+    stopPolling()
+  })
 
   return {
     actionPending,

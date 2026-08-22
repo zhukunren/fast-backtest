@@ -241,7 +241,7 @@ def _diagnose_library_cache(
         return base
 
     status = _cached_status(cached_meta)
-    if status in {"failed", "config_failed"}:
+    if status in {"failed", "config_failed", "error"}:
         base.update({
             "cache_status": "failed",
             "cache_reason": _cached_error(cached_meta),
@@ -284,4 +284,4 @@ def _cache_current_for_config(
         return False
     if not _cache_signature_matches_config(cached_meta, strat_cfg, directory=directory):
         return False
-    return _cached_status(cached_meta) not in {"failed", "config_failed"}
+    return _cached_status(cached_meta) not in {"failed", "config_failed", "error"}

@@ -59,9 +59,12 @@ def _expire_payload(
 ) -> dict[str, Any]:
     payload["running"] = False
     payload[current_key] = ""
-    payload["cancelled"] = True
-    if "error" in payload:
-        payload["error"] = "task owner lease expired"
+    # Lease expiry is an execution failure, not a user cancellation.  Keeping
+    # these states distinct prevents the UI from reporting a lost worker as a
+    # successful or intentionally cancelled task.
+    payload["cancelled"] = False
+    payload["failed"] = True
+    payload["error"] = "task owner lease expired"
     started = float(payload.get("start_time", 0.0) or 0.0)
     payload["elapsed_sec"] = round(max(now - started, 0.0), 1) if started > 0 else 0.0
     if "updated_at" in payload:
@@ -312,6 +315,24 @@ class SQLiteTaskStore:
             if not bool(payload.get("running")):
                 connection.commit()
                 return None
+            if self._is_stale(row, payload, now=time.time()):
+                payload = _expire_payload(
+                    payload,
+                    current_key=str(row["current_key"]),
+                    now=time.time(),
+                )
+                self._write_row(
+                    connection,
+                    state_key=str(row["state_key"]),
+                    exclusive_group=str(row["exclusive_group"]),
+                    current_key=str(row["current_key"]),
+                    owner_token=str(row["owner_token"]),
+                    task_id=str(row["task_id"]),
+                    payload=payload,
+                    updated_at=float(payload.get("updated_at") or time.time()),
+                )
+                connection.commit()
+                return None
             transform(payload)
             updated_at = time.time()
             if "updated_at" in payload:
@@ -358,16 +379,31 @@ class SQLiteTaskStore:
             ).fetchone()
             if row is not None:
                 current = self._row_payload(row)
-                if bool(current.get("running")) and self._is_stale(row, current, now=now):
+                stale = bool(current.get("running")) and self._is_stale(row, current, now=now)
+                if stale:
                     current = _expire_payload(
                         current,
                         current_key=str(row["current_key"]),
                         now=now,
                     )
-                if bool(current.get("running")) and (
-                    str(row["owner_token"]) != expected_owner_token
-                    or str(row["task_id"]) != expected_task_id
-                ):
+                    self._write_row(
+                        connection,
+                        state_key=str(row["state_key"]),
+                        exclusive_group=str(row["exclusive_group"]),
+                        current_key=str(row["current_key"]),
+                        owner_token=str(row["owner_token"]),
+                        task_id=str(row["task_id"]),
+                        payload=current,
+                        updated_at=now,
+                    )
+                if expected_owner_token or expected_task_id:
+                    if stale or (
+                        str(row["owner_token"]) != expected_owner_token
+                        or str(row["task_id"]) != expected_task_id
+                    ):
+                        connection.commit()
+                        return False
+                elif bool(current.get("running")):
                     connection.commit()
                     return False
             self._write_row(

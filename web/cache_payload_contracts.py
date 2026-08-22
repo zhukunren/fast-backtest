@@ -158,7 +158,7 @@ def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
     filename = str(spec.filename)
     if filename == "meta.json":
         status = meta_status(payload)
-        if status not in {"completed", "no_signal", "failed", "config_failed"}:
+        if status not in {"completed", "no_signal", "failed", "config_failed", "error"}:
             raise ArtifactGenerationError(f"Web cache meta has invalid status: {status!r}")
         return
     if filename == "net_value.json":

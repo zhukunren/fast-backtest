@@ -116,6 +116,7 @@ def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch) -> Non
 def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_start(monkeypatch) -> None:
     progress_state = ProgressState(current_key="current", include_task_metadata=True)
     run_calls: list[str] = []
+    published_failures: list[tuple[str, str]] = []
 
     @contextmanager
     def failing_scope():
@@ -129,6 +130,11 @@ def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_star
     monkeypatch.setattr(library_runtime, "batch_stock_basic_scope", failing_scope)
     monkeypatch.setattr(library_runtime, "_progress_state", progress_state)
     monkeypatch.setattr(library_runtime, "_run_single", fake_run_single)
+    monkeypatch.setattr(
+        library_runtime.library_cache_publication,
+        "_write_failure_cache",
+        lambda name, **kwargs: published_failures.append((name, str(kwargs["error"]))),
+    )
     monkeypatch.setattr(
         library_runtime,
         "list_library",
@@ -147,3 +153,7 @@ def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_star
     assert [item["name"] for item in progress["results"]] == ["alpha", "beta"]
     assert [item["status"] for item in progress["results"]] == ["failed", "failed"]
     assert {item["error"] for item in progress["results"]} == {"stock_basic cache setup failed"}
+    assert published_failures == [
+        ("alpha", "stock_basic cache setup failed"),
+        ("beta", "stock_basic cache setup failed"),
+    ]

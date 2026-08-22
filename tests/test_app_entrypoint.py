@@ -58,6 +58,28 @@ def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> Non
     assert rc == 0
 
 
+def test_run_application_does_not_treat_error_metadata_with_result_as_success(monkeypatch) -> None:
+    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+        _ = cfg, raw_print, print_summary
+        return SimpleNamespace(
+            ctx=SimpleNamespace(meta={"extra": {"status": "error", "reason": "execution error"}}),
+            result=object(),
+        )
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (
+            lambda: "cfg-object",
+            _fake_run_backtest_session,
+            lambda meta: str((meta or {}).get("extra", {}).get("status") or ""),
+            lambda meta: str((meta or {}).get("extra", {}).get("reason") or ""),
+        ),
+    )
+
+    assert app.run_application() == 4
+
+
 @pytest.mark.parametrize(
     ("reason", "expected_rc"),
     [

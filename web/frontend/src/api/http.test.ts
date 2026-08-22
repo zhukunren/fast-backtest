@@ -32,6 +32,7 @@ describe('HTTP helpers', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/items', {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
+      cache: 'no-store',
     })
   })
 
@@ -158,6 +159,7 @@ describe('HTTP helpers', () => {
         'X-Web-Admin-Token': 'session-secret',
       },
       signal: undefined,
+      cache: 'no-store',
     })
   })
 })

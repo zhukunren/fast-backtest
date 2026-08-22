@@ -44,6 +44,8 @@ const runStartInput = ref<HTMLInputElement | null>(null)
 const runDialogPanel = ref<HTMLElement | null>(null)
 
 let dialogReturnFocus: HTMLElement | null = null
+let catalogRequestId = 0
+let catalogController: AbortController | null = null
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
 const overview = computed(() => catalog.value?.overview)
@@ -256,19 +258,28 @@ function compactDate(value: string): string {
 }
 
 async function loadCatalog(): Promise<boolean> {
+  const requestId = ++catalogRequestId
+  catalogController?.abort()
+  const controller = new AbortController()
+  catalogController = controller
   loading.value = true
   error.value = ''
   try {
-    const nextCatalog = await fetchLibraryCatalog()
+    const nextCatalog = await fetchLibraryCatalog(controller.signal)
+    if (requestId !== catalogRequestId) return false
     catalog.value = nextCatalog
     normalizeLoadedFilters(nextCatalog.filters)
     pruneCompareSelection()
     return true
   } catch (reason) {
+    if (requestId !== catalogRequestId || controller.signal.aborted) return false
     error.value = reason instanceof Error ? reason.message : String(reason)
     return false
   } finally {
-    loading.value = false
+    if (requestId === catalogRequestId) {
+      loading.value = false
+      if (catalogController === controller) catalogController = null
+    }
   }
 }
 
@@ -376,6 +387,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  catalogRequestId += 1
+  catalogController?.abort()
+  catalogController = null
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleDialogKeydown)
 })

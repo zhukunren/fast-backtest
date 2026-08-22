@@ -34,6 +34,7 @@ describe('sensitive Web APIs', () => {
         'X-Web-Admin-Token': 'session-secret',
       },
       signal: undefined,
+      cache: 'no-store',
     })
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'started' }))

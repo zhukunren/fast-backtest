@@ -16,6 +16,7 @@ from web.task_coordinator import (
     resolve_task_state_path,
     task_timing_from_environment,
 )
+from web.progress_state import finish_progress
 
 
 pytestmark = pytest.mark.unit
@@ -32,6 +33,26 @@ def test_production_task_call_sites_do_not_restore_process_local_state() -> None
         source = (root / relative).read_text(encoding="utf-8")
         assert "ProgressState(" not in source, relative
         assert "from web.progress_state import ProgressState" not in source, relative
+
+
+def test_finish_progress_fails_when_result_count_does_not_match_total() -> None:
+    progress = {
+        "running": True,
+        "total": 2,
+        "completed": 2,
+        "current": "beta",
+        "results": [{"name": "alpha", "status": "completed"}],
+        "elapsed_sec": 0.0,
+        "start_time": 0.0,
+    }
+
+    finished = finish_progress(progress, current_key="current")
+
+    assert finished["running"] is False
+    assert finished["failed"] is True
+    assert finished["error"] == (
+        "task finished before all work completed: completed=2 results=1 total=2"
+    )
 
 
 def _state(
@@ -194,22 +215,23 @@ def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path) -
     stale_owner = _state(
         path,
         "backtest",
-        lease_timeout_sec=0.02,
+        lease_timeout_sec=0.2,
         heartbeat_sec=10.0,
     )
     replacement = _state(
         path,
         "maintenance",
-        lease_timeout_sec=0.02,
-        heartbeat_sec=10.0,
+        lease_timeout_sec=0.2,
+        heartbeat_sec=0.01,
     )
     assert stale_owner.start(total=1, task_id="stale-task") is True
-    time.sleep(0.04)
+    time.sleep(0.25)
 
     assert replacement.start(total=1, task_id="replacement-task") is True
-    expired = _state(path, "backtest", lease_timeout_sec=0.02).snapshot()
+    expired = _state(path, "backtest", lease_timeout_sec=0.2).snapshot()
     assert expired["running"] is False
-    assert expired["cancelled"] is True
+    assert expired["cancelled"] is False
+    assert expired["failed"] is True
     assert expired["error"] == "task owner lease expired"
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
         stale_owner.set_current("must-not-overwrite")
@@ -282,13 +304,13 @@ def test_stale_lease_checkpoint_stops_worker_before_next_step(tmp_path: Path) ->
     state = _state(
         path,
         "backtest",
-        lease_timeout_sec=0.05,
-        heartbeat_sec=0.005,
+        lease_timeout_sec=0.2,
+        heartbeat_sec=0.01,
     )
     old_lease = state.start_task(total=1, task_id="old-task")
     assert old_lease is not None
     old_lease._heartbeat_stop.set()
-    time.sleep(0.08)
+    time.sleep(0.25)
     replacement = state.start_task(total=1, task_id="replacement-task")
     assert replacement is not None
 

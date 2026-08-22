@@ -37,8 +37,8 @@ describe('StrategyCard', () => {
     expect(wrapper.get('.record-rank').text()).toBe('02')
     expect(wrapper.get('.library-status').text()).toContain('回测失败')
     expect(wrapper.get('.library-status').attributes('title')).toContain('行情文件缺失')
-    expect(wrapper.get('.record-return strong').text()).toBe('-3.12%')
-    expect(wrapper.get('.record-drawdown strong').text()).toBe('-8.76%')
+    expect(wrapper.get('.record-return strong').text()).toBe('-')
+    expect(wrapper.get('.record-drawdown strong').text()).toBe('-')
     expect(wrapper.get('.sparkline-empty').text()).toBe('暂无净值')
 
     await wrapper.get('.library-run-button').trigger('click')
@@ -70,7 +70,7 @@ describe('StrategyCard', () => {
     expect(wrapper.find('svg[aria-label="Alpha 动量净值走势"]').exists()).toBe(true)
   })
 
-  it('keeps a valid result visible while disclosing a failed latest attempt', () => {
+  it('does not expose a previous result after a failed latest attempt', () => {
     const wrapper = mount(StrategyCard, {
       props: {
         item: {
@@ -92,11 +92,10 @@ describe('StrategyCard', () => {
       },
     })
 
-    expect(wrapper.get('.library-status').classes()).toContain('is-ready')
-    expect(wrapper.get('.library-status').text()).toContain('已完成')
-    expect(wrapper.get('.record-return strong').text()).toBe('+12.00%')
+    expect(wrapper.get('.library-status').classes()).toContain('is-failed')
+    expect(wrapper.get('.library-status').text()).toContain('回测失败')
+    expect(wrapper.get('.record-return strong').text()).toBe('-')
     expect(wrapper.get('.record-attempt-warning').text()).toBe('最近运行失败')
-    expect(wrapper.get('.record-attempt-warning').attributes('title')).toContain('继续显示上次有效结果')
     expect(wrapper.get('.record-attempt-warning').attributes('title')).toContain('Tushare 连接超时')
     expect(wrapper.get('.library-status').attributes('title')).toContain('最近一次回测失败')
   })

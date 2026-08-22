@@ -157,6 +157,7 @@ interface DetailEntryView {
   win_rate: number | null
   trade_count: number | null
   final_net_value: number | null
+  error: string
 }
 
 interface DetailSectionNavItem {
@@ -2340,7 +2341,7 @@ function shiftFocus(step: number) {
 function statusClass(status: string): string {
   const normalized = String(status || '').trim().toLowerCase()
   if (normalized === 'completed' || normalized === 'cached') return 'status-completed'
-  if (normalized === 'failed' || normalized === 'config_failed') return 'status-failed'
+  if (normalized === 'failed' || normalized === 'config_failed' || normalized === 'error') return 'status-failed'
   if (normalized === 'no_signal') return 'status-no-signal'
   return 'status-idle'
 }
@@ -2361,6 +2362,7 @@ function mergeDetailEntry(payload: LibraryDetailResponse | null, fallbackName: s
     win_rate: readNumber(data.win_rate) ?? readNumber(catalogEntry.win_rate) ?? readNumber(result.actual_segment_win_rate),
     trade_count: readNumber(data.trade_count) ?? readNumber(catalogEntry.trade_count) ?? readNumber(result.actual_segment_trade_count),
     final_net_value: readNumber(data.final_net_value) ?? readNumber(catalogEntry.final_net_value) ?? readNumber(result.final_net_value),
+    error: readString(data.error) || readString(catalogEntry.error) || readString(extra.error) || readString(result.error),
   }
 }
 
@@ -3184,6 +3186,10 @@ provide(
                   </span>
                 </div>
                 <p class="strategy-identity-description">{{ strategyDescription }}</p>
+                <div v-if="entry.error && detailStatusClass === 'status-failed'" class="strategy-failure-alert" role="alert">
+                  <strong>回测失败</strong>
+                  <span>{{ entry.error }}</span>
+                </div>
               </div>
               <button class="secondary-btn strategy-rule-jump" type="button" @click="openStrategyRules">
                 <ListChecks :size="15" aria-hidden="true" />查看完整规则

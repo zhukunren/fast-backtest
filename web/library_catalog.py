@@ -225,6 +225,10 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
 
     result = metric_meta.get("result", {}) if metric_meta is not None else {}
+    if cache_diag.get("cache_status") == "failed":
+        # A failed attempt is the current state.  Never expose metrics or a
+        # curve left in a legacy failure metadata file as a usable result.
+        result = {}
     if not isinstance(result, dict):
         result = {}
     status = "idle"
@@ -232,16 +236,20 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         status = library_cache._cached_status(cached_meta) or "cached"
     elif cache_diag.get("cache_status") == "invalid" and raw_cached_meta is not None:
         status = "stale"
-    elif cache_diag.get("latest_attempt_status") in {"failed", "config_failed"}:
+    elif cache_diag.get("latest_attempt_status") in {"failed", "config_failed", "error"}:
         status = str(cache_diag.get("latest_attempt_status"))
     error = library_cache._cached_error(cached_meta) or (
         str(cache_diag.get("latest_attempt_error") or "")
-        if status in {"failed", "config_failed"}
+        if status in {"failed", "config_failed", "error"}
         else ""
     )
 
     sparkline = None
-    if isinstance(metric_meta, dict) and "sparkline" in metric_meta:
+    if (
+        cache_diag.get("cache_status") != "failed"
+        and isinstance(metric_meta, dict)
+        and "sparkline" in metric_meta
+    ):
         sparkline = metric_meta["sparkline"]
 
     description_manifest = profile.get("strategy_description")
@@ -275,6 +283,11 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
             evaluation_identity["execution_config_hash"] = evaluation_identity.get("resolved_config_hash") or None
     evaluation_id = str((evaluation_identity or {}).get("id") or "")
     evaluation_context_id = str((evaluation_identity or {}).get("context_id") or "")
+    evaluation_default_eligible = (
+        bool(evaluation_identity.get("default_eligible"))
+        if isinstance(evaluation_identity, dict)
+        else None
+    )
     metric_window = library_cache_identity._cached_meta_window(metric_meta)
     if not metric_window["start_time"]:
         metric_window["start_time"] = str(cache_diag.get("cache_actual_start_time") or start)
@@ -334,6 +347,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "evaluation_identity": evaluation_identity,
         "evaluation_id": evaluation_id or None,
         "evaluation_context_id": evaluation_context_id or None,
+        "evaluation_default_eligible": evaluation_default_eligible,
         "evaluation_status": "valid" if cache_diag.get("cache_status") == "valid" else status,
         "evaluation_status_label": "评估有效" if cache_diag.get("cache_status") == "valid" else _STATUS_LABELS.get(status, status),
         "evaluation_comparable": evaluation_comparable,
@@ -375,10 +389,13 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
         "stale": 2,
         "config_failed": 3,
         "failed": 4,
+        "error": 4,
         "idle": 5,
     }
 
     def _risk_score(item: dict[str, Any]) -> float:
+        if item.get("evaluation_default_eligible") is False:
+            return float("-inf")
         for key in ("sharpe", "calmar", "ann_return", "cum_return"):
             value = _parse_metric(item.get(key))
             if value is not None:
@@ -394,7 +411,11 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
 
     rank_by_context: dict[str, int] = {}
     for item in entries:
-        if item.get("status") in {"completed", "no_signal", "cached"} and item.get("cum_return") is not None:
+        if (
+            item.get("status") in {"completed", "no_signal", "cached"}
+            and item.get("cum_return") is not None
+            and item.get("evaluation_default_eligible") is not False
+        ):
             context = str(item.get("evaluation_context_id") or "").strip()
             if not context:
                 item["rank"] = None
@@ -435,7 +456,7 @@ def _build_catalog_filters(entries: list[dict[str, Any]]) -> dict[str, list[dict
         if count > 0:
             families.append({"value": family, "label": label, "count": count})
 
-    status_order = ("completed", "no_signal", "stale", "config_failed", "failed", "idle")
+    status_order = ("completed", "no_signal", "stale", "config_failed", "failed", "error", "idle")
     statuses = [{"value": "all", "label": "全部状态", "count": len(entries)}]
     for status in status_order:
         count = sum(1 for item in entries if item.get("status") == status)
@@ -485,13 +506,14 @@ def _build_catalog_overview(entries: list[dict[str, Any]]) -> dict[str, Any]:
         if item.get("cache_status") == "valid"
         and item.get("status") in {"completed", "no_signal", "cached"}
         and item.get("cum_return") is not None
+        and item.get("evaluation_default_eligible") is not False
     ]
     completed = [item for item in valid if item.get("status") == "completed"]
     cached = valid
     failed = [
         item for item in entries
-        if item.get("status") in {"failed", "config_failed"}
-        or item.get("latest_attempt_status") in {"failed", "config_failed"}
+        if item.get("status") in {"failed", "config_failed", "error"}
+        or item.get("latest_attempt_status") in {"failed", "config_failed", "error"}
     ]
     stale = [item for item in entries if item.get("status") == "stale" or item.get("cache_status") == "invalid"]
     idle = [item for item in entries if item.get("status") == "idle"]
@@ -657,7 +679,15 @@ def get_library_catalog_summary() -> dict[str, Any]:
         "overview": catalog.get("overview", {}),
         "filters": catalog.get("filters", {}),
         "evaluation": _build_catalog_evaluation(
-            [item for item in items if isinstance(item, dict) and item.get("cache_status") == "valid"]
+            [
+                item
+                for item in items
+                if (
+                    isinstance(item, dict)
+                    and item.get("cache_status") == "valid"
+                    and item.get("evaluation_default_eligible") is not False
+                )
+            ]
         ),
         "items": [
             {
@@ -694,7 +724,29 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
         directory=directory,
     ):
         return None
+    cached_status = library_cache._cached_status(meta)
     detail = dict(meta)
+    if cached_status in {"failed", "config_failed", "error"}:
+        # The current generation is the latest failed attempt.  Older
+        # execution metadata may still contain scalar metrics or a result
+        # object; exposing those values would make the detail page appear
+        # successful after a failed rerun.
+        for key in (
+            "ann_return",
+            "calmar",
+            "cum_return",
+            "equity_curve",
+            "final_net_value",
+            "max_drawdown",
+            "net_value",
+            "result",
+            "sharpe",
+            "sparkline",
+            "trade_count",
+            "win_rate",
+        ):
+            detail.pop(key, None)
+        detail["result"] = {}
     cached_library_strategy = detail.get("library_strategy")
     if isinstance(cached_library_strategy, dict):
         # A directory rename moves the immutable generation as-is.  Present

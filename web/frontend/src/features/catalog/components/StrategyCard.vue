@@ -22,20 +22,20 @@ const emit = defineEmits<{
 
 const title = computed(() => props.item.title || props.item.name)
 const description = computed(() => props.item.summary || '未提供 LLM 策略描述')
-const positive = computed(() => typeof props.item.cum_return === 'number' && props.item.cum_return >= 0)
-const rankLabel = computed(() => `当前排序第 ${props.displayRank} 名`)
 const itemState = computed(() => catalogItemState(props.item))
+const hasUsableResult = computed(() => props.running || itemState.value === 'ready')
+const positive = computed(() => hasUsableResult.value && typeof props.item.cum_return === 'number' && props.item.cum_return >= 0)
+const rankLabel = computed(() => `当前排序第 ${props.displayRank} 名`)
 const latestAttemptFailed = computed(() => {
   const status = String(props.item.latest_attempt_status || '').trim().toLowerCase()
-  return itemState.value === 'ready'
-    && (status === 'failed' || status === 'config_failed' || status === 'error' || status.includes('failed'))
+  return status === 'failed' || status === 'config_failed' || status === 'error' || status.includes('failed')
 })
 const latestAttemptTitle = computed(() => {
   if (!latestAttemptFailed.value) return ''
   const reason = String(props.item.latest_attempt_error || '').replace(/\s+/g, ' ').trim()
   return reason
-    ? `最近一次回测失败，当前继续显示上次有效结果：${reason}`
-    : '最近一次回测失败，当前继续显示上次有效结果。'
+    ? `最近一次回测失败：${reason}`
+    : '最近一次回测失败。'
 })
 const statusLabel = computed(() => {
   if (props.running) return '回测中'
@@ -70,6 +70,7 @@ const tags = computed(() => [
   .filter((value, index, values) => value && values.indexOf(value) === index)
   .slice(0, 3))
 const sparkline = computed(() => {
+  if (!hasUsableResult.value) return null
   const values = (Array.isArray(props.item.sparkline) ? props.item.sparkline : [])
     .map(Number)
     .filter(Number.isFinite)
@@ -127,10 +128,10 @@ function recordDetailNavigation() {
   emit('openDetail', props.item.name)
 }
 
-const cumulativeReturnText = computed(() => formatPercent(props.item.cum_return, true))
-const maxDrawdownText = computed(() => formatDrawdown(props.item.max_drawdown))
-const winRateText = computed(() => formatPercent(props.item.win_rate))
-const tradeCountText = computed(() => formatCount(props.item.trade_count))
+const cumulativeReturnText = computed(() => hasUsableResult.value ? formatPercent(props.item.cum_return, true) : '-')
+const maxDrawdownText = computed(() => hasUsableResult.value ? formatDrawdown(props.item.max_drawdown) : '-')
+const winRateText = computed(() => hasUsableResult.value ? formatPercent(props.item.win_rate) : '-')
+const tradeCountText = computed(() => hasUsableResult.value ? formatCount(props.item.trade_count) : '-')
 </script>
 
 <template>

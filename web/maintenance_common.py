@@ -128,12 +128,20 @@ def finish_task(
             error=str(exc),
         )
         return False
+    incomplete = (
+        int(progress.get("total", 0) or 0) > 0
+        and int(progress.get("completed", 0) or 0)
+        != int(progress.get("total", 0) or 0)
+    )
+    effective_failed_count = int(failed_count) + int(bool(progress.get("failed")) or incomplete)
     log_event(
-        "ERROR" if failed_count else "INFO",
+        "ERROR" if effective_failed_count else "INFO",
         "maintenance",
         "Maintenance task finished",
         task_kind=kind,
-        failed=failed_count,
+        failed=effective_failed_count,
+        completed=progress.get("completed"),
+        total=progress.get("total"),
         elapsed_sec=progress.get("elapsed_sec"),
     )
     return True

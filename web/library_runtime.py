@@ -14,11 +14,15 @@ from web.execution import execute_web_backtest
 from web.library_cache_identity import _build_cache_config_signature
 from web.library_catalog import invalidate_library_catalog_cache, list_library
 from web.library_metadata import (
+    BacktestWindowError,
     LIBRARY_ROOT,
     _is_local_strategy_module,
+    _normalize_yyyymmdd_text,
     _parse_strategy_config,
+    _strategy_config_parse_error,
     _resolve_effective_backtest_window,
     _resolve_library_strategy_file,
+    validate_backtest_window,
 )
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
@@ -46,11 +50,179 @@ def _checkpoint_progress_task(progress_task: Any) -> None:
         checkpoint()
 
 
+def _build_failure_cache_meta(
+    name: str,
+    *,
+    module: str,
+    strat_cfg: dict[str, Any],
+    effective_window: dict[str, Any],
+    date_overrides: dict[str, Any] | None,
+    strategy_dir: Path,
+    source_path: Path | None,
+    initial_meta: dict[str, Any] | None = None,
+    resolved_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    failure_meta = library_cache_publication._normalize_library_cache_meta(
+        dict(initial_meta or {}),
+        name=name,
+        module=module,
+        source_path=source_path,
+    )
+    cache_config = _build_cache_config_signature(
+        strat_cfg,
+        effective_window=effective_window,
+        date_overrides=date_overrides,
+        strategy_dir=strategy_dir,
+        source_path=source_path,
+    )
+    return library_evaluation_identity._attach_evaluation_identity(
+        failure_meta,
+        name=name,
+        module=module,
+        cache_config=cache_config,
+        resolved_config=resolved_config or {},
+        effective_window=effective_window,
+        date_overrides=date_overrides,
+    )
+
+
+def _publish_failure_state(
+    name: str,
+    *,
+    error: str,
+    date_overrides: dict[str, Any] | None = None,
+    preflight_window: dict[str, Any] | None = None,
+) -> str:
+    """Publish a failed Web state even when batch setup aborts before _run_single."""
+    strategy_dir = LIBRARY_ROOT / name
+    cfg_path = strategy_dir / "config.ini"
+    strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+    module = str(strat_cfg.get("strategy.module") or "")
+    source_path = _resolve_library_strategy_file(strategy_dir, module) if module else None
+    effective_window = dict(preflight_window or {
+        "start_time": strat_cfg.get("backtest.start_time", ""),
+        "end_time": strat_cfg.get("backtest.end_time", ""),
+    })
+    message = str(error or "回测失败")
+    try:
+        failure_meta = _build_failure_cache_meta(
+            name,
+            module=module,
+            strat_cfg=strat_cfg,
+            effective_window=effective_window,
+            date_overrides=date_overrides,
+            strategy_dir=strategy_dir,
+            source_path=source_path,
+        )
+        library_cache_publication._write_failure_cache(
+            name,
+            module=module,
+            status="failed",
+            error=message,
+            meta=failure_meta,
+        )
+    except Exception as cache_exc:
+        log_event(
+            "ERROR",
+            "backtest_strategy",
+            "Failed to publish batch failure state",
+            name=name,
+            module=module,
+            error=str(cache_exc),
+            exception_type=type(cache_exc).__name__,
+        )
+        try:
+            clear_web_cache_generations(strategy_dir)
+        except Exception as clear_exc:
+            log_event(
+                "ERROR",
+                "backtest_strategy",
+                "Failed to clear stale Web cache after batch failure publication error",
+                name=name,
+                module=module,
+                error=str(clear_exc),
+                exception_type=type(clear_exc).__name__,
+            )
+        message = f"{message}; 失败状态发布失败: {cache_exc}"
+    return message
+
+
+def _preflight_library_backtest_windows(
+    names: list[str],
+    *,
+    date_overrides: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Validate all configured windows before claiming a background task."""
+    validated: set[tuple[str, str]] = set()
+    requested_validated: set[tuple[str, str]] = set()
+    effective_windows: dict[tuple[str, str, str], dict[str, str]] = {}
+    preflight_windows: dict[str, dict[str, str]] = {}
+
+    for name in names:
+        strategy_dir = LIBRARY_ROOT / name
+        cfg_path = strategy_dir / "config.ini"
+        if not cfg_path.is_file():
+            # _run_single owns the config/file error for malformed catalog
+            # entries; there is no date window to validate here.
+            continue
+
+        strat_cfg = _parse_strategy_config(cfg_path)
+        if _strategy_config_parse_error(cfg_path) or not strat_cfg.get("strategy.module"):
+            # Malformed/incomplete catalog entries are reported by _run_single;
+            # they must not prevent valid strategies from reaching the worker.
+            continue
+        per_strategy_dates = (
+            date_overrides.get(name)
+            if isinstance(date_overrides, dict)
+            else None
+        )
+        per_strategy_dates = per_strategy_dates if isinstance(per_strategy_dates, dict) else {}
+
+        requested_start = _normalize_yyyymmdd_text(
+            per_strategy_dates.get("start_time")
+            or strat_cfg.get("backtest.start_time")
+        )
+        requested_end = _normalize_yyyymmdd_text(
+            per_strategy_dates.get("end_time")
+            or strat_cfg.get("backtest.end_time")
+        )
+        if requested_start and requested_end:
+            requested_key = (requested_start, requested_end)
+            if requested_key not in requested_validated:
+                validate_backtest_window(*requested_key)
+                requested_validated.add(requested_key)
+
+        requested_cache_key = (name, requested_start, requested_end)
+        effective_window = effective_windows.get(requested_cache_key)
+        if effective_window is None:
+            effective_window = _resolve_effective_backtest_window(
+                strat_cfg,
+                date_overrides=per_strategy_dates,
+            )
+            effective_windows[requested_cache_key] = dict(effective_window)
+        effective_key = (
+            str(effective_window.get("start_time") or ""),
+            str(effective_window.get("end_time") or ""),
+        )
+        if not all(effective_key):
+            raise BacktestWindowError(
+                f"策略 {name} 未解析出完整回测日期: "
+                f"start_date={effective_key[0]!r} end_date={effective_key[1]!r}"
+            )
+        if effective_key not in validated:
+            validate_backtest_window(*effective_key)
+            validated.add(effective_key)
+        preflight_windows[name] = dict(effective_window)
+
+    return preflight_windows
+
+
 def _run_single(
     name: str,
     date_overrides: dict[str, Any] | None = None,
     *,
     clear_outputs: bool = False,
+    preflight_window: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run and publish one strategy from the Web strategy library."""
     started_at = time.time()
@@ -59,35 +231,64 @@ def _run_single(
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = strat_cfg.get("strategy.module", "")
     source_path: Path | None = None
-    effective_window: dict[str, Any] = {
+    effective_window: dict[str, Any] = dict(preflight_window or {
         "start_time": strat_cfg.get("backtest.start_time", ""),
         "end_time": strat_cfg.get("backtest.end_time", ""),
-    }
+    })
     resolved_config: dict[str, Any] = {}
 
     def _failure_meta_base(initial: dict[str, Any] | None = None) -> dict[str, Any]:
-        failure_meta = library_cache_publication._normalize_library_cache_meta(
-            dict(initial or {}),
-            name=name,
+        return _build_failure_cache_meta(
+            name,
             module=module,
-            source_path=source_path,
-        )
-        cache_config = _build_cache_config_signature(
-            strat_cfg,
+            strat_cfg=strat_cfg,
             effective_window=effective_window,
             date_overrides=date_overrides,
             strategy_dir=strategy_dir,
             source_path=source_path,
-        )
-        return library_evaluation_identity._attach_evaluation_identity(
-            failure_meta,
-            name=name,
-            module=module,
-            cache_config=cache_config,
+            initial_meta=initial,
             resolved_config=resolved_config,
-            effective_window=effective_window,
-            date_overrides=date_overrides,
         )
+
+    def _record_failure(
+        *,
+        status: str,
+        error: str | None,
+        initial_meta: dict[str, Any] | None = None,
+    ) -> str:
+        message = str(error or "回测失败")
+        try:
+            library_cache_publication._write_failure_cache(
+                name,
+                module=module,
+                status=status,
+                error=message,
+                meta=_failure_meta_base(initial_meta),
+            )
+        except Exception as cache_exc:
+            log_event(
+                "ERROR",
+                "backtest_strategy",
+                "Failed to publish failure state",
+                name=name,
+                module=module,
+                error=str(cache_exc),
+                exception_type=type(cache_exc).__name__,
+            )
+            try:
+                clear_web_cache_generations(strategy_dir)
+            except Exception as clear_exc:
+                log_event(
+                    "ERROR",
+                    "backtest_strategy",
+                    "Failed to clear stale Web cache after failure publication error",
+                    name=name,
+                    module=module,
+                    error=str(clear_exc),
+                    exception_type=type(clear_exc).__name__,
+                )
+            message = f"{message}; 失败状态发布失败: {cache_exc}"
+        return message
 
     result = build_library_run_result(name, module=module)
     log_event(
@@ -100,13 +301,9 @@ def _run_single(
     )
     if not module:
         result["status"] = "failed"
-        result["error"] = "config.ini missing strategy.module"
-        library_cache_publication._write_failure_cache(
-            name,
-            module="",
+        result["error"] = _record_failure(
             status="failed",
-            error=result["error"],
-            meta=_failure_meta_base(),
+            error="config.ini missing strategy.module",
         )
         apply_duration(result, started_at=started_at)
         log_event(
@@ -124,16 +321,12 @@ def _run_single(
     source_path = _resolve_library_strategy_file(strategy_dir, module)
     if source_path is None:
         result["status"] = "config_failed"
-        result["error"] = (
-            "config.ini strategy.module must point to a local strategy file or "
-            "a repository strategy_library.* module"
-        )
-        library_cache_publication._write_failure_cache(
-            name,
-            module=module,
+        result["error"] = _record_failure(
             status="config_failed",
-            error=result["error"],
-            meta=_failure_meta_base(),
+            error=(
+                "config.ini strategy.module must point to a local strategy file or "
+                "a repository strategy_library.* module"
+            ),
         )
         apply_duration(result, started_at=started_at)
         log_event(
@@ -152,10 +345,11 @@ def _run_single(
 
     try:
         base_cfg = get_config(reload=True)
-        effective_window = _resolve_effective_backtest_window(
-            strat_cfg,
-            date_overrides=date_overrides,
-        )
+        if preflight_window is None:
+            effective_window = _resolve_effective_backtest_window(
+                strat_cfg,
+                date_overrides=date_overrides,
+            )
         runtime_cfg = dict(strat_cfg)
         # Uploaded Web-only strategies are loaded by path.  Managed strategies
         # retain their dotted canonical module so execution, cache metadata,
@@ -163,17 +357,14 @@ def _run_single(
         runtime_cfg["strategy.module"] = (
             str(source_path) if _is_local_strategy_module(module) else module
         )
-        if date_overrides is None:
-            overrides = build_library_run_overrides(
-                runtime_cfg,
-                output_root=strategy_dir,
-            )
-        else:
-            overrides = build_library_run_overrides(
-                runtime_cfg,
-                output_root=strategy_dir,
-                date_overrides=effective_window,
-            )
+        # Execute the exact window validated during preflight.  Without this
+        # explicit override a clipped configured end date was only recorded in
+        # metadata while the engine still ran the original window.
+        overrides = build_library_run_overrides(
+            runtime_cfg,
+            output_root=strategy_dir,
+            date_overrides=effective_window,
+        )
         if clear_outputs:
             overrides["run.clear_outputs"] = True
         resolved_config = library_evaluation_identity._resolved_execution_config(
@@ -184,16 +375,12 @@ def _run_single(
             base_cfg=base_cfg,
             overrides=overrides,
         )
-        if execution.status in {"config_failed", "failed"}:
+        if execution.status in {"config_failed", "failed", "error"}:
             result["status"] = execution.status
-            result["error"] = execution.error
-            failure_meta = _failure_meta_base(dict(execution.meta or {}))
-            library_cache_publication._write_failure_cache(
-                name,
-                module=module,
+            result["error"] = _record_failure(
                 status=execution.status,
                 error=execution.error,
-                meta=failure_meta,
+                initial_meta=dict(execution.meta or {}),
             )
             return result
         if execution.status == "completed":
@@ -245,23 +432,13 @@ def _run_single(
                 getattr(outcome_context, "cfg", None),
             )
     except Exception as exc:
-        result["error"] = str(exc)
         result["status"] = "failed"
-        try:
-            library_cache_publication._write_failure_cache(
-                name,
-                module=module,
-                status="failed",
-                error=result["error"],
-                meta=_failure_meta_base(),
-            )
-        except Exception:
-            pass
+        result["error"] = _record_failure(status="failed", error=str(exc))
     finally:
         apply_duration(result, started_at=started_at)
         status = str(result.get("status") or "")
         log_event(
-            "ERROR" if status in {"failed", "config_failed"} else "INFO",
+            "ERROR" if status in {"failed", "config_failed", "error"} else "INFO",
             "backtest_strategy",
             "Strategy backtest finished",
             name=name,
@@ -290,6 +467,11 @@ def start_library_backtest(
     if not names:
         return False
 
+    preflight_windows = _preflight_library_backtest_windows(
+        names,
+        date_overrides=date_overrides,
+    )
+
     progress_task = _start_progress_task(total=len(names))
     if progress_task is None:
         return False
@@ -314,15 +496,32 @@ def start_library_backtest(
                         per_strategy_dates = None
                         if isinstance(date_overrides, dict):
                             per_strategy_dates = date_overrides.get(name)
-                        result = _run_single(
-                            name,
-                            date_overrides=per_strategy_dates,
-                        )
+                        preflight_window = preflight_windows.get(name)
+                        if preflight_window is None:
+                            result = _run_single(
+                                name,
+                                date_overrides=per_strategy_dates,
+                            )
+                        else:
+                            result = _run_single(
+                                name,
+                                date_overrides=per_strategy_dates,
+                                preflight_window=preflight_window,
+                            )
                     except Exception as exc:
+                        per_strategy_dates = None
+                        if isinstance(date_overrides, dict):
+                            per_strategy_dates = date_overrides.get(name)
+                        failure_error = _publish_failure_state(
+                            name,
+                            error=str(exc),
+                            date_overrides=per_strategy_dates,
+                            preflight_window=preflight_windows.get(name),
+                        )
                         result = {
                             "name": name,
                             "status": "failed",
-                            "error": str(exc),
+                            "error": failure_error,
                             "duration_sec": 0.0,
                         }
                         log_event(
@@ -330,7 +529,7 @@ def start_library_backtest(
                             "backtest_batch",
                             "Strategy backtest raised in worker",
                             name=name,
-                            error=str(exc),
+                            error=failure_error,
                             exception_type=type(exc).__name__,
                         )
 
@@ -359,11 +558,20 @@ def start_library_backtest(
                 try:
                     _checkpoint_progress_task(progress_task)
                     progress_task.set_current(name)
+                    per_strategy_dates = None
+                    if isinstance(date_overrides, dict):
+                        per_strategy_dates = date_overrides.get(name)
+                    failure_error = _publish_failure_state(
+                        name,
+                        error=error,
+                        date_overrides=per_strategy_dates,
+                        preflight_window=preflight_windows.get(name),
+                    )
                     progress_task.append_result(
                         {
                             "name": name,
                             "status": "failed",
-                            "error": error,
+                            "error": failure_error,
                             "duration_sec": 0.0,
                         },
                         deep=True,
@@ -401,7 +609,12 @@ def start_library_backtest(
             failed_count = sum(
                 1
                 for item in results
-                if str(item.get("status") or "") in {"failed", "config_failed"}
+                if isinstance(item, dict)
+                and (
+                    str(item.get("status") or "").strip().lower()
+                    in {"failed", "config_failed", "error"}
+                    or bool(str(item.get("error") or "").strip())
+                )
             )
             log_event(
                 "ERROR" if failed_count else "INFO",

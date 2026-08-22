@@ -187,17 +187,17 @@ def _publish_cache(
             materialized,
             strategy_name=strategy_dir.name,
         )
-        evaluation = meta.get("evaluation_identity")
-        run_kind = (
-            str(evaluation.get("run_kind") or "")
-            if isinstance(evaluation, dict)
-            else ""
-        )
+        # A successful Web run is the result the user just requested.  This
+        # includes an explicit date window: the evaluation identity records
+        # that it is ad hoc, while the current pointer makes the result
+        # visible to the catalog and detail APIs.  Failed results use the
+        # separate failure publication path below and replace the current
+        # state so stale successful metrics cannot remain visible.
         publish_web_cache_generation(
             strategy_dir,
             _cache_generation_id(meta, run_result),
             materialized,
-            activate=run_kind != "ad_hoc",
+            activate=True,
         )
         invalidate_library_catalog_cache()
 
@@ -208,7 +208,23 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
     try:
         from backtest.reporting.artifact_outputs import write_run_result_outputs
 
+        backtest_cfg = getattr(cfg, "backtest", None)
         output_cfg = SimpleNamespace(
+            backtest=SimpleNamespace(
+                benchmark_code=str(
+                    getattr(backtest_cfg, "benchmark_code", "399006.SZ")
+                    or "399006.SZ"
+                ),
+                benchmark_name=str(
+                    getattr(backtest_cfg, "benchmark_name", "创业板指")
+                    or "创业板指"
+                ),
+                benchmark_source_codes=getattr(
+                    backtest_cfg,
+                    "benchmark_source_codes",
+                    ("399006.SZ", "399006.SH"),
+                ),
+            ),
             run=SimpleNamespace(
                 topn_candidate_factor=float(
                     getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0)
@@ -290,9 +306,15 @@ def _write_failure_cache(
 ) -> None:
     strategy_dir = LIBRARY_ROOT / name
     failure_meta = dict(meta or {})
+    # A failed attempt is the current Web state.  Do not let metrics copied
+    # from an execution context, or an older result nested in metadata, make a
+    # failed run look usable to catalog/detail consumers.
+    for key in ("result", "sparkline", "equity_curve", "net_value"):
+        failure_meta.pop(key, None)
     failure_meta.setdefault("timestamp", datetime.now().isoformat(timespec="seconds"))
     if module:
         failure_meta["strategy_module"] = module
+    failure_meta["status"] = status
     extra = failure_meta.get("extra")
     if not isinstance(extra, dict):
         extra = {}
@@ -315,7 +337,7 @@ def _write_failure_cache(
             strategy_dir,
             _cache_generation_id(failure_meta),
             materialized,
-            activate=False,
+            activate=True,
         )
         invalidate_library_catalog_cache()
 

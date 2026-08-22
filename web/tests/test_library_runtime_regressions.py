@@ -346,6 +346,20 @@ def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch
     assert end_time == "20260318"
 
 
+def test_resolve_latest_backtest_end_time_fails_closed_on_empty_trade_calendar(monkeypatch):
+    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260822")
+
+    def raise_empty_calendar(start_date: str, end_date: str) -> str:
+        raise library_metadata.BacktestWindowError(
+            "trade_cal 为空: exchange='' start_date='20260822' end_date='20260822'"
+        )
+
+    monkeypatch.setattr(library, "_latest_trade_calendar_day", raise_empty_calendar)
+
+    with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
+        library._resolve_latest_backtest_end_time("20260822")
+
+
 def test_resolve_latest_backtest_end_time_uses_trade_calendar_without_stock_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
@@ -354,6 +368,42 @@ def test_resolve_latest_backtest_end_time_uses_trade_calendar_without_stock_data
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
     assert end_time == "20260319"
+
+
+def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n"
+        "[backtest]\nstart_time = 20260822\nend_time = 20260822\n",
+        encoding="utf-8",
+    )
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+
+    run_calls: list[str] = []
+
+    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
+        run_calls.append(name)
+        return {"name": name, "status": "completed", "duration_sec": 0.0}
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
+    monkeypatch.setattr(library, "_run_single", fake_run_single)
+
+    def raise_empty_calendar(start_date: str, end_date: str) -> str:
+        raise library_metadata.BacktestWindowError(
+            "trade_cal 为空: exchange='' start_date='20260822' end_date='20260822'"
+        )
+
+    monkeypatch.setattr(library_metadata, "_latest_trade_calendar_day", raise_empty_calendar)
+    library.reset_progress_state()
+
+    with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
+        library.start_library_backtest(["demo"])
+
+    assert run_calls == []
+    assert library.is_running() is False
 
 
 def test_latest_trade_calendar_day_passes_resolved_config(monkeypatch) -> None:
@@ -634,6 +684,24 @@ def test_cache_static_signature_tracks_library_data_source_keys():
     assert signature["mysql"] == {
         "daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"]
     }
+
+
+def test_cache_static_signature_does_not_store_sensitive_strategy_overrides():
+    signature = library._cache_static_signature(
+        {
+            "strategy.module": "strategy.py",
+            "mysql.password": "secret-password",
+            "tushare.token": "secret-token",
+            "run.run_mode": "curve",
+        }
+    )
+
+    overrides = signature["strategy_overrides"]
+    assert overrides["run.run_mode"] == "curve"
+    assert overrides["mysql.password"].startswith("<sha256:")
+    assert overrides["tushare.token"].startswith("<sha256:")
+    assert "secret-password" not in str(signature)
+    assert "secret-token" not in str(signature)
 
 
 def test_resolve_effective_backtest_window_clips_requested_end_time(monkeypatch):

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, toValue, type MaybeRefOrGetter } from 'vue'
+import { onBeforeUnmount, onMounted, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { fetchBacktestStatus, startBacktestRun } from '../../api/backtest'
 import type { BacktestProgress, BacktestRunResult } from '../../types/library'
 
@@ -14,22 +14,42 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
 
   let pollTimer: number | null = null
   let statusRequestPending = false
+  let statusSyncQueued = false
   let trackingActive = false
   let trackedTaskId = ''
+  let trackingEpoch = 0
+  let disposed = false
+  let mounted = false
   const handledResultKeys = new Set<string>()
   const loadedResultKeys = new Set<string>()
 
   function isFailedResult(result: BacktestRunResult): boolean {
+    if (!result || typeof result !== 'object') return true
     const status = String(result.status || '').trim().toLowerCase()
     return status === 'failed'
       || status === 'config_failed'
+      || status === 'error'
       || status.includes('failed')
       || Boolean(String(result.error || '').trim())
   }
 
   function isSuccessfulResult(result: BacktestRunResult): boolean {
+    if (!result || typeof result !== 'object') return false
     const status = String(result.status || '').trim().toLowerCase()
-    return status === 'completed' || status === 'cached' || status === 'no_signal'
+    return !String(result.error || '').trim()
+      && (status === 'completed' || status === 'cached' || status === 'no_signal')
+  }
+
+  function hasSettledTask(progress: BacktestProgress): boolean {
+    return Boolean(
+      String(progress.task_id || '').trim()
+      && !progress.running
+      && (
+        (Array.isArray(progress.results) && progress.results.length > 0)
+        || Boolean(progress.failed)
+        || Boolean(String(progress.error || '').trim())
+      ),
+    )
   }
 
   function resultKey(result: BacktestRunResult, index: number): string {
@@ -43,6 +63,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
   }
 
   function beginTracking(progress?: BacktestProgress | null) {
+    trackingEpoch += 1
     trackingActive = true
     trackedTaskId = String(progress?.task_id || '').trim()
     handledResultKeys.clear()
@@ -52,9 +73,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
   function collectNewResults(progress: BacktestProgress): Array<{ result: BacktestRunResult; key: string }> {
     const taskId = String(progress.task_id || '').trim()
     if (taskId && trackedTaskId && taskId !== trackedTaskId) {
-      trackedTaskId = taskId
-      handledResultKeys.clear()
-      loadedResultKeys.clear()
+      return []
     } else if (taskId && !trackedTaskId) {
       trackedTaskId = taskId
     }
@@ -100,28 +119,53 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
         : '已加载最新回测结果。')
   }
 
-  async function refreshResult(result: BacktestRunResult, key: string) {
+  async function refreshResult(result: BacktestRunResult, key: string, epoch = trackingEpoch) {
     if (!isFailedResult(result) && !isSuccessfulResult(result)) return
+    if (disposed || epoch !== trackingEpoch) return
     backtestActionMessage.value = '回测已完成，正在刷新结果。'
     await options.loadPage()
+    if (disposed || epoch !== trackingEpoch) return
     if (!options.hasError()) loadedResultKeys.add(key)
     setResultMessage(result)
   }
 
-  async function finish(progress: BacktestProgress) {
+  async function finish(progress: BacktestProgress, epoch = trackingEpoch) {
+    if (disposed || epoch !== trackingEpoch) return
     stopPolling()
     trackingActive = false
-    backtestActionPending.value = false
 
     if (progress.cancelled) {
       const reason = String((progress as BacktestProgress & { error?: string }).error || '').trim()
       backtestActionMessage.value = reason && reason !== 'cancelled'
         ? `回测已取消：${reason}`
-        : '回测已取消，当前页面继续保留原结果。'
+        : '回测已取消，未生成新的结果。'
+      backtestActionPending.value = false
       return
     }
 
+    const total = Number(progress.total)
+    const completed = Number(progress.completed)
     const results = Array.isArray(progress.results) ? progress.results : []
+    if (
+      !Number.isInteger(total)
+      || total <= 0
+      || !Number.isInteger(completed)
+      || completed !== total
+      || results.length !== total
+    ) {
+      const reason = String(progress.error || '').trim()
+      const detail = reason ? `：${reason}` : ''
+      backtestActionMessage.value = `回测失败：任务未完整结束（已完成 ${Number.isFinite(completed) ? completed : 0}/${Number.isFinite(total) ? total : 0}）。${detail}`
+      backtestActionPending.value = false
+      return
+    }
+
+    if (progress.failed && !results.some(isFailedResult)) {
+      backtestActionMessage.value = `回测失败：${String(progress.error || '').trim() || '任务执行失败，未生成可用结果。'}`
+      backtestActionPending.value = false
+      return
+    }
+
     const currentName = toValue(options.name)
     const currentIndex = results.findIndex(result => String(result.name || '').trim() === currentName)
     const currentResult = currentIndex >= 0 ? results[currentIndex] : undefined
@@ -129,22 +173,39 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
       backtestActionMessage.value = results.length
         ? '运行中的回测任务已结束，但该任务不包含当前策略。'
         : '回测任务已结束，但未返回当前策略的执行结果。'
+      backtestActionPending.value = false
       return
     }
 
     const key = resultKey(currentResult, currentIndex)
     if (!loadedResultKeys.has(key)) {
-      await refreshResult(currentResult, key)
+      await refreshResult(currentResult, key, epoch)
+      if (disposed || epoch !== trackingEpoch) return
+      backtestActionPending.value = false
       return
     }
     setResultMessage(currentResult)
+    backtestActionPending.value = false
   }
 
   async function pollStatus() {
-    if (statusRequestPending) return
+    if (statusRequestPending) {
+      statusSyncQueued = true
+      return
+    }
     statusRequestPending = true
+    const requestEpoch = trackingEpoch
     try {
       const progress = await fetchBacktestStatus()
+      if (disposed || requestEpoch !== trackingEpoch) return
+      const nextTaskId = String(progress.task_id || '').trim()
+      if (trackingActive && trackedTaskId && nextTaskId !== trackedTaskId) {
+        trackingActive = false
+        stopPolling()
+        backtestActionPending.value = false
+        backtestActionMessage.value = '回测失败：任务身份已变化，未确认原任务结果。'
+        return
+      }
       if (progress.running) {
         if (!trackingActive) beginTracking(progress)
         const freshResults = collectNewResults(progress)
@@ -152,6 +213,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
         const total = Number(progress.total || 0)
         const current = String(progress.current || '').trim()
         backtestActionPending.value = true
+        ensurePolling()
         backtestActionMessage.value = current
           ? `回测中 ${completed}/${total}，当前 ${current}`
           : `回测中 ${completed}/${total}`
@@ -160,13 +222,20 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
         if (currentResult) await refreshResult(currentResult.result, currentResult.key)
         return
       }
-      if (!trackingActive) return
+      if (!trackingActive) {
+        if (hasSettledTask(progress)) await options.loadPage()
+        return
+      }
       collectNewResults(progress)
-      await finish(progress)
+      await finish(progress, trackingEpoch)
     } catch {
       backtestActionMessage.value = '回测状态同步失败，正在重试。'
     } finally {
       statusRequestPending = false
+      if (statusSyncQueued && !disposed) {
+        statusSyncQueued = false
+        void pollStatus()
+      }
     }
   }
 
@@ -184,6 +253,8 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
   }
 
   function reset() {
+    trackingEpoch += 1
+    statusSyncQueued = false
     stopPolling()
     trackingActive = false
     trackedTaskId = ''
@@ -191,6 +262,7 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     loadedResultKeys.clear()
     backtestActionPending.value = false
     backtestActionMessage.value = ''
+    if (mounted && !disposed) void pollStatus()
   }
 
   async function rerunCurrentStrategy() {
@@ -236,7 +308,18 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     }
   }
 
-  onBeforeUnmount(stopPolling)
+  onMounted(() => {
+    mounted = true
+    void pollStatus()
+  })
+
+  onBeforeUnmount(() => {
+    disposed = true
+    mounted = false
+    trackingEpoch += 1
+    statusSyncQueued = false
+    stopPolling()
+  })
 
   return {
     backtestActionPending,

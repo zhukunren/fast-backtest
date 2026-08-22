@@ -29,6 +29,7 @@ from backtest.artifacts import (
     stage_artifact_generation,
 )
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
+from core.output_lock import output_run_lock
 from web.cache_payload_contracts import (
     manifest_entries as _manifest_entries,
     meta_status as _meta_status,
@@ -326,6 +327,27 @@ def publish_web_cache_generation(
     *,
     activate: bool = True,
 ) -> WebCacheSnapshot:
+    """Publish one generation while excluding concurrent clear/replace calls."""
+    with output_run_lock(
+        Path(strategy_dir),
+        run_id=str(generation_id),
+        purpose="web_cache_publish",
+    ):
+        return _publish_web_cache_generation(
+            strategy_dir,
+            generation_id,
+            source_dir,
+            activate=activate,
+        )
+
+
+def _publish_web_cache_generation(
+    strategy_dir: Path,
+    generation_id: str,
+    source_dir: Path,
+    *,
+    activate: bool = True,
+) -> WebCacheSnapshot:
     """Validate and publish a cache generation, optionally without activation."""
     source_root = Path(source_dir)
     sources: list[ArtifactSource] = []
@@ -433,12 +455,17 @@ def resolve_web_cache_generation(strategy_dir: Path, generation_id: str) -> WebC
 
 
 def activate_web_cache_generation(strategy_dir: Path, generation_id: str) -> WebCacheSnapshot:
-    output_root = web_cache_output_root(strategy_dir)
-    generation = resolve_generation(output_root, generation_id)
-    snapshot = _validate_snapshot(Path(strategy_dir), generation)
-    activate_generation(output_root, generation_id)
-    _cache_validated_current_snapshot(strategy_dir, snapshot)
-    return snapshot
+    with output_run_lock(
+        Path(strategy_dir),
+        run_id=str(generation_id),
+        purpose="web_cache_activate",
+    ):
+        output_root = web_cache_output_root(strategy_dir)
+        generation = resolve_generation(output_root, generation_id)
+        snapshot = _validate_snapshot(Path(strategy_dir), generation)
+        activate_generation(output_root, generation_id)
+        _cache_validated_current_snapshot(strategy_dir, snapshot)
+        return snapshot
 
 
 def list_web_cache_generations(strategy_dir: Path) -> tuple[str, ...]:
@@ -448,12 +475,16 @@ def list_web_cache_generations(strategy_dir: Path) -> tuple[str, ...]:
 
 
 def clear_web_cache_generations(strategy_dir: Path) -> bool:
-    root = web_cache_output_root(strategy_dir)
-    if not root.is_dir():
-        return False
-    invalidate_web_cache_snapshot_cache(strategy_dir)
-    shutil.rmtree(root)
-    return True
+    with output_run_lock(
+        Path(strategy_dir),
+        purpose="web_cache_clear",
+    ):
+        root = web_cache_output_root(strategy_dir)
+        invalidate_web_cache_snapshot_cache(strategy_dir)
+        if not root.is_dir():
+            return False
+        shutil.rmtree(root)
+        return True
 
 
 

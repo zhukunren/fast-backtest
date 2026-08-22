@@ -54,6 +54,7 @@ export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth = 
   const response = await fetchResponse(url, {
     headers: adminAuth ? withAdminToken(headers) : headers,
     signal,
+    cache: url.startsWith('/api/') ? 'no-store' : undefined,
   })
 
   if (!response.ok) {

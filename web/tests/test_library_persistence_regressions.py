@@ -72,6 +72,7 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
     monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
     monkeypatch.setattr(
         library,
@@ -300,6 +301,77 @@ def test_run_single_treats_config_equivalent_date_overrides_as_default_generatio
     assert entry["status"] == "completed"
 
 
+def test_run_single_publishes_custom_date_success_as_current_generation(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text(
+        "STRATEGY_META = {}\n",
+        encoding="utf-8",
+    )
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n"
+        "[backtest]\nstart_time = 20240101\nend_time = 20241231\n",
+        encoding="utf-8",
+    )
+    equity_curve = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-02-28", "2024-02-29"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    fake_result = curve_result(
+        run_id="custom-window-run",
+        equity_curve=equity_curve,
+        execution=ledger_execution(equity_curve=equity_curve),
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(
+        library,
+        "_resolve_latest_backtest_end_time",
+        lambda start_time: "20241231",
+    )
+    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={"run_id": "custom-window-run", "extra": {"status": "running"}},
+            run_result=fake_result,
+            outcome=None,
+        ),
+    )
+
+    result = library._run_single(
+        "demo",
+        date_overrides={"start_time": "20240201", "end_time": "20240229"},
+    )
+
+    assert result["status"] == "completed"
+    snapshot = resolve_current_web_cache(strategy_dir)
+    assert snapshot.generation_id == "custom-window-run"
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "valid"
+    assert entry["status"] == "completed"
+    assert entry["cache_generation_id"] == "custom-window-run"
+    assert entry["cache_date_source"] == "override"
+    assert entry["evaluation_identity"]["run_kind"] == "ad_hoc"
+    assert entry["evaluation_identity"]["default_eligible"] is False
+    latest = json.loads(
+        (strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8")
+    )
+    assert latest["activated"] is True
+    assert latest["generation_id"] == "custom-window-run"
+
+
 def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(tmp_path, monkeypatch):
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
@@ -352,6 +424,7 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
 
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
     monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
     monkeypatch.setattr(
         library,

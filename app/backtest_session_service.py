@@ -145,7 +145,7 @@ def _record_unhandled_session_failure(
     stage: str,
 ) -> None:
     """Persist failures that occur before the backtest execution wrapper."""
-    if read_session_meta_status(getattr(ctx, "meta", None)) == "failed":
+    if read_session_meta_status(getattr(ctx, "meta", None)) in {"failed", "error"}:
         return
 
     detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__

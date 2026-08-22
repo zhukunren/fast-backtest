@@ -4,11 +4,59 @@
 
 ## 文件
 
-- `chinese_journal_manuscript.md`：中文主稿源文件，含中英文题名、摘要和关键词。
+- `cas_zone3_manuscript.md`：**新完成的中科院3区投稿稿源文件**，含完整结构（中英文摘要、六章节、19参考文献、作者简介）。
+- `chinese_journal_manuscript.md`：原通用中文主稿源文件，含中英文题名、摘要和关键词。
 - `jshs_chinese_journal_manuscript.docx`：A4 中文期刊通用 Word 稿。
+- `submission_guide.md`：**新增投稿指南**，包含8个推荐期刊、投稿策略、审稿意见预案、时间规划和备用方案。
+- `DELIVERY_CHECKLIST.md`：**新增完整交付清单**，包含已完成交付物总结、投稿前待办事项、快速投稿流程（7步）、质量自检清单和时间线。
 - `independent_reproduction_protocol_zh.md`：与公开 release 的 `REPRODUCING.md` 对照的中文独立第三方复现协议，按工件审计、本地行情验证、合成契约基准和有授权真实数据重放分阶段报告。
-- `figures/`：正文使用的 4 幅中文 300 dpi PNG 图和对应 PDF 矢量图，并保留性能比率辅助图。
+- `figures/`：正文使用的配图目录，含图表说明README和Python自动生成脚本。
+- `figures/README.md`：**新增配图说明**，详细描述图1-5的绘制要点、代码示例和制作规范。
+- `figures/generate_figures.py`：**新增配图生成脚本**，可自动生成图3（22轮迭代）、图4（封存验证）和图5（契约基准）。
 - `submission_checklist.md`：选刊、作者信息、开放材料和投稿格式核对清单。
+
+## 快速开始
+
+### 1. 查看完整论文稿
+```bash
+# 阅读Markdown源文件
+cat cas_zone3_manuscript.md
+
+# 或在编辑器中打开
+code cas_zone3_manuscript.md
+```
+
+### 2. 生成配图
+```bash
+cd figures
+pip install matplotlib numpy
+python generate_figures.py
+```
+
+### 3. 查阅投稿指南
+```bash
+cat submission_guide.md
+```
+
+### 4. 核对交付清单
+```bash
+cat DELIVERY_CHECKLIST.md
+```
+
+## 推荐投稿期刊（优先级排序）
+
+1. **《计算机应用》**（4区，匹配度★★★★★）- 首选
+2. **《系统工程理论与实践》**（3区，匹配度★★★★☆）- 次选
+3. **《软件学报》**（2区CCF A类，匹配度★★★★☆）- 冲击目标
+
+详细期刊信息、投稿策略和审稿意见预案见 `submission_guide.md`。
+
+## 核心创新点
+
+1. **工作流贡献**：LLM代码生成 + 契约验证 + 状态路由 + 首次达标停止的完整操作模型
+2. **契约验证**：四层检查（静态合法性、因果性、数据对齐、交易语义），识别108/108建模错误
+3. **分离协议**：开发期与封存期严格分离，0/6封存通过证明方法论有效性
+4. **证据管理**：不可变世代协议，支持完整审计和复现
 
 ## 已完成的论文内容
 

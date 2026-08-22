@@ -103,6 +103,13 @@ export function sortCatalogItems(items: StrategyLibraryItem[], mode: CatalogSort
 export function rawCatalogItemStatus(item: StrategyLibraryItem): string {
   const cacheStatus = String(item.cache_status || '').trim().toLowerCase()
   const status = String(item.status || '').trim().toLowerCase()
+  const latestAttemptStatus = String(item.latest_attempt_status || '').trim().toLowerCase()
+  if (
+    latestAttemptStatus === 'failed'
+    || latestAttemptStatus === 'config_failed'
+    || latestAttemptStatus === 'error'
+    || latestAttemptStatus.includes('failed')
+  ) return latestAttemptStatus
   if (cacheStatus === 'valid') return 'valid'
   if (cacheStatus === 'invalid' || cacheStatus === 'stale') return 'stale'
   if (cacheStatus.includes('failed') || cacheStatus === 'error') return cacheStatus

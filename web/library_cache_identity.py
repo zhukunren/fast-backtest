@@ -1,9 +1,11 @@
 """Cache identity contracts for the Web strategy library."""
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
+from config.config_cache import compute_env_fingerprint
 from web.library_evaluation_identity import EVALUATION_IDENTITY_SCHEMA_VERSION
 from web.library_metadata import (
     _WEB_BACKTEST_END,
@@ -19,6 +21,26 @@ from web.library_metadata import (
     _split_csv_text,
     _stable_payload_hash,
 )
+
+
+_SENSITIVE_OVERRIDE_KEY_PARTS = (
+    "access_key",
+    "api_key",
+    "password",
+    "secret",
+    "token",
+)
+
+
+def _cache_override_value(key: Any, value: Any) -> str:
+    text = str(value or "").strip()
+    key_text = str(key).casefold().replace("-", "_")
+    if not text:
+        return ""
+    if any(part in key_text for part in _SENSITIVE_OVERRIDE_KEY_PARTS):
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return f"<sha256:{digest}>"
+    return text
 
 
 def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: Any) -> bool:
@@ -73,19 +95,29 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         # subset below, and silently omitting one makes an old curve look
         # current after config edits.
         "strategy_overrides": {
-            str(key): str(value or "").strip()
+            str(key): _cache_override_value(key, value)
             for key, value in sorted(strat_cfg.items(), key=lambda item: str(item[0]).casefold())
             if not str(key).startswith("paths.")
         },
     }
-    global_config_path = _project_root / "config" / "config.ini"
-    try:
-        static["global_config_sha256"] = _source_file_signature(
-            _project_root,
-            global_config_path,
-        ).get("sha256", "")
-    except OSError:
-        static["global_config_sha256"] = ""
+    config_paths = (
+        _project_root / "config" / "config.ini",
+        _project_root / "config" / "config.local.ini",
+        _project_root / "config.ini",
+        _project_root / "config.local.ini",
+    )
+    static["global_config_files"] = {
+        str(path.relative_to(_project_root)).replace("\\", "/"): _source_file_signature(
+            path.parent,
+            path,
+        )
+        for path in config_paths
+        if path.is_file()
+    }
+    # Configuration may also be overridden by environment variables.  Store
+    # only the fingerprint so tokens and other secret values never enter the
+    # cache metadata while still invalidating a result after an override.
+    static["environment_fingerprint"] = compute_env_fingerprint()
     if "panel.source" in strat_cfg:
         static["panel"] = {
             "source": str(strat_cfg.get("panel.source") or "").strip(),
@@ -257,7 +289,7 @@ def _cache_window_error(
     strat_cfg: dict[str, Any],
 ) -> str:
     date_source = str(signature.get("date_source") or "")
-    if date_source not in {"config", "latest_available"}:
+    if date_source not in {"config", "latest_available", "override"}:
         return "缓存日期来源无效"
     configured_window = signature.get("configured_window")
     effective_window = signature.get("effective_window")
@@ -269,8 +301,14 @@ def _cache_window_error(
         "start_time": _normalize_yyyymmdd_text(effective_window.get("start_time")),
         "end_time": _normalize_yyyymmdd_text(effective_window.get("end_time")),
     }
-    if normalized_effective != effective_window or not normalized_effective["start_time"]:
+    if (
+        normalized_effective != effective_window
+        or not normalized_effective["start_time"]
+        or not normalized_effective["end_time"]
+    ):
         return "缓存有效回测窗口无效"
+    if normalized_effective["start_time"] > normalized_effective["end_time"]:
+        return "缓存有效回测窗口起始日晚于截止日"
     if date_source == "config" and effective_window != configured_window:
         return "缓存配置窗口与有效窗口不一致"
     if date_source == "latest_available":
@@ -279,6 +317,8 @@ def _cache_window_error(
             return "缓存最新可用窗口起始日不一致"
         if effective_window["end_time"] > configured_window["end_time"]:
             return "缓存最新可用窗口超出配置截止日"
+    if date_source == "override" and configured_window == effective_window:
+        return "缓存覆盖窗口未体现日期覆盖"
     return ""
 
 
@@ -301,10 +341,11 @@ def _current_cache_signature(
         return False, "缓存缺少 evaluation identity"
     if evaluation.get("schema") != EVALUATION_IDENTITY_SCHEMA_VERSION:
         return False, "缓存 evaluation identity 版本不匹配"
-    if str(evaluation.get("run_kind") or "") != "default" or not bool(
-        evaluation.get("default_eligible")
-    ):
-        return False, "缓存不是默认评估结果"
+    run_kind = str(evaluation.get("run_kind") or "").strip()
+    if run_kind not in {"default", "ad_hoc"}:
+        return False, "缓存评估类型无效"
+    if bool(evaluation.get("default_eligible")) != (run_kind == "default"):
+        return False, "缓存评估类型与资格标记不一致"
     if not str(evaluation.get("context_id") or ""):
         return False, "缓存缺少评估口径身份"
     expected_source = _expected_source_signature(directory, strat_cfg)

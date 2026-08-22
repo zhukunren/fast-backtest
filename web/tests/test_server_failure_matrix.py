@@ -302,6 +302,33 @@ def test_backtest_run_rejects_invalid_date_override_contracts(
     assert response.get_json() == {"error": expected_error}
 
 
+def test_backtest_run_rejects_invalid_configured_date_with_bad_request(monkeypatch) -> None:
+    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
+    monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}]})
+    monkeypatch.setattr(
+        server,
+        "_parse_strategy_config",
+        lambda path: {
+            "backtest.start_time": "not-a-date",
+            "backtest.end_time": "20241231",
+        },
+    )
+
+    with server.app.test_client() as client:
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                "names": ["demo"],
+                "date_overrides": {"demo": {"end_time": "20241231"}},
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "invalid configured date for demo: invalid date: not-a-date"
+    }
+
+
 def test_backtest_run_deduplicates_names_and_reports_start_rejection(monkeypatch) -> None:
     calls: list[tuple[list[str], object]] = []
     monkeypatch.setattr(server, "is_backtest_running", lambda: False)

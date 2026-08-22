@@ -372,4 +372,37 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
     vi.useRealTimers()
   })
+
+  it('does not let an older status request stop a newly submitted task', async () => {
+    const initialStatus = deferred<{ running: boolean }>()
+    backtestApi.fetchBacktestStatus
+      .mockReturnValueOnce(initialStatus.promise)
+      .mockResolvedValueOnce({
+        running: true,
+        task_id: 'task-new',
+        total: 1,
+        completed: 0,
+        current: 'alpha',
+      })
+    backtestApi.startBacktestRun.mockResolvedValueOnce({
+      ok: true,
+      status: 202,
+      data: {
+        progress: { running: true, task_id: 'task-new', total: 1, completed: 0, current: 'alpha' },
+      },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('button[aria-label="回测 Alpha 动量"]').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '开始回测')!.trigger('click')
+    await flushPromises()
+
+    initialStatus.resolve({ running: false })
+    await flushPromises()
+
+    expect(wrapper.get('.catalog-run-all').text()).toContain('回测运行中')
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
 })

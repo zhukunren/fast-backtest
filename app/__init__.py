@@ -59,10 +59,10 @@ def run_application() -> int:
 
     meta = getattr(getattr(outcome, "ctx", None), "meta", None)
     status = read_session_meta_status(meta)
+    if status in {"failed", "error"}:
+        return _failed_reason_exit_code(read_session_meta_reason(meta))
     if getattr(outcome, "result", None) is not None or status == "completed":
         return 0
-    if status == "failed":
-        return _failed_reason_exit_code(read_session_meta_reason(meta))
     return 4
 
 __all__ = ["run_application"]

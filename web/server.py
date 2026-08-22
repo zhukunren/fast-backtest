@@ -52,7 +52,11 @@ from web.library_curves import (
     get_library_net_value,
     get_library_trades,
 )
-from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
+from web.library_metadata import (
+    BacktestWindowError,
+    LIBRARY_ROOT,
+    _parse_strategy_config,
+)
 from web.library_reports import (
     build_library_catalog_csv,
     build_library_export_payload,
@@ -104,6 +108,25 @@ def _compress_browser_response(response):
     if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
         return response
     return compress_response(response, request=request)
+
+
+@app.after_request
+def _disable_dynamic_api_cache(response):
+    # Catalog/detail payloads change immediately after a backtest publishes a
+    # generation.  A browser revalidation can otherwise receive a 304 with no
+    # JSON body, leaving the Vue page visibly stuck on the previous result.
+    dynamic_prefixes = (
+        "/api/library",
+        "/api/backtest",
+        "/api/compare",
+        "/api/run_events",
+    )
+    if request.path.startswith(dynamic_prefixes):
+        response.cache_control.no_store = True
+        response.cache_control.max_age = 0
+        response.cache_control.must_revalidate = True
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
@@ -460,7 +483,17 @@ def api_backtest_run():
     except BacktestRequestError as exc:
         return jsonify({"error": str(exc)}), exc.status_code
 
-    ok = start_library_backtest(names, date_overrides=date_overrides)
+    try:
+        ok = start_library_backtest(names, date_overrides=date_overrides)
+    except BacktestWindowError as exc:
+        log_event(
+            "WARNING",
+            "backtest_api",
+            "Backtest run rejected because the date window is invalid",
+            names=names,
+            error=str(exc),
+        )
+        return jsonify({"error": str(exc)}), exc.status_code
     if not ok:
         log_event(
             "WARNING",

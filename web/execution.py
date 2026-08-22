@@ -45,6 +45,18 @@ def execute_web_backtest(
         )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})
+        meta_status = read_session_meta_status(meta).strip().lower()
+        if meta_status in {"failed", "error"}:
+            reason = read_session_meta_reason(meta)
+            status = "config_failed" if reason.startswith("config_validation") else "failed"
+            return WebExecutionResult(
+                status=status,
+                error=reason,
+                meta=meta,
+                outcome=outcome,
+                run_result=None,
+                merged_df=None,
+            )
         if run_result is None:
             reason = read_session_meta_reason(meta)
             status = "config_failed" if reason.startswith("config_validation") else "failed"
@@ -90,10 +102,9 @@ def execute_web_backtest(
             status = "completed"
             error = None
         else:
-            meta_status = read_session_meta_status(meta).strip().lower()
-            if meta_status == "failed":
+            if meta_status == "completed":
                 status = "failed"
-                error = read_session_meta_reason(meta)
+                error = "回测元数据标记为 completed，但未生成净值曲线"
             else:
                 status = "no_signal"
                 error = None

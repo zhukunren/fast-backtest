@@ -113,7 +113,8 @@ def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch
 
     assert execution_result.status == "failed"
     assert execution_result.error == "backtest_failed: empty signal set"
-    assert execution_result.run_result is run_result
+    assert execution_result.run_result is None
+    assert execution_result.merged_df is None
 
 
 def test_execute_web_backtest_passes_overrides_to_v1_session(monkeypatch) -> None:

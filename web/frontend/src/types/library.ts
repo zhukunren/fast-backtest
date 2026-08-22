@@ -638,6 +638,8 @@ export interface BacktestProgress {
   updated_at?: string
   finished_at?: string
   cancelled?: boolean
+  failed?: boolean
+  error?: string
   results?: BacktestRunResult[]
 }
 
