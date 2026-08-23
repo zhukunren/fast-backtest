@@ -122,9 +122,9 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.get('.net-value-chart-summary').text()).toContain('1.1380')
     expect(wrapper.get('.net-value-chart-summary').text()).toContain('13.80%')
     expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[0]} ~ ${dates[69]}`)
-    expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 5 })
+    expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'hideTip' })
 
-    expect(option.tooltip.triggerOn).toBe('mousemove|click|mousewheel')
+    expect(option.tooltip.triggerOn).toBe('none')
     expect(option.tooltip.valueFormatter(1.23456)).toBe('1.2346')
     expect(option.tooltip.valueFormatter('invalid')).toBe('-')
     expect(option.tooltip.position([790, 10], null, null, null, { contentSize: [200, 100], viewSize: [800, 500] })).toEqual([588, 12])
@@ -152,6 +152,94 @@ describe('NetValueChartPanel', () => {
     await wrapper.findAll('.toolbar-btn')[2].trigger('click')
     expect(wrapper.findAll('.toolbar-btn')[2].classes()).toContain('active')
     expect(wrapper.findAll('.toolbar-btn')[2].attributes('aria-pressed')).toBe('true')
+  })
+
+  it('supports keyboard point navigation and explicit zoom controls', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      attachTo: document.body,
+      props: { data: payload, focusDate: '' },
+    })
+    await flushPromises()
+
+    const chartElement = wrapper.get('[role="img"]')
+    expect(chartElement.attributes('tabindex')).toBe('0')
+    expect(chartElement.attributes('aria-keyshortcuts')).toContain('ArrowLeft')
+
+    await chartElement.trigger('keydown', { key: 'ArrowLeft' })
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 68 })
+    expect(wrapper.emitted('focusDate')?.at(-1)).toEqual([dates[68]])
+
+    await wrapper.get('[aria-label="缩小显示区间"]').trigger('click')
+    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
+      dataZoom: [
+        expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
+        expect.objectContaining({ startValue: dates[21], endValue: dates[69] }),
+      ],
+    }))
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[21]} ~ ${dates[69]}`)
+
+    await chartElement.trigger('keydown', { key: 'Home' })
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 0 })
+    expect(wrapper.emitted('focusDate')?.at(-1)).toEqual([dates[0]])
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[0]} ~ ${dates[48]}`)
+
+    await chartElement.trigger('keydown', { key: 'End' })
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 69 })
+    await chartElement.trigger('keydown', { key: 'Escape' })
+  })
+
+  it('shows the tooltip only after a right click and hides it on the next right click', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      attachTo: document.body,
+      props: { data: payload, focusDate: '' },
+    })
+    await flushPromises()
+    setChartDimensions(wrapper)
+    mock.chart.dispatchAction.mockClear()
+
+    const move = mock.zrHandlers.get('mousemove')!
+    const click = mock.zrHandlers.get('click')!
+    move({ offsetX: 500, offsetY: 100 })
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'showTip' }))
+
+    click({ offsetX: 500, offsetY: 100, event: { button: 0 } })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.detail-crosshair')).toHaveLength(2)
+    click({ offsetX: 600, offsetY: 100, event: { button: 0 } })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.detail-crosshair')).toHaveLength(0)
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'showTip' }))
+
+    await wrapper.get('.detail-chart').trigger('contextmenu', { offsetX: 500, offsetY: 100, button: 2 })
+    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 5 })
+    expect(wrapper.findAll('.detail-crosshair')).toHaveLength(0)
+
+    await wrapper.get('.detail-chart').trigger('contextmenu', { offsetX: 600, offsetY: 100, button: 2 })
+    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'hideTip' })
+    wrapper.unmount()
+  })
+
+  it('keeps a usable inline exit when native full-screen is unavailable', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      attachTo: document.body,
+      props: { data: payload, focusDate: '' },
+    })
+    await flushPromises()
+
+    await wrapper.get('[aria-label="全屏查看图表"]').trigger('click')
+    expect(wrapper.get('.detail-chart-wrap').classes()).toContain('is-chart-fullscreen')
+    expect(wrapper.findAll('.chart-fullscreen-btn')).toHaveLength(0)
+    expect(wrapper.findAll('.chart-inline-fullscreen-exit')).toHaveLength(1)
+
+    await wrapper.get('.chart-inline-fullscreen-exit').trigger('click')
+    expect(wrapper.get('.detail-chart-wrap').classes()).not.toContain('is-chart-fullscreen')
+    expect(wrapper.findAll('[aria-label="全屏查看图表"]')).toHaveLength(1)
   })
 
   it('turns a real pointer drag into a selection summary and synchronized focus date', async () => {
@@ -201,7 +289,7 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.find('.detail-selection-band').exists()).toBe(false)
 
     mock.zrHandlers.get('globalout')!({})
-    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: expect.any(Number) })
+    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'hideTip' })
   })
 
   it('renders workbench axes and safely reacts to normalized datazoom events', async () => {
@@ -348,7 +436,7 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.get('.panel-note').text()).toBe('自定义说明')
 
     await wrapper.setProps({ focusDate: dates[12] })
-    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 12 })
+    expect(mock.chart.dispatchAction).not.toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 12 })
     await wrapper.setProps({ focusDate: 'missing' })
     await wrapper.setProps({ variant: 'workbench' })
     await flushPromises()
@@ -358,6 +446,7 @@ describe('NetValueChartPanel', () => {
     wrapper.unmount()
     expect(mock.chart.off).toHaveBeenCalledWith('datazoom')
     expect(mock.zr.off).toHaveBeenCalledWith('mousedown')
+    expect(mock.zr.off).toHaveBeenCalledWith('click')
     expect(mock.zr.off).toHaveBeenCalledWith('globalout')
     expect(mock.chart.dispose).toHaveBeenCalledTimes(1)
     expect(removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function))

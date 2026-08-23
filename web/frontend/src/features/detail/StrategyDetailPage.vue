@@ -3215,7 +3215,7 @@ provide(
               :focus-date="showcaseFocusDate"
               title="策略净值走势"
               :note="`${activeRangeOption.label} · ${visibleDateRangeText} · 策略、基准、超额与回撤。`"
-              :show-controls="false"
+              :show-controls="true"
               :show-data-zoom="true"
               variant="workbench"
               @focus-date="showcaseFocusDate = $event"

@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, RotateCcw } from '@lucide/vue'
+import {
+  ChartNoAxesCombined,
+  ChevronLeft,
+  ChevronRight,
+  LocateFixed,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
@@ -93,11 +103,19 @@ const rangeValue = ref<'all' | 10 | 60>('all')
 const visibleRange = ref<IndexRange | null>(null)
 const isBandVisible = ref(false)
 const isSelectionBoxVisible = ref(false)
+const isFullscreen = ref(false)
+const isTooltipVisible = ref(false)
+const isCrosshairVisible = ref(false)
+const crosshairStyle = ref<Record<string, string>>({
+  left: '0px',
+  top: '0px',
+})
 
 let chart: ECharts | null = null
 let dragState: DragState | null = null
 let activeSelection: SelectionState | null = null
-let lastFocusedIndex = -1
+let resizeObserver: ResizeObserver | null = null
+const lastFocusedIndex = ref(-1)
 
 const chartData = computed(() => {
   const dates = Array.isArray(props.data?.dates) ? props.data?.dates?.map(String) : []
@@ -116,6 +134,20 @@ const chartData = computed(() => {
 })
 
 const hasChartData = computed(() => chartData.value.dates.length > 0)
+const focusedPoint = computed(() => {
+  if (!chartData.value.dates.length) return null
+  const index = clamp(
+    lastFocusedIndex.value >= 0 ? lastFocusedIndex.value : chartData.value.dates.length - 1,
+    0,
+    chartData.value.dates.length - 1,
+  )
+  const value = Number(chartData.value.values[index])
+  return {
+    index,
+    date: chartData.value.dates[index],
+    value: Number.isFinite(value) ? value : null,
+  }
+})
 const chartBaselineValue = computed(() => {
   const value = Number(props.baselineValue)
   return Number.isFinite(value) && value > 0 ? value : null
@@ -140,7 +172,7 @@ const chartPalette = computed(() => props.variant === 'workbench'
     })
 const chartNote = computed(() => {
   if (!hasChartData.value) return '当前策略还没有可展示的净值曲线。'
-  const parts = ['黑底卡片会随十字光标移动并同步每日持仓焦点。']
+  const parts = ['十字光标会同步每日持仓焦点。']
   if (chartData.value.benchmarkValues.length) {
     parts.push(`基准：${chartData.value.benchmarkLabel}`)
   }
@@ -215,10 +247,18 @@ watch(
 onMounted(() => {
   renderChart()
   window.addEventListener('resize', handleResize)
+  document.addEventListener('fullscreenchange', handleFullscreenChange)
+  if (chartWrapRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(chartWrapRef.value)
+  }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  resizeObserver?.disconnect()
+  resizeObserver = null
   disposeChart()
 })
 
@@ -229,6 +269,33 @@ function handleResize() {
   }
 }
 
+function handleFullscreenChange() {
+  isFullscreen.value = document.fullscreenElement === chartWrapRef.value
+  nextTick(() => chart?.resize())
+}
+
+async function toggleFullscreen() {
+  const target = chartWrapRef.value
+  if (!target) return
+
+  try {
+    if (isFullscreen.value) {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen()
+      }
+      isFullscreen.value = false
+    } else if (typeof target.requestFullscreen === 'function') {
+      await target.requestFullscreen()
+      isFullscreen.value = true
+    } else {
+      isFullscreen.value = true
+    }
+  } catch {
+    isFullscreen.value = false
+  }
+  nextTick(() => chart?.resize())
+}
+
 function disposeChart() {
   if (!chart) return
   chart.off('datazoom')
@@ -236,10 +303,14 @@ function disposeChart() {
   zr.off('mousedown')
   zr.off('mousemove')
   zr.off('mouseup')
+  zr.off('click')
   zr.off('globalout')
+  chartRef.value?.removeEventListener('contextmenu', handleContextMenu, true)
   chart.dispose()
   chart = null
   visibleRange.value = null
+  isTooltipVisible.value = false
+  isCrosshairVisible.value = false
 }
 
 function buildOption(): EChartsOption {
@@ -364,13 +435,13 @@ function buildOption(): EChartsOption {
       : undefined,
     tooltip: {
       trigger: 'axis',
-      triggerOn: 'mousemove|click|mousewheel',
-      alwaysShowContent: !isWorkbench,
+      triggerOn: 'none',
+      alwaysShowContent: false,
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
       borderWidth: 1,
       textStyle: { color: '#e2e8f0' },
-      axisPointer: { type: 'cross', snap: true, crossStyle: { color: 'rgba(148, 163, 184, 0.45)' } },
+      axisPointer: { type: 'none' },
       formatter: isWorkbench ? formatWorkbenchTooltip : undefined,
       valueFormatter: (value: unknown) => {
         const num = Number(value)
@@ -651,7 +722,7 @@ function resolveTooltipDataIndex(rawParams: unknown): number {
       return clamp(Math.round(dataIndex), 0, Math.max(0, chartData.value.dates.length - 1))
     }
   }
-  return clamp(lastFocusedIndex, 0, Math.max(0, chartData.value.dates.length - 1))
+  return clamp(lastFocusedIndex.value, 0, Math.max(0, chartData.value.dates.length - 1))
 }
 
 function resolveTooltipSeriesNames(rawParams: unknown): Set<string> | null {
@@ -787,23 +858,159 @@ function renderChart() {
 
   const preferredIndex = props.focusDate ? chartData.value.dates.indexOf(props.focusDate) : -1
   const preferredFocusIndex = preferredIndex >= 0 ? preferredIndex : chartData.value.dates.length - 1
-  lastFocusedIndex = preferredFocusIndex
-  if (props.variant === 'workbench') {
-    chart.dispatchAction({ type: 'hideTip' })
-  } else {
-    syncFocusToIndex(preferredFocusIndex)
-  }
+  lastFocusedIndex.value = preferredFocusIndex
+  hideTooltip()
 }
 
 function syncFocusToIndex(index: number) {
   if (!chart || !chartData.value.dates.length) return
   const safeIndex = clamp(index, 0, chartData.value.dates.length - 1)
-  lastFocusedIndex = safeIndex
+  lastFocusedIndex.value = safeIndex
+}
+
+function showTooltipAtIndex(index: number) {
+  if (!chart || !chartData.value.dates.length) return
+  const safeIndex = clamp(index, 0, chartData.value.dates.length - 1)
+  lastFocusedIndex.value = safeIndex
+  isTooltipVisible.value = true
   chart.dispatchAction({
     type: 'showTip',
     seriesIndex: 0,
     dataIndex: safeIndex,
   })
+}
+
+function hideTooltip() {
+  isTooltipVisible.value = false
+  chart?.dispatchAction({ type: 'hideTip' })
+}
+
+function hideCrosshair() {
+  isCrosshairVisible.value = false
+}
+
+function showCrosshairAtPixel(x: number, y: number) {
+  const wrap = chartWrapRef.value
+  if (!wrap) return
+  crosshairStyle.value = {
+    left: `${clamp(x, 0, wrap.clientWidth)}px`,
+    top: `${clamp(y, 0, wrap.clientHeight)}px`,
+  }
+  isCrosshairVisible.value = true
+}
+
+function toggleCrosshairAtPixel(x: number, y: number) {
+  if (isCrosshairVisible.value) {
+    hideCrosshair()
+  } else {
+    showCrosshairAtPixel(x, y)
+  }
+}
+
+function focusIndex(index: number) {
+  if (!chartData.value.dates.length) return
+  const safeIndex = clamp(Math.round(index), 0, chartData.value.dates.length - 1)
+  const currentRange = visibleRange.value
+  if (
+    props.showDataZoom
+    && currentRange
+    && (safeIndex < currentRange.startIndex || safeIndex > currentRange.endIndex)
+  ) {
+    const total = chartData.value.dates.length
+    const span = Math.max(2, Math.min(total, currentRange.endIndex - currentRange.startIndex + 1))
+    const maxStart = Math.max(0, total - span)
+    const nextStart = clamp(safeIndex - Math.floor((span - 1) / 2), 0, maxStart)
+    updateVisibleRange({ startIndex: nextStart, endIndex: nextStart + span - 1 }, false)
+  } else if (activeSelection) {
+    clearSelection()
+  }
+  syncFocusToIndex(safeIndex)
+  emitFocusDate(safeIndex)
+}
+
+function moveFocus(step: number) {
+  const currentIndex = focusedPoint.value?.index ?? chartData.value.dates.length - 1
+  focusIndex(currentIndex + step)
+}
+
+function focusLatest() {
+  focusIndex(chartData.value.dates.length - 1)
+}
+
+function updateVisibleRange(range: IndexRange, showTooltip = true) {
+  const safeRange = normalizeIndexRange(range)
+  visibleRange.value = safeRange
+  rangeValue.value = 'all'
+  if (chart) {
+    chart.setOption({
+      yAxis: buildChartYAxis(safeRange),
+      dataZoom: props.showDataZoom
+        ? [
+            { id: 'detail-zoom-inside', startValue: chartData.value.dates[safeRange.startIndex], endValue: chartData.value.dates[safeRange.endIndex] },
+            { id: 'detail-zoom-slider', startValue: chartData.value.dates[safeRange.startIndex], endValue: chartData.value.dates[safeRange.endIndex] },
+          ]
+        : [],
+    })
+  }
+  clearSelection()
+  if (showTooltip) {
+    syncFocusToIndex(focusedPoint.value?.index ?? safeRange.endIndex)
+  }
+}
+
+function zoomChart(direction: 1 | -1) {
+  if (!chart || !props.showDataZoom || chartData.value.dates.length < 2) return
+  const total = chartData.value.dates.length
+  const currentRange = visibleRange.value ?? { startIndex: 0, endIndex: total - 1 }
+  const currentSpan = currentRange.endIndex - currentRange.startIndex + 1
+  const nextSpan = direction > 0
+    ? Math.max(2, Math.floor(currentSpan * 0.7))
+    : Math.min(total, Math.ceil(currentSpan / 0.7))
+  if (nextSpan === currentSpan) return
+  const anchor = focusedPoint.value?.index ?? currentRange.endIndex
+  const maxStart = Math.max(0, total - nextSpan)
+  const nextStart = clamp(anchor - Math.floor((nextSpan - 1) / 2), 0, maxStart)
+  updateVisibleRange({ startIndex: nextStart, endIndex: nextStart + nextSpan - 1 })
+}
+
+function handleChartKeydown(event: KeyboardEvent) {
+  if (!hasChartData.value) return
+  const step = event.shiftKey ? 10 : 1
+  switch (event.key) {
+    case 'ArrowLeft':
+      event.preventDefault()
+      moveFocus(-step)
+      break
+    case 'ArrowRight':
+      event.preventDefault()
+      moveFocus(step)
+      break
+    case 'Home':
+      event.preventDefault()
+      focusIndex(0)
+      break
+    case 'End':
+      event.preventDefault()
+      focusLatest()
+      break
+    case '+':
+    case '=':
+      event.preventDefault()
+      zoomChart(1)
+      break
+    case '-':
+    case '_':
+      event.preventDefault()
+      zoomChart(-1)
+      break
+    case 'Escape':
+      event.preventDefault()
+      clearSelection()
+      if (props.variant === 'workbench') chart?.dispatchAction({ type: 'hideTip' })
+      break
+    default:
+      break
+  }
 }
 
 function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
@@ -824,11 +1031,8 @@ function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
       : [],
   })
   clearSelection()
-  if (showTooltip) {
-    syncFocusToIndex(lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1)
-  } else {
-    chart.dispatchAction({ type: 'hideTip' })
-  }
+  void showTooltip
+  hideTooltip()
 }
 
 function clearSelection() {
@@ -943,19 +1147,36 @@ function resolveDataIndex(rawValue: unknown): number {
   return Number.isFinite(num) ? Math.round(num) : -1
 }
 
-function syncFocusToPixel(x: number) {
-  if (!chart || !chartWrapRef.value || !chartData.value.dates.length) return
+function syncFocusToPixel(x: number): number {
+  if (!chart || !chartWrapRef.value || !chartData.value.dates.length) return -1
   const safeX = clamp(x, 0, chartWrapRef.value.clientWidth)
   const rawIndex = chart.convertFromPixel({ xAxisIndex: 0 }, safeX)
   const resolvedIndex = resolveDataIndex(rawIndex)
-  const focusIndex = resolvedIndex >= 0 ? resolvedIndex : (lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1)
-  lastFocusedIndex = focusIndex
-  chart.dispatchAction({
-    type: 'showTip',
-    seriesIndex: 0,
-    dataIndex: focusIndex,
-  })
+  const focusIndex = resolvedIndex >= 0 ? resolvedIndex : (lastFocusedIndex.value >= 0 ? lastFocusedIndex.value : chartData.value.dates.length - 1)
+  lastFocusedIndex.value = focusIndex
   emitFocusDate(focusIndex)
+  return focusIndex
+}
+
+function toggleTooltipAtIndex(index: number) {
+  if (index < 0) return
+  if (isTooltipVisible.value) {
+    hideTooltip()
+  } else {
+    showTooltipAtIndex(index)
+  }
+}
+
+function handleContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  const target = event.target
+  if (target instanceof Element && target.closest('.net-value-chart-actions, .chart-inline-fullscreen-exit')) return
+  if (!chart || !chartRef.value) return
+  const rect = chartRef.value.getBoundingClientRect()
+  const x = Number.isFinite(event.offsetX) ? event.offsetX : event.clientX - rect.left
+  const y = Number.isFinite(event.offsetY) ? event.offsetY : event.clientY - rect.top
+  if (!chart.containPixel({ gridIndex: 0 }, [x, y])) return
+  toggleTooltipAtIndex(syncFocusToPixel(x))
 }
 
 function attachSelectionHandlers() {
@@ -964,7 +1185,10 @@ function attachSelectionHandlers() {
   zr.off('mousedown')
   zr.off('mousemove')
   zr.off('mouseup')
+  zr.off('click')
   zr.off('globalout')
+  chartRef.value?.removeEventListener('contextmenu', handleContextMenu, true)
+  chartRef.value?.addEventListener('contextmenu', handleContextMenu, true)
 
   zr.on('mousedown', event => {
     const pointerEvent = event.event as MouseEvent | undefined
@@ -993,6 +1217,14 @@ function attachSelectionHandlers() {
     dragState.currentX = event.offsetX
     dragState.currentY = event.offsetY
     updateSelectionBand(dragState.startX, dragState.startY, dragState.currentX, dragState.currentY)
+  })
+
+  zr.on('click', event => {
+    const pointerEvent = event.event as MouseEvent | undefined
+    if (pointerEvent && typeof pointerEvent.button === 'number' && pointerEvent.button !== 0) return
+    if (!chart?.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
+    syncFocusToPixel(event.offsetX)
+    toggleCrosshairAtPixel(event.offsetX, event.offsetY)
   })
 
   zr.on('mouseup', () => {
@@ -1033,12 +1265,8 @@ function attachSelectionHandlers() {
   })
 
   zr.on('globalout', () => {
-    if (props.variant === 'workbench') {
-      chart?.dispatchAction({ type: 'hideTip' })
-      return
-    }
     if (!chartData.value.dates.length) return
-    const fallbackIndex = lastFocusedIndex >= 0 ? lastFocusedIndex : chartData.value.dates.length - 1
+    const fallbackIndex = lastFocusedIndex.value >= 0 ? lastFocusedIndex.value : chartData.value.dates.length - 1
     syncFocusToIndex(fallbackIndex)
   })
 }
@@ -1050,27 +1278,6 @@ function attachSelectionHandlers() {
       <div class="net-value-chart-heading">
         <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />{{ props.title }}</h2>
         <p v-if="displayChartNote" class="panel-note">{{ displayChartNote }}</p>
-      </div>
-      <div v-if="props.showControls || (props.variant === 'workbench' && props.showDataZoom)" class="net-value-chart-actions">
-        <div v-if="props.showControls" class="detail-toolbar">
-          <div class="range-chip-group" role="group" aria-label="净值显示区间">
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
-            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
-          </div>
-          <button class="secondary-btn" type="button" :disabled="!selectionBoxPayload" @click="clearSelection">取消框选</button>
-        </div>
-        <button
-          v-if="props.variant === 'workbench' && props.showDataZoom"
-          class="secondary-btn chart-reset-btn"
-          type="button"
-          aria-label="恢复全区间"
-          title="恢复全区间"
-          :disabled="!isWorkbenchZoomed"
-          @click="applyRange('all', false)"
-        >
-          <RotateCcw :size="16" aria-hidden="true" />
-        </button>
       </div>
     </header>
 
@@ -1100,8 +1307,129 @@ function attachSelectionHandlers() {
     </div>
 
     <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
-    <div v-else ref="chartWrapRef" class="detail-chart-wrap">
-      <div ref="chartRef" class="detail-chart" role="img" :aria-label="chartAriaLabel"></div>
+    <div
+      v-else
+      ref="chartWrapRef"
+      class="detail-chart-wrap"
+      :class="{ 'is-chart-fullscreen': isFullscreen }"
+    >
+      <div v-if="props.showControls || (props.variant === 'workbench' && props.showDataZoom)" class="net-value-chart-actions chart-overlay-actions">
+        <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-range-row">
+          <div class="range-chip-group" role="group" aria-label="净值显示区间">
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+          </div>
+        </div>
+        <div v-if="props.showControls" class="detail-toolbar chart-control-row chart-focus-row">
+          <div class="chart-navigation-controls" role="group" aria-label="净值点导航">
+            <button
+              class="chart-icon-btn"
+              type="button"
+              aria-label="上一个净值点"
+              title="上一个净值点"
+              :disabled="!focusedPoint || focusedPoint.index <= 0"
+              @click="moveFocus(-1)"
+            >
+              <ChevronLeft :size="16" aria-hidden="true" />
+            </button>
+            <button
+              class="chart-focus-readout"
+              type="button"
+              aria-label="定位到最新净值"
+              title="定位到最新净值"
+              :disabled="!focusedPoint"
+              @click="focusLatest"
+            >
+              <LocateFixed :size="15" aria-hidden="true" />
+              <span>{{ focusedPoint?.date || '-' }}</span>
+            </button>
+            <button
+              class="chart-icon-btn"
+              type="button"
+              aria-label="下一个净值点"
+              title="下一个净值点"
+              :disabled="!focusedPoint || focusedPoint.index >= chartData.dates.length - 1"
+              @click="moveFocus(1)"
+            >
+              <ChevronRight :size="16" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="props.showDataZoom" class="chart-zoom-controls" role="group" aria-label="净值图表缩放">
+            <button class="chart-icon-btn" type="button" aria-label="缩小显示区间" title="缩小显示区间" @click="zoomChart(1)">
+              <ZoomIn :size="16" aria-hidden="true" />
+            </button>
+            <button class="chart-icon-btn" type="button" aria-label="扩大显示区间" title="扩大显示区间" @click="zoomChart(-1)">
+              <ZoomOut :size="16" aria-hidden="true" />
+            </button>
+          </div>
+          <button class="secondary-btn chart-selection-cancel" type="button" :disabled="!selectionBoxPayload" @click="clearSelection">取消框选</button>
+          <button
+            v-if="props.showControls && !isFullscreen"
+            class="chart-icon-btn chart-fullscreen-btn"
+            type="button"
+            :aria-label="isFullscreen ? '退出全屏' : '全屏查看图表'"
+            :title="isFullscreen ? '退出全屏' : '全屏查看图表'"
+            :aria-pressed="isFullscreen"
+            @click="toggleFullscreen"
+          >
+            <Minimize2 v-if="isFullscreen" :size="16" aria-hidden="true" />
+            <Maximize2 v-else :size="16" aria-hidden="true" />
+          </button>
+          <button
+            v-if="props.variant === 'workbench' && props.showDataZoom && props.showControls && isWorkbenchZoomed"
+            class="secondary-btn chart-reset-btn"
+            type="button"
+            aria-label="恢复全区间"
+            title="恢复全区间"
+            @click="applyRange('all', false)"
+          >
+            <RotateCcw :size="16" aria-hidden="true" />
+          </button>
+        </div>
+        <button
+          v-if="props.variant === 'workbench' && props.showDataZoom && !props.showControls"
+          class="secondary-btn chart-reset-btn"
+          type="button"
+          aria-label="恢复全区间"
+          title="恢复全区间"
+          :disabled="!isWorkbenchZoomed"
+          @click="applyRange('all', false)"
+        >
+          <RotateCcw :size="16" aria-hidden="true" />
+        </button>
+      </div>
+      <button
+        v-if="isFullscreen"
+        class="chart-icon-btn chart-inline-fullscreen-exit"
+        type="button"
+        aria-label="退出全屏"
+        title="退出全屏"
+        @click="toggleFullscreen"
+      >
+        <Minimize2 :size="17" aria-hidden="true" />
+      </button>
+      <div
+        ref="chartRef"
+        class="detail-chart"
+        role="img"
+        tabindex="0"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
+        :aria-label="chartAriaLabel"
+        @keydown="handleChartKeydown"
+      ></div>
+      <div
+        v-if="isCrosshairVisible"
+        class="detail-crosshair detail-crosshair-vertical"
+        :style="{ left: crosshairStyle.left }"
+        aria-hidden="true"
+      ></div>
+      <div
+        v-if="isCrosshairVisible"
+        class="detail-crosshair detail-crosshair-horizontal"
+        :style="{ top: crosshairStyle.top }"
+        aria-hidden="true"
+      ></div>
       <div v-if="isBandVisible" class="detail-selection-band" :style="selectionBandStyle"></div>
       <div v-if="isSelectionBoxVisible && selectionBoxPayload" class="detail-selection-box" :style="selectionBoxStyle">
         <p class="detail-selection-title">框选区间</p>

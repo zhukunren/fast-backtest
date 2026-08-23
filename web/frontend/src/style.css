@@ -697,6 +697,27 @@ a {
   pointer-events: none;
 }
 
+.detail-crosshair {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border-color: rgba(71, 85, 105, 0.58);
+  border-style: dashed;
+  border-width: 0;
+}
+
+.detail-crosshair-vertical {
+  top: 0;
+  bottom: 0;
+  border-left-width: 1px;
+}
+
+.detail-crosshair-horizontal {
+  right: 0;
+  left: 0;
+  border-top-width: 1px;
+}
+
 .detail-selection-box {
   position: absolute;
   z-index: 6;
@@ -2656,26 +2677,161 @@ select {
 
 .net-value-chart-panel .net-value-chart-head {
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .net-value-chart-panel .net-value-chart-heading {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 320px;
 }
 
 .net-value-chart-panel .net-value-chart-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content;
   min-width: 0;
   flex: 0 1 auto;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  justify-items: end;
+  gap: 6px;
 }
 
-.net-value-chart-panel .net-value-chart-actions .detail-toolbar {
-  width: auto;
+.net-value-chart-panel .chart-overlay-actions {
+  position: absolute;
+  z-index: 7;
+  top: 12px;
+  right: 14px;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  pointer-events: auto;
+}
+
+.net-value-chart-panel .chart-control-row {
+  display: flex;
   min-width: 0;
+  min-height: 34px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.net-value-chart-panel .chart-range-row,
+.net-value-chart-panel .chart-focus-row {
+  min-width: 0;
+  width: auto;
+}
+
+.net-value-chart-panel .chart-focus-row {
+  gap: 6px;
+}
+
+.net-value-chart-panel .chart-navigation-controls,
+.net-value-chart-panel .chart-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.net-value-chart-panel .chart-icon-btn,
+.net-value-chart-panel .chart-focus-readout {
+  display: inline-flex;
+  min-width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(191, 203, 219, 0.95);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(247, 249, 252, 0.98));
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.net-value-chart-panel .chart-icon-btn {
+  width: 34px;
+  padding: 0;
+}
+
+.net-value-chart-panel .chart-focus-readout {
+  min-width: 112px;
+  gap: 7px;
+  padding: 0 10px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.net-value-chart-panel .chart-icon-btn:hover:not(:disabled),
+.net-value-chart-panel .chart-focus-readout:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(31, 79, 141, 0.3);
+  background: rgba(239, 246, 255, 0.96);
+  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.08);
+}
+
+.net-value-chart-panel .chart-icon-btn:disabled,
+.net-value-chart-panel .chart-focus-readout:disabled,
+.net-value-chart-panel .chart-selection-cancel:disabled,
+.net-value-chart-panel .chart-reset-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.net-value-chart-panel .chart-selection-cancel:disabled,
+.net-value-chart-panel .chart-reset-btn:disabled {
+  display: none;
+}
+
+.net-value-chart-panel .chart-fullscreen-btn {
+  flex: 0 0 auto;
+}
+
+.net-value-chart-panel .chart-inline-fullscreen-exit {
+  position: absolute;
+  z-index: 8;
+  top: 14px;
+  right: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.12);
+}
+
+.net-value-chart-panel .detail-chart:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.32);
+  outline-offset: -3px;
+}
+
+.net-value-chart-panel .detail-chart-wrap:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+}
+
+.net-value-chart-panel .detail-chart-wrap.is-chart-fullscreen {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+}
+
+.net-value-chart-panel .detail-chart-wrap.is-chart-fullscreen .chart-overlay-actions {
+  right: 60px;
+}
+
+.net-value-chart-panel .detail-chart-wrap:fullscreen .detail-chart {
+  height: 100%;
 }
 
 .net-value-chart-panel .chart-reset-btn {
@@ -3329,12 +3485,48 @@ select {
 
   .net-value-chart-panel .net-value-chart-actions {
     width: 100%;
+    grid-template-columns: minmax(0, 1fr);
     justify-content: flex-start;
+    justify-items: start;
+  }
+
+  .net-value-chart-panel .net-value-chart-head {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .net-value-chart-panel .net-value-chart-heading {
+    flex: 1 1 100%;
+  }
+
+  .net-value-chart-panel .chart-overlay-actions {
+    width: max-content;
+    max-width: calc(100% - 20px);
+    top: 10px;
+    right: 10px;
+  }
+
+  .net-value-chart-panel .chart-overlay-actions .detail-toolbar {
+    width: auto;
   }
 
   .net-value-chart-panel .net-value-chart-actions .detail-toolbar {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .net-value-chart-panel .net-value-chart-actions.chart-overlay-actions .detail-toolbar {
+    width: auto;
+  }
+
+  .net-value-chart-panel .chart-control-row {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .net-value-chart-panel .chart-range-row .range-chip-group {
+    width: 100%;
   }
 
   .net-value-chart-panel .net-value-chart-summary {
