@@ -390,6 +390,7 @@ exclude_st = 1
 signal_available_at = after_close
 exec_buy_timing = next_open
 exec_sell_timing = signal_close
+exec_allow_after_hours_fixed_price_sell = 1  # 仅限 300/301/688 股票池的盘后固定价格卖出假设
 
 [portfolio]
 engine = legacy  # legacy | slot | slot_broker | broker | fixed_rebalance

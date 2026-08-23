@@ -374,6 +374,7 @@ def build_run_metadata(
         "SIGNAL_AVAILABLE_AT",
         "EXEC_BUY_TIMING",
         "EXEC_SELL_TIMING",
+        "EXEC_ALLOW_AFTER_HOURS_FIXED_PRICE_SELL",
         "EXEC_SHIFT_T1",
         "EXEC_ALLOW_INTRADAY",
         "APPLY_TIMING_IN_TRADE_FUNCTION",

@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from tests_support.library_owners import library
 from tests_support.web_cache import publish_web_cache_fixture
+import web.library_metadata as metadata
 from web.server import app
 from strategies.source_policy import find_strategy_dependency_issues
 from web.tools import check_strategy_library_health as health_tool
@@ -52,17 +53,26 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
     assert entries[0].issues == ["invalid_cache"]
 
 
-def test_all_web_strategy_modules_are_self_contained():
+def test_all_web_strategy_entries_reference_canonical_modules():
     library_root = ROOT / "web" / "strategy_library"
-    strategy_paths = sorted(library_root.glob("*/strategy.py"))
-    assert strategy_paths
+    strategy_dirs = sorted(
+        (
+            directory
+            for directory in library_root.iterdir()
+            if directory.is_dir() and (directory / "config.ini").is_file()
+        ),
+        key=lambda path: path.name.casefold(),
+    )
+    assert len(strategy_dirs) == 27
 
-    for strategy_path in strategy_paths:
-        strategy_dir = strategy_path.parent
-        python_files = sorted(strategy_dir.rglob("*.py"))
-        assert python_files == [strategy_path], strategy_dir.name
-        source = strategy_path.read_text(encoding="utf-8")
-        assert find_strategy_dependency_issues(source) == [], strategy_dir.name
+    for strategy_dir in strategy_dirs:
+        config = metadata._parse_strategy_config(strategy_dir / "config.ini")
+        module = config.get("strategy.module", "")
+        source = metadata._resolve_library_strategy_file(strategy_dir, module)
+        assert module.startswith("strategy_library."), strategy_dir.name
+        assert source is not None, strategy_dir.name
+        assert source.is_relative_to(ROOT / "strategy_library"), strategy_dir.name
+        assert not (strategy_dir / "strategy.py").exists(), strategy_dir.name
 
 
 def test_strategy_library_health_rejects_cross_strategy_dependency(tmp_path, monkeypatch):

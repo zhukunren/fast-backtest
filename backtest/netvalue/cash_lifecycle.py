@@ -93,12 +93,18 @@ def _resolve_execution_row(
         return _ExecutionRow(stock_code, stock_name, trade_date)
     if stock_code == active_stock_code:
         return _ExecutionRow(stock_code, stock_name, trade_date)
-    if not state.pending_sell or quote_resolver is None:
+    if quote_resolver is None:
         raise DataValidationError(
             "slot cash executor detected stock_code switch while a sell is pending or shares remain: "
             f"held={active_stock_code!r}, row={stock_code!r}, trade_date={trade_date!r}. "
             "A held-quote resolver is required to preserve slot ownership."
         )
+    # A round-robin allocator can place the replacement stock on the slot
+    # before a T+1 sell is represented in the slot frame. Treat that switch as
+    # the pending exit and resolve the held stock's quote for this date.
+    if not state.pending_sell:
+        state.pending_sell = True
+        state.pending_sell_price_type = ctx.default_sell_price_type
     held_quote = quote_resolver(active_stock_code, trade_date)
     if held_quote is None:
         raise DataValidationError(

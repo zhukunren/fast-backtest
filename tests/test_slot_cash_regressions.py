@@ -393,6 +393,55 @@ def test_slot_pending_sell_attempts_at_most_once_per_trade_date():
     assert int(result.frame["shares"].iloc[4]) == 0
 
 
+def test_slot_cash_switch_forces_pending_next_open_sell_on_held_quote():
+    with _with_env(
+        PORTFOLIO_INITIAL_CAPITAL="100",
+        EXEC_SELL_TIMING="next_open",
+        TC_REQUIRE_NEXT_BAR="1",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        planned_dates = pd.to_datetime(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]
+        )
+        planned = pd.DataFrame(
+            {
+                "trade_date": planned_dates,
+                "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+                "open": [10.0, 10.0, 50.0, 50.0],
+                "high": [10.0, 10.0, 50.0, 50.0],
+                "low": [10.0, 10.0, 50.0, 50.0],
+                "close": [10.0, 10.0, 50.0, 50.0],
+                "volume": [1000.0, 1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "sell", "buy", ""],
+            }
+        )
+        held_prices = pd.DataFrame(
+            {
+                "trade_date": planned_dates[:3],
+                "stock_code": ["AAA.SZ"] * 3,
+                "open": [10.0, 10.0, 11.0],
+                "high": [10.0, 10.0, 11.0],
+                "low": [10.0, 10.0, 11.0],
+                "close": [10.0, 10.0, 11.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "sell", ""],
+            }
+        )
+        result = build_position_and_returns_cash_result(
+            planned,
+            initial_capital=100.0,
+            execution_policy=policy,
+            cfg=cfg,
+            quote_store=make_quote_store({"AAA.SZ": held_prices}),
+        )
+
+    sells = result.fills_df[result.fills_df["side"] == "sell"]
+    assert sells["stock_code"].iloc[0] == "AAA.SZ"
+    assert pd.Timestamp(sells["trade_date"].iloc[0]) == pd.Timestamp("2024-01-03")
+    assert int(result.frame["shares"].iloc[2]) == 0
+
+
 def test_allocator_caps_segments_within_explicit_trade_window():
     with _with_env(PORTFOLIO_ENGINE="legacy", TC_REQUIRE_NEXT_BAR="1"):
         strategy = RegressionStrategy()

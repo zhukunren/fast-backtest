@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
-    "sha256": "5bd2c4916812554568424c9b6ad27dc74499d9d7cfb342ff052977f4c551dd27"
+    "file": "strategy_library/generated/bulk_0312_rsi_reclaim.py",
+    "sha256": "07a0d712e9c869feb37fd4f0d18edee193cc80c05f46bc29b95ccdbac562b6a8"
   },
   "profile": {
     "title": "RSI回踩修复-沪指突破择时",

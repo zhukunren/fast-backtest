@@ -687,14 +687,15 @@ def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    assert parser.get("strategy", "module") == "strategy_library.generated.bulk_0215_rsi_reclaim"
     assert parser.get("backtest", "end_time") == "20261231"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "bulk_0215_rsi_reclaim")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == "strategy_library.generated.bulk_0215_rsi_reclaim"
+    assert entry["family"] == "generated"
+    assert entry["source_file"] == "strategy_library/generated/bulk_0215_rsi_reclaim.py"
+    assert entry["local_source_file"] is None
     assert entry["title"] == "RSI回踩修复"
     assert entry["style_label"] == "超跌修复型"
     _assert_llm_description_is_source_bound(strategy_dir, entry)
@@ -719,14 +720,15 @@ def test_bulk_0312_rsi_reclaim_is_registered_as_generated_strategy():
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    assert parser.get("strategy", "module") == "strategy_library.generated.bulk_0312_rsi_reclaim"
     assert parser.get("backtest", "end_time") == "20261231"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "bulk_0312_rsi_reclaim")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == "strategy_library.generated.bulk_0312_rsi_reclaim"
+    assert entry["family"] == "generated"
+    assert entry["source_file"] == "strategy_library/generated/bulk_0312_rsi_reclaim.py"
+    assert entry["local_source_file"] is None
     assert entry["title"] == "RSI回踩修复-沪指突破择时"
     assert entry["style_label"] == "指数择时修复型"
     _assert_llm_description_is_source_bound(strategy_dir, entry)
@@ -740,14 +742,15 @@ def test_bulk_0315_rsi_reclaim_is_registered_as_generated_strategy():
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    assert parser.get("strategy", "module") == "strategy_library.generated.bulk_0315_rsi_reclaim"
     assert parser.get("backtest", "end_time") == "20261231"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "bulk_0315_rsi_reclaim")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == "strategy_library.generated.bulk_0315_rsi_reclaim"
+    assert entry["family"] == "generated"
+    assert entry["source_file"] == "strategy_library/generated/bulk_0315_rsi_reclaim.py"
+    assert entry["local_source_file"] is None
     assert entry["title"] == "RSI回踩修复-创业板择时"
     assert entry["style_label"] == "指数择时修复型"
     _assert_llm_description_is_source_bound(strategy_dir, entry)
@@ -761,15 +764,16 @@ def test_bulk_0316_rsi_reclaim_is_registered_as_generated_strategy():
 
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(str(cfg_path), encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
+    assert parser.get("strategy", "module") == "strategy_library.generated.bulk_0316_rsi_reclaim"
     assert parser.get("backtest", "end_time") == "20261231"
     assert parser.get("portfolio", "engine") == "slot_broker"
 
     catalog = library.get_library_catalog()
     entry = next(item for item in catalog["items"] if item["name"] == "bulk_0316_rsi_reclaim")
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == "strategy_library.generated.bulk_0316_rsi_reclaim"
+    assert entry["family"] == "generated"
+    assert entry["source_file"] == "strategy_library/generated/bulk_0316_rsi_reclaim.py"
+    assert entry["local_source_file"] is None
     assert entry["title"] == "RSI回踩修复-双持仓快切"
     assert entry["style_label"] == "超跌修复型"
     _assert_llm_description_is_source_bound(strategy_dir, entry)

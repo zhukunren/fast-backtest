@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py",
     "sha256": "a8d523c4c89ec52ecf832d891be2ed8ea9e9a71d219117389f550d8b9e2c1b7f"
   },
   "profile": {

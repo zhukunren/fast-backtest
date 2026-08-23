@@ -66,6 +66,9 @@ python tools/run_curated_regression.py --group gate
   日收益正态近似未校准序列相关，因此只能作为治理状态机原型，不能单独作为正式确认依据。
 - 配置级语义校验不依赖 Pydantic 开关。`exec_buy_timing=signal_close` 需要显式声明
   `signal_available_at=before_close`，否则会被 `core.config_validator.validate_config()` 拒绝。
+  `after_close + exec_sell_timing=signal_close` 只有在显式开启
+  `exec_allow_after_hours_fixed_price_sell=1` 且股票池前缀是非空 `300/301/688` 子集时才会放行；
+  这是一种盘后固定价格成交假设，不等价于真实盘后成交保证。
   application 和批量工具会把 `backtest.engines.ENGINE_REGISTRY` 的只读 catalog view 显式传入
   config validator；`core/` 不反向 import `backtest/`，也不保存第二份 engine ID 白名单。
 - 运行时配置校验要求非空 TuShare token。`check_trade_calendar` 的完整性检查仅使用配置的 TuShare

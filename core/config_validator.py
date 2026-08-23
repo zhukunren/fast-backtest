@@ -8,6 +8,7 @@ from core.portfolio_engine import normalize_portfolio_engine
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
+AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES = frozenset(("300", "301", "688"))
 _FORCE_CLOSE_ALIASES = {
     "mark": "mark_to_market",
     "mtm": "mark_to_market",
@@ -30,6 +31,23 @@ def _parse_bool(value: object, *, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _normalized_universe_prefixes(cfg) -> set[str]:
+    raw_prefixes = getattr(getattr(cfg, "backtest", None), "universe_prefixes", ())
+    if isinstance(raw_prefixes, str):
+        raw_items = re.split(r"[,;\s]+", raw_prefixes)
+    else:
+        try:
+            raw_items = list(raw_prefixes or ())
+        except TypeError:
+            raw_items = [raw_prefixes]
+    return {str(item).strip().upper() for item in raw_items if str(item).strip()}
+
+
+def _allows_after_hours_fixed_price_sell(cfg) -> bool:
+    prefixes = _normalized_universe_prefixes(cfg)
+    return bool(prefixes) and prefixes.issubset(AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES)
 
 
 def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
@@ -241,12 +259,29 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
         elif signal_available_at != "before_close":
             buy_timing = str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower()
             sell_timing = str(getattr(cfg.run, "exec_sell_timing", "")).strip().lower()
-            if buy_timing == "signal_close" or sell_timing == "signal_close":
+            if buy_timing == "signal_close":
                 errors.append(
                     "exec_buy_timing/exec_sell_timing=signal_close requires "
                     "run.signal_available_at=before_close; after-close signals must use "
-                    "next_open on both sides to avoid lookahead."
+                    "next_open for buys to avoid lookahead."
                 )
+            if sell_timing == "signal_close":
+                allow_after_hours = _parse_bool(
+                    getattr(cfg.run, "exec_allow_after_hours_fixed_price_sell", False),
+                    default=False,
+                )
+                if not allow_after_hours:
+                    errors.append(
+                        "exec_buy_timing/exec_sell_timing=signal_close requires "
+                        "run.signal_available_at=before_close unless "
+                        "run.exec_allow_after_hours_fixed_price_sell=1 is explicitly enabled."
+                    )
+                elif not _allows_after_hours_fixed_price_sell(cfg):
+                    errors.append(
+                        "run.exec_allow_after_hours_fixed_price_sell=1 requires a non-empty "
+                        "backtest.universe_prefixes subset of 300,301,688; unrestricted or "
+                        "mixed stock pools cannot use after-close signal_close sells."
+                    )
     except Exception as e:
         errors.append(f"invalid execution policy: {e}")
 

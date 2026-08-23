@@ -147,6 +147,7 @@ def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
     assert run_cfg.signal_available_at == "after_close"
     assert run_cfg.exec_buy_timing == "next_open"
     assert run_cfg.exec_sell_timing == "next_open"
+    assert run_cfg.exec_allow_after_hours_fixed_price_sell is False
 
 
 def test_build_run_supports_signal_available_at_env_override(monkeypatch) -> None:
@@ -156,6 +157,15 @@ def test_build_run_supports_signal_available_at_env_override(monkeypatch) -> Non
 
     assert run_cfg.signal_available_at == "before_close"
     assert "SIGNAL_AVAILABLE_AT" in TRACKED_CONFIG_ENV_KEYS
+
+
+def test_build_run_supports_after_hours_fixed_price_sell_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("EXEC_ALLOW_AFTER_HOURS_FIXED_PRICE_SELL", "1")
+
+    run_cfg = build_run(_parser({"run": {"exec_allow_after_hours_fixed_price_sell": "0"}}))
+
+    assert run_cfg.exec_allow_after_hours_fixed_price_sell is True
+    assert "EXEC_ALLOW_AFTER_HOURS_FIXED_PRICE_SELL" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> None:

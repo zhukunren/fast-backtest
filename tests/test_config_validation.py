@@ -27,7 +27,11 @@ def _assert_contains(items, keyword: str) -> None:
 
 def _make_cfg():
     return SimpleNamespace(
-        backtest=SimpleNamespace(start_time="2024-01-10", end_time="2024-01-01"),
+        backtest=SimpleNamespace(
+            start_time="2024-01-10",
+            end_time="2024-01-01",
+            universe_prefixes=("300", "301", "688"),
+        ),
         tushare=SimpleNamespace(token=""),
         run=SimpleNamespace(
             plot_net_value=False,
@@ -36,6 +40,7 @@ def _make_cfg():
             signal_available_at="after_close",
             exec_buy_timing="next_open",
             exec_sell_timing="signal_close",
+            exec_allow_after_hours_fixed_price_sell=False,
             exec_shift_t1=False,
             exec_allow_intraday=False,
         ),
@@ -324,6 +329,34 @@ def test_validate_config_rejects_signal_close_sell_for_after_close_signal():
     errors, _warnings = validate_config(cfg)
 
     _assert_contains(errors, "exec_buy_timing/exec_sell_timing=signal_close requires")
+
+
+def test_validate_config_accepts_after_close_signal_close_sell_for_board_universe():
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "next_open"
+    cfg.run.exec_sell_timing = "signal_close"
+    cfg.run.signal_available_at = "after_close"
+    cfg.run.exec_allow_after_hours_fixed_price_sell = True
+
+    errors, _warnings = validate_config(cfg)
+
+    assert not any("signal_close" in str(item) for item in errors)
+
+
+@pytest.mark.parametrize("prefixes", [("000", "300"), (), ("300", "688", "000")])
+def test_validate_config_rejects_after_hours_sell_for_unrestricted_or_mixed_universe(prefixes):
+    cfg = _make_cfg()
+    cfg.run.topn_candidate_factor = 1.0
+    cfg.run.exec_buy_timing = "next_open"
+    cfg.run.exec_sell_timing = "signal_close"
+    cfg.run.signal_available_at = "after_close"
+    cfg.run.exec_allow_after_hours_fixed_price_sell = True
+    cfg.backtest.universe_prefixes = prefixes
+
+    errors, _warnings = validate_config(cfg)
+
+    _assert_contains(errors, "backtest.universe_prefixes subset of 300,301,688")
 
 
 def test_validate_config_rejects_invalid_signal_available_at():

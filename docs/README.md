@@ -64,6 +64,9 @@ python tools/benchmark_v1_panel_native.py verify-inputs
 有效的 TuShare 日历访问。client 直接使用官方 TuShare SDK，endpoint 由 SDK 管理；token 优先读取非空
 `TUSHARE_TOKEN`/`TS_TOKEN`，配置文件中的 token 仅作兜底。
 
+执行时点默认是收盘后信号、次日开盘买入；科创板/创业板股票池可显式开启盘后固定价格卖出假设，
+具体约束和回测局限见 `docs/handbook.md`。
+
 `fixed_rebalance` 会在每日开盘阶段冻结目标数量，再按执行阶段处理订单：
 `open -> close` 时开盘卖出所得可用于收盘买入，反向的 `close -> open` 不会
 提前使用收盘卖出资金。成交价只允许 `open` 或 `close`，避免用 `high/low`

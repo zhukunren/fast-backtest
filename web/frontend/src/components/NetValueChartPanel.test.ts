@@ -118,6 +118,10 @@ describe('NetValueChartPanel', () => {
     expect(wrapper.get('.panel-note').text()).toContain('包含超额曲线')
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain(`共${dates.length}个净值点`)
     expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('最大回撤')
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain('最新净值')
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain('1.1380')
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain('13.80%')
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[0]} ~ ${dates[69]}`)
     expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 5 })
 
     expect(option.tooltip.triggerOn).toBe('mousemove|click|mousewheel')
@@ -130,6 +134,8 @@ describe('NetValueChartPanel', () => {
 
     await wrapper.findAll('.toolbar-btn')[0].trigger('click')
     expect(wrapper.findAll('.toolbar-btn')[0].classes()).toContain('active')
+    expect(wrapper.findAll('.toolbar-btn')[0].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('.toolbar-btn')[1].attributes('aria-pressed')).toBe('false')
     expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
       dataZoom: [
         expect.objectContaining({ startValue: dates[60], endValue: dates[69] }),
@@ -145,6 +151,7 @@ describe('NetValueChartPanel', () => {
     }))
     await wrapper.findAll('.toolbar-btn')[2].trigger('click')
     expect(wrapper.findAll('.toolbar-btn')[2].classes()).toContain('active')
+    expect(wrapper.findAll('.toolbar-btn')[2].attributes('aria-pressed')).toBe('true')
   })
 
   it('turns a real pointer drag into a selection summary and synchronized focus date', async () => {
@@ -226,12 +233,20 @@ describe('NetValueChartPanel', () => {
     expect(option.dataZoom).toBeUndefined()
     expect(option.series.map(series => series.id)).toContain('drawdown-risk-series')
     expect(option.legend?.data).toContain('基准 <script>')
+    expect(option.legend?.data).toContain('回撤')
     expect(mock.chart.dispatchAction).toHaveBeenCalledWith({ type: 'hideTip' })
 
     const tooltip = option.tooltip.formatter!([{ dataIndex: 2 }])
     expect(tooltip).toContain('2025-01-03')
     expect(tooltip).toContain('基准 &lt;script&gt;')
     expect(tooltip).not.toContain('基准 <script>')
+    const legendFilteredTooltip = option.tooltip.formatter!([
+      { dataIndex: 2, seriesName: '策略净值' },
+      { dataIndex: 2, seriesName: '回撤' },
+    ])
+    expect(legendFilteredTooltip).toContain('策略净值')
+    expect(legendFilteredTooltip).toContain('回撤')
+    expect(legendFilteredTooltip).not.toContain('超额曲线')
     expect(option.tooltip.formatter!({ dataIndex: 999 })).toContain('2025-01-04')
     expect(option.tooltip.formatter!(null)).toContain('2025-01-02')
     expect(option.tooltip.valueFormatter(1.2)).toBe('1.2000')
@@ -258,6 +273,42 @@ describe('NetValueChartPanel', () => {
 
     mock.zrHandlers.get('globalout')!({})
     expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'hideTip' })
+  })
+
+  it('updates the visible-range summary and restores the workbench range', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      attachTo: document.body,
+      props: {
+        data: payload,
+        focusDate: '',
+        variant: 'workbench',
+        showControls: false,
+        showDataZoom: true,
+      },
+    })
+    await flushPromises()
+
+    const resetButton = wrapper.get('.chart-reset-btn')
+    expect(resetButton.attributes('aria-label')).toBe('恢复全区间')
+    expect(resetButton.attributes('disabled')).toBeDefined()
+
+    mock.chartHandlers.get('datazoom')!({ startValue: dates[10], endValue: dates[19] })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[10]} ~ ${dates[19]}`)
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain('1.0380')
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+
+    await resetButton.trigger('click')
+    expect(wrapper.get('.net-value-chart-summary').text()).toContain(`${dates[0]} ~ ${dates[69]}`)
+    expect(resetButton.attributes('disabled')).toBeDefined()
+    expect(mock.chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
+      dataZoom: [
+        expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
+        expect.objectContaining({ startValue: dates[0], endValue: dates[69] }),
+      ],
+    }))
   })
 
   it('uses the explicit initial capital baseline for full-period drawdown and aria return', async () => {

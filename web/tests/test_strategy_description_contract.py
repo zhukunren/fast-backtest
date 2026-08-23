@@ -132,8 +132,8 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
             web_owned.append(directory.name)
             assert source.is_relative_to(directory)
 
-    assert len(canonical) == 22
-    assert len(web_owned) == 5
+    assert len(canonical) == 27
+    assert not web_owned
     assert not (ROOT / "web" / "strategy_publication_manifest.json").exists()
     assert not (ROOT / "tools" / "publish_web_strategy_snapshots.py").exists()
 

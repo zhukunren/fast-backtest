@@ -22,23 +22,27 @@ MODERN_CSP = (
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "strategy_name",
-    (
-        "bulk_0316_rsi_reclaim",
-        "codex_2024_2025_shock_reclaim_confirm",
-        "codex_2024_2026_qualified_reclaim_chase",
-        "codex_2024_now_ret400_win55_2x2",
-        "codex_chase_dd_control_breakout",
-        "codex_chase_momentum_breakout",
-        "codex_post_burst_quiet_reclaim",
-    ),
-)
-def test_selected_library_strategies_use_slot_broker(strategy_name: str):
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-    parser.read(str(library.LIBRARY_ROOT / strategy_name / "config.ini"), encoding="utf-8")
+def test_all_library_strategies_use_slot_broker_and_canonical_config():
+    strategy_dirs = sorted(
+        (
+            directory
+            for directory in library.LIBRARY_ROOT.iterdir()
+            if directory.is_dir() and (directory / "config.ini").is_file()
+        ),
+        key=lambda path: path.name.casefold(),
+    )
 
-    assert parser.get("portfolio", "engine") == "slot_broker"
+    assert len(strategy_dirs) == 27
+    for strategy_dir in strategy_dirs:
+        parser = configparser.ConfigParser(
+            interpolation=None,
+            inline_comment_prefixes=("#", ";"),
+        )
+        parser.read(str(strategy_dir / "config.ini"), encoding="utf-8")
+
+        assert parser.get("portfolio", "engine") == "slot_broker"
+        assert not parser.has_section("panel")
+        assert parser.get("strategy", "module").startswith("strategy_library.")
 
 
 def test_deleted_strategies_are_absent_from_product_library():

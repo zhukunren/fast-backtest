@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined } from '@lucide/vue'
+import { ChartNoAxesCombined, RotateCcw } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
@@ -37,6 +37,15 @@ interface AxisScale {
   min: number
   max: number
   interval: number
+}
+
+interface RangeSummary {
+  startDate: string
+  endDate: string
+  pointCount: number
+  latestValue: number | null
+  returnRate: number | null
+  maxDrawdown: number | null
 }
 
 type ChartVariant = 'default' | 'workbench'
@@ -81,6 +90,7 @@ const selectionBoxPayload = ref<{
   maxDrawdown: number
 } | null>(null)
 const rangeValue = ref<'all' | 10 | 60>('all')
+const visibleRange = ref<IndexRange | null>(null)
 const isBandVisible = ref(false)
 const isSelectionBoxVisible = ref(false)
 
@@ -88,7 +98,6 @@ let chart: ECharts | null = null
 let dragState: DragState | null = null
 let activeSelection: SelectionState | null = null
 let lastFocusedIndex = -1
-let workbenchVisibleRange: IndexRange | null = null
 
 const chartData = computed(() => {
   const dates = Array.isArray(props.data?.dates) ? props.data?.dates?.map(String) : []
@@ -141,24 +150,35 @@ const chartNote = computed(() => {
   return parts.join(' · ')
 })
 const displayChartNote = computed(() => props.note ?? chartNote.value)
+const rangeSummary = computed(() => buildRangeSummary(
+  visibleRange.value ?? resolveRangeIndices(chartData.value.dates, rangeValue.value),
+  chartData.value.values,
+  chartBaselineValue.value,
+))
+const isWorkbenchZoomed = computed(() => {
+  if (props.variant !== 'workbench' || !visibleRange.value) return false
+  const fullRange = resolveRangeIndices(chartData.value.dates, 'all')
+  return Boolean(
+    fullRange
+    && (visibleRange.value.startIndex > fullRange.startIndex || visibleRange.value.endIndex < fullRange.endIndex),
+  )
+})
 const chartAriaLabel = computed(() => {
   const { dates, values } = chartData.value
   if (!dates.length || !values.length) return `${props.title}，暂无可用净值数据。`
-  const firstValue = Number(values[0])
-  const latestValue = Number(values[values.length - 1])
-  const returnBaseline = chartBaselineValue.value ?? firstValue
-  const periodReturn = returnBaseline > 0 && Number.isFinite(latestValue)
-    ? (latestValue / returnBaseline) - 1
-    : null
-  const maximumDrawdown = drawdownValues.value.length
-    ? Math.min(...drawdownValues.value.filter(Number.isFinite))
-    : null
+  const summary = rangeSummary.value
+  const startDate = summary?.startDate ?? dates[0]
+  const endDate = summary?.endDate ?? dates[dates.length - 1]
+  const pointCount = summary?.pointCount ?? dates.length
+  const latestValue = summary?.latestValue ?? Number(values[values.length - 1])
+  const periodReturn = summary?.returnRate ?? null
+  const maximumDrawdown = summary?.maxDrawdown ?? null
   return [
     props.title,
-    `${dates[0]}至${dates[dates.length - 1]}，共${dates.length}个净值点`,
+    `${startDate}至${endDate}，共${pointCount}个净值点`,
     `最新净值${Number.isFinite(latestValue) ? latestValue.toFixed(4) : '-'}`,
     `区间收益${periodReturn == null ? '-' : formatPercent(periodReturn)}`,
-    `最大回撤${maximumDrawdown == null ? '-' : formatDrawdown(maximumDrawdown)}`,
+    `最大回撤${formatSummaryDrawdown(maximumDrawdown)}`,
   ].join('。')
 })
 
@@ -219,7 +239,7 @@ function disposeChart() {
   zr.off('globalout')
   chart.dispose()
   chart = null
-  workbenchVisibleRange = null
+  visibleRange.value = null
 }
 
 function buildOption(): EChartsOption {
@@ -234,6 +254,7 @@ function buildOption(): EChartsOption {
     '策略净值',
     ...(hasBenchmark ? [benchmarkSeriesName] : []),
     ...(hasExcess ? ['超额曲线'] : []),
+    ...(isWorkbench ? ['回撤'] : []),
   ]
   const series: SeriesOption[] = [
     {
@@ -329,11 +350,13 @@ function buildOption(): EChartsOption {
     animation: false,
     aria: { enabled: true, decal: { show: false } },
     axisPointer: isWorkbench ? { link: [{ xAxisIndex: [0, 1] }] } : undefined,
-    legend: (hasBenchmark || hasExcess)
+    legend: legendData.length > 1
       ? {
+          type: 'scroll',
           data: legendData,
           top: 2,
           left: 56,
+          right: 36,
           itemWidth: 18,
           itemHeight: 2,
           textStyle: { color: '#586a80', fontSize: 12 },
@@ -386,7 +409,7 @@ function buildOption(): EChartsOption {
           bottom: props.showDataZoom ? 48 : 22,
         },
     xAxis: isWorkbench ? [primaryXAxis, workbenchTimeAxis] : primaryXAxis,
-    yAxis: buildChartYAxis(workbenchVisibleRange),
+    yAxis: buildChartYAxis(visibleRange.value),
     dataZoom: props.showDataZoom
       ? [
           { id: 'detail-zoom-inside', type: 'inside', xAxisIndex: zoomAxisIndex },
@@ -416,6 +439,58 @@ function buildDrawdownValues(values: number[], initialValue: number | null = nul
     peak = Math.max(peak, value)
     return peak > 0 ? Math.min(0, (value / peak) - 1) : 0
   })
+}
+
+function buildRangeSummary(range: IndexRange | null, values: number[], baseline: number | null): RangeSummary | null {
+  if (!range || !chartData.value.dates.length) return null
+  const safeRange = normalizeIndexRange(range)
+  const startDate = chartData.value.dates[safeRange.startIndex]
+  const endDate = chartData.value.dates[safeRange.endIndex]
+  if (!startDate || !endDate) return null
+
+  const startValue = Number(values[safeRange.startIndex])
+  const latestValue = Number(values[safeRange.endIndex])
+  const returnBaseline = safeRange.startIndex === 0 && baseline != null && baseline > 0
+    ? baseline
+    : startValue
+  const returnRate = returnBaseline > 0 && Number.isFinite(latestValue)
+    ? (latestValue / returnBaseline) - 1
+    : null
+
+  const slice = values
+    .slice(safeRange.startIndex, safeRange.endIndex + 1)
+    .map(Number)
+    .filter(Number.isFinite)
+  let maxDrawdown: number | null = null
+  if (slice.length) {
+    let peak = returnBaseline > 0 ? returnBaseline : slice[0]
+    let minimum = 0
+    for (const value of slice) {
+      peak = Math.max(peak, value)
+      if (peak > 0) minimum = Math.min(minimum, (value / peak) - 1)
+    }
+    maxDrawdown = minimum
+  }
+
+  return {
+    startDate,
+    endDate,
+    pointCount: safeRange.endIndex - safeRange.startIndex + 1,
+    latestValue: Number.isFinite(latestValue) ? latestValue : null,
+    returnRate,
+    maxDrawdown,
+  }
+}
+
+function formatSummaryDrawdown(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '-'
+  if (Math.abs(value) < 0.0000001) return '0.00%'
+  return formatDrawdown(value)
+}
+
+function metricTone(value: number | null): string {
+  if (value == null || Math.abs(value) < 0.0000001) return 'is-neutral'
+  return value > 0 ? 'is-positive' : 'is-negative'
 }
 
 function normalizeIndexRange(range: IndexRange | null): IndexRange {
@@ -579,8 +654,21 @@ function resolveTooltipDataIndex(rawParams: unknown): number {
   return clamp(lastFocusedIndex, 0, Math.max(0, chartData.value.dates.length - 1))
 }
 
+function resolveTooltipSeriesNames(rawParams: unknown): Set<string> | null {
+  const params = Array.isArray(rawParams) ? rawParams : [rawParams]
+  const names = params
+    .map(param => {
+      if (!param || typeof param !== 'object') return null
+      const seriesName = (param as { seriesName?: unknown }).seriesName
+      return typeof seriesName === 'string' && seriesName ? seriesName : null
+    })
+    .filter((name): name is string => name != null)
+  return names.length ? new Set(names) : null
+}
+
 function formatWorkbenchTooltip(rawParams: unknown): string {
   const index = resolveTooltipDataIndex(rawParams)
+  const visibleSeriesNames = resolveTooltipSeriesNames(rawParams)
   const palette = chartPalette.value
   const rows = [
     {
@@ -611,7 +699,10 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
       color: palette.drawdown,
       formatter: (value: number) => formatDrawdown(value),
     },
-  ].filter(row => Number.isFinite(Number(row.value)))
+  ].filter(row => (
+    Number.isFinite(Number(row.value))
+    && (visibleSeriesNames == null || visibleSeriesNames.has(row.label))
+  ))
 
   return [
     `<div style="margin-bottom:6px;font-weight:700">${escapeTooltipText(chartData.value.dates[index])}</div>`,
@@ -650,7 +741,7 @@ function resolveDataZoomRange(rawEvent: unknown): IndexRange | null {
   if (!event || !chartData.value.dates.length) return null
   const batch = Array.isArray(event.batch) ? event.batch.map(asEventRecord).find(Boolean) : null
   const payload = batch ?? event
-  const currentRange = normalizeIndexRange(workbenchVisibleRange)
+  const currentRange = normalizeIndexRange(visibleRange.value)
   const startIndex = resolveZoomIndex(payload.startValue, payload.start, currentRange.startIndex)
   const endIndex = resolveZoomIndex(payload.endValue, payload.end, currentRange.endIndex)
   return {
@@ -659,23 +750,23 @@ function resolveDataZoomRange(rawEvent: unknown): IndexRange | null {
   }
 }
 
-function handleWorkbenchDataZoom(rawEvent: unknown) {
-  if (!chart || props.variant !== 'workbench') return
+function handleDataZoom(rawEvent: unknown) {
+  if (!chart || (props.variant !== 'workbench' && !props.showDataZoom)) return
   const nextRange = resolveDataZoomRange(rawEvent)
   if (!nextRange) return
   if (
-    workbenchVisibleRange
-    && workbenchVisibleRange.startIndex === nextRange.startIndex
-    && workbenchVisibleRange.endIndex === nextRange.endIndex
+    visibleRange.value
+    && visibleRange.value.startIndex === nextRange.startIndex
+    && visibleRange.value.endIndex === nextRange.endIndex
   ) return
-  workbenchVisibleRange = nextRange
-  chart.setOption({ yAxis: buildChartYAxis(nextRange) })
+  visibleRange.value = nextRange
+  if (props.variant === 'workbench') chart.setOption({ yAxis: buildChartYAxis(nextRange) })
 }
 
-function attachWorkbenchDataZoomHandler() {
+function attachDataZoomHandler() {
   if (!chart) return
   chart.off('datazoom')
-  if (props.variant === 'workbench') chart.on('datazoom', handleWorkbenchDataZoom)
+  if (props.variant === 'workbench' || props.showDataZoom) chart.on('datazoom', handleDataZoom)
 }
 
 function renderChart() {
@@ -688,11 +779,11 @@ function renderChart() {
   const instance = chart ?? init(chartRef.value)
   chart = instance
   const initialRange = resolveRangeIndices(chartData.value.dates, rangeValue.value)
-  workbenchVisibleRange = props.variant === 'workbench' ? initialRange : null
+  visibleRange.value = initialRange
   instance.setOption(buildOption(), true)
   attachSelectionHandlers()
   applyRange(rangeValue.value, props.variant !== 'workbench')
-  attachWorkbenchDataZoomHandler()
+  attachDataZoomHandler()
 
   const preferredIndex = props.focusDate ? chartData.value.dates.indexOf(props.focusDate) : -1
   const preferredFocusIndex = preferredIndex >= 0 ? preferredIndex : chartData.value.dates.length - 1
@@ -721,7 +812,7 @@ function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
 
   const range = resolveRangeIndices(chartData.value.dates, rangeValue.value)
   if (!range) return
-  if (props.variant === 'workbench') workbenchVisibleRange = range
+  visibleRange.value = range
 
   chart.setOption({
     yAxis: buildChartYAxis(range),
@@ -954,21 +1045,59 @@ function attachSelectionHandlers() {
 </script>
 
 <template>
-  <section class="panel">
-    <header class="panel-head">
-      <div>
+  <section class="panel net-value-chart-panel">
+    <header class="panel-head net-value-chart-head">
+      <div class="net-value-chart-heading">
         <h2 class="panel-title"><ChartNoAxesCombined :size="17" aria-hidden="true" />{{ props.title }}</h2>
         <p v-if="displayChartNote" class="panel-note">{{ displayChartNote }}</p>
       </div>
-      <div v-if="props.showControls" class="detail-toolbar">
-        <div class="range-chip-group">
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" @click="applyRange(10)">近10日</button>
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" @click="applyRange(60)">近60日</button>
-          <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" @click="applyRange('all')">全区间</button>
+      <div v-if="props.showControls || (props.variant === 'workbench' && props.showDataZoom)" class="net-value-chart-actions">
+        <div v-if="props.showControls" class="detail-toolbar">
+          <div class="range-chip-group" role="group" aria-label="净值显示区间">
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 10 }" :aria-pressed="rangeValue === 10" @click="applyRange(10)">近10日</button>
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 60 }" :aria-pressed="rangeValue === 60" @click="applyRange(60)">近60日</button>
+            <button class="toolbar-btn" type="button" :class="{ active: rangeValue === 'all' }" :aria-pressed="rangeValue === 'all'" @click="applyRange('all')">全区间</button>
+          </div>
+          <button class="secondary-btn" type="button" :disabled="!selectionBoxPayload" @click="clearSelection">取消框选</button>
         </div>
-        <button class="secondary-btn" type="button" :disabled="!selectionBoxPayload" @click="clearSelection">取消框选</button>
+        <button
+          v-if="props.variant === 'workbench' && props.showDataZoom"
+          class="secondary-btn chart-reset-btn"
+          type="button"
+          aria-label="恢复全区间"
+          title="恢复全区间"
+          :disabled="!isWorkbenchZoomed"
+          @click="applyRange('all', false)"
+        >
+          <RotateCcw :size="16" aria-hidden="true" />
+        </button>
       </div>
     </header>
+
+    <div v-if="hasChartData && rangeSummary" class="net-value-chart-summary" role="group" aria-label="当前图表区间摘要">
+      <div class="net-value-summary-item">
+        <span class="net-value-summary-label">最新净值</span>
+        <strong class="net-value-summary-value">
+          {{ rangeSummary.latestValue == null ? '-' : rangeSummary.latestValue.toFixed(4) }}
+        </strong>
+      </div>
+      <div class="net-value-summary-item">
+        <span class="net-value-summary-label">区间收益</span>
+        <strong :class="['net-value-summary-value', metricTone(rangeSummary.returnRate)]">
+          {{ rangeSummary.returnRate == null ? '-' : formatPercent(rangeSummary.returnRate) }}
+        </strong>
+      </div>
+      <div class="net-value-summary-item">
+        <span class="net-value-summary-label">最大回撤</span>
+        <strong :class="['net-value-summary-value', metricTone(rangeSummary.maxDrawdown)]">
+          {{ formatSummaryDrawdown(rangeSummary.maxDrawdown) }}
+        </strong>
+      </div>
+      <div class="net-value-summary-item net-value-summary-dates">
+        <span class="net-value-summary-label">起止日期</span>
+        <strong class="net-value-summary-value">{{ rangeSummary.startDate }} ~ {{ rangeSummary.endDate }}</strong>
+      </div>
+    </div>
 
     <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
     <div v-else ref="chartWrapRef" class="detail-chart-wrap">

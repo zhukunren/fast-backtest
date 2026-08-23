@@ -206,8 +206,12 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。
 - 各引擎不是 parity 实现，成交、收益、回撤、交易数和资金利用率不要求一致。候选、基线或回归比较必须绑定相同 engine、相同 protocol hash、相同 resolved config 和相同 data identity。
 - 默认验真协议中的 `broker_replay_full` 只是可选跨引擎观察，不是 legacy/broker 数值一致性 gate，也不替代同引擎比较。
-- 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号必须在买卖两侧都使用 `next_open`，因此默认在下一交易日开盘成交。
-- `exec_buy_timing=signal_close` 或 `exec_sell_timing=signal_close` 只适用于收盘前已经可见并可下单的信号，需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
+- 默认 `run.signal_available_at=after_close`；收盘后生成或收盘后才可见的信号买入使用 `next_open`。
+- `exec_buy_timing=signal_close` 仍需显式设置 `signal_available_at=before_close`，否则配置校验会报错。
+- `exec_sell_timing=signal_close` 在 `after_close` 下仅可通过显式的
+  `run.exec_allow_after_hours_fixed_price_sell=1` 开启，且 `backtest.universe_prefixes` 必须是
+  非空的 `300/301/688` 子集。该模式把卖出抽象为科创板/创业板官方收盘价的盘后固定价格成交，
+  不模拟盘后成交量、排队、部分成交、容量或冲击成本，因此不是成交保证；普通主板和混合股票池仍应使用 `next_open`。
 - `portfolio.force_close_mode=mark_to_market` 是默认窗口末处理：持仓按收盘价估值，不写出卖出成交。
 - `portfolio.force_close_mode=tradable_only` 会在窗口末尝试普通卖出，并继续遵守停牌、无量、涨跌停和成交量约束。
 - `portfolio.force_close_mode=force` 保留旧强平行为，会绕过窗口末可交易性检查，仅用于复现旧基线。

@@ -50,6 +50,7 @@ class RunConfig:
     signal_available_at: str
     exec_buy_timing: str
     exec_sell_timing: str
+    exec_allow_after_hours_fixed_price_sell: bool
     exec_shift_t1: bool
     exec_allow_intraday: bool
     check_trade_calendar: bool
