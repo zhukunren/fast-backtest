@@ -499,6 +499,36 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
+  it('exports buy and sell conditions as separate UTF-8 CSV files', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rules')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const downloadedNames: string[] = []
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedNames.push(this.download)
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await expandStrategyRules(wrapper)
+    await wrapper.get('[aria-label="导出买入条件"]').trigger('click')
+    await wrapper.get('[aria-label="导出卖出条件"]').trigger('click')
+
+    expect(createObjectURL).toHaveBeenCalledTimes(2)
+    expect(anchorClick).toHaveBeenCalledTimes(2)
+    const firstBlob = createObjectURL.mock.calls[0]?.[0]
+    const secondBlob = createObjectURL.mock.calls[1]?.[0]
+    expect(firstBlob).toBeInstanceOf(Blob)
+    expect(secondBlob).toBeInstanceOf(Blob)
+    expect(await (firstBlob as Blob).text()).toContain('买入组')
+    expect(await (firstBlob as Blob).text()).toContain('只在趋势确认后买入')
+    expect(await (secondBlob as Blob).text()).toContain('卖出组')
+    expect(await (secondBlob as Blob).text()).toContain('趋势破坏后卖出')
+    expect(downloadedNames).toEqual(['alpha_buy_conditions.csv', 'alpha_sell_conditions.csv'])
+    await new Promise(resolve => window.setTimeout(resolve, 0))
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:rules')
+    wrapper.unmount()
+  })
+
   it('uses initial capital as the full-period baseline for return and drawdown cards', async () => {
     libraryApi.fetchLibraryNetValue.mockResolvedValueOnce({
       dates: ['2025-01-02', '2025-01-03', '2025-01-06'],

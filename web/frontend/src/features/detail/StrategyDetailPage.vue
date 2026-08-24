@@ -2770,6 +2770,27 @@ function buildHoldingsExcelHtml(rows: Array<Record<string, string | number | nul
     </html>`.trim()
 }
 
+function exportConditionCsv(kind: 'buy' | 'sell') {
+  const section = investorConditionSections.value.find(item => item.key === kind)
+  if (!section) return
+  const rows = section.groups.flatMap(group => group.items.map(item => ({
+    类型: section.label,
+    分组: group.title,
+    逻辑: group.logic || '',
+    条件标题: item.title || '',
+    条件说明: item.description,
+    示例: item.example || '',
+  })))
+  if (!rows.length) return
+  const strategyName = safeDownloadName(props.name || 'strategy')
+  const fileLabel = kind === 'buy' ? 'buy_conditions' : 'sell_conditions'
+  downloadTextFile(
+    `${strategyName}_${fileLabel}.csv`,
+    buildTableCsv(rows, ['类型', '分组', '逻辑', '条件标题', '条件说明', '示例']),
+    'text/csv;charset=utf-8',
+  )
+}
+
 async function exportFocusedHoldings(format: 'csv' | 'xls') {
   await ensureFullDataForSection('holdings', loadToken)
   const dateKey = String(focusDate.value || '').trim()
@@ -2976,6 +2997,7 @@ const detailPageContext = reactive({
   exportFocusedHoldings,
   exportExecutionRecordsCsv,
   exportOrderRecordsCsv,
+  exportConditionCsv,
   resetHoldingsHistoryFilters,
   holdingHistoryRowKey,
   formatSignalItem,

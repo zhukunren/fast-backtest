@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChartNoAxesCombined, CircleDollarSign, ListChecks, ReceiptText } from '@lucide/vue'
+import { ChartNoAxesCombined, CircleDollarSign, Download, ListChecks, ReceiptText } from '@lucide/vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import DetailSectionHeader from './DetailSectionHeader.vue'
 import { useDetailPageContext } from '../detailPageContext'
@@ -60,6 +60,32 @@ const ruleOverviewCards = computed(() => context.investorConditionSections.map(s
           <div><dt>规则项</dt><dd>{{ section.itemCount }}</dd></div>
         </dl>
       </article>
+    </div>
+
+    <div v-if="ruleOverviewCards.length" class="rules-export-toolbar" aria-label="策略条件导出">
+      <span class="rules-export-label">导出规则</span>
+      <button
+        class="secondary-btn"
+        type="button"
+        title="导出买入条件 CSV"
+        aria-label="导出买入条件"
+        :disabled="!ruleOverviewCards.some(section => section.key === 'buy' && section.itemCount > 0)"
+        @click="context.exportConditionCsv('buy')"
+      >
+        <Download :size="15" aria-hidden="true" />
+        导出买入条件
+      </button>
+      <button
+        class="secondary-btn"
+        type="button"
+        title="导出卖出条件 CSV"
+        aria-label="导出卖出条件"
+        :disabled="!ruleOverviewCards.some(section => section.key === 'sell' && section.itemCount > 0)"
+        @click="context.exportConditionCsv('sell')"
+      >
+        <Download :size="15" aria-hidden="true" />
+        导出卖出条件
+      </button>
     </div>
 
     <CollapsiblePanel

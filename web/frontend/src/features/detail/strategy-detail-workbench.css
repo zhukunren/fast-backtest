@@ -3665,6 +3665,29 @@ body:has(.strategy-workbench-v2) {
   gap: 18px;
 }
 
+.strategy-workbench-v2 .rules-export-toolbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.strategy-workbench-v2 .rules-export-label {
+  margin-right: 2px;
+  color: var(--wb-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.strategy-workbench-v2 .rules-export-toolbar .secondary-btn {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+}
+
 .strategy-workbench-v2 .rule-overview-card {
   display: grid;
   min-width: 0;

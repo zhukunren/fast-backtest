@@ -210,6 +210,7 @@ export interface DetailPageContext {
   exportFocusedHoldings: (format: 'csv' | 'xls') => Promise<void>
   exportExecutionRecordsCsv: () => Promise<void>
   exportOrderRecordsCsv: () => Promise<void>
+  exportConditionCsv: (kind: 'buy' | 'sell') => void
   resetHoldingsHistoryFilters: () => void
   holdingHistoryRowKey: (row: TableRow, index: number) => string
   formatSignalItem: (item: DetailSignalItem) => string
