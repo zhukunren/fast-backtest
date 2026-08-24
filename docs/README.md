@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-22
+Last verified: 2026-08-24
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -37,6 +37,9 @@ Last verified: 2026-08-22
   同机 SQLite 协调边界与 Web catalog 直引 canonical 策略源码合同。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
   外部进程/容器隔离等剩余风险。
+- `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PROPOSED_FOR_REVIEW` 的四周
+  V1 保守改进计划；只改善上手、配置覆盖示例和验证反馈，不删除 V2/V3、不重命名 engine，
+  也不覆盖当前运行、验证或安全合同。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
   `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
   门禁已落地，原冻结 panel 当前不能从 Git 恢复，独立 clean-worktree 正式配对 A/B 仍待完成。
