@@ -212,6 +212,29 @@ def test_timing_reader_finds_akshare_prefixed_local_index_fixture(monkeypatch, t
     assert frame["close"].tolist() == [101.0]
 
 
+def test_timing_reader_drops_unsupported_akshare_index_amount(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def _read(*args, **kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame({"date": ["2024-01-02"], "close": [100.0]})
+
+    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: None)
+    monkeypatch.setattr(timing_readers, "read_index_daily_from_akshare", _read)
+
+    frame = timing_readers.read_index_for_timing(
+        "399006.SZ",
+        pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")]}),
+        start_date="20240102",
+        end_date="20240102",
+        columns=["trade_date", "close", "amount", "high"],
+        cfg=None,
+    )
+
+    assert seen["columns"] == ["trade_date", "close", "high"]
+    assert frame["close"].tolist() == [100.0]
+
+
 def test_board_index_reader_resolves_ths_code_with_akshare(monkeypatch) -> None:
     calls: list[dict[str, str]] = []
 

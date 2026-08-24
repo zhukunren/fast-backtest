@@ -266,6 +266,34 @@ def _load_panel_manifest(panel_path: Path) -> dict[str, object] | None:
     return payload
 
 
+def latest_panel_trade_date(
+    *,
+    cfg,
+    path: str | os.PathLike[str] | None = None,
+) -> str:
+    """Return the panel manifest's inclusive maximum trade date."""
+    panel_source_from_env(cfg)
+    panel_path = _resolve_panel_path(path, cfg=cfg)
+    manifest = _load_panel_manifest(panel_path)
+    if manifest is None:
+        raise DataValidationError(
+            f"Parquet panel 缺少 manifest: {_panel_manifest_path(panel_path)}"
+        )
+
+    _validate_panel_manifest(
+        panel_path,
+        start_date=None,
+        end_date=None,
+        required_columns=list(_BASE_PANEL_COLUMNS),
+    )
+    max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
+    if max_ts is None:
+        raise DataValidationError(
+            f"Parquet panel manifest 缺少有效 max_trade_date: {_panel_manifest_path(panel_path)}"
+        )
+    return max_ts.strftime("%Y%m%d")
+
+
 def _validate_panel_manifest(
     panel_path: Path,
     *,
@@ -668,6 +696,7 @@ __all__ = [
     "PANEL_SOURCE_PARQUET",
     "PanelPreloadResult",
     "_panel_manifest_path",
+    "latest_panel_trade_date",
     "panel_path_from_env",
     "panel_source_from_env",
     "preload_panel_ohlcv_frames",

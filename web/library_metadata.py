@@ -235,55 +235,42 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
     return normalized[-1]
 
 
-def _probe_latest_stock_data_date(start_date: str, end_date: str) -> str:
+def _probe_latest_panel_data_date(start_date: str, end_date: str) -> str:
     try:
         from config import get_config
-        from data import read_daily_from_mysql
-    except ImportError:
-        return ""
+        from data.market_panel import latest_panel_trade_date
+    except ImportError as exc:
+        raise BacktestWindowError(f"无法读取 panel manifest: {exc}") from exc
 
     try:
         cfg = get_config(reload=True)
-    except Exception:
-        return ""
-    symbol_code = str(getattr(cfg.backtest, "default_stock_code", "") or "").strip()
-    if not symbol_code:
-        return ""
+        panel_latest = latest_panel_trade_date(cfg=cfg)
+    except BacktestWindowError:
+        raise
+    except Exception as exc:
+        raise BacktestWindowError(f"panel manifest 最新日期读取失败: {exc}") from exc
+
+    candidate = _normalize_yyyymmdd_text(panel_latest)
     try:
-        frame = read_daily_from_mysql(
-            symbol_code,
-            start_date=start_date,
-            end_date=end_date,
-            columns=["trade_date", "close"],
-            cfg=cfg,
+        candidate = datetime.strptime(candidate, "%Y%m%d").strftime("%Y%m%d")
+    except (TypeError, ValueError):
+        raise BacktestWindowError(
+            f"panel manifest max_trade_date 无效: {panel_latest!r}"
+        ) from None
+    if candidate < start_date:
+        raise BacktestWindowError(
+            "panel manifest 最新日期早于回测起始日: "
+            f"max_trade_date={candidate!r} start_date={start_date!r}"
         )
-    except Exception:
-        return ""
-    if frame is None or frame.empty or "trade_date" not in frame.columns:
-        return ""
-    try:
-        dates = []
-        for value in frame["trade_date"].tolist():
-            candidate = _normalize_yyyymmdd_text(value)
-            try:
-                candidate = datetime.strptime(candidate, "%Y%m%d").strftime("%Y%m%d")
-            except (TypeError, ValueError):
-                continue
-            if start_date <= candidate <= end_date:
-                dates.append(candidate)
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        return ""
-    return max(dates, default="")
+    return candidate
 
 
 def _resolve_latest_backtest_end_time(start_time: Any) -> str:
     start_date = _require_valid_yyyymmdd(start_time, field="start_date")
     today = _require_valid_yyyymmdd(_today_yyyymmdd(), field="today")
     trade_latest = _latest_trade_calendar_day(start_date, today)
-    stock_latest = _probe_latest_stock_data_date(start_date, trade_latest)
-    if stock_latest:
-        return _min_yyyymmdd_text(trade_latest, stock_latest) or trade_latest
-    return trade_latest
+    panel_latest = _probe_latest_panel_data_date(start_date, trade_latest)
+    return _min_yyyymmdd_text(trade_latest, panel_latest) or trade_latest
 
 
 def validate_backtest_window(start_time: Any, end_time: Any) -> None:

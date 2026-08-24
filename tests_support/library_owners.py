@@ -32,7 +32,7 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_parse_strategy_config": (library_metadata, "_parse_strategy_config"),
     "_persist_library_outputs": (library_cache_publication, "_persist_library_outputs"),
     "_progress_state": (library_runtime, "_progress_state"),
-    "_probe_latest_stock_data_date": (library_metadata, "_probe_latest_stock_data_date"),
+    "_probe_latest_panel_data_date": (library_metadata, "_probe_latest_panel_data_date"),
     "_project_root": (library_metadata, "_project_root"),
     "_publish_cache": (library_cache_publication, "_publish_cache"),
     "_read_benchmark_daily": (library_curves, "_read_benchmark_daily"),

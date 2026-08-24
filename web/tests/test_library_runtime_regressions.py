@@ -336,14 +336,29 @@ def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns
     assert result["correlation_matrix"]["values"][0][1] is None
 
 
-def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch):
+def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
-    monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "20260318")
+    monkeypatch.setattr(library, "_probe_latest_panel_data_date", lambda start_date, end_date: "20260318")
 
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
     assert end_time == "20260318"
+
+
+def test_resolve_latest_backtest_end_time_fails_closed_on_missing_panel_data(
+    monkeypatch,
+):
+    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
+    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
+
+    def raise_missing_panel(start_date: str, end_date: str) -> str:
+        raise library_metadata.BacktestWindowError("panel manifest 缺少 manifest")
+
+    monkeypatch.setattr(library, "_probe_latest_panel_data_date", raise_missing_panel)
+
+    with pytest.raises(library_metadata.BacktestWindowError, match="panel manifest"):
+        library._resolve_latest_backtest_end_time("20240101")
 
 
 def test_resolve_latest_backtest_end_time_fails_closed_on_empty_trade_calendar(monkeypatch):
@@ -358,16 +373,6 @@ def test_resolve_latest_backtest_end_time_fails_closed_on_empty_trade_calendar(m
 
     with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
         library._resolve_latest_backtest_end_time("20260822")
-
-
-def test_resolve_latest_backtest_end_time_uses_trade_calendar_without_stock_data(monkeypatch):
-    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
-    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
-    monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "")
-
-    end_time = library._resolve_latest_backtest_end_time("20240101")
-
-    assert end_time == "20260319"
 
 
 def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, monkeypatch):

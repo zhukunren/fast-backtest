@@ -16,6 +16,7 @@ _EXPORTS: dict[str, str] = {
     "get_board_members": ".timing_readers",
     "get_trade_calendar": ".trade_calendar",
     "get_trade_days_cached": ".trade_calendar",
+    "latest_panel_trade_date": ".market_panel",
     "preload_ohlcv_frames": ".market_data",
     "preload_panel_ohlcv_frames": ".market_panel",
     "preload_panel_ohlcv_result": ".market_panel",

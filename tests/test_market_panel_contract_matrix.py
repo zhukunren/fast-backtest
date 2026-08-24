@@ -96,6 +96,31 @@ def test_panel_input_helpers_normalize_deduplicate_chunk_and_validate_cfg() -> N
         "volume",
         "amount",
     ]
+
+
+def test_latest_panel_trade_date_reads_manifest_max_trade_date(tmp_path: Path) -> None:
+    panel_path = tmp_path / "panel.parquet"
+    panel_path.touch()
+    _manifest(panel_path, max_trade_date="2024-01-18")
+
+    assert market_panel.latest_panel_trade_date(
+        cfg=_cfg(tmp_path),
+        path=panel_path,
+    ) == "20240118"
+
+
+def test_latest_panel_trade_date_rejects_missing_or_invalid_max_trade_date(
+    tmp_path: Path,
+):
+    panel_path = tmp_path / "panel.parquet"
+    panel_path.touch()
+
+    with pytest.raises(DataValidationError, match="缺少 manifest"):
+        market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path)
+
+    _manifest(panel_path, max_trade_date=None)
+    with pytest.raises(DataValidationError, match="max_trade_date"):
+        market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path)
 def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows() -> None:
     assert market_panel._normalize_panel_frame(pd.DataFrame()).empty
     with pytest.raises(DataValidationError, match="缺少列"):

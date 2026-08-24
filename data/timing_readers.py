@@ -16,6 +16,18 @@ from .akshare_source import (
 from .local_source import _get_local_data_dir, _read_local_daily, _resolve_local_price_path
 
 
+def _akshare_index_timing_columns(columns: list[str] | None) -> list[str] | None:
+    """Drop index fields that AkShare does not provide consistently."""
+    if columns is None:
+        return None
+    unsupported = {"amount", "成交额", "成交额(元)"}
+    return [
+        column
+        for column in columns
+        if str(column or "").strip().casefold() not in unsupported
+    ]
+
+
 def read_index_for_timing(
     symbol_code: str,
     df: pd.DataFrame,
@@ -49,7 +61,7 @@ def read_index_for_timing(
         str(symbol_code),
         start_date=str(start_date),
         end_date=str(end_date),
-        columns=columns,
+        columns=_akshare_index_timing_columns(columns),
     )
 
 
