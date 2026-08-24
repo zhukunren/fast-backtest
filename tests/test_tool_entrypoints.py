@@ -25,12 +25,17 @@ pytestmark = pytest.mark.unit
 
 def test_static_allocation_tool_requires_local_calendar_before_quote_loading(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     import config
 
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.delenv("TS_TOKEN", raising=False)
-    cfg = SimpleNamespace(tushare=SimpleNamespace(exchange="SSE", token=""))
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(path="panel.parquet"),
+        tushare=SimpleNamespace(exchange="SSE", token=""),
+    )
     monkeypatch.setattr(config, "get_config", lambda: cfg)
     monkeypatch.setattr(
         static_allocation_tool,

@@ -53,16 +53,8 @@ export interface AdminStatusResponse {
 }
 
 export interface DataUpdatePayload {
-  start_date: string
-  end_date: string
-  update_stock: boolean
-  update_index: boolean
-  update_etf: boolean
-  rebuild_panel: boolean
   dry_run: boolean
   max_workers: number
-  symbol_type: 'stock' | 'index' | 'etf'
-  codes?: string
 }
 
 export interface MaintenanceStartResponse {

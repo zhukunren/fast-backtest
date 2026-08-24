@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pandas as pd
 import pytest
 
 from core.exceptions import ConfigurationError, DataValidationError
+from data.catalog_paths import validate_sidecar_bundle
 from data import market_panel
 
 
@@ -121,6 +123,40 @@ def test_latest_panel_trade_date_rejects_missing_or_invalid_max_trade_date(
     _manifest(panel_path, max_trade_date=None)
     with pytest.raises(DataValidationError, match="max_trade_date"):
         market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path)
+
+
+def test_sidecar_bundle_validation_rejects_missing_and_tampered_files(tmp_path: Path) -> None:
+    panel_path = tmp_path / "panel.parquet"
+    panel_path.touch()
+    sidecars = {
+        "stock_basic": (tmp_path / "stock_basic.csv", "stock_code,stock_name\nAAA.SZ,AAA\n"),
+        "trade_calendar": (tmp_path / "trade_calendar.csv", "cal_date,is_open\n20240102,1\n"),
+    }
+    records = {}
+    for name, (path, content) in sidecars.items():
+        path.write_text(content, encoding="utf-8")
+        records[name] = {
+            "file": path.name,
+            "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "rows": 1,
+        }
+    _manifest(panel_path, schema_version=3, sidecars=records)
+
+    validate_sidecar_bundle(cfg=_cfg(tmp_path))
+    assert market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path) == "20240103"
+
+    sidecars["trade_calendar"][0].write_text(
+        "cal_date,is_open\n20240103,1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(DataValidationError, match="sidecar hash 不匹配"):
+        validate_sidecar_bundle(cfg=_cfg(tmp_path))
+    with pytest.raises(DataValidationError, match="sidecar hash 不匹配"):
+        market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path)
+
+    sidecars["trade_calendar"][0].unlink()
+    with pytest.raises(DataValidationError, match="sidecar 不存在"):
+        validate_sidecar_bundle(cfg=_cfg(tmp_path))
 def test_panel_normalization_rejects_bad_keys_and_handles_aliases_and_empty_rows() -> None:
     assert market_panel._normalize_panel_frame(pd.DataFrame()).empty
     with pytest.raises(DataValidationError, match="缺少列"):

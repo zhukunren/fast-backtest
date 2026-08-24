@@ -10,7 +10,11 @@ from typing import Callable
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
-from data.catalog_paths import prepared_bundle_guidance, resolve_trade_calendar_path
+from data.catalog_paths import (
+    prepared_bundle_guidance,
+    resolve_trade_calendar_path,
+    validate_sidecar_bundle,
+)
 
 
 ConfigLoader = Callable[[], object]
@@ -146,6 +150,7 @@ def _resolve_calendar_runtime(
     resolved_cfg = _resolved_cfg(cfg, config_loader)
     configured_exchange = getattr(getattr(resolved_cfg, "tushare", None), "exchange", "")
     path = resolve_trade_calendar_path(cfg=resolved_cfg)
+    validate_sidecar_bundle(cfg=resolved_cfg)
     return exchange or str(configured_exchange or ""), path, resolved_cfg
 
 

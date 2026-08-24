@@ -73,15 +73,8 @@ describe('admin API', () => {
 
   it('serializes data-update and version-update requests', async () => {
     const dataPayload = {
-      start_date: '2025-01-01',
-      end_date: '2025-01-31',
-      update_stock: true,
-      update_index: false,
-      update_etf: false,
-      rebuild_panel: true,
       dry_run: true,
       max_workers: 2,
-      symbol_type: 'stock' as const,
     }
     fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'started' }))
     await expect(startDataUpdate(dataPayload, 'secret')).resolves.toEqual({ status: 'started' })

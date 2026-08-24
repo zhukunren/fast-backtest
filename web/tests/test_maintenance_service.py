@@ -22,64 +22,43 @@ def _reset_progress():
 def _materialize_update_scripts(root: Path) -> None:
     tools_dir = root / "tools"
     tools_dir.mkdir(parents=True)
-    (tools_dir / "updata_data.py").write_text("", encoding="utf-8")
-    (tools_dir / "build_panel_parquet.py").write_text("", encoding="utf-8")
+    (tools_dir / "update_panel_online.py").write_text("", encoding="utf-8")
 
 
-def test_build_data_update_tasks_uses_fixed_scripts_and_order(tmp_path, monkeypatch):
+def test_build_data_update_tasks_uses_tushare_panel_builder(tmp_path, monkeypatch):
     _materialize_update_scripts(tmp_path)
     monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
 
     tasks = maintenance_data.build_data_update_tasks({
-        "start_date": "2026-07-01",
-        "end_date": "20260724",
-        "update_stock": True,
-        "update_index": True,
-        "update_etf": False,
-        "rebuild_panel": True,
         "max_workers": 4,
     })
 
-    assert [task.kind for task in tasks] == ["update_stock", "update_index", "rebuild_panel"]
-    assert tasks[0].command[-1] == "--stock"
-    assert tasks[1].command[-1] == "--index"
-    assert tasks[2].command[-1] == "--verify"
-    assert tasks[2].command[-2].endswith("build_panel_parquet.py")
-    assert tasks[0].command[tasks[0].command.index("--start-date") + 1] == "20260701"
-    assert tasks[0].command[tasks[0].command.index("--max-workers") + 1] == "4"
+    assert [task.kind for task in tasks] == ["rebuild_panel"]
+    assert tasks[0].label == "更新 Panel"
+    assert tasks[0].command[-1] == "--quiet"
+    assert tasks[0].command[tasks[0].command.index("--mode") + 1] == "auto"
+    assert tasks[0].command[1].endswith("update_panel_online.py")
+    assert "--verify" in tasks[0].command
+    assert tasks[0].command[tasks[0].command.index("--workers") + 1] == "4"
+    assert not any("updata_data.py" in part or "--db" == part for part in tasks[0].command)
 
 
-def test_build_data_update_tasks_scopes_codes_to_selected_type(tmp_path, monkeypatch):
+def test_build_data_update_tasks_supports_panel_dry_run(tmp_path, monkeypatch):
     _materialize_update_scripts(tmp_path)
     monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
 
     tasks = maintenance_data.build_data_update_tasks({
-        "start_date": "20260701",
-        "end_date": "20260724",
-        "symbol_type": "etf",
-        "codes": "510300.SH, 510300.sh;159915.SZ",
         "dry_run": True,
-        "rebuild_panel": True,
     })
 
-    assert [task.kind for task in tasks] == ["update_etf"]
-    assert tasks[0].command[-2:] == ("510300.SH", "159915.SZ")
+    assert [task.kind for task in tasks] == ["rebuild_panel"]
     assert "--dry-run" in tasks[0].command
 
 
 @pytest.mark.parametrize(
     ("payload", "message"),
     (
-        ({"start_date": "bad", "end_date": "20260724"}, "日期格式"),
-        ({"start_date": "20260725", "end_date": "20260724"}, "不能晚于"),
         ({"start_date": "20260701", "end_date": "20260724", "max_workers": 0}, "1 到 32"),
-        ({
-            "start_date": "20260701",
-            "end_date": "20260724",
-            "update_stock": False,
-            "update_index": False,
-            "update_etf": False,
-        }, "至少选择"),
     ),
 )
 def test_build_data_update_tasks_rejects_invalid_payload(tmp_path, monkeypatch, payload, message):

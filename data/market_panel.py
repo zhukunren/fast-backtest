@@ -14,6 +14,7 @@ import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 from core.invariants import PANEL_SORTED_ATTR as _PANEL_SORTED_ATTR
+from .catalog_paths import validate_sidecar_bundle
 from .incomplete_ohlcv import (
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
     apply_incomplete_ohlcv_policy,
@@ -274,6 +275,7 @@ def latest_panel_trade_date(
     """Return the panel manifest's inclusive maximum trade date."""
     panel_source_from_env(cfg)
     panel_path = _resolve_panel_path(path, cfg=cfg)
+    validate_sidecar_bundle(cfg=cfg)
     manifest = _load_panel_manifest(panel_path)
     if manifest is None:
         raise DataValidationError(
@@ -545,6 +547,7 @@ def read_price_panel_from_parquet(
     if not panel_path.exists():
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
+    validate_sidecar_bundle(cfg=cfg)
     requested = _normalize_requested_columns(columns)
     _validate_panel_manifest(
         panel_path,

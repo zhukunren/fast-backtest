@@ -38,7 +38,8 @@ Last verified: 2026-08-24
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
   外部进程/容器隔离等剩余风险。
 - `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PARTIALLY_IMPLEMENTED` 的四周
-  V1 改进计划；记录已批准的 token-free 分发切片、独立 Web 策略所有权，以及仍待执行的首次用户测试。
+  V1 改进计划；记录 token-free 分发切片、独立 Web 策略所有权、迁移等价性与 sidecar 完整性门槛，
+  以及仍待执行的首次用户测试和 required CI。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
   `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
   门禁已落地，原冻结 panel 当前不能从 Git 恢复，独立 clean-worktree 正式配对 A/B 仍待完成。
@@ -65,7 +66,7 @@ curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取�
 `panel.path` 所在目录（单文件取父目录，分区目录取目录自身）。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 可覆盖整个本地数据目录，
 `STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 可分别覆盖 sidecar。指数行情在没有本地测试 fixture 时由
 AkShare 在线读取（包括板块指数），因此 token-free 不等于完全断网。TuShare token 只在维护环境运行
-`python tools/build_panel_parquet.py` 或数据更新工具时需要。
+`python tools/build_panel_parquet.py` 或管理后台更新 Panel 时需要。
 
 执行时点默认是收盘后信号、次日开盘买入；科创板/创业板股票池可显式开启盘后固定价格卖出假设，
 具体约束和回测局限见 `docs/handbook.md`。

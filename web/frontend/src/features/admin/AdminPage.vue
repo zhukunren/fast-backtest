@@ -39,16 +39,8 @@ const repository = ref<RepositoryStatus | null>(null)
 const maintenance = ref<MaintenanceProgress>({ running: false, results: [] })
 const versionDialogOpen = ref(false)
 
-const endDate = ref(formatLocalDate(new Date()))
-const startDate = ref(formatLocalDate(offsetDate(new Date(), -7)))
 const maxWorkers = ref(2)
-const updateStock = ref(true)
-const updateIndex = ref(true)
-const updateEtf = ref(false)
-const rebuildPanel = ref(true)
 const dryRun = ref(false)
-const symbolType = ref<'stock' | 'index' | 'etf'>('stock')
-const codes = ref('')
 
 let pollTimer: number | null = null
 let statusRequestPending = false
@@ -88,9 +80,7 @@ const repositoryStateClass = computed(() => {
   return 'is-ready'
 })
 const canStartDataUpdate = computed(() => {
-  if (maintenance.value.running || submitting.value || !startDate.value || !endDate.value) return false
-  if (codes.value.trim()) return true
-  return updateStock.value || updateIndex.value || updateEtf.value
+  return !maintenance.value.running && !submitting.value
 })
 const canStartVersionUpdate = computed(() => Boolean(
   repository.value?.can_update
@@ -98,23 +88,6 @@ const canStartVersionUpdate = computed(() => Boolean(
   && !submitting.value,
 ))
 const restartRequired = computed(() => taskResults.value.some(result => result.restart_required))
-
-function offsetDate(value: Date, days: number): Date {
-  const result = new Date(value)
-  result.setDate(result.getDate() + days)
-  return result
-}
-
-function formatLocalDate(value: Date): string {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function compactDate(value: string): string {
-  return String(value || '').replaceAll('-', '')
-}
 
 function formatDuration(value?: number): string {
   const seconds = Number(value || 0)
@@ -219,27 +192,13 @@ function stopPolling() {
 
 async function submitDataUpdate() {
   if (!canStartDataUpdate.value) return
-  const start = compactDate(startDate.value)
-  const end = compactDate(endDate.value)
-  if (start > end) {
-    pageError.value = '起始日期不能晚于截止日期。'
-    return
-  }
   submitting.value = true
   pageError.value = ''
   actionMessage.value = ''
   try {
     const response = await startDataUpdate({
-      start_date: start,
-      end_date: end,
-      update_stock: updateStock.value,
-      update_index: updateIndex.value,
-      update_etf: updateEtf.value,
-      rebuild_panel: rebuildPanel.value,
       dry_run: dryRun.value,
       max_workers: Number(maxWorkers.value),
-      symbol_type: symbolType.value,
-      codes: codes.value.trim(),
     }, adminToken.value)
     maintenance.value = response.progress || { running: true, task_kind: 'data_update' }
     actionMessage.value = '数据更新任务已提交。'
@@ -386,42 +345,17 @@ onBeforeUnmount(() => {
           <form class="maintenance-form" @submit.prevent="submitDataUpdate">
             <div class="maintenance-field-grid">
               <label class="maintenance-field">
-                <span>起始日期</span>
-                <input v-model="startDate" type="date" :disabled="maintenance.running" />
-              </label>
-              <label class="maintenance-field">
-                <span>截止日期</span>
-                <input v-model="endDate" type="date" :disabled="maintenance.running" />
-              </label>
-              <label class="maintenance-field">
                 <span>并发数</span>
                 <input v-model.number="maxWorkers" type="number" min="1" max="32" :disabled="maintenance.running" />
-              </label>
-              <label class="maintenance-field">
-                <span>指定代码类型</span>
-                <select v-model="symbolType" :disabled="maintenance.running">
-                  <option value="stock">股票</option>
-                  <option value="index">指数</option>
-                  <option value="etf">ETF</option>
-                </select>
               </label>
             </div>
 
             <div class="maintenance-options" aria-label="数据类型与选项">
-              <label><input v-model="updateStock" type="checkbox" :disabled="maintenance.running || Boolean(codes.trim())" /> 股票</label>
-              <label><input v-model="updateIndex" type="checkbox" :disabled="maintenance.running || Boolean(codes.trim())" /> 指数</label>
-              <label><input v-model="updateEtf" type="checkbox" :disabled="maintenance.running || Boolean(codes.trim())" /> ETF</label>
-              <label><input v-model="rebuildPanel" type="checkbox" :disabled="maintenance.running || dryRun" /> 重建 Panel</label>
               <label><input v-model="dryRun" type="checkbox" :disabled="maintenance.running" /> 试运行</label>
             </div>
 
-            <label class="maintenance-field">
-              <span>指定代码</span>
-              <textarea v-model="codes" rows="3" :disabled="maintenance.running" placeholder="000001.SZ, 399006.SZ"></textarea>
-            </label>
-
             <footer class="maintenance-panel-actions">
-              <span>{{ codes.trim() ? `按 ${symbolType} 更新指定代码` : '按所选市场全量更新' }}</span>
+              <span>使用 TuShare 直取行情并重建 Panel 及 manifest</span>
               <button class="maintenance-button is-primary" type="submit" :disabled="!canStartDataUpdate">
                 <RotateCw :size="15" aria-hidden="true" />
                 {{ maintenance.running && maintenance.task_kind === 'data_update' ? '更新中' : '开始更新' }}

@@ -3,7 +3,7 @@
 Status: PARTIALLY_IMPLEMENTED
 Created: 2026-08-24  
 Core timebox: 4 weeks, at most 17 engineering days  
-Core staffing: 1 engineer, 0.5 maintainer day per week, 2 first-time-user review sessions  
+Core staffing: 1 engineer, 0.5 maintainer day per week, 4 first-time-user review sessions
 Execution scope: complete V1 workspace only
 
 本计划是当前目录中唯一推荐执行的改进入口。原提案不修改
@@ -55,9 +55,11 @@ Execution scope: complete V1 workspace only
   `tools/codex_strategy.py` canonical 命令和输出合同保持不变。
 - 不移动、不删除现有工具入口；日常任务优先入口只通过文档和现有 `--help` 暴露。
 - 不改变 engine id、默认 engine、交易时点、成本、TopN、panel、schema、artifact 或净值语义。
-- 对 docs、config、authoring、framework、hotpath 五类固定路径样例，
+- 对七类固定路径样例（docs、config、authoring、framework、hotpath、web、generated_strategy），
   `verify_changed --paths ... --json-out ...` 均产生稳定、非空且符合 `change-impact` 的计划；
   unknown 路径继续 fail closed。
+- 迁移等价性测试覆盖全部 27 个 Web 策略的 features/signals；panel manifest 中声明的两个
+  sidecar 具备可验证的文件名和 SHA-256，发布中断时 runtime fail closed。
 - 所有实际改动均通过 `python tools/verify_changed.py --execute` 路由出的本地门禁，required CI 通过。
 
 本轮不使用“综合评分从 5.1 提升到 9.1”、文件数量、配置 section 数量或健康分数作为验收标准。
@@ -96,7 +98,7 @@ PR type: docs / evidence only
    python -m pytest --collect-only -q -p no:cacheprovider
    ```
 
-4. 为五类固定路径生成结构化验证计划：
+4. 为七类固定路径生成结构化验证计划：
 
    ```powershell
    $baselineRoot = "output/tools/improvement_baseline/20260824"
@@ -106,6 +108,8 @@ PR type: docs / evidence only
    python tools/verify_changed.py --paths tools/codex_strategy.py --json-out "$baselineRoot/authoring.json"
    python tools/verify_changed.py --paths app/runtime_bootstrap_service.py --json-out "$baselineRoot/framework.json"
    python tools/verify_changed.py --paths backtest/panel_native/selection.py --json-out "$baselineRoot/hotpath.json"
+   python tools/verify_changed.py --paths web/strategy_library/bulk_0215_rsi_reclaim/config.ini --json-out "$baselineRoot/web.json"
+   python tools/verify_changed.py --paths web/strategy_library/bulk_0215_rsi_reclaim/strategy.py --json-out "$baselineRoot/generated_strategy.json"
    ```
 
 5. 让一名首次使用者按当前 README 完成以下任务并记录时间、误解和中断点：
@@ -199,7 +203,8 @@ documentation rule。Phase 3 剩余项仍是重复耗时记录和完整 required
 
 任务：
 
-1. 为非 ASCII 路径及 docs、config、authoring、framework、hotpath、unknown 路径补齐结构化路由测试。
+1. 为非 ASCII 路径及 docs、config、authoring、framework、hotpath、web、generated_strategy、unknown
+   路径补齐结构化路由测试。
 2. 如确有缺口，改进 `verify_changed.py` 的摘要，使其明确显示：命中的 rule、将执行的 gate、
    不能自动执行的手工项、失败命令和 authority docs。
 3. 保持 JSON schema 向后兼容；如必须升级 schema，先添加 reader 兼容和契约测试。
@@ -218,7 +223,7 @@ python tools/full_quality_gate.py --profile quick
 
 退出条件：
 
-- 六类固定路径测试全部通过，unknown 仍 fail closed。
+- 八类固定路径测试全部通过，unknown 仍 fail closed。
 - 输出能直接说明下一条命令和失败归属。
 - 规划耗时符合上述预算，required gate 集没有减少。
 
@@ -230,10 +235,11 @@ PR type: closeout
 任务：
 
 1. 在一个新 checkout 或公共导出候选中重复 Phase 1 用户路径，避免本机缓存掩盖缺失步骤。
-2. 复跑五类 `verify_changed --paths` 样例并保存最终 JSON。
-3. 运行当前工作树的 `python tools/verify_changed.py --execute`，并等待 required CI。
-4. 把每项成功标准标为 `pass`、`fail` 或带原因的 `not_run`；不得用主观评分补齐失败项。
-5. 记录未完成事项及 owner。计划完成后从活动文档索引撤下，实施证据保留在 PR、CI 和 Git 历史中。
+2. 复跑七类 `verify_changed --paths` 样例并保存最终 JSON。
+3. 运行迁移等价性、sidecar 篡改/缺失和 Web 合同专项测试。
+4. 运行当前工作树的 `python tools/verify_changed.py --execute`，并等待 required CI。
+5. 把每项成功标准标为 `pass`、`fail` 或带原因的 `not_run`；不得用主观评分补齐失败项。
+6. 记录未完成事项及 owner。计划完成后从活动文档索引撤下，实施证据保留在 PR、CI 和 Git 历史中。
 
 退出条件即本计划第 1 节全部成功标准。任何 engine、交易结果或 canonical artifact digest 变化都视为
 越界回归，必须恢复原语义或拆到独立批准的项目中处理。

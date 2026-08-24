@@ -122,7 +122,10 @@
         "backtest/**",
         "core/**",
         "data/**",
+        "tools/panel_build_config.py",
         "tools/build_panel_parquet.py",
+        "tools/update_panel_online.py",
+        "tools/run_static_allocation_backtest.py",
         "runtime_lifecycle/**",
         "trading/**"
       ],

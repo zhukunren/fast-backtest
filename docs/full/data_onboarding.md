@@ -45,7 +45,7 @@ python tools\data_quality_audit.py --target local-source
 python tools\hotpath_smoke.py
 ```
 
-## Maintainer Build: MySQL and TuShare
+## Maintainer Build: TuShare to Panel
 
 Use environment variables for secrets:
 
@@ -54,16 +54,23 @@ $env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
 ```
 
-Build and verify the panel:
+Build and verify the panel locally from MySQL:
 
 ```powershell
-python tools\build_panel_parquet.py --verify
+python tools\build_panel_parquet.py --db stock_data --verify
 ```
 
 This command fetches the normal-listing A-share catalog and open trading days
-from TuShare, reads prices from MySQL, and writes the panel plus both sidecars.
-Distributed users consume those local files and do not need the maintainer's
-token.
+from TuShare, reads prices from local MySQL tables, and writes the Panel plus
+both sidecars. This path is intended for local development and fast full
+rebuilds.
+
+The Web maintenance path uses `tools/update_panel_online.py --mode auto` and
+does not require MySQL. It uses `daily(trade_date=...)` after the existing
+manifest `max_trade_date`, falling back to a full `pro_bar` build when no Panel
+exists. TuShare calls use a minimum interval and exponential retry; tune them
+with `PANEL_TUSHARE_MIN_INTERVAL_SEC`, `PANEL_TUSHARE_RETRY_ATTEMPTS`, and
+`PANEL_TUSHARE_RETRY_DELAY_SEC` when required by the account's rate limits.
 
 Run a fixed slice check when real data is available:
 

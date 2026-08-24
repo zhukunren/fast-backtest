@@ -11,7 +11,11 @@ import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
 
-from .catalog_paths import prepared_bundle_guidance, resolve_stock_basic_path
+from .catalog_paths import (
+    prepared_bundle_guidance,
+    resolve_stock_basic_path,
+    validate_sidecar_bundle,
+)
 
 
 ConfigLoader = Callable[[], object]
@@ -163,6 +167,7 @@ def get_all_stocks(*, cfg, config_loader: ConfigLoader | None = None) -> pd.Data
     """
     Read the distributed A-share stock catalog from a local sidecar.
     """
+    validate_sidecar_bundle(cfg=cfg, config_loader=config_loader)
     path = resolve_stock_basic_path(cfg=cfg, config_loader=config_loader)
     data = _read_stock_basic_path(path)
     performance = getattr(cfg, "performance", None) if cfg is not None else None

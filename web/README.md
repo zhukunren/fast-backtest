@@ -84,7 +84,7 @@ Vue 3 前端位于 `web/frontend/`：
 - `/`：策略列表、搜索、来源/状态筛选、排序、策略对比选择、单策略与批量回测。
 - `/strategy/<name>`：指标、净值、收益分析、持仓、成交明细、重跑和导出。
 - `/compare?names=a,b`：2-4 个策略的净值、超额、收益热力图、相关性和核心指标对比。
-- `/admin`：受限策略安装/可恢复删除、固定行情/panel 更新、版本检查和 GitHub fast-forward 更新。
+- `/admin`：受限策略安装/可恢复删除、使用 TuShare 更新 Panel、版本检查和 GitHub fast-forward 更新。
 
 首页通过轻量区间弹窗发起回测，并在运行期间显示统一进度；勾选 2-4 个策略后可进入独立对比页。
 
@@ -109,6 +109,12 @@ python -m web
 ```
 
 ## 维护台
+
+“更新数据”只调用 `tools/update_panel_online.py --mode auto`：已有 Panel 时按
+`max_trade_date` 之后的交易日调用 TuShare `daily(trade_date=...)` 增量合并，首次构建时使用
+`pro_bar` 全量生成新的 `stock_daily.parquet`、`stock_daily.manifest.json` 及本地 sidecar；不执行
+MySQL 更新脚本。维护操作需要 `TUSHARE_TOKEN`，TuShare 请求带最小间隔和指数退避重试，Panel 发布完成后
+Web 回测只读取本地 Panel。
 
 策略上传只接受 `.py` 或 `.zip`，并执行路径、文件数/大小、静态源码风险筛查和策略合同校验；覆盖与
 删除会把旧目录移到 `web/data/admin/deleted_strategies/`。该筛查不是沙箱：上传的 Python 必须来自

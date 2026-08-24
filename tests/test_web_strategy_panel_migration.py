@@ -62,6 +62,32 @@ def _active_web_panel_modules() -> tuple[str, ...]:
 
 ACTIVE_WEB_PANEL_STRATEGIES = _active_web_panel_modules()
 
+_LEGACY_MODULE_OVERRIDES = {
+    "codex_2021_now_star_chinext_3x2": (
+        "strategy_library.generated.codex_2021_now_star_chinext_3x2"
+    ),
+}
+
+
+def _legacy_strategy_module(web_module: str) -> str:
+    name = web_module.split(".")[-2]
+    override = _LEGACY_MODULE_OVERRIDES.get(name)
+    if override:
+        return override
+    candidates = sorted(
+        (
+            path
+            for path in STRATEGY_ROOT.rglob(f"{name}.py")
+            if path.is_file()
+        ),
+        key=lambda path: str(path).casefold(),
+    )
+    if len(candidates) != 1:
+        raise AssertionError(
+            f"legacy strategy mapping for {name!r} is ambiguous: {candidates}"
+        )
+    return ".".join(candidates[0].relative_to(ROOT).with_suffix("").parts)
+
 
 def _all_active_v1_strategy_modules() -> tuple[str, ...]:
     modules: set[str] = set(ACTIVE_WEB_PANEL_STRATEGIES)
@@ -124,6 +150,39 @@ def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
         module.startswith("web.strategy_library.")
         for module in ACTIVE_WEB_PANEL_STRATEGIES
     ) == 27
+
+
+@pytest.mark.parametrize(
+    "web_module",
+    ACTIVE_WEB_PANEL_STRATEGIES,
+    ids=lambda module: module.replace("web.strategy_library.", "", 1),
+)
+def test_web_strategy_migration_preserves_features_and_signals(web_module: str) -> None:
+    """Compare each local Web owner with the module it replaced."""
+    legacy_module = _legacy_strategy_module(web_module)
+    legacy = load_strategy_descriptor(legacy_module, reload_module=True)
+    current = load_strategy_descriptor(web_module, reload_module=True)
+    legacy_run = run_panel_strategy(
+        legacy.strategy,
+        _panel_frame(),
+        spec=get_strategy_spec(module=legacy.strategy),
+    )
+    current_run = run_panel_strategy(
+        current.strategy,
+        _panel_frame(),
+        spec=get_strategy_spec(module=current.strategy),
+    )
+
+    pd.testing.assert_frame_equal(
+        legacy_run.feature_frame(),
+        current_run.feature_frame(),
+        check_dtype=False,
+    )
+    pd.testing.assert_frame_equal(
+        legacy_run.signal_frame(),
+        current_run.signal_frame(),
+        check_dtype=False,
+    )
 
 
 def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> None:

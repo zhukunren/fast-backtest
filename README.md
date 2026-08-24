@@ -207,15 +207,19 @@ python tools\full_quality_gate.py `
 
 **构建可分发数据包（维护者）**
 
-`build_panel_parquet.py` 使用 TuShare 和 MySQL，只在维护环境运行；它会在 panel 旁边写出
-`stock_basic.csv` 与 `trade_calendar.csv`。分发给运行用户时，三个文件与 manifest 一起提供，
-用户端不需要 TuShare token：
+本地开发环境可使用 `build_panel_parquet.py` 从 MySQL 单股表快速构建 Panel；它会使用 TuShare
+获取股票目录和交易日历，并在 panel 旁边写出 `stock_basic.csv` 与 `trade_calendar.csv`：
 
 ```powershell
 $env:TUSHARE_TOKEN = "..."
 $env:MYSQL_PASSWORD = "..."
-python tools\build_panel_parquet.py --verify
+python tools\build_panel_parquet.py --db stock_data --verify
 ```
+
+Web 管理后台不调用该脚本，而是调用 `tools/update_panel_online.py --mode auto`：已有 Panel 时按
+manifest 的 `max_trade_date` 之后的交易日使用 TuShare `daily(trade_date=...)` 增量更新；无 Panel
+时使用 `pro_bar` 全量生成。在线请求频率和重试可通过 `PANEL_TUSHARE_MIN_INTERVAL_SEC`、
+`PANEL_TUSHARE_RETRY_ATTEMPTS`、`PANEL_TUSHARE_RETRY_DELAY_SEC` 等环境变量调整。
 
 运行时路径覆盖顺序和指数 AkShare 网络前置条件见 [`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
 
@@ -472,7 +476,7 @@ python tools\output_gc.py logs --retention-days 30
 - npm（Vue 3、TypeScript、Vite）
 
 **可选**
-- TuShare token + MySQL（维护者运行 `tools/build_panel_parquet.py` 构建可分发数据包）
+- TuShare token（维护者运行 `tools/build_panel_parquet.py` 构建可分发数据包；运行时和 Web 更新不依赖 MySQL）
 - Git（版本控制、工作树隔离）
 
 完整依赖见 `requirements.txt` 和 `constraints-ci.txt`

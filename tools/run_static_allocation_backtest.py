@@ -108,6 +108,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         exchange=cfg.tushare.exchange or "",
         cfg=cfg,
     )
+    symbol_type = str(getattr(args, "symbol_type", "stock") or "stock")
     load_codes = sorted(
         {
             *weights,
@@ -118,7 +119,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     quote_store = _load_quote_store(
         load_codes,
         cfg=cfg,
-        symbol_type=args.symbol_type,
+        symbol_type=symbol_type,
         start_date=args.start,
         end_date=args.end,
     )
@@ -169,7 +170,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "start": args.start,
         "end": args.end,
         "trade_days_count": len(trade_days),
-        "symbol_type": args.symbol_type,
+        "symbol_type": symbol_type,
         "rebalance_frequency": args.rebalance_frequency,
         "rebalance_dates": parse_fixed_rebalance_dates(args.rebalance_dates),
         "initial_capital": float(args.initial_capital),

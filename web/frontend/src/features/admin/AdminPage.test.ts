@@ -151,39 +151,17 @@ describe('AdminPage', () => {
     expect(wrapper.find('.maintenance-feedback.is-success').exists()).toBe(false)
   })
 
-  it('validates dates and submits the complete data-update contract', async () => {
+  it('submits the panel-only data-update contract', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    const dates = wrapper.findAll('.maintenance-form input[type="date"]')
-
-    await dates[0].setValue('2025-12-31')
-    await dates[1].setValue('2025-01-01')
-    await wrapper.get('.maintenance-form').trigger('submit')
-    expect(adminApi.startDataUpdate).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('起始日期不能晚于截止日期')
-
-    await dates[0].setValue('2025-01-02')
-    await dates[1].setValue('2025-06-30')
     await wrapper.get('.maintenance-form input[type="number"]').setValue('6')
-    await wrapper.get('.maintenance-form select').setValue('etf')
-    const checkboxes = wrapper.findAll('.maintenance-options input[type="checkbox"]')
-    await checkboxes[2].setValue(true)
-    await checkboxes[4].setValue(true)
-    await wrapper.get('.maintenance-form textarea').setValue('510300.SH, 159915.SZ')
+    await wrapper.get('.maintenance-form input[type="checkbox"]').setValue(true)
     await wrapper.get('.maintenance-form').trigger('submit')
     await flushPromises()
 
     expect(adminApi.startDataUpdate).toHaveBeenCalledWith({
-      start_date: '20250102',
-      end_date: '20250630',
-      update_stock: true,
-      update_index: true,
-      update_etf: true,
-      rebuild_panel: true,
       dry_run: true,
       max_workers: 6,
-      symbol_type: 'etf',
-      codes: '510300.SH, 159915.SZ',
     }, 'stored-token')
     expect(wrapper.get('.maintenance-feedback.is-success').text()).toContain('数据更新任务已提交')
     expect(wrapper.get('[data-strategy-panel]').attributes('data-busy')).toBe('true')
