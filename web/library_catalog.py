@@ -192,14 +192,13 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     )
     cached_meta = None
     if snapshot is not None and cache_diag.get("cache_status") in {"valid", "failed"}:
-        cached_meta = library_cache._read_cached_meta(
+        cached_meta = library_cache._read_cached_meta_raw(
             directory.name,
-            expected_module=module,
             snapshot=snapshot,
         )
-    # Keep scalar last-known-good metrics visible when the current generation
-    # is stale, but never treat them as a valid result for ranking or detail
-    # reads.  The status and cache_status fields make that distinction explicit.
+    # A published generation is the historical result shown by the Web
+    # library.  Source/config changes do not turn that result into an expired
+    # one; generation integrity and the recorded run status remain authoritative.
     metric_meta = cached_meta
     if metric_meta is None and isinstance(raw_cached_meta, dict) and cache_diag.get("cache_status") == "invalid":
         metric_meta = raw_cached_meta
@@ -302,8 +301,9 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     evaluation_comparable = (
         True
         if cache_diag.get("cache_status") == "valid"
-        and bool(evaluation_context_id)
-        and status in {"completed", "no_signal"}
+        and status in {"completed", "no_signal", "cached"}
+        and bool(metric_window.get("start_time"))
+        and bool(metric_window.get("end_time"))
         else None
     )
 
@@ -394,8 +394,6 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     }
 
     def _risk_score(item: dict[str, Any]) -> float:
-        if item.get("evaluation_default_eligible") is False:
-            return float("-inf")
         for key in ("sharpe", "calmar", "ann_return", "cum_return"):
             value = _parse_metric(item.get(key))
             if value is not None:
@@ -409,21 +407,15 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
         str(item.get("name", "")).casefold(),
     ))
 
-    rank_by_context: dict[str, int] = {}
+    rank = 0
     for item in entries:
         if (
             item.get("status") in {"completed", "no_signal", "cached"}
             and item.get("cum_return") is not None
-            and item.get("evaluation_default_eligible") is not False
         ):
-            context = str(item.get("evaluation_context_id") or "").strip()
-            if not context:
-                item["rank"] = None
-                item["rank_scope"] = None
-                continue
-            rank_by_context[context] = rank_by_context.get(context, 0) + 1
-            item["rank"] = rank_by_context[context]
-            item["rank_scope"] = context
+            rank += 1
+            item["rank"] = rank
+            item["rank_scope"] = "backtest_window"
         else:
             item["rank"] = None
             item["rank_scope"] = None
@@ -506,7 +498,6 @@ def _build_catalog_overview(entries: list[dict[str, Any]]) -> dict[str, Any]:
         if item.get("cache_status") == "valid"
         and item.get("status") in {"completed", "no_signal", "cached"}
         and item.get("cum_return") is not None
-        and item.get("evaluation_default_eligible") is not False
     ]
     completed = [item for item in valid if item.get("status") == "completed"]
     cached = valid
@@ -589,21 +580,33 @@ def _build_catalog_evaluation(entries: list[dict[str, Any]]) -> dict[str, Any]:
         for item in valid
         if str(item.get("evaluation_context_id") or "").strip()
     }
-    windows = {
-        str(item.get("evaluation_window_label"))
-        for item in valid
-        if str(item.get("evaluation_window_label") or "").strip()
-    }
+    window_keys: set[tuple[str, str]] = set()
+    missing_window = False
+    for item in valid:
+        window = item.get("evaluation_window")
+        if not isinstance(window, dict):
+            missing_window = True
+            continue
+        start = _normalize_yyyymmdd_text(
+            window.get("start_time") or window.get("start")
+        )
+        end = _normalize_yyyymmdd_text(
+            window.get("end_time") or window.get("end")
+        )
+        if not start or not end:
+            missing_window = True
+            continue
+        window_keys.add((start, end))
     evaluation_comparable: bool | None
-    if len(contexts) == 1 and len(windows) <= 1 and len(valid) >= 2:
+    if len(valid) >= 2 and not missing_window and len(window_keys) == 1:
         evaluation_comparable = True
-    elif len(contexts) > 1 or len(windows) > 1:
+    elif len(window_keys) > 1:
         evaluation_comparable = False
     else:
         evaluation_comparable = None
 
     common_window = None
-    if len(windows) == 1:
+    if len(window_keys) == 1:
         first_window = next(
             (
                 item.get("evaluation_window")
@@ -625,9 +628,9 @@ def _build_catalog_evaluation(entries: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "comparable": evaluation_comparable,
         "status": "comparable" if evaluation_comparable is True else "incompatible" if evaluation_comparable is False else "unknown",
-        "status_label": "评估条件一致" if evaluation_comparable is True else "评估条件不一致" if evaluation_comparable is False else "评估条件待确认",
+        "status_label": "回测区间一致" if evaluation_comparable is True else "回测区间不一致" if evaluation_comparable is False else "回测区间待确认",
         "context_count": len(contexts),
-        "window_count": len(windows),
+        "window_count": len(window_keys),
         "effective_window": common_window,
         "data_cutoff": first_identity.get("data_cutoff") if isinstance(first_identity, dict) else None,
         "execution_config_hash": (
@@ -682,11 +685,7 @@ def get_library_catalog_summary() -> dict[str, Any]:
             [
                 item
                 for item in items
-                if (
-                    isinstance(item, dict)
-                    and item.get("cache_status") == "valid"
-                    and item.get("evaluation_default_eligible") is not False
-                )
+                if isinstance(item, dict) and item.get("cache_status") == "valid"
             ]
         ),
         "items": [
@@ -708,21 +707,14 @@ def get_library_catalog_summary() -> dict[str, Any]:
 def get_library_detail(name: str) -> dict[str, Any] | None:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
-    strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
-    expected_module = strat_cfg.get("strategy.module", "")
     snapshot = library_cache._resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    meta = library_cache._read_cached_meta(
+    meta = library_cache._read_cached_meta_raw(
         name,
-        expected_module=expected_module,
         snapshot=snapshot,
     )
-    if meta is None or not library_cache_identity._cache_signature_matches_config(
-        meta,
-        strat_cfg,
-        directory=directory,
-    ):
+    if meta is None:
         return None
     cached_status = library_cache._cached_status(meta)
     detail = dict(meta)

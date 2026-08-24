@@ -61,7 +61,7 @@ _STATUS_LABELS: dict[str, str] = {
     "running": "运行中",
     "cached": "已回测",
     "idle": "待回测",
-    "stale": "结果已过期",
+    "stale": "缓存不可用",
 }
 
 _DESCRIPTION_STATUS_TEXT = {
@@ -340,13 +340,7 @@ def _is_canonical_strategy_module(module: Any) -> bool:
 
 
 def _resolve_library_strategy_file(directory: Path, module: Any) -> Path | None:
-    """Resolve either a Web-local upload or a repository-owned strategy module.
-
-    Web-local paths are deliberately confined to ``directory``.  Dotted
-    modules are a separate ownership domain and may only point into the
-    repository's ``strategy_library`` package; arbitrary importable modules
-    are never accepted as strategy sources.
-    """
+    """Resolve a strategy file confined to its Web strategy directory."""
     text = str(module or "").strip()
     if _is_local_strategy_module(text):
         candidate = Path(text)
@@ -359,8 +353,6 @@ def _resolve_library_strategy_file(directory: Path, module: Any) -> Path | None:
         except (OSError, RuntimeError, ValueError):
             return None
         return resolved if resolved.is_file() else None
-    if _is_canonical_strategy_module(text):
-        return _resolve_module_file(text)
     return None
 
 
@@ -368,7 +360,7 @@ def _library_strategy_source_issue(directory: Path, module: Any) -> str:
     text = str(module or "").strip()
     if not text:
         return "missing_strategy_module"
-    if not (_is_local_strategy_module(text) or _is_canonical_strategy_module(text)):
+    if not _is_local_strategy_module(text):
         return "external_module_reference"
     if _resolve_library_strategy_file(directory, text) is None:
         return "strategy_file_not_found"
@@ -378,9 +370,7 @@ def _library_strategy_source_issue(directory: Path, module: Any) -> str:
 def _local_source_file_name(directory: Path, source_path: Path | None) -> str | None:
     """Return the stable source identifier used by cache metadata.
 
-    Uploaded strategies use a path relative to their Web directory.  Canonical
-    strategies use a path relative to the repository root so every cache and
-    description points at the same authoritative file.
+    Strategy sources always use a path relative to their owning Web directory.
     """
     if source_path is None:
         return None

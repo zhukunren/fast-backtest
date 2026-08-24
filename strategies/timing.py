@@ -13,7 +13,7 @@ from .protocol import TimingSignalFunction
 
 
 TimingSignalHook = TimingSignalFunction
-INDEX_TIMING_COLUMNS = ("trade_date", "close", "volume", "amount", "high", "low", "open")
+INDEX_TIMING_COLUMNS = ("trade_date", "close", "volume", "high", "low", "open")
 BOARD_TIMING_COLUMNS = ("trade_date", "close", "volume", "open", "high", "low")
 
 

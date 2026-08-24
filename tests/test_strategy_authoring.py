@@ -15,6 +15,7 @@ from strategies.authoring import (
 )
 from strategies.authoring import scaffold as scaffold_module
 from strategies.spec import get_strategy_spec
+from strategies.timing import INDEX_TIMING_COLUMNS
 
 
 pytestmark = pytest.mark.unit
@@ -137,6 +138,31 @@ def test_scaffold_profiles_emit_their_declared_authoring_path(
         assert 'sort_values(["stock_code", "trade_date"], kind="mergesort")' in source
         assert 'groupby("stock_code", sort=False)' in source
     compile(source, str(path), "exec")
+
+
+def test_index_timing_defaults_request_only_stable_akshare_ohlcv(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, path = _scaffold(
+        tmp_path,
+        monkeypatch,
+        "candidate_index_timing",
+        profile="rule",
+        capabilities=["index_timing"],
+    )
+    source = path.read_text(encoding="utf-8")
+
+    assert "index_timing" in result["manifest"]["capabilities"]
+    assert INDEX_TIMING_COLUMNS == (
+        "trade_date",
+        "close",
+        "volume",
+        "high",
+        "low",
+        "open",
+    )
+    assert "'amount'" not in source
 
 
 def test_scaffold_blocks_runtime_unavailable_capability_without_explicit_opt_in(

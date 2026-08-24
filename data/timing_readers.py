@@ -9,7 +9,11 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.market_timing import BoardMemberCache
 
-from .market_data import read_daily_from_mysql, read_thsindex_daily_from_mysql
+from .akshare_source import (
+    read_board_index_daily_from_akshare,
+    read_index_daily_from_akshare,
+)
+from .local_source import _get_local_data_dir, _read_local_daily, _resolve_local_price_path
 
 
 def read_index_for_timing(
@@ -32,14 +36,21 @@ def read_index_for_timing(
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
 
-    return read_daily_from_mysql(
+    local_dir = _get_local_data_dir()
+    if local_dir is not None and _resolve_local_price_path(local_dir, str(symbol_code)) is not None:
+        return _read_local_daily(
+            local_dir,
+            str(symbol_code),
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+        ).copy()
+    return read_index_daily_from_akshare(
         str(symbol_code),
-        symbol_type="index",
-        start_date=start_date,
-        end_date=end_date,
+        start_date=str(start_date),
+        end_date=str(end_date),
         columns=columns,
-        cfg=cfg,
-    ).copy()
+    )
 
 
 def read_board_index_for_timing(
@@ -51,13 +62,32 @@ def read_board_index_for_timing(
     columns: list[str] | None = None,
     cfg,
 ) -> pd.DataFrame:
-    """Read THS board index data for strategy timing builders."""
-    return read_thsindex_daily_from_mysql(
-        ths_index_code,
-        start_date=start_date,
-        end_date=end_date,
+    """Read THS board index data without a MySQL or TuShare dependency."""
+    df = _df
+    if start_date is None or end_date is None:
+        if df.empty:
+            raise ValueError("df is empty; cannot infer board index date range.")
+        start_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[0]).normalize()
+        end_ts = pd.Timestamp(df[COL_TRADE_DATE].iloc[-1]).normalize()
+        if start_date is None:
+            start_date = start_ts.strftime("%Y%m%d")
+        if end_date is None:
+            end_date = end_ts.strftime("%Y%m%d")
+
+    local_dir = _get_local_data_dir()
+    if local_dir is not None and _resolve_local_price_path(local_dir, str(ths_index_code)) is not None:
+        return _read_local_daily(
+            local_dir,
+            str(ths_index_code),
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+        ).copy()
+    return read_board_index_daily_from_akshare(
+        str(ths_index_code),
+        start_date=str(start_date),
+        end_date=str(end_date),
         columns=columns,
-        cfg=cfg,
     )
 
 

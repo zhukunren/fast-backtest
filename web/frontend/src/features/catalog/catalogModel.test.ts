@@ -9,15 +9,22 @@ import {
   sortCatalogItems,
 } from './catalogModel'
 
-function evaluatedItem(name: string, id: string, contextId: string): StrategyLibraryItem {
+function evaluatedItem(
+  name: string,
+  id: string,
+  contextId: string,
+  start = '20240101',
+  end = '20241231',
+  configHash = 'config-a',
+): StrategyLibraryItem {
   return {
     name,
     status: 'completed',
     evaluation_identity: {
       id,
       context_id: contextId,
-      effective_window: { start_time: '20240101', end_time: '20241231' },
-      execution_config_hash: 'config-a',
+      effective_window: { start_time: start, end_time: end },
+      execution_config_hash: configHash,
     },
   }
 }
@@ -37,18 +44,31 @@ describe('catalogModel', () => {
     ])
   })
 
-  it('uses the shared evaluation context instead of strategy-specific evaluation ids', () => {
+  it('compares strategies with the same backtest window despite different identities/configs', () => {
     const comparable = analyzeEvaluationComparability([
       evaluatedItem('alpha', 'alpha-run', 'protocol-2024'),
-      evaluatedItem('beta', 'beta-run', 'protocol-2024'),
+      evaluatedItem('beta', 'beta-run', 'protocol-2025', '20240101', '20241231', 'config-b'),
     ])
     const incompatible = analyzeEvaluationComparability([
       evaluatedItem('alpha', 'alpha-run', 'protocol-2024'),
-      evaluatedItem('beta', 'beta-run', 'protocol-2025'),
+      evaluatedItem('beta', 'beta-run', 'protocol-2025', '20240201', '20241231', 'config-b'),
     ])
 
     expect(comparable.status).toBe('comparable')
     expect(incompatible.status).toBe('incompatible')
+  })
+
+  it('ignores a legacy summary that reports config incompatibility when windows match', () => {
+    const result = analyzeEvaluationComparability([
+      evaluatedItem('alpha', 'alpha-run', 'protocol-2024'),
+      evaluatedItem('beta', 'beta-run', 'protocol-2025', '20240101', '20241231', 'config-b'),
+    ], {
+      comparable: false,
+      status_label: '评估条件不一致',
+    })
+
+    expect(result.status).toBe('comparable')
+    expect(result.label).toBe('回测区间一致')
   })
 
   it('hides facets with fewer than two meaningful values', () => {

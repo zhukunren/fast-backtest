@@ -20,7 +20,7 @@ from strategies.source_policy import find_strategy_dependency_issues
 from web.tools import check_strategy_library_health as health_tool
 
 
-def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeypatch):
+def test_strategy_library_health_does_not_flag_window_mismatch_as_invalid(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -48,12 +48,12 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
     entries = health_tool.check_strategy_library_health()
 
     assert len(entries) == 1
-    assert entries[0].status == "warning"
-    assert entries[0].cache_status == "invalid"
-    assert entries[0].issues == ["invalid_cache"]
+    assert entries[0].status == "ok"
+    assert entries[0].cache_status == "valid"
+    assert entries[0].issues == []
 
 
-def test_all_web_strategy_entries_reference_canonical_modules():
+def test_all_web_strategy_entries_reference_owned_local_modules():
     library_root = ROOT / "web" / "strategy_library"
     strategy_dirs = sorted(
         (
@@ -69,10 +69,10 @@ def test_all_web_strategy_entries_reference_canonical_modules():
         config = metadata._parse_strategy_config(strategy_dir / "config.ini")
         module = config.get("strategy.module", "")
         source = metadata._resolve_library_strategy_file(strategy_dir, module)
-        assert module.startswith("strategy_library."), strategy_dir.name
+        assert module == "strategy.py", strategy_dir.name
         assert source is not None, strategy_dir.name
-        assert source.is_relative_to(ROOT / "strategy_library"), strategy_dir.name
-        assert not (strategy_dir / "strategy.py").exists(), strategy_dir.name
+        assert source.resolve() == (strategy_dir / "strategy.py").resolve(), strategy_dir.name
+        assert source.is_file(), strategy_dir.name
 
 
 def test_strategy_library_health_rejects_cross_strategy_dependency(tmp_path, monkeypatch):

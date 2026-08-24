@@ -648,10 +648,6 @@ permissions:
 jobs:
   local-price-verification:
     runs-on: windows-latest
-    env:
-      # The fixture supplies prices only; curve execution still needs the
-      # configured official TuShare trading calendar.
-      TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

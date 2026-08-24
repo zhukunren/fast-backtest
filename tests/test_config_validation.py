@@ -94,7 +94,6 @@ def main():
     _assert_contains(errors, "trade_constraints limit pct must be non-negative")
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
 
-    _assert_contains(errors, "tushare.token is required for runtime execution")
     _assert_contains(warnings, "mysql.driver contains whitespace")
     _assert_contains(warnings, "trade_constraints max_participation_rate")
 
@@ -108,7 +107,7 @@ def test_validate_config_rejects_candidate_factor_below_one():
 
 
 @pytest.mark.parametrize("check_trade_calendar", [False, True])
-def test_validate_config_requires_tushare_token_regardless_of_calendar_check(
+def test_validate_config_allows_missing_tushare_token_at_runtime(
     check_trade_calendar: bool,
 ) -> None:
     cfg = _make_cfg()
@@ -116,7 +115,7 @@ def test_validate_config_requires_tushare_token_regardless_of_calendar_check(
 
     errors, warnings = validate_config(cfg)
 
-    _assert_contains(errors, "tushare.token is required for runtime execution")
+    assert not any("tushare.token" in str(item) for item in errors)
     assert not any("tushare.token is empty" in str(item) for item in warnings)
 
 

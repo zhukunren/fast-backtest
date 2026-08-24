@@ -15,6 +15,14 @@ from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 _YYYYMMDD_RE = re.compile(r"\d{8}")
+_PREFIXED_SYMBOL_RE = re.compile(
+    r"^(?P<market>sh|sz|bj|csi|ti|ths)(?P<code>\d{6})$",
+    re.IGNORECASE,
+)
+_SUFFIXED_SYMBOL_RE = re.compile(
+    r"^(?P<code>\d{6})\.(?P<market>SH|SZ|BJ|CSI|TI|THS)$",
+    re.IGNORECASE,
+)
 
 
 def _get_local_data_dir() -> Path | None:
@@ -32,14 +40,72 @@ def _get_local_data_dir() -> Path | None:
     return None
 
 
+def _local_symbol_aliases(symbol_code: str) -> list[str]:
+    text = str(symbol_code or "").strip()
+    if not text:
+        return []
+
+    aliases = [text]
+    prefixed = _PREFIXED_SYMBOL_RE.fullmatch(text)
+    suffixed = _SUFFIXED_SYMBOL_RE.fullmatch(text)
+    if prefixed is not None:
+        code = prefixed.group("code")
+        market = prefixed.group("market").upper()
+    elif suffixed is not None:
+        code = suffixed.group("code")
+        market = suffixed.group("market").upper()
+    else:
+        code = ""
+        market = ""
+
+    if code:
+        if code.startswith("399"):
+            market = "SZ"
+        elif market == "CSI":
+            market = "SH"
+        aliases.extend((f"{code}.{market}", f"{market.lower()}{code}"))
+    elif text.upper() != text:
+        aliases.append(text.upper())
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for alias in aliases:
+        key = alias.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(alias)
+    return out
+
+
 def _local_price_path_candidates(local_dir: Path, symbol_code: str) -> list[Path]:
-    symbol_alias = symbol_code.replace(".", "_")
-    return [
-        local_dir / "prices" / f"{symbol_code}.csv",
-        local_dir / f"{symbol_code}.csv",
-        local_dir / "prices" / f"{symbol_alias}.csv",
-        local_dir / f"{symbol_alias}.csv",
+    aliases = _local_symbol_aliases(symbol_code)
+    candidates = [
+        path
+        for alias in aliases
+        for path in (
+            local_dir / "prices" / f"{alias}.csv",
+            local_dir / f"{alias}.csv",
+        )
     ]
+    candidates.extend(
+        path
+        for alias in aliases
+        for path in (
+            local_dir / "prices" / f"{alias.replace('.', '_')}.csv",
+            local_dir / f"{alias.replace('.', '_')}.csv",
+        )
+        if "." in alias
+    )
+    out: list[Path] = []
+    seen: set[str] = set()
+    for path in candidates:
+        key = str(path).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(path)
+    return out
 
 
 def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:

@@ -24,8 +24,9 @@ python tools/verify_changed.py --base origin/main
 每次有变更时，CI 仍运行 `.github/workflows/full-ci.yml` 的完整工作区门禁。路径规则不能让 required
 full CI check 消失；它们只负责降低本地反馈成本。
 
-所有列出的 curve/assess smoke 都只自带本地价格 fixture，仍要求配置 TuShare 日历；它们不读取
-`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 下的交易日历文件。
+所有列出的 curve/assess smoke 都会物化本地价格、`stock_basic.csv` 和 `trade_calendar.csv` fixture，
+不要求 TuShare token。真实回测使用 panel 同目录的两个 sidecar；需要指数行情的策略还要求可访问
+AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 
 ## 变更矩阵
 

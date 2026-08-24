@@ -66,6 +66,25 @@ def test_get_all_stocks_local_normalizes_ts_code_and_name_aliases(tmp_path: Path
     assert df["stock_name"].tolist() == ["AAA", "BBB"]
 
 
+def test_get_all_stocks_local_accepts_case_insensitive_columns_and_drops_blank_codes(
+    tmp_path: Path,
+) -> None:
+    local_dir = tmp_path / "sample"
+    local_dir.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "TS_CODE": [None, "bbb.sz", "AAA.SZ"],
+            "NAME": ["missing", "BBB", None],
+        }
+    ).to_csv(local_dir / "stock_basic.csv", index=False)
+
+    with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
+        df = get_all_stocks(cfg=None)
+
+    assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
+    assert df["stock_name"].tolist() == ["", "BBB"]
+
+
 def test_get_all_stocks_local_rejects_missing_normalized_columns(tmp_path: Path) -> None:
     local_dir = tmp_path / "sample"
     local_dir.mkdir(parents=True)
@@ -87,96 +106,103 @@ def test_get_all_stocks_local_requires_stock_basic_csv_path(tmp_path: Path) -> N
     assert str(local_dir / "stock_basic.csv") in str(exc_info.value)
 
 
-def test_get_all_stocks_tushare_reuses_stock_basic_alias_promotion() -> None:
-    seen_token: list[object] = []
-
-    class _FakePro:
-        def stock_basic(self, **kwargs):
-            assert kwargs["fields"] == "ts_code,symbol,name,area,industry,list_date"
-            return pd.DataFrame(
-                {
-                    "ts_code": ["AAA.SZ", "BBB.SZ"],
-                    "name": ["AAA", "BBB"],
-                    "industry": ["计算机", "电子"],
-                }
-            )
-
-    fake_tushare = ModuleType("tushare")
-
-    def _fake_pro_api(token=None):
-        seen_token.append(token)
-        return _FakePro()
-
-    fake_tushare.pro_api = _fake_pro_api
-    cfg = SimpleNamespace(
-        tushare=SimpleNamespace(token="fake-token"),
+def _panel_cfg(tmp_path: Path, *, panel_path: str = "data/panel_cache/stock_daily.parquet") -> SimpleNamespace:
+    return SimpleNamespace(
+        paths=SimpleNamespace(repo_root=tmp_path),
+        panel=SimpleNamespace(path=panel_path),
         performance=SimpleNamespace(debug_stock_list=False),
+        tushare=SimpleNamespace(token=""),
     )
 
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
-        mp.setitem(sys.modules, "tushare", fake_tushare)
-        df = get_all_stocks(cfg=cfg)
 
-    assert seen_token == ["fake-token"]
-    assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
+def test_get_all_stocks_reads_panel_sidecar_without_token(tmp_path: Path) -> None:
+    path = tmp_path / "data" / "panel_cache" / "stock_basic.csv"
+    path.parent.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "ts_code": ["BBB.SZ", "AAA.SZ"],
+            "name": ["BBB", "AAA"],
+            "industry": ["电子", "计算机"],
+        }
+    ).to_csv(path, index=False)
+
+    with temporary_env(
+        {"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": None, "STOCK_BASIC_PATH": None},
+        reload_config=False,
+    ):
+        df = get_all_stocks(cfg=_panel_cfg(tmp_path))
+
     assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
     assert df["stock_name"].tolist() == ["AAA", "BBB"]
 
 
-def test_get_all_stocks_tushare_accepts_injected_config_loader() -> None:
-    seen_token: list[object] = []
+def test_get_all_stocks_reads_sidecar_inside_partitioned_panel_directory(tmp_path: Path) -> None:
+    panel_dir = tmp_path / "data" / "panel_cache" / "stock_daily"
+    panel_dir.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "ts_code": ["BBB.SZ", "AAA.SZ"],
+            "name": ["BBB", "AAA"],
+        }
+    ).to_csv(panel_dir / "stock_basic.csv", index=False)
 
-    class _FakePro:
-        def stock_basic(self, **kwargs):
-            return pd.DataFrame({"ts_code": ["AAA.SZ"], "name": ["AAA"]})
+    with temporary_env(
+        {"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": None, "STOCK_BASIC_PATH": None},
+        reload_config=False,
+    ):
+        df = get_all_stocks(
+            cfg=_panel_cfg(tmp_path, panel_path="data/panel_cache/stock_daily")
+        )
 
-    fake_tushare = ModuleType("tushare")
-    fake_tushare.pro_api = lambda token=None: seen_token.append(token) or _FakePro()
-    cfg = SimpleNamespace(
-        tushare=SimpleNamespace(token="loader-token"),
-        performance=SimpleNamespace(debug_stock_list=False),
+    assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
+
+
+def test_get_all_stocks_uses_parent_for_existing_panel_file_without_suffix(tmp_path: Path) -> None:
+    panel_path = tmp_path / "panel"
+    panel_path.write_bytes(b"fixture")
+    pd.DataFrame({"ts_code": ["AAA.SZ"], "name": ["AAA"]}).to_csv(
+        tmp_path / "stock_basic.csv",
+        index=False,
     )
 
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
-        mp.setitem(sys.modules, "tushare", fake_tushare)
-        df = get_all_stocks(cfg=None, config_loader=lambda: cfg)
+    with temporary_env(
+        {"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": None, "STOCK_BASIC_PATH": None},
+        reload_config=False,
+    ):
+        df = get_all_stocks(
+            cfg=_panel_cfg(tmp_path, panel_path="panel"),
+        )
 
-    assert seen_token == ["loader-token"]
     assert df["stock_code"].tolist() == ["AAA.SZ"]
 
 
-def test_get_all_stocks_tushare_without_token_fails_before_sdk_call() -> None:
+def test_get_all_stocks_accepts_injected_config_loader(tmp_path: Path) -> None:
+    path = tmp_path / "data" / "panel_cache" / "stock_basic.csv"
+    path.parent.mkdir(parents=True)
+    pd.DataFrame({"ts_code": ["AAA.SZ"], "name": ["AAA"]}).to_csv(path, index=False)
+
+    with temporary_env(
+        {"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": None, "STOCK_BASIC_PATH": None},
+        reload_config=False,
+    ):
+        df = get_all_stocks(cfg=None, config_loader=lambda: _panel_cfg(tmp_path))
+
+    assert df["stock_code"].tolist() == ["AAA.SZ"]
+
+
+def test_get_all_stocks_missing_sidecar_does_not_call_tushare(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     seen_token: list[object] = []
-
-    class _FakePro:
-        def stock_basic(self, **kwargs):
-            assert kwargs["fields"] == "ts_code,symbol,name,area,industry,list_date"
-            return pd.DataFrame(
-                {
-                    "ts_code": ["AAA.SZ"],
-                    "name": ["AAA"],
-                    "industry": ["计算机"],
-                }
-            )
-
     fake_tushare = ModuleType("tushare")
+    fake_tushare.pro_api = lambda token=None: seen_token.append(token) or SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "tushare", fake_tushare)
 
-    def _fake_pro_api(token=None):
-        seen_token.append(token)
-        return _FakePro()
-
-    fake_tushare.pro_api = _fake_pro_api
-    cfg = SimpleNamespace(
-        tushare=SimpleNamespace(token=""),
-        performance=SimpleNamespace(debug_stock_list=False),
-    )
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
-        mp.setitem(sys.modules, "tushare", fake_tushare)
-        with pytest.raises(DataSourceError, match="tk.csv"):
-            get_all_stocks(cfg=cfg)
+    with temporary_env(
+        {"LOCAL_DATA_DIR": None, "SAMPLE_DATA_DIR": None, "STOCK_BASIC_PATH": None},
+        reload_config=False,
+    ), pytest.raises(DataSourceError, match="完整数据包"):
+        get_all_stocks(cfg=_panel_cfg(tmp_path))
 
     assert seen_token == []

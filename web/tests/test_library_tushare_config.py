@@ -1,73 +1,56 @@
 from __future__ import annotations
 
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from core.exceptions import DataSourceError
 from web import library_curves
 
 
 pytestmark = pytest.mark.unit
 
 
-def test_benchmark_fallback_prefers_environment_token(monkeypatch) -> None:
-    seen_tokens: list[str | None] = []
+def test_web_benchmark_delegates_to_runtime_index_reader(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
 
-    class _FakePro:
-        def index_daily(self, **kwargs) -> pd.DataFrame:
-            return pd.DataFrame(
-                {
-                    "ts_code": ["399006.SZ"],
-                    "trade_date": ["20240102"],
-                    "close": [100.0],
-                }
-            )
+    def _read(symbol_code, request_df, **kwargs):
+        calls.append({"symbol_code": symbol_code, **kwargs})
+        return pd.DataFrame(
+            {"trade_date": [pd.Timestamp("2024-01-02")], "close": [100.0]}
+        )
 
-    def _fake_pro_api(token=None):
-        seen_tokens.append(token)
-        return _FakePro()
+    monkeypatch.setattr("data.timing_readers.read_index_for_timing", _read)
+    monkeypatch.setattr(library_curves, "get_config", lambda reload=True: SimpleNamespace())
 
-    monkeypatch.setenv("TUSHARE_TOKEN", "stale-inherited-token")
-    monkeypatch.setattr(
-        library_curves,
-        "get_config",
-        lambda: SimpleNamespace(tushare=SimpleNamespace(token="fake-configured-token")),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "tushare.pro.data_pro",
-        SimpleNamespace(pro_api=_fake_pro_api),
-    )
-
-    frame = library_curves._read_benchmark_daily_from_tushare(
+    frame = library_curves._read_benchmark_daily(
         "399006.SZ",
+        ["2024-01-02"],
         start_date="20240102",
         end_date="20240102",
     )
 
-    assert seen_tokens == ["stale-inherited-token"]
-    assert frame["trade_date"].tolist() == [pd.Timestamp("2024-01-02")]
+    assert frame["close"].tolist() == [100.0]
+    assert calls[0]["symbol_code"] == "399006.SZ"
+    assert calls[0]["columns"] == ["trade_date", "close"]
 
 
-def test_benchmark_fallback_rejects_missing_token_before_sdk(monkeypatch) -> None:
+def test_web_benchmark_does_not_import_tushare(monkeypatch) -> None:
     calls: list[object] = []
+    fake_tushare = ModuleType("tushare")
+    fake_tushare.pro_api = lambda token=None: calls.append(token)
+    monkeypatch.setitem(sys.modules, "tushare", fake_tushare)
     monkeypatch.setattr(
-        library_curves,
-        "get_config",
-        lambda: SimpleNamespace(tushare=SimpleNamespace(token="")),
+        "data.timing_readers.read_index_for_timing",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("missing")),
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "tushare.pro.data_pro",
-        SimpleNamespace(pro_api=lambda **kwargs: calls.append(kwargs)),
-    )
+    monkeypatch.setattr(library_curves, "get_config", lambda reload=True: SimpleNamespace())
 
-    with pytest.raises(DataSourceError, match="tk.csv"):
-        library_curves._read_benchmark_daily_from_tushare(
+    with pytest.raises(FileNotFoundError, match="missing"):
+        library_curves._read_benchmark_daily(
             "399006.SZ",
+            ["2024-01-02"],
             start_date="20240102",
             end_date="20240102",
         )

@@ -122,6 +122,7 @@
         "backtest/**",
         "core/**",
         "data/**",
+        "tools/build_panel_parquet.py",
         "runtime_lifecycle/**",
         "trading/**"
       ],

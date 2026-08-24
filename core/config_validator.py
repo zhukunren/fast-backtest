@@ -180,13 +180,6 @@ def _validate_backtest_dates(cfg, errors: List[str]) -> None:
 
 
 def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> None:
-    token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
-    if not token:
-        errors.append(
-            "tushare.token is required for runtime execution; "
-            "the official trade calendar has no local fallback."
-        )
-
     if cfg.run.plot_net_value:
         try:
             import plotly  # noqa: F401

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import configparser
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from core.constants import (
     SIGNAL_COL_SELL_RAW,
 )
 from strategies.api import PANEL_SORTED_ATTR
+from strategies.strategy_loader import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
 
@@ -48,9 +48,9 @@ def _canonical_cases() -> tuple[tuple[str, str], ...]:
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(config_path, encoding="utf-8")
         module_name = parser.get("strategy", "module", fallback="").strip()
-        if module_name.startswith("strategy_library."):
-            cases.append((directory.name, module_name))
-    assert len(cases) == 22
+        if module_name == "strategy.py" and (directory / module_name).is_file():
+            cases.append((directory.name, str((directory / module_name).resolve())))
+    assert len(cases) == 27
     return tuple(cases)
 
 
@@ -108,8 +108,7 @@ def test_publication_products_expose_stateless_panel_contract(
     product_name: str,
     module_name: str,
 ) -> None:
-    module = importlib.import_module(module_name)
-    strategy = module.Strategy()
+    strategy = load_strategy_descriptor(module_name, reload_module=True).strategy
     assert callable(getattr(strategy, "compute_features", None))
     assert callable(getattr(strategy, "compute_signals", None))
     assert not hasattr(strategy, "build_panel_features")
@@ -153,8 +152,7 @@ def test_migrated_panel_results_match_isolated_panel_groups(
     product_name: str,
     module_name: str,
 ) -> None:
-    module = importlib.import_module(module_name)
-    strategy = module.Strategy()
+    strategy = load_strategy_descriptor(module_name, reload_module=True).strategy
     spec = get_strategy_spec(module=strategy)
     panel = _panel()
     panel_run = run_panel_strategy(strategy, panel, spec=spec)

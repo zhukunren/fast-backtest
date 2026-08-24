@@ -12,6 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "JSHS contributors" }]
 dependencies = [
+    "akshare>=1.18.63",
     "numpy>=1.24",
     "pandas>=2.1",
 ]

@@ -138,7 +138,6 @@ def _strategy_meta(name: str, profile: str, selected: set[str]) -> dict[str, Any
             "trade_date",
             "close",
             "volume",
-            "amount",
             "high",
             "low",
             "open",

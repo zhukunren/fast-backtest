@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_index_confirmed_acceleration_3x2.py",
+    "file": "strategy.py",
     "sha256": "d4a72e00a5113c12e4cc9ff2af62e49bdb919424ac4d37d2519389382e59d15c"
   },
   "profile": {

@@ -113,7 +113,6 @@ def test_all_checked_in_strategy_descriptions_are_v2_and_source_bound() -> None:
 
 
 def test_checked_in_web_strategies_have_one_source_owner() -> None:
-    canonical: list[str] = []
     web_owned: list[str] = []
     library_root = ROOT / "web" / "strategy_library"
     for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
@@ -124,16 +123,11 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
         module = config.get("strategy.module", "")
         source = metadata._resolve_library_strategy_file(directory, module)
         assert source is not None, directory
-        if module.startswith("strategy_library."):
-            canonical.append(directory.name)
-            assert not (directory / "strategy.py").exists(), directory
-            assert source.is_relative_to(ROOT / "strategy_library")
-        else:
-            web_owned.append(directory.name)
-            assert source.is_relative_to(directory)
+        assert module == "strategy.py", directory
+        web_owned.append(directory.name)
+        assert source == (directory / "strategy.py").resolve()
 
-    assert len(canonical) == 27
-    assert not web_owned
+    assert len(web_owned) == 27
     assert not (ROOT / "web" / "strategy_publication_manifest.json").exists()
     assert not (ROOT / "tools" / "publish_web_strategy_snapshots.py").exists()
 

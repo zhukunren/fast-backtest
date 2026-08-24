@@ -42,7 +42,8 @@ def test_all_library_strategies_use_slot_broker_and_canonical_config():
 
         assert parser.get("portfolio", "engine") == "slot_broker"
         assert not parser.has_section("panel")
-        assert parser.get("strategy", "module").startswith("strategy_library.")
+        assert parser.get("strategy", "module") == "strategy.py"
+        assert (strategy_dir / "strategy.py").is_file()
 
 
 def test_deleted_strategies_are_absent_from_product_library():

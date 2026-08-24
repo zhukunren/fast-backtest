@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_gap_repair_impulse_3x2.py",
-    "sha256": "785606e2269ab45d935e9f39ac89833d01835fb4081cd72257c403b47a0f012e"
+    "file": "strategy.py",
+    "sha256": "5ee4d666afe260d30f7274426df4083a96ee90c5d5799776ace5146dc92a0a62"
   },
   "profile": {
     "title": "缺口修复脉冲",

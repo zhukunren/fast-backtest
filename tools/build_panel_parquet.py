@@ -1,4 +1,4 @@
-"""Build the default local Parquet panel from TuShare stock_basic and MySQL stock tables."""
+"""Build a distributable panel bundle from TuShare catalogs and MySQL prices."""
 from __future__ import annotations
 
 import argparse
@@ -63,6 +63,9 @@ DEFAULT_COLUMNS = (
 )
 REQUIRED_COLUMNS = ("trade_date", "stock_code")
 TUSHARE_STOCK_BASIC_FIELDS = "ts_code,symbol,name,area,industry,list_date"
+TUSHARE_TRADE_CAL_FIELDS = "exchange,cal_date,is_open,pretrade_date"
+STOCK_BASIC_FILENAME = "stock_basic.csv"
+TRADE_CALENDAR_FILENAME = "trade_calendar.csv"
 TUSHARE_META_COLUMNS = {"symbol", "name", "area", "industry", "list_date"}
 NUMERIC_COLUMNS = {"open", "high", "low", "close", "volume", "vol", "amount"}
 _STOCK_CODE_RE = re.compile(r"^(?P<code>\d{6})\.(?P<market>SZ|SH|BJ)$", re.IGNORECASE)
@@ -95,6 +98,7 @@ class BuildStats:
     elapsed_sec: float
     verify: VerifyStats | None = None
     incomplete_ohlcv: dict[str, object] | None = None
+    sidecars: dict[str, dict[str, object]] | None = None
 
 
 class _StatsAccumulator:
@@ -266,13 +270,7 @@ def _get_tushare_client(cfg, *, timeout: float | None = None, token: str | None 
         ) from None
 
 
-def _load_tushare_stock_basic(
-    pro,
-    *,
-    include: set[str] | None,
-    stock_limit: int,
-    token: str,
-) -> list[dict[str, object]]:
+def _fetch_tushare_stock_basic(pro, *, token: str) -> pd.DataFrame:
     try:
         df = pro.stock_basic(exchange="", list_status="L", fields=TUSHARE_STOCK_BASIC_FIELDS)
     except Exception as exc:
@@ -284,17 +282,99 @@ def _load_tushare_stock_basic(
         raise DataValidationError("TuShare stock_basic 缺少 ts_code 列")
 
     work = df.copy()
+    work.columns = work.columns.astype(str)
     work["ts_code"] = work["ts_code"].astype(str).str.strip().str.upper()
     work = work.loc[work["ts_code"].map(lambda value: _STOCK_CODE_RE.fullmatch(value) is not None)].copy()
+    if work.empty:
+        raise DataValidationError("TuShare stock_basic 没有正常上市的 A 股")
+    work = work.drop_duplicates(subset=["ts_code"], keep="last")
+    work = work.sort_values("ts_code", key=lambda series: series.str.casefold()).reset_index(drop=True)
+    ordered_columns = [
+        column
+        for column in TUSHARE_STOCK_BASIC_FIELDS.split(",")
+        if column in work.columns
+    ]
+    return work.loc[:, ordered_columns].copy()
+
+
+def _select_tushare_stock_rows(
+    stock_basic: pd.DataFrame,
+    *,
+    include: set[str] | None,
+    stock_limit: int,
+) -> list[dict[str, object]]:
+    work = stock_basic
     if include is not None:
         work = work.loc[work["ts_code"].isin(include)].copy()
     if work.empty:
         raise DataValidationError("TuShare stock_basic 没有匹配的正常上市股票")
-    work = work.drop_duplicates(subset=["ts_code"], keep="last")
-    work = work.sort_values("ts_code", key=lambda series: series.str.casefold()).reset_index(drop=True)
     if stock_limit > 0:
         work = work.head(stock_limit)
     return work.to_dict(orient="records")
+
+
+def _load_tushare_stock_basic(
+    pro,
+    *,
+    include: set[str] | None,
+    stock_limit: int,
+    token: str,
+) -> list[dict[str, object]]:
+    stock_basic = _fetch_tushare_stock_basic(pro, token=token)
+    return _select_tushare_stock_rows(
+        stock_basic,
+        include=include,
+        stock_limit=stock_limit,
+    )
+
+
+def _load_tushare_trade_calendar(
+    pro,
+    *,
+    exchange: str,
+    start_date: str,
+    end_date: str,
+    token: str,
+) -> pd.DataFrame:
+    try:
+        frame = pro.trade_cal(
+            exchange=exchange,
+            start_date=start_date,
+            end_date=end_date,
+            is_open="1",
+            fields=TUSHARE_TRADE_CAL_FIELDS,
+        )
+    except Exception as exc:
+        error_text = redact_tushare_error(exc, token=token)
+        raise DataSourceError(f"TuShare trade_cal 获取失败: {error_text}") from None
+    if frame is None or frame.empty:
+        raise DataSourceError(
+            f"TuShare trade_cal 返回为空: start_date={start_date} end_date={end_date}"
+        )
+    work = frame.copy()
+    work.columns = work.columns.astype(str)
+    if "cal_date" not in work.columns:
+        raise DataValidationError("TuShare trade_cal 缺少 cal_date 列")
+    raw_dates = work["cal_date"].astype(str).str.strip()
+    parsed_dates = pd.to_datetime(raw_dates, format="%Y%m%d", errors="coerce")
+    if bool(parsed_dates.isna().any()):
+        bad = raw_dates.loc[parsed_dates.isna()].head(5).tolist()
+        raise DataValidationError(f"TuShare trade_cal 包含非法 cal_date: {bad}")
+    work["cal_date"] = parsed_dates.dt.strftime("%Y%m%d")
+    if "is_open" not in work.columns:
+        work["is_open"] = "1"
+    work["is_open"] = work["is_open"].astype(str).str.strip()
+    work = work.loc[work["is_open"].eq("1")].copy()
+    if work.empty:
+        raise DataSourceError("TuShare trade_cal 没有开放交易日")
+    work = work.drop_duplicates(subset=["cal_date"], keep="last")
+    work = work.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
+    ordered_columns = [
+        column
+        for column in TUSHARE_TRADE_CAL_FIELDS.split(",")
+        if column in work.columns
+    ]
+    return work.loc[:, ordered_columns].copy()
 
 
 def _table_columns(engine, *, db_name: str, table_name: str) -> set[str]:
@@ -477,6 +557,7 @@ def write_panel_manifest(
     columns: list[str],
     stats: VerifyStats,
     incomplete_ohlcv: dict[str, object],
+    sidecars: dict[str, dict[str, object]] | None = None,
 ) -> dict[str, object]:
     dataset_path = _dataset_path(output)
     source_config = {
@@ -490,6 +571,14 @@ def write_panel_manifest(
         "refresh_start_date": None,
         "refresh_end_date": None,
         "incomplete_ohlcv_policy": incomplete_ohlcv.get("policy"),
+        "sidecars": {
+            name: {
+                "file": str(metadata.get("file") or ""),
+                "file_sha256": str(metadata.get("file_sha256") or ""),
+                "rows": int(metadata.get("rows") or 0),
+            }
+            for name, metadata in sorted((sidecars or {}).items(), key=lambda item: item[0].casefold())
+        },
     }
     payload = {
         "format": "parquet",
@@ -516,6 +605,7 @@ def write_panel_manifest(
         "columns": list(columns),
         "symbol_coverage": list(stats.symbol_coverage),
         "incomplete_ohlcv": dict(incomplete_ohlcv),
+        "sidecars": dict(sidecars or {}),
     }
     payload["semantic_fingerprint"] = semantic_fingerprint(payload)
     payload["dataset_id"] = dataset_id_for_manifest(payload)
@@ -536,6 +626,45 @@ def write_panel_manifest(
         except FileNotFoundError:
             pass
     return payload
+
+
+def _write_csv_atomic(frame: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(
+        f".{path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}"
+    )
+    try:
+        frame.to_csv(tmp_path, index=False, encoding="utf-8", lineterminator="\n")
+        os.replace(tmp_path, path)
+    finally:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _write_panel_sidecars(
+    *,
+    dataset_path: Path,
+    stock_basic: pd.DataFrame,
+    trade_calendar: pd.DataFrame,
+) -> dict[str, dict[str, object]]:
+    paths = {
+        "stock_basic": dataset_path.parent / STOCK_BASIC_FILENAME,
+        "trade_calendar": dataset_path.parent / TRADE_CALENDAR_FILENAME,
+    }
+    _write_csv_atomic(stock_basic, paths["stock_basic"])
+    _write_csv_atomic(trade_calendar, paths["trade_calendar"])
+    frames = {"stock_basic": stock_basic, "trade_calendar": trade_calendar}
+    return {
+        name: {
+            "file": path.name,
+            "path": str(path),
+            "file_sha256": sha256_file(path),
+            "rows": int(len(frames[name])),
+        }
+        for name, path in sorted(paths.items(), key=lambda item: item[0].casefold())
+    }
 
 
 def _replace_output(tmp_path: Path, dataset_path: Path) -> None:
@@ -755,6 +884,7 @@ def _build_mysql_tables_panel(
     db_name: str,
     columns: list[str],
     output: Path,
+    stock_rows: list[dict[str, object]],
 ) -> VerifyStats:
     incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
     pa = None
@@ -766,18 +896,6 @@ def _build_mysql_tables_panel(
         except ImportError as exc:
             raise DataSourceError(f"写入 Parquet panel 需要 pyarrow: {exc}") from exc
 
-    token = resolve_required_tushare_token(cfg=cfg)
-    pro = _get_tushare_client(
-        cfg,
-        timeout=_resolve_tushare_timeout(args.tushare_timeout),
-        token=token,
-    )
-    stock_rows = _load_tushare_stock_basic(
-        pro,
-        include=_parse_include_stock_codes(args.include),
-        stock_limit=max(0, int(args.stock_limit or 0)),
-        token=token,
-    )
     workers = _resolve_workers(args.workers, stock_count=len(stock_rows))
     engine = _get_panel_mysql_engine(db_name, cfg=cfg, workers=workers)
     dispose_engine = workers > 1
@@ -838,7 +956,44 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
     columns = _normalize_columns(_split_csv(args.columns) if args.columns else DEFAULT_COLUMNS)
     output = _resolve_output_path(args.output, cfg=cfg)
     dataset_path = _dataset_path(output)
-    stats = _build_mysql_tables_panel(cfg=cfg, args=args, db_name=db_name, columns=columns, output=output)
+    token = resolve_required_tushare_token(cfg=cfg)
+    pro = _get_tushare_client(
+        cfg,
+        timeout=_resolve_tushare_timeout(args.tushare_timeout),
+        token=token,
+    )
+    stock_basic = _fetch_tushare_stock_basic(pro, token=token)
+    stock_rows = _select_tushare_stock_rows(
+        stock_basic,
+        include=_parse_include_stock_codes(args.include),
+        stock_limit=max(0, int(args.stock_limit or 0)),
+    )
+    tushare_cfg = getattr(cfg, "tushare", None)
+    calendar_start = str(
+        args.calendar_start
+        or getattr(tushare_cfg, "trade_cal_start", "")
+        or "19900101"
+    ).strip()
+    calendar_end = str(
+        args.calendar_end
+        or getattr(tushare_cfg, "trade_cal_end", "")
+        or "20351231"
+    ).strip()
+    trade_calendar = _load_tushare_trade_calendar(
+        pro,
+        exchange=str(getattr(tushare_cfg, "exchange", "") or ""),
+        start_date=calendar_start,
+        end_date=calendar_end,
+        token=token,
+    )
+    stats = _build_mysql_tables_panel(
+        cfg=cfg,
+        args=args,
+        db_name=db_name,
+        columns=columns,
+        output=output,
+        stock_rows=stock_rows,
+    )
     verify = (
         verify_panel_parquet(
             dataset_path,
@@ -848,7 +1003,13 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
         else None
     )
     manifest = None
+    sidecars = None
     if not args.dry_run:
+        sidecars = _write_panel_sidecars(
+            dataset_path=dataset_path,
+            stock_basic=stock_basic,
+            trade_calendar=trade_calendar,
+        )
         manifest_path = _manifest_path(output)
         write_panel_manifest(
             manifest_path=manifest_path,
@@ -857,6 +1018,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
             columns=(verify or stats).columns,
             stats=verify or stats,
             incomplete_ohlcv=stats.incomplete_ohlcv,
+            sidecars=sidecars,
         )
         manifest = str(manifest_path)
     return BuildStats(
@@ -872,6 +1034,7 @@ def build_panel_parquet(args: argparse.Namespace) -> BuildStats:
         elapsed_sec=float(time.perf_counter() - started),
         verify=verify,
         incomplete_ohlcv=stats.incomplete_ohlcv,
+        sidecars=sidecars,
     )
 
 
@@ -897,7 +1060,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="MySQL 单股表读取线程数；默认 auto（上限默认 8，可用 PANEL_MYSQL_AUTO_WORKERS_MAX 调整）。",
     )
     parser.add_argument("--progress-every", type=int, default=100, help="每处理多少只股票输出一次进度。")
-    parser.add_argument("--tushare-timeout", default=None, help="TuShare stock_basic 请求超时秒数；默认 30。")
+    parser.add_argument("--tushare-timeout", default=None, help="TuShare catalog 请求超时秒数；默认 30。")
+    parser.add_argument(
+        "--calendar-start",
+        default="",
+        help="trade_calendar.csv 起始日期；默认 config.tushare.trade_cal_start，空值回退 19900101。",
+    )
+    parser.add_argument(
+        "--calendar-end",
+        default="",
+        help="trade_calendar.csv 结束日期；默认 config.tushare.trade_cal_end，空值回退 20351231。",
+    )
     parser.add_argument("--quiet", action="store_true", help="减少进度输出。")
     parser.add_argument("--verify", action="store_true", help="写入后重新读取 Parquet 校验统计。")
     parser.add_argument("--dry-run", action="store_true", help="只读取并统计，不写 Parquet，不覆盖旧 panel。")

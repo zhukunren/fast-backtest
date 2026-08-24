@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_opening_gap_rejection_3x2.py",
-    "sha256": "45f1386fe7e399d513122ce19a8760fd5fb10c160f7aee201596c1c1b1a8c34c"
+    "file": "strategy.py",
+    "sha256": "df8528a71eca5e449b7474dbceafb321db4d55568c78a6d2d8d038fd1642c920"
   },
   "profile": {
     "title": "开盘缺口拒绝",

@@ -29,7 +29,6 @@ pytestmark = pytest.mark.unit
 
 
 def _install_offline_smoke_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
     stub_tushare_trade_calendar(
         monkeypatch,
         pd.bdate_range("2025-01-02", "2025-03-31"),

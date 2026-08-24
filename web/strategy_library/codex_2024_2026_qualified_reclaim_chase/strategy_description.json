@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py",
+    "file": "strategy.py",
     "sha256": "37b761decf5fdc1bd8e8161f4e413d47e82ed0b43cddc7e9a0de2f0f4fecc1a6"
   },
   "profile": {

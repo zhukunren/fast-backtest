@@ -186,7 +186,7 @@ def test_snapshot_exposes_cache_disabled_reproduction_entry_points(
     assert guide.read_bytes() == Path(REPRODUCTION_PROTOCOL).read_bytes()
     workflow_text = workflow.read_text(encoding="utf-8")
     assert "Research snapshot local-price verification" in workflow_text
-    assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" in workflow_text
+    assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" not in workflow_text
     assert "local-price smoke" in workflow_text
     assert 'PYTHONDONTWRITEBYTECODE: "1"' in workflow_text
     assert "python -B -m pytest" in workflow_text

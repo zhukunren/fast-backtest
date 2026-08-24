@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_breadth_rotation_leaders_3x2.py",
+    "file": "strategy.py",
     "sha256": "1ab6f4b7bbd12dd60f261e6ed67835283d3d00be4e626addf387073c095f1815"
   },
   "profile": {

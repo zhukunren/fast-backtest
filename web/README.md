@@ -40,6 +40,7 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 web/strategy_library/
   strategy_name/
     config.ini
+    strategy.py
     strategy_description.json
     web_cache/artifact_generations/v1-schema-v2/
       current.json
@@ -57,14 +58,14 @@ web/strategy_library/
           position_changes.json
 ```
 
-27 个目录都通过 `config.ini` 直接引用 `strategy_library.*` canonical module，Web 目录中不再保存
-已登记策略的 `strategy.py`。其源码 hash、详情描述和缓存身份都由同一个 resolver 绑定到根源码。
-后台上传策略仍可在安装过程中由 Web 侧临时拥有，并使用目录内相对 `.py` 路径；维护台只允许修改
-这类 Web-owned 包，canonical 条目为只读，避免 Web 管理动作改变根策略所有权。
+27 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 `strategy.module = strategy.py`。源码 hash、
+详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；dotted
+`strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
+覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
 
 缓存 reader 只接受 `current.json` 指向且通过 manifest、READY、schema、大小和 SHA-256
 校验的 generation，不回退读取旧平面 `cache/`。失败回测也会原子发布仅含失败
-`meta.json` 的 generation，从而隐藏过期成功结果。
+`meta.json` 的 generation，从而隐藏上一轮成功结果；Web 不会因为当前源码或配置变化判定成功结果过期。
 
 缓存检查、回切和全量重建：
 

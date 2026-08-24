@@ -1,9 +1,9 @@
 """Local-price smoke backtest for project strategy libraries.
 
 The tool verifies that strategy modules can be loaded and run through the V1
-portfolio backtest pipeline against a deterministic local price fixture. It
-still requires configured TuShare calendar access; it is not a performance
-benchmark and does not grade strategy returns.
+portfolio backtest pipeline against deterministic local price, stock-list, and
+trade-calendar fixtures. It is not a performance benchmark and does not grade
+strategy returns.
 """
 from __future__ import annotations
 
@@ -564,7 +564,7 @@ def write_reports(payload: Mapping[str, object], *, json_out: Path, csv_out: Pat
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run local-price smoke backtests for strategy library modules (requires TuShare calendar access)."
+        description="Run token-free local-fixture smoke backtests for strategy library modules."
     )
     parser.add_argument("targets", nargs="*", help="Optional strategy names, module suffixes, or file paths.")
     parser.add_argument(

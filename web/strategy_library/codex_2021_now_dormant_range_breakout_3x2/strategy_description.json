@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_dormant_range_breakout_3x2.py",
-    "sha256": "2dba19c26168803532bbea64d4d85a97d9c0806e9251f625053949075ee26ac8"
+    "file": "strategy.py",
+    "sha256": "d02d903b2aa839b3e92e110ba153f5bdd15e2cecbce660b5f5790ff29eb6dd4b"
   },
   "profile": {
     "title": "休眠区间突破",

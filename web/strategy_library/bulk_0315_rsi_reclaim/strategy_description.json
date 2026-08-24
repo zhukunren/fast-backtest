@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/bulk_0315_rsi_reclaim.py",
-    "sha256": "8ea4ca1eb647198497d2607f660edbeb437615a7b19ec28a0acf28a10fd7209e"
+    "file": "strategy.py",
+    "sha256": "e308018e08c15446328ddb28de0b468d9447ea1982b68bd622f550927d587bcb"
   },
   "profile": {
     "title": "RSI回踩修复-创业板择时",

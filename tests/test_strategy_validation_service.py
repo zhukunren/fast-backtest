@@ -578,7 +578,6 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("TUSHARE_TOKEN", "test-tushare-token")
     stub_tushare_trade_calendar(
         monkeypatch,
         pd.bdate_range("2025-01-02", "2025-03-31"),

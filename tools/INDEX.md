@@ -20,11 +20,11 @@ Last verified: 2026-08-21
 | --- | --- | --- |
 | 创建、检查、回测策略 | [`codex_strategy.py`](codex_strategy.py) | 策略生产主入口 |
 | 批量回测策略 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 独立子进程、checkpoint 和汇总 |
-| 重建本地 panel | [`build_panel_parquet.py`](build_panel_parquet.py) | 构建 Parquet panel，并可执行写后校验 |
+| 重建可分发数据包 | [`build_panel_parquet.py`](build_panel_parquet.py) | 构建 Parquet panel，并本地化股票列表和交易日历 |
 | 更新 TuShare/MySQL 数据 | [`updata_data.py`](updata_data.py) | 项目保留的历史文件名 |
 | 审计数据质量 | [`data_quality_audit.py`](data_quality_audit.py) | local source、manifest、PIT 等检查 |
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
-| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和本地价格链门禁（需 TuShare 日历） |
+| 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和 token-free 本地价格链门禁 |
 | 运行完整交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 发布级综合编排 |
 | 按变更面规划验证 | [`verify_changed.py`](verify_changed.py) | 输出并可执行本地最小充分验证 |
 | 检查性能回退 | [`perf_smoke.py`](perf_smoke.py) / [`hotpath_smoke.py`](hotpath_smoke.py) | 端到端与热路径基线 |
@@ -44,7 +44,7 @@ Last verified: 2026-08-21
 | [`codex_strategy.py`](codex_strategy.py) | 主入口 | fields、capabilities、scaffold、check、backtest、validate |
 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 入口 | 顺序批量回测、超时隔离、checkpoint 和汇总 |
 | [`run_static_allocation_backtest.py`](run_static_allocation_backtest.py) | 入口 | 运行声明式固定权重 ETF 配置回测 |
-| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格 fixture 验证策略库完整回测链，仍需 TuShare 日历 |
+| [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格、股票列表和交易日历 fixture 验证完整回测链 |
 | [`strategy_static_check.py`](strategy_static_check.py) | 门禁 | 策略 AST、安全、独立性和合同静态检查 |
 | [`validate_strategy.py`](validate_strategy.py) | 入口 | 按结构化协议执行诊断或 promotion 验真 |
 | [`validate_strategy_spec.py`](validate_strategy_spec.py) | 门禁 | 校验声明式 `STRATEGY_META` 合同 |
@@ -53,7 +53,7 @@ Last verified: 2026-08-21
 
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
-| [`build_panel_parquet.py`](build_panel_parquet.py) | 入口 | 从 TuShare 股票列表和 MySQL 单股表构建 Parquet panel |
+| [`build_panel_parquet.py`](build_panel_parquet.py) | 入口 | 维护端用 TuShare catalog + MySQL 行情构建 panel，并写两个本地 sidecar |
 | [`build_summary_table.py`](build_summary_table.py) | 入口 | 将 MySQL 单股表聚合为全市场 summary table |
 | [`data_quality_audit.py`](data_quality_audit.py) | 门禁 | 运行本地数据、manifest、PIT 等专项审计 |
 | [`manage_panel_snapshots.py`](manage_panel_snapshots.py) | 运维 | 冻结、检查并原子切换 immutable panel snapshot |
@@ -88,7 +88,7 @@ Last verified: 2026-08-21
 | [`benchmark_panel_fastpath.py`](benchmark_panel_fastpath.py) | 探索 | 比较受支持 panel 数据源的旧探索性基准 |
 | [`benchmark_v1_panel_native.py`](benchmark_v1_panel_native.py) | 正式入口 | 固定输入 candidate、paired A/B 和 digest 比较 |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |
-| [`perf_smoke.py`](perf_smoke.py) | 门禁 | 本地价格回测耗时和进程树峰值内存基线，仍需 TuShare 日历 |
+| [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
 | [`profile_backtest.py`](profile_backtest.py) | 入口 | 运行结构化回测 profile 并输出 JSON |
 | [`run_long_window_validation.py`](run_long_window_validation.py) | 入口 | 包装真实数据长窗口 profile 与预算检查 |
@@ -109,7 +109,7 @@ Last verified: 2026-08-21
 | --- | --- | --- |
 | [`audit_full_public_surface.py`](audit_full_public_surface.py) | 门禁 | 审计公共候选的路径、凭据、产物和策略边界 |
 | [`export_full_repo.py`](export_full_repo.py) | 主入口 | 从 Git tracked 文件导出完整 V1 公共候选 |
-| [`smoke_full_public_repo.py`](smoke_full_public_repo.py) | 门禁 | 在导出候选内部验证本地价格、Web 和前端链，仍需 TuShare 日历 |
+| [`smoke_full_public_repo.py`](smoke_full_public_repo.py) | 门禁 | 在导出候选内部 token-free 验证本地价格、Web 和前端链 |
 
 ## 专项协议入口
 

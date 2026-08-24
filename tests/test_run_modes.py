@@ -582,7 +582,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
     assert decision_mock.call_args.kwargs["trade_days"] == list(trade_days)
 
 
-def test_fixed_rebalance_requires_tushare_calendar_before_quote_loading(tmp_path: Path) -> None:
+def test_fixed_rebalance_requires_local_calendar_before_quote_loading(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, engine="fixed_rebalance")
     cfg.tushare.token = ""
 
@@ -590,7 +590,7 @@ def test_fixed_rebalance_requires_tushare_calendar_before_quote_loading(tmp_path
         "backtest.fixed_rebalance_runner.build_target_weight_decision",
         side_effect=AssertionError("quote loading must not start without a calendar"),
     ) as decision_mock:
-        with pytest.raises(DataSourceError, match="token 未配置"):
+        with pytest.raises(DataSourceError, match="trade_calendar\\.csv"):
             run_backtest(
                 "20240101",
                 "20240131",

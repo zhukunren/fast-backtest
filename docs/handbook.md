@@ -18,7 +18,7 @@ runtime_lifecycle/       # 进程级 reset 边界
 trading/                 # 市场规则与策略信号 guardrails
 strategies/              # 策略运行时契约、loader、校验、templates
 strategy_library/        # builtin / generated / custom / validated 具体策略
-data/                    # 本地 CSV/MySQL 行情、TuShare 交易日历、股票池、panel 读取
+data/                    # 本地 CSV/MySQL 行情、本地交易日历/股票池、AkShare 指数、panel 读取
 backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
@@ -119,7 +119,8 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
-当前活动清单为 69 个 V1 运行模块：67 个 panel、1 个 single、1 个 fixed-rebalance。67 个 panel 模块
+当前活动清单为 74 个可加载 V1 源码所有者：72 个 panel、1 个 single、1 个 fixed-rebalance；其中
+27 个 panel 模块是 Web 目录独立拥有的策略副本，不代表新增 27 种算法。72 个 panel 模块
 全部经过完整流水线、输入顺序不变和 prefix causality 测试；只有 `feature_scope=stock` 额外执行单股
 特征隔离测试。`stock` 的 feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
 横截面状态；声明式市场源和框架 rank/aggregate/cross-section 输出仍由各自所有者生成。signal 阶段只组合已有列并返回
@@ -166,10 +167,12 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 - `panel.source` 只支持 `parquet`；批量执行始终从完整 Parquet panel 读取。
   `summary_table` 和 `auto` 已从运行时合同删除，不存在 panel source 兼容回退；需要从数据库构建
   panel 时先运行 builder，不能把数据库 reader 当作回测数据源。
-- 执行日历始终通过配置的 TuShare client 获取，不能从 `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 读取
-  `trade_calendar.csv`，也不能从价格 panel 推导。offline smoke 仅自带价格 fixture，curve/assess
-  仍需要有效的 TuShare 日历访问。client 直接使用官方 TuShare SDK，endpoint 由 SDK 管理；token 优先读取
-  非空 `TUSHARE_TOKEN`/`TS_TOKEN`，配置文件中的 token 仅作兜底。
+- curve/assess 的股票池和执行日历分别读取本地 `stock_basic.csv`、`trade_calendar.csv`，默认与
+  `panel.path` 位于同一目录。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 优先覆盖整个数据目录；未设置时可用
+  `STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 分别覆盖。运行时不从价格 panel 推导日历，也不调用
+  TuShare。指数择时、板块指数和基准行情在没有本地 fixture 时由 AkShare 在线读取，所以 token-free 运行仍可能
+  需要网络。`tools/build_panel_parquet.py` 在维护环境使用 TuShare 获取完整股票列表和开放交易日，
+  从 MySQL 构建 panel，并把两个 sidecar 原子写到 panel 同目录。
 - Panel manifest 当前使用 schema-v3；稳定 identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、
   `source_config_hash` 和 canonical manifest hash 组成。`created_at_utc`、绝对 `path`/`output`、
   `manifest_path` 和 `provenance` 只作溯源，不参与 identity；source config hash 也不包含输出路径。
@@ -373,15 +376,15 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 `WEB_TASK_HEARTBEAT_SEC` 默认 5 秒，`WEB_TASK_LEASE_TIMEOUT_SEC` 默认 120 秒。线程/任务协调不隔离
 策略全局状态；不可信策略和跨主机共享协调必须由部署层独立进程、容器或外部服务承担。
 
-其中 22 个与根策略库同名的 checked-in Web 条目通过 `config.ini` 直接引用根
-`strategy_library.*` canonical module；Web 目录不保存第二份 `strategy.py`。源码 hash、策略描述、
-缓存身份和实际执行都解析到同一个根文件。5 个真正 Web-only 策略和 `/admin` 安装的策略保持 Web
-侧所有权，使用目录内相对 `.py` 路径；维护台拒绝覆盖、重命名或删除 canonical 条目。
+全部 27 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；
+`strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
+实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一
+目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
 
 策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
 `strategy_description.json` 由 Web 外部的 LLM 源码审阅流程生成；Web 只读取结构化描述并校验
-canonical 源码 SHA-256，不解释、编译或从 AST 推导策略语义。full gate 直接校验
-Web 配置、描述与 canonical source 绑定，不存在快照发布器或 publication manifest。
+目录内源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
+source 绑定，不存在快照发布器或 publication manifest。
 
 27 个活动 Web 策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证。
 2026-08-07 在本地 Parquet 有效窗口 `2026-01-01..2026-07-22` 的隔离复测结果为
@@ -529,7 +532,7 @@ statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 floor 为
 `86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
 `87.50 / 70.90 / 83.30`、strategies `83.80 / 65.10 / 79.10`、Web
 `81.90 / 69.10 / 78.50`。类型门禁依次执行 14 文件渐进 Mypy和 15 文件严格 V1 contract Mypy。
-所有 profile 都直接校验 Web 配置、描述与 canonical source 绑定；CI/full 报告把分组 coverage 和
+所有 profile 都直接校验 Web 配置、描述与目录内 source 绑定；CI/full 报告把分组 coverage 和
 渐进 Mypy 作为 required steps。
 
 portable schema-v2 报告记录运行前后 Git 身份，以 Python 可执行文件 SHA256/大小 token 绑定解释器，

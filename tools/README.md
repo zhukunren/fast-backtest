@@ -139,7 +139,7 @@ python tools/smoke_full_public_repo.py
 
 ## 性能
 
-- `tools/perf_smoke.py`：local-price curve smoke 的性能与内存基线；每次调用使用唯一 fixture 子目录，且仍要求配置 TuShare 日历。默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
+- `tools/perf_smoke.py`：token-free local-price curve smoke 的性能与内存基线；每次调用使用唯一 fixture 子目录，并同时物化本地股票列表和交易日历。默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
 - `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema-v2 固定 3 轮、每轮 5 个至少 100ms 的墙钟批量样本、3 次预热和循环 GC 隔离，按单位调用最小值比较并记录进程 CPU 诊断。schema/rows/rounds/repeat/协议/case 集必须与 canonical baseline 完全一致，缺失、损坏、非法样本或 tolerance 都会 fail closed，且不会隐式创建 baseline。
 - 两个性能工具的 `--quick` 只运行轻量诊断协议，不读取或更新正式 baseline；它不能替代 canonical 回退比较。
 - `tools/profile_backtest.py`：结构化 profile JSON。
@@ -201,7 +201,7 @@ CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普
 
 ## 数据
 
-- `tools/build_panel_parquet.py`：默认用 TuShare 拉正常上市股票列表，再依次从 MySQL 单股表全量流式写入本地 Parquet panel，并覆盖当前回测配置使用的 `data/panel_cache/stock_daily.parquet`。
+- `tools/build_panel_parquet.py`：维护端用 TuShare 拉正常上市股票列表和开放交易日，再从 MySQL 单股表全量流式写入 Parquet panel；同时在 panel 目录原子写入 `stock_basic.csv` 和 `trade_calendar.csv`。
 - `tools/data_quality_audit.py`：数据质量审计。
 - `tools/build_summary_table.py`：构建 `stock_daily_all` 总表。
 
@@ -227,9 +227,9 @@ $env:MYSQL_PASSWORD="..."
 也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
 `tools/updata_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。
 
-`build_panel_parquet.py` 只保留默认用途：TuShare 只用于 `stock_basic` 股票列表，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，全量模式默认覆盖日常可变 panel；写入采用临时文件，成功后再替换旧文件。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
+`build_panel_parquet.py` 只保留默认用途：TuShare 用于完整 `stock_basic` 股票列表和 `trade_cal` 开放日历，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，并把两个 sidecar 写到同一目录；`--include` 和 `--stock-limit` 只限制 panel 行情，不截断分发用股票列表。panel 与 sidecar 均先写临时文件再替换。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
 
-默认 MySQL 库来自 `config.mysql.stock_db`，也可以显式传 `--db stock_data`。`--tushare-timeout` 控制 TuShare `stock_basic` 请求超时，默认 30 秒。
+默认 MySQL 库来自 `config.mysql.stock_db`，也可以显式传 `--db stock_data`。`--tushare-timeout` 控制 TuShare catalog 请求超时；`--calendar-start/--calendar-end` 控制本地日历覆盖范围。
 
 `--workers auto` 为默认值，只使用多线程读取 MySQL，不启动多进程；自动线程上限默认 8，可用 `PANEL_MYSQL_AUTO_WORKERS_MAX` 调整。Parquet 写入仍在主线程完成。
 
@@ -242,7 +242,7 @@ $env:MYSQL_PASSWORD="..."
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；读取 `STRATEGY_LIMITS` 并对复杂度超预算
   生成 advisory warning；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
   高相似度信号骨架和仅改参数的策略簇变体。
-- `tools/strategy_backtest_smoke.py`：本地价格 fixture 回测策略库，验证策略能否加载并跑完整 V1 回测链路；仍需配置 TuShare 日历。
+- `tools/strategy_backtest_smoke.py`：本地价格、股票列表和交易日历 fixture 回测策略库，token-free 验证完整 V1 链路。
 - `tools/validate_strategy_spec.py`：校验 `STRATEGY_META` 声明式运行/研究契约，可用 `--strict` 将缺失研究字段视为失败。
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。

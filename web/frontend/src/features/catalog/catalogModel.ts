@@ -172,14 +172,17 @@ function windowBounds(windowValue?: EvaluationWindow | null): { start: string; e
 }
 
 export function itemEvaluationWindow(item: StrategyLibraryItem): { start: string; end: string } {
-  const explicit = windowBounds(item.evaluation_identity?.effective_window)
+  const identityWindow = windowBounds(item.evaluation_identity?.effective_window)
+  const catalogWindow = windowBounds(item.evaluation_window)
   return {
-    start: explicit.start
-      || windowBounds(item.evaluation_window).start
-      || normalizeDate(item.cache_actual_start_time),
-    end: explicit.end
-      || windowBounds(item.evaluation_window).end
-      || normalizeDate(item.cache_actual_end_time),
+    start: identityWindow.start
+      || catalogWindow.start
+      || normalizeDate(item.cache_actual_start_time)
+      || normalizeDate(item.start_time),
+    end: identityWindow.end
+      || catalogWindow.end
+      || normalizeDate(item.cache_actual_end_time)
+      || normalizeDate(item.end_time),
   }
 }
 
@@ -203,17 +206,6 @@ export function hasEvaluationMetadata(item: StrategyLibraryItem): boolean {
   )
 }
 
-function evaluationIdentityKey(item: StrategyLibraryItem): string {
-  const identity = item.evaluation_identity
-  const contextId = String(identity?.context_id || '').trim()
-  if (contextId) return `context:${contextId}`
-  const windowValue = itemEvaluationWindow(item)
-  const configHash = String(identity?.execution_config_hash || '').trim()
-  const cutoff = normalizeDate(identity?.data_cutoff)
-  if (!windowValue.start && !windowValue.end && !configHash && !cutoff) return ''
-  return `derived:${windowValue.start}|${windowValue.end}|${cutoff}|${configHash}`
-}
-
 function summaryWindow(summary?: CatalogEvaluationSummary | null): string {
   const bounds = windowBounds(summary?.effective_window)
   if (!bounds.start && !bounds.end) return ''
@@ -225,50 +217,39 @@ export function analyzeEvaluationComparability(
   summary?: CatalogEvaluationSummary | null,
 ): EvaluationComparability {
   const selected = items.filter(Boolean)
-  const suppliedLabel = String(summary?.status_label || '').trim()
-  const suppliedWindow = summaryWindow(summary)
-  if (summary?.comparable === false || selected.some(item => item.evaluation_comparable === false)) {
-    return {
-      status: 'incompatible',
-      label: suppliedLabel || '评估条件不一致',
-      windowText: suppliedWindow,
-      detail: '所选策略的评估窗口或运行配置不同，累计收益和评分不能直接横向比较。',
-    }
-  }
-
-  const metadataItems = selected.filter(hasEvaluationMetadata)
-  if (!selected.length || metadataItems.length !== selected.length) {
+  if (!selected.length) {
     return {
       status: 'unknown',
-      label: suppliedLabel || '评估条件待确认',
-      windowText: suppliedWindow,
-      detail: '部分策略未提供完整评估身份，无法确认结果是否采用相同窗口和运行配置。',
+      label: '回测区间待确认',
+      windowText: summaryWindow(summary),
+      detail: '未选择可对比的策略。',
     }
   }
 
-  const keys = new Set(metadataItems.map(evaluationIdentityKey).filter(Boolean))
-  const windows = new Set(metadataItems.map(formatEvaluationWindow).filter(Boolean))
-  const explicitlyComparable = summary?.comparable === true || metadataItems.every(item => item.evaluation_comparable === true)
-  if (keys.size > 1 || (!keys.size && windows.size > 1)) {
+  const windows = selected.map(itemEvaluationWindow)
+  if (windows.some(windowValue => !windowValue.start || !windowValue.end)) {
     return {
-      status: 'incompatible',
-      label: suppliedLabel || '评估条件不一致',
-      windowText: suppliedWindow,
-      detail: '策略使用了不同的评估窗口或运行配置；图表仅展示共同日期，增强评分已停用。',
+      status: 'unknown',
+      label: '回测区间待确认',
+      windowText: summaryWindow(summary),
+      detail: '部分策略缺少完整的回测起始日或截止日。',
     }
   }
-  if (keys.size === 1 || windows.size === 1 || explicitlyComparable) {
+
+  const windowKeys = new Set(windows.map(windowValue => `${windowValue.start}|${windowValue.end}`))
+  const windowText = formatEvaluationWindow(selected[0]) || summaryWindow(summary)
+  if (windowKeys.size > 1) {
     return {
-      status: 'comparable',
-      label: suppliedLabel || '评估条件一致',
-      windowText: suppliedWindow || Array.from(windows)[0] || '',
-      detail: '策略采用相同评估身份，可在统一口径下比较。',
+      status: 'incompatible',
+      label: '回测区间不一致',
+      windowText,
+      detail: '所选策略的回测起始日或截止日不同；增强评分已停用。',
     }
   }
   return {
-    status: 'unknown',
-    label: suppliedLabel || '评估条件待确认',
-    windowText: suppliedWindow,
-    detail: '未获得足够的评估身份信息。',
+    status: 'comparable',
+    label: '回测区间一致',
+    windowText,
+    detail: '策略采用相同回测起止时间；其他配置可以不同。',
   }
 }

@@ -119,11 +119,11 @@ def test_active_web_strategy_inventory_is_config_owned_and_complete() -> None:
     assert sum(
         module.startswith("strategy_library.")
         for module in ACTIVE_WEB_PANEL_STRATEGIES
-    ) == 22
+    ) == 0
     assert sum(
         module.startswith("web.strategy_library.")
         for module in ACTIVE_WEB_PANEL_STRATEGIES
-    ) == 5
+    ) == 27
 
 
 def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> None:
@@ -140,20 +140,20 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
         )
         capabilities.update(descriptor.requirements.capabilities)
 
-    assert len(ALL_ACTIVE_V1_STRATEGIES) == 47
-    assert modes == Counter({"panel": 45, "single": 1, "fixed_rebalance": 1})
+    assert len(ALL_ACTIVE_V1_STRATEGIES) == 74
+    assert modes == Counter({"panel": 72, "single": 1, "fixed_rebalance": 1})
     assert capabilities == Counter(
         {
-            "time_series_rules": 46,
-            "panel_features": 45,
-            "panel_signals": 45,
-            "extra_price_columns": 23,
-            "market_features": 18,
-            "market_breadth": 18,
-            "index_timing": 15,
-            "market_rank": 9,
+            "time_series_rules": 73,
+            "panel_features": 72,
+            "panel_signals": 72,
+            "extra_price_columns": 40,
+            "market_features": 30,
+            "market_breadth": 30,
+            "index_timing": 23,
+            "market_rank": 13,
+            "drawdown_risk": 2,
             "board_membership": 1,
-            "drawdown_risk": 1,
             "single_signals": 1,
         }
     )

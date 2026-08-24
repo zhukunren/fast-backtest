@@ -46,7 +46,10 @@ def test_compute_trade_date_offset_returns_original_window_when_offset_non_posit
 def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_clamp() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
 
-    with patch("data.trade_calendar._resolve_tushare_runtime", return_value=("", "")), patch(
+    with patch(
+        "data.trade_calendar._resolve_calendar_runtime",
+        return_value=("", Path("trade_calendar.csv"), None),
+    ), patch(
         "data.trade_calendar._cached_trade_days", return_value=trade_days
     ):
         with pytest.raises(DataValidationError, match="offset_days 超出交易日历范围"):
@@ -56,7 +59,10 @@ def test_compute_trade_date_offset_raises_when_offset_exceeds_calendar_without_c
 def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
     calendar_cache = trade_calendar.create_trade_calendar_cache()
-    with patch("data.trade_calendar._resolve_tushare_runtime", return_value=("", "")), patch(
+    with patch(
+        "data.trade_calendar._resolve_calendar_runtime",
+        return_value=("", Path("trade_calendar.csv"), None),
+    ), patch(
         "data.trade_calendar._cached_trade_days", return_value=trade_days
     ), patch("builtins.print") as print_mock:
         first = compute_trade_date_offset(
@@ -93,7 +99,10 @@ def test_compute_trade_date_offset_clamps_and_logs_once_when_enabled() -> None:
 
 def test_compute_trade_date_offset_clamps_without_logging_when_disabled() -> None:
     trade_days = tuple(pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]))
-    with patch("data.trade_calendar._resolve_tushare_runtime", return_value=("", "")), patch(
+    with patch(
+        "data.trade_calendar._resolve_calendar_runtime",
+        return_value=("", Path("trade_calendar.csv"), None),
+    ), patch(
         "data.trade_calendar._cached_trade_days", return_value=trade_days
     ), patch("builtins.print") as print_mock:
         result = compute_trade_date_offset(

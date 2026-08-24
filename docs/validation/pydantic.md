@@ -7,7 +7,6 @@ Pydantic 行级校验用于数据审计和问题排查，不属于默认热路�
 ```powershell
 $env:PYDANTIC_VALIDATE="1"
 $env:PYDANTIC_VALIDATE_SAMPLE="200"
-$env:TUSHARE_TOKEN="..."
 python tests/test_offline_smoke.py
 ```
 
@@ -71,10 +70,10 @@ python tools/run_curated_regression.py --group gate
   这是一种盘后固定价格成交假设，不等价于真实盘后成交保证。
   application 和批量工具会把 `backtest.engines.ENGINE_REGISTRY` 的只读 catalog view 显式传入
   config validator；`core/` 不反向 import `backtest/`，也不保存第二份 engine ID 白名单。
-- 运行时配置校验要求非空 TuShare token。`check_trade_calendar` 的完整性检查仅使用配置的 TuShare
-  交易日历；本地行情或 smoke fixture 的 `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 不提供日历回退，价格
-  panel 也不能替代官方日历。offline smoke 显式关闭该完整性检查，但 curve/assess 仍通过配置的
-  TuShare client 获得执行日序列。
+- 运行时配置校验不要求 TuShare token。`check_trade_calendar` 的完整性检查和 curve/assess 执行日序列
+  都来自本地 `trade_calendar.csv`；股票池来自本地 `stock_basic.csv`。默认从 `panel.path` 同目录读取，
+  `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 或两个专用 path 环境变量可覆盖。价格 panel 不能替代日历。
+  offline smoke 会同时物化价格、股票列表和交易日历 fixture。
 - `fixed_rebalance` 的目标数量在开盘价上冻结，订单按 `open`/`close` phase
   顺序执行；`high`/`low` 不能作为成交价，因为它们无法定义可审计的因果执行阶段。
   因此开盘卖出资金可以支持收盘买入，收盘卖出资金不能支持同日开盘买入。
@@ -177,7 +176,7 @@ python tools/run_curated_regression.py --group gate
   两者都放行 `54/54` 个干净控制；该窄基线只隔离领域合同新增的故障可见性，不是 agent feedback、
   开发效率或替代回测器效果比较。独立复现应按 `docs/paper_submission/independent_reproduction_protocol.md`
   （中文对照见 `docs/chinese_journal_submission/independent_reproduction_protocol_zh.md`）分开报告工件审计、
-  禁用缓存的本地行情 smoke（配置 TuShare 日历访问但无外部行情文件）、合成合同实验和授权行情重放。
+  禁用缓存的 token-free 本地行情 smoke、合成合同实验和授权行情重放。
   所有论文 runner、snapshot builder 和 DOCX builder 必须显式提供 `--output-dir`、`--target` 或
   `--output`；框架不再用隐式 `output/paper_experiments` 目标混合不同轮次。模型和文档工具缓存位于
   版本化 `.cache/jshs`，comparison/replay scratch 位于 `.tmp/jshs`，两者都不是验证证据。

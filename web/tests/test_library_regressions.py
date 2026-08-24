@@ -18,6 +18,7 @@ from tests_support.library_owners import library
 from backtest.artifacts import ArtifactGenerationError
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
+from web import library_catalog as library_catalog_module
 from web.library_analysis import _build_period_stats, _record_date_key
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.export_common import _clean_float, _clean_int
@@ -61,6 +62,31 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
     assert [item["name"] for item in sorted_entries] == ["pos", "zero", "neg"]
     assert [item["rank"] for item in sorted_entries] == [1, 2, 3]
+
+
+def test_catalog_evaluation_compares_only_the_backtest_window():
+    result = library_catalog_module._build_catalog_evaluation([
+        {
+            "evaluation_context_id": "context-a",
+            "evaluation_identity": {"execution_config_hash": "config-a"},
+            "evaluation_window": {
+                "start_time": "20240101",
+                "end_time": "20241231",
+            },
+        },
+        {
+            "evaluation_context_id": "context-b",
+            "evaluation_identity": {"execution_config_hash": "config-b"},
+            "evaluation_window": {
+                "start_time": "2024-01-01",
+                "end_time": "2024-12-31",
+            },
+        },
+    ])
+
+    assert result["comparable"] is True
+    assert result["context_count"] == 2
+    assert result["window_count"] == 1
 
 
 def test_trade_segment_date_normalization_prefers_exit_date_contract():
@@ -728,7 +754,7 @@ def test_web_cache_rejects_noncanonical_curve_order_and_duplicates(
         )
 
 
-def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monkeypatch):
+def test_mismatched_strategy_cache_remains_available_to_catalog_and_api(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -772,17 +798,17 @@ def test_mismatched_strategy_cache_is_ignored_for_catalog_and_api(tmp_path, monk
     entry = catalog["items"][0]
     assert entry["module"] == "strategy.py"
     assert entry["family"] == "library"
-    assert entry["has_cache"] is False
-    assert entry["status"] == "stale"
-    assert entry["evaluation_comparable"] is None
+    assert entry["has_cache"] is True
+    assert entry["status"] == "completed"
+    assert entry["cache_status"] == "valid"
     assert entry["cum_return"] == 9.99
-    assert library.get_library_detail("demo_strategy") is None
-    assert library.get_library_net_value("demo_strategy") is None
-    assert library.get_library_trades("demo_strategy") is None
-    assert library.get_library_daily_holdings("demo_strategy") is None
+    assert library.get_library_detail("demo_strategy") is not None
+    assert library.get_library_net_value("demo_strategy") is not None
+    assert library.get_library_trades("demo_strategy") is not None
+    assert library.get_library_daily_holdings("demo_strategy") is not None
 
 
-def test_cache_with_mismatched_backtest_window_is_ignored(tmp_path, monkeypatch):
+def test_cache_with_mismatched_backtest_window_remains_available(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -819,18 +845,17 @@ def test_cache_with_mismatched_backtest_window_is_ignored(tmp_path, monkeypatch)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
-    assert entry["has_cache"] is False
-    assert entry["cache_status"] == "invalid"
-    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
-    assert entry["cache_actual_start_time"] == ""
-    assert entry["cache_actual_end_time"] == ""
-    assert entry["status"] == "stale"
+    assert entry["has_cache"] is True
+    assert entry["cache_status"] == "valid"
+    assert entry["cache_actual_start_time"] == "20210101"
+    assert entry["cache_actual_end_time"] == "20231231"
+    assert entry["status"] == "completed"
     assert entry["cum_return"] == 1.23
-    assert library.get_library_detail("demo_strategy") is None
-    assert library.get_library_net_value("demo_strategy") is None
+    assert library.get_library_detail("demo_strategy") is not None
+    assert library.get_library_net_value("demo_strategy") is not None
 
 
-def test_legacy_cache_without_end_date_is_ignored_for_closed_config_window(
+def test_legacy_cache_without_end_date_remains_available_for_closed_config_window(
     tmp_path,
     monkeypatch,
 ):
@@ -863,10 +888,9 @@ def test_legacy_cache_without_end_date_is_ignored_for_closed_config_window(
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
-    assert entry["cache_status"] == "invalid"
-    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
-    assert entry["has_cache"] is False
-    assert library.get_library_net_value("demo_strategy") is None
+    assert entry["cache_status"] == "valid"
+    assert entry["has_cache"] is True
+    assert library.get_library_net_value("demo_strategy") is not None
 
 
 def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, monkeypatch):
@@ -890,7 +914,7 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
     assert library.get_library_net_value("demo_strategy") is None
 
 
-def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypatch):
+def test_cache_remains_available_when_local_strategy_source_changes(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -940,15 +964,14 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
     source_path.write_text("STRATEGY_META = {'top_n': 99}\n", encoding="utf-8")
 
     entry = library.get_library_catalog()["items"][0]
-    assert entry["cache_status"] == "invalid"
+    assert entry["cache_status"] == "valid"
     assert entry["version_status"] == "changed"
-    assert entry["cache_reason"] == "策略源码不一致"
-    assert entry["has_cache"] is False
+    assert entry["has_cache"] is True
     assert entry["top_n"] is None
-    assert library.get_library_net_value("demo_strategy") is None
+    assert library.get_library_net_value("demo_strategy") is not None
 
 
-def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(tmp_path, monkeypatch):
+def test_schema1_cache_without_source_fingerprint_remains_readable(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
@@ -985,9 +1008,8 @@ def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
-    assert entry["cache_status"] == "invalid"
-    assert entry["cache_reason"] == "缓存缺少 schema-v2 完整签名"
-    assert entry["has_cache"] is False
+    assert entry["cache_status"] == "valid"
+    assert entry["has_cache"] is True
     assert entry["description_status"] == "missing"
     assert entry["strategy_description"] is None
     assert entry["top_n"] is None
@@ -1040,11 +1062,9 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     monkeypatch.setattr(clean_cache_tool, "LIBRARY_ROOT", library_root)
 
     dry_run = clean_cache_tool.clean_invalid_library_caches(dry_run=True)
-    assert [item.name for item in dry_run] == ["demo_strategy"]
-    assert dry_run[0].removed is False
+    assert dry_run == []
     assert (strategy_dir / "web_cache").is_dir()
 
     applied = clean_cache_tool.clean_invalid_library_caches(dry_run=False)
-    assert [item.name for item in applied] == ["demo_strategy"]
-    assert applied[0].removed is True
-    assert not (strategy_dir / "web_cache").exists()
+    assert applied == []
+    assert (strategy_dir / "web_cache").is_dir()

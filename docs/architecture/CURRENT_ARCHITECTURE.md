@@ -40,8 +40,8 @@ main.py
   协议实现；`app/run_protocol_artifacts.py` 保留稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
-- `strategy_library/`：具体策略实现，按 `builtin/generated/custom/validated` 分层；Web 中的同名
-  catalog 条目通过 dotted module 直接引用这里的 canonical source。
+- `strategy_library/`：CLI/研究侧具体策略实现，按 `builtin/generated/custom/validated` 分层；Web
+  catalog 使用各目录独立的 `strategy.py`，不跨所有权边界引用这里的 dotted module。
 - `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
 - `backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
   `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
@@ -128,13 +128,13 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 69 个可加载运行模块：67 个 panel、1 个 single 和 1 个
-fixed-rebalance。67 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力清单为：68 个 time-series rules、
-67 个 panel features、67 个 panel signals、40 个 extra price columns、30 个 market features、
-30 个 market breadth、20 个 index timing、13 个 market rank、1 个 board membership、1 个
-drawdown risk 和 1 个 single signal。该清单同时覆盖根策略与活动 Web 快照，不把重复发布副本误算成
-新的算法能力。
+当前活动 V1 清单包含 74 个可加载源码所有者：72 个 panel、1 个 single 和 1 个
+fixed-rebalance。72 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力实例计数为：73 个 time-series rules、
+72 个 panel features、72 个 panel signals、40 个 extra price columns、30 个 market features、
+30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
+drawdown risk 和 1 个 single signal。该计数包含 27 个由 Web 目录独立拥有的源码副本；它统计可加载
+所有者与测试面，不把副本解释成新的算法种类。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
 `feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
@@ -214,8 +214,9 @@ SignalDecisionPipeline
 -> result/artifact DataFrame projection
 ```
 
-- 数据源、交易日历和股票池函数显式接收 `cfg`；运行时交易日历只从配置的 TuShare client 获取，
-  `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 及已加载 panel 均不提供日历后备。
+- 数据源、交易日历和股票池函数显式接收 `cfg`；运行时从 panel 同目录或显式环境覆盖读取
+  `trade_calendar.csv` 和 `stock_basic.csv`，不调用 TuShare，也不从已加载 panel 推导日历。
+  指数行情优先使用 `LOCAL_DATA_DIR` 中的测试 fixture，否则由 AkShare 在线读取。
 - engine 只接收受限 `EngineRuntimeConfig`，不调用 `get_config()`。
 - 配置中没有旧/新热路径选择器；curve/assess 只有 panel-native 生产路径。
 - mode-specific 重依赖延迟导入。
@@ -302,14 +303,13 @@ slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现
 `health.py` 负责源码与缓存健康状态。四个模块由 `server.py`、任务 owner 和报表入口按职责直接
 调用；生产包不存在聚合 `web.library` facade，也不通过 compatibility re-export 暴露第二套实现。
 
-22 个 Web catalog 目录在 `config.ini` 中直接声明根 `strategy_library.*` module。共享 resolver 将
-catalog、详情描述、缓存 hash、健康检查和执行统一绑定到根源码；这些目录没有本地 `strategy.py`，
-也没有 publication manifest 或同步工具。剩余 5 个 Web-only 策略和 admin uploads 保持 Web 侧
-所有权并使用目录内相对 `.py` 路径。维护台只修改 Web-owned 包，canonical 条目不可覆盖、重命名或
-删除。两类合计构成当前 27 个活动 Web 策略。
+全部 27 个 Web catalog 目录都在 `config.ini` 中声明目录内 `strategy.py`。共享 resolver 将 catalog、
+详情描述、缓存 hash、健康检查和执行统一绑定到该目录源码，并拒绝 `strategy_library.*` dotted module、
+路径穿越或目录外文件。checked-in 条目与 admin uploads 使用同一 Web 侧所有权合同；维护台的覆盖、
+重命名和可恢复删除只修改目标目录。仓库不需要 publication manifest 或同步工具。
 
-这 22 个受管产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。所有 27 个活动
-Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析 canonical source 后直接
+所有 27 个 Web 产品的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关。全部活动
+Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析目录内 source 后直接
 进入统一 panel 路径。活动 Web 产品源码不定义或调用 `_add_features()`、
 `_add_market_source_features()`，不暴露逐股批量信号函数，也没有信号阶段特征回退。2026-08-07 使用
 本地 Parquet 的有效窗口 `2026-01-01..2026-07-22` 经真实
@@ -395,7 +395,7 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   `34913/42746 (81.68%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`；策略组实测
   `83.98 / 65.30 / 79.34`，floor 提高到 `83.80 / 65.10 / 79.10`。PIT、目标权重、行为因果性、
   trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
-- 策略迁移：`test_web_strategy_panel_migration.py` 固定 69 个活动运行模块、模式/能力计数，以及每个
+- 策略迁移：`test_web_strategy_panel_migration.py` 固定 74 个可加载源码所有者、模式/能力实例计数，以及每个
   panel 策略的完整流水线、输入顺序不变和 prefix causality，并仅对 `feature_scope=stock` 执行单股
   特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，

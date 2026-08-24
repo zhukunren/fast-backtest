@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_dual_horizon_restart_3x2.py",
-    "sha256": "ac717dc4515105a7e5f0771c999d983d9b1b6f0f7e15a0f9e6a65eef71eb3d4f"
+    "file": "strategy.py",
+    "sha256": "3faf7c84b8b341b1e8a81c123bc2b35246ed71d31627b59fc4d479161ccfe851"
   },
   "profile": {
     "title": "双周期领导力重启",

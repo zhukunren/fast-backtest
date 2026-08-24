@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2024_now_ret400_win55_2x2.py",
+    "file": "strategy.py",
     "sha256": "bbc42be5787714dc28d6ee42b49c72a52b4e5e8781777241fe16276d1f38081a"
   },
   "profile": {

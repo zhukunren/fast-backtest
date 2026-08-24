@@ -24,6 +24,7 @@ REQUIRED_FILES = (
     "web/frontend/package-lock.json",
     "strategy_library/builtin/offline_smoke.py",
     "web/strategy_library/public_offline_smoke/config.ini",
+    "web/strategy_library/public_offline_smoke/strategy.py",
     "web/strategy_library/public_offline_smoke/strategy_description.json",
     "docs/full/public_release.md",
     "tools/export_full_repo.py",
@@ -159,6 +160,7 @@ def _is_forbidden(relative: str) -> bool:
     if relative.startswith("web/strategy_library/"):
         allowed = {
             "web/strategy_library/public_offline_smoke/config.ini",
+            "web/strategy_library/public_offline_smoke/strategy.py",
             "web/strategy_library/public_offline_smoke/strategy_description.json",
         }
         return relative not in allowed

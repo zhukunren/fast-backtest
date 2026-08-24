@@ -812,7 +812,7 @@ const strategyCacheLabel = computed(() => {
   const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
   const status = readString(catalogEntry.cache_status).toLowerCase()
   if (status === 'valid') return '缓存有效'
-  if (status === 'stale') return '缓存待更新'
+  if (status === 'stale') return '缓存不可用'
   return entry.value.status_label || '缓存状态未知'
 })
 const headlineMetricCards = computed<DashboardMetricCard[]>(() => {

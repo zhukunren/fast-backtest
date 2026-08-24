@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2024_2025_shock_reclaim_confirm.py",
-    "sha256": "a8d523c4c89ec52ecf832d891be2ed8ea9e9a71d219117389f550d8b9e2c1b7f"
+    "file": "strategy.py",
+    "sha256": "19f2d6d864fad28fbbda285a20440477a3d65016e34ad4530fb62c1c323f73f2"
   },
   "profile": {
     "title": "冲击修复反转确认",

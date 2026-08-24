@@ -66,9 +66,9 @@ const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
 const comparedNames = ref<string[]>([])
 const evaluationComparison = ref<EvaluationComparability>({
   status: 'unknown',
-  label: '评估条件待确认',
+  label: '回测区间待确认',
   windowText: '',
-  detail: '未获得足够的评估身份信息。',
+  detail: '未获得完整的回测起止时间。',
 })
 
 let loadToken = 0
@@ -147,9 +147,9 @@ async function loadPage() {
   comparedNames.value = []
   evaluationComparison.value = {
     status: 'unknown',
-    label: '评估条件待确认',
+    label: '回测区间待确认',
     windowText: '',
-    detail: '未获得足够的评估身份信息。',
+    detail: '未获得完整的回测起止时间。',
   }
 
   if (normalized.length < 2) {
@@ -213,7 +213,7 @@ async function loadPage() {
     }
     loading.value = false
     if (evaluationComparison.value.status === 'incompatible') {
-      enhancedError.value = '评估窗口或运行配置不一致，增强评分已停用。请先统一回测条件。'
+      enhancedError.value = '回测起始日或截止日不一致，增强评分已停用。请先统一回测区间。'
       enhancedLoading.value = false
     } else {
       void loadEnhancedCompare(activeNames, currentToken)

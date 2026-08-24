@@ -7,6 +7,7 @@ import pytest
 
 from tools.verify_changed import (
     MANIFEST_PATH,
+    _decode_git_path,
     _changed_test_paths,
     _python_paths,
     build_plan,
@@ -35,6 +36,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("docs/README.md", {"docs_contract"}),
         ("config/config.ini", {"config_contract", "offline_smoke"}),
         ("backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
+        ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
         ("web/frontend/src/App.vue", {"frontend_unit"}),
     ),
@@ -55,6 +57,12 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan.unknown_paths == ("new_product_surface.bin",)
     assert plan.requires_local_full_gate is True
     assert plan_payload(plan)["status"] == "unmapped"
+
+
+def test_decode_git_c_quoted_non_ascii_path() -> None:
+    quoted = r'"docs/claude\346\224\271\350\277\233\350\256\241\345\210\222/PRACTICAL_IMPROVEMENT_PLAN.md"'
+
+    assert _decode_git_path(quoted) == "docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN.md"
 
 
 def test_build_plan_deduplicates_and_sorts_paths() -> None:

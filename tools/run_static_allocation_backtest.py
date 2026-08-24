@@ -101,7 +101,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     weight_schedule = _load_weight_schedule(args.weight_schedule)
     cfg = get_config()
     if not args.start or not args.end:
-        raise ValueError("--start and --end are required to load the official trade calendar.")
+        raise ValueError("--start and --end are required to load the local trade calendar.")
     trade_days = get_trade_days(
         args.start,
         args.end,

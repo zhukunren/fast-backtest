@@ -1,8 +1,4 @@
-"""Deterministic local-price fixture for smoke backtests.
-
-The price panel is self-contained, but curve execution still obtains its
-official trading calendar from the configured TuShare client.
-"""
+"""Deterministic token-free fixture for smoke backtests."""
 from __future__ import annotations
 
 import hashlib
@@ -118,6 +114,18 @@ def materialize_offline_smoke_data(sample_dir: Path) -> None:
     pd.DataFrame(
         {"stock_code": [OFFLINE_SMOKE_STOCK_CODE], "stock_name": ["OFFLINE_SMOKE"]}
     ).to_csv(sample_dir / "stock_basic.csv", index=False)
+    trade_dates = frame["trade_date"].astype(str).str.strip().drop_duplicates().sort_values(
+        kind="mergesort"
+    )
+    calendar = pd.DataFrame(
+        {
+            "exchange": "",
+            "cal_date": trade_dates,
+            "is_open": "1",
+            "pretrade_date": trade_dates.shift(1).fillna(""),
+        }
+    )
+    calendar.to_csv(sample_dir / "trade_calendar.csv", index=False)
 
 
 def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
@@ -162,6 +170,20 @@ def build_offline_smoke_panel(sample_dir: Path, panel_path: Path) -> None:
         "duplicate_keys": int(panel.duplicated(["stock_code", "trade_date"]).sum()),
         "min_trade_date": panel["trade_date"].min().strftime("%Y-%m-%d"),
         "max_trade_date": panel["trade_date"].max().strftime("%Y-%m-%d"),
+        "sidecars": {
+            name: {
+                "file": path.name,
+                "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "rows": int(len(pd.read_csv(path))),
+            }
+            for name, path in sorted(
+                {
+                    "stock_basic": sample_dir / "stock_basic.csv",
+                    "trade_calendar": sample_dir / "trade_calendar.csv",
+                }.items(),
+                key=lambda item: item[0].casefold(),
+            )
+        },
     }
     panel_path.with_suffix(".manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2),

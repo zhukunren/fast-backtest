@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_chase_momentum_breakout.py",
-    "sha256": "c851b644c7812051264e2632232f38ee2214c25deb2de8033d677c423f8b8fa6"
+    "file": "strategy.py",
+    "sha256": "ece51ba8e8ea68a81b4ca109a08f0e3712c1162417ac5403bed03235bd4409c3"
   },
   "profile": {
     "title": "动量追涨突破",

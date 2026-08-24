@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_growth_pullback_rebound_3x2.py",
-    "sha256": "027af2e99895e2f330707f1c967ecfef3e8e0cb5671f5a59abfb87684444e119"
+    "file": "strategy.py",
+    "sha256": "d889dbc303ecabb8dc07308cb094cc2e7aadfc299e3b45f3880e59e26bc709b8"
   },
   "profile": {
     "title": "市场修复错位温和领涨",

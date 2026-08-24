@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py",
-    "sha256": "0bf381ba858a0cbb56d6a1082479a01458f7607ecea12aa9f072fcf4ce02dd3c"
+    "file": "strategy.py",
+    "sha256": "f0e71b165d13e645db301064323957c337765f27a6c13ea31277688f49b74db3"
   },
   "profile": {
     "title": "假跌破收复",

@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/bulk_0316_rsi_reclaim.py",
-    "sha256": "90c63a031d924f02c784220ba7c187e6c0a1be59bf0381d765050277c03ff7ba"
+    "file": "strategy.py",
+    "sha256": "b740725d6fa5fe785ebae66d298427b2f989e8d641d31882abe297d7001da4c8"
   },
   "profile": {
     "title": "RSI回踩修复-双持仓快切",

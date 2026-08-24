@@ -39,10 +39,26 @@ class _FakePro:
             }
         )
 
+    def trade_cal(self, **kwargs):
+        assert kwargs["is_open"] == "1"
+        return pd.DataFrame(
+            {
+                "exchange": ["SSE", "SSE"],
+                "cal_date": ["20240103", "20240102"],
+                "is_open": ["1", "1"],
+                "pretrade_date": ["20240102", "20231229"],
+            }
+        )
+
 
 def _fake_cfg(tmp_path, *, incomplete_ohlcv_policy: str = "drop_warn"):
     return SimpleNamespace(
-        tushare=SimpleNamespace(token="fake-token"),
+        tushare=SimpleNamespace(
+            token="fake-token",
+            exchange="SSE",
+            trade_cal_start="20240101",
+            trade_cal_end="20240131",
+        ),
         mysql=SimpleNamespace(stock_db="stock_data"),
         paths=SimpleNamespace(repo_root=tmp_path),
         panel=SimpleNamespace(incomplete_ohlcv_policy=incomplete_ohlcv_policy),
@@ -123,6 +139,8 @@ def test_parser_defaults_to_single_default_build() -> None:
     assert args.output == "data/panel_cache/stock_daily.parquet"
     assert args.columns == "trade_date,stock_code,open,high,low,close,volume,amount"
     assert args.workers == "auto"
+    assert args.calendar_start == ""
+    assert args.calendar_end == ""
     assert args.verify is False
     assert args.dry_run is False
 
@@ -209,6 +227,30 @@ def test_build_panel_parquet_reads_tushare_list_and_mysql_tables(monkeypatch, tm
     assert manifest_payload["semantic_fingerprint"]
     assert manifest_payload["canonical_manifest_sha256"]
     assert manifest_payload["symbol_coverage"][0]["stock_code"] == "000001.SZ"
+    stock_basic = pd.read_csv(output.parent / "stock_basic.csv")
+    trade_calendar = pd.read_csv(output.parent / "trade_calendar.csv")
+    assert stock_basic["ts_code"].tolist() == ["000001.SZ", "600000.SH"]
+    assert trade_calendar["cal_date"].astype(str).tolist() == ["20240102", "20240103"]
+    assert stats.sidecars is not None
+    assert manifest_payload["sidecars"] == stats.sidecars
+    assert manifest_payload["sidecars"]["stock_basic"]["file_sha256"]
+    assert manifest_payload["sidecars"]["trade_calendar"]["file_sha256"]
+
+
+def test_panel_debug_limit_does_not_truncate_distributed_stock_catalog(monkeypatch, tmp_path) -> None:
+    _install_fake_sources(monkeypatch, tmp_path)
+
+    stats = build_panel_parquet(
+        build_parser().parse_args(["--workers", "1", "--stock-limit", "1", "--quiet"])
+    )
+
+    output = tmp_path / "data" / "panel_cache" / "stock_daily.parquet"
+    stock_basic = pd.read_csv(output.parent / "stock_basic.csv")
+    panel = pd.read_parquet(output)
+
+    assert stats.stocks == 1
+    assert panel["stock_code"].nunique() == 1
+    assert stock_basic["ts_code"].tolist() == ["000001.SZ", "600000.SH"]
 
 
 def test_manifest_source_identity_does_not_depend_on_output_path(tmp_path) -> None:

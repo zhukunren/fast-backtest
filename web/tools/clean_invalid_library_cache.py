@@ -88,7 +88,7 @@ def clean_invalid_library_caches(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="清理 web 策略库中与当前配置不兼容的 cache 目录")
+    parser = argparse.ArgumentParser(description="清理 web 策略库中损坏或无法读取的 cache generation")
     parser.add_argument(
         "--name",
         dest="names",

@@ -6,12 +6,6 @@ from typing import Any
 
 import pandas as pd
 
-from data.tushare_client import (
-    create_tushare_client_from_factory,
-    redact_tushare_error,
-    resolve_required_tushare_token,
-)
-
 _BENCHMARK_NAME = "创业板指"
 _BENCHMARK_DISPLAY_CODE = "399006.SZ"
 _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
@@ -59,50 +53,6 @@ def _read_benchmark_daily(
         columns=["trade_date", "close"],
         cfg=cfg,
     )
-
-
-def _read_benchmark_daily_from_tushare(
-    symbol_code: str,
-    *,
-    start_date: str,
-    end_date: str,
-    cfg,
-    config_loader=None,
-) -> pd.DataFrame:
-    token = resolve_required_tushare_token(cfg=cfg, config_loader=config_loader)
-
-    try:
-        from tushare.pro.data_pro import pro_api
-    except Exception as exc:
-        raise RuntimeError(f"Tushare 导入失败: {exc}") from exc
-
-    pro = create_tushare_client_from_factory(pro_api, token)
-    try:
-        df = pro.index_daily(
-            ts_code=str(symbol_code),
-            start_date=start_date,
-            end_date=end_date,
-            fields="ts_code,trade_date,close",
-        )
-    except Exception as exc:
-        message = redact_tushare_error(exc, token=token)
-        raise RuntimeError(
-            f"Tushare index_daily 获取失败: symbol_code={symbol_code!r} err={message}"
-        ) from None
-
-    if df is None or df.empty:
-        raise FileNotFoundError(f"Tushare index_daily 返回为空: {symbol_code!r}")
-
-    out = df.copy()
-    if "trade_date" not in out.columns or "close" not in out.columns:
-        raise ValueError(f"Tushare index_daily 返回列不完整: {list(out.columns)}")
-    out["trade_date"] = pd.to_datetime(out["trade_date"], format="%Y%m%d", errors="coerce")
-    out["close"] = pd.to_numeric(out["close"], errors="coerce")
-    out = out.dropna(subset=["trade_date", "close"])
-    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    if out.empty:
-        raise ValueError(f"Tushare index_daily 清洗后为空: {symbol_code!r}")
-    return out.loc[:, ["trade_date", "close"]].copy()
 
 
 def _round_curve_values(values: Any) -> list[float]:
@@ -155,16 +105,7 @@ def build_benchmark_curves_from_net_value_payload(
                 cfg=cfg,
             )
         except Exception:
-            try:
-                candidate = _read_benchmark_daily_from_tushare(
-                    source_code,
-                    start_date=start_date,
-                    end_date=end_date,
-                    cfg=cfg,
-                    config_loader=config_loader,
-                )
-            except Exception:
-                continue
+            continue
         if candidate is None or candidate.empty:
             continue
         if "trade_date" not in candidate.columns or "close" not in candidate.columns:

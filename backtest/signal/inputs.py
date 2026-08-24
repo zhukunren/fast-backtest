@@ -16,7 +16,7 @@ def get_trade_days(
     calendar_cache=None,
 ) -> list[pd.Timestamp]:
     """
-    获取配置的 Tushare 交易日历（仅保留开市日）。
+    获取配置数据包中的本地交易日历（仅保留开市日）。
     """
     if cfg is None:
         raise DataValidationError("get_trade_days 需要显式传入 cfg。")

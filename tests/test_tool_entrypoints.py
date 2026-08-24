@@ -23,7 +23,7 @@ from core.exceptions import DataSourceError
 pytestmark = pytest.mark.unit
 
 
-def test_static_allocation_tool_requires_tushare_calendar_before_quote_loading(
+def test_static_allocation_tool_requires_local_calendar_before_quote_loading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import config
@@ -40,7 +40,7 @@ def test_static_allocation_tool_requires_tushare_calendar_before_quote_loading(
         ),
     )
 
-    with pytest.raises(DataSourceError, match="token 未配置"):
+    with pytest.raises(DataSourceError, match="trade_calendar\\.csv"):
         static_allocation_tool.run(
             SimpleNamespace(
                 weights='{"AAA.SH": 1.0}',

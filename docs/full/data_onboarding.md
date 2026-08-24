@@ -4,11 +4,10 @@ The full workspace supports three data modes.
 
 ## Local-Price Smoke
 
-Use this first after configuring a TuShare token. It requires no database or external price file, but
-curve execution still obtains the official trading calendar from TuShare:
+Use this first. It embeds prices, the stock catalog, and the trading calendar,
+so it requires no token, database, or external price file:
 
 ```powershell
-$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
 python tools\data_quality_audit.py --target offline-smoke --sample-size 200
 ```
@@ -33,8 +32,11 @@ source = parquet
 path = data/panel_cache/stock_daily.parquet
 ```
 
-运行时交易日历始终要求配置 TuShare token；不要在本地数据目录放置 `trade_calendar.csv`，也不要将
-价格 panel 的日期当作交易日历后备。
+The panel directory must also contain `stock_basic.csv` and
+`trade_calendar.csv`. Runtime never derives a calendar from panel dates. Set
+`LOCAL_DATA_DIR`/`SAMPLE_DATA_DIR` to replace the full local bundle, or use
+`STOCK_BASIC_PATH` and `TRADE_CALENDAR_PATH` for individual sidecars. Index and
+board timing use AkShare unless a deterministic local index fixture is available.
 
 Validate before running long jobs:
 
@@ -43,7 +45,7 @@ python tools\data_quality_audit.py --target local-source
 python tools\hotpath_smoke.py
 ```
 
-## MySQL and TuShare
+## Maintainer Build: MySQL and TuShare
 
 Use environment variables for secrets:
 
@@ -57,6 +59,11 @@ Build and verify the panel:
 ```powershell
 python tools\build_panel_parquet.py --verify
 ```
+
+This command fetches the normal-listing A-share catalog and open trading days
+from TuShare, reads prices from MySQL, and writes the panel plus both sidecars.
+Distributed users consume those local files and do not need the maintainer's
+token.
 
 Run a fixed slice check when real data is available:
 

@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_fresh_accel_chase_breakout.py",
+    "file": "strategy.py",
     "sha256": "61bd4c40066195571754c5faaf3b76d0b664484d8c33e12ef25517cffe43d249"
   },
   "profile": {

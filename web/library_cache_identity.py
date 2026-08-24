@@ -192,15 +192,34 @@ def _build_strategy_version_summary(
             "configured_window": cached_window,
         })
 
+    version_changed = bool(
+        cached_meta is not None
+        and (
+            (
+                source_signature
+                and isinstance(cached_source, dict)
+                and cached_source != source_signature
+            )
+            or (
+                cached_config_hash
+                and cached_config_hash != config_hash
+            )
+        )
+    )
+
     status = "untracked"
     status_label = "待回测"
     if source_signature:
         status = "current"
         status_label = "当前版本"
-    if str(cache_status or "").strip().lower() in {"valid", "failed"} and cached_meta is not None:
+    if (
+        str(cache_status or "").strip().lower() in {"valid", "failed"}
+        and cached_meta is not None
+        and not version_changed
+    ):
         status = "verified" if str(cache_status).strip().lower() == "valid" else "failed"
         status_label = "已验证" if status == "verified" else "运行失败"
-    elif cached_signature or cached_meta is not None:
+    elif version_changed or cached_signature or cached_meta is not None:
         status = "changed"
         status_label = "已变更"
 
@@ -374,17 +393,41 @@ def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
     if not isinstance(cached_meta, dict):
         return {"start_time": "", "end_time": ""}
 
+    # The cache generation is the historical result that the Web library
+    # displays.  Prefer the window recorded with that generation, but retain
+    # support for older metadata that predates cache_config/evaluation_identity.
+    candidates: list[Any] = []
+    evaluation = cached_meta.get("evaluation_identity")
+    if isinstance(evaluation, dict):
+        candidates.extend(
+            evaluation.get(key)
+            for key in ("effective_window", "configured_window")
+        )
     signature = cached_meta.get("cache_config")
-    if isinstance(signature, dict) and signature.get("schema") == 2:
-        for key in ("effective_window", "configured_window"):
-            window = signature.get(key)
-            if isinstance(window, dict):
-                start = _normalize_yyyymmdd_text(window.get("start_time"))
-                end = _normalize_yyyymmdd_text(window.get("end_time"))
-                if start or end:
-                    return {"start_time": start, "end_time": end}
+    if isinstance(signature, dict):
+        candidates.extend(
+            signature.get(key)
+            for key in ("effective_window", "configured_window")
+        )
+    candidates.extend(
+        cached_meta.get(key)
+        for key in ("effective_window", "configured_window", "evaluation_window", "backtest")
+    )
 
-    return {"start_time": "", "end_time": ""}
+    start = ""
+    end = ""
+    for window in candidates:
+        if not isinstance(window, dict):
+            continue
+        start = start or _normalize_yyyymmdd_text(
+            window.get("start_time") or window.get("start")
+        )
+        end = end or _normalize_yyyymmdd_text(
+            window.get("end_time") or window.get("end")
+        )
+        if start and end:
+            break
+    return {"start_time": start, "end_time": end}
 
 
 def _cache_signature_error(

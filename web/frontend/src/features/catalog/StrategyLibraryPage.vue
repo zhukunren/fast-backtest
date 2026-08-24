@@ -145,7 +145,10 @@ const riskLeaderMetric = computed(() => {
 const hasEvaluationSummary = computed(() => Boolean(
   catalog.value?.evaluation || items.value.some(hasEvaluationMetadata),
 ))
-const catalogEvaluation = computed(() => analyzeEvaluationComparability(items.value, catalog.value?.evaluation))
+const catalogEvaluation = computed(() => analyzeEvaluationComparability(
+  items.value.filter(item => catalogItemState(item) === 'ready'),
+  catalog.value?.evaluation,
+))
 const compareStatusText = computed(() => {
   const count = selectedCompareItems.value.length
   return count < 2
@@ -428,7 +431,7 @@ onBeforeUnmount(() => {
       <div class="overview-metric">
         <span>本次失败</span>
         <strong :class="statusCounts.failed ? 'metric-negative' : ''">{{ statusCounts.failed }}</strong>
-        <small>{{ statusCounts.stale }} 个结果已过期</small>
+        <small>{{ statusCounts.failed }} 个失败结果</small>
       </div>
       <div class="overview-metric">
         <span>评估口径</span>

@@ -9,28 +9,31 @@ from typing import Callable
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
+from core.exceptions import DataSourceError, DataValidationError
 
-from .local_source import _get_local_data_dir
-from .tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
+from .catalog_paths import prepared_bundle_guidance, resolve_stock_basic_path
 
 
 ConfigLoader = Callable[[], object]
 
 
-def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
-    if cfg is not None:
-        return cfg
-    if config_loader is not None:
-        return config_loader()
-    raise ConfigurationError("data.universe_utils 需要显式传入 cfg。")
-
-
 def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
-    if "ts_code" in data.columns and "stock_code" not in data.columns:
-        data.rename(columns={"ts_code": "stock_code"}, inplace=True)
-    if "name" in data.columns and "stock_name" not in data.columns:
-        data.rename(columns={"name": "stock_name"}, inplace=True)
+    columns = list(data.columns)
+    folded = {str(column).strip().casefold(): column for column in columns}
+    renames: dict[object, str] = {}
+    for target, aliases in (
+        ("stock_code", ("stock_code", "ts_code")),
+        ("stock_name", ("stock_name", "name")),
+    ):
+        if target in columns:
+            continue
+        for alias in aliases:
+            source = folded.get(alias)
+            if source is not None:
+                renames[source] = target
+                break
+    if renames:
+        data.rename(columns=renames, inplace=True)
     return data
 
 
@@ -45,7 +48,18 @@ def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFr
     missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
     if missing:
         raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing} file={path}")
-    return data
+    stock_codes = data["stock_code"].astype("string").str.strip().str.upper()
+    stock_names = data["stock_name"].astype("string").str.strip()
+    keep = stock_codes.notna() & stock_codes.ne("")
+    data = data.loc[keep].copy()
+    data["stock_code"] = stock_codes.loc[keep].astype(str)
+    data["stock_name"] = stock_names.loc[keep].fillna("").astype(str)
+    data = data.drop_duplicates(subset=["stock_code"], keep="last")
+    return data.sort_values(
+        "stock_code",
+        key=lambda series: series.str.casefold(),
+        kind="mergesort",
+    ).reset_index(drop=True)
 
 
 def _parse_select_time_boundary(value):
@@ -107,9 +121,14 @@ def _select_time_from_datetime_index(
 
 
 def _read_local_stock_basic(local_dir) -> pd.DataFrame:
-    path = local_dir / "stock_basic.csv"
+    return _read_stock_basic_path(local_dir / "stock_basic.csv")
+
+
+def _read_stock_basic_path(path) -> pd.DataFrame:
     if not path.exists():
-        raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}")
+        raise DataSourceError(
+            f"本地 stock_basic.csv 不存在: {path}。{prepared_bundle_guidance()}"
+        )
     return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
 
 
@@ -122,28 +141,6 @@ def _resolve_select_time_window(
     if start > end:
         raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
     return start, end
-
-
-def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
-    token = resolve_required_tushare_token(cfg=cfg)
-    pro = create_tushare_client(token)
-
-    try:
-        data = pro.stock_basic(
-            exchange="",
-            list_status="L",
-            fields="ts_code,symbol,name,area,industry,list_date",
-        )
-    except Exception as exc:
-        message = redact_tushare_error(exc, token=token)
-        raise DataSourceError(
-            f"Tushare stock_basic 获取失败: token=set err={message}"
-        ) from None
-
-    if cfg.performance.debug_stock_list:
-        print(data)
-
-    return _finalize_stock_basic_aliases(data)
 
 
 def _select_time_by_frame_structure(
@@ -164,14 +161,14 @@ def _select_time_by_frame_structure(
 
 def get_all_stocks(*, cfg, config_loader: ConfigLoader | None = None) -> pd.DataFrame:
     """
-    Get all A-share stocks from local source or Tushare.
+    Read the distributed A-share stock catalog from a local sidecar.
     """
-    local_dir = _get_local_data_dir()
-    if local_dir is not None:
-        return _read_local_stock_basic(local_dir)
-
-    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    return _read_tushare_stock_basic(cfg=cfg)
+    path = resolve_stock_basic_path(cfg=cfg, config_loader=config_loader)
+    data = _read_stock_basic_path(path)
+    performance = getattr(cfg, "performance", None) if cfg is not None else None
+    if bool(getattr(performance, "debug_stock_list", False)):
+        print(data)
+    return data
 
 
 def select_time(

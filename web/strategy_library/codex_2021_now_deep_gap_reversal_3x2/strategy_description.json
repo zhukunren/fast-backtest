@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py",
-    "sha256": "31cb5b09e5374ba399e595c4078e3583b0411758f2b83b7283aba228f6aed3a0"
+    "file": "strategy.py",
+    "sha256": "d9f48931603f6c84c9085c3f9cddfd37c144b68fc65c12a5e87ee17a1cef1218"
   },
   "profile": {
     "title": "深度缺口反转",

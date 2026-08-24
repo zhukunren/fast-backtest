@@ -1,5 +1,6 @@
 pandas>=2.1
 numpy>=1.24
+akshare>=1.18.63
 tqdm>=4.66
 joblib>=1.3
 numba>=0.59

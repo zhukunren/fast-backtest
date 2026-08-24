@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/bulk_0215_rsi_reclaim.py",
-    "sha256": "c318b7862495de1d4d1ce403df08e28214e5347b443f3abfe554cc69a09cfee9"
+    "file": "strategy.py",
+    "sha256": "d20a75556ea55966f302dde0aa94df4a67ea3f7030fefdcbd5808d2569473d26"
   },
   "profile": {
     "title": "RSI回踩修复",

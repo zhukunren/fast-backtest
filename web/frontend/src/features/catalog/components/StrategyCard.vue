@@ -40,7 +40,7 @@ const latestAttemptTitle = computed(() => {
 const statusLabel = computed(() => {
   if (props.running) return '回测中'
   const label = String(props.item.status_label || '').trim()
-  if (itemState.value === 'stale') return label && label !== '已完成' ? label : '结果已过期'
+  if (itemState.value === 'stale') return label && label !== '已完成' ? label : '缓存不可用'
   if (itemState.value === 'failed') return label && label !== '已完成' ? label : '回测失败'
   if (itemState.value === 'ready') return label && label !== '待回测' ? label : '已完成'
   if (label) return label

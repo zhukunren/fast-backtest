@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/builtin/codex_focus_medium_frontier_ge2.py",
-    "sha256": "49920e6c2972b9930670d7c0df55f30bce3809b6c8a021c42e7ddfd6050e5e5c"
+    "file": "strategy.py",
+    "sha256": "76323caf841e9eb9b8bd15831e20e897535201c0be78d56234f15834f7de657d"
   },
   "profile": {
     "title": "中频回撤受控反转",

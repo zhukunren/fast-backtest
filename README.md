@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 69 个活动策略模块：67 个完整市场 panel、1 个单股、1 个固定配置
+- 74 个可加载策略源码：72 个完整市场 panel、1 个单股、1 个固定配置；其中包含 27 个 Web 独立副本
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
@@ -28,7 +28,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 - 维护后台：策略上传、数据刷新、版本更新（仅限可信管理员）
 
 **数据与验证**
-- TuShare 交易日历（必需）+ MySQL/本地行情源
+- 本地股票列表和交易日历 + Parquet panel；运行时指数行情由 AkShare 提供
 - 不可变 panel 快照，带 SHA-256 完整性校验
 - 完整质量门禁：75%+ 覆盖率、类型检查、前端单测、零漏洞审计
 - 研究可复现性：冻结协议、审计轨迹、配对基准测试
@@ -48,19 +48,17 @@ python -m pip install -r requirements.txt
 
 ```powershell
 Copy-Item config\config.example.ini config\config.local.ini
-# 编辑 config.local.ini，至少配置 TuShare token
+# 按需调整 panel 路径、策略和回测区间
 ```
 
 **运行**
 
 ```powershell
-# 配置 TuShare token
-$env:TUSHARE_TOKEN = "your_token_here"
-
-# 本地价格离线冒烟测试
+# token-free 本地价格冒烟测试，不需要数据库或外部行情文件
 python tests\test_offline_smoke.py
 
-# CLI 回测
+# 真实回测前，确保 panel 目录同时包含：
+# stock_daily.parquet、stock_basic.csv、trade_calendar.csv
 python main.py
 
 # Web 应用（默认 http://127.0.0.1:5000）
@@ -206,6 +204,20 @@ python tools\full_quality_gate.py `
 - 零 npm 漏洞
 
 ## Panel 数据管理
+
+**构建可分发数据包（维护者）**
+
+`build_panel_parquet.py` 使用 TuShare 和 MySQL，只在维护环境运行；它会在 panel 旁边写出
+`stock_basic.csv` 与 `trade_calendar.csv`。分发给运行用户时，三个文件与 manifest 一起提供，
+用户端不需要 TuShare token：
+
+```powershell
+$env:TUSHARE_TOKEN = "..."
+$env:MYSQL_PASSWORD = "..."
+python tools\build_panel_parquet.py --verify
+```
+
+运行时路径覆盖顺序和指数 AkShare 网络前置条件见 [`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
 
 **冻结快照**
 
@@ -404,7 +416,8 @@ stamp_duty_rate = 0.0005
 slippage_bps = 5
 ```
 
-环境变量优先级更高：`TUSHARE_TOKEN`、`WEB_ADMIN_TOKEN`、`WEB_SERVE_MODE` 等
+环境变量优先级更高：运行时常用 `LOCAL_DATA_DIR`、`TRADE_CALENDAR_PATH`、`WEB_ADMIN_TOKEN`、
+`WEB_SERVE_MODE`；`TUSHARE_TOKEN` 仅供数据维护工具使用。
 
 ## 本地存储
 
@@ -450,7 +463,8 @@ python tools\output_gc.py logs --retention-days 30
 - Python 3.11+
 - Pandas、NumPy、SQLAlchemy
 - Flask、Waitress
-- TuShare SDK（交易日历必需）
+- AkShare（运行时指数行情，无需 token）
+- 本地 `stock_basic.csv` 和 `trade_calendar.csv`（默认与 panel 同目录）
 
 **开发**
 - Pytest、Mypy
@@ -458,7 +472,7 @@ python tools\output_gc.py logs --retention-days 30
 - npm（Vue 3、TypeScript、Vite）
 
 **可选**
-- MySQL（历史行情数据）
+- TuShare token + MySQL（维护者运行 `tools/build_panel_parquet.py` 构建可分发数据包）
 - Git（版本控制、工作树隔离）
 
 完整依赖见 `requirements.txt` 和 `constraints-ci.txt`

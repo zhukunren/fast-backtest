@@ -16,7 +16,6 @@ from web.library_catalog import invalidate_library_catalog_cache, list_library
 from web.library_metadata import (
     BacktestWindowError,
     LIBRARY_ROOT,
-    _is_local_strategy_module,
     _normalize_yyyymmdd_text,
     _parse_strategy_config,
     _strategy_config_parse_error,
@@ -324,8 +323,7 @@ def _run_single(
         result["error"] = _record_failure(
             status="config_failed",
             error=(
-                "config.ini strategy.module must point to a local strategy file or "
-                "a repository strategy_library.* module"
+                "config.ini strategy.module must point to a local strategy file"
             ),
         )
         apply_duration(result, started_at=started_at)
@@ -351,12 +349,7 @@ def _run_single(
                 date_overrides=date_overrides,
             )
         runtime_cfg = dict(strat_cfg)
-        # Uploaded Web-only strategies are loaded by path.  Managed strategies
-        # retain their dotted canonical module so execution, cache metadata,
-        # and source identity all refer to the same repository owner.
-        runtime_cfg["strategy.module"] = (
-            str(source_path) if _is_local_strategy_module(module) else module
-        )
+        runtime_cfg["strategy.module"] = str(source_path)
         # Execute the exact window validated during preflight.  Without this
         # explicit override a clipped configured end date was only recorded in
         # metadata while the engine still ran the original window.

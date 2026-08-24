@@ -1,19 +1,33 @@
 # JSHS 可执行改进计划
 
-Status: PROPOSED_FOR_REVIEW  
+Status: PARTIALLY_IMPLEMENTED
 Created: 2026-08-24  
 Core timebox: 4 weeks, at most 17 engineering days  
 Core staffing: 1 engineer, 0.5 maintainer day per week, 2 first-time-user review sessions  
 Execution scope: complete V1 workspace only
 
-本计划是当前目录中唯一推荐执行的改进入口。它不修改
+本计划是当前目录中唯一推荐执行的改进入口。原提案不修改
 `docs/handbook.md`、`docs/architecture/CURRENT_ARCHITECTURE.md`、
 `docs/PRODUCT_BOUNDARY.md`、`strategies/API.md` 或 `config/change-impact.json`
 定义的现行合同。发生冲突时，以这些权威合同和机器验证规则为准。
 
+### 2026-08-24 已批准的范围扩展
+
+用户在评审后明确批准了一个分发架构切片，因此该切片不再受原提案“运行时合同不变”的限制：
+
+- 27 个 Web 策略目录各自拥有独立 `config.ini` 和 `strategy.py`，不再引用根
+  `strategy_library.*` module。
+- 维护端 `tools/build_panel_parquet.py` 继续使用 TuShare token 获取正常上市 A 股列表和开放交易日，
+  从 MySQL 构建 panel，并把 `stock_basic.csv`、`trade_calendar.csv` 写到 panel 同目录。
+- curve/assess 运行时只读取本地股票列表和交易日历，不导入或调用 TuShare；缺少 sidecar 时 fail closed。
+- 指数择时和基准行情改由 AkShare 获取；因此用户端无需 token，但需要网络或本地指数 fixture。
+
+该切片的代码和文档已实现；首次使用者观察测试、required CI 和正式发布证据仍按后续阶段执行，不能
+因本地测试通过而标为整个四周计划完成。engine、交易时点、成本、TopN、schema 和净值语义未改变。
+
 ## 1. 目标
 
-本轮只解决三个已经存在、且可以低风险验证的问题：
+本轮解决四个已经存在、且可以验证的问题：
 
 1. 首次使用者虽然能在根 `README.md` 找到快速开始，但需要复制一份较长的完整配置示例，
    不容易区分“验证安装”“使用本地价格 fixture”“运行真实 panel”三种前置条件。
@@ -21,15 +35,21 @@ Execution scope: complete V1 workspace only
    仍需用真实用户任务验证入口是否足够清楚；工具总数本身不是本轮优化指标。
 3. `tools/verify_changed.py` 已能按变更面规划最小充分验证，但需要以固定路径样例和首次使用者反馈
    验证输出是否清楚，再决定是否修改实现。
+4. 分发用户不应持有维护者的 TuShare token；股票列表和交易日历应与 panel 一起本地化，指数行情
+   使用无需 token 的 AkShare，Web 策略则应由各自目录独立拥有配置与源码。
 
 ### 成功标准
 
 核心计划完成时必须同时满足：
 
-- 两名未参与实现的使用者，在依赖已安装且已提供有效 TuShare token 的前提下，仅依赖文档，
+- 两名未参与实现的使用者，在依赖已安装且没有 TuShare token 的前提下，仅依赖文档，
   均能在 15 分钟内完成本地价格 fixture smoke；测试过程记录开始时间、完成时间和阻塞点。
 - 文档明确区分无数据库 smoke、真实 panel 回测和 Web 启动所需的不同前置条件，不把
-  “offline”表述为不需要 TuShare 交易日历。
+  token-free 表述为完全断网运行；需要指数行情时明确说明 AkShare 网络依赖。
+- 数据包包含 panel、`stock_basic.csv` 和 `trade_calendar.csv`；清空 `TUSHARE_TOKEN`/`TS_TOKEN` 后，
+  runtime 测试证明股票池和日历不会调用 TuShare，AkShare 指数读取可独立工作。
+- 27 个 checked-in Web 目录均声明 `module = strategy.py`，描述 SHA-256 与目录源码一致，迁移前后
+  features/signals 等价。
 - 快速开始使用不超过 20 行非注释本地覆盖配置；凭据只通过环境变量提供，示例不复制未修改的默认项。
 - `backtest`、`validate`、`capabilities`、`fields`、`scaffold`、`check` 六个
   `tools/codex_strategy.py` canonical 命令和输出合同保持不变。
@@ -115,7 +135,8 @@ PR type: docs + configuration example
    `TUSHARE_TOKEN`、`TS_TOKEN`、`MYSQL_PASSWORD` 不写入文件。
 4. 添加配置等价性测试：在清空相关环境变量后，最小 override 与同场景完整 override
    生成相同的相关 `AppConfig` 字段；测试必须覆盖执行时点和 engine 未改变。
-5. 统一 README、公共发行文档和 handbook 中对 offline smoke、TuShare 日历、panel 下载的表述。
+5. 统一 README、公共发行文档和 handbook 中对 token-free smoke、本地 sidecar、AkShare 和 panel
+   数据包的表述。
 6. 示例只描述稳定状态、退出码和产物位置，不写固定收益率或固定性能数字。
 
 验证：
@@ -125,12 +146,13 @@ python tools/verify_changed.py
 python tools/verify_changed.py --execute
 ```
 
-配置路径会按 `config/change-impact.json` 追加配置合同和 offline smoke。若本机缺少有效 TuShare token，
-该 smoke 必须记录为未完成的环境阻塞，不能改配置或跳过日历合同来“修绿”；required CI 仍必须通过。
+配置路径会按 `config/change-impact.json` 追加配置合同和 offline smoke。该 smoke 必须在清空
+`TUSHARE_TOKEN`/`TS_TOKEN` 后完成；若需要真实指数而网络不可用，应记录为 AkShare 网络环境阻塞，
+不能回退到 TuShare 或伪造通过。required CI 仍必须通过。
 
 退出条件：
 
-- 两名首次使用者都能说明何时需要 token、panel 和数据库。
+- 两名首次使用者都能说明维护端何时需要 token/MySQL，以及运行端何时需要三文件数据包和 AkShare。
 - 两名使用者均在 15 分钟内完成本地价格 smoke。
 - 最小 override 测试证明 engine、执行时点、成本和交易约束未漂移。
 - docs、config 和 public-release 相关链接/卫生测试通过。
@@ -169,11 +191,11 @@ Timebox: at most 5 engineering days
 Start condition: Phase 0 报告证明现有输出无法直接定位 rule、gate、阻塞或 authority doc  
 PR type: governance
 
-2026-08-24 已确认一个进入条件：默认工作树发现会收到 Git 对未跟踪中文路径的 C 风格转义，
-当前收集逻辑未还原该路径，因此把 `docs/claude改进计划/**` 误判为 unknown；显式 `--paths`
-可以正确命中 documentation rule。Phase 3 应先增加非 ASCII tracked/untracked/staged 路径测试，
-再修复 Git 输出采集，不依赖维护者本机的 `core.quotepath` 配置。修复合并前，本目录使用显式
-`--paths` 做定向文档规划，但全工作树 unknown 状态仍按 fail-closed 处理。
+2026-08-24 已确认并修复一个进入条件：默认工作树会收到 Git 对中文路径的 C 风格转义，
+旧收集逻辑未还原该路径，因此把 `docs/claude改进计划/**` 误判为 unknown。当前
+`tools/verify_changed.py` 强制使用稳定的 Git quoted path 形式并解码 UTF-8 八进制转义，
+`tests/test_verify_changed.py` 已覆盖该行为；显式 `--paths` 与默认工作树收集都能命中
+documentation rule。Phase 3 剩余项仍是重复耗时记录和完整 required CI，不得以本地定向测试替代。
 
 任务：
 
@@ -273,7 +295,8 @@ AST/静态检查和人工 review 只能作为纵深防御，不能替代上述�
 | 文档与实现再次分叉 | docs contract、用户测试 | 从实现和 authority docs 修正文档，不增加另一份解释 |
 | 最小配置意外改变语义 | `AppConfig` 等价性测试 | 恢复字段或默认值；不放宽 config validator |
 | 为减少工具数量引入第二套入口 | authoring gate、review | 删除新 wrapper，回到现有 canonical 入口 |
-| 缺少 TuShare token 导致 smoke 无法执行 | baseline 环境记录 | 标记环境阻塞并在有凭据环境完成；不伪造离线日历 |
+| 分发用户仍被隐式要求 TuShare token | 清空 token 的 smoke、导入审计 | runtime fail closed 到本地 sidecar；不恢复在线 TuShare fallback |
+| AkShare 网络不可用导致指数策略失败 | 实际指数读取、错误日志 | 明确网络前置条件或提供本地指数 fixture；不静默换数据源 |
 | 治理工具修改削弱 required gate | route tests、full quick、CI | 恢复原 gate 集并修复兼容性 |
 | 四周内工作膨胀 | 每阶段 start condition | 跳过无证据支持的阶段，延后项独立立项 |
 
@@ -289,5 +312,6 @@ AST/静态检查和人工 review 只能作为纵深防御，不能替代上述�
 - PR 描述记录命令、返回码、未运行项、环境前置条件和回退方式。
 - required CI 通过；本地 quick/perf 诊断不冒充正式性能或发布证据。
 
-本计划的回退单位是独立 PR。由于核心计划不修改运行时语义，回退不需要额外 Git tag、归档包或
-全仓删除脚本；正常 Git revert 和现有 CI 证据足以恢复前一状态。
+本计划的回退单位是独立 PR。engine 与交易语义没有变化；已批准的数据源切片需要把 runtime reader、
+builder sidecar、Web 目录所有权、依赖和文档作为同一回退单元。正常 Git revert 和现有 CI 证据足以
+恢复前一状态，不需要全仓删除脚本。

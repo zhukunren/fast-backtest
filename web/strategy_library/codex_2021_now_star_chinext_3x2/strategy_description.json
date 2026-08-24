@@ -5,8 +5,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_star_chinext_3x2.py",
-    "sha256": "518228854dbc9c405d3a918f6eaa819bebe9043593151d8e6263392bde0ca5c6"
+    "file": "strategy.py",
+    "sha256": "8be2177d0ad13293f370550f890085db834122fe87d2305b93e226c68898f294"
   },
   "profile": {
     "title": "科创创业板接受度",

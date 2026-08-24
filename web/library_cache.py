@@ -13,14 +13,11 @@ from web.cache_generation import (
     web_cache_latest_attempt_pointer_path,
 )
 from web.library_cache_identity import (
-    _cache_signature_error,
-    _cache_signature_matches_config,
-    _cached_meta_matches_module,
     _cached_meta_window,
+    _cached_meta_matches_module,
 )
 from web.library_metadata import (
     LIBRARY_ROOT,
-    _parse_strategy_config,
     _strategy_config_parse_error,
 )
 
@@ -210,7 +207,6 @@ def _diagnose_library_cache(
         })
         return base
 
-    strat_cfg = _parse_strategy_config(cfg_path)
     cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
     window = _cached_meta_window(cached_meta)
     base["cache_actual_start_time"] = window["start_time"]
@@ -230,13 +226,6 @@ def _diagnose_library_cache(
         base.update({
             "cache_status": "invalid",
             "cache_reason": "缺少 meta.json",
-        })
-        return base
-
-    if not _cache_signature_matches_config(cached_meta, strat_cfg, directory=directory):
-        base.update({
-            "cache_status": "invalid",
-            "cache_reason": _cache_signature_error(cached_meta, strat_cfg, directory=directory),
         })
         return base
 
@@ -273,15 +262,10 @@ def _cache_current_for_config(
     cfg_path = directory / "config.ini"
     if not cfg_path.is_file():
         return False
-    strat_cfg = _parse_strategy_config(cfg_path)
-    expected_module = strat_cfg.get("strategy.module", "")
-    cached_meta = _read_cached_meta(
-        name,
-        expected_module=expected_module,
-        snapshot=snapshot,
-    )
+    # A current generation is a historical Web result.  Its usability is
+    # determined by generation/artifact validation and run status, not by
+    # whether today's strategy source or config still matches the run.
+    cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
     if cached_meta is None:
-        return False
-    if not _cache_signature_matches_config(cached_meta, strat_cfg, directory=directory):
         return False
     return _cached_status(cached_meta) not in {"failed", "config_failed", "error"}

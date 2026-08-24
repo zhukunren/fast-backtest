@@ -35,20 +35,19 @@ manifest 必须将该工件声明为本文实际评价的 V1 运行时与论文�
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$env:TUSHARE_TOKEN = "..."
 python -B tools/paper_experiments/audit_research_snapshot.py
 python -B -m pytest tests/test_paper_experiments.py -q -p no:cacheprovider
 python -B tests/test_offline_smoke.py
 python -B tools/paper_experiments/audit_research_snapshot.py
 ```
 
-第二次 manifest 审计不可省略：它用于确认测试没有留下字节码、pytest 缓存、被修改的证据或未列入 manifest 的文件。release 中的 `.github/workflows/research-snapshot-offline.yml` 在 GitHub Actions 上执行相同的无缓存测试和审计边界，不缓存依赖或测试结果，并使用已配置的 `TUSHARE_TOKEN` secret。
+第二次 manifest 审计不可省略：它用于确认测试没有留下字节码、pytest 缓存、被修改的证据或未列入 manifest 的文件。由 2026-08-24 运行时修订构建的快照已包含本地价格、股票列表和交易日历 fixture；其中的 `.github/workflows/research-snapshot-offline.yml` 在 GitHub Actions 上执行相同的无缓存测试和审计边界，不缓存依赖或测试结果，也不使用行情 secret。更早的不可变归档仍以归档内部的 `REPRODUCING.md` 为准。
 
-此处的“本地行情验证”不是完全离线或无需账户运行：smoke 需要已配置的 TuShare 交易日历访问，但不需要外部市场数据文件。预期结果为：
+此处的本地行情 smoke 不需要 token、行情账户或外部市场数据文件；依赖安装完成后不调用在线行情。预期结果为：
 
 - 两次快照审计均报告 `ok` 且无失败；
 - 全部聚焦论文实验测试通过；
-- 在具有配置好的 TuShare 日历访问、但没有外部行情文件时，本地行情 smoke 完成；以及
+- 在没有 token、行情账户和外部行情文件时，本地行情 smoke 完成；以及
 - checkout 与 `snapshot_manifest.json` 逐字节一致。
 
 ## 阶段 3：重新审计保留的工作流证据

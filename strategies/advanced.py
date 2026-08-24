@@ -23,7 +23,6 @@ _DEFAULT_INDEX_TIMING_COLUMNS = (
     "trade_date",
     "close",
     "volume",
-    "amount",
     "high",
     "low",
     "open",

@@ -37,20 +37,19 @@ Install the dependencies declared by the release in an isolated environment. Fro
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$env:TUSHARE_TOKEN = "..."
 python -B tools/paper_experiments/audit_research_snapshot.py
 python -B -m pytest tests/test_paper_experiments.py -q -p no:cacheprovider
 python -B tests/test_offline_smoke.py
 python -B tools/paper_experiments/audit_research_snapshot.py
 ```
 
-The second manifest audit is required: it confirms that the tests did not leave bytecode, pytest caches, modified evidence, or unmanifested files. The release-provided `.github/workflows/research-snapshot-offline.yml` runs the same cache-disabled test and audit boundary on GitHub Actions without dependency or test-result caching, with its configured `TUSHARE_TOKEN` secret.
+The second manifest audit is required: it confirms that the tests did not leave bytecode, pytest caches, modified evidence, or unmanifested files. Snapshots built from the 24 August 2026 runtime revision include local price, stock-catalog, and trading-calendar fixtures. Their release-provided `.github/workflows/research-snapshot-offline.yml` runs the same cache-disabled test and audit boundary on GitHub Actions without dependency or test-result caching and without a market-data secret. Earlier immutable archives remain governed by the `REPRODUCING.md` stored inside those archives.
 
 Expected outcome:
 
 - both snapshot audits report `ok` with no failures;
 - every focused paper-experiment test passes;
-- the local-price smoke completes with configured TuShare calendar access and without an external market-data file; and
+- the local-price smoke completes without a token, account, or external market-data file; and
 - the checkout remains byte-for-byte consistent with `snapshot_manifest.json`.
 
 ## Stage 3: re-audit retained workflow evidence

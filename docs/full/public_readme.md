@@ -65,7 +65,9 @@ python -m pip install -r requirements.txt
 Copy-Item config\config.example.ini config\config.local.ini
 ```
 
-Extract the Panel into `data/panel_cache/` and verify its manifest hash:
+Extract the complete bundle into `data/panel_cache/`. It must contain
+`stock_daily.parquet`, `stock_basic.csv`, and `trade_calendar.csv`; then verify
+the manifest hash:
 
 ```powershell
 python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
@@ -81,7 +83,10 @@ Set-Location ..\..
 python -m web
 ```
 
-Open `http://127.0.0.1:5000`. Full portfolio backtests and trade-quality evaluations currently require a configured trading-calendar provider; TuShare is the default. Users remain responsible for data licensing.
+Open `http://127.0.0.1:5000`. Full portfolio backtests and trade-quality
+evaluations read the stock catalog and trading calendar from the bundle and do
+not need a TuShare token. Index/board timing and benchmark curves use AkShare online.
+Users remain responsible for data licensing.
 
 ## Boundary
 

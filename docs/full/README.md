@@ -15,7 +15,7 @@ The workspace provides:
 - `app`, `backtest`, `core`, `data`, `trading`, and `runtime_lifecycle`
 - `strategy_library/builtin`, `strategy_library/custom`,
   `strategy_library/validated`, and explicit generated-strategy experiments
-- MySQL, TuShare, local CSV, and Parquet panel adapters
+- local catalog/calendar, AkShare index, MySQL builder, and Parquet panel adapters
 - multi-strategy backtests and performance tools under `tools/`
 
 ## Setup
@@ -47,7 +47,8 @@ Keep `config/config.ini` as the repository default. Put local overrides in
 Copy-Item config\config.example.ini config\config.local.ini
 ```
 
-Provide credentials through environment variables, not committed files:
+Maintainers who rebuild market data provide credentials through environment
+variables, not committed files; normal runtime users do not need them:
 
 ```powershell
 $env:MYSQL_PASSWORD = "..."
@@ -60,14 +61,17 @@ explicit selection.
 
 ## First Run
 
-All curve/assess runs, including the local-price smoke, require a configured TuShare token for the
-official execution calendar. The fixture avoids a database and external price file only:
+The local-price smoke embeds prices, a stock catalog, and a trading calendar, so
+it needs neither a token nor a database:
 
 ```powershell
-$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
-python main.py
 ```
+
+Before `python main.py`, install a prepared bundle containing
+`stock_daily.parquet`, `stock_basic.csv`, and `trade_calendar.csv` in the same
+directory (or set the documented path overrides). Index and board timing use AkShare
+when no local index fixture is present.
 
 Then run the Web strategy library:
 

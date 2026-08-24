@@ -24,36 +24,38 @@ npm run build
 cd ..\..
 ```
 
-Configure TuShare, then run the local-price curve smoke first:
+Run the token-free local-price curve smoke first:
 
 ```powershell
-$env:TUSHARE_TOKEN = "..."
 python tests\test_offline_smoke.py
-python main.py
-python -m web
 ```
 
 The Web service defaults to `http://127.0.0.1:5000`. The local fixture uses
-synthetic price data and does not require a database, but curve/assess execution
-still requires a configured TuShare calendar token.
+synthetic prices plus a local stock catalog and trading calendar; it requires
+neither a database nor a token. Install a prepared data bundle before running
+`python main.py` or Web backtests.
 
 ## Market data
 
-Users may provide a local Parquet panel, MySQL data, or TuShare-compatible data.
+Runtime users provide a local Parquet bundle containing `stock_daily.parquet`,
+`stock_basic.csv`, and `trade_calendar.csv` in one directory.
 The required daily columns are `trade_date`, `stock_code`, `open`, `high`,
 `low`, `close`, and `volume`. Real or vendor data is not included in this
 repository; users are responsible for their provider agreement and schema.
 
-Keep credentials outside Git:
+Maintainers may use MySQL prices and a TuShare token to build that bundle with
+`python tools/build_panel_parquet.py --verify`. Keep those credentials outside Git:
 
 ```powershell
 $env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
 ```
 
-The Python data adapter uses the official TuShare service through the SDK.
-Never publish a working personal token in source, examples, fixtures, logs, or
-release artifacts.
+Runtime stock selection and execution dates use the distributed sidecars;
+runtime index/board timing and benchmark curves use AkShare without a token. This is
+token-free, but index consumers still require network access unless a local
+index fixture is provided. Never publish a maintainer token in source,
+examples, fixtures, logs, or release artifacts.
 
 ## Web security
 

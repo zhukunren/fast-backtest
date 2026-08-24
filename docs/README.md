@@ -6,8 +6,8 @@ Last verified: 2026-08-24
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
 
-当前公共发行面只有完整 V1 工作区；独立 alpha 公共包已退役，Web catalog 只读取 canonical
-策略源码和外部 LLM 描述，不保留第二套语义实现。
+当前公共发行面只有完整 V1 工作区；独立 alpha 公共包已退役。每个 Web catalog 目录独立拥有
+`config.ini`、`strategy.py` 和与源码哈希绑定的 LLM 描述。
 
 ## 权威层级
 
@@ -29,17 +29,16 @@ Last verified: 2026-08-24
 - `docs/paper_llm_agent_strategy_engine_draft.md` - Codex 驱动纯规则策略搜索与回测系统的 SoftwareX 中文初稿；已填写 22 轮首次达标轨迹、三次最终重放、合同基准、内部等价性能和真实命令扩展结果。
 - `docs/paper_submission/README.md` - SoftwareX 英文主稿、补充材料、22 轮纵向轨迹、无任务级上限的六任务 28 候选活动、六次 2024-2025 封存失败、双重审计、排除实验、敏感性与重放证据、投稿图和 Word 稿入口；三位作者顺序、共同一作、单位、邮箱、通讯地址、ORCID、CRediT、无利益冲突声明、公开 release 和真实归档 DOI 均已记录，597 文件候选已通过两轮清单审计、27 项专项测试、离线 smoke 和轨迹复算；2026-08-17 的 SoftwareX/Elsevier 政策与本地字段渲染核验已记录，仍需 Editorial Manager 转换检查。
 - `docs/paper_submission/research_snapshot_release.md` - 论文所评估 V1 软件的公开研究快照边界、候选构建、快照内测试、22 候选轨迹及六任务开放式活动复算命令，并记录 2026-08-17 的 597 文件最终候选验证结果、GitHub release `softwarex-v1.0.0` 和 Zenodo DOI `10.5281/zenodo.21979118`；同时记录官方 SoftwareX 模板哈希和投稿包政策核验。
-- `docs/paper_submission/independent_reproduction_protocol.md` - 独立第三方分阶段复现协议：先审计不可变 release，再在配置 TuShare 日历访问但无外部行情文件的条件下做禁用缓存的本地行情检查和 162 样本合同基准，最后由有授权数据的复现者重放冻结策略；明确不把已知封存结果包装成新的封存验证。
+- `docs/paper_submission/independent_reproduction_protocol.md` - 独立第三方分阶段复现协议：先审计不可变 release，再以快照内置价格、股票列表和交易日历做禁用缓存的 token-free 检查及 162 样本合同基准，最后由有授权数据的复现者重放冻结策略；明确不把已知封存结果包装成新的封存验证。
 - `docs/chinese_journal_submission/README.md` - 不绑定具体刊物模板的中文期刊备选投稿包；定位为 Codex 辅助规则策略开发的专用迭代工程系统，包含中英文摘要、六任务 28 候选与六次封存结果、162 样本窄基线、中文独立第三方复现协议、经逐页审计的 A4 Word 主稿、7 张表、4 幅正文中文图、完整 V1 快照边界和投稿前信息清单。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
   稳定 panel identity、immutable snapshot/current、分层 hash 校验、OHLCV 审计策略、Web 可配置线程、
-  同机 SQLite 协调边界与 Web catalog 直引 canonical 策略源码合同。
+  同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
   外部进程/容器隔离等剩余风险。
-- `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PROPOSED_FOR_REVIEW` 的四周
-  V1 保守改进计划；只改善上手、配置覆盖示例和验证反馈，不删除 V2/V3、不重命名 engine，
-  也不覆盖当前运行、验证或安全合同。
+- `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PARTIALLY_IMPLEMENTED` 的四周
+  V1 改进计划；记录已批准的 token-free 分发切片、独立 Web 策略所有权，以及仍待执行的首次用户测试。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
   `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
   门禁已落地，原冻结 panel 当前不能从 Git 恢复，独立 clean-worktree 正式配对 A/B 仍待完成。
@@ -62,10 +61,11 @@ python tools/benchmark_v1_panel_native.py verify-inputs
 完整 `full_quality_gate`、覆盖率、类型和前端构建默认由 `.github/workflows/full-ci.yml` 在 push/PR 中运行；
 发布候选的 `full` / TopN / D4 协议仍按 `docs/handbook.md` 执行。
 
-运行时交易日历只使用配置的 TuShare client；`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 只可提供本地行情和
-股票池 fixture，不能绕过交易日历凭据。所谓 offline smoke 只自带价格 fixture，curve/assess 运行仍需要
-有效的 TuShare 日历访问。client 直接使用官方 TuShare SDK，endpoint 由 SDK 管理；token 优先读取非空
-`TUSHARE_TOKEN`/`TS_TOKEN`，配置文件中的 token 仅作兜底。
+curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取股票池与执行日历，默认位置是
+`panel.path` 所在目录（单文件取父目录，分区目录取目录自身）。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 可覆盖整个本地数据目录，
+`STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 可分别覆盖 sidecar。指数行情在没有本地测试 fixture 时由
+AkShare 在线读取（包括板块指数），因此 token-free 不等于完全断网。TuShare token 只在维护环境运行
+`python tools/build_panel_parquet.py` 或数据更新工具时需要。
 
 执行时点默认是收盘后信号、次日开盘买入；科创板/创业板股票池可显式开启盘后固定价格卖出假设，
 具体约束和回测局限见 `docs/handbook.md`。
@@ -111,7 +111,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `tools/INDEX.md` - 101 个 Python 工具入口与内部模块的全量分类索引；详细命令见 `tools/README.md`。
 - `tools/manage_panel_snapshots.py` - panel snapshot 的 `freeze`、`inspect`、`activate`；普通回测只
   使用 manifest/READY 身份，不重复扫描整个 panel。
-- `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、数据更新和 GitHub 更新运维。
+- `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、缓存/策略对比口径、数据更新和 GitHub 更新运维。
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
 - `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor grouped panel batch 路径、专家
   full-panel 路径、按需能力和严格输出合同。

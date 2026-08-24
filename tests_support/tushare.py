@@ -6,30 +6,32 @@ import pandas as pd
 
 
 def stub_tushare_trade_calendar(monkeypatch, trade_days: Iterable[object]) -> None:
-    """Install an explicit in-process TuShare calendar double for a test."""
+    """Install an in-process local-calendar double for legacy test callers.
+
+    The helper name is retained so older tests do not need a coordinated rename.
+    Runtime code no longer creates a TuShare client for calendar reads, so the
+    double replaces the module's cached local-calendar loader instead.
+    """
     import data.trade_calendar as trade_calendar
 
     days = pd.DatetimeIndex(pd.to_datetime(list(trade_days), errors="raise")).normalize()
     days = days.drop_duplicates().sort_values()
 
-    class _Client:
-        def trade_cal(
-            self,
-            *,
-            exchange: str,
-            start_date: str,
-            end_date: str,
-            is_open: str,
-        ) -> pd.DataFrame:
-            del exchange
-            if is_open != "1":
-                raise AssertionError(f"expected open-day query, got is_open={is_open!r}")
-            start = pd.to_datetime(start_date, format="%Y%m%d", errors="raise").normalize()
-            end = pd.to_datetime(end_date, format="%Y%m%d", errors="raise").normalize()
-            selected = days[(days >= start) & (days <= end)]
-            return pd.DataFrame({"cal_date": selected.strftime("%Y%m%d")})
+    def _cached_days(
+        cal_start: str,
+        cal_end: str,
+        exchange: str,
+        calendar_path,
+        *,
+        cache=None,
+    ) -> tuple[pd.Timestamp, ...]:
+        del exchange, calendar_path, cache
+        start = pd.to_datetime(cal_start, format="%Y%m%d", errors="raise").normalize()
+        end = pd.to_datetime(cal_end, format="%Y%m%d", errors="raise").normalize()
+        selected = days[(days >= start) & (days <= end)]
+        return tuple(selected.tolist())
 
-    monkeypatch.setattr(trade_calendar, "create_tushare_client", lambda token: _Client())
+    monkeypatch.setattr(trade_calendar, "_cached_trade_days", _cached_days)
 
 
 __all__ = ["stub_tushare_trade_calendar"]

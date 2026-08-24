@@ -100,6 +100,7 @@ WEB_EXCLUDES = (
 
 PUBLIC_WEB_STRATEGY_FILES = {
     "web/strategy_library/public_offline_smoke/config.ini",
+    "web/strategy_library/public_offline_smoke/strategy.py",
     "web/strategy_library/public_offline_smoke/strategy_description.json",
 }
 
@@ -381,16 +382,18 @@ def _write_public_config(target: Path, failures: list[str]) -> None:
 
 
 def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
-    """Expose the public smoke strategy through its canonical module only."""
+    """Create an independently owned Web copy of the public smoke strategy."""
     source = target / "strategy_library" / "builtin" / "offline_smoke.py"
     destination = target / "web" / "strategy_library" / "public_offline_smoke"
     if not source.is_file():
         failures.append("cannot create Web public strategy without builtin/offline_smoke.py")
         return
     destination.mkdir(parents=True, exist_ok=True)
+    strategy_path = destination / "strategy.py"
+    strategy_path.write_bytes(source.read_bytes())
     (destination / "config.ini").write_text(
         "[strategy]\n"
-        "module = strategy_library.builtin.offline_smoke\n\n"
+        "module = strategy.py\n\n"
         "[backtest]\n"
         "start_time = 20240101\n"
         "end_time = 20241231\n"
@@ -404,8 +407,8 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
         "schema_version": 2,
         "authoring": {"method": "llm_source_review", "language": "zh-CN"},
         "source": {
-            "file": "strategy_library/builtin/offline_smoke.py",
-            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "file": "strategy.py",
+            "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest(),
         },
         "profile": {
             "title": "离线冒烟策略",

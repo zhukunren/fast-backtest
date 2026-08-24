@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_post_burst_flag_reclaim_3x2.py",
+    "file": "strategy.py",
     "sha256": "cfbdaa7ed5222373cb7afcd4a36d4a517e32021df536f083dd857f39774328eb"
   },
   "profile": {
