@@ -35,6 +35,7 @@ import {
 } from '../../api/library'
 import DetailHoldingsSection from './components/DetailHoldingsSection.vue'
 import DetailLedgerSection from './components/DetailLedgerSection.vue'
+import DetailMetricsDashboard from './components/DetailMetricsDashboard.vue'
 import DetailOverviewSection from './components/DetailOverviewSection.vue'
 import DetailPerformanceSection from './components/DetailPerformanceSection.vue'
 import DetailReviewSection from './components/DetailReviewSection.vue'
@@ -3227,6 +3228,18 @@ provide(
               </span>
             </div>
           </section>
+
+          <DetailMetricsDashboard
+            :cumulative-return="fullMetricSnapshot.cum_return"
+            :annual-return="fullMetricSnapshot.ann_return"
+            :max-drawdown="fullMetricSnapshot.max_drawdown"
+            :sharpe="fullMetricSnapshot.sharpe"
+            :calmar="readNumber(metrics?.calmar)"
+            :win-rate="fullMetricSnapshot.win_rate"
+            :trade-count="fullMetricSnapshot.total_trades"
+            :volatility="fullCurveMetrics.ann_volatility"
+            :loading="loading"
+          />
 
           <section class="strategy-showcase-grid" aria-label="全周期净值与核心表现">
             <NetValueChartPanel
