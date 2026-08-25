@@ -586,3 +586,493 @@ def test_slot_risk_uses_quote_resolver_to_block_first_seen_limit_up_buy() -> Non
     assert result.fills_df["trade_date"].tolist() == [dates[0], dates[2]]
     assert result.fills_df["side"].tolist() == ["sell", "buy"]
     assert result.fills_df["qty"].tolist() == [50, 45]
+
+from types import SimpleNamespace
+
+from backtest.slot_broker_risk_execution import (
+    affordable_risk_buy_qty,
+    build_risk_fill_row,
+    buy_preserves_account_constraints,
+)
+from backtest.slot_broker_risk_planning import (
+    adjust_targets_for_sell_costs,
+    append_risk_fill,
+    desired_quantities,
+    position_ratio_tolerance,
+    project_post_sell_account,
+    strategy_buy_guard,
+)
+from backtest.slot_broker_risk_primitives import (
+    RiskDayContext,
+    SlotShadowState,
+    build_risk_day_context,
+    build_slot_snapshot_by_date,
+    constrained_risk_qty,
+    normalize_strategy_slot_fills,
+    overlay_snapshot_execution_quote,
+    risk_trade_rejection,
+    trade_price,
+    valuation_price,
+)
+
+
+def _primitive_day(*, ratio: float = 0.5, positions: dict[str, dict[str, object]] | None = None) -> RiskDayContext:
+    return RiskDayContext(
+        slot_id="slot_1",
+        trade_date=pd.Timestamp("2024-01-03"),
+        raw_positions=positions or {"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0}},
+        raw_ratio=1.0,
+        effective_ratio=ratio,
+        risk_state="REDUCE_50",
+        dd_state="",
+        risk_reason="净值风控",
+        note="净值风控；风控调仓",
+    )
+
+
+def _primitive_state(*, cash: float = 1000.0, qty: dict[str, int] | None = None) -> SlotShadowState:
+    return SlotShadowState(
+        cash=cash,
+        initial_capital=1000.0,
+        next_order_idx=1,
+        quantities=dict(qty or {}),
+    )
+
+
+def _constraint(
+    *,
+    volume: bool = False,
+    no_trade: bool = False,
+    limit: bool = False,
+    participation: float = 1.0,
+):
+    return SimpleNamespace(
+        enable_volume_limit=volume,
+        enable_no_trade_day=no_trade,
+        enable_limit=limit,
+        max_participation_rate=participation,
+        limit_up_pct=0.098,
+        limit_down_pct=0.098,
+    )
+
+
+def test_slot_primitives_normalize_strategy_fills_by_date_and_event() -> None:
+    frame = pd.DataFrame(
+        [
+            {
+                "trade_date": "2024-01-03",
+                "stock_code": " BBB.SZ ",
+                "side": "BUY",
+                "qty": "2",
+                "_slot_event_seq": 2,
+                "source": "strategy",
+            },
+            {
+                "trade_date": "2024-01-02",
+                "stock_code": "AAA.SZ",
+                "side": "sell",
+                "qty": 1,
+                "_slot_event_seq": 1,
+                "source": "strategy",
+            },
+            {
+                "trade_date": "2024-01-02",
+                "stock_code": "AAA.SZ",
+                "side": "buy",
+                "qty": 1,
+                "_slot_event_seq": 2,
+                "source": "risk",
+            },
+        ]
+    )
+    grouped = normalize_strategy_slot_fills(frame)
+    assert list(grouped) == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+    assert [row["side"] for row in grouped[pd.Timestamp("2024-01-02")]] == ["sell"]
+    assert grouped[pd.Timestamp("2024-01-03")][0]["stock_code"] == "BBB.SZ"
+
+
+def test_slot_primitives_normalize_empty_and_missing_inputs() -> None:
+    assert normalize_strategy_slot_fills(None) == {}
+    assert normalize_strategy_slot_fills(pd.DataFrame()) == {}
+    assert normalize_strategy_slot_fills(pd.DataFrame({"trade_date": []})) == {}
+
+
+@pytest.mark.parametrize(
+    ("volume", "expected_trade_price"),
+    [
+        (None, 10.0),
+        (1000.0, 10.0),
+        (0.0, 0.0),
+        (-1.0, 0.0),
+        (float("nan"), 10.0),
+    ],
+)
+def test_slot_snapshot_marks_only_current_valid_quotes(
+    volume: float | None,
+    expected_trade_price: float,
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-03"],
+            "stock_code": ["AAA.SZ"],
+            "shares": [10],
+            "close": [10.0],
+            "mark_price": [11.0],
+            "volume": [volume],
+        }
+    )
+    snapshot = build_slot_snapshot_by_date(frame)
+    item = snapshot[pd.Timestamp("2024-01-03")]["AAA.SZ"]
+    assert item["mark_price"] == pytest.approx(11.0)
+    assert item.get("trade_price", item["close"]) == pytest.approx(expected_trade_price)
+
+
+def test_slot_snapshot_rejects_non_positive_shares_without_position() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-03", "2024-01-04"],
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "shares": [0, -1],
+            "close": [10.0, 20.0],
+        }
+    )
+    snapshot = build_slot_snapshot_by_date(frame)
+    assert snapshot[pd.Timestamp("2024-01-03")] == {}
+    assert snapshot[pd.Timestamp("2024-01-04")] == {}
+
+
+def test_slot_snapshot_uses_previous_close_when_pre_close_is_missing() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "shares": [10, 10],
+            "close": [10.0, 11.0],
+            "pre_close": [None, None],
+        }
+    )
+    snapshot = build_slot_snapshot_by_date(frame)
+    assert snapshot[pd.Timestamp("2024-01-03")]["AAA.SZ"]["pre_close"] == pytest.approx(10.0)
+
+
+def test_slot_day_context_builds_reason_and_state_note() -> None:
+    row = pd.Series(
+        {
+            "trade_date": "2024-01-03",
+            "utilization_rate": 1.0,
+            "effective_position_ratio": 0.5,
+            "risk_state": "REDUCE_50",
+            "dd_state": "NORMAL",
+        }
+    )
+    day = build_risk_day_context(
+        slot_id="slot_2",
+        row=row,
+        raw_positions={},
+        raw_util_col="utilization_rate",
+    )
+    assert day.slot_id == "slot_2"
+    assert day.trade_date_text == "2024-01-03"
+    assert day.raw_ratio == pytest.approx(1.0)
+    assert day.effective_ratio == pytest.approx(0.5)
+    assert "净值风控" in day.note
+    assert day.risk_reason
+
+
+def test_slot_primitives_value_and_trade_price_have_distinct_fallbacks() -> None:
+    day = _primitive_day(positions={"AAA.SZ": {"qty": 10, "mark_price": 12.0, "trade_price": 0.0}})
+    state = _primitive_state(qty={"AAA.SZ": 10})
+    assert valuation_price(state, day, "AAA.SZ") == pytest.approx(12.0)
+    assert trade_price(day, "AAA.SZ") == 0.0
+    state.last_prices["BBB.SZ"] = 9.0
+    assert valuation_price(state, day, "BBB.SZ") == pytest.approx(9.0)
+    assert trade_price(day, "BBB.SZ") == 0.0
+
+
+@pytest.mark.parametrize(
+    ("qty", "expected"),
+    [
+        (0, 0),
+        (1, 1),
+        (100, 100),
+        (-5, 0),
+    ],
+)
+def test_slot_volume_constraint_is_noop_without_enabled_constraint(qty: int, expected: int) -> None:
+    day = _primitive_day()
+    assert constrained_risk_qty(
+        day,
+        stock_code="AAA.SZ",
+        side="buy",
+        qty=qty,
+        position_qty=None,
+        lot_size=1,
+        trade_constraints=None,
+    ) == expected
+
+
+def test_slot_volume_constraint_caps_participation_to_lot() -> None:
+    day = _primitive_day(
+        positions={"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0, "volume": 101.0}}
+    )
+    capped = constrained_risk_qty(
+        day,
+        stock_code="AAA.SZ",
+        side="buy",
+        qty=100,
+        position_qty=None,
+        lot_size=10,
+        trade_constraints=_constraint(volume=True, participation=0.5),
+    )
+    assert capped == 50
+
+
+def test_slot_risk_rejection_requires_execution_state_when_constraints_exist() -> None:
+    day = _primitive_day(positions={"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0}})
+    assert risk_trade_rejection(
+        day,
+        stock_code="AAA.SZ",
+        side="sell",
+        trade_constraints=_constraint(),
+    ) == "missing_execution_state"
+
+
+def test_slot_risk_rejection_detects_zero_volume_day() -> None:
+    day = _primitive_day(
+        positions={
+            "AAA.SZ": {
+                "qty": 100,
+                "close": 10.0,
+                "trade_price": 10.0,
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "volume": 0.0,
+            }
+        }
+    )
+    assert risk_trade_rejection(
+        day,
+        stock_code="AAA.SZ",
+        side="buy",
+        trade_constraints=_constraint(no_trade=True),
+    ) == "no_trade_day"
+
+
+def test_slot_quote_overlay_marks_missing_quote_untradable() -> None:
+    raw = {
+        pd.Timestamp("2024-01-03"): {
+            "AAA.SZ": {"qty": 10, "close": 10.0, "mark_price": 10.0}
+        }
+    }
+    overlay_snapshot_execution_quote(
+        raw,
+        quote_resolver=lambda _code, _date: None,
+    )
+    assert raw[pd.Timestamp("2024-01-03")]["AAA.SZ"]["trade_price"] == 0.0
+
+
+def test_slot_quote_overlay_copies_execution_fields() -> None:
+    quote = SimpleNamespace(
+        open=10.0,
+        high=10.5,
+        low=9.5,
+        volume=1000.0,
+        previous_close=9.9,
+        stock_name="Demo",
+        close=10.2,
+        tradable=True,
+    )
+    raw = {pd.Timestamp("2024-01-03"): {"AAA.SZ": {"qty": 10, "close": 10.0}}}
+    overlay_snapshot_execution_quote(raw, quote_resolver=lambda _code, _date: quote)
+    item = raw[pd.Timestamp("2024-01-03")]["AAA.SZ"]
+    assert item["execution_close"] == pytest.approx(10.2)
+    assert item["pre_close"] == pytest.approx(9.9)
+    assert item["trade_price"] == pytest.approx(10.2)
+    assert item["stock_name"] == "Demo"
+
+
+def test_slot_execution_row_without_costs_is_cash_conserving() -> None:
+    day = _primitive_day()
+    state = _primitive_state()
+    row = build_risk_fill_row(
+        day,
+        state,
+        stock_code="AAA.SZ",
+        side="buy",
+        qty=10,
+        raw_price=10.0,
+        cost_cfg=_cost_config(enable=False),
+    )
+    assert row is not None
+    assert row["cash_delta"] == pytest.approx(-100.0)
+    assert row["total_cost"] == pytest.approx(0.0)
+    assert row["shares_before"] == 0
+    assert row["shares_after"] == 10
+
+
+def test_slot_execution_row_applies_slippage_and_fee_components() -> None:
+    day = _primitive_day()
+    state = _primitive_state()
+    row = build_risk_fill_row(
+        day,
+        state,
+        stock_code="AAA.SZ",
+        side="buy",
+        qty=10,
+        raw_price=10.0,
+        cost_cfg=_cost_config(enable=True, commission_rate=0.001, slippage_bps=10.0),
+    )
+    assert row is not None
+    assert row["price"] > 10.0
+    assert row["commission"] >= 0.0
+    assert row["total_cost"] >= row["commission"]
+    assert row["cash_after"] < 1000.0
+
+
+def test_slot_execution_row_rejects_invalid_price_and_quantity() -> None:
+    day = _primitive_day()
+    state = _primitive_state()
+    assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="buy", qty=0, raw_price=10.0, cost_cfg=None) is None
+    assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="buy", qty=1, raw_price=0.0, cost_cfg=None) is None
+    assert build_risk_fill_row(day, state, stock_code="AAA.SZ", side="sell", qty=1, raw_price=float("nan"), cost_cfg=None) is None
+
+
+def test_slot_buy_constraint_rejects_negative_cash_projection() -> None:
+    day = _primitive_day(ratio=1.0)
+    state = _primitive_state(cash=0.0)
+    assert not buy_preserves_account_constraints(
+        day,
+        state,
+        stock_code="AAA.SZ",
+        qty=10,
+        lot_size=1,
+        cost_cfg=None,
+    )
+
+
+def test_slot_affordable_buy_qty_respects_cash_and_lot_size() -> None:
+    day = _primitive_day(ratio=1.0)
+    state = _primitive_state(cash=105.0)
+    assert affordable_risk_buy_qty(
+        day,
+        state,
+        stock_code="AAA.SZ",
+        qty=20,
+        price=10.0,
+        lot_size=10,
+        allow_partial_fill=True,
+        cost_cfg=None,
+    ) == 10
+
+
+def test_slot_affordable_buy_qty_rejects_partial_lot_when_disabled() -> None:
+    day = _primitive_day(ratio=1.0)
+    state = _primitive_state(cash=105.0)
+    assert affordable_risk_buy_qty(
+        day,
+        state,
+        stock_code="AAA.SZ",
+        qty=15,
+        price=10.0,
+        lot_size=10,
+        allow_partial_fill=False,
+        cost_cfg=None,
+    ) == 0
+
+
+def test_slot_position_ratio_tolerance_uses_smallest_lot_value() -> None:
+    day = _primitive_day()
+    state = _primitive_state(qty={"AAA.SZ": 10})
+    assert position_ratio_tolerance(
+        state,
+        day,
+        {"AAA.SZ": 10},
+        lot_size=1,
+        equity=1000.0,
+    ) == pytest.approx(0.01)
+
+
+def test_slot_project_post_sell_account_includes_sell_proceeds() -> None:
+    day = _primitive_day()
+    state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
+    cash, position_value, equity = project_post_sell_account(
+        state,
+        day,
+        {},
+        cost_cfg=None,
+    )
+    assert cash == pytest.approx(1000.0)
+    assert position_value == pytest.approx(0.0)
+    assert equity == pytest.approx(1000.0)
+
+
+def test_slot_adjust_targets_keeps_existing_target_when_constraints_are_met() -> None:
+    day = _primitive_day(ratio=1.0)
+    state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
+    adjusted = adjust_targets_for_sell_costs(
+        state,
+        day,
+        {"AAA.SZ": 100},
+        lot_size=1,
+        cost_cfg=None,
+    )
+    assert adjusted == {"AAA.SZ": 100}
+
+
+def test_slot_desired_quantities_returns_empty_for_zero_target_ratio() -> None:
+    day = _primitive_day(ratio=0.0)
+    state = _primitive_state(cash=1000.0, qty={"AAA.SZ": 100})
+    assert desired_quantities(state, day, lot_size=1, cost_cfg=None) == {}
+
+
+def test_slot_strategy_guard_is_none_before_risk_reduction() -> None:
+    state = _primitive_state()
+    day = _primitive_day(ratio=0.5)
+    assert strategy_buy_guard(state, day) is None
+
+
+def test_slot_strategy_guard_rejects_over_cap_recovery_buy() -> None:
+    state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
+    state.has_prior_risk_reduction = True
+    day = _primitive_day(ratio=0.5)
+    guard = strategy_buy_guard(state, day)
+    assert guard is not None
+    assert guard({"stock_code": "AAA.SZ", "price": 10.0}, 100, -1000.0) == "risk_position_cap"
+
+
+def test_slot_append_risk_fill_updates_cash_position_and_order_sequence() -> None:
+    state = _primitive_state()
+    fill = {
+        "stock_code": "AAA.SZ",
+        "side": "buy",
+        "qty": 10,
+        "cash_after": 900.0,
+    }
+    append_risk_fill(state, fill)
+    assert state.quantities == {"AAA.SZ": 10}
+    assert state.cash == pytest.approx(900.0)
+    assert state.rows == [fill]
+    assert state.next_order_idx == 2
+
+
+def test_slot_append_risk_fill_rejects_oversell() -> None:
+    state = _primitive_state(qty={"AAA.SZ": 5})
+    with pytest.raises(DataValidationError, match="超过"):
+        append_risk_fill(
+            state,
+            {
+                "stock_code": "AAA.SZ",
+                "side": "sell",
+                "qty": 6,
+                "cash_after": 1000.0,
+            },
+        )
+
+
+def test_slot_append_risk_fill_ignores_unknown_side() -> None:
+    state = _primitive_state()
+    fill = {"stock_code": "AAA.SZ", "side": "hold", "qty": 10, "cash_after": 900.0}
+    append_risk_fill(state, fill)
+    assert state.rows == []
+    assert state.cash == pytest.approx(1000.0)

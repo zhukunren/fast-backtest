@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import json
-import math
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from web import library_cache, library_cache_identity
 from web.cache_generation import web_cache_current_pointer_path
-from web.library_analysis import _curve_max_drawdown, _extract_net_value_points
+from web.library_catalog_metrics import (
+    derive_comparable_metrics as _derive_comparable_metrics_impl,
+    derive_curve_metrics as _derive_curve_metrics_impl,
+    normalize_drawdown_metric as _normalize_drawdown_metric_impl,
+    parse_metric as _parse_metric_impl,
+)
 from web.library_metadata import (
     LIBRARY_ROOT,
     _FAMILY_FILTER_ORDER,
@@ -98,28 +101,11 @@ def invalidate_library_catalog_cache() -> None:
 
 
 def _normalize_drawdown_metric(value: Any) -> Any:
-    """Expose scalar drawdown metrics as positive magnitudes at the API boundary."""
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return value
-    return abs(number) if math.isfinite(number) else value
+    return _normalize_drawdown_metric_impl(value)
 
 
 def _derive_curve_metrics(nv_data: Any) -> dict[str, float]:
-    if not isinstance(nv_data, dict):
-        return {}
-    points = _extract_net_value_points(nv_data)
-    if not points:
-        return {}
-    values = [float(point["net_value"]) for point in points]
-    derived = {
-        "final_net_value": round(values[-1], 6),
-        "cum_return": round(values[-1] - 1.0, 6),
-    }
-    if len(values) >= 2:
-        derived["max_drawdown"] = round(_curve_max_drawdown([1.0, *values]), 6)
-    return derived
+    return _derive_curve_metrics_impl(nv_data)
 
 
 
@@ -129,41 +115,14 @@ def _derive_curve_metrics(nv_data: Any) -> dict[str, float]:
 
 
 def _parse_metric(value: Any) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
+    return _parse_metric_impl(value)
 
 
 def _derive_comparable_metrics(
     result: dict[str, Any],
     window: dict[str, str],
 ) -> dict[str, float | None]:
-    """Derive window-normalized metrics from persisted scalar run results."""
-    cum_return = _parse_metric(result.get("cum_return"))
-    drawdown = _parse_metric(result.get("max_drawdown"))
-    ann_return = _parse_metric(
-        result.get("ann_return")
-        if result.get("ann_return") is not None
-        else result.get("annualized_return")
-    )
-    if ann_return is None and cum_return is not None and 1.0 + cum_return > 0:
-        try:
-            start = datetime.strptime(window.get("start_time", ""), "%Y%m%d")
-            end = datetime.strptime(window.get("end_time", ""), "%Y%m%d")
-            days = max(1, (end - start).days)
-            ann_return = (1.0 + cum_return) ** (365.25 / days) - 1.0
-        except (TypeError, ValueError, OverflowError):
-            ann_return = None
-    calmar = _parse_metric(result.get("calmar"))
-    if calmar is None and ann_return is not None and drawdown is not None and abs(drawdown) > 1e-12:
-        calmar = ann_return / abs(drawdown)
-    return {
-        "ann_return": ann_return,
-        "sharpe": _parse_metric(result.get("sharpe")),
-        "calmar": calmar,
-    }
+    return _derive_comparable_metrics_impl(result, window)
 
 
 def _build_library_entry(directory: Path) -> dict[str, Any]:

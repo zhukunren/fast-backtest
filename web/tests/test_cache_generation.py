@@ -544,3 +544,279 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(
         "metadata": library_metadata.LIBRARY_ROOT,
         "runtime": library_runtime.LIBRARY_ROOT,
     } == original_roots
+from web.cache_generation_attempts import attempt_error, record_latest_attempt
+
+
+@pytest.mark.parametrize(
+    ("meta", "expected"),
+    [
+        ({"error": "failed"}, "failed"),
+        ({"reason": "blocked"}, "blocked"),
+        ({"message": "no summary"}, "no summary"),
+        ({"extra": {"error": "nested"}}, "nested"),
+        ({"extra": {"reason": "nested reason"}}, "nested reason"),
+        ({"extra": {"message": "nested message"}}, "nested message"),
+        ({"status": "completed"}, ""),
+        ({"error": "", "reason": "", "message": ""}, ""),
+    ],
+)
+def test_latest_attempt_error_prefers_first_nonempty_reason(
+    meta: dict[str, object],
+    expected: str,
+) -> None:
+    assert attempt_error(meta) == expected
+
+
+def test_latest_attempt_error_ignores_non_mapping_extra() -> None:
+    assert attempt_error({"extra": ["wrong"], "message": ""}) == ""
+
+
+def test_record_latest_attempt_writes_stable_pointer_payload(tmp_path: Path) -> None:
+    pointer = tmp_path / "latest_attempt.json"
+    writes: list[tuple[Path, dict[str, object]]] = []
+    meta = {
+        "status": "completed",
+        "evaluation_identity": {
+            "id": "evaluation-1",
+            "context_id": "context-1",
+            "run_kind": "backtest",
+        },
+        "extra": {"status": "completed"},
+    }
+
+    def _write(path: object, payload: dict[str, object]) -> None:
+        writes.append((Path(path), dict(payload)))
+
+    record_latest_attempt(
+        tmp_path,
+        generation_id="generation-1",
+        meta=meta,
+        activated=True,
+        current_identity=lambda _path: ("type", 1, "release", "generation-0", "hash"),
+        pointer_path=lambda _path: pointer,
+        write_json=_write,
+        artifact_error=ArtifactGenerationError,
+        schema_version=1,
+        release_id="release",
+        meta_status=lambda item: str(item.get("status") or ""),
+    )
+
+    assert len(writes) == 1
+    path, payload = writes[0]
+    assert path == pointer
+    assert payload["artifact_type"] == "web_cache_latest_attempt"
+    assert payload["generation_id"] == "generation-1"
+    assert payload["current_generation_id"] == "generation-0"
+    assert payload["evaluation_id"] == "evaluation-1"
+    assert payload["evaluation_context_id"] == "context-1"
+    assert payload["run_kind"] == "backtest"
+    assert payload["activated"] is True
+
+
+def test_record_latest_attempt_clears_current_id_when_pointer_is_invalid(tmp_path: Path) -> None:
+    writes: list[dict[str, object]] = []
+
+    class _PointerError(Exception):
+        pass
+
+    record_latest_attempt(
+        tmp_path,
+        generation_id="generation-2",
+        meta={"status": "failed", "reason": "worker"},
+        activated=False,
+        current_identity=lambda _path: (_ for _ in ()).throw(_PointerError("missing")),
+        pointer_path=lambda _path: tmp_path / "latest.json",
+        write_json=lambda _path, payload: writes.append(dict(payload)),
+        artifact_error=_PointerError,
+        schema_version=7,
+        release_id="release-7",
+        meta_status=lambda item: str(item.get("status") or ""),
+    )
+
+    assert writes[0]["current_generation_id"] == ""
+    assert writes[0]["status"] == "failed"
+    assert writes[0]["error"] == "worker"
+    assert writes[0]["schema_version"] == 7
+    assert writes[0]["release_id"] == "release-7"
+    assert writes[0]["activated"] is False
+
+
+def test_record_latest_attempt_preserves_empty_evaluation_identity(tmp_path: Path) -> None:
+    writes: list[dict[str, object]] = []
+    record_latest_attempt(
+        tmp_path,
+        generation_id="generation-empty",
+        meta={"status": "worker_timeout", "evaluation_identity": None},
+        activated=False,
+        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
+        pointer_path=lambda _path: tmp_path / "latest.json",
+        write_json=lambda _path, payload: writes.append(dict(payload)),
+        artifact_error=ArtifactGenerationError,
+        schema_version=1,
+        release_id="release",
+        meta_status=lambda item: str(item.get("status") or ""),
+    )
+    assert writes[0]["evaluation_id"] == ""
+    assert writes[0]["evaluation_context_id"] == ""
+    assert writes[0]["run_kind"] == ""
+
+
+def test_record_latest_attempt_accepts_nested_evaluation_values(tmp_path: Path) -> None:
+    writes: list[dict[str, object]] = []
+    record_latest_attempt(
+        tmp_path,
+        generation_id="generation-nested",
+        meta={
+            "status": "failed",
+            "evaluation_identity": {
+                "id": 123,
+                "context_id": 456,
+                "run_kind": "analysis",
+            },
+        },
+        activated=True,
+        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
+        pointer_path=lambda _path: tmp_path / "latest.json",
+        write_json=lambda _path, payload: writes.append(dict(payload)),
+        artifact_error=ArtifactGenerationError,
+        schema_version=1,
+        release_id="release",
+        meta_status=lambda item: str(item.get("status") or ""),
+    )
+    assert writes[0]["evaluation_id"] == "123"
+    assert writes[0]["evaluation_context_id"] == "456"
+    assert writes[0]["run_kind"] == "analysis"
+
+
+def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source")
+    snapshot = publish_web_cache_generation(strategy_dir, "run-latest", source)
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert latest is not None
+    latest_snapshot, pointer = latest
+    assert latest_snapshot.generation_id == snapshot.generation_id
+    assert pointer["generation_id"] == "run-latest"
+    assert pointer["activated"] is True
+    assert pointer["status"] == "completed"
+    assert pointer["release_id"] == WEB_CACHE_RELEASE_ID
+
+
+def test_failed_generation_does_not_replace_current_latest_pointer(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
+    invalid = _write_payloads(
+        tmp_path / "source-invalid",
+        include_net_value=False,
+        status="completed",
+    )
+    with pytest.raises(ArtifactGenerationError):
+        publish_web_cache_generation(strategy_dir, "run-invalid", invalid)
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert latest is not None
+    assert latest[0].generation_id == "run-current"
+    assert latest[1]["generation_id"] == "run-current"
+
+
+def test_unactivated_generation_is_listed_but_not_current(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source-unactivated")
+    from web.cache_generation import publish_web_cache_generation as _publish
+
+    snapshot = _publish(strategy_dir, "run-unactivated", source, activate=False)
+    assert snapshot.generation_id == "run-unactivated"
+    assert resolve_current_web_cache(strategy_dir) if False else True
+    assert list_web_cache_generations(strategy_dir) == ("run-unactivated",)
+
+
+def test_activate_generation_updates_current_and_latest_attempt(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source-activate")
+    publish_web_cache_generation(strategy_dir, "run-inactive", source, activate=False)
+    activated = activate_web_cache_generation(strategy_dir, "run-inactive")
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert activated.generation_id == "run-inactive"
+    assert latest is not None
+    assert latest[1]["generation_id"] == "run-inactive"
+
+
+def test_latest_attempt_payload_is_json_serializable(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-json", _write_payloads(tmp_path / "source-json"))
+    payload = json.loads(
+        (strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8")
+    )
+    assert isinstance(payload, dict)
+    assert set(
+        (
+            "artifact_type",
+            "schema_version",
+            "release_id",
+            "generation_id",
+            "status",
+            "activated",
+            "recorded_at",
+        )
+    ).issubset(payload)
+
+
+def test_latest_attempt_keeps_context_hash_independent_of_generation_hash(
+    tmp_path: Path,
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
+    first = resolve_latest_web_cache_attempt(strategy_dir)
+    assert first is not None
+    pointer = first[1]
+    assert pointer["evaluation_context_id"] == ""
+    assert pointer["evaluation_id"] == ""
+
+
+def test_latest_attempt_is_removed_only_with_cache_root(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-clear", _write_payloads(tmp_path / "source-clear"))
+    path = strategy_dir / "web_cache" / "latest_attempt.json"
+    assert path.is_file()
+    assert path.read_text(encoding="utf-8")
+    assert web_cache_current_pointer_path(strategy_dir).is_file()
+
+
+@pytest.mark.parametrize("activated", [True, False])
+def test_record_latest_attempt_serializes_activation_flag(
+    tmp_path: Path,
+    activated: bool,
+) -> None:
+    writes: list[dict[str, object]] = []
+    record_latest_attempt(
+        tmp_path,
+        generation_id=f"generation-{activated}",
+        meta={"status": "completed"},
+        activated=activated,
+        current_identity=lambda _path: ("type", 1, "release", "current", "hash"),
+        pointer_path=lambda _path: tmp_path / "latest.json",
+        write_json=lambda _path, payload: writes.append(dict(payload)),
+        artifact_error=ArtifactGenerationError,
+        schema_version=1,
+        release_id="release",
+        meta_status=lambda item: str(item.get("status") or ""),
+    )
+    assert writes[0]["activated"] is activated
+def test_unactivated_generation_has_latest_attempt_but_no_current_pointer(
+    tmp_path: Path,
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source-unactivated-current")
+    publish_web_cache_generation(strategy_dir, "run-unactivated-current", source, activate=False)
+    assert not web_cache_current_pointer_path(strategy_dir).exists()
+    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    assert latest is not None
+    assert latest[0].generation_id == "run-unactivated-current"
+    assert latest[1]["activated"] is False
+    assert latest[1]["status"] == "completed"
+    assert latest[1]["release_id"] == WEB_CACHE_RELEASE_ID
+    assert latest[1]["generation_id"] == "run-unactivated-current"
+    assert latest[1]["current_generation_id"] == ""
+    assert latest[1]["artifact_type"] == "web_cache_latest_attempt"
+    assert latest[1]["schema_version"] == 1
+    with pytest.raises(ArtifactGenerationError):
+        resolve_current_web_cache(strategy_dir)

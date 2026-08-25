@@ -47,23 +47,35 @@ python -m pip install -r requirements.txt
 **配置**
 
 ```powershell
-Copy-Item config\config.example.ini config\config.local.ini
-# 按需调整 panel 路径、策略和回测区间
+# 完整配置说明：config/config.example.ini
+# 真实 Panel 快速覆盖：
+Copy-Item config\config.quickstart.ini config\config.local.ini
 ```
 
-**运行**
+**验证安装与本地价格 smoke**
 
 ```powershell
 # token-free 本地价格冒烟测试，不需要数据库或外部行情文件
 python tests\test_offline_smoke.py
+```
 
-# 真实回测前，确保 panel 目录同时包含：
+**使用真实 Panel 运行 V1**
+
+```powershell
+# Panel 目录必须同时包含以下三个文件：
 # stock_daily.parquet、stock_basic.csv、trade_calendar.csv
 python main.py
+```
 
-# Web 应用（默认 http://127.0.0.1:5000）
+**启动 Web**
+
+```powershell
+# Web 可启动；执行真实回测仍需要 Panel 数据包，指数择时需要 AkShare 网络或本地 fixture
 python -m web
 ```
+
+真实 Panel 的维护端构建、运行端 sidecar 和 AkShare 前置条件见
+[`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
 
 ## 策略开发工作流
 

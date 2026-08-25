@@ -1,0 +1,84 @@
+"""Accounting and risk-control processing for net-value merge."""
+from __future__ import annotations
+
+from typing import Dict, Literal
+
+import pandas as pd
+
+from core.exceptions import DataValidationError
+from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
+from .result import PositionAccountingResult
+from .merge_helpers import slot_initial_capital
+from ..risk_control import apply_risk_control
+
+
+def process_trading_frames(
+    trading_dfs: Dict[str, pd.DataFrame],
+    *,
+    quote_store,
+    cfg,
+    spec,
+    execution_policy,
+    risk_cfg,
+    accounting_mode: Literal["close", "cash"],
+    net_value_runtime=None,
+) -> tuple[
+    dict[str, pd.DataFrame],
+    dict[str, pd.DataFrame],
+    dict[str, PositionAccountingResult],
+]:
+    processed: dict[str, pd.DataFrame] = {}
+    raw_processed: dict[str, pd.DataFrame] = {}
+    accounting_results: dict[str, PositionAccountingResult] = {}
+    if accounting_mode not in {"close", "cash"}:
+        raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
+    cash_accounting = accounting_mode == "cash"
+    for name, df in trading_dfs.items():
+        if df is None or df.empty:
+            raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
+        if cash_accounting:
+            accounting_result = build_position_and_returns_cash_result(
+                df,
+                initial_capital=slot_initial_capital(cfg, spec=spec),
+                portfolio_initial_capital=float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0),
+                execution_policy=execution_policy,
+                cfg=cfg,
+                quote_store=quote_store,
+            )
+        else:
+            accounting_result = build_position_and_returns_close_result(
+                df,
+                execution_policy=execution_policy,
+                cfg=cfg,
+                runtime=net_value_runtime,
+            )
+        processed_df = accounting_result.frame
+        accounting_results[name] = accounting_result
+        raw_processed[name] = processed_df
+        if risk_cfg.enabled:
+            processed_df = apply_risk_control(
+                processed_df,
+                allow_intraday=bool(execution_policy.allow_intraday),
+                execution_policy=execution_policy,
+                enable_nv=risk_cfg.enable_nv,
+                enable_dd=risk_cfg.enable_dd,
+                warn_dd=risk_cfg.warn_dd,
+                danger_dd=risk_cfg.danger_dd,
+                lock_dd=risk_cfg.lock_dd,
+                nv_warn=risk_cfg.nv_warn,
+                nv_danger=risk_cfg.nv_danger,
+                nv_clear=risk_cfg.nv_clear,
+                nv_ratios=risk_cfg.nv_ratios,
+                dd_ratios=risk_cfg.dd_ratios,
+                daily_return_scope="portfolio" if cash_accounting else "invested",
+                portfolio_position_ratio=(
+                    pd.to_numeric(processed_df["utilization_rate"], errors="raise").to_numpy(dtype="float64", copy=False)
+                    if cash_accounting
+                    else None
+                ),
+            )
+        processed[name] = processed_df
+    return processed, raw_processed, accounting_results
+
+
+__all__ = ["process_trading_frames"]

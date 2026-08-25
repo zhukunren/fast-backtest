@@ -14,6 +14,7 @@ from tools.verify_changed import (
     collect_changed_paths,
     load_manifest,
     plan_payload,
+    _runnable_gate,
 )
 
 
@@ -37,6 +38,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("config/config.ini", {"config_contract", "offline_smoke"}),
         ("backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
+        ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
         ("web/frontend/src/App.vue", {"frontend_unit"}),
     ),
@@ -57,6 +59,21 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan.unknown_paths == ("new_product_surface.bin",)
     assert plan.requires_local_full_gate is True
     assert plan_payload(plan)["status"] == "unmapped"
+
+
+def test_topn_gate_is_manual_when_no_local_signal_artifact_exists(monkeypatch) -> None:
+    monkeypatch.setattr("tools.verify_changed._topn_input_available", lambda: False)
+
+    assert _runnable_gate("topn", ("backtest/panel_native/selection.py",)) is None
+
+
+def test_topn_gate_is_runnable_when_local_signal_artifact_exists(monkeypatch) -> None:
+    monkeypatch.setattr("tools.verify_changed._topn_input_available", lambda: True)
+
+    command = _runnable_gate("topn", ("backtest/panel_native/selection.py",))
+
+    assert command is not None
+    assert command[0][-4:] == ["--date", "2025-05-16", "--top", "10"]
 
 
 def test_decode_git_c_quoted_non_ascii_path() -> None:

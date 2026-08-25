@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import io
 import os
 import sys
 from pathlib import Path
@@ -245,6 +246,75 @@ def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_p
     cfg = app_config.get_config(reload=True)
 
     assert cfg.run.profile_timing is True
+
+
+def _load_with_local_override(monkeypatch, tmp_path: Path, local_text: str):
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text(
+        (ROOT / "config" / "config.ini").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (config_dir / "config.local.ini").write_text(local_text, encoding="utf-8")
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.delenv("TS_TOKEN", raising=False)
+    monkeypatch.delenv("MYSQL_PASSWORD", raising=False)
+    app_config.clear_config_cache()
+    return app_config.get_config(reload=True)
+
+
+def _expand_override(base_text: str, override_text: str) -> str:
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    parser.read_string(base_text)
+    override = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    override.read_string(override_text)
+    for section in override.sections():
+        if not parser.has_section(section):
+            parser.add_section(section)
+        for key, value in override.items(section):
+            parser.set(section, key, value)
+    output = io.StringIO()
+    parser.write(output)
+    return output.getvalue()
+
+
+def test_quickstart_override_is_small_and_semantically_equivalent_to_expanded_config(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    quickstart = (ROOT / "config" / "config.quickstart.ini").read_text(encoding="utf-8")
+    non_comment_values = [
+        line
+        for line in quickstart.splitlines()
+        if line.strip() and not line.lstrip().startswith(("#", "["))
+    ]
+    assert len(non_comment_values) <= 20
+    assert not any(
+        name in quickstart.casefold()
+        for name in ("tushare_token", "ts_token", "mysql_password", "password =", "token =")
+    )
+
+    base_text = (ROOT / "config" / "config.ini").read_text(encoding="utf-8")
+    minimal = _load_with_local_override(monkeypatch, tmp_path / "minimal", quickstart)
+    expanded = _load_with_local_override(
+        monkeypatch,
+        tmp_path / "expanded",
+        _expand_override(base_text, quickstart),
+    )
+
+    assert minimal.backtest.start_time == expanded.backtest.start_time
+    assert minimal.backtest.end_time == expanded.backtest.end_time
+    assert minimal.run.signal_available_at == expanded.run.signal_available_at
+    assert minimal.run.exec_buy_timing == expanded.run.exec_buy_timing
+    assert minimal.run.exec_sell_timing == expanded.run.exec_sell_timing
+    assert minimal.run.exec_shift_t1 == expanded.run.exec_shift_t1
+    assert minimal.portfolio.engine == expanded.portfolio.engine == "legacy"
+    assert minimal.transaction_cost == expanded.transaction_cost
+    assert minimal.trade_constraints == expanded.trade_constraints
+    assert minimal.panel == expanded.panel
 
 
 def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Path) -> None:

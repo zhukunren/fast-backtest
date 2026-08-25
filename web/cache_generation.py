@@ -8,7 +8,6 @@ import shutil
 import tempfile
 import threading
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -35,6 +34,10 @@ from web.cache_payload_contracts import (
     meta_status as _meta_status,
     read_payload as _read_payload,
     validate_payload as _validate_payload,
+)
+from web.cache_generation_attempts import (
+    attempt_error as _attempt_error_impl,
+    record_latest_attempt as _record_latest_attempt_impl,
 )
 
 
@@ -268,17 +271,7 @@ def _publish_unactivated_generation(
 
 
 def _attempt_error(meta: Mapping[str, Any]) -> str:
-    for key in ("error", "reason", "message"):
-        value = str(meta.get(key) or "").strip()
-        if value:
-            return value
-    extra = meta.get("extra")
-    if isinstance(extra, Mapping):
-        for key in ("error", "reason", "message"):
-            value = str(extra.get(key) or "").strip()
-            if value:
-                return value
-    return ""
+    return _attempt_error_impl(meta)
 
 
 def _record_latest_attempt(
@@ -288,35 +281,18 @@ def _record_latest_attempt(
     meta: Mapping[str, Any],
     activated: bool,
 ) -> None:
-    evaluation = meta.get("evaluation_identity")
-    evaluation = evaluation if isinstance(evaluation, Mapping) else {}
-    current_generation_id = ""
-    try:
-        current_generation_id = _current_pointer_identity(strategy_dir)[3]
-    except ArtifactGenerationError:
-        pass
-    _write_json_atomic(
-        web_cache_latest_attempt_pointer_path(strategy_dir),
-        {
-            "artifact_type": "web_cache_latest_attempt",
-            "schema_version": WEB_CACHE_ATTEMPT_SCHEMA_VERSION,
-            "release_id": WEB_CACHE_RELEASE_ID,
-            "generation_id": generation_id,
-            "status": _meta_status(meta),
-            "error": _attempt_error(meta),
-            "activated": bool(activated),
-            "current_generation_id": current_generation_id,
-            "evaluation_id": str(
-                meta.get("evaluation_id") or evaluation.get("id") or ""
-            ),
-            "evaluation_context_id": str(
-                meta.get("evaluation_context_id")
-                or evaluation.get("context_id")
-                or ""
-            ),
-            "run_kind": str(evaluation.get("run_kind") or ""),
-            "recorded_at": datetime.now().isoformat(timespec="seconds"),
-        },
+    _record_latest_attempt_impl(
+        strategy_dir,
+        generation_id=generation_id,
+        meta=meta,
+        activated=activated,
+        current_identity=_current_pointer_identity,
+        pointer_path=web_cache_latest_attempt_pointer_path,
+        write_json=_write_json_atomic,
+        artifact_error=ArtifactGenerationError,
+        schema_version=WEB_CACHE_ATTEMPT_SCHEMA_VERSION,
+        release_id=WEB_CACHE_RELEASE_ID,
+        meta_status=_meta_status,
     )
 
 

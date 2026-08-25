@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -15,6 +19,7 @@ from tools.check_topn_slice import (
 )
 
 
+ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
@@ -250,6 +255,38 @@ def test_main_can_write_json_report(tmp_path, monkeypatch):
     assert payload["top"] == 1
     assert payload["input_path"] == str(path.resolve())
     assert payload["input_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_script_entrypoint_resolves_signal_data_environment(tmp_path: Path) -> None:
+    path = tmp_path / "merged_signals.csv"
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-16"],
+            "stock_code": ["300001.SZ"],
+            "score": [0.9],
+        }
+    ).to_csv(path, index=False)
+    env = os.environ.copy()
+    env["SIGNAL_DATA_DIR"] = str(tmp_path)
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "check_topn_slice.py"),
+            "--date",
+            "2025-05-16",
+            "--top",
+            "1",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "TopN complete for 2025-05-16: rows=1 top=1" in completed.stdout
 
 
 def test_main_writes_incomplete_report_and_returns_nonzero(tmp_path, monkeypatch):

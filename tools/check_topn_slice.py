@@ -12,8 +12,13 @@ import argparse
 import hashlib
 import io
 import json
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 if TYPE_CHECKING:
     import pandas as pd

@@ -251,7 +251,7 @@ $env:MYSQL_PASSWORD="..."
   timeout（默认 1800 秒，0 为显式关闭），Windows 使用 `taskkill /T /F` 清理整个进程树。每个结果
   立即 flush 到 `summary.csv` 和原子 `checkpoint.json`；timeout 结构化记录后继续。默认
   `ArtifactPolicy.NONE`，只有 `--keep-artifacts` 才保留完整策略产物。
-- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找主流程、compare 结果及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
+- `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
 python tools/codex_strategy.py fields

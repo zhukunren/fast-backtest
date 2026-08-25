@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides, session_config_scope
-from backtest.artifacts import ArtifactPolicy, OutputRunLockTimeout, output_run_lock
+from backtest.artifacts import ArtifactPolicy, output_run_lock
 from backtest.engines import engine_registration
 from backtest.orchestration import run_backtest
 from backtest.result import CurvePayload, RunResult
@@ -18,6 +18,7 @@ from core.universe import build_fixed_rebalance_universe_resolution
 
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
+from .backtest_session_failures import record_unhandled_session_failure as _record_unhandled_session_failure_impl
 from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
@@ -144,60 +145,14 @@ def _record_unhandled_session_failure(
     *,
     stage: str,
 ) -> None:
-    """Persist failures that occur before the backtest execution wrapper."""
-    if read_session_meta_status(getattr(ctx, "meta", None)) in {"failed", "error"}:
-        return
-
-    detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
-    reason = f"{stage}: {detail}"
-    try:
-        ctx.logger.exception(
-            "backtest_session_failed run_id=%s stage=%s error=%s",
-            ctx.run_id,
-            stage,
-            detail,
-        )
-    except Exception:
-        pass
-    ctx.raw_print(f"[ERROR] 回测失败 [{stage}]: {detail}")
-    ctx.raw_print(f"详情见日志: {ctx.tag_log_path}")
-
-    event_logger = getattr(ctx, "event_logger", None)
-    if event_logger is not None:
-        try:
-            event_logger.emit(
-                "run_failed",
-                stage=stage,
-                status="failed",
-                error_type=type(exc).__name__,
-                error=str(exc),
-            )
-        except Exception:
-            pass
-    try:
-        # If acquiring the shared root itself timed out, retrying the same lock
-        # here would double the wait. The run metadata filename is run-id
-        # scoped, so persist the failure without another blocking acquisition.
-        failure_lock = nullcontext() if isinstance(exc, OutputRunLockTimeout) else _session_output_lock(ctx)
-        with failure_lock:
-            ctx.meta = write_failed_metadata(
-                ctx,
-                reason=reason,
-                strategy_meta=ctx.strategy_spec,
-                risk_cfg=ctx.risk_cfg,
-            )
-    except Exception:
-        try:
-            ctx.logger.exception(
-                "backtest_session_failure_metadata_failed run_id=%s stage=%s",
-                ctx.run_id,
-                stage,
-            )
-        except Exception:
-            pass
-    emit_summary = getattr(getattr(ctx, "warn_collector", None), "emit_summary", None)
-    if callable(emit_summary):
-        emit_summary(ctx.raw_print)
+    _record_unhandled_session_failure_impl(
+        ctx,
+        exc,
+        stage=stage,
+        read_status=read_session_meta_status,
+        write_failed=write_failed_metadata,
+        session_lock=_session_output_lock,
+    )
 
 
 def _disabled_risk_policy() -> RiskControlSpec:

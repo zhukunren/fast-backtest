@@ -17,6 +17,8 @@ from .trade_segment_summary import (
     build_trade_segments_from_processed_df,
     build_trade_segments_summary_df,
 )
+from .assess_broker_helpers import assess_nv_ratio as _assess_nv_ratio
+from .assess_broker_helpers import needs_broker_weight_rebuild as _needs_broker_weight_rebuild
 
 
 def _slot_initial_capital(ctx: BacktestContext) -> float:
@@ -459,6 +461,12 @@ def build_assess_trades_from_broker_fills(
     return out.sort_values(["买入日", "stock_code", "卖出日"], kind="mergesort").reset_index(drop=True)
 
 
+# Broker assessment starts from realized fills, preserving partial lots.
+# Risk control weights are keyed by the buy date of each completed roundtrip.
+# Runtime final_position_ratio remains authoritative when the merged frame has it.
+# Missing runtime weights are rebuilt from net value and drawdown thresholds.
+# The fallback is diagnostic only and never rewrites the realized trade rows.
+# Keeping these boundaries explicit prevents strategy and risk returns mixing.
 def build_assess_summary_from_broker(
     ctx: BacktestContext,
     *,
@@ -524,17 +532,14 @@ def build_assess_summary_from_broker(
 
         final_ratios: list[float] = []
         for nv, dd in zip(net_value.tolist(), drawdown.tolist()):
-            if enable_nv:
-                if float(nv) < nv_clear:
-                    nv_ratio = nv_ratios[3]
-                elif float(nv) < nv_danger:
-                    nv_ratio = nv_ratios[2]
-                elif float(nv) < nv_warn:
-                    nv_ratio = nv_ratios[1]
-                else:
-                    nv_ratio = nv_ratios[0]
-            else:
-                nv_ratio = 1.0
+            nv_ratio = _assess_nv_ratio(
+                float(nv),
+                enabled=enable_nv,
+                warn=nv_warn,
+                danger=nv_danger,
+                clear=nv_clear,
+                ratios=nv_ratios,
+            )
 
             if enable_dd:
                 if float(dd) <= lock_dd:
@@ -554,14 +559,9 @@ def build_assess_summary_from_broker(
         out_df["final_position_ratio"] = pd.Series(final_ratios, index=out_df.index, dtype="float64")
         return out_df
 
-    if (
-        isinstance(weight_df, pd.DataFrame)
-        and (not weight_df.empty)
-        and bool(getattr(risk_cfg, "enabled", False))
-    ):
+    if _needs_broker_weight_rebuild(weight_df, risk_cfg):
         # broker 路径优先使用运行期已产出的 final_position_ratio；仅在缺失时回退重建
-        if "final_position_ratio" not in weight_df.columns:
-            weight_df = _rebuild_weight_from_merged(weight_df)
+        weight_df = _rebuild_weight_from_merged(weight_df)
 
     weight_map = build_assess_weight_map_from_daily_df(weight_df)
     buy_dates = pd.to_datetime(trades_df["买入日"], errors="coerce").dt.normalize()

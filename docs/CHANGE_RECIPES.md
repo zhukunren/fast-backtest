@@ -28,6 +28,10 @@ full CI check 消失；它们只负责降低本地反馈成本。
 不要求 TuShare token。真实回测使用 panel 同目录的两个 sidecar；需要指数行情的策略还要求可访问
 AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 
+固定 TopN gate 会优先读取配置中的 `SIGNAL_DATA_DIR`，再读取标准 pipeline/compare 输出目录；没有
+真实 `merged_signals.csv` 时，`verify_changed --execute` 会把 TopN 保留为人工环境项，不会把缺少输入
+误判为代码通过或代码失败。
+
 ## 变更矩阵
 
 | 改动面 | 本地默认验证 | CI / 发布验证 |

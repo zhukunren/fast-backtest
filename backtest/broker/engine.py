@@ -6,53 +6,15 @@ import math
 from typing import Dict, Literal, Optional
 
 from .order import Order, Fill, Position
-from ..costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
+from ..costs import cost_from_config, is_cost_enabled, get_tc
 from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
+from .engine_primitives import (
+    execution_price as _execution_price,
+    finite_positive_price as _finite_positive_price,
+    finite_sum as _finite_sum,
+)
 
 logger = logging.getLogger(__name__)
-
-
-def _finite_positive_price(value: object) -> float | None:
-    try:
-        price = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return price if math.isfinite(price) and price > 0 else None
-
-
-def _finite_nonnegative(value: float | int | str | None) -> float | None:
-    if value is None:
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) and number >= 0 else None
-
-
-def _execution_price(
-    price: float,
-    *,
-    side: Literal["buy", "sell"],
-    slippage_bps: float | int | str | None,
-) -> float:
-    valid_price = _finite_positive_price(price)
-    valid_slippage = _finite_nonnegative(slippage_bps)
-    if valid_price is None or valid_slippage is None:
-        return 0.0
-    try:
-        adjusted = apply_slippage(valid_price, side, valid_slippage)
-    except (ArithmeticError, TypeError, ValueError):
-        return 0.0
-    return _finite_positive_price(adjusted) or 0.0
-
-
-def _finite_sum(*values: float) -> float | None:
-    try:
-        total = float(math.fsum(values))
-    except (OverflowError, ValueError):
-        return None
-    return total if math.isfinite(total) else None
 
 
 @dataclass

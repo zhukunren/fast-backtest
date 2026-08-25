@@ -12,7 +12,7 @@ python -m venv .venv
 .\.venv\Scripts\activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-Copy-Item config\config.example.ini config\config.local.ini
+Copy-Item config\config.quickstart.ini config\config.local.ini
 ```
 
 Build the Web frontend before starting the service:

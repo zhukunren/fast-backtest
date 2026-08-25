@@ -18,6 +18,10 @@ from typing import Any, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "config" / "change-impact.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.verify_changed_commands import runnable_gate as _runnable_gate_command
+from tools.verify_changed_commands import topn_input_available as _topn_input_available_command
 
 FULL_CI_GATE = "full_ci"
 GATE_ORDER = (
@@ -322,6 +326,10 @@ def _is_generated_strategy(path: str) -> bool:
     return lowered.startswith("strategy_library/generated/") or lowered.startswith("web/strategy_library/")
 
 
+def _topn_input_available() -> bool:
+    return _topn_input_available_command(ROOT)
+
+
 def gate_description(gate: str, paths: Iterable[str]) -> str:
     path_tuple = tuple(paths)
     python_paths = _python_paths(path_tuple, existing_only=True)
@@ -358,54 +366,15 @@ def gate_description(gate: str, paths: Iterable[str]) -> str:
 
 
 def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | None:
-    python = sys.executable
-    path_tuple = tuple(paths)
-    if gate == "ruff":
-        python_paths = _python_paths(path_tuple, existing_only=True)
-        if not python_paths:
-            return None
-        return [python, "-m", "ruff", "check", *python_paths], ROOT
-    if gate == "changed_tests":
-        test_paths = _changed_test_paths(path_tuple)
-        if not test_paths:
-            return None
-        return [python, "-m", "pytest", *test_paths, "-q"], ROOT
-    commands: dict[str, tuple[list[str], Path]] = {
-        "docs_contract": ([python, "-m", "pytest", "tests/test_documentation_contracts.py", "-q"], ROOT),
-        "config_contract": (
-            [
-                python,
-                "-m",
-                "pytest",
-                "tests/test_app_config.py",
-                "tests/test_config_sections.py",
-                "tests/test_config_validation.py",
-                "-q",
-            ],
-            ROOT,
-        ),
-        "offline_smoke": ([python, "tests/test_offline_smoke.py"], ROOT),
-        "web_tests": ([python, "-m", "pytest", "web/tests", "-q"], ROOT),
-        "frontend_unit": (["npm.cmd" if sys.platform == "win32" else "npm", "run", "test:unit"], ROOT / "web" / "frontend"),
-        "authoring": ([python, "tools/llm_authoring_gate.py"], ROOT),
-        "perf": ([python, "tools/perf_smoke.py", "--quick"], ROOT),
-        "hotpath": ([python, "tools/hotpath_smoke.py", "--quick"], ROOT),
-        "topn": ([python, "tools/check_topn_slice.py", "--date", "2025-05-16", "--top", "10"], ROOT),
-        "governance_tests": (
-            [
-                python,
-                "-m",
-                "pytest",
-                "tests/test_verify_changed.py",
-                "tests/test_tool_entrypoints.py",
-                "tests/test_full_quality_gate_runtime.py",
-                "-q",
-            ],
-            ROOT,
-        ),
-        "full_local": ([python, "tools/full_quality_gate.py", "--profile", "quick"], ROOT),
-    }
-    return commands.get(gate)
+    return _runnable_gate_command(
+        gate,
+        paths,
+        root=ROOT,
+        python=sys.executable,
+        python_paths=_python_paths,
+        changed_test_paths=_changed_test_paths,
+        topn_available=_topn_input_available,
+    )
 
 
 def execute_plan(plan: ValidationPlan) -> int:

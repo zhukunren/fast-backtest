@@ -25,6 +25,14 @@ Execution scope: complete V1 workspace only
 该切片的代码和文档已实现；首次使用者观察测试、required CI 和正式发布证据仍按后续阶段执行，不能
 因本地测试通过而标为整个四周计划完成。engine、交易时点、成本、TopN、schema 和净值语义未改变。
 
+### 2026-08-25 收口证据
+
+- 固定 TopN 已使用真实回测产物通过：`2025-05-16`、`top=10`、结果 10 行。
+- `full_quality_gate --profile quick` 本地通过；required CI 仍为 `not_run`，不能由本地门禁替代。
+- 维护性审计通过：大文件 `48` 个、合计 `36,603` 行、超过 `1,200` 行文件为 `0`；预算未放宽。
+- 复杂度审计通过：hard hotspot 为 `0`，advisory hotspot 为 `40`，excess 为 `139`。
+- 两名首次使用者的 15 分钟观察测试仍为 `not_run`，因此计划状态继续保持 `PARTIALLY_IMPLEMENTED`。
+
 ## 1. 目标
 
 本轮解决四个已经存在、且可以验证的问题：
@@ -51,6 +59,8 @@ Execution scope: complete V1 workspace only
 - 27 个 checked-in Web 目录均声明 `module = strategy.py`，描述 SHA-256 与目录源码一致，迁移前后
   features/signals 等价。
 - 快速开始使用不超过 20 行非注释本地覆盖配置；凭据只通过环境变量提供，示例不复制未修改的默认项。
+- 仓库提供 `config/config.quickstart.ini` 作为最小覆盖示例；配置合同测试证明它与同场景完整覆盖
+  的执行时点、engine、成本和交易约束一致。
 - `backtest`、`validate`、`capabilities`、`fields`、`scaffold`、`check` 六个
   `tools/codex_strategy.py` canonical 命令和输出合同保持不变。
 - 不移动、不删除现有工具入口；日常任务优先入口只通过文档和现有 `--help` 暴露。
@@ -133,8 +143,9 @@ PR type: docs + configuration example
 
 1. 在根 `README.md` 保留一个短快速开始，并明确分成：
    “验证安装与本地价格 smoke”和“使用真实 panel 运行 V1”。
-2. 保留 `config/config.example.ini` 作为完整安全覆盖示例；另提供一个不超过 20 行非注释项的
-   quickstart override 示例，复制后仍命名为 `config/config.local.ini`。
+2. 保留 `config/config.example.ini` 作为完整安全覆盖示例；提供
+   `config/config.quickstart.ini` 这个不超过 20 行非注释项的 quickstart override，复制后仍命名为
+   `config/config.local.ini`。
 3. quickstart override 只包含相对默认值确实需要改变的路径、策略或场景参数；
    `TUSHARE_TOKEN`、`TS_TOKEN`、`MYSQL_PASSWORD` 不写入文件。
 4. 添加配置等价性测试：在清空相关环境变量后，最小 override 与同场景完整 override
@@ -237,9 +248,11 @@ PR type: closeout
 1. 在一个新 checkout 或公共导出候选中重复 Phase 1 用户路径，避免本机缓存掩盖缺失步骤。
 2. 复跑七类 `verify_changed --paths` 样例并保存最终 JSON。
 3. 运行迁移等价性、sidecar 篡改/缺失和 Web 合同专项测试。
-4. 运行当前工作树的 `python tools/verify_changed.py --execute`，并等待 required CI。
-5. 把每项成功标准标为 `pass`、`fail` 或带原因的 `not_run`；不得用主观评分补齐失败项。
-6. 记录未完成事项及 owner。计划完成后从活动文档索引撤下，实施证据保留在 PR、CI 和 Git 历史中。
+4. 在没有本地 `merged_signals.csv` 时，`verify_changed --execute` 将 TopN 标记为人工环境项并保留命令，
+   不把缺少真实输入误报成代码失败；有输入时仍执行固定日期 TopN gate。
+5. 运行当前工作树的 `python tools/verify_changed.py --execute`，并等待 required CI。
+6. 把每项成功标准标为 `pass`、`fail` 或带原因的 `not_run`；不得用主观评分补齐失败项。
+7. 记录未完成事项及 owner。计划完成后从活动文档索引撤下，实施证据保留在 PR、CI 和 Git 历史中。
 
 退出条件即本计划第 1 节全部成功标准。任何 engine、交易结果或 canonical artifact digest 变化都视为
 越界回归，必须恢复原语义或拆到独立批准的项目中处理。

@@ -44,7 +44,7 @@ Keep `config/config.ini` as the repository default. Put local overrides in
 `config/config.local.ini`:
 
 ```powershell
-Copy-Item config\config.example.ini config\config.local.ini
+Copy-Item config\config.quickstart.ini config\config.local.ini
 ```
 
 Maintainers who rebuild market data provide credentials through environment

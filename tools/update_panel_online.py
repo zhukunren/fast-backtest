@@ -13,7 +13,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,14 +25,6 @@ if str(ROOT) not in sys.path:
 
 from config import get_config  # noqa: E402
 from core.exceptions import DataSourceError, DataValidationError  # noqa: E402
-from core.panel_identity import (  # noqa: E402
-    PANEL_MANIFEST_SCHEMA_VERSION,
-    canonical_manifest_hash,
-    dataset_id_for_manifest,
-    semantic_fingerprint,
-    source_config_hash,
-)
-from core.research_identity import sha256_file  # noqa: E402
 from data.incomplete_ohlcv import (  # noqa: E402
     configured_incomplete_ohlcv_policy,
 )
@@ -45,8 +37,6 @@ from data.tushare_client import (  # noqa: E402
 from tools.build_panel_parquet import (  # noqa: E402
     DEFAULT_COLUMNS,
     DEFAULT_OUTPUT,
-    STOCK_BASIC_FILENAME,
-    TRADE_CALENDAR_FILENAME,
     TUSHARE_STOCK_BASIC_FIELDS,
     TUSHARE_TRADE_CAL_FIELDS,
     VerifyStats,
@@ -59,6 +49,15 @@ from tools.build_panel_parquet import (  # noqa: E402
     _select_tushare_stock_rows,
     _stats,
     verify_panel_parquet,
+)
+from tools.panel_online_io import (  # noqa: E402
+    atomic_write_frame as _atomic_write_frame,
+    cleanup_sidecars as _cleanup_sidecars,
+    load_existing as _load_existing,
+    merge_frames as _merge,
+    publish_sidecars as _publish_sidecars,
+    stage_sidecars as _stage_sidecars,
+    write_manifest as _write_manifest,
 )
 from tools.panel_build_config import resolve_tushare_timeout  # noqa: E402
 
@@ -284,137 +283,6 @@ def _pro_bar_range(pro, *, stock_code: str, start_date: str, end_date: str, colu
     return combined.drop_duplicates(["stock_code", "trade_date"], keep="last").sort_values(
         ["stock_code", "trade_date"], kind="mergesort"
     ).reset_index(drop=True)
-
-
-def _atomic_write_frame(frame: pd.DataFrame, output: Path, *, dry_run: bool) -> None:
-    if dry_run:
-        return
-    try:
-        import pyarrow  # noqa: F401
-    except ImportError as exc:
-        raise DataSourceError(f"写入 Parquet panel 需要 pyarrow: {exc}") from exc
-    tmp = output.with_name(f".{output.name}.online-{os.getpid()}-{time.time_ns()}")
-    try:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        frame.to_parquet(tmp, index=False, compression="snappy")
-        os.replace(tmp, output)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def _merge(existing: pd.DataFrame, incoming: pd.DataFrame) -> pd.DataFrame:
-    columns = list(dict.fromkeys([*existing.columns.tolist(), *incoming.columns.tolist()]))
-    frames = []
-    for frame in (existing, incoming):
-        work = frame.copy()
-        for column in columns:
-            if column not in work.columns:
-                work[column] = pd.NA
-        frames.append(work.loc[:, columns])
-    merged = pd.concat(frames, ignore_index=True)
-    return merged.drop_duplicates(["stock_code", "trade_date"], keep="last").sort_values(
-        ["stock_code", "trade_date"], kind="mergesort"
-    ).reset_index(drop=True)
-
-
-def _load_existing(output: Path, *, policy: str) -> tuple[pd.DataFrame, dict[str, object]]:
-    manifest_path = _manifest_path(output)
-    if not output.is_file() or not manifest_path.is_file():
-        raise DataSourceError("增量更新需要现有 Panel 和 manifest；请先运行 build_panel_parquet.py")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        existing = pd.read_parquet(output)
-    except Exception as exc:
-        raise DataSourceError(f"现有 Panel/manifest 读取失败: {exc}") from exc
-    if not isinstance(manifest, dict):
-        raise DataValidationError(f"Panel manifest 格式无效: {manifest_path}")
-    normalized = _normalize_panel_frame(existing, incomplete_ohlcv_policy=policy)
-    if normalized.empty:
-        raise DataSourceError("现有 Panel 为空，无法增量更新")
-    return normalized, manifest
-
-
-def _stage_sidecars(output: Path, stock_basic: pd.DataFrame, trade_calendar: pd.DataFrame):
-    frames = {"stock_basic": stock_basic, "trade_calendar": trade_calendar}
-    staged = {}
-    metadata = {}
-    for name, frame in sorted(frames.items(), key=lambda item: item[0].casefold()):
-        path = output.parent / (STOCK_BASIC_FILENAME if name == "stock_basic" else TRADE_CALENDAR_FILENAME)
-        tmp = path.with_name(f".{path.name}.online-{os.getpid()}-{time.time_ns()}")
-        frame.to_csv(tmp, index=False, encoding="utf-8", lineterminator="\n")
-        staged[name] = (tmp, path)
-        metadata[name] = {"file": path.name, "path": str(path), "file_sha256": sha256_file(tmp), "rows": int(len(frame))}
-    return metadata, staged
-
-
-def _publish_sidecars(staged) -> None:
-    for tmp, path in staged.values():
-        os.replace(tmp, path)
-
-
-def _cleanup_sidecars(staged) -> None:
-    for tmp, _path in (staged or {}).values():
-        tmp.unlink(missing_ok=True)
-
-
-def _write_manifest(*, output: Path, stats: VerifyStats, sidecars: dict[str, dict[str, object]], source: str, mode: str, start_date: str, end_date: str) -> dict[str, object]:
-    source_table = "daily" if source == "tushare_daily" else "pro_bar"
-    source_config = {
-        "source": source,
-        "source_table": source_table,
-        "source_provider": "tushare",
-        "columns": list(stats.columns),
-        "price_adjustment": "source_native",
-        "mode": mode,
-        "refresh_start_date": start_date,
-        "refresh_end_date": end_date,
-        "sidecars": {
-            name: {
-                "file": str(meta.get("file") or ""),
-                "file_sha256": str(meta.get("file_sha256") or ""),
-                "rows": int(meta.get("rows") or 0),
-            }
-            for name, meta in sorted(sidecars.items(), key=lambda item: item[0].casefold())
-        },
-    }
-    payload: dict[str, object] = {
-        "format": "parquet",
-        "schema_version": PANEL_MANIFEST_SCHEMA_VERSION,
-        "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        "dataset_type": "daily_a_share_price_panel",
-        "source": source,
-        "source_table": source_table,
-        "source_provider": "tushare",
-        "source_config": source_config,
-        "source_config_hash": source_config_hash({"source_config": source_config}),
-        "output": str(output),
-        "file_sha256": sha256_file(output) if output.exists() else "",
-        "price_adjustment": "source_native",
-        "mode": mode,
-        "refresh_start_date": start_date,
-        "refresh_end_date": end_date,
-        "rows": stats.rows,
-        "stocks": stats.stocks,
-        "min_trade_date": stats.min_trade_date,
-        "max_trade_date": stats.max_trade_date,
-        "duplicate_keys": stats.duplicate_keys,
-        "columns": list(stats.columns),
-        "symbol_coverage": list(stats.symbol_coverage),
-        "incomplete_ohlcv": dict(stats.incomplete_ohlcv),
-        "sidecars": sidecars,
-    }
-    payload["semantic_fingerprint"] = semantic_fingerprint(payload)
-    payload["dataset_id"] = dataset_id_for_manifest(payload)
-    payload["canonical_manifest_sha256"] = canonical_manifest_hash(payload)
-    path = _manifest_path(output)
-    tmp = path.with_name(f".{path.name}.online-{os.getpid()}-{time.time_ns()}")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return payload
 
 
 def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_date, end_date) -> VerifyStats:

@@ -20,69 +20,7 @@ if str(ROOT) not in sys.path:
 from core.data_quality import audit_panel_manifest_payload, check_point_in_time_frame, check_price_frame_quality  # noqa: E402
 from core.data_quality import read_panel_manifest  # noqa: E402
 from core.research_identity import sha256_file  # noqa: E402
-
-
-def build_audit_env(*, sample_size: int) -> dict[str, str]:
-    env = os.environ.copy()
-    env["PYDANTIC_VALIDATE"] = "1"
-    env["PYDANTIC_VALIDATE_SAMPLE"] = str(int(sample_size))
-    env.setdefault("RUN_QUIET", "1")
-    return env
-
-
-def build_audit_command(*, target: str) -> list[str]:
-    normalized = str(target or "").strip().lower()
-    if normalized == "offline-smoke":
-        return [sys.executable, "tests/test_offline_smoke.py"]
-    if normalized == "pytest-offline-smoke":
-        return [sys.executable, "tests/test_offline_smoke.py"]
-    if normalized == "local-source":
-        return [
-            sys.executable,
-            "-m",
-            "pytest",
-            "tests/test_local_source.py",
-            "tests/test_thsindex_local_source.py",
-            "-q",
-        ]
-    if normalized == "trade-calendar":
-        return [
-            sys.executable,
-            "-m",
-            "pytest",
-            "tests/test_trade_calendar_tushare.py",
-            "tests/test_trade_calendar_offsets.py",
-            "-q",
-        ]
-    if normalized == "stock-basic":
-        return [sys.executable, "-m", "pytest", "tests/test_stock_basic_local.py", "-q"]
-    if normalized == "mysql-boundary-dry-run":
-        return [
-            sys.executable,
-            "-m",
-            "pytest",
-            "tests/test_mysql_support.py",
-            "tests/test_read_daily_aliases.py",
-            "tests/test_read_ohlcv_fallback.py",
-            "-q",
-        ]
-    if normalized == "panel-native-storage":
-        return [
-            sys.executable,
-            "-m",
-            "pytest",
-            "tests/test_market_panel.py",
-            "tests/test_panel_native_index.py",
-            "tests/test_panel_native_quote_store.py",
-            "-q",
-        ]
-    if normalized == "price-frame-quality":
-        return []
-    if normalized == "panel-manifest":
-        return []
-    if normalized == "point-in-time":
-        return []
-    raise ValueError(f"unsupported audit target: {target!r}")
+from tools.data_quality_targets import build_audit_command, build_audit_env  # noqa: E402
 
 
 def _iter_price_csv_files(input_path: Path) -> list[Path]:

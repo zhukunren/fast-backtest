@@ -1,0 +1,221 @@
+"""Cash-accounting net-value calculation."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from core.constants import DEFAULT_LOT_SIZE, SIGNAL_COL_DIRECTION
+from core.exceptions import ConfigurationError
+from core.invariants import ensure_trade_date_normalized
+from core.normalizers import normalize_direction_series
+from ..costs import get_tc, is_cost_enabled
+from .cost_helpers import _require_portfolio_fraction, _resolve_slot_like_single_position_ratio
+from .positions_cost_helpers import _apply_cash_accounting, _build_frame_cost_summary
+from .positions_runtime_helpers import _build_entry_exit_from_direction, _normalize_buy_timing, _prepare_trade_frame
+from .quote_utils import build_last_valid_mark_prices
+from .result import PositionAccountingResult
+
+
+def build_position_and_returns_cash_result(
+    df: pd.DataFrame,
+    *,
+    initial_capital: float,
+    portfolio_initial_capital: float | None = None,
+    allow_intraday: bool | None = None,
+    execution_policy=None,
+    cfg=None,
+    quote_store=None,
+) -> PositionAccountingResult:
+    """Calculate cash, positions, costs, and net value for one asset."""
+    from .cash_lifecycle import simulate_cash_execution
+    from .cash_quotes import build_cash_quote_resolver
+
+    if cfg is None:
+        raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
+    tc = get_tc(cfg)
+    df = _prepare_trade_frame(df, date_col="trade_date")
+    policy = execution_policy
+    if policy is None:
+        raise ConfigurationError("execution_policy 不能为空：请显式传入 execution_policy。")
+    if allow_intraday is None:
+        allow_intraday = bool(policy.allow_intraday)
+    buy_timing = _normalize_buy_timing(policy)
+    max_single_position_pct = _require_portfolio_fraction(
+        getattr(cfg.portfolio, "max_single_position_pct", 1.0),
+        name="portfolio.max_single_position_pct",
+    )
+    max_single_position_ratio = _resolve_slot_like_single_position_ratio(
+        initial_capital=float(initial_capital),
+        portfolio_initial_capital=portfolio_initial_capital,
+        max_single_position_pct=max_single_position_pct,
+    )
+    quote_resolver = build_cash_quote_resolver(quote_store)
+    copy_quotes = quote_resolver is not None
+    open_arr = pd.to_numeric(df["open"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+    close_arr = pd.to_numeric(df["close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+    high_arr = pd.to_numeric(df["high"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+    low_arr = pd.to_numeric(df["low"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+    trade_date_arr = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
+    stock_code_arr = df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes) if "stock_code" in df.columns else None
+    stock_name_arr = df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes) if "stock_name" in df.columns else None
+    vol_arr = pd.to_numeric(df["volume"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes) if "volume" in df.columns else None
+    pre_close_arr = (
+        pd.to_numeric(df["pre_close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+        if "pre_close" in df.columns
+        else None
+    )
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    df[SIGNAL_COL_DIRECTION] = direction
+    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
+        direction,
+        buy_timing=buy_timing,
+        sell_timing=str(getattr(policy, "sell_timing", "")),
+        allow_intraday=allow_intraday,
+        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+    )
+    lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
+    cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
+    allow_partial_fill = bool(getattr(cfg.portfolio, "allow_partial_fill", True))
+    cons = cfg.trade_constraints
+    n = len(df)
+    if n == 0:
+        for column, values in {
+            "mark_price": np.array([], dtype="float64"),
+            "position": np.zeros(0, dtype=int),
+            "shares": np.zeros(0, dtype=int),
+            "buy_price": np.array([], dtype="float64"),
+            "sell_price": np.array([], dtype="float64"),
+            "cash": np.array([], dtype="float64"),
+            "position_value_abs": np.array([], dtype="float64"),
+            "position_value": np.array([], dtype="float64"),
+            "equity": np.array([], dtype="float64"),
+            "daily_return": np.array([], dtype="float64"),
+            "net_value": np.array([], dtype="float64"),
+            "utilization_rate": np.array([], dtype="float64"),
+            "commission": np.array([], dtype="float64"),
+            "stamp_tax": np.array([], dtype="float64"),
+            "slippage_cost": np.array([], dtype="float64"),
+            "total_cost": np.array([], dtype="float64"),
+        }.items():
+            df[column] = values
+        return PositionAccountingResult(frame=df, orders_df=pd.DataFrame(), fills_df=pd.DataFrame())
+
+    cost_enabled = is_cost_enabled(cfg)
+    sim = simulate_cash_execution(
+        open_arr=open_arr,
+        high_arr=high_arr,
+        low_arr=low_arr,
+        close_arr=close_arr,
+        vol_arr=vol_arr,
+        trade_date_arr=trade_date_arr,
+        stock_code_arr=stock_code_arr,
+        stock_name_arr=stock_name_arr,
+        entry=entry,
+        exit_=exit_,
+        initial_capital=initial_capital,
+        allow_intraday=allow_intraday,
+        buy_timing=buy_timing,
+        sell_timing=str(getattr(policy, "sell_timing", "")),
+        lot_size=lot_size,
+        cash_buffer_pct=cash_buffer_pct,
+        allow_partial_fill=allow_partial_fill,
+        cons=cons,
+        cfg=cfg,
+        tc=tc,
+        cost_enabled=cost_enabled,
+        max_single_position_ratio=max_single_position_ratio,
+        quote_resolver=quote_resolver,
+        collect_arrays=True,
+        pre_close_arr=pre_close_arr,
+    )
+    if quote_resolver is not None:
+        df["open"], df["high"], df["low"], df["close"] = open_arr, high_arr, low_arr, close_arr
+        if vol_arr is not None:
+            df["volume"] = vol_arr
+        df["pre_close"] = sim["prev_close_arr"]
+        if stock_code_arr is not None:
+            df["stock_code"] = stock_code_arr
+        if stock_name_arr is not None:
+            df["stock_name"] = stock_name_arr
+        suppressed = sim.get("suppressed_signal_indices", ())
+        if suppressed:
+            direction_values = direction.to_numpy(dtype=object, copy=True)
+            direction_values[list(suppressed)] = None
+            df[SIGNAL_COL_DIRECTION] = direction_values
+    mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr)
+    df["mark_price"] = mark_close_arr
+    accounting = _apply_cash_accounting(
+        shares_arr=sim["shares"],
+        cash_arr=sim["cash"],
+        close_arr=mark_close_arr,
+        initial_capital=initial_capital,
+    )
+    init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
+    df["position"] = accounting["position"]
+    df["shares"] = sim["shares"]
+    df["buy_price"] = sim["buy_price"]
+    df["sell_price"] = sim["sell_price"]
+    df["cash"] = sim["cash"]
+    df["position_value_abs"] = accounting["position_value_abs"]
+    df["position_value"] = accounting["position_value_abs"] / init_cap
+    df["equity"] = accounting["equity"]
+    df["daily_return"] = accounting["daily_return"]
+    df["net_value"] = accounting["net_value"]
+    df["utilization_rate"] = accounting["utilization_rate"]
+    for column in ("commission", "stamp_tax", "slippage_cost", "total_cost", "trade_return"):
+        df[column] = sim[column]
+    slot_fills_df = pd.DataFrame(sim.get("fill_events", []))
+    if not slot_fills_df.empty:
+        slot_fills_df = ensure_trade_date_normalized(slot_fills_df, col="trade_date")
+    slot_orders_df = pd.DataFrame(sim.get("order_events", []))
+    if not slot_orders_df.empty:
+        slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
+    cost_summary = None
+    if cost_enabled:
+        pre_run = simulate_cash_execution(
+            open_arr=open_arr,
+            high_arr=high_arr,
+            low_arr=low_arr,
+            close_arr=close_arr,
+            vol_arr=vol_arr,
+            trade_date_arr=trade_date_arr,
+            stock_code_arr=stock_code_arr,
+            stock_name_arr=stock_name_arr,
+            entry=entry,
+            exit_=exit_,
+            initial_capital=initial_capital,
+            allow_intraday=allow_intraday,
+            buy_timing=buy_timing,
+            sell_timing=str(getattr(policy, "sell_timing", "")),
+            lot_size=lot_size,
+            cash_buffer_pct=cash_buffer_pct,
+            allow_partial_fill=allow_partial_fill,
+            cons=cons,
+            cfg=cfg,
+            tc=tc,
+            cost_enabled=False,
+            max_single_position_ratio=max_single_position_ratio,
+            quote_resolver=quote_resolver,
+            collect_arrays=False,
+            pre_close_arr=sim["prev_close_arr"],
+        )
+        pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
+        cost_summary = _build_frame_cost_summary(
+            df,
+            buy_exec=pd.Series(~np.isnan(sim["buy_price"]), index=df.index),
+            sell_exec=pd.Series(~np.isnan(sim["sell_price"]), index=df.index),
+            pre_net_value=pre_nv,
+        )
+    return PositionAccountingResult(
+        frame=df,
+        cost_summary=cost_summary,
+        orders_df=slot_orders_df,
+        fills_df=slot_fills_df,
+    )
+
+
+def add_position_and_returns_cash(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
+    return build_position_and_returns_cash_result(df, **kwargs).frame
+
+
+__all__ = ["add_position_and_returns_cash", "build_position_and_returns_cash_result"]
