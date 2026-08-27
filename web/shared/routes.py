@@ -9,6 +9,7 @@ from .task_coordinator import ResearchTaskCoordinator, TaskNotFoundError
 
 
 DYNAMIC_API_PREFIXES = (
+    "/api/strategies",
     "/api/library",
     "/api/backtest",
     "/api/compare",

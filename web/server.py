@@ -493,6 +493,7 @@ def frontend_asset(filename: str):
 
 # ---- 策略库列表 ----
 
+@app.route("/api/strategies")
 @app.route("/api/library")
 def api_library():
     response = jsonify(get_library_catalog_summary())
@@ -503,11 +504,13 @@ def api_library():
     return response
 
 
+@app.route("/api/strategies/health")
 @app.route("/api/library/health")
 def api_library_health():
     return jsonify(get_library_health())
 
 
+@app.route("/api/strategies/export")
 @app.route("/api/library/export")
 def api_library_export():
     return library_export_response(
@@ -519,6 +522,7 @@ def api_library_export():
 
 # ---- 单策略数据 ----
 
+@app.route("/api/strategies/<name>/detail")
 @app.route("/api/library/<name>/detail")
 def api_library_detail(name: str):
     return library_json_response(
@@ -526,6 +530,7 @@ def api_library_detail(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/net_value")
 @app.route("/api/library/<name>/net_value")
 def api_library_net_value(name: str):
     return library_json_response(
@@ -536,6 +541,7 @@ def api_library_net_value(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/trades/records")
 @app.route("/api/library/<name>/trades/records")
 def api_library_trade_records(name: str):
     return library_json_response(
@@ -543,6 +549,7 @@ def api_library_trade_records(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/trades/summary")
 @app.route("/api/library/<name>/trades/summary")
 def api_library_trades_summary(name: str):
     return library_json_response(
@@ -553,6 +560,7 @@ def api_library_trades_summary(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/holdings/history")
 @app.route("/api/library/<name>/holdings/history")
 def api_library_holdings_history(name: str):
     return library_json_response(
@@ -563,6 +571,7 @@ def api_library_holdings_history(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/holdings/summary")
 @app.route("/api/library/<name>/holdings/summary")
 def api_library_holdings_summary(name: str):
     return library_json_response(
@@ -573,6 +582,7 @@ def api_library_holdings_summary(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/metrics")
 @app.route("/api/library/<name>/metrics")
 def api_library_metrics(name: str):
     return library_json_response(
@@ -580,6 +590,7 @@ def api_library_metrics(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/analysis")
 @app.route("/api/library/<name>/analysis")
 def api_library_analysis(name: str):
     return library_json_response(
@@ -590,6 +601,7 @@ def api_library_analysis(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/market_states")
 @app.route("/api/library/<name>/market_states")
 def api_library_market_states(name: str):
     return library_json_response(
@@ -600,6 +612,7 @@ def api_library_market_states(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/review")
 @app.route("/api/library/<name>/review")
 def api_library_holding_trade_review(name: str):
     return library_json_response(
@@ -610,6 +623,7 @@ def api_library_holding_trade_review(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/report")
 @app.route("/api/library/<name>/report")
 def api_library_report(name: str):
     return library_report_response(
@@ -620,6 +634,7 @@ def api_library_report(name: str):
     )
 
 
+@app.route("/api/strategies/<name>/cache", methods=["DELETE"])
 @app.route("/api/library/<name>/cache", methods=["DELETE"])
 def api_library_clear_cache(name: str):
     if not _valid_name(name):
@@ -628,6 +643,7 @@ def api_library_clear_cache(name: str):
     return jsonify({"cleared": ok})
 
 
+@app.route("/api/strategies/<name>/config")
 @app.route("/api/library/<name>/config")
 def api_library_config_ini(name: str):
     """返回策略目录下的 config.ini 原文。"""
