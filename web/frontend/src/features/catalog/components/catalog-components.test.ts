@@ -30,7 +30,7 @@ describe('StrategyCard', () => {
         runDisabled: false,
         selectedForCompare: false,
         compareDisabled: false,
-        detailHref: '/strategy/alpha',
+        detailHref: '/strategies/alpha',
       },
     })
 
@@ -59,7 +59,7 @@ describe('StrategyCard', () => {
         runDisabled: true,
         selectedForCompare: true,
         compareDisabled: true,
-        detailHref: '/strategy/alpha',
+        detailHref: '/strategies/alpha',
       },
     })
 
@@ -88,7 +88,7 @@ describe('StrategyCard', () => {
         runDisabled: false,
         selectedForCompare: false,
         compareDisabled: false,
-        detailHref: '/strategy/alpha',
+        detailHref: '/strategies/alpha',
       },
     })
 

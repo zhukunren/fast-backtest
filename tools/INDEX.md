@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-08-21
+Last verified: 2026-08-25
 
-本页是 `tools/` 的全量导航，覆盖 101 个 Python 文件：67 个可直接执行入口和 34 个内部模块。
+本页覆盖 133 个 Python 文件：84 个可直接执行入口和 49 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -19,6 +19,7 @@ Last verified: 2026-08-21
 | 目标 | 首选入口 | 说明 |
 | --- | --- | --- |
 | 创建、检查、回测策略 | [`codex_strategy.py`](codex_strategy.py) | 策略生产主入口 |
+| 创建、检查、评价候选因子 | [`codex_factor.py`](codex_factor.py) | 候选 Quant Runtime 作者入口；尚未接入生产回测 |
 | 批量回测策略 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 独立子进程、checkpoint 和汇总 |
 | 重建可分发数据包 | [`build_panel_parquet.py`](build_panel_parquet.py) | 构建 Parquet panel，并本地化股票列表和交易日历 |
 | 更新 TuShare/MySQL 数据 | [`updata_data.py`](updata_data.py) | 项目保留的历史文件名 |
@@ -26,6 +27,9 @@ Last verified: 2026-08-21
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
 | 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和 token-free 本地价格链门禁 |
 | 运行完整交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 发布级综合编排 |
+| 运行候选因子门禁 | [`factor_research_gate.py`](factor_research_gate.py) | 因子 runtime 专项测试、作者入口和 token-free benchmark |
+| 冻结/比较 S8 Web owner 矩阵 | [`strategy_migration_matrix.py`](strategy_migration_matrix.py) | 默认 27 个 Web owner；scope、per-owner identity、覆盖和离线矩阵比较 |
+| 生成 S8 identity map 模板 | [`strategy_migration_identity_map.py`](strategy_migration_identity_map.py) | 生成空的逐 owner 合同骨架，不产生证据 |
 | 按变更面规划验证 | [`verify_changed.py`](verify_changed.py) | 输出并可执行本地最小充分验证 |
 | 检查性能回退 | [`perf_smoke.py`](perf_smoke.py) / [`hotpath_smoke.py`](hotpath_smoke.py) | 端到端与热路径基线 |
 | 检查运行产物 | [`inspect_run_artifacts.py`](inspect_run_artifacts.py) | run metadata 和 generation |
@@ -48,6 +52,29 @@ Last verified: 2026-08-21
 | [`strategy_static_check.py`](strategy_static_check.py) | 门禁 | 策略 AST、安全、独立性和合同静态检查 |
 | [`validate_strategy.py`](validate_strategy.py) | 入口 | 按结构化协议执行诊断或 promotion 验真 |
 | [`validate_strategy_spec.py`](validate_strategy_spec.py) | 门禁 | 校验声明式 `STRATEGY_META` 合同 |
+
+## 候选因子运行时
+
+| 工具 | 类型 | 用途 |
+| --- | --- | --- |
+| [`codex_factor.py`](codex_factor.py) | 候选入口 | fields、scaffold、check、离线 evaluate 和结构化因子产物 |
+| [`factor_research_gate.py`](factor_research_gate.py) | 门禁 | 候选因子合同、作者入口和 benchmark smoke |
+| [`strategy_migration_digest.py`](strategy_migration_digest.py) | 离线证据 | 冻结/比较 features、market、raw_signal、topn 阶段快照；不接生产路径 |
+| [`strategy_migration_matrix.py`](strategy_migration_matrix.py) | 离线证据 | 默认 inventory/bind/audit/freeze/compare 27 个 Web owner；pending/inventory_only/captured 不构成等价证据 |
+| [`strategy_migration_identity_map.py`](strategy_migration_identity_map.py) | 离线辅助 | 从 inventory 生成空 identity map；必须外部填写后才能 bind |
+| [`strategy_migration_evidence.py`](strategy_migration_evidence.py) | 离线证据 | 登记单 owner stage/financial manifest，状态固定为 captured |
+| [`strategy_migration_capture.py`](strategy_migration_capture.py) | 离线诊断 | embedded offline_smoke capture；不产生 equivalent 证据 |
+| [`strategy_migration_capture_batch.py`](strategy_migration_capture_batch.py) | 离线诊断 | 范围外 root stock-local owner 诊断；不进入默认 Web matrix |
+| [`strategy_migration_local_capture.py`](strategy_migration_local_capture.py) | 真实数据诊断 | 显式 Parquet panel slice 的 Web/index capture |
+| [`strategy_migration_local_capture_batch.py`](strategy_migration_local_capture_batch.py) | 真实数据诊断 | 默认 Web owner local panel/index capture，分类 captured/blocked |
+| [`strategy_migration_mode_capture.py`](strategy_migration_mode_capture.py) | 范围外诊断 | single/fixed-rebalance mode-specific capture；不进入默认 Web matrix |
+| [`strategy_migration_index_fixture.py`](strategy_migration_index_fixture.py) | 真实数据辅助 | 冻结 AkShare index bars、provider/window/code/file hash |
+| [`strategy_migration_web_pair.py`](strategy_migration_web_pair.py) | 真实数据诊断 | 比较根实现与 27 个 Web canonical owner 的四阶段/financial digest；不证明 DecisionProgram 等价 |
+| [`strategy_migration_web_runtime_pair.py`](strategy_migration_web_runtime_pair.py) | 真实数据证据 | 比较接线前后 Web typed runtime 的 27-owner stage/financial digest |
+| [`strategy_migration_equivalence.py`](strategy_migration_equivalence.py) | 真实数据证据 | 仅在 Web typed runtime 全量 exact pair 通过后升级为 `equivalent` |
+| [`strategy_migration_inventory.py`](strategy_migration_inventory.py) | 离线辅助 | 构建 AST owner inventory；默认 Web scope |
+| [`strategy_migration_capture_support.py`](strategy_migration_capture_support.py) | 内部模块 | S8 capture 的共享路径、输入和 scope 校验 |
+| [`strategy_migration_mode_capture_fixed.py`](strategy_migration_mode_capture_fixed.py) | 范围外内部模块 | fixed-rebalance mode capture 实现 |
 
 ## 数据与行情
 
@@ -86,7 +113,8 @@ Last verified: 2026-08-21
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
 | [`benchmark_panel_fastpath.py`](benchmark_panel_fastpath.py) | 探索 | 比较受支持 panel 数据源的旧探索性基准 |
-| [`benchmark_v1_panel_native.py`](benchmark_v1_panel_native.py) | 正式入口 | 固定输入 candidate、paired A/B 和 digest 比较 |
+| [`benchmark_v1_panel_native.py`](benchmark_v1_panel_native.py) | 正式/审计入口 | 固定输入、candidate、S9 DecisionBatch correctness/mini audit、正式 paired A/B 和 digest 比较 |
+| [`benchmark_quant_runtime.py`](benchmark_quant_runtime.py) | 候选入口 | synthetic factor workload；只报告 candidate，不更新 canonical baseline |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |
 | [`perf_smoke.py`](perf_smoke.py) | 门禁 | token-free 本地价格回测耗时和进程树峰值内存基线 |
 | [`performance_budget.py`](performance_budget.py) | 门禁 | 对结构化 profile 应用耗时和阶段预算 |
@@ -128,7 +156,10 @@ Last verified: 2026-08-21
 | [`benchmark_v1_input_contracts.py`](benchmark_v1_input_contracts.py) | `benchmark_v1_panel_native.py` 的固定输入、spec 与依赖合同 |
 | [`benchmark_v1_input_freeze.py`](benchmark_v1_input_freeze.py) | benchmark 固定输入 bundle 的 staging、发布与 rollback |
 | [`benchmark_v1_input_support.py`](benchmark_v1_input_support.py) | benchmark 输入路径和依赖版本支持函数 |
+| [`benchmark_v1_panel_native_reports.py`](benchmark_v1_panel_native_reports.py) | `benchmark_v1_panel_native.py` 的 S9 报告构造与比较实现 |
+| [`benchmark_v1_panel_native_worker.py`](benchmark_v1_panel_native_worker.py) | `benchmark_v1_panel_native.py` 的共享 worker 和输入帮助函数 |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
+| [`data_quality_targets.py`](data_quality_targets.py) | 离线数据质量目标和字段范围 |
 | [`hotpath_protocol.py`](hotpath_protocol.py) | `hotpath_smoke.py` 报告验证原语 |
 | [`maintainability_scope.py`](maintainability_scope.py) | 维护性审计统一源码范围 |
 | [`output_gc_logs.py`](output_gc_logs.py) | `output_gc.py logs` 的日志集中、保留期与安全执行实现 |
@@ -136,9 +167,19 @@ Last verified: 2026-08-21
 | [`output_gc_pruning.py`](output_gc_pruning.py) | `output_gc.py prune` 的过期项盘点与清理实现 |
 | [`output_gc_safety.py`](output_gc_safety.py) | `output_gc.py` 的路径边界、链接与目录大小安全原语 |
 | [`panel_build_config.py`](panel_build_config.py) | Parquet panel 构建的 TuShare timeout 与 worker 配置 |
+| [`panel_build_outputs.py`](panel_build_outputs.py) | panel 构建输出 manifest 和 sidecar |
+| [`panel_build_runtime.py`](panel_build_runtime.py) | panel 构建运行时编排 |
+| [`panel_build_sources.py`](panel_build_sources.py) | panel 构建数据源和分区读取 |
+| [`panel_build_stats.py`](panel_build_stats.py) | panel 构建统计与质量摘要 |
+| [`panel_online_io.py`](panel_online_io.py) | online panel 更新的 I/O 支持 |
 | [`quality_gate_output.py`](quality_gate_output.py) | full-gate portable 输出实现 |
 | [`quality_gate_runtime.py`](quality_gate_runtime.py) | full-gate 运行时与步骤执行实现 |
+| [`summary_table_schema.py`](summary_table_schema.py) | summary table schema 与字段规范 |
+| [`summary_table_sources.py`](summary_table_sources.py) | summary table 数据源适配 |
+| [`summary_table_target.py`](summary_table_target.py) | summary table 目标表写入支持 |
 | [`update_data_runner.py`](update_data_runner.py) | 数据更新的唯一逐标的编排和 CLI 实现 |
+| [`update_panel_online.py`](update_panel_online.py) | online panel 更新支持 |
+| [`verify_changed_commands.py`](verify_changed_commands.py) | `verify_changed.py` 的 gate 命令路由 |
 | [`v1_d4_probe.py`](v1_d4_probe.py) | D4 单 release 探针 |
 | [`v1_d4_process.py`](v1_d4_process.py) | D4 进程和 worktree 身份工具 |
 | [`v1_d4_protocol.py`](v1_d4_protocol.py) | D4 跨 release 快照合同 |

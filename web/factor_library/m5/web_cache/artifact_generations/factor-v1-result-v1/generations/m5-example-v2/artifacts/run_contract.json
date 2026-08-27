@@ -1,0 +1,43 @@
+{
+  "dataset_content_hash": "37026d950be82cbaf2a7279b6183081e829b14ebd0b37ebca00b1db1e36a8675",
+  "dataset_id": "example-definition-only",
+  "decision_time": "next_open",
+  "factor_direction": 1,
+  "grouping": {
+    "universe_prefixes": [
+      "300",
+      "301",
+      "688"
+    ]
+  },
+  "horizons": [
+    1,
+    5,
+    10,
+    20
+  ],
+  "label_price": "close",
+  "label_tail": 20,
+  "minimum_breadth": 5,
+  "neutralization": {},
+  "observation_time": "close",
+  "qualification_horizon": 5,
+  "quantiles": 5,
+  "read_lookback": 5,
+  "runtime_schema_version": "quant-runtime-v1",
+  "stock_code_list_hash": "90a46a10df41ad57603d52a1c6bbaa6c2113341d55b3427a3534bf7687aa4e2e",
+  "stock_snapshot_hash": "1178d95326d0a31b44a4cb701602c7167bbe903865f5df73abf00938cf526f9a",
+  "universe": {
+    "evidence_tier": "static_universe",
+    "point_in_time_universe": false,
+    "stock_code_list_sha256": "90a46a10df41ad57603d52a1c6bbaa6c2113341d55b3427a3534bf7687aa4e2e",
+    "stock_snapshot_sha256": "1178d95326d0a31b44a4cb701602c7167bbe903865f5df73abf00938cf526f9a",
+    "survivorship_bias_controlled": false,
+    "universe_mode": "static_snapshot"
+  },
+  "universe_prefixes": [
+    "300",
+    "301",
+    "688"
+  ]
+}

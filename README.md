@@ -94,6 +94,25 @@ python tools\codex_strategy.py backtest `
 4. 查看 `summary.json` 中的结构化结果
 5. 继续修改直到所有目标指标达标
 
+进入生产或 `validated` 前，策略参数必须按业务量纲圆整后再参与实际信号计算：比例/收益率按百分比
+百分点或固定业务步长圆整（例如 `0.04` 表示 4%、`0.085` 表示 8.5%）、比率通常一位业务小数、
+窗口/持有期/数量/金额使用整数。圆整不是只改报告显示，
+也不是把 `0.04` 直接变成整数 `0`；圆整后的源码必须重新完成样本外、成本和稳健性验证。
+
+**因子研究候选入口**
+
+因子 CLI 和 Web 只读工作区仍与策略执行隔离。因子目录的 `config.ini` 是 RunContract 的权威配置，
+配置 canonical hash 会绑定运行身份；源码重复声明不一致时返回 `Invalid`。
+
+```powershell
+python tools\codex_factor.py check --module factor_library.generated.<name> --config <name>.config.ini
+python tools\codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv>
+python web\server.py
+```
+
+M5 示例位于 `web/factor_library/m5/`，只使用静态股票池 `300/301/688`，当前结果仍是
+`Diagnostic`，不能解释为真实绩效结论。
+
 **策略合约示例**
 
 ```python
@@ -197,6 +216,22 @@ python tools\hotpath_smoke.py --quick
 
 # 固定 TopN 切片
 python tools\check_topn_slice.py --date 2025-05-16 --top 10
+
+# S8 离线策略阶段 digest；只比较显式快照，不接入生产回测
+python tools\strategy_migration_digest.py freeze --snapshot <stage-snapshot.json> --output-dir <evidence-dir>
+python tools\strategy_migration_digest.py compare --baseline <baseline-evidence>\manifest.json --candidate <candidate-evidence>\manifest.json
+
+# S8 Web 策略库 owner inventory；inventory_only/captured 不等于迁移等价完成
+python tools\strategy_migration_matrix.py inventory --repo-root . --scope web_strategy_library --expected-owner-count 27 --output <inventory.json>
+python tools\strategy_migration_identity_map.py --inventory <inventory.json> --output <per-owner-run-identities.json>
+python tools\strategy_migration_matrix.py bind --inventory <inventory.json> --identity-map <per-owner-run-identities.json> --output <bound-matrix.json>
+python tools\strategy_migration_evidence.py record --matrix <bound-matrix.json> --owner <owner-path> --stage-manifest <stage-manifest.json> --output <captured-matrix.json>
+python tools\strategy_migration_index_fixture.py --output-dir <index-fixture-dir> --codes 399006.SZ,000001.SH,000905.SH
+python tools\strategy_migration_local_capture_batch.py --matrix <inventory.json> --output-dir <local-batch-dir> --panel-path data/panel_cache/stock_daily.parquet --stock-basic data/panel_cache/stock_basic.csv --trade-calendar data/panel_cache/trade_calendar.csv --auxiliary-data-dir <index-fixture-dir> --allow-index --stock-codes <explicit-codes>
+python tools\strategy_migration_web_pair.py --candidate-root <local-batch-dir> --output-dir <web-pair-dir> --panel-path data/panel_cache/stock_daily.parquet --stock-basic data/panel_cache/stock_basic.csv --trade-calendar data/panel_cache/trade_calendar.csv --auxiliary-data-dir <index-fixture-dir> --stock-codes <explicit-codes>
+python tools\strategy_migration_web_runtime_pair.py --baseline <pre-typed-matrix.json> --candidate <typed-matrix.json> --output <runtime-pair-report.json>
+python tools\strategy_migration_equivalence.py --baseline <pre-typed-matrix.json> --candidate <typed-matrix.json> --pair-report <runtime-pair-report.json> --output <equivalent-matrix.json>
+python tools\strategy_migration_matrix.py audit --matrix <equivalent-matrix.json> --require-complete
 ```
 
 **完整质量门禁**
@@ -323,7 +358,23 @@ python tools\benchmark_v1_panel_native.py verify-inputs
 python tools\benchmark_v1_panel_native.py paired `
   --baseline-worktree <baseline-clean-worktree> `
   --candidate-worktree <candidate-clean-worktree>
+
+# S9 DecisionBatch correctness-only（固定 P1 vectorized + P4 broker；不采集性能/RSS）
+python tools\benchmark_v1_panel_native.py correctness `
+  --baseline-worktree <baseline-clean-worktree> `
+  --candidate-worktree <candidate-clean-worktree> `
+  --cases P1,P4
+
+# S9 最小 no-regression（最多 1 次 warmup + 3 次交替 pair）
+python tools\benchmark_v1_panel_native.py mini-performance `
+  --baseline-worktree <baseline-clean-worktree> `
+  --candidate-worktree <candidate-clean-worktree> `
+  --cases P1,P4 --warmups 1 --pairs 3
 ```
+
+S9 两个受限命令的 JSON 报告分别记录 `correctness_equal`、`performance_no_regression`、`valid` 和
+`passed`；本轮 P1/P4 correctness digest exact 一致，mini no-regression 未通过。它们不替代固定
+P1-P5、15-pair、bootstrap 的正式性能 A/B，也不表示统一重构计划完成。
 
 ## 研究可复现性
 

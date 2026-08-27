@@ -1,0 +1,29 @@
+{
+  "classification": "Diagnostic",
+  "definition_only": true,
+  "evidence": {
+    "evidence_tier": "static_universe",
+    "point_in_time_universe": false,
+    "stock_code_list_sha256": "90a46a10df41ad57603d52a1c6bbaa6c2113341d55b3427a3534bf7687aa4e2e",
+    "stock_snapshot_sha256": "1178d95326d0a31b44a4cb701602c7167bbe903865f5df73abf00938cf526f9a",
+    "survivorship_bias_controlled": false,
+    "universe_mode": "static_snapshot"
+  },
+  "metrics": [
+    {
+      "coverage": 0.0,
+      "horizon": 5,
+      "ic_ir": null,
+      "mean_ic": null,
+      "mean_long_short": null,
+      "mean_rank_ic": null,
+      "positive_ic_ratio": null,
+      "rank_ic_ir": null,
+      "total_dates": 0,
+      "valid_dates": 0
+    }
+  ],
+  "note": "Example definition has not been evaluated against a market dataset.",
+  "objective_horizon": 5,
+  "schema_version": "factor-summary-v1"
+}

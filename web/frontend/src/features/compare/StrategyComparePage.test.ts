@@ -95,7 +95,7 @@ function mountPage(names = ['alpha', 'beta']) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  window.history.replaceState({}, '', '/compare?names=alpha,beta')
+  window.history.replaceState({}, '', '/strategies/compare?names=alpha,beta')
   window.sessionStorage.clear()
   libraryApi.fetchLibraryCatalog.mockResolvedValue(catalog)
   libraryApi.fetchLibraryNetValue.mockImplementation((name: string) => Promise.resolve(netValues[name]))

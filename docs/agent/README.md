@@ -13,6 +13,7 @@ Codex 是仓库内唯一主动策略生产 agent。确定性工具只负责检�
 - `.agents/skills/strategy-research/SKILL.md`：默认操作合同和停止条件。
 - `tools/codex_strategy.py backtest`：可信本地回测入口。
 - `strategies/templates/README.md`：策略接口、模板角色、按需能力和 A/B 口径。
+- `docs/agent/CODEX_ONLY_WORKFLOW.md`：策略生产固定参数合同，以及进入生产前的参数圆整规则。
 - `docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md`：底层 runner 的参数、阶段和产物合同。
 
 普通循环不预加载正式研究治理。源码安全、敏感配置和输出隔离始终硬阻断；其它失败语义以 runner

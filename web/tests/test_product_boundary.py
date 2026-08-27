@@ -71,12 +71,12 @@ def test_maintenance_control_surface_is_registered():
 
 
 def test_product_ui_registers_compare_and_maintenance():
-    app_source = (ROOT / "web" / "frontend" / "src" / "App.vue").read_text(encoding="utf-8")
+    app_source = (ROOT / "web" / "frontend" / "src" / "app" / "ResearchWorkspaceShell.vue").read_text(encoding="utf-8")
 
     assert "StrategyComparePage" in app_source
-    assert "kind: 'compare'" in app_source
+    assert "view === 'compare'" in app_source
     assert "AdminPage" in app_source
-    assert "kind: 'admin'" in app_source
+    assert "route.view === 'admin'" in app_source
 
 
 def test_admin_api_requires_configured_token(monkeypatch):

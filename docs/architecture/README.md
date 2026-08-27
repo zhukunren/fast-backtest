@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-08-05
+Last verified: 2026-08-26
 
 本目录保留当前事实、长期约束和已关闭计划的必要范围记录。V1 批量逐股信号路径已破坏性退役：
 curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
@@ -10,9 +10,19 @@ curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-r
 ## 当前文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
-- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` - 当前唯一活动代码
-  计划；破坏性统一策略和内部数据合同，以位置对齐数组、共享 QuoteStore 和单一生产路径消除 panel 热路径
-  的 DataFrame 往返。
+- `docs/architecture/UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md` - 状态为
+  `PROPOSED_NOT_IMPLEMENTED` 的统一因子研究运行时破坏性重构计划；S1-S7 合同、作者工具、因子只读
+  Web 后端和双工作区前端已接入 `server.py` 并进入专项测试；27 个 Web owner 的 S8 typed runtime
+  迁移已完成，S9 engine-level 接线、原子切换和正式性能协议仍未实施。
+- `docs/architecture/S8_DECISION_PROGRAM_MIGRATION_BOUNDARY_2026-08-25.md` - S8 的 Web canonical source 与
+  typed runtime 迁移已完成；DecisionBatch 的 engine-level 接线仍由 S9 单独审计，记录 digest
+  等价证据和生产切换阻断条件；`strategy_migration_digest.py` 与 `strategy_migration_matrix.py` 仅冻结/
+  比较离线四阶段快照和 owner 矩阵，默认只覆盖带 `scope=web_strategy_library` 的 27 个 Web strategy owner，
+  `strategy_migration_web_pair.py` 另行验证 Web canonical source 与 retired root 的 paired digest，
+  `strategy_migration_web_runtime_pair.py` 验证 typed runtime 的逐 owner exact digest。
+- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` - panel-native
+  候选实施与正式配对 A/B 待办记录；破坏性统一策略和内部数据合同，以位置对齐数组、共享 QuoteStore
+  和单一生产路径消除 panel 热路径的 DataFrame 往返。
 - `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` - 状态为 `ABANDONED` 的
   混合执行历史方案；其中逐股多进程、兼容 adapter 和多模式配置不得实施。
 - `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始范围记录；
@@ -27,6 +37,9 @@ curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-r
 ## 维护规则
 
 - 当前代码事实变化时更新 `CURRENT_ARCHITECTURE.md`。
+- 统一因子研究改造只按
+  `UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md` 的 S0 金标准、typed
+  Feature/Label 隔离、全量迁移和原子删除协议实施；完成前不得把目标模块或命令写成当前事实。
 - panel 性能改造按 `V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 的单路径合同、
   原子切换、删除清单和配对 A/B 门禁实施；完成前不得把候选行为写成当前事实。
 - 日常债务治理按 `MAINTAINABILITY_DEBT_REGISTER.md` 执行；不得从已关闭计划自动追加治理工作。

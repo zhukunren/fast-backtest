@@ -6,7 +6,7 @@
   },
   "source": {
     "file": "strategy.py",
-    "sha256": "dce7a947518ee0580c2dd08fbfac4f241f448ccd10458663b32a2c08f105742a"
+    "sha256": "74bcbb0e13b12c993897204e7f0aa6fcafc84df13be63ed317fd338a99e97e67"
   },
   "profile": {
     "title": "回撤受控追涨突破",

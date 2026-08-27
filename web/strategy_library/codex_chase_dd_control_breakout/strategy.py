@@ -198,8 +198,8 @@ def _compute_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
     out["ma_fast"] = _group_rolling_mean(grouped, "close", 20)
     out["ma_mid"] = _group_rolling_mean(grouped, "close", 60)
     out["ma_slow"] = _group_rolling_mean(grouped, "close", 120)
-    out["ma20"] = out["ma_fast"]
-    out["ma60"] = out["ma_mid"]
+    out["ma20"] = out["ma_fast"].to_numpy(copy=True)
+    out["ma60"] = out["ma_mid"].to_numpy(copy=True)
 
     out["high_20_prior"] = _group_shifted_rolling_max(out, grouped, "high", 20)
     out["vol_ma_20"] = _group_rolling_mean(grouped, "volume", 20)

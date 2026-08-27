@@ -18,11 +18,14 @@ runtime_lifecycle/       # 进程级 reset 边界
 trading/                 # 市场规则与策略信号 guardrails
 strategies/              # 策略运行时契约、loader、校验、templates
 strategy_library/        # builtin / generated / custom / validated 具体策略
+quant_runtime/            # 候选共享量化运行时合同与 Feature/Label 研究组件
+factor_runtime/           # 因子定义、评价、配置 loader 和结构化结果
+factor_library/           # CLI/研究侧因子模块
 data/                    # 本地 CSV/MySQL 行情、本地交易日历/股票池、AkShare 指数、panel 读取
 backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
-backtest/decisions/      # SignalDecision / TargetWeightDecision
+backtest/decisions/      # DecisionBatch / TargetWeightDecision
 backtest/engines/        # legacy / slot / slot_broker / broker / fixed_rebalance presets
 backtest/result/         # schema-v2 RunResult 与显式 execution artifacts
 backtest/artifacts/      # artifact catalog、immutable generation writer/reader
@@ -384,11 +387,55 @@ Web 回测/维护进度、owner lease 和互斥记录持久化到本地 SQLite�
 策略作者的唯一公共入口、完整合同和高级能力边界见 `strategies/API.md`。
 `strategy_description.json` 由 Web 外部的 LLM 源码审阅流程生成；Web 只读取结构化描述并校验
 目录内源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
-source 绑定，不存在快照发布器或 publication manifest。
+source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
+对应描述的 `source.sha256`；这只是描述合同更新，不得借机修改策略公式、阈值、排序或交易时点。
 
 27 个活动 Web 策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证。
 2026-08-07 在本地 Parquet 有效窗口 `2026-01-01..2026-07-22` 的隔离复测结果为
 `21 completed / 0 failed / 0 config_failed`；`no_signal` 在该检查中是合法执行结果，但本次没有出现。
+
+### 9.1 因子只读工作区与 S8 边界
+
+因子 Web owner 位于 `web/factor_library/<name>/`，由目录内 `factor.py`、`config.ini`、描述文件和独立
+generation root 共同组成。`config.ini` 是因子 RunContract 的权威输入；`factor_runtime.config` 负责
+defaults、invalid 校验、canonical hash 和源码/config mismatch。catalog、detail、health 读取同一 loader
+并在身份不一致时 fail closed。当前只提供因子 catalog/detail/compare 的只读面，evaluate、管理 activate、
+PortfolioExperiment 和 `/api/factor-runs` 仍拒绝请求。
+
+M5 是当前示例：股票池只接受 `300`、`301`、`688` 前缀，排除 `600` 等主板代码；generation
+`m5-example-v5` 的状态为 `healthy`、classification 为 `Diagnostic`，不能解读为真实绩效证据。
+
+S8 的 `tools/strategy_migration_digest.py` 只冻结和比较显式的 `features`、`market`、`raw_signal`、
+`topn` JSON 快照；`tools/strategy_migration_matrix.py` 默认只枚举 `web/strategy_library` 下的 27 个
+Web owner，并在矩阵写入 `scope=web_strategy_library`。根 `strategy_library` owner 明确不纳入本轮迁移。当前
+Web-only 基础诊断为 `27 captured / 0 blocked / 0 pending`，并已通过 typed runtime pair 升级为
+`27 equivalent / 0 blocked / 0 pending`；equivalent 结论绑定同一 source/config/data/run identity 和
+四阶段、financial exact digest。
+`strategy_migration_web_pair.py` 已对 retired root 与 Web canonical owner 完成 27 个真实四阶段/financial
+paired comparison；这是源码归属迁移证据。`strategy_migration_web_runtime_pair.py` 进一步证明
+descriptor-owned `FeaturePlan -> DecisionProgram` 与接线前 Web runtime 的 27-owner stage/financial
+digest exact 一致；S9 engine-level `DecisionBatch` 接线仍单独审计。
+
+使用 `strategy_migration_matrix.py audit --matrix <matrix.json>` 可查看缺失的 run identity、阶段 digest、
+financial digest 和 pending owner；run identity 按 owner 逐条解析，不能用一个全局窗口或 engine 代替。
+使用 `strategy_migration_matrix.py bind --inventory <inventory.json> --identity-map <map.json> --output <matrix.json>`
+可绑定显式 resolved identity；identity map 必须与 owner 集合一一对应，工具不会自行推断策略合同。
+可先用 `strategy_migration_identity_map.py --inventory <inventory.json> --output <map.json>` 生成空模板；空模板
+不能通过 bind 或 complete audit，必须由外部冻结证据逐 owner 填写。
+使用 `strategy_migration_evidence.py record` 可登记单个 owner 的四阶段 manifest 和 canonical financial
+manifest；登记结果固定为 `captured`，不会自动宣称 `equivalent`。
+`strategy_migration_capture.py --output-dir <dir> --module <stock-local-module>` 是范围外 embedded fixture
+诊断工具，不进入 Web-only matrix；它不更新生产路径，也不产生新旧 runtime 等价结论。
+capture 的重复运行必须比较 stage 和 financial manifest digest；临时输出路径、生成时间等 provenance
+不能进入 data identity。
+`strategy_migration_capture_batch.py --matrix <inventory.json> --output-dir <dir>` 是范围外 root
+stock-local 诊断工具；Web-only S8 使用 `strategy_migration_local_capture_batch.py`，批量任务不会用合成
+行情补齐。`blocked` 不等价于通过，只有完整 stage/financial/identity 证据才可能进入后续比较。
+`strategy_migration_index_fixture.py` 可把真实 AkShare index bars 冻结到显式 auxiliary data dir；配合
+`strategy_migration_local_capture_batch.py --allow-index` 可捕获 Web owner 中依赖 index timing 的策略。index
+fixture 的 provider、窗口、代码和文件 hash 会写入 owner data identity。`--require-complete` 只在全部 Web
+owner 都具备 equivalent 证据时返回成功；当前 27 个 owner 已完成 equivalent audit。`inventory_only`、
+`captured` 仍只表示较早阶段，不能单独当作迁移等价。
 
 Web cache 检查、回切、重建和严格健康检查：
 
@@ -466,6 +513,17 @@ python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_p
 该门禁固定检查 rule/factor/panel scaffold、活动模板、公共作者材料、六个 canonical
 `codex_strategy` 命令、结构化 `summary.json` 工具链和真实 offline 回测。它是未来版本的能力
 保持门禁，不得以单独 compile、某个策略回测成功或删除对应测试替代。
+
+因子运行时和 S8 离线证据的本地专项检查：
+
+```powershell
+python tools/factor_research_gate.py
+python -m pytest tests/test_strategy_migration_digest.py -q
+python tools/strategy_migration_matrix.py audit --matrix <equivalent-matrix.json> --require-complete
+```
+
+前两个命令验证候选因子合同、字段入口、token-free benchmark 以及离线 digest 工具；最后一个命令验证
+27 个 Web owner 的等价矩阵完整性。它们不替代 S9 engine-level audit 或 clean-worktree 正式性能证据。
 
 热路径变更追加：
 

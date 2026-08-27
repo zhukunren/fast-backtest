@@ -7,6 +7,11 @@
 
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
 - Web 策略库按当前 generation 展示历史回测结果；源码或配置变化不会单独使结果过期，策略对比只要求回测起止区间一致。
+- `web/shared/`、`web/domains/factors/` 与 `web/frontend/src/app/` 已由 `server.py` 提供策略/因子只读双工作区；
+  因子 evaluate、管理和交易执行仍未开放。M5 是静态股票池下的 definition-only Diagnostic 示例，边界见
+  `web/README.md`。
+- 因子 `config.ini` 使用 `factor_runtime.config` 的 canonical schema；catalog/detail/health 会校验配置 hash
+  与当前 FactorRunResult RunContract，配置变化不会复用旧因子 generation。
 
 ## 发布证据
 

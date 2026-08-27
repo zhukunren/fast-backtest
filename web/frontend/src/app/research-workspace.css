@@ -1,0 +1,111 @@
+.research-shell {
+  min-height: 100vh;
+  color: var(--ui-text);
+  background: var(--ui-canvas);
+}
+
+.research-shell-header {
+  position: sticky;
+  z-index: 40;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) auto minmax(160px, 1fr);
+  align-items: center;
+  min-height: 58px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--ui-border);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1px 4px rgba(17, 24, 39, 0.04);
+}
+
+.research-brand,
+.research-admin-link,
+.research-workspace-switch a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: var(--ui-text-muted);
+  text-decoration: none;
+  letter-spacing: 0;
+}
+
+.research-brand {
+  justify-self: start;
+  color: var(--ui-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.research-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--ui-radius-sm);
+  color: #fff;
+  background: #171a21;
+}
+
+.research-workspace-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(112px, 1fr));
+  padding: 3px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+}
+
+.research-workspace-switch a {
+  justify-content: center;
+  padding: 0 14px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.research-workspace-switch a[aria-current="page"] {
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.1);
+}
+
+.research-admin-link {
+  justify-self: end;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.research-admin-link[aria-current="page"] {
+  color: var(--ui-primary);
+}
+
+.research-shell-main.is-factors {
+  width: min(100%, 1540px);
+  margin: 0 auto;
+}
+
+@media (max-width: 720px) {
+  .research-shell-header {
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+    padding: 0 12px;
+  }
+
+  .research-brand > span:last-child,
+  .research-admin-link span {
+    display: none;
+  }
+
+  .research-workspace-switch {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .research-workspace-switch a {
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}

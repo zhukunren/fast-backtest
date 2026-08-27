@@ -246,8 +246,8 @@ def _add_research_features(df: pd.DataFrame) -> None:
     df["ma10_slope5"] = df["ma10"] / grouped["ma10"].shift(5) - 1.0
     df["high_prox20"] = df["close"] / df["high20_prev"] - 1.0
     df["high_prox60"] = df["close"] / df["high60_prev"] - 1.0
-    df["pullback20"] = df["high_prox20"]
-    df["pullback60"] = df["high_prox60"]
+    df["pullback20"] = df["high_prox20"].to_numpy(copy=True)
+    df["pullback60"] = df["high_prox60"].to_numpy(copy=True)
     df["amount_ratio_5_20"] = (
         grouped["amount"].rolling(5, min_periods=5).mean().reset_index(level=0, drop=True) / df["amount_ma20"]
     ).replace([np.inf, -np.inf], np.nan)

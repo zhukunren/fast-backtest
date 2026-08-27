@@ -1,0 +1,13 @@
+{
+  "factor_definition_hash": "895baa8e2a7cce9c61fad407d3b616d69fe49ff7998ccdafdac37edcef39cb16",
+  "generated_at": "2026-08-25T00:00:00Z",
+  "run_contract_hash": "05d3767dafa714221e4621282b4a4592a1dae4f435d58073b611d8d1b00e75dd",
+  "schema_version": "factor-web-meta-v1",
+  "source_identity": {
+    "config_canonical_hash": "429630bb502c604d4bcd7a3f2817ee86e1feeb7bce9e23695aa98a2e19162aa4",
+    "config_sha256": "2a87c4a0efc3b59072f0a96cfb8443ccb35489275eaace162ba03f61ea8c0951",
+    "description_sha256": "a22e76056206708cc08807d7c2f84825b08ffff48a2f2546208b90afda92a6dc",
+    "factor_sha256": "5f55f7922501d967b31f44f566dfb62d901c6eef43a5998f4e45ecc5616289d9"
+  },
+  "status": "completed"
+}

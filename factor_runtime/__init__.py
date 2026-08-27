@@ -1,0 +1,32 @@
+"""Factor research runtime built on the candidate quant runtime."""
+from .contracts import (
+    FactorDefinition,
+    FactorEvaluationSpec,
+    FactorMetrics,
+    FactorRunResult,
+)
+from .config import (
+    FACTOR_CONFIG_SCHEMA_VERSION,
+    FactorConfig,
+    FactorConfigError,
+    assert_factor_definition_matches_config,
+    bind_factor_definition,
+    load_factor_config,
+)
+from .evaluator import FactorEvaluator
+from .objective import QualificationObjective
+
+__all__ = [
+    "FactorDefinition",
+    "FactorEvaluationSpec",
+    "FactorEvaluator",
+    "FactorMetrics",
+    "FactorRunResult",
+    "QualificationObjective",
+    "FACTOR_CONFIG_SCHEMA_VERSION",
+    "FactorConfig",
+    "FactorConfigError",
+    "assert_factor_definition_matches_config",
+    "bind_factor_definition",
+    "load_factor_config",
+]

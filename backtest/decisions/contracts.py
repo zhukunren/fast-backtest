@@ -9,7 +9,7 @@ import pandas as pd
 from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.panel_native import QuoteStore, SelectionBatch
 
-DECISION_SCHEMA_VERSION = 3
+DECISION_SCHEMA_VERSION = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +36,9 @@ class TargetWeightDecisionArtifacts:
 
 
 @dataclass(frozen=True, slots=True)
-class SignalDecision:
+class DecisionBatch:
+    """Typed signal decision consumed by a portfolio engine."""
+
     identity: DecisionIdentity
     selection: SelectionBatch
     quote_store: QuoteStore
@@ -60,14 +62,14 @@ class TargetWeightDecision:
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
 
 
-Decision: TypeAlias = SignalDecision | TargetWeightDecision
+Decision: TypeAlias = DecisionBatch | TargetWeightDecision
 
 
 __all__ = [
     "DECISION_SCHEMA_VERSION",
     "Decision",
     "DecisionIdentity",
-    "SignalDecision",
+    "DecisionBatch",
     "SignalDecisionArtifacts",
     "TargetWeightDecision",
     "TargetWeightDecisionArtifacts",

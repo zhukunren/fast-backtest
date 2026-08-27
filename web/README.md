@@ -29,10 +29,21 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 
 ## 边界
 
-- 主产品面只服务策略库；维护台只执行受限策略管理和固定本地运维任务。
+- 主产品面提供策略研究和因子研究两个独立只读工作区；维护台只执行受限策略管理和固定本地运维任务。
 - 只调用主项目 V1 session facade。
 - 不提供通用命令/任意文件 API、生成终端、生成服务、替代引擎接口或研究脚本入口；可信管理员上传
   的策略代码属于“维护台”章节单独披露的高权限执行边界。
+
+统一因子运行时已在 `web/shared/` 和 `web/domains/factors/` 提供独立 factor schema、catalog/detail/compare、
+健康检查和 generation；`server.py` 注册只读 `/api/factors` 及 `/factors` 页面入口。因子目录的 `config.ini`
+由 `factor_runtime.config` 统一解析，固定 RunContract 的配置 canonical hash；配置或源码声明漂移会使当前
+generation 变为 stale/Invalid。因子运行、管理 activate 和 `/api/factor-runs` 当前仍拒绝请求，示例因子仅作为
+definition-only 示例发布，不得解读为绩效结论。现有 `/api/library`、策略页面和策略 cache release 保持独立；
+`web/frontend/research-candidate.html` 仍是本地候选调试入口。
+
+当前示例因子为 `m5`：计算 5 个交易日收盘动量，股票池前缀限定为 `300`、`301`、`688`，即创业板与科创板。
+配置合同更新后的当前 generation 为 `m5-example-v5`，明确标记为 `Diagnostic`；没有真实行情评价结果时
+不得解读为绩效结论。
 
 ## 策略目录
 
@@ -59,7 +70,8 @@ web/strategy_library/
 ```
 
 27 个目录都独立拥有 `config.ini` 和 `strategy.py`，其中 `strategy.module = strategy.py`。源码 hash、
-详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；dotted
+详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；源码变化后必须同步
+更新 `strategy_description.json.source.sha256`，否则描述验证 fail closed。dotted
 `strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
 覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
 

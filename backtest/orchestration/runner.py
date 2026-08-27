@@ -16,7 +16,7 @@ from strategies.protocol import StrategyLike
 
 from backtest.artifacts import ArtifactPolicy
 from backtest.context import BacktestContext, create_backtest_context
-from backtest.decisions import DecisionIdentity, SignalDecision, SignalDecisionArtifacts
+from backtest.decisions import DecisionBatch, DecisionIdentity, SignalDecisionArtifacts
 from backtest.engines import (
     EngineRequest,
     EngineRuntimeConfig,
@@ -520,11 +520,11 @@ class BacktestOrchestrator:
     def _signal_decision(
         self,
         pipeline: SignalPipelineResult,
-    ) -> SignalDecision:
+    ) -> DecisionBatch:
         if not len(pipeline.selection.selected_rows):
-            raise DataValidationError("SignalDecision requires selected signals and trade days")
+            raise DataValidationError("DecisionBatch requires selected signals and trade days")
         source = type(self.ctx.strategy).__name__ if self.ctx.strategy is not None else "strategy"
-        return SignalDecision(
+        return DecisionBatch(
             identity=DecisionIdentity(source=source),
             selection=pipeline.selection,
             quote_store=self._quote_store(pipeline),

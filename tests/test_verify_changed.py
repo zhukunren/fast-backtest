@@ -40,7 +40,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
-        ("web/frontend/src/App.vue", {"frontend_unit"}),
+        ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_unit"}),
     ),
 )
 def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set[str]) -> None:

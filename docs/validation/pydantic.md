@@ -2,6 +2,10 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+因子 `config.ini` 不使用 Pydantic 行级抽样：它由 `factor_runtime.config` 做全量 schema 校验，并以
+canonical hash 作为 `RunContract` identity。配置字段、源码重复声明或已发布 generation 不一致时必须
+fail closed 为 `Invalid`/stale；这与下文的数据行质量审计是两个独立边界。
+
 ## 开关
 
 ```powershell
@@ -101,7 +105,39 @@ python tools/run_curated_regression.py --group gate
   `tools/benchmark_v1_financial_digest.py` 独立拥有的 canonical financial digest schema v1、有限浮点
   bit comparison、NaN payload normalization 和 first-difference 报告，是独立性能/财务证据
   合同，不受 Pydantic 抽样开关影响。dirty worktree 只能生成 `formal_eligible=false` 的 candidate，
-  不能建立正式 baseline 或完成 paired A/B。
+ 不能建立正式 baseline 或完成 paired A/B。S9 的 `correctness` 只运行独立 clean worktree 的 P1/P4
+  digest 对照且不计算 RSS/性能；`mini-performance` 最多 1 次 warmup + 3 次交替 pair，使用既有
+  `1.03` 单 case no-regression budget。两个报告都显式区分 `correctness_equal`、
+  `performance_no_regression`、`valid` 和 `passed`，仍不构成正式性能改善证据。
+- `tools/strategy_migration_digest.py` 是 S8 的离线证据工具：它只冻结和比较显式
+  `features`/`market`/`raw_signal`/`topn` JSON 阶段快照，校验 config/data/window/engine identity，保留
+  source hash 变化并报告首个差异；它不执行策略、不接入生产路径，也不把快照关系解释为迁移完成。
+- `tools/strategy_migration_matrix.py` 默认只做 27 个 Web strategy owner 的 S8 inventory、frozen matrix 和矩阵
+  比较，并写入 `scope=web_strategy_library`；根 `strategy_library` owner 不属于本轮范围，混入 Web scope
+  时必须拒绝。`inventory_only` 结果不能替代完整 run identity、逐策略 stage digest 或 financial digest。
+  `audit --require-complete` 是显式阻断检查，缺任一 identity、阶段、financial 或 equivalent status 时必须
+  返回非零；`bind` 只接受精确 owner 集合的外部 identity map，run identity 按 owner 逐条校验，不允许一个
+  全局合同覆盖不同策略。`strategy_migration_identity_map.py` 只生成空字段模板，不产生身份证据。
+- `strategy_migration_evidence.py record` 只校验并登记显式 stage/financial manifest，owner 状态固定为
+  `captured`；它不执行策略、不比较新旧实现，也不能单独产生 `equivalent` 证据。
+- `strategy_migration_capture.py` 的 embedded fixture stock-local 输出只属于范围外 captured diagnostic，不能作为
+  真实数据、clean worktree 或新旧 runtime 等价证据；重复 capture 的 stage/financial digest 必须稳定，
+  provenance 路径和生成时间不得改变 data identity。指数、板块或 market-source 依赖策略必须显式记录
+  `unsupported_on_fixture`，不能静默降级。
+- `strategy_migration_capture_batch.py` 及 `strategy_migration_mode_capture.py` 的范围外 root/single/fixed
+  诊断不进入本轮 Web matrix。Web-only 批量报告必须区分 `captured`、`unsupported_on_fixture` 和 `failed`，
+  并在矩阵中把已确认缺输入的 Web owner 标为 `blocked`；unsupported/blocked 不是通过，也不构成迁移等价证据。
+- `strategy_migration_index_fixture.py` 只冻结真实 provider 返回的 index bars 及其 hash；缺 Web owner 所需
+  index 或其他辅助数据时必须 blocked，不能用 synthetic fixture 充当金融等价证据。
+- Web-only S8 当前没有 single、fixed-rebalance 或 board-member owner；这些模式工具保留为范围外诊断能力，
+  不进入 Web matrix，也不改变本轮生产切换边界。
+- `strategy_migration_web_pair.py` 的 `source_equivalence=true` 只表示 retired root 到 Web canonical source
+  的 paired digest 一致；它不能单独将 Web owner 标记为 `DecisionProgram equivalent`。
+- `strategy_migration_web_runtime_pair.py` 比较接线前后 Web runtime 的完整 stage/financial digest；只有
+  全部 27 个 owner exact 一致，才允许 `strategy_migration_equivalence.py` 将 candidate matrix 标记为
+  `equivalent`。当前 27 个 Web owner 已完成该升级；该升级不适用于 root、single、fixed-rebalance 或
+  board-member 范围外 owner。它仍不替代 S9 engine-level `DecisionBatch` audit 或 clean-worktree 正式性能
+  证据。
 - 外部验证就绪协议同样不依赖行级开关。`docs/validation/external_validation.md` 固定行情快照身份、
   五引擎配对、券商对账、资源测量和三态分类；缺可信输入时只能报告
   `deferred_external_data` 或 `not_production_capital_certification`。
@@ -157,7 +193,10 @@ python tools/run_curated_regression.py --group gate
 - `python tools/llm_authoring_gate.py` 是独立于 Pydantic 行级开关的长期作者能力门禁。它固定检查
   rule/factor/panel scaffold、权威模板与作者文档、capability 公共表面、`backtest`、`validate`、
   `capabilities`、`fields`、`scaffold`、`check` 六个 canonical 命令、结构化 backtest 产物和 offline
-  引擎链。模板、authoring、策略公共 API、静态检查或 Codex 工具变更不得跳过或删除该门禁。
+  引擎链，并执行候选 Quant Runtime 的 Feature/Label 隔离、横截面评价和结构化 factor artifact 测试。
+  模板、authoring、策略公共 API、静态检查或 Codex 工具变更不得跳过或删除该门禁。
+- `python tools/factor_research_gate.py` 是候选因子运行时的专项门禁，固定运行 factor tests、作者 fields
+  入口和 token-free benchmark；它当前不接入生产回测、Web 路由或 canonical 性能基线。
 - 新策略进入 Web 库前还必须运行 `python tools/strategy_static_check.py
   strategy_library/generated/<name>.py --enforce-independence`。该独立性门禁拒绝完成策略导入，
   要求唯一的 `signal_family` 与 `raw_market_data` 研究基础，并扫描既有 canonical/Web 源码，阻止

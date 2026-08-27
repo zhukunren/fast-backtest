@@ -263,13 +263,13 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
         + 0.40 * out["close_pos"].clip(lower=0.0, upper=1.0).fillna(0.0)
         + 0.20 * out["ret_20"].clip(lower=-0.30, upper=0.80).fillna(0.0)
     ).replace([np.inf, -np.inf], np.nan).fillna(-1.0e9)
-    out["mf_volume_ratio"] = out["volume_ratio"]
-    out["mf_ret_20"] = out["ret_20"]
-    out["mf_ret_1"] = out["ret_1"]
+    out["mf_volume_ratio"] = out["volume_ratio"].to_numpy(copy=True)
+    out["mf_ret_20"] = out["ret_20"].to_numpy(copy=True)
+    out["mf_ret_1"] = out["ret_1"].to_numpy(copy=True)
     out["mf_is_limit_like"] = (out["ret_1"] > 0.095).fillna(False).astype(float)
-    out["mf_gap"] = out["gap_pct"]
-    out["mf_close_pos"] = out["close_pos"]
-    out["mf_ret_5"] = out["ret_5"]
+    out["mf_gap"] = out["gap_pct"].to_numpy(copy=True)
+    out["mf_close_pos"] = out["close_pos"].to_numpy(copy=True)
+    out["mf_ret_5"] = out["ret_5"].to_numpy(copy=True)
     return restore_panel_order(out, source_marked_sorted=source_marked_sorted)
 
 

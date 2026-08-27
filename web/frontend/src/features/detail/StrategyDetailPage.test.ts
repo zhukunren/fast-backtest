@@ -198,7 +198,7 @@ async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  window.history.replaceState({}, '', '/strategy/alpha')
+  window.history.replaceState({}, '', '/strategies/alpha')
   window.localStorage.clear()
   document.body.innerHTML = ''
   originalMatchMediaDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia')

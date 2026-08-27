@@ -117,11 +117,15 @@
     },
     "panel": {
       "path": "../../../data/panel_cache/stock_daily.parquet",
-      "sha256": "204857163855950700f53b8e84a4dbdd4edad7ad052ff6f21e0ce0bdbca9b83e"
+      "sha256": "3115de26d059bab240b497affb2465890afe1cd2b7b65d18aa68056b7aaa0185"
     },
     "panel_manifest": {
       "path": "../../../data/panel_cache/stock_daily.manifest.json",
-      "sha256": "e9d8b6772d3977eaba653569b86e23c3ca5408eab5ccca4dd9210d0a27f5b4fe"
+      "sha256": "f24acfb97c1a2b78ae073401da3412680091c45ff63fbf8dc1de86aee7fd1abe",
+      "canonical_sha256": "bbd5a16b259ebd465f8b3ba2224dce52ca6e542324c27f9dbdf03ddcaf668cd3",
+      "dataset_id": "b496ec2593a4ad4a44c7cf399b8b27a5b101d2199696e0fdad91f49942aa7b33",
+      "semantic_fingerprint": "b17a6ea51ad1804141b2d8567e6f2899f0b6c1398328440989b85b998d0cf2f6",
+      "source_config_hash": "60c9bf99abf2e44b0f21aee09cda299696d456c65c78ca63123a1fb5bae24bb1"
     },
     "trade_calendar": {
       "path": "trade_calendar_20210104_20260623.parquet",

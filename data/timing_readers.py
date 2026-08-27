@@ -55,7 +55,7 @@ def read_index_for_timing(
             str(symbol_code),
             start_date=start_date,
             end_date=end_date,
-            columns=columns,
+            columns=_akshare_index_timing_columns(columns),
         ).copy()
     return read_index_daily_from_akshare(
         str(symbol_code),

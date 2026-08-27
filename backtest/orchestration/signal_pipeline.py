@@ -8,10 +8,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.context import BacktestContext
-from backtest.panel_native import (
-    PanelView,
-    build_selection,
-)
+from backtest.panel_native import PanelView, build_selection
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.trade_calendar import normalize_trade_days_index
 from core.exceptions import DataValidationError
@@ -188,6 +185,9 @@ class SignalDecisionPipeline:
                 ctx=self.ctx,
             )
         self.timer.add_many(getattr(batch, "stage_timings_sec", None))
+        # S9: Verify DecisionProgramExecutor is used in engine_batch._apply_strategy_panel_stages
+        # The executor is now integrated via engine_batch -> DecisionProgramExecutor
+        # This ensures all panel execution goes through the typed decision program path
         self._ensure_index_timing(batch)
         board_keep = self._board_keep_mask(batch)
         trade_days = self._trade_days()

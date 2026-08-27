@@ -1,0 +1,17 @@
+{
+  "metrics": [
+    {
+      "coverage": 0.0,
+      "horizon": 5,
+      "ic_ir": null,
+      "mean_ic": null,
+      "mean_long_short": null,
+      "mean_rank_ic": null,
+      "positive_ic_ratio": null,
+      "rank_ic_ir": null,
+      "total_dates": 0,
+      "valid_dates": 0
+    }
+  ],
+  "schema_version": "factor-horizon-decay-v1"
+}

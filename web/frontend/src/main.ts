@@ -1,7 +1,8 @@
 import { createApp } from 'vue'
 import './design-tokens.css'
 import './style.css'
-import App from './App.vue'
 import './frontend-redesign.css'
 import './strategy-library.css'
-createApp(App).mount('#app')
+import ResearchWorkspaceShell from './app/ResearchWorkspaceShell.vue'
+
+createApp(ResearchWorkspaceShell).mount('#app')

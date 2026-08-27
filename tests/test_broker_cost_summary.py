@@ -11,7 +11,7 @@ from backtest.broker.result import BrokerPortfolioResult
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
 from backtest.decisions import (
     DecisionIdentity,
-    SignalDecision,
+    DecisionBatch,
 )
 from backtest.engines.broker import BrokerPreset
 from core.exceptions import DataValidationError
@@ -156,7 +156,7 @@ def test_broker_preset_attaches_cost_summary_to_ledger_execution(
         {"AAA.SZ": price_frame},
         selected,
     )
-    decision = SignalDecision(
+    decision = DecisionBatch(
         identity=DecisionIdentity(source="test"),
         selection=selection,
         quote_store=panel.quote_store(),
@@ -294,7 +294,7 @@ def test_broker_preset_exposes_nonfilled_orders_as_rejections(
                 transaction_cost=cost_cfg,
             ),
         ),
-        decision=SignalDecision(
+        decision=DecisionBatch(
             identity=DecisionIdentity(source="test"),
             selection=selection,
             quote_store=panel.quote_store(),

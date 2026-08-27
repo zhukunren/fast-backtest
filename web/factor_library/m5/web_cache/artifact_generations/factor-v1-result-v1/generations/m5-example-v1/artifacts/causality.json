@@ -1,0 +1,10 @@
+{
+  "checks": [
+    "stock_scope",
+    "positive_lookback",
+    "no_future_label_reference"
+  ],
+  "definition_only": true,
+  "schema_version": "factor-causality-v1",
+  "status": "passed"
+}

@@ -180,10 +180,10 @@ def build_market_repair_regime_signal(out: pd.DataFrame) -> pd.Series:
 def compute_market_repair_features(panel: pd.DataFrame) -> pd.DataFrame:
     out = _compute_panel_formula_features(panel)
     out["mf_is_up"] = (out["ret_1"] > 0.0).fillna(False).astype(float)
-    out["mf_gap"] = out["gap_pct"]
-    out["mf_intraday_ret"] = out["intraday_ret"]
-    out["mf_ret_20"] = out["ret_20"]
-    out["mf_close_pos"] = out["close_pos"]
+    out["mf_gap"] = out["gap_pct"].to_numpy(copy=True)
+    out["mf_intraday_ret"] = out["intraday_ret"].to_numpy(copy=True)
+    out["mf_ret_20"] = out["ret_20"].to_numpy(copy=True)
+    out["mf_close_pos"] = out["close_pos"].to_numpy(copy=True)
     return out
 
 

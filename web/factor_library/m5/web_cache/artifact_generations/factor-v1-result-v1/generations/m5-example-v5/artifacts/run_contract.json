@@ -1,0 +1,68 @@
+{
+  "benchmark": "",
+  "comparison": "strict",
+  "config_canonical_hash": "429630bb502c604d4bcd7a3f2817ee86e1feeb7bce9e23695aa98a2e19162aa4",
+  "custom_kernel_source_hash": "5f55f7922501d967b31f44f566dfb62d901c6eef43a5998f4e45ecc5616289d9",
+  "dataset_content_hash": "37026d950be82cbaf2a7279b6183081e829b14ebd0b37ebca00b1db1e36a8675",
+  "dataset_id": "example-definition-only",
+  "decision_time": "next_open",
+  "end_date": "",
+  "exact_horizon_policy": "calendar_exact",
+  "factor_direction": 1,
+  "feature_graph_hash": "32af58471b9a83c0992ed70ef0dcf64831f94ff945ed9f91c33d8bd4a96f3b13",
+  "grouping": {
+    "universe_label": "\u521b\u4e1a\u677f + \u79d1\u521b\u677f",
+    "universe_mode": "static_snapshot",
+    "universe_prefixes": [
+      "300",
+      "301",
+      "688"
+    ]
+  },
+  "horizons": [
+    1,
+    5,
+    10,
+    20
+  ],
+  "label_price": "close",
+  "label_tail": 20,
+  "metric_definitions": {
+    "availability_fields": [],
+    "ic": "pearson",
+    "ic_ir": "sample_std",
+    "rank_ic": "spearman_average_rank",
+    "tie_policy": "average_rank_stable_bucket"
+  },
+  "minimum_breadth": 5,
+  "missing_horizon_policy": "nan",
+  "missing_value_policy": "drop",
+  "neutralization": {},
+  "observation_time": "close",
+  "preprocessing": {
+    "missing_value_policy": "drop",
+    "operations": []
+  },
+  "qualification_horizon": 5,
+  "quantiles": 5,
+  "read_lookback": 5,
+  "runtime_schema_version": "quant-runtime-v1",
+  "start_date": "",
+  "stock_code_list_hash": "90a46a10df41ad57603d52a1c6bbaa6c2113341d55b3427a3534bf7687aa4e2e",
+  "stock_snapshot_hash": "1178d95326d0a31b44a4cb701602c7167bbe903865f5df73abf00938cf526f9a",
+  "thresholds": {},
+  "tie_policy": "average_rank_stable_bucket",
+  "universe": {
+    "evidence_tier": "static_universe",
+    "point_in_time_universe": false,
+    "stock_code_list_sha256": "90a46a10df41ad57603d52a1c6bbaa6c2113341d55b3427a3534bf7687aa4e2e",
+    "stock_snapshot_sha256": "1178d95326d0a31b44a4cb701602c7167bbe903865f5df73abf00938cf526f9a",
+    "survivorship_bias_controlled": false,
+    "universe_mode": "static_snapshot"
+  },
+  "universe_prefixes": [
+    "300",
+    "301",
+    "688"
+  ]
+}

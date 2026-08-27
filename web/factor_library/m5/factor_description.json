@@ -1,0 +1,13 @@
+{
+  "family": "momentum",
+  "hypothesis": "\u8fc7\u53bb 5 \u4e2a\u4ea4\u6613\u65e5\u6536\u76d8\u6536\u76ca\u4e3a\u6b63\u4e14\u66f4\u9ad8\u7684\u521b\u4e1a\u677f/\u79d1\u521b\u677f\u80a1\u7968\uff0c\u4f5c\u4e3a\u6a2a\u622a\u9762\u52a8\u91cf\u5019\u9009\u3002",
+  "universe_label": "\u521b\u4e1a\u677f + \u79d1\u521b\u677f\uff08300/301/688\uff09",
+  "name": "m5",
+  "schema_version": 1,
+  "source": {
+    "file": "factor.py",
+    "sha256": "5f55f7922501d967b31f44f566dfb62d901c6eef43a5998f4e45ecc5616289d9"
+  },
+  "source_version": "m5-v1",
+  "title": "M5 \u4e94\u65e5\u52a8\u91cf"
+}

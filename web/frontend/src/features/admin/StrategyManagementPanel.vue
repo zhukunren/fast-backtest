@@ -248,7 +248,7 @@ onMounted(() => void loadCatalog())
         <tbody>
           <tr v-for="item in filteredItems" :key="item.name">
             <td>
-              <a :href="`/strategy/${encodeURIComponent(item.name)}`">{{ item.title || item.name }}</a>
+              <a :href="`/strategies/${encodeURIComponent(item.name)}`">{{ item.title || item.name }}</a>
               <code>{{ item.name }}</code>
             </td>
             <td>{{ item.status_label || item.status || '-' }}</td>

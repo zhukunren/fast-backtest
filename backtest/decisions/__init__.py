@@ -1,8 +1,8 @@
 """Explicit decision contracts passed to portfolio engines."""
 from .contracts import (
     Decision,
+    DecisionBatch,
     DecisionIdentity,
-    SignalDecision,
     SignalDecisionArtifacts,
     TargetWeightDecision,
     TargetWeightDecisionArtifacts,
@@ -10,8 +10,8 @@ from .contracts import (
 
 __all__ = [
     "Decision",
+    "DecisionBatch",
     "DecisionIdentity",
-    "SignalDecision",
     "SignalDecisionArtifacts",
     "TargetWeightDecision",
     "TargetWeightDecisionArtifacts",

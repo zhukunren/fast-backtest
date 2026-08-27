@@ -1,0 +1,70 @@
+{
+  "artifacts": [
+    {
+      "catalog_key": "factor_causality",
+      "filename": "causality.json",
+      "required": true,
+      "sha256": "0c59f6da513a9742a4a93237329b24ed82d5368c91b4c1ee014217c0102fec73",
+      "size_bytes": 200
+    },
+    {
+      "catalog_key": "factor_daily_ic",
+      "filename": "daily_ic.json",
+      "required": true,
+      "sha256": "003ceff16b6d71ca345f0aee68808335ae5d216480627bb345fc65452505fb5b",
+      "size_bytes": 66
+    },
+    {
+      "catalog_key": "factor_exposure_report",
+      "filename": "exposure_report.json",
+      "required": true,
+      "sha256": "dc8975940d3aec512dd1c4d1b977d2d9c1365746b9e7ca0777640f4412da0644",
+      "size_bytes": 101
+    },
+    {
+      "catalog_key": "factor_metrics",
+      "filename": "factor_metrics.json",
+      "required": true,
+      "sha256": "2b4e986cf72fac1925322ec75cb92325701c765fc2b2d53daeaca16b263d6aae",
+      "size_bytes": 345
+    },
+    {
+      "catalog_key": "factor_summary",
+      "filename": "factor_summary.json",
+      "required": true,
+      "sha256": "b2c059da421cd86482b2baaefe0f9b188e9c71284a7dda70f9d9ea41c3e681a2",
+      "size_bytes": 900
+    },
+    {
+      "catalog_key": "factor_horizon_decay",
+      "filename": "horizon_decay.json",
+      "required": true,
+      "sha256": "db602273c5e9bc3dd74afb2bc7b345820597475e57b567dd893df1ffa98a39eb",
+      "size_bytes": 351
+    },
+    {
+      "catalog_key": "factor_layer_returns",
+      "filename": "layer_returns.json",
+      "required": true,
+      "sha256": "1ae81382640f69f54d884453f6f4a1e7af3e1021d149e25d93c7e111bcb04849",
+      "size_bytes": 71
+    },
+    {
+      "catalog_key": "factor_meta",
+      "filename": "meta.json",
+      "required": true,
+      "sha256": "b05c25b529e0777fe8d5b7e20983d773297367e12aee9da9ba119b646f310b5d",
+      "size_bytes": 610
+    },
+    {
+      "catalog_key": "factor_run_contract",
+      "filename": "run_contract.json",
+      "required": true,
+      "sha256": "83357ee2b753823f165da78e6b90e1a3a70c3e4c2c4ea329f5022f8c8534011f",
+      "size_bytes": 1904
+    }
+  ],
+  "generation_id": "m5-example-v1",
+  "protocol_version": 1,
+  "release_id": "factor-v1-result-v1"
+}

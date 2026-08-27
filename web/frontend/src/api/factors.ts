@@ -1,0 +1,49 @@
+import { getJson, postJson } from './http'
+import type {
+  FactorCatalogResponse,
+  FactorCompareResponse,
+  FactorDailyIcPayload,
+  FactorDetailResponse,
+  FactorExposurePayload,
+  FactorLayersPayload,
+  ResearchTask,
+} from '../types/factors'
+
+export function fetchFactorCatalog(signal?: AbortSignal): Promise<FactorCatalogResponse> {
+  return getJson<FactorCatalogResponse>('/api/factors', signal)
+}
+
+export function fetchFactorDetail(name: string): Promise<FactorDetailResponse> {
+  return getJson<FactorDetailResponse>(`/api/factors/${encodeURIComponent(name)}`)
+}
+
+export function fetchFactorDailyIc(name: string): Promise<FactorDailyIcPayload> {
+  return getJson<FactorDailyIcPayload>(`/api/factors/${encodeURIComponent(name)}/ic`)
+}
+
+export function fetchFactorLayers(name: string): Promise<FactorLayersPayload> {
+  return getJson<FactorLayersPayload>(`/api/factors/${encodeURIComponent(name)}/layers`)
+}
+
+export function fetchFactorExposures(name: string): Promise<FactorExposurePayload> {
+  return getJson<FactorExposurePayload>(`/api/factors/${encodeURIComponent(name)}/exposures`)
+}
+
+export function fetchFactorCompare(names: string[]): Promise<FactorCompareResponse> {
+  return getJson<FactorCompareResponse>(`/api/factors/compare?names=${encodeURIComponent(names.join(','))}`)
+}
+
+export function submitFactorRun(targetNames: string[], runContractHash = '') {
+  return postJson<ResearchTask>('/api/factor-runs', {
+    target_names: targetNames,
+    run_contract_hash: runContractHash,
+  })
+}
+
+export function fetchResearchTask(taskId: string): Promise<ResearchTask> {
+  return getJson<ResearchTask>(`/api/tasks/${encodeURIComponent(taskId)}`)
+}
+
+export function cancelResearchTask(taskId: string, reason = 'cancelled') {
+  return postJson<ResearchTask>(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { reason }, true)
+}

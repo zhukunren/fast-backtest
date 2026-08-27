@@ -11,11 +11,11 @@ from backtest.panel_native import (
     PanelView,
     PricePanel,
 )
-from strategies.market_features import apply_cross_section_transforms, apply_market_features
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
 from core.universe import UniverseResolution, build_config_universe_spec
 from data.trade_calendar import compute_trade_date_offset
+from strategies.market_features import apply_cross_section_transforms, apply_market_features
 
 from .engine_batch_support import (
     _backtest_stock_code_list,
@@ -139,6 +139,14 @@ def _validate_panel_context(ctx):
         raise ConfigurationError(
             "panel batch execution requires callable hooks: " + ", ".join(missing_hooks)
         )
+    source_path = str(getattr(descriptor, "source_path", "") or "").replace("\\", "/").casefold()
+    if "/web/strategy_library/" in f"/{source_path}" and (
+        getattr(descriptor, "feature_plan", None) is None
+        or getattr(descriptor, "decision_program", None) is None
+    ):
+        raise ConfigurationError(
+            "Web strategy requires descriptor-owned FeaturePlan and DecisionProgram"
+        )
     return descriptor, strategy
 
 
@@ -151,6 +159,25 @@ def _apply_strategy_panel_stages(
     profile_timing: bool,
     timings: dict[str, float],
 ) -> tuple[ColumnStore, np.ndarray, np.ndarray]:
+    # S9: descriptor-owned Web strategies execute through the formal
+    # DecisionProgramExecutor; root V1 strategy_library owners keep the
+    # canonical V1 hook chain so the legacy+curve import footprint stays
+    # inside the frozen runtime module budget.
+    if (
+        getattr(descriptor, "feature_plan", None) is not None
+        or getattr(descriptor, "decision_program", None) is not None
+    ):
+        from backtest.engines.decision_program_executor import DecisionProgramExecutor
+
+        result = DecisionProgramExecutor(
+            descriptor=descriptor,
+            strategy=strategy,
+            spec=spec,
+            profile_timing=profile_timing,
+            timings=timings,
+        ).execute(panel)
+        return result.column_store, result.buy_raw, result.sell_raw
+
     advanced = descriptor.advanced
     store = ColumnStore(panel)
 

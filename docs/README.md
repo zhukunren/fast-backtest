@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-24
+Last verified: 2026-08-25
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -24,6 +24,7 @@ Last verified: 2026-08-24
 - `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和发布验证。
 - `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
 - `docs/handbook.md` - V1 panel/single/fixed-rebalance 唯一运行合同、配置、交易语义、缓存、Web 和验证手册。
+- `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - `tools/output_gc.py` - `output` 历史缓存/临时目录迁移与共享 `.cache`、`.tmp` 过期项清理；所有变更默认 dry-run，研究证据目录默认排除。
 - `docs/paper_llm_agent_strategy_engine_draft.md` - Codex 驱动纯规则策略搜索与回测系统的 SoftwareX 中文初稿；已填写 22 轮首次达标轨迹、三次最终重放、合同基准、内部等价性能和真实命令扩展结果。
@@ -35,6 +36,19 @@ Last verified: 2026-08-24
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
   稳定 panel identity、immutable snapshot/current、分层 hash 校验、OHLCV 审计策略、Web 可配置线程、
   同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
+- `docs/architecture/UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md` -
+  `PROPOSED_NOT_IMPLEMENTED` 的统一因子研究运行时破坏性重构计划；S1-S7 合同、作者工具、因子只读
+  catalog/detail/compare、Web 双工作区和 server.py 入口已落地，因子 config schema/RunContract identity
+  已接入只读链路；27 个 Web owner 的 S8 typed runtime 迁移已完成，S9 engine-level `DecisionBatch`
+  correctness/mini audit 已提供受限验证入口，但因子评价执行接线、原子切换和正式性能验收仍未完成。
+- `docs/architecture/S8_DECISION_PROGRAM_MIGRATION_BOUNDARY_2026-08-25.md` - S8 策略 DecisionProgram
+  迁移边界和完整 digest 等价证据清单；`tools/strategy_migration_digest.py` 只提供离线四阶段快照
+  冻结/比较，默认 inventory 只覆盖 `scope=web_strategy_library` 的 27 个 Web strategy owner；根策略和
+  其他执行模式不属于本轮范围。`strategy_migration_web_pair.py` 单独验证 retired root 到 Web
+  canonical source 的真实 paired digest，`strategy_migration_web_runtime_pair.py` 验证 typed runtime
+  的逐 owner exact digest；S9 engine-level `DecisionBatch` audit 单独使用
+  `tools/benchmark_v1_panel_native.py correctness` / `mini-performance`。本轮 P1/P4 correctness exact
+  一致，但 mini no-regression 未通过；正式性能 A/B 仍不属于本轮完成项。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
   外部进程/容器隔离等剩余风险。
 - `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PARTIALLY_IMPLEMENTED` 的四周
@@ -109,7 +123,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义，公共源码发布合同见 `docs/full/public_release.md`。
 - `tools/export_full_repo.py` - 只从 Git 已跟踪文件导出 V1 完整功能公共候选，不改写内部历史。
 - `tools/audit_full_public_surface.py` / `tools/smoke_full_public_repo.py` - 完整公共候选的卫生审计和离线/Web smoke。
-- `tools/INDEX.md` - 101 个 Python 工具入口与内部模块的全量分类索引；详细命令见 `tools/README.md`。
+- `tools/INDEX.md` - Python 工具入口与内部模块的分类索引；详细命令见 `tools/README.md`。
 - `tools/manage_panel_snapshots.py` - panel snapshot 的 `freeze`、`inspect`、`activate`；普通回测只
   使用 manifest/READY 身份，不重复扫描整个 panel。
 - `web/README.md` - Web 策略库、服务器策略管理（含策略重命名）、缓存/策略对比口径、数据更新和 GitHub 更新运维。
@@ -117,7 +131,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `strategies/templates/README.md` - 唯一默认 `iterative_template.py`、rule/factor grouped panel batch 路径、专家
   full-panel 路径、按需能力和严格输出合同。
 - `strategies/API.md` - 策略作者唯一公共 API、三阶段列所有权、活动 V1 能力清单、descriptor 生命周期、
-  panel/PIT/参数工具与运行时能力边界。
+  panel/PIT/参数工具、生产参数圆整规则与运行时能力边界。
 
 ## 历史与独立项目
 

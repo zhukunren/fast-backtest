@@ -36,6 +36,7 @@ from web.backtest_request import (
     BacktestRequestError,
     parse_backtest_submission,
 )
+from web.domains.factors.routes import create_factor_library_blueprint
 from web.frontend_entry import resolve_vue_entry
 from web.insights.health import get_library_health
 from web.insights.holding_review import compute_library_holding_trade_review
@@ -84,6 +85,8 @@ from web.request_security import (
     authorize_sensitive_request,
     redact_ini_secrets,
 )
+from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
+from web.shared.task_coordinator import ResearchTaskCoordinator
 from web.request_lifecycle import (
     configure_cors,
     log_api_error_response,
@@ -100,6 +103,9 @@ app = Flask(
 )
 app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
 app.register_blueprint(admin_api)
+_research_task_coordinator = ResearchTaskCoordinator(_web_root / "data" / "task_state.sqlite3")
+app.register_blueprint(create_task_blueprint(_research_task_coordinator))
+app.register_blueprint(create_factor_library_blueprint(_web_root))
 app.after_request(apply_security_response_headers)
 
 
@@ -115,16 +121,9 @@ def _compress_browser_response(response):
 
 @app.after_request
 def _disable_dynamic_api_cache(response):
-    # Catalog/detail payloads change immediately after a backtest publishes a
-    # generation.  A browser revalidation can otherwise receive a 304 with no
-    # JSON body, leaving the Vue page visibly stuck on the previous result.
-    dynamic_prefixes = (
-        "/api/library",
-        "/api/backtest",
-        "/api/compare",
-        "/api/run_events",
-    )
-    if request.path.startswith(dynamic_prefixes):
+    # Catalog/detail payloads are marked no-store while generations can change.
+    # This prevents browser revalidation from hiding a newly published result.
+    if request.path.startswith(DYNAMIC_API_PREFIXES):
         response.cache_control.no_store = True
         response.cache_control.max_age = 0
         response.cache_control.must_revalidate = True
@@ -439,23 +438,35 @@ def _render_frontend_entry():
 
 
 @app.route("/")
+@app.route("/strategies")
+@app.route("/strategies/")
+@app.route("/factors")
+@app.route("/factors/")
 def index():
     return _render_frontend_entry()
 
 
-@app.route("/strategy/<name>")
-@app.route("/strategy/<name>/")
-def strategy_detail(name: str):
+@app.route("/strategies/compare")
+@app.route("/strategies/compare/")
+@app.route("/factors/compare")
+@app.route("/factors/compare/")
+def research_compare():
+    return _render_frontend_entry()
+
+
+@app.route("/strategies/<name>")
+@app.route("/strategies/<name>/")
+@app.route("/factors/<name>")
+@app.route("/factors/<name>/")
+def research_detail(name: str):
     if not _valid_name(name):
         return "invalid name", 400
     return _render_frontend_entry()
 
 
-@app.route("/compare")
-@app.route("/compare/")
 @app.route("/admin")
 @app.route("/admin/")
-def compare_page():
+def admin_page():
     return _render_frontend_entry()
 
 

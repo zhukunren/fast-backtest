@@ -399,3 +399,90 @@ def test_formal_paired_ab_rejects_dirty_identity(monkeypatch: pytest.MonkeyPatch
             pair_count=15,
             output_dir=tmp_path / "output",
         )
+
+
+def test_engine_correctness_report_is_digest_only_and_separates_status_fields(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    identities = iter(
+        [
+            {"repo_root": str(tmp_path / "baseline"), "dirty": False},
+            {"repo_root": str(tmp_path / "candidate"), "dirty": False},
+        ]
+    )
+    calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(benchmark, "code_identity", lambda _root: next(identities))
+    monkeypatch.setattr(
+        benchmark,
+        "_run_worker",
+        lambda **kwargs: calls.append(kwargs) or {
+            "case": kwargs["case_id"],
+            "digest": f"digest-{kwargs['case_id']}",
+            "digest_manifest": f"{kwargs['case_id']}-{kwargs.get('baseline_legacy_contract', False)}",
+        },
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "compare_financial_snapshots",
+        lambda _baseline, _candidate: {
+            "equal": True,
+            "first_difference": None,
+            "baseline_digest": "same",
+            "candidate_digest": "same",
+        },
+    )
+    monkeypatch.setattr(benchmark, "sha256_file", lambda _path: "spec-sha")
+
+    report = benchmark._correctness_report(
+        spec_path=tmp_path / "spec.json",
+        baseline_root=tmp_path / "baseline",
+        candidate_root=tmp_path / "candidate",
+        panel_path=tmp_path / "panel.parquet",
+        cases=[{"id": "P4"}, {"id": "P1"}],
+        output_dir=tmp_path / "output",
+    )
+
+    assert report["cases"] == ["P1", "P4"]
+    assert report["correctness_equal"] is True
+    assert report["performance_no_regression"] is None
+    assert report["valid"] is True
+    assert report["passed"] is True
+    assert len(calls) == 4
+    assert all(call["measure_rss"] is False for call in calls)
+
+
+def test_mini_performance_report_keeps_validity_separate_from_budget_pass() -> None:
+    def sample(value: float) -> dict[str, object]:
+        return {
+            "measurement": {
+                "decision_build_sec": value,
+                "engine_run_sec": value,
+                "kernel_sec": value,
+                "end_to_end_sec": value,
+            },
+            "peak_rss_bytes": value,
+        }
+
+    pairs = [
+        {
+            "case": case_id,
+            "pair": 1,
+            "baseline": sample(1.0),
+            "candidate": sample(1.04),
+        }
+        for case_id in benchmark.ENGINE_AUDIT_CASE_IDS
+    ]
+
+    report = benchmark._mini_performance_summary(pairs)
+
+    assert report["valid"] is True
+    assert report["passed"] is False
+    assert all(not check for check in report["checks"].values())
+    assert all(
+        summary["valid"] is True
+        and summary["within_budget"] is False
+        for case_summary in report["by_case"].values()
+        for summary in case_summary.values()
+    )

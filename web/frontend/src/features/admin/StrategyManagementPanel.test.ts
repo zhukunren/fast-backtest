@@ -143,7 +143,7 @@ describe('StrategyManagementPanel', () => {
     expect(wrapper.findAll('tbody tr')[0].text()).toContain('2025-07-01')
     expect(wrapper.findAll('tbody tr')[1].text()).toContain('-5.00%')
     expect(wrapper.findAll('tbody tr')[1].text()).toContain('2025-07-02')
-    expect(wrapper.findAll('tbody tr')[1].get('a').attributes('href')).toBe('/strategy/beta%2Freversal')
+    expect(wrapper.findAll('tbody tr')[1].get('a').attributes('href')).toBe('/strategies/beta%2Freversal')
     expect(wrapper.findAll('tbody tr')[2].text()).toContain('-')
 
     await wrapper.get('input[type="search"]').setValue('反转')

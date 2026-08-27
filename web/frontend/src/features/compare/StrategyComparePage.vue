@@ -281,12 +281,12 @@ function resolveCatalogReturnHref(): string {
 function buildComparePath(names: string[]): string {
   const params = new URLSearchParams({ names: names.join(',') })
   if (catalogReturnHref.value !== '/') params.set('returnTo', catalogReturnHref.value)
-  return `/compare?${params.toString()}`
+  return `/strategies/compare?${params.toString()}`
 }
 
 function buildStrategyDetailHref(name: string): string {
   const params = new URLSearchParams({ returnTo: buildComparePath(comparedNames.value) })
-  return `/strategy/${encodeURIComponent(name)}?${params.toString()}`
+  return `/strategies/${encodeURIComponent(name)}?${params.toString()}`
 }
 
 function persistCompareSelection(names: string[]) {

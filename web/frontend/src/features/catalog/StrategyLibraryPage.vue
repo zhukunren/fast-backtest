@@ -181,7 +181,7 @@ function currentCatalogPath(): string {
 
 function buildDetailHref(name: string): string {
   const params = new URLSearchParams({ returnTo: currentCatalogPath() })
-  return `/strategy/${encodeURIComponent(name)}?${params.toString()}`
+  return `/strategies/${encodeURIComponent(name)}?${params.toString()}`
 }
 
 function recordCatalogScroll() {
@@ -230,7 +230,7 @@ function openComparePage() {
     names: selectedCompareNames.value.join(','),
     returnTo: currentCatalogPath(),
   })
-  window.history.pushState(window.history.state, '', `/compare?${params.toString()}`)
+  window.history.pushState(window.history.state, '', `/strategies/compare?${params.toString()}`)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 

@@ -6,7 +6,7 @@ import pandas as pd
 from core.exceptions import DataValidationError
 
 from backtest.allocation.allocator import build_trade_segments
-from backtest.decisions import SignalDecision
+from backtest.decisions import DecisionBatch
 from backtest.ledger_rejections import merge_ledger_rejections
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts
@@ -26,8 +26,8 @@ class VectorizedPreset:
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match composed preset")
-        if not isinstance(request.decision, SignalDecision):
-            raise DataValidationError(f"{self.engine_id} requires SignalDecision")
+        if not isinstance(request.decision, DecisionBatch):
+            raise DataValidationError(f"{self.engine_id} requires DecisionBatch")
         strategy_spec = request.engine_spec.strategy_spec
         if strategy_spec is None:
             raise DataValidationError(f"{self.engine_id} requires strategy_spec")

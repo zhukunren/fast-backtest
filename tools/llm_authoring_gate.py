@@ -1,4 +1,4 @@
-"""Durable gate for Codex strategy authoring and tool workflows."""
+"""Durable gate for Codex strategy and candidate factor authoring workflows."""
 from __future__ import annotations
 
 import argparse
@@ -29,6 +29,23 @@ AUTHORING_TESTS = tuple(
         key=str.casefold,
     )
 )
+FACTOR_AUTHORING_TESTS = tuple(
+    sorted(
+        (
+            "tests/test_factor_config.py",
+            "tests/test_codex_factor_runtime.py",
+            "tests/test_factor_runtime_evaluator.py",
+            "tests/test_quant_cross_section_kernels.py",
+            "tests/test_quant_runtime_contracts.py",
+            "web/tests/test_factor_cache_generation.py",
+            "web/tests/test_factor_library_catalog.py",
+            "web/tests/test_factor_routes.py",
+            "web/tests/test_research_task_coordinator.py",
+            "web/tests/test_web_domain_import_boundaries.py",
+        ),
+        key=str.casefold,
+    )
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +56,7 @@ class GateStep:
 
 
 def build_gate_steps(*, skip_offline_smoke: bool = False) -> tuple[GateStep, ...]:
-    pytest_args = ("-B", "-m", "pytest", *AUTHORING_TESTS, "-q")
+    pytest_args = ("-B", "-m", "pytest", *AUTHORING_TESTS, *FACTOR_AUTHORING_TESTS, "-q")
     steps = [
         GateStep(
             name="authoring_contracts",
@@ -70,8 +87,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Verify that current templates can still produce loadable V1 strategies "
-            "and that the canonical Codex authoring tools remain callable."
+            "Verify the V1 strategy authoring surface and candidate factor runtime authoring contracts."
         )
     )
     parser.add_argument(

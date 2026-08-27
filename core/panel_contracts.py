@@ -47,6 +47,20 @@ class SignalBatch:
 
 
 @dataclass(frozen=True, slots=True)
+class DecisionBatch:
+    """Typed raw decision output owned by a DecisionProgram."""
+
+    buy_raw: np.ndarray
+    sell_raw: np.ndarray
+    columns: Mapping[str, np.ndarray]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "buy_raw", _freeze_array(self.buy_raw, dtype=np.dtype(bool)))
+        object.__setattr__(self, "sell_raw", _freeze_array(self.sell_raw, dtype=np.dtype(bool)))
+        object.__setattr__(self, "columns", _freeze_mapping(self.columns))
+
+
+@dataclass(frozen=True, slots=True)
 class SelectionBatch:
     """Row-position output of signal finalization, precheck, and TopN."""
 
@@ -84,4 +98,4 @@ class SelectionBatch:
         )
 
 
-__all__ = ["FeatureBatch", "SelectionBatch", "SignalBatch"]
+__all__ = ["DecisionBatch", "FeatureBatch", "SelectionBatch", "SignalBatch"]

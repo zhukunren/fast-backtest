@@ -16,7 +16,7 @@ from core.constants import (
 from core.exceptions import DataValidationError, StrategyError
 from core.invariants import PANEL_SORTED_ATTR
 
-from .panel_contracts import FeatureBatch, SignalBatch
+from .panel_contracts import DecisionBatch, FeatureBatch, SignalBatch
 
 
 _KEY_COLUMNS = frozenset({COL_STOCK_CODE, COL_TRADE_DATE})
@@ -303,6 +303,15 @@ class ColumnStore:
         sell = self._validate_signal_mask(batch.sell_raw, name="sell_raw")
         for name, values in batch.columns.items():
             self.register(name, values, owner="compute_signals")
+        return buy, sell
+
+    def register_decisions(self, batch: DecisionBatch) -> tuple[np.ndarray, np.ndarray]:
+        if not isinstance(batch, DecisionBatch):
+            raise StrategyError("DecisionProgram must return DecisionBatch")
+        buy = self._validate_signal_mask(batch.buy_raw, name="buy_raw")
+        sell = self._validate_signal_mask(batch.sell_raw, name="sell_raw")
+        for name, values in batch.columns.items():
+            self.register(name, values, owner="decision_program")
         return buy, sell
 
     def _validate_signal_mask(self, values: np.ndarray, *, name: str) -> np.ndarray:

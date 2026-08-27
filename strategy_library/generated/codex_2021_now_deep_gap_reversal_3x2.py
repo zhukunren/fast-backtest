@@ -128,6 +128,71 @@ STRATEGY_DESCRIPTION = {
 STRATEGY_LIMITS: dict[str, int] = {}
 
 
+def _build_rounded_opening_gap_regime_signal(out: pd.DataFrame) -> pd.Series:
+    """Use readable thresholds while preserving the original market-state logic."""
+    median_volume = pd.to_numeric(
+        out.get("market_median_volume_ratio", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    median_ret_20 = pd.to_numeric(
+        out.get("market_median_ret_20", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    ret_1_std = pd.to_numeric(
+        out.get("market_ret_1_std", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    limit_ratio = pd.to_numeric(
+        out.get("market_limit_ratio", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    median_gap = pd.to_numeric(
+        out.get("market_median_gap", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    median_close_pos = pd.to_numeric(
+        out.get("market_median_close_pos", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+    median_ret_5 = pd.to_numeric(
+        out.get("market_median_ret_5", pd.Series(float("nan"), index=out.index)),
+        errors="coerce",
+    )
+
+    limit_ma20_prior = limit_ratio.shift(1).rolling(20, min_periods=20).mean()
+    ret20_ma20_prior = median_ret_20.shift(1).rolling(20, min_periods=20).mean()
+    volatility_ma5_prior = ret_1_std.shift(1).rolling(5, min_periods=5).mean()
+    ret20_ma3_prior = median_ret_20.shift(1).rolling(3, min_periods=3).mean()
+    close_pos_ma10_prior = median_close_pos.shift(1).rolling(10, min_periods=10).mean()
+    gap_ma20_prior = median_gap.shift(1).rolling(20, min_periods=20).mean()
+
+    active_volume = median_volume > 1.40
+    limit_cycle = (median_volume <= 1.40) & (limit_ma20_prior > 0.04)
+    turbulent_base = (
+        (median_volume <= 1.40)
+        & (limit_ma20_prior <= 0.04)
+        & (ret20_ma20_prior <= 0.10)
+        & (volatility_ma5_prior > 0.03)
+    )
+    turbulent_reversal = turbulent_base & (
+        (ret20_ma3_prior <= -0.12)
+        | (
+            (ret20_ma3_prior > -0.12)
+            & (
+                (
+                    (close_pos_ma10_prior <= 0.52)
+                    & (gap_ma20_prior > 0.00)
+                )
+                | (
+                    (close_pos_ma10_prior > 0.52)
+                    & (median_ret_5 <= 0.02)
+                )
+            )
+        )
+    )
+    return (active_volume | limit_cycle | turbulent_reversal).fillna(False)
+
+
 def _compute_panel_signals(
     df: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
@@ -163,7 +228,7 @@ def _compute_panel_signals(
         & (out["amount_base_20"] >= 2500.0)
     )
     buy_cond = (
-        _gap_rejection.build_opening_gap_regime_signal(out) & deep_reversal
+        _build_rounded_opening_gap_regime_signal(out) & deep_reversal
     ).fillna(False)
     sell_cond = (
         buy_cond.groupby(out["stock_code"], sort=False)

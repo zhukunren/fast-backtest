@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 from backtest.context import create_backtest_context
 from backtest.artifacts import ArtifactPolicy
 from backtest.decisions import (
+    DecisionBatch,
     DecisionIdentity,
     TargetWeightDecision,
     TargetWeightDecisionArtifacts,
@@ -337,6 +338,7 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
 
     assert len(engine.requests) == 1
     request = engine.requests[0]
+    assert isinstance(request.decision, DecisionBatch)
     assert request.engine_spec.engine_id == "slot"
     assert request.engine_spec.strategy_spec is spec
     assert request.execution_policy is policy

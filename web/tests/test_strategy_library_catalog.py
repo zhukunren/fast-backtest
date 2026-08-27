@@ -300,13 +300,17 @@ STRATEGY_META = {
         assert 'id="app"' in index_html
         assert "/__frontend/" in index_html
 
-        detail_page = client.get("/strategy/demo_alpha")
+        detail_page = client.get("/strategies/demo_alpha")
         assert detail_page.status_code == 200
         assert 'id="app"' in detail_page.get_data(as_text=True)
 
-        compare_page = client.get("/compare")
+        compare_page = client.get("/strategies/compare")
         assert compare_page.status_code == 200
         assert 'id="app"' in compare_page.get_data(as_text=True)
+
+        # The pre-cutover single-domain page routes are retired.
+        assert client.get("/strategy/demo_alpha").status_code == 404
+        assert client.get("/compare").status_code == 404
 
         for legacy_asset in (
             "/static/library.js",

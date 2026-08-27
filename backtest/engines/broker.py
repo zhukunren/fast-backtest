@@ -7,7 +7,7 @@ from core.exceptions import DataValidationError
 
 from backtest.broker.cost_summary import build_broker_cost_summary
 from backtest.broker.runner import run_broker_portfolio
-from backtest.decisions import SignalDecision
+from backtest.decisions import DecisionBatch
 from backtest.evaluation.assess import (
     build_actual_trade_segments_from_broker,
     build_actual_trade_segments_summary_from_broker,
@@ -25,8 +25,8 @@ class BrokerPreset:
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match broker preset")
-        if not isinstance(request.decision, SignalDecision):
-            raise DataValidationError("broker requires SignalDecision")
+        if not isinstance(request.decision, DecisionBatch):
+            raise DataValidationError("broker requires DecisionBatch")
         strategy_spec = request.engine_spec.strategy_spec
         if strategy_spec is None:
             raise DataValidationError("broker requires strategy_spec")

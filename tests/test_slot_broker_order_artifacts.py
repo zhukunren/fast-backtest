@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
-from backtest.decisions import DecisionIdentity, SignalDecision
+from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines.vectorized import VectorizedPreset
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.execution_policy import get_execution_policy
@@ -355,7 +355,7 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
             strategy_spec=object(),
             runtime_config=SimpleNamespace(),
         ),
-        decision=SignalDecision(
+        decision=DecisionBatch(
             identity=DecisionIdentity(source="test"),
             selection=selection,
             quote_store=panel.quote_store(),
