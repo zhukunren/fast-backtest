@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-08-26
+**更新日期**: 2026-08-27
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -23,6 +23,12 @@
 exact 一致，correctness 报告为 `valid=true, passed=true`；mini 报告为
 `correctness_equal=true, valid=true, performance_no_regression=false, passed=false`。因此本轮确认
 DecisionBatch 接线没有改变金融结果，但没有把受限 mini timing/RSS 结果解释为性能验收通过。
+
+2026-08-27 S10 Web namespace cutover 已完成：前端策略 API helpers 全部使用 `/api/strategies`
+（含 enhanced compare），后端同时注册 canonical 路由与 `/api/library` 兼容路由；Web backend
+`380 passed`，前端生产构建 `2471 modules transformed`。Full CI gate 暴露的四个 backtest
+coverage 分类、显式 TuShare token 测试隔离和缺失论文输出证据均已修复/隔离；当前提交
+`3dd19d93` 为该门禁收口，完整 gate 正在重新运行。
 
 ## 1. 边界
 

@@ -345,6 +345,8 @@ python -m web
 Web 的主产品面仍是策略库：
 
 - 前端主信息架构为策略首页、回测详情、策略对比和受限维护台。
+- 策略研究 API 的 canonical namespace 是 `/api/strategies`，enhanced compare 使用
+  `/api/strategies/compare/enhanced`；`/api/library` 仅保留后端兼容路由，前端生产代码不再依赖旧前缀。
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
 - 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
