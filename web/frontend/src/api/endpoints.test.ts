@@ -47,20 +47,20 @@ describe('API endpoint adapters', () => {
     expect(getJsonMock).toHaveBeenCalledWith(
       '/api/strategies/alpha%2Fbeta%3F%20%E4%B8%AD%E6%96%87/detail',
     )
-    expect(libraryReportUrl('alpha/beta')).toBe('/api/library/alpha%2Fbeta/report')
+    expect(libraryReportUrl('alpha/beta')).toBe('/api/strategies/alpha%2Fbeta/report')
   })
 
   it.each([
-    ['health', () => fetchLibraryHealth(), '/api/library/health'],
-    ['trade records', () => fetchLibraryTradeRecords('alpha/beta'), '/api/library/alpha%2Fbeta/trades/records'],
-    ['trade summary', () => fetchLibraryTradeSummary('alpha/beta'), '/api/library/alpha%2Fbeta/trades/summary'],
-    ['holdings history', () => fetchLibraryHoldingsHistory('alpha/beta'), '/api/library/alpha%2Fbeta/holdings/history'],
-    ['holdings summary', () => fetchLibraryHoldingsSummary('alpha/beta'), '/api/library/alpha%2Fbeta/holdings/summary'],
-    ['metrics', () => fetchLibraryMetrics('alpha/beta'), '/api/library/alpha%2Fbeta/metrics'],
-    ['analysis', () => fetchLibraryAnalysis('alpha/beta'), '/api/library/alpha%2Fbeta/analysis'],
-    ['market states', () => fetchLibraryMarketStates('alpha/beta'), '/api/library/alpha%2Fbeta/market_states'],
-    ['review', () => fetchLibraryReview('alpha/beta'), '/api/library/alpha%2Fbeta/review'],
-    ['report JSON', () => fetchLibraryReport('alpha/beta'), '/api/library/alpha%2Fbeta/report?format=json'],
+    ['health', () => fetchLibraryHealth(), '/api/strategies/health'],
+    ['trade records', () => fetchLibraryTradeRecords('alpha/beta'), '/api/strategies/alpha%2Fbeta/trades/records'],
+    ['trade summary', () => fetchLibraryTradeSummary('alpha/beta'), '/api/strategies/alpha%2Fbeta/trades/summary'],
+    ['holdings history', () => fetchLibraryHoldingsHistory('alpha/beta'), '/api/strategies/alpha%2Fbeta/holdings/history'],
+    ['holdings summary', () => fetchLibraryHoldingsSummary('alpha/beta'), '/api/strategies/alpha%2Fbeta/holdings/summary'],
+    ['metrics', () => fetchLibraryMetrics('alpha/beta'), '/api/strategies/alpha%2Fbeta/metrics'],
+    ['analysis', () => fetchLibraryAnalysis('alpha/beta'), '/api/strategies/alpha%2Fbeta/analysis'],
+    ['market states', () => fetchLibraryMarketStates('alpha/beta'), '/api/strategies/alpha%2Fbeta/market_states'],
+    ['review', () => fetchLibraryReview('alpha/beta'), '/api/strategies/alpha%2Fbeta/review'],
+    ['report JSON', () => fetchLibraryReport('alpha/beta'), '/api/strategies/alpha%2Fbeta/report?format=json'],
   ])('maps the %s endpoint to its stable route', (_label, request, expectedUrl) => {
     request()
 
@@ -73,7 +73,7 @@ describe('API endpoint adapters', () => {
     fetchLibraryNetValue('alpha/beta', controller.signal)
 
     expect(getJsonMock).toHaveBeenCalledWith(
-      '/api/library/alpha%2Fbeta/net_value',
+      '/api/strategies/alpha%2Fbeta/net_value',
       controller.signal,
     )
   })
@@ -90,7 +90,7 @@ describe('API endpoint adapters', () => {
   })
 
   it('builds stable export and log query strings', () => {
-    expect(libraryExportUrl('csv')).toBe('/api/library/export?format=csv')
+    expect(libraryExportUrl('csv')).toBe('/api/strategies/export?format=csv')
 
     fetchLogFiles(25)
     expect(getJsonMock).toHaveBeenLastCalledWith('/api/logs?limit=25', undefined, true)

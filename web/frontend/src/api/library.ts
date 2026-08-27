@@ -21,7 +21,7 @@ export function fetchLibraryCatalog(signal?: AbortSignal): Promise<LibraryCatalo
 }
 
 export function fetchLibraryHealth(): Promise<LibraryHealthResponse> {
-  return getJson<LibraryHealthResponse>('/api/library/health')
+  return getJson<LibraryHealthResponse>('/api/strategies/health')
 }
 
 export function fetchLibraryDetail(name: string): Promise<LibraryDetailResponse> {
@@ -29,39 +29,39 @@ export function fetchLibraryDetail(name: string): Promise<LibraryDetailResponse>
 }
 
 export function fetchLibraryNetValue(name: string, signal?: AbortSignal): Promise<NetValuePayload> {
-  return getJson<NetValuePayload>(`/api/library/${encodeURIComponent(name)}/net_value`, signal)
+  return getJson<NetValuePayload>(`/api/strategies/${encodeURIComponent(name)}/net_value`, signal)
 }
 
 export function fetchLibraryTradeRecords(name: string): Promise<TradesPayload> {
-  return getJson<TradesPayload>(`/api/library/${encodeURIComponent(name)}/trades/records`)
+  return getJson<TradesPayload>(`/api/strategies/${encodeURIComponent(name)}/trades/records`)
 }
 
 export function fetchLibraryTradeSummary(name: string): Promise<TradeSummaryPayload> {
-  return getJson<TradeSummaryPayload>(`/api/library/${encodeURIComponent(name)}/trades/summary`)
+  return getJson<TradeSummaryPayload>(`/api/strategies/${encodeURIComponent(name)}/trades/summary`)
 }
 
 export function fetchLibraryHoldingsHistory(name: string): Promise<DailyHoldingsPayload> {
-  return getJson<DailyHoldingsPayload>(`/api/library/${encodeURIComponent(name)}/holdings/history`)
+  return getJson<DailyHoldingsPayload>(`/api/strategies/${encodeURIComponent(name)}/holdings/history`)
 }
 
 export function fetchLibraryHoldingsSummary(name: string): Promise<DailyHoldingsSummaryPayload> {
-  return getJson<DailyHoldingsSummaryPayload>(`/api/library/${encodeURIComponent(name)}/holdings/summary`)
+  return getJson<DailyHoldingsSummaryPayload>(`/api/strategies/${encodeURIComponent(name)}/holdings/summary`)
 }
 
 export function fetchLibraryMetrics(name: string): Promise<LibraryMetricsResponse> {
-  return getJson<LibraryMetricsResponse>(`/api/library/${encodeURIComponent(name)}/metrics`)
+  return getJson<LibraryMetricsResponse>(`/api/strategies/${encodeURIComponent(name)}/metrics`)
 }
 
 export function fetchLibraryAnalysis(name: string): Promise<LibraryAnalysisResponse> {
-  return getJson<LibraryAnalysisResponse>(`/api/library/${encodeURIComponent(name)}/analysis`)
+  return getJson<LibraryAnalysisResponse>(`/api/strategies/${encodeURIComponent(name)}/analysis`)
 }
 
 export function fetchLibraryMarketStates(name: string): Promise<LibraryMarketStateResponse> {
-  return getJson<LibraryMarketStateResponse>(`/api/library/${encodeURIComponent(name)}/market_states`)
+  return getJson<LibraryMarketStateResponse>(`/api/strategies/${encodeURIComponent(name)}/market_states`)
 }
 
 export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse> {
-  return getJson<LibraryReviewResponse>(`/api/library/${encodeURIComponent(name)}/review`)
+  return getJson<LibraryReviewResponse>(`/api/strategies/${encodeURIComponent(name)}/review`)
 }
 
 export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
@@ -69,13 +69,13 @@ export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Pro
 }
 
 export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {
-  return getJson<LibraryReportResponse>(`/api/library/${encodeURIComponent(name)}/report?format=json`)
+  return getJson<LibraryReportResponse>(`/api/strategies/${encodeURIComponent(name)}/report?format=json`)
 }
 
 export function libraryExportUrl(format: 'csv' | 'json'): string {
-  return `/api/library/export?format=${encodeURIComponent(format)}`
+  return `/api/strategies/export?format=${encodeURIComponent(format)}`
 }
 
 export function libraryReportUrl(name: string): string {
-  return `/api/library/${encodeURIComponent(name)}/report`
+  return `/api/strategies/${encodeURIComponent(name)}/report`
 }

@@ -803,6 +803,7 @@ def _comparison_api_response(payload: dict[str, object] | None):
     return jsonify(payload)
 
 
+@app.route("/api/strategies/compare/enhanced")
 @app.route("/api/compare/enhanced")
 def api_compare_enhanced():
     try:
