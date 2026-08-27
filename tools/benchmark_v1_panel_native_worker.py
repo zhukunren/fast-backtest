@@ -192,22 +192,20 @@ def _build_case_overrides(case: Mapping[str, object], *, panel_path: Path, outpu
     }
 
 
-def _run_worker(
+def _worker_command(
     *,
     repo_root: Path,
     spec_path: Path,
     case_id: str,
     output_dir: Path,
     panel_path: Path,
-    baseline_legacy_contract: bool = False,
-    measure_rss: bool = True,
-) -> dict[str, object]:
-    output_dir.mkdir(parents=True, exist_ok=True)
+    baseline_legacy_contract: bool,
+) -> list[str]:
     result_path = output_dir / "worker_result.json"
     marker_path = output_dir / "measurement_state.txt"
     command = [
         sys.executable,
-        str(Path(__file__).resolve()),
+        str(Path(__file__).resolve().with_name("benchmark_v1_panel_native.py")),
         "worker",
         "--repo-root",
         str(Path(repo_root).resolve()),
@@ -226,6 +224,30 @@ def _run_worker(
     ]
     if baseline_legacy_contract:
         command.append("--baseline-legacy-contract")
+    return command
+
+
+def _run_worker(
+    *,
+    repo_root: Path,
+    spec_path: Path,
+    case_id: str,
+    output_dir: Path,
+    panel_path: Path,
+    baseline_legacy_contract: bool = False,
+    measure_rss: bool = True,
+) -> dict[str, object]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    result_path = output_dir / "worker_result.json"
+    marker_path = output_dir / "measurement_state.txt"
+    command = _worker_command(
+        repo_root=repo_root,
+        spec_path=spec_path,
+        case_id=case_id,
+        output_dir=output_dir,
+        panel_path=panel_path,
+        baseline_legacy_contract=baseline_legacy_contract,
+    )
     process = subprocess.Popen(command, cwd=str(Path(repo_root).resolve()), env=_fixed_worker_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     root_process = psutil.Process(process.pid)
     peak_rss = 0

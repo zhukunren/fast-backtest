@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from tools import benchmark_v1_panel_native as benchmark
+from tools import benchmark_v1_panel_native_reports as report_builders
 from tools import benchmark_v1_input_contracts as input_contracts
 from tools import benchmark_v1_input_freeze as input_freeze
 from core.panel_identity import (
@@ -379,6 +380,23 @@ def test_fixed_worker_env_forces_headless_plotly(monkeypatch: pytest.MonkeyPatch
     assert env["PYTHONHASHSEED"] == str(benchmark.BOOTSTRAP_SEED)
 
 
+def test_worker_command_uses_cli_entrypoint() -> None:
+    from tools import benchmark_v1_panel_native_worker as worker
+
+    command = worker._worker_command(
+        repo_root=Path("/tmp/candidate"),
+        spec_path=Path("/tmp/spec.json"),
+        case_id="P1",
+        output_dir=Path("/tmp/output"),
+        panel_path=Path("/tmp/panel.parquet"),
+        baseline_legacy_contract=True,
+    )
+
+    assert Path(command[1]).name == "benchmark_v1_panel_native.py"
+    assert command[2] == "worker"
+    assert "--baseline-legacy-contract" in command
+
+
 def test_formal_paired_ab_rejects_dirty_identity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     identities = iter(
         [
@@ -386,7 +404,7 @@ def test_formal_paired_ab_rejects_dirty_identity(monkeypatch: pytest.MonkeyPatch
             {"repo_root": str(tmp_path / "candidate"), "dirty": True},
         ]
     )
-    monkeypatch.setattr(benchmark, "code_identity", lambda _root: next(identities))
+    monkeypatch.setattr(report_builders, "code_identity", lambda _root: next(identities))
 
     with pytest.raises(benchmark.BenchmarkError, match="requires two clean worktrees"):
         benchmark._paired_report(
@@ -413,9 +431,9 @@ def test_engine_correctness_report_is_digest_only_and_separates_status_fields(
     )
     calls: list[dict[str, object]] = []
 
-    monkeypatch.setattr(benchmark, "code_identity", lambda _root: next(identities))
+    monkeypatch.setattr(report_builders, "code_identity", lambda _root: next(identities))
     monkeypatch.setattr(
-        benchmark,
+        report_builders,
         "_run_worker",
         lambda **kwargs: calls.append(kwargs) or {
             "case": kwargs["case_id"],
@@ -424,7 +442,7 @@ def test_engine_correctness_report_is_digest_only_and_separates_status_fields(
         },
     )
     monkeypatch.setattr(
-        benchmark,
+        report_builders,
         "compare_financial_snapshots",
         lambda _baseline, _candidate: {
             "equal": True,
@@ -433,7 +451,7 @@ def test_engine_correctness_report_is_digest_only_and_separates_status_fields(
             "candidate_digest": "same",
         },
     )
-    monkeypatch.setattr(benchmark, "sha256_file", lambda _path: "spec-sha")
+    monkeypatch.setattr(report_builders, "sha256_file", lambda _path: "spec-sha")
 
     report = benchmark._correctness_report(
         spec_path=tmp_path / "spec.json",
@@ -472,10 +490,10 @@ def test_mini_performance_report_keeps_validity_separate_from_budget_pass() -> N
             "baseline": sample(1.0),
             "candidate": sample(1.04),
         }
-        for case_id in benchmark.ENGINE_AUDIT_CASE_IDS
+        for case_id in report_builders.ENGINE_AUDIT_CASE_IDS
     ]
 
-    report = benchmark._mini_performance_summary(pairs)
+    report = report_builders._mini_performance_summary(pairs)
 
     assert report["valid"] is True
     assert report["passed"] is False
