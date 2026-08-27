@@ -38,14 +38,14 @@ describe('API endpoint adapters', () => {
 
     fetchLibraryCatalog(controller.signal)
 
-    expect(getJsonMock).toHaveBeenCalledWith('/api/library', controller.signal)
+    expect(getJsonMock).toHaveBeenCalledWith('/api/strategies', controller.signal)
   })
 
   it('encodes strategy names as a single path segment', () => {
     fetchLibraryDetail('alpha/beta? 中文')
 
     expect(getJsonMock).toHaveBeenCalledWith(
-      '/api/library/alpha%2Fbeta%3F%20%E4%B8%AD%E6%96%87/detail',
+      '/api/strategies/alpha%2Fbeta%3F%20%E4%B8%AD%E6%96%87/detail',
     )
     expect(libraryReportUrl('alpha/beta')).toBe('/api/library/alpha%2Fbeta/report')
   })
@@ -84,7 +84,7 @@ describe('API endpoint adapters', () => {
     fetchEnhancedCompare(['alpha', 'beta/三'], controller.signal)
 
     expect(getJsonMock).toHaveBeenCalledWith(
-      '/api/compare/enhanced?names=alpha%2Cbeta%2F%E4%B8%89',
+      '/api/strategies/compare/enhanced?names=alpha%2Cbeta%2F%E4%B8%89',
       controller.signal,
     )
   })

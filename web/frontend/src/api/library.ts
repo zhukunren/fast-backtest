@@ -17,7 +17,7 @@ import type {
 } from '../types/library'
 
 export function fetchLibraryCatalog(signal?: AbortSignal): Promise<LibraryCatalogResponse> {
-  return getJson<LibraryCatalogResponse>('/api/library', signal)
+  return getJson<LibraryCatalogResponse>('/api/strategies', signal)
 }
 
 export function fetchLibraryHealth(): Promise<LibraryHealthResponse> {
@@ -25,7 +25,7 @@ export function fetchLibraryHealth(): Promise<LibraryHealthResponse> {
 }
 
 export function fetchLibraryDetail(name: string): Promise<LibraryDetailResponse> {
-  return getJson<LibraryDetailResponse>(`/api/library/${encodeURIComponent(name)}/detail`)
+  return getJson<LibraryDetailResponse>(`/api/strategies/${encodeURIComponent(name)}/detail`)
 }
 
 export function fetchLibraryNetValue(name: string, signal?: AbortSignal): Promise<NetValuePayload> {
@@ -65,7 +65,7 @@ export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse>
 }
 
 export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
-  return getJson<EnhancedCompareResponse>(`/api/compare/enhanced?names=${encodeURIComponent(names.join(','))}`, signal)
+  return getJson<EnhancedCompareResponse>(`/api/strategies/compare/enhanced?names=${encodeURIComponent(names.join(','))}`, signal)
 }
 
 export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {
