@@ -161,7 +161,9 @@ def test_normalize_columns_deduplicates_and_keeps_required_front() -> None:
     ]
 
 
-def test_tushare_client_requires_explicit_configured_token() -> None:
+def test_tushare_client_requires_explicit_configured_token(monkeypatch) -> None:
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.delenv("TS_TOKEN", raising=False)
     cfg = SimpleNamespace(tushare=SimpleNamespace(token=""))
 
     with pytest.raises(DataSourceError, match="TUSHARE_TOKEN"):

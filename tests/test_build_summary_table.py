@@ -91,6 +91,8 @@ def test_build_parser_defaults_to_replace_but_keeps_dry_run() -> None:
 
 
 def test_build_summary_table_requires_explicit_tushare_token(monkeypatch) -> None:
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.delenv("TS_TOKEN", raising=False)
     monkeypatch.setattr(
         "data.tushare_client.create_tushare_client",
         lambda _token: (_ for _ in ()).throw(AssertionError("SDK must not be called")),
