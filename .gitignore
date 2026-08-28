@@ -134,3 +134,9 @@ strategies/templates/_codex_*/
 
 # 策略模板（版本控制）
 # 模板文件应该被追踪
+
+# Web策略缓存（2026-08-28新增）
+**/web_cache/
+
+# 临时对比目录
+.tmp_compare_*/
