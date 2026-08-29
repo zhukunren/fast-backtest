@@ -150,7 +150,7 @@ def _normalize_panel_frame(
         return df
     # Readers pass newly materialized frames that are owned by this module, so
     # they can opt out of a second full-column copy.  The default remains a
-    # detached copy for direct callers and compatibility helpers.
+    # detached copy for direct callers.
     out = df.copy() if copy_frame else df
     if "stock_code" not in out.columns and "ts_code" in out.columns:
         out["stock_code"] = out["ts_code"]

@@ -10,7 +10,15 @@ from backtest import engine_batch_support
 from core.exceptions import DataSourceError
 from web.batch_stock_basic import batch_stock_basic_scope
 from web import library_runtime
-from web.progress_state import ProgressState
+from web.task_coordinator import create_web_progress_state
+
+
+def _progress_state(tmp_path):
+    return create_web_progress_state(
+        state_key="test-backtest",
+        current_key="current",
+        environ={"WEB_TASK_STATE_DB": str(tmp_path / "task-state.sqlite3")},
+    )
 
 
 def test_batch_scope_reuses_one_source_read_and_returns_isolated_frames(monkeypatch) -> None:
@@ -75,9 +83,9 @@ def test_batch_scope_caches_source_failure_without_retrying_source_read(monkeypa
     assert engine_batch_support.get_all_stocks is fake_get_all_stocks
 
 
-def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch) -> None:
+def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch, tmp_path) -> None:
     calls: list[object] = []
-    progress_state = ProgressState(current_key="current", include_task_metadata=True)
+    progress_state = _progress_state(tmp_path)
 
     def fake_get_all_stocks(*, cfg, config_loader=None):
         calls.append(cfg)
@@ -113,8 +121,8 @@ def test_library_worker_reuses_stock_basic_across_strategies(monkeypatch) -> Non
     assert len(calls) == 1
 
 
-def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_start(monkeypatch) -> None:
-    progress_state = ProgressState(current_key="current", include_task_metadata=True)
+def test_library_worker_marks_all_strategies_failed_when_batch_scope_cannot_start(monkeypatch, tmp_path) -> None:
+    progress_state = _progress_state(tmp_path)
     run_calls: list[str] = []
     published_failures: list[tuple[str, str]] = []
 

@@ -4,9 +4,7 @@
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
-已关闭的初始实施范围见 `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md`。
-后续已完成 V1 逐股批量信号路径的破坏性退役；该计划仅作为历史范围记录保留，当前运行事实
-和允许的策略合同以本文为准。
+V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允许的策略合同只以本文为准。
 
 当前代码 surface 已切换为 panel-native 数组合同；
 `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节要求的
@@ -24,19 +22,19 @@ exact 一致，correctness 报告为 `valid=true, passed=true`；mini 报告为
 `correctness_equal=true, valid=true, performance_no_regression=false, passed=false`。因此本轮确认
 DecisionBatch 接线没有改变金融结果，但没有把受限 mini timing/RSS 结果解释为性能验收通过。
 
-2026-08-27 S10 Web namespace cutover 已完成：前端策略 API helpers 全部使用 `/api/strategies`
-（含 enhanced compare），后端同时注册 canonical 路由与 `/api/library` 兼容路由；Web backend
-`380 passed`，前端生产构建 `2471 modules transformed`。Full CI gate 暴露的四个 backtest
-coverage 分类、显式 TuShare token 测试隔离和缺失论文输出证据均已修复/隔离；当前提交
-`3dd19d93` 为该门禁收口，完整 gate 正在重新运行。
+2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
+`/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
+`web/server.py` 只负责 app composition，页面、策略 API、日志/run-event 与 stale listener 启动编排分别归属
+独立模块。Web backend 定向回归为 `454 passed`，前端功能回归为 `184 passed`。
 
 ## 1. 边界
 
 - 主项目只运行 V1 回测引擎。
 - `projects/engine_v2/` 和 `projects/engine_v3/` 是独立项目，不由主项目 CLI、Web、配置或策略 loader 调用。
 - 完整 V1 工作区是唯一实现；公共源码候选从该工作区裁剪，不复制领域代码。
-- Web 通过 `server.py` 提供策略研究和因子研究两个独立只读工作区；策略 catalog/detail/compare 保持现有
-  V1 合同，因子 catalog/detail/compare 使用独立 schema、generation root 和静态股票池 evidence。
+- Web 由 `server.py` 组合页面、策略、因子、运维和启动 owner，提供策略研究和因子研究两个独立工作区；
+  策略 catalog/detail/compare 保持 V1 合同，因子 catalog/detail/compare 使用独立 schema、generation root
+  和静态股票池 evidence。
 - `quant_runtime/`、`factor_runtime/`、`factor_library/`、`web/shared/`、`web/domains/factors/` 与
   `web/frontend/src/app/` 已接入生产只读入口；因子 evaluate、PortfolioExperiment、执行引擎接线和管理操作
   仍被拒绝，不能把 M5 的 Diagnostic generation 描述为真实绩效证据。因子 Web owner 的 `config.ini`
@@ -362,14 +360,15 @@ Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析�
 日志、run-event、回测启动和状态 API 提供同一授权并禁止缓存
 边界：默认要求 loopback 绑定、loopback 调用与 loopback 请求 Host，对外绑定或经反向代理对外服务
 必须配置 `WEB_ADMIN_TOKEN`。TLS 反代用 `WEB_PUBLIC_ORIGIN` 显式声明公开同源，授权不信任代理转发头；
-浏览器敏感请求还可来自 `WEB_CORS_ORIGINS` 显式 allowlist。Vue/legacy 共用会话 token，legacy ECharts
-以精确版本、SRI 和 CSP 合同锁定。该边界不提供通用命令或任意文件 API。
+浏览器敏感请求还可来自 `WEB_CORS_ORIGINS` 显式 allowlist。Vue 会话 token 保存在 session storage；
+前端 bundle 与 CSP 合同由构建门禁锁定。该边界不提供通用命令或任意文件 API。
 策略上传的 AST/合同检查只是可信管理员代码的静态风险筛查，不是沙箱；上传策略执行时继承 Web
 服务进程的文件、网络和凭据权限，因此 token 等价于代码执行凭据。远程维护要求 TLS 或受控 VPN/
 可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
 
-回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；
-`web.task_states` 提供当前进程 owner handle。该存储服务本地审计、stale-owner 恢复和写入所有权检查，
+回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；worker 只通过
+`TaskLease` 写状态，策略状态读取必须携带提交时返回的 task id，不存在无 task id 的全局进度 API。
+该存储服务本地审计、stale-owner 恢复和写入所有权检查，
 不把线程并发解释为策略隔离。development 限制 loopback，启用 threaded Flask 并固定
 `use_reloader=False`；production 拒绝 debug、短 token 和 dev frontend，使用 Waitress，线程数由
 `WEB_THREADS` 控制（默认 4、范围 1 至 64），并清除不可信代理头。同机外部 WSGI worker 共享
@@ -425,7 +424,9 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   `full_quality_gate.py` 必须持续包含该步骤；full gate 只在该步骤使用 `--skip-offline-smoke`，因为随后
   固定单独运行同一真实 offline smoke。未来版本可以增加 profile、命令或能力，但不得删除既有集合、
   缩小测试面、用 mock 替代真实引擎阶段或恢复旧兼容合同来使门禁通过。
-- 正确性：完整 `tests + web/tests`、离线 baseline 和不低于 75% 的全局语句/分支联合覆盖率；
+- 正确性：`required` 集合运行 `tests + web/tests -m "not external_evidence"`、离线 baseline 和不低于 75%
+  的全局语句/分支联合覆盖率；论文、D4、迁移和外部验证测试带 `external_evidence` marker，由独立
+  `additional` 定时/手工工作流运行，不参与普通产品 push/PR 结果；
   `config/coverage-groups-v1.json` 当前审计 371 个 tracked 或未忽略 untracked 产品文件，其中 315 个唯一
   归入六组，56 个 generated、Web 快照或 Web 测试文件具名排除。2026-08-07 fresh
   statement/branch/combined 为 `27247/31876 (85.48%)`、`7666/10870 (70.52%)`、
@@ -446,8 +447,9 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   由 `tools/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
   行情不变量、coverage、性能和研究治理仍是硬门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`benchmark_v1_panel_native.py` 另行固定真实 panel/universe/calendar/strategy/config hash、canonical financial digest schema v1、首差异报告、交替顺序配对 wall/RSS 与 bootstrap 协议；dirty worktree 只能运行 `formal_eligible=false` 的 candidate。`correctness` 和 `mini-performance` 是最小验证：前者只比较固定 P1/P4 的 canonical financial digest，后者只要求 digest 相同且性能不回退，并使用既有 `1.03` no-regression budget；二者都不替代第 12 节正式 A/B。缺失、损坏、参数/协议/case 不一致及非法测量同样 fail closed，且只允许显式更新 smoke baseline。另有可选固定 TopN slice。离线门禁和 smoke 均不替代 panel-native 计划第 12 节要求的真实数据、独立 clean worktree 旧/新候选配对 wall/RSS 验收。
-- 交付：依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、build/bundle、
-  canonical Web source 合同、release audit 和带工作树身份检查的 full gate；启用 Web 门禁时
+- 交付：`required` gate 包含依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、
+  build/bundle、canonical Web source 合同、release audit 和工作树身份检查；`additional` gate 包含
+  canonical perf/hotpath 和外部证据合同。报告显式绑定 `gate_set`，validator 拒绝集合混用；启用 Web 门禁时
   固定先运行单测，再构建和审计 bundle。固定 TopN 作为报告证据时，执行端
   `--include-topn-slice` 与校验端 `--require-topn-slice` 必须成对启用；目标日期 `rows >= top` 才是
   `topn_slice_ok`，零行和不足 `top` 分别是 `topn_slice_missing`、`topn_slice_incomplete`，均非零退出。
@@ -463,5 +465,5 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
 
 ```powershell
 python tools/llm_authoring_gate.py
-python tools/full_quality_gate.py --profile ci --include-web-build
+python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build
 ```

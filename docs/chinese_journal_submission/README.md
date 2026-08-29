@@ -4,11 +4,9 @@
 
 ## 文件
 
-- `cas_zone3_manuscript.md`：**新完成的中科院3区投稿稿源文件**，含完整结构（中英文摘要、六章节、19参考文献、作者简介）。
-- `chinese_journal_manuscript.md`：原通用中文主稿源文件，含中英文题名、摘要和关键词。
+- `chinese_journal_manuscript.md`：当前通用中文主稿源文件，含中英文题名、摘要和关键词。
 - `jshs_chinese_journal_manuscript.docx`：A4 中文期刊通用 Word 稿。
 - `submission_guide.md`：**新增投稿指南**，包含8个推荐期刊、投稿策略、审稿意见预案、时间规划和备用方案。
-- `DELIVERY_CHECKLIST.md`：**新增完整交付清单**，包含已完成交付物总结、投稿前待办事项、快速投稿流程（7步）、质量自检清单和时间线。
 - `independent_reproduction_protocol_zh.md`：与公开 release 的 `REPRODUCING.md` 对照的中文独立第三方复现协议，按工件审计、本地行情验证、合成契约基准和有授权真实数据重放分阶段报告。
 - `figures/`：正文使用的配图目录，含图表说明README和Python自动生成脚本。
 - `figures/README.md`：**新增配图说明**，详细描述图1-5的绘制要点、代码示例和制作规范。
@@ -20,10 +18,10 @@
 ### 1. 查看完整论文稿
 ```bash
 # 阅读Markdown源文件
-cat cas_zone3_manuscript.md
+cat chinese_journal_manuscript.md
 
 # 或在编辑器中打开
-code cas_zone3_manuscript.md
+code chinese_journal_manuscript.md
 ```
 
 ### 2. 生成配图
@@ -40,7 +38,7 @@ cat submission_guide.md
 
 ### 4. 核对交付清单
 ```bash
-cat DELIVERY_CHECKLIST.md
+cat submission_checklist.md
 ```
 
 ## 推荐投稿期刊（优先级排序）

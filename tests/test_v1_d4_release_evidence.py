@@ -17,6 +17,9 @@ from tools import v1_d4_stage_evidence
 from tools import v1_d4_statistics
 
 
+pytestmark = pytest.mark.external_evidence
+
+
 def _snapshot(*, engine: str = "broker", mode: str = "curve") -> dict[str, object]:
     return {
         "engine_id": engine,

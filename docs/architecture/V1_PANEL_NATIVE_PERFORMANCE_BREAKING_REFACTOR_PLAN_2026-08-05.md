@@ -3,7 +3,6 @@
 Status: CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING
 Document ID: V1-PNPBRP-2026-08-05
 Opened: 2026-08-05
-Supersedes: `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md`
 Scope: V1 curve/assess panel 决策、TopN、行情访问、组合执行、策略作者合同、共享 fixed-rebalance
 行情传输和性能验收
 Authority: 破坏性重构实施记录；当前运行事实仍以 `CURRENT_ARCHITECTURE.md` 为准

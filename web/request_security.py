@@ -11,15 +11,15 @@ from flask import Response, g, jsonify, request
 
 
 SENSITIVE_API_ENDPOINTS = frozenset({
-    "api_backtest_run",
-    "api_backtest_status",
-    "api_library_clear_cache",
-    "api_library_config_ini",
-    "api_logs",
-    "api_logs_client",
-    "api_logs_tail",
-    "api_run_events",
-    "api_run_events_detail",
+    "operations_api.client_log",
+    "operations_api.log_tail",
+    "operations_api.logs",
+    "operations_api.run_event_detail",
+    "operations_api.run_events",
+    "strategy_api.clear_cache",
+    "strategy_api.config",
+    "strategy_api.run_status",
+    "strategy_api.submit_run",
 })
 _SENSITIVE_CONFIG_TOKENS = frozenset({
     "access_key",

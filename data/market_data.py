@@ -5,14 +5,8 @@ from typing import Callable, Iterable, Optional, TypeVar
 
 import pandas as pd
 
-from core.exceptions import (  # noqa: F401 - compatibility exports
-    ConfigurationError,
-    DataSourceError,
-    DataValidationError,
-    PriceDataError,
-)
+from core.exceptions import ConfigurationError, PriceDataError
 
-from . import market_data_frames as _market_data_frames
 from . import market_data_mysql as _market_data_mysql
 from .local_source import (
     _get_local_data_dir,
@@ -44,14 +38,6 @@ ConfigLoader = Callable[[], object]
 _ItemT = TypeVar("_ItemT")
 _MysqlReadContext = _market_data_mysql._MysqlReadContext
 _read_mysql_query_frame = _market_data_mysql._read_mysql_query_frame
-
-
-def __getattr__(name: str):
-    if name.startswith("_"):
-        for module in (_market_data_frames, _market_data_mysql):
-            if hasattr(module, name):
-                return getattr(module, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):

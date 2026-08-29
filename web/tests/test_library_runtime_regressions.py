@@ -206,13 +206,13 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
     assert len(compare["rankings"]) == 2
 
     with app.test_client() as client:
-        response = client.get("/api/library/demo_a/review")
+        response = client.get("/api/strategies/demo_a/review")
         assert response.status_code == 200
         payload = response.get_json()
         assert payload["overview"]["unique_stock_count"] == 2
 
         compare_response = client.get(
-            "/api/compare/enhanced?names=demo_a,missing,demo_b"
+            "/api/strategies/compare/enhanced?names=demo_a,missing,demo_b"
         )
         assert compare_response.status_code == 200
         compare_payload = compare_response.get_json()
@@ -605,7 +605,7 @@ def test_backtest_run_rejects_non_string_strategy_names():
     library.reset_progress_state()
     try:
         with app.test_client() as client:
-            response = client.post("/api/backtest/run", json={"names": [123]})
+            response = client.post("/api/strategy-runs", json={"names": [123]})
     finally:
         library._progress_state.replace(original_progress)
 
@@ -629,7 +629,7 @@ def test_backtest_run_rejects_non_object_or_empty_payload(body: str, content_typ
     monkeypatch.setattr(server_module, "start_library_backtest", lambda names, **kwargs: calls.append(names) or True)
 
     with app.test_client() as client:
-        response = client.post("/api/backtest/run", data=body, content_type=content_type)
+        response = client.post("/api/strategy-runs", data=body, content_type=content_type)
 
     assert response.status_code == 400
     assert calls == []
@@ -858,7 +858,7 @@ def test_build_trades_payload_builds_vectorized_execution_rows_without_shares():
     assert [row["方向"] for row in payload["execution_records"]] == ["卖出", "买入"]
     assert payload["execution_records"][0]["股数"] is None
     assert payload["execution_records"][0]["成交价"] == 10.8
-    assert "legacy 路径未提供股数与费用明细" in payload["execution_records"][0]["备注"]
+    assert "处理后持仓帧未提供股数与费用明细" in payload["execution_records"][0]["备注"]
 
 
 def test_build_trades_payload_uses_per_stock_risk_fills_when_present():

@@ -11,7 +11,7 @@ from core.external_validation import EXPECTED_ENGINE_IDS, external_validation_js
 from tools import validate_external_validation_report as validator_cli
 
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.external_evidence]
 
 
 def _valid_payload(*, trusted_external: bool = False) -> dict[str, object]:

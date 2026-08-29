@@ -16,7 +16,7 @@ const libraryApi = vi.hoisted(() => ({
 }))
 
 vi.mock('../../api/admin', () => adminApi)
-vi.mock('../../api/library', () => libraryApi)
+vi.mock('../../api/strategies', () => libraryApi)
 
 const catalog: LibraryCatalogResponse = {
   overview: {

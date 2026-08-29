@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
-import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
+import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
 import DataTable from '../../components/DataTable.vue'
 import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem, TableRow } from '../../types/library'
 import { analyzeEvaluationComparability, formatEvaluationWindow, type EvaluationComparability } from '../catalog/catalogModel'

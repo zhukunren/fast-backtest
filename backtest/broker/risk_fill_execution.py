@@ -6,7 +6,7 @@ from typing import Any
 
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
-from .engine import _max_affordable_buy_qty
+from .buy_execution import max_affordable_buy_qty
 from .risk_fill_primitives import RiskDay, RiskLedger, valuation_price
 
 
@@ -79,7 +79,7 @@ def affordable_risk_buy_qty(ledger: RiskLedger, *, code: str, qty: int, price: f
     if allow_partial_fill:
         slippage_bps = float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if is_cost_enabled(cost_cfg) else 0.0
         exec_price = float(apply_slippage(price, "buy", slippage_bps))
-        affordable_qty, *_ = _max_affordable_buy_qty(cash=ledger.cash, qty_limit=qty, lot_size=lot_size, exec_price=exec_price, cost_cfg=cost_cfg, stock_code=code)
+        affordable_qty, *_ = max_affordable_buy_qty(cash=ledger.cash, qty_limit=qty, lot_size=lot_size, exec_price=exec_price, cost_cfg=cost_cfg, stock_code=code)
         while affordable_qty > 0:
             if buy_preserves_account_constraints(ledger, day, code=code, qty=affordable_qty, price=price, lot_size=lot_size, cost_cfg=cost_cfg):
                 return affordable_qty

@@ -86,9 +86,14 @@ def test_removed_legacy_web_routes_return_not_found() -> None:
             client.get("/strategy/demo/modern"),
             client.get("/api/compare?names=alpha,beta"),
             client.get("/api/library/demo/position_changes"),
+            client.get("/api/library"),
+            client.get("/api/library/health"),
+            client.get("/api/compare/enhanced?names=alpha,beta"),
+            client.get("/api/backtest/status"),
+            client.post("/api/backtest/run", json={"names": ["alpha"]}),
         ]
 
-    assert [response.status_code for response in responses] == [404, 404, 404]
+    assert all(response.status_code == 404 for response in responses)
 
 
 @pytest.mark.parametrize(("route", "function_name", "missing_error"), _LIBRARY_GETTERS)
@@ -98,8 +103,8 @@ def test_library_data_endpoints_reject_invalid_names_and_missing_data(
     monkeypatch.setattr(server, function_name, lambda *args, **kwargs: None)
 
     with server.app.test_client() as client:
-        invalid = client.get(f"/api/library/bad.name/{route}")
-        missing = client.get(f"/api/library/missing/{route}")
+        invalid = client.get(f"/api/strategies/bad.name/{route}")
+        missing = client.get(f"/api/strategies/missing/{route}")
 
     assert invalid.status_code == 400
     assert invalid.get_json() == {"error": "invalid name"}
@@ -113,11 +118,11 @@ def test_library_report_and_export_content_negotiation(monkeypatch) -> None:
     monkeypatch.setattr(server, "build_library_export_payload", lambda: {"items": ["demo"]})
 
     with server.app.test_client() as client:
-        markdown = client.get("/api/library/demo/report")
-        report_json = client.get("/api/library/demo/report?format=json")
-        csv_export = client.get("/api/library/export?format=csv")
-        json_export = client.get("/api/library/export")
-        invalid_export = client.get("/api/library/export?format=xml")
+        markdown = client.get("/api/strategies/demo/report")
+        report_json = client.get("/api/strategies/demo/report?format=json")
+        csv_export = client.get("/api/strategies/export?format=csv")
+        json_export = client.get("/api/strategies/export")
+        invalid_export = client.get("/api/strategies/export?format=xml")
 
     assert markdown.status_code == 200
     assert markdown.get_data(as_text=True) == "# Report\n"
@@ -143,10 +148,10 @@ def test_library_cache_and_config_failure_contracts(tmp_path, monkeypatch) -> No
     monkeypatch.setattr(Path, "read_text", fail_broken_config)
 
     with server.app.test_client() as client:
-        invalid_cache = client.delete("/api/library/bad.name/cache")
-        cleared = client.delete("/api/library/demo/cache")
-        missing_config = client.get("/api/library/missing/config")
-        broken_config = client.get("/api/library/broken/config")
+        invalid_cache = client.delete("/api/strategies/bad.name/cache")
+        cleared = client.delete("/api/strategies/demo/cache")
+        missing_config = client.get("/api/strategies/missing/config")
+        broken_config = client.get("/api/strategies/broken/config")
 
     assert invalid_cache.status_code == 400
     assert cleared.get_json() == {"cleared": True}
@@ -227,7 +232,7 @@ def test_run_event_api_validates_limits_and_translates_reader_errors(monkeypatch
 
 def test_compare_endpoint_rejects_bad_inputs_and_missing_data(monkeypatch) -> None:
     monkeypatch.setattr(server, "compute_enhanced_compare", lambda *args, **kwargs: None)
-    path = "/api/compare/enhanced"
+    path = "/api/strategies/compare/enhanced"
 
     with server.app.test_client() as client:
         too_few = client.get(f"{path}?names=one")
@@ -264,7 +269,7 @@ def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(
     )
 
     with server.app.test_client() as client:
-        response = client.get("/api/compare/enhanced?names=ready,missing")
+        response = client.get("/api/strategies/compare/enhanced?names=ready,missing")
 
     assert response.status_code == 404
     payload = response.get_json()
@@ -296,7 +301,7 @@ def test_backtest_run_rejects_invalid_date_override_contracts(
     monkeypatch.setattr(server, "_parse_strategy_config", lambda path: {})
 
     with server.app.test_client() as client:
-        response = client.post("/api/backtest/run", json=payload)
+        response = client.post("/api/strategy-runs", json=payload)
 
     assert response.status_code == 400
     assert response.get_json() == {"error": expected_error}
@@ -316,7 +321,7 @@ def test_backtest_run_rejects_invalid_configured_date_with_bad_request(monkeypat
 
     with server.app.test_client() as client:
         response = client.post(
-            "/api/backtest/run",
+            "/api/strategy-runs",
             json={
                 "names": ["demo"],
                 "date_overrides": {"demo": {"end_time": "20241231"}},
@@ -340,7 +345,7 @@ def test_backtest_run_deduplicates_names_and_reports_start_rejection(monkeypatch
     )
 
     with server.app.test_client() as client:
-        response = client.post("/api/backtest/run", json={"names": ["demo", "demo"]})
+        response = client.post("/api/strategy-runs", json={"names": ["demo", "demo"]})
 
     assert response.status_code == 400
     assert response.get_json() == {"error": "no strategies or already running"}

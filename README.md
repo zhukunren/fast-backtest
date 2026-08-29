@@ -240,9 +240,14 @@ python tools\strategy_migration_matrix.py audit --matrix <equivalent-matrix.json
 $fullGateSha = git rev-parse HEAD
 python tools\full_quality_gate.py `
   --profile ci `
+  --gate-set required `
   --include-web-build `
   --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
 ```
+
+push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath、论文与 D4/外部验证合同属于
+`additional` 集合，由定时或手工工作流运行；发布候选使用 `--gate-set all` 将两套报告合同合并到同一
+commit-bound 证据中。
 
 当前门槛：
 - Python 测试：2429 passed, 85.48% statement / 70.52% branch
@@ -483,8 +488,8 @@ stamp_duty_rate = 0.0005
 slippage_bps = 5
 ```
 
-环境变量优先级更高：运行时常用 `LOCAL_DATA_DIR`、`TRADE_CALENDAR_PATH`、`WEB_ADMIN_TOKEN`、
-`WEB_SERVE_MODE`；`TUSHARE_TOKEN` 仅供数据维护工具使用。
+环境变量优先级更高：运行时常用 `LOCAL_DATA_DIR`、`TRADE_CALENDAR_PATH`、`MYSQL_DAILY_FIELDS`、
+`WEB_ADMIN_TOKEN`、`WEB_SERVE_MODE`；`TUSHARE_TOKEN` 仅供数据维护工具使用。
 
 ## 本地存储
 

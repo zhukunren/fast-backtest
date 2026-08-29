@@ -38,7 +38,7 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 健康检查和 generation；`server.py` 注册只读 `/api/factors` 及 `/factors` 页面入口。因子目录的 `config.ini`
 由 `factor_runtime.config` 统一解析，固定 RunContract 的配置 canonical hash；配置或源码声明漂移会使当前
 generation 变为 stale/Invalid。因子运行、管理 activate 和 `/api/factor-runs` 当前仍拒绝请求，示例因子仅作为
-definition-only 示例发布，不得解读为绩效结论。现有 `/api/library`、策略页面和策略 cache release 保持独立；
+definition-only 示例发布，不得解读为绩效结论。canonical `/api/strategies`、策略页面和策略 cache release 保持独立；
 `web/frontend/research-candidate.html` 仍是本地候选调试入口。
 
 当前示例因子为 `m5`：计算 5 个交易日收盘动量，股票池前缀限定为 `300`、`301`、`688`，即创业板与科创板。
@@ -94,8 +94,8 @@ python web/tools/check_strategy_library_health.py --strict --json
 Vue 3 前端位于 `web/frontend/`：
 
 - `/`：策略列表、搜索、来源/状态筛选、排序、策略对比选择、单策略与批量回测。
-- `/strategy/<name>`：指标、净值、收益分析、持仓、成交明细、重跑和导出。
-- `/compare?names=a,b`：2-4 个策略的净值、超额、收益热力图、相关性和核心指标对比。
+- `/strategies/<name>`：指标、净值、收益分析、持仓、成交明细、重跑和导出。
+- `/strategies/compare?names=a,b`：2-4 个策略的净值、超额、收益热力图、相关性和核心指标对比。
 - `/admin`：受限策略安装/可恢复删除、使用 TuShare 更新 Panel、版本检查和 GitHub fast-forward 更新。
 
 首页通过轻量区间弹窗发起回测，并在运行期间显示统一进度；勾选 2-4 个策略后可进入独立对比页。
@@ -174,18 +174,18 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 
 常用接口：
 
-- `GET /api/library`
-- `GET /api/library/<name>/detail`
-- `GET /api/library/<name>/net_value`
-- `GET /api/library/<name>/trades/summary`（详情页首屏摘要；仅返回列、计数、最近信号和有限预览）
-- `GET /api/library/<name>/trades/records`（按需加载完整交易记录）
-- `GET /api/library/<name>/holdings/summary`（详情页首屏摘要；仅返回日期、日摘要和最新有效持仓日预览）
-- `GET /api/library/<name>/holdings/history`（按需加载完整持仓历史）
-- `GET /api/library/<name>/market_states`
-- `GET /api/library/<name>/review`
-- `GET /api/compare/enhanced?names=a,b`
-- `POST /api/backtest/run`
-- `GET /api/backtest/status`
+- `GET /api/strategies`
+- `GET /api/strategies/<name>/detail`
+- `GET /api/strategies/<name>/net_value`
+- `GET /api/strategies/<name>/trades/summary`（详情页首屏摘要；仅返回列、计数、最近信号和有限预览）
+- `GET /api/strategies/<name>/trades/records`（按需加载完整交易记录）
+- `GET /api/strategies/<name>/holdings/summary`（详情页首屏摘要；仅返回日期、日摘要和最新有效持仓日预览）
+- `GET /api/strategies/<name>/holdings/history`（按需加载完整持仓历史）
+- `GET /api/strategies/<name>/market_states`
+- `GET /api/strategies/<name>/review`
+- `GET /api/strategies/compare/enhanced?names=a,b`
+- `POST /api/strategy-runs`
+- `GET /api/strategy-runs/<task_id>`
 - `GET /api/admin/status`
 - `GET /api/admin/task/status`
 - `POST /api/admin/strategies/upload`
@@ -193,6 +193,9 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 - `DELETE /api/admin/strategies/<name>`
 - `POST /api/admin/data-update/run`
 - `POST /api/admin/version-update/run`
+
+旧 `/api/library*`、`/api/compare/enhanced`、`/api/backtest/run` 和 `/api/backtest/status` 不做重定向或
+双注册，统一返回 404。前端只轮询提交响应或 session 中已知的策略 task id。
 
 对比、运行状态和维护接口由主前端直接使用。维护面不开放通用命令或任意文件 API；可信管理员上传的
 策略代码属于上文明确披露的代码执行边界。

@@ -23,16 +23,24 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryReview: vi.fn(),
   fetchLibraryTradeSummary: vi.fn(),
   fetchLibraryTradeRecords: vi.fn(),
-  libraryReportUrl: vi.fn((name: string) => `/api/library/${name}/report`),
+  libraryReportUrl: vi.fn((name: string) => `/api/strategies/${name}/report`),
 }))
 
 const backtestApi = vi.hoisted(() => ({
   fetchBacktestStatus: vi.fn(),
+  loadTrackedStrategyRunId: vi.fn(() => window.sessionStorage.getItem('jshs.strategyRunTaskId') || ''),
   startBacktestRun: vi.fn(),
+  storeTrackedStrategyRunId: vi.fn((taskId: string) => {
+    if (taskId) window.sessionStorage.setItem('jshs.strategyRunTaskId', taskId)
+    else window.sessionStorage.removeItem('jshs.strategyRunTaskId')
+  }),
 }))
 
-vi.mock('../../api/library', () => libraryApi)
+vi.mock('../../api/strategies', () => libraryApi)
 vi.mock('../../api/backtest', () => backtestApi)
+vi.mock('../../components/NetValueChartPanel.vue', () => ({
+  default: { template: '<div data-test="net-value-chart-stub" />' },
+}))
 
 const detail: LibraryDetailResponse = {
   name: 'alpha',
@@ -198,6 +206,7 @@ async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.sessionStorage.clear()
   window.history.replaceState({}, '', '/strategies/alpha')
   window.localStorage.clear()
   document.body.innerHTML = ''
@@ -344,7 +353,8 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('reloads the detail when it observes an already-settled task', async () => {
+  it('clears a persisted task after observing its settled result', async () => {
+    window.sessionStorage.setItem('jshs.strategyRunTaskId', 'task-finished')
     backtestApi.fetchBacktestStatus.mockResolvedValueOnce({
       running: false,
       task_id: 'task-finished',
@@ -356,7 +366,9 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledWith('task-finished')
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
+    expect(window.sessionStorage.getItem('jshs.strategyRunTaskId')).toBeNull()
     wrapper.unmount()
   })
 
@@ -575,12 +587,12 @@ describe('StrategyDetailPage', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 202,
-        data: { progress: { running: true, total: 1, completed: 0, current: 'alpha' } },
+        data: { progress: { running: true, task_id: 'task-alpha', total: 1, completed: 0, current: 'alpha' } },
       })
     backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: false,
+        task_id: 'task-alpha',
         total: 1,
         completed: 1,
         results: [{ name: 'alpha', status: 'completed' }],
@@ -613,7 +625,6 @@ describe('StrategyDetailPage', () => {
       },
     })
     backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: true,
         task_id: 'task-1',

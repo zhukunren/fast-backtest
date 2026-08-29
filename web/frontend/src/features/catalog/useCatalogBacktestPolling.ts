@@ -1,5 +1,11 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { fetchBacktestStatus, startBacktestRun, type BacktestRunPayload } from '../../api/backtest'
+import {
+  fetchBacktestStatus,
+  loadTrackedStrategyRunId,
+  startBacktestRun,
+  storeTrackedStrategyRunId,
+  type BacktestRunPayload,
+} from '../../api/backtest'
 import type { BacktestProgress, BacktestRunResult } from '../../types/library'
 
 interface UseCatalogBacktestPollingOptions {
@@ -34,15 +40,16 @@ function isFailedResult(result: BacktestRunResult): boolean {
 
 export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOptions) {
   const actionPending = ref(false)
-  const progress = ref<BacktestProgress>({ running: false })
+  const initialTaskId = loadTrackedStrategyRunId()
+  const progress = ref<BacktestProgress>({ running: false, task_id: initialTaskId })
   const message = ref('')
   const messageTitle = ref('')
 
   let pollTimer: number | null = null
   let statusRequestPending = false
   let statusSyncQueued = false
-  let trackingActive = false
-  let trackedTaskId = ''
+  let trackingActive = Boolean(initialTaskId)
+  let trackedTaskId = initialTaskId
   let trackingEpoch = 0
   let disposed = false
   const handledResultKeys = new Set<string>()
@@ -158,12 +165,13 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     trackingEpoch += 1
     trackingActive = true
     trackedTaskId = String(initial?.task_id || '').trim()
+    storeTrackedStrategyRunId(trackedTaskId)
     handledResultKeys.clear()
     if (initial) progress.value = initial
   }
 
   async function syncStatus() {
-    if (disposed) return
+    if (disposed || !trackedTaskId) return
     if (statusRequestPending) {
       statusSyncQueued = true
       return
@@ -172,7 +180,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     const requestEpoch = trackingEpoch
     const wasRunning = progress.value.running
     try {
-      const nextProgress = await fetchBacktestStatus()
+      const nextProgress = await fetchBacktestStatus(trackedTaskId)
       if (disposed || requestEpoch !== trackingEpoch) return
       const nextTaskId = String(nextProgress.task_id || '').trim()
       const hasSettledTask = Boolean(
@@ -186,6 +194,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       )
       if (trackingActive && trackedTaskId && nextTaskId !== trackedTaskId) {
         trackingActive = false
+        storeTrackedStrategyRunId('')
         stopPolling()
         actionPending.value = false
         const failedProgress: BacktestProgress = {
@@ -218,6 +227,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       }
 
       trackingActive = false
+      storeTrackedStrategyRunId('')
       stopPolling()
       const completed = completionMessage(nextProgress)
       setMessage(completed.text, completed.title)

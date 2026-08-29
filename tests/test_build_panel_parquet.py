@@ -7,21 +7,24 @@ import pandas as pd
 import pytest
 
 from core.exceptions import DataSourceError, DataValidationError
-import tools.build_panel_parquet as build_panel_parquet_module
-from tools.build_panel_parquet import (
-    _get_tushare_client,
-    _load_tushare_stock_basic,
-    _manifest_path,
-    _normalize_columns,
-    _parse_include_stock_codes,
-    _resolve_workers,
-    _table_name_from_stock_code,
-    VerifyStats,
-    build_panel_parquet,
-    build_parser,
+import tools.panel_build_config as panel_build_config
+import tools.panel_build_runtime as panel_build_runtime
+import tools.panel_build_sources as panel_build_sources
+from tools.panel_build_config import resolve_workers as _resolve_workers
+from tools.panel_build_outputs import (
     verify_panel_parquet,
     write_panel_manifest,
 )
+from tools.panel_build_runtime import build_panel_parquet, build_parser
+from tools.panel_build_sources import (
+    get_tushare_client as _get_tushare_client,
+    load_tushare_stock_basic as _load_tushare_stock_basic,
+    manifest_path as _manifest_path,
+    normalize_columns as _normalize_columns,
+    parse_include_stock_codes as _parse_include_stock_codes,
+    table_name_from_stock_code as _table_name_from_stock_code,
+)
+from tools.panel_build_stats import VerifyStats
 
 
 class _FakePro:
@@ -104,22 +107,22 @@ def _install_fake_sources(
     rows_by_code = rows_by_code or default_rows_by_code
 
     monkeypatch.setattr(
-        build_panel_parquet_module,
+        panel_build_runtime,
         "get_config",
         lambda reload=True: _fake_cfg(
             tmp_path,
             incomplete_ohlcv_policy=incomplete_ohlcv_policy,
         ),
     )
-    monkeypatch.setattr(build_panel_parquet_module, "_get_tushare_client", lambda cfg, **kwargs: _FakePro())
+    monkeypatch.setattr(panel_build_runtime, "get_tushare_client", lambda cfg, **kwargs: _FakePro())
     monkeypatch.setattr(
-        build_panel_parquet_module,
-        "_get_panel_mysql_engine",
+        panel_build_runtime,
+        "get_panel_mysql_engine",
         lambda db_name, *, cfg, workers: engine_calls.append((db_name, workers)) if engine_calls is not None else object(),
     )
     monkeypatch.setattr(
-        build_panel_parquet_module,
-        "_table_columns",
+        panel_build_sources,
+        "table_columns",
         lambda engine, *, db_name, table_name: table_columns,
     )
 
@@ -129,7 +132,7 @@ def _install_fake_sources(
             read_sql_calls.append(code)
         return rows_by_code[code].copy()
 
-    monkeypatch.setattr(build_panel_parquet_module.pd, "read_sql", _fake_read_sql)
+    monkeypatch.setattr(panel_build_sources.pd, "read_sql", _fake_read_sql)
 
 
 def test_parser_defaults_to_single_default_build() -> None:
@@ -189,7 +192,7 @@ def test_tushare_stock_basic_error_redacts_vendor_echoed_token() -> None:
 
 
 def test_resolve_workers_auto_uses_conservative_cap(monkeypatch) -> None:
-    monkeypatch.setattr(build_panel_parquet_module.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(panel_build_config.os, "cpu_count", lambda: 16)
     monkeypatch.delenv("PANEL_MYSQL_AUTO_WORKERS_MAX", raising=False)
 
     assert _resolve_workers("auto", stock_count=100) == 8

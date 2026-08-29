@@ -139,8 +139,6 @@ def test_llm_authoring_gate_remains_wired_into_repository_quality_gates() -> Non
 
     commands = full_quality_gate.build_gate_commands(
         profile="quick",
-        skip_perf=True,
-        skip_hotpath=True,
     )
     by_name = {command.name: command for command in commands}
     assert "llm_authoring_gate" in by_name

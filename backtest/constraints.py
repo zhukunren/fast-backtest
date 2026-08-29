@@ -175,7 +175,7 @@ class DiversifyConstraint(BaseTradeConstraint):
         )
 
 
-class HardRuleConstraint(BaseTradeConstraint):
+class HardRuleConstraint:
     """高性能核心约束：涨跌停、停牌、无量、行情缺失 (直接在 meta 上操作以保证性能)"""
 
     __slots__ = ("buy_is_signal_close",)
@@ -234,32 +234,6 @@ class HardRuleConstraint(BaseTradeConstraint):
                     return False, "limit_locked"
 
         return True, "ok"
-
-    def check(self, **kwargs) -> tuple[bool, str]:
-        # 兼容非热路径调用；allocator 主路径仍应直接调用 check_meta。
-        cons_cfg = kwargs.get("cons_cfg")
-        if cons_cfg is None:
-            raise TypeError("HardRuleConstraint.check requires cons_cfg.")
-
-        meta = kwargs.get("meta")
-        idx = kwargs.get("idx")
-        if (meta is None) != (idx is None):
-            raise TypeError("HardRuleConstraint.check requires meta and idx together.")
-        if meta is not None and idx is not None:
-            return self.check_meta(
-                meta=meta,
-                idx=int(idx),
-                cons_cfg=cons_cfg,
-            )
-
-        return is_tradable(
-            bar_today=kwargs.get("bar_today"),
-            bar_next=kwargs.get("bar_next"),
-            cons=cons_cfg,
-            side=str(kwargs.get("side") or "buy"),
-            stock_code=kwargs.get("stock_code"),
-        )
-
 
 def is_tradable(
     *,

@@ -244,7 +244,7 @@ def test_public_strategy_config_redacts_sensitive_continuation_lines(monkeypatch
     monkeypatch.setattr(server, "LIBRARY_ROOT", library_root)
 
     with app.test_client() as client:
-        response = client.get("/api/library/redaction_probe/config")
+        response = client.get("/api/strategies/redaction_probe/config")
 
     assert response.status_code == 200
     content = response.get_json()["content"]
@@ -263,16 +263,16 @@ SENSITIVE_REQUESTS = (
     ("POST", "/api/logs/client", {"message": "boundary probe"}),
     ("GET", "/api/run_events", None),
     ("GET", "/api/run_events/missing-run", None),
-    ("DELETE", "/api/library/bad$name/cache", None),
-    ("GET", "/api/library/bad$name/config", None),
-    ("POST", "/api/backtest/run", {}),
-    ("GET", "/api/backtest/status", None),
+    ("DELETE", "/api/strategies/bad$name/cache", None),
+    ("GET", "/api/strategies/bad$name/config", None),
+    ("POST", "/api/strategy-runs", {}),
+    ("GET", "/api/strategy-runs/task-probe", None),
 )
 
 
 @pytest.mark.parametrize(
     "path",
-    ("/api/library/bad$name/config", "/api/backtest/status"),
+    ("/api/strategies/bad$name/config", "/api/strategy-runs/task-probe"),
 )
 def test_config_and_backtest_status_share_auth_and_no_store(monkeypatch, path):
     monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-secret")
@@ -431,10 +431,15 @@ def test_tls_proxy_same_origin_uses_only_explicit_public_origin(monkeypatch):
     monkeypatch.setenv("WEB_SERVE_MODE", "production")
     monkeypatch.setenv("WEB_PUBLIC_ORIGIN", "https://console.example")
     monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
+    monkeypatch.setattr(
+        server,
+        "get_backtest_progress",
+        lambda: {"task_id": "task-probe", "running": False},
+    )
 
     with app.test_client() as client:
         response = client.get(
-            "/api/backtest/status",
+            "/api/strategy-runs/task-probe",
             headers={
                 "Host": "127.0.0.1:5000",
                 "Origin": "https://console.example",
@@ -456,7 +461,7 @@ def test_forwarded_headers_do_not_create_an_allowed_browser_origin(monkeypatch):
 
     with app.test_client() as client:
         response = client.get(
-            "/api/backtest/status",
+            "/api/strategy-runs/task-probe",
             headers={
                 "Host": "127.0.0.1:5000",
                 "Origin": "https://console.example",
@@ -476,7 +481,7 @@ def test_forwarded_for_does_not_turn_remote_request_into_loopback(monkeypatch):
 
     with app.test_client() as client:
         response = client.get(
-            "/api/backtest/status",
+            "/api/strategy-runs/task-probe",
             headers={
                 "Host": "127.0.0.1:5000",
                 "X-Forwarded-For": "127.0.0.1",

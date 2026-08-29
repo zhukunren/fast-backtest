@@ -7,7 +7,9 @@ from typing import Any, Callable, Sequence
 import numpy as np
 import pandas as pd
 
+from backtest.panel_native import QuoteStore
 from core.constants import COL_STOCK_CODE
+from core.exceptions import DataValidationError
 from core.normalizers import is_empty_value
 
 
@@ -16,6 +18,95 @@ def _build_slot_groups(num_j: int, num_i: int) -> tuple[int, ...]:
     for j in range(1, num_j + 1):
         groups.extend([j] * num_i)
     return tuple(groups)
+
+
+@dataclass(frozen=True, slots=True)
+class FilteredSelectionRows:
+    rows: np.ndarray
+    terminal_dropped: int
+
+
+def resolve_group_values(
+    quote_store: QuoteStore,
+    *,
+    use_group_cap: bool,
+    group_name: str,
+) -> np.ndarray | None:
+    if not use_group_cap:
+        return None
+    if group_name.casefold() in {"", "none", "code_prefix", "market"}:
+        raise DataValidationError(
+            "portfolio.diversify_group_by 不再支持内置分组；必须是 QuoteStore 中的自定义列。"
+        )
+    if group_name not in quote_store.columns:
+        raise DataValidationError(
+            f"portfolio.diversify_group_by={group_name!r} 不在 QuoteStore 中。"
+        )
+    return quote_store.column(group_name)
+
+
+def filter_selection_rows(
+    raw_rows: np.ndarray,
+    *,
+    label: str,
+    quote_store: QuoteStore,
+    allowed_days: np.ndarray,
+    last_day: np.datetime64,
+    buy_timing: str,
+) -> FilteredSelectionRows:
+    rows = np.asarray(raw_rows, dtype=np.int64)
+    if rows.ndim != 1:
+        raise DataValidationError(f"{label} rows must be one-dimensional")
+    if len(rows) and (rows.min() < 0 or rows.max() >= quote_store.index.row_count):
+        raise DataValidationError(f"{label} rows contain an out-of-range position")
+    dates = quote_store.index.trade_dates[rows]
+    missing = np.unique(dates[~np.isin(dates, allowed_days)])
+    if len(missing):
+        sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in missing[:5]]
+        raise DataValidationError(f"{label} rows contain dates outside trade_days: {sample}")
+    if buy_timing != "next_open":
+        return FilteredSelectionRows(rows, 0)
+    terminal = dates == last_day
+    return FilteredSelectionRows(rows[~terminal], int(terminal.sum()))
+
+
+@dataclass(slots=True)
+class SelectionRecordState:
+    quote_store: QuoteStore
+    diversify_group_by: str
+    group_values: np.ndarray | None
+    records: dict[pd.Timestamp, list[tuple[str, str]]] = field(default_factory=dict)
+    seen: set[tuple[np.datetime64, str]] = field(default_factory=set)
+
+    def append_rows(self, rows: np.ndarray) -> None:
+        for row in rows:
+            self.append(int(row))
+
+    def append(self, position: int) -> None:
+        date_np = self.quote_store.index.trade_dates[position]
+        code = str(self.quote_store.stock_code_by_row[position]).strip()
+        identity = (date_np, code)
+        if identity in self.seen:
+            return
+        self.seen.add(identity)
+        group_key = self._group_key(position, code=code, date_np=date_np)
+        date = pd.Timestamp(date_np).normalize()
+        self.records.setdefault(date, []).append((code, group_key))
+
+    def _group_key(self, position: int, *, code: str, date_np: np.datetime64) -> str:
+        if self.group_values is None:
+            return ""
+        raw_group = self.group_values[position]
+        group_key = "" if pd.isna(raw_group) else str(raw_group).strip()
+        if not group_key:
+            raise DataValidationError(
+                f"portfolio.diversify_group_by={self.diversify_group_by!r} "
+                f"contains an empty value for {code} on {pd.Timestamp(date_np).date()}"
+            )
+        return group_key
+
+    def freeze(self) -> dict[pd.Timestamp, tuple[tuple[str, str], ...]]:
+        return {date: tuple(values) for date, values in self.records.items()}
 
 
 @dataclass
@@ -279,7 +370,11 @@ __all__ = [
     "AllocationInputs",
     "AllocationState",
     "EmptyReentryController",
+    "FilteredSelectionRows",
+    "SelectionRecordState",
     "_finalize_slot_for_day",
     "_prepare_day_slots_for_assignment",
     "_prime_slot_schedule",
+    "filter_selection_rows",
+    "resolve_group_values",
 ]

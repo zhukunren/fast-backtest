@@ -16,6 +16,10 @@ from tests_support import build_price_frame
 from core.exceptions import DataValidationError, PriceCacheError
 from core.caching.price_l2 import PriceParquetL2Cache
 from data import market_data
+from data.market_data_frames import (
+    _build_ohlcv_keep_columns,
+    _build_ohlcv_mysql_probe_columns,
+)
 from tests_support.env import temporary_env
 
 
@@ -97,7 +101,7 @@ def test_probe_ohlcv_availability_reads_mysql_row_counts() -> None:
 
 
 def test_build_ohlcv_mysql_probe_columns_preserves_stock_name_then_volume_fallback_order() -> None:
-    assert market_data._build_ohlcv_mysql_probe_columns(
+    assert _build_ohlcv_mysql_probe_columns(
         ["trade_date", "stock_code", "open", "high", "low", "close"]
     ) == [
         ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
@@ -122,7 +126,7 @@ def test_build_ohlcv_keep_columns_preserves_base_then_optional_output_columns() 
         }
     )
 
-    assert market_data._build_ohlcv_keep_columns(
+    assert _build_ohlcv_keep_columns(
         df,
         ["trade_date", "stock_code", "open", "high", "low", "close"],
     ) == [

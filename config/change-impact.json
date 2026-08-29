@@ -99,6 +99,7 @@
       "label": "hot path, panel, cache, state, NAV, or batch runtime",
       "patterns": [
         "backtest/panel_native/**",
+        "backtest/allocation/**",
         "backtest/broker/**",
         "backtest/netvalue/**",
         "backtest/engine_batch.py",
@@ -133,6 +134,8 @@
         "tools/panel_online_io.py",
         "tools/build_panel_parquet.py",
         "tools/update_panel_online.py",
+        "tools/updata_data.py",
+        "tools/update_data_runner.py",
         "tools/run_static_allocation_backtest.py",
         "runtime_lifecycle/**",
         "trading/**"
@@ -195,6 +198,7 @@
         "tools/INDEX.md",
         "CONTRIBUTING.md",
         "CHANGELOG.md",
+        "CLEANUP_GUIDE.md",
         "ROADMAP.md",
         "SECURITY.md"
       ],
@@ -207,7 +211,8 @@
       "patterns": [
         "tests/**",
         "tests_support/**",
-        "web/tests/**"
+        "web/tests/**",
+        "conftest.py"
       ],
       "local_gates": ["ruff", "changed_tests"],
       "notes": "Run changed test files first; CI still runs the complete suite and coverage floors."
@@ -219,6 +224,8 @@
         ".github/workflows/**",
         ".githooks/**",
         "tools/full_quality_gate.py",
+        "tools/quality_gate_*.py",
+        "tools/smoke_full_public_repo.py",
         "tools/factor_research_gate.py",
         "tools/benchmark_quant_runtime.py",
         "tools/strategy_migration_digest.py",

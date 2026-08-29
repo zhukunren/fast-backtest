@@ -5,7 +5,7 @@ import math
 from typing import Any, cast
 
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
-from .broker.engine import _max_affordable_buy_qty
+from .broker.buy_execution import max_affordable_buy_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 from .slot_broker_risk_primitives import (
     RiskDayContext,
@@ -137,7 +137,7 @@ def affordable_risk_buy_qty(
     if allow_partial_fill:
         slippage_bps = float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if is_cost_enabled(cost_cfg) else 0.0
         exec_price = float(apply_slippage(price, "buy", slippage_bps))
-        affordable_qty, *_ = _max_affordable_buy_qty(
+        affordable_qty, *_ = max_affordable_buy_qty(
             cash=float(state.cash),
             qty_limit=qty,
             lot_size=lot_size,

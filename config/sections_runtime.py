@@ -6,9 +6,9 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 
-from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
+from .loader_utils import pick_bool, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
-from .parsing import parse_int, resolve_path
+from .parsing import resolve_path
 
 
 def _pick_section_text(
@@ -129,12 +129,14 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     )
     start_time = _pick_section_text(parser, "backtest", "start_time", env="START_TIME", fallback="20240101")
     end_time = _pick_section_text(parser, "backtest", "end_time", env="END_TIME", fallback="20251231")
-    offset_raw = pick_env_aliases(
-        "OFFSET_DAYS",
-        "LOOKBACK_DAYS",
-        fallback=parser.get("backtest", "offset_days", fallback="0"),
+    offset_days = _pick_section_int(
+        parser,
+        "backtest",
+        "offset_days",
+        env="OFFSET_DAYS",
+        fallback="0",
+        default=0,
     )
-    offset_days = parse_int(str(offset_raw).strip() or "0", 0)
 
     prefixes = split_csv_items(parser.get("backtest", "universe_prefixes", fallback="300,301,688"))
     exclude_bj = _pick_section_bool(parser, "backtest", "exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
@@ -154,9 +156,12 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
         fallback="创业板指",
     )
     benchmark_source_codes = split_csv_items(
-        pick_env_aliases(
-            "BENCHMARK_SOURCE_CODES",
-            fallback=parser.get("backtest", "benchmark_source_codes", fallback="399006.SZ,399006.SH"),
+        _pick_section_text(
+            parser,
+            "backtest",
+            "benchmark_source_codes",
+            env="BENCHMARK_SOURCE_CODES",
+            fallback="399006.SZ,399006.SH",
         )
     )
 
@@ -176,10 +181,10 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
     run_mode = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
-    if run_mode in {"signal", "single_stock"}:
-        run_mode = "single"
     if run_mode not in {"curve", "assess", "single"}:
-        run_mode = "curve"
+        raise ValueError(
+            f"run.run_mode invalid: {run_mode!r} (expected curve/assess/single)"
+        )
     return RunConfig(
         run_mode=run_mode,
         clear_outputs=_pick_section_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),

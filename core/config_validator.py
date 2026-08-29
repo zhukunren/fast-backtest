@@ -9,13 +9,6 @@ from core.portfolio_engine import normalize_portfolio_engine
 VALID_FORCE_CLOSE_MODES = ("mark_to_market", "tradable_only", "force")
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
 AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES = frozenset(("300", "301", "688"))
-_FORCE_CLOSE_ALIASES = {
-    "mark": "mark_to_market",
-    "mtm": "mark_to_market",
-    "none": "mark_to_market",
-    "strict": "tradable_only",
-    "tradable": "tradable_only",
-}
 
 
 def _parse_date(value: str) -> dt.date:
@@ -101,10 +94,8 @@ def _validate_portfolio_config(
             str(getattr(cfg.portfolio, "force_close_mode", "mark_to_market") or "")
             .strip()
             .lower()
-            .replace("-", "_")
             or "mark_to_market"
         )
-        force_close_mode = _FORCE_CLOSE_ALIASES.get(force_close_mode, force_close_mode)
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
         if engine not in engine_catalog:
             expected = "/".join(engine_catalog)

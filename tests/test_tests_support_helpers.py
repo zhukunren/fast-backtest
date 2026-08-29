@@ -55,6 +55,51 @@ def test_temporary_env_can_skip_config_reload(monkeypatch: pytest.MonkeyPatch) -
     assert reload_calls == []
 
 
+def test_product_environment_isolation_clears_and_restores_owned_values(tmp_path: Path) -> None:
+    repository_root = tmp_path / "repo"
+    config_dir = repository_root / "config"
+    config_dir.mkdir(parents=True)
+    (config_dir / "config.ini").write_text(
+        "[mysql]\npassword_env = CUSTOM_DB_SECRET\n",
+        encoding="utf-8",
+    )
+    environ = {
+        "PATH": "system-path",
+        "PORTFOLIO_ENGINE": "broker",
+        "WEB_ADMIN_TOKEN": "secret",
+        "CUSTOM_DB_SECRET": "database-secret",
+        "FAST_PIPELINE": "1",
+        "SAMPLE_DATA_DIR": "sample-data",
+        "STOCK_BASIC_PATH": "stock-basic.csv",
+        "TRADE_CALENDAR_PATH": "trade-calendar.csv",
+        "API_MAX_CONCURRENCY": "1",
+        "CVSR_SQUEEZE_WINDOW": "99",
+        "CQRC_ALLOW_PULL_2026": "1",
+    }
+
+    isolation = env_helpers.isolate_product_environment(
+        repository_root,
+        environ=environ,
+    )
+
+    assert environ == {"PATH": "system-path"}
+    environ["WEB_HOST"] = "0.0.0.0"
+    isolation.restore()
+    assert environ == {
+        "PATH": "system-path",
+        "PORTFOLIO_ENGINE": "broker",
+        "WEB_ADMIN_TOKEN": "secret",
+        "CUSTOM_DB_SECRET": "database-secret",
+        "FAST_PIPELINE": "1",
+        "SAMPLE_DATA_DIR": "sample-data",
+        "STOCK_BASIC_PATH": "stock-basic.csv",
+        "TRADE_CALENDAR_PATH": "trade-calendar.csv",
+        "API_MAX_CONCURRENCY": "1",
+        "CVSR_SQUEEZE_WINDOW": "99",
+        "CQRC_ALLOW_PULL_2026": "1",
+    }
+
+
 def test_write_local_market_dataset_writes_expected_fixture_files(tmp_path: Path) -> None:
     trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"])
     price_a = build_price_frame(

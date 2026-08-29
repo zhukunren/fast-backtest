@@ -41,33 +41,19 @@ _FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 def required_step_specs(
     *,
     profile: str,
+    gate_set: str = "required",
     require_web_build: bool,
     require_topn_slice: bool = False,
 ) -> tuple[GateCommand, ...]:
     commands = build_gate_commands(
         profile=profile,
-        skip_perf=False,
-        skip_hotpath=False,
+        gate_set=gate_set,
         include_topn_slice=require_topn_slice,
         include_web_build=require_web_build,
     )
     required = [command for command in commands if command.required]
     required.append(GateCommand("worktree_stability", (), cwd="."))
     return tuple(required)
-
-
-def required_step_names(
-    *,
-    profile: str,
-    require_web_build: bool,
-    require_topn_slice: bool = False,
-) -> tuple[str, ...]:
-    commands = required_step_specs(
-        profile=profile,
-        require_topn_slice=require_topn_slice,
-        require_web_build=require_web_build,
-    )
-    return tuple(command.name for command in commands)
 
 
 def _add_error(errors: list[dict[str, str]], code: str, detail: str) -> None:
@@ -94,16 +80,15 @@ def _validate_report_header(
     report: Mapping[str, Any],
     *,
     expected_profile: str,
+    expected_gate_set: str,
     errors: list[dict[str, str]],
 ) -> None:
     if type(report.get("schema_version")) is not int or report.get("schema_version") != 2:
         _add_error(errors, "schema_version_mismatch", "report.schema_version must be 2")
     if report.get("profile") != expected_profile:
-        _add_error(
-            errors,
-            "profile_mismatch",
-            f"expected {expected_profile!r}, got {report.get('profile')!r}",
-        )
+        _add_error(errors, "profile_mismatch", f"expected {expected_profile!r}, got {report.get('profile')!r}")
+    if report.get("gate_set") != expected_gate_set:
+        _add_error(errors, "gate_set_mismatch", f"expected {expected_gate_set!r}, got {report.get('gate_set')!r}")
     if report.get("status") != "completed":
         _add_error(
             errors,
@@ -406,6 +391,7 @@ def validate_full_gate_report(
     report: Mapping[str, Any],
     *,
     expected_profile: str,
+    expected_gate_set: str = "required",
     expected_commit: str,
     require_web_build: bool,
     require_topn_slice: bool = False,
@@ -418,7 +404,12 @@ def validate_full_gate_report(
             "invalid_expected_commit",
             "expected commit must be a full 40-character hexadecimal Git SHA",
         )
-    _validate_report_header(report, expected_profile=expected_profile, errors=errors)
+    _validate_report_header(
+        report,
+        expected_profile=expected_profile,
+        expected_gate_set=expected_gate_set,
+        errors=errors,
+    )
     for location in host_path_locations(report):
         _add_error(
             errors,
@@ -429,6 +420,7 @@ def validate_full_gate_report(
     identity_python_executable = _validate_python_identities(report, errors=errors)
     required_specs = required_step_specs(
         profile=expected_profile,
+        gate_set=expected_gate_set,
         require_web_build=require_web_build,
         require_topn_slice=require_topn_slice,
     )
@@ -447,6 +439,7 @@ def validate_full_gate_report(
         "ok": not errors,
         "errors": errors,
         "expected_profile": expected_profile,
+        "expected_gate_set": expected_gate_set,
         "expected_commit": normalized_commit,
         "required_steps": list(required_steps),
         "observed_steps": list(observed),
@@ -461,10 +454,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("report", type=Path)
     parser.add_argument("--expected-profile", choices=("ci", "full"), required=True)
+    parser.add_argument("--expected-gate-set", choices=("required", "additional", "all"), default="required")
     parser.add_argument("--expected-commit", required=True)
     parser.add_argument("--require-web-build", action="store_true")
     parser.add_argument("--require-topn-slice", action="store_true")
     args = parser.parse_args(argv)
+    if args.require_topn_slice and args.expected_gate_set == "required":
+        parser.error("--require-topn-slice requires an additional or all report")
+    if args.require_web_build and args.expected_gate_set == "additional":
+        parser.error("--require-web-build requires a required or all report")
 
     if args.report.name.casefold() == "latest.json":
         print("[FAIL] mutable_report_name: latest.json cannot be release evidence")
@@ -478,6 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     result = validate_full_gate_report(
         payload,
         expected_profile=args.expected_profile,
+        expected_gate_set=args.expected_gate_set,
         expected_commit=args.expected_commit,
         require_web_build=args.require_web_build,
         require_topn_slice=args.require_topn_slice,
@@ -489,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "[OK] full-gate release evidence: "
         f"profile={args.expected_profile} commit={result['expected_commit']} "
-        f"required_steps={len(result['required_steps'])}"
+        f"gate_set={args.expected_gate_set} required_steps={len(result['required_steps'])}"
     )
     return 0
 

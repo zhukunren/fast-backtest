@@ -62,9 +62,8 @@ def test_factor_run_returns_typed_task_id_and_task_routes_are_scoped(tmp_path: P
 def test_candidate_server_keeps_existing_strategy_catalog_readable(tmp_path: Path) -> None:
     app = build_candidate_app(tmp_path)
     client = app.test_client()
-    catalog = client.get("/api/library")
-    status = client.get("/api/backtest/status")
+    catalog = client.get("/api/strategies")
+    retired_status = client.get("/api/backtest/status")
     assert catalog.status_code == 200
     assert catalog.get_json()["items"]
-    assert status.status_code == 200
-    assert status.get_json() == {"running": False, "status": "idle", "task_id": None, "results": []}
+    assert retired_status.status_code == 404

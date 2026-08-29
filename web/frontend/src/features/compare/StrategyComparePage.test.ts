@@ -11,7 +11,7 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryNetValue: vi.fn(),
 }))
 
-vi.mock('../../api/library', () => libraryApi)
+vi.mock('../../api/strategies', () => libraryApi)
 
 const catalog: LibraryCatalogResponse = {
   overview: { total: 2, cached: 2, completed: 2, positive: 2 },

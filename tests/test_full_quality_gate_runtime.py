@@ -39,24 +39,32 @@ quality_gate_runtime = _load_tool("quality_gate_runtime")
 full_quality_gate = _load_tool("full_quality_gate")
 
 
-def test_full_quality_gate_runs_microbenchmarks_before_test_suites() -> None:
-    payload = full_quality_gate.run_full_quality_gate(
+def test_full_quality_gate_separates_required_and_additional_steps() -> None:
+    required = full_quality_gate.run_full_quality_gate(
         profile="ci",
         dry_run=True,
     )
-    names = [step["name"] for step in payload["steps"]]
+    additional = full_quality_gate.run_full_quality_gate(
+        profile="ci",
+        gate_set="additional",
+        dry_run=True,
+    )
+    required_names = [step["name"] for step in required["steps"]]
+    additional_names = [step["name"] for step in additional["steps"]]
 
-    assert names.index("perf_smoke") < names.index("boundary_tests")
-    assert names.index("hotpath_smoke") < names.index("boundary_tests")
-    assert names.index("perf_smoke") < names.index("full_v1_tests")
+    assert required["gate_set"] == "required"
+    assert additional["gate_set"] == "additional"
+    assert "full_v1_tests" in required_names
+    assert "perf_smoke" not in required_names
+    assert additional_names == ["perf_smoke", "hotpath_smoke", "external_evidence_tests"]
+    evidence_step = next(step for step in additional["steps"] if step["name"] == "external_evidence_tests")
+    assert evidence_step["command"][2:5] == ["pytest", "tests", "web/tests"]
 
 
 def test_full_quality_gate_quick_collects_complete_web_suite() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="quick",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
     )
     web_step = next(step for step in payload["steps"] if step["name"] == "web_backend_regressions")
 
@@ -290,8 +298,6 @@ def test_full_quality_gate_uses_platform_npm_shim() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="quick",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
         include_web_build=True,
     )
     test_step = next(step for step in payload["steps"] if step["name"] == "web_frontend_unit_tests")
@@ -347,8 +353,6 @@ def test_full_quality_gate_dry_run_serializes_portable_python_and_temp_paths() -
     payload = full_quality_gate.run_full_quality_gate(
         profile="ci",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
     )
     python_token = payload["identity"]["python"]["executable"]
     commands = [step["command"] for step in payload["steps"]]
@@ -369,6 +373,8 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
     assert "python -m ruff check" in workflow
     assert "strategy_library" in workflow
     assert "npm ci" in workflow
+    assert "--gate-set required" in workflow
+    assert "--expected-gate-set required" in workflow
     assert "--include-web-build" in workflow
     assert "--json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json" in workflow
     assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
@@ -377,6 +383,20 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
     assert "engine-v3" in workflow
     assert workflow.count('python-version: ["3.11", "3.12"]') == 2
     assert workflow.count("python-version: ${{ matrix.python-version }}") == 2
+
+
+def test_additional_gates_are_decoupled_from_product_push_and_pr_ci() -> None:
+    workflow = (
+        ROOT / ".github" / "workflows" / "additional-quality-gates.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "schedule:" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "push:" not in workflow
+    assert "pull_request:" not in workflow
+    assert "--gate-set additional" in workflow
+    assert "--expected-gate-set additional" in workflow
+    assert "--include-web-build" not in workflow
 
 
 def test_dependabot_covers_all_dependency_surfaces() -> None:
@@ -407,6 +427,7 @@ def test_frontend_all_source_coverage_gate_is_fail_closed() -> None:
 def test_managed_workspace_workflows_use_ci_constraints() -> None:
     workflow_paths = (
         ROOT / ".github" / "workflows" / "full-ci.yml",
+        ROOT / ".github" / "workflows" / "additional-quality-gates.yml",
         ROOT / ".github" / "workflows" / "nightly-long-window.yml",
     )
 

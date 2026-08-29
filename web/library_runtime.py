@@ -27,26 +27,19 @@ from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 from web.task_coordinator import TaskOwnershipError
+from web.task_lease import TaskLease
 from web.task_states import BACKTEST_PROGRESS
 
 
 _progress_state = BACKTEST_PROGRESS
 
 
-def _start_progress_task(*, total: int):
-    """Return a task-bound progress handle, retaining local-test compatibility."""
-    start_task = getattr(_progress_state, "start_task", None)
-    if callable(start_task):
-        return start_task(total=total)
-    if _progress_state.start(total=total):
-        return _progress_state
-    return None
+def _start_progress_task(*, total: int) -> TaskLease | None:
+    return _progress_state.start_task(total=total)
 
 
 def _checkpoint_progress_task(progress_task: Any) -> None:
-    checkpoint = getattr(progress_task, "checkpoint", None)
-    if callable(checkpoint):
-        checkpoint()
+    progress_task.checkpoint()
 
 
 def _build_failure_cache_meta(

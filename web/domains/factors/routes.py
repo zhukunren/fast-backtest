@@ -1,4 +1,4 @@
-"""Candidate factor API blueprint, intentionally not registered in production yet."""
+"""Factor catalog routes and explicitly gated factor mutations."""
 from __future__ import annotations
 
 from collections.abc import Callable

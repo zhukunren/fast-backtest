@@ -2,7 +2,7 @@
 import { FileCode2, FileUp, Pencil, RefreshCw, Search, Trash2, X } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { deleteStrategy, renameStrategy, uploadStrategy } from '../../api/admin'
-import { fetchLibraryCatalog } from '../../api/library'
+import { fetchLibraryCatalog } from '../../api/strategies'
 import type { StrategyLibraryItem } from '../../types/library'
 
 const props = defineProps<{

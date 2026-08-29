@@ -70,6 +70,9 @@ from tools.paper_experiments.workflow_trace_audit import (
 )
 
 
+pytestmark = pytest.mark.external_evidence
+
+
 def _tiny_case(kind: str) -> dict[str, object]:
     case: dict[str, object] = {
         "id": f"TEST_{kind.upper()}",

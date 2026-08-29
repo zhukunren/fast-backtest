@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from core.exceptions import ConfigurationError
 import config.app_config as app_config
+from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 
 
 pytestmark = pytest.mark.unit
@@ -124,13 +125,11 @@ def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
     "env_key",
     [
         "OFFSET_DAYS",
-        "LOOKBACK_DAYS",
         "BENCHMARK_SOURCE_CODES",
         "MYSQL_DAILY_FIELDS",
-        "DAILY_FIELDS",
     ],
 )
-def test_get_config_reloads_for_all_config_env_aliases(monkeypatch, env_key: str) -> None:
+def test_get_config_reloads_for_all_config_env_keys(monkeypatch, env_key: str) -> None:
     cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: {env_key: os.environ.get(env_key, "")})
 
@@ -141,6 +140,11 @@ def test_get_config_reloads_for_all_config_env_aliases(monkeypatch, env_key: str
 
     assert first == {env_key: "first"}
     assert second == {env_key: "second"}
+
+
+@pytest.mark.parametrize("env_key", ["LOOKBACK_DAYS", "DAILY_FIELDS"])
+def test_removed_config_env_aliases_are_not_tracked(env_key: str) -> None:
+    assert env_key not in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_get_config_ignores_untracked_env_keys(monkeypatch) -> None:

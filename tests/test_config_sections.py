@@ -97,10 +97,16 @@ def test_build_paths_defaults_to_pipeline_output_root(tmp_path: Path, monkeypatc
     ).resolve()
 
 
-def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> None:
-    monkeypatch.setenv("RUN_MODE", "signal")
+def test_build_run_prefers_canonical_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("RUN_MODE", "single")
     run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
     assert run_cfg.run_mode == "single"
+
+
+@pytest.mark.parametrize("run_mode", ["signal", "single_stock", "unknown"])
+def test_build_run_rejects_noncanonical_modes(run_mode: str) -> None:
+    with pytest.raises(ValueError, match="run.run_mode invalid"):
+        build_run(_parser({"run": {"run_mode": run_mode}}))
 
 
 def test_build_run_has_no_engine_selector_fields() -> None:
@@ -186,7 +192,7 @@ def test_build_strategy_prefers_env_override(monkeypatch) -> None:
     assert cfg.module == "strategy_library.builtin.offline_smoke"
 
 
-def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> None:
+def test_build_backtest_uses_canonical_offset_days_env(monkeypatch) -> None:
     parser = _parser({"backtest": {"offset_days": "3"}})
     monkeypatch.setenv("LOOKBACK_DAYS", "9")
     monkeypatch.setenv("OFFSET_DAYS", "11")
@@ -196,14 +202,14 @@ def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> No
     assert cfg.offset_days == 11
 
 
-def test_build_backtest_uses_lookback_when_offset_env_absent(monkeypatch) -> None:
+def test_build_backtest_ignores_retired_lookback_env(monkeypatch) -> None:
     parser = _parser({"backtest": {"offset_days": "3"}})
     monkeypatch.delenv("OFFSET_DAYS", raising=False)
     monkeypatch.setenv("LOOKBACK_DAYS", "9")
 
     cfg = build_backtest(parser)
 
-    assert cfg.offset_days == 9
+    assert cfg.offset_days == 3
 
 
 def test_build_backtest_trims_universe_prefixes(monkeypatch) -> None:
@@ -237,6 +243,16 @@ def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     )
 
     assert cfg.password == "secret-from-env"
+
+
+def test_build_mysql_uses_only_canonical_daily_fields_env(monkeypatch) -> None:
+    parser = _parser({"mysql": {"daily_fields": "amount,pre_close"}})
+    monkeypatch.setenv("DAILY_FIELDS", "retired_field")
+
+    assert build_mysql(parser).daily_fields == ("amount", "pre_close")
+
+    monkeypatch.setenv("MYSQL_DAILY_FIELDS", "amount,net_mf_amount")
+    assert build_mysql(parser).daily_fields == ("amount", "net_mf_amount")
 
 
 def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeypatch) -> None:
@@ -418,7 +434,7 @@ def test_build_portfolio_defaults_to_slot_broker_engine() -> None:
     assert cfg.force_close_mode == "mark_to_market"
 
 
-def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_section() -> None:
+def test_build_portfolio_signal_allocation_ignores_retired_portfolio_keys() -> None:
     cfg = build_portfolio(
         _parser(
             {
@@ -433,11 +449,11 @@ def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_sectio
         )
     )
 
-    assert cfg.slot_assignment_mode == "round_robin"
-    assert cfg.enable_group_diversify is True
-    assert cfg.diversify_group_by == "industry"
-    assert cfg.max_per_group_per_day == 2
-    assert cfg.group_cap_fallback == "strict"
+    assert cfg.slot_assignment_mode == "fixed"
+    assert cfg.enable_group_diversify is False
+    assert cfg.diversify_group_by == "none"
+    assert cfg.max_per_group_per_day == 0
+    assert cfg.group_cap_fallback == "relax"
 
 
 def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -> None:

@@ -190,6 +190,12 @@ python tools/run_curated_regression.py --group gate
   backtest 已包含检查并把 security、compile、import、loader、config 和运行结果分阶段落盘。
   draft 中报告的未来数据、标准信号归属、schema、保留列或行情不变量 error 仍会使该轮绩效无效，
   即使回测命令继续执行或指标达标也不能保存为合格策略。
+- `full_quality_gate` 报告必须显式绑定 `gate_set`。`required` 是产品 CI 合同，运行
+  `tests + web/tests -m "not external_evidence"`、coverage、类型、authoring 和 Web 发布检查；
+  `additional` 是支撑证据合同，运行 canonical perf/hotpath 及带 `external_evidence` marker 的论文、D4、
+  迁移和外部验证测试。普通 push/PR 不能用 additional 结果替代 required，发布报告使用 `gate_set=all`。
+- pytest 在测试模块导入前隔离继承的产品配置和动态 credential 环境键，并把 Web task SQLite 绑定到本次
+  basetemp；需要验证环境覆盖的测试必须用 `monkeypatch` 或 `temporary_env` 显式设置，不能依赖宿主残留值。
 - `python tools/llm_authoring_gate.py` 是独立于 Pydantic 行级开关的长期作者能力门禁。它固定检查
   rule/factor/panel scaffold、权威模板与作者文档、capability 公共表面、`backtest`、`validate`、
   `capabilities`、`fields`、`scaffold`、`check` 六个 canonical 命令、结构化 backtest 产物和 offline

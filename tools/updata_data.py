@@ -85,6 +85,8 @@ def _log(msg: str):
 
 # =========================
 def _callable_name(fn) -> str:
+    if isinstance(fn, str):
+        return fn
     name = getattr(fn, "__name__", None)
     if name:
         return str(name)
@@ -325,14 +327,6 @@ def _ensure_tushare_runtime() -> _TsTokenPool:
     return _TS_POOL
 
 
-class _LazyPro:
-    def __getattr__(self, name: str):
-        return getattr(_ensure_tushare_runtime().pros[0], name)
-
-
-# pro 兼容旧写法；首次访问时才初始化 TuShare。
-pro = _LazyPro()
-
 # =========================
 # -------------------------
 # 工具函数
@@ -407,16 +401,16 @@ def _warm_symbol_meta(symbol_type: str):
             return
         if symbol_type == 'stock':
             df = ts_call(
-                pro.stock_basic,
+                "stock_basic",
                 exchange='',
                 list_status='L',
                 fields='ts_code,symbol,name,area,industry,list_date',
             )
         elif symbol_type == 'index':
-            df = ts_call(pro.index_basic, fields='ts_code,name')
+            df = ts_call("index_basic", fields='ts_code,name')
         elif symbol_type == 'etf':
             df = _normalize_etf_basic_df(
-                ts_call(pro.etf_basic, list_status='L', fields=ETF_BASIC_FIELDS)
+                ts_call("etf_basic", list_status='L', fields=ETF_BASIC_FIELDS)
             )
         else:
             return
@@ -431,6 +425,8 @@ def _is_pro_bar_fn(fn) -> bool:
 
 
 def _ts_api_name(fn) -> str:
+    if isinstance(fn, str):
+        return fn
     if _is_pro_bar_fn(fn):
         return "pro_bar"
     if isinstance(fn, functools.partial):
@@ -485,7 +481,9 @@ def ts_call(fn, **kwargs) -> pd.DataFrame:
                 elif fn.args:
                     api_name = fn.args[0]
 
-            if _is_pro_bar_fn(fn):
+            if isinstance(fn, str):
+                token_idx, df = pool.call(fn, **kwargs)
+            elif _is_pro_bar_fn(fn):
                 if "retry_count" not in kwargs or kwargs.get("retry_count") is None:
                     kwargs["retry_count"] = 1
                 token_idx, df = pool.call_pro_bar(**kwargs)
@@ -493,7 +491,7 @@ def ts_call(fn, **kwargs) -> pd.DataFrame:
                 token_idx, df = pool.call_query(str(api_name), **kwargs)
             else:
                 method_name = getattr(fn, "__name__", None) or getattr(getattr(fn, "func", None), "__name__", None)
-                if method_name and method_name != "query" and hasattr(pro, method_name):
+                if method_name and method_name != "query" and hasattr(pool.pros[0], method_name):
                     token_idx, df = pool.call(method_name, **kwargs)
                 else:
                     df = fn(**kwargs)
@@ -629,7 +627,7 @@ def get_open_trade_dates(start_date: str, end_date: str, exchange: str = TRADE_C
         return list(cached)
 
     df_cal = ts_call_range(
-        pro.trade_cal,
+        "trade_cal",
         start_date=start_date,
         end_date=end_date,
         exchange=exchange,

@@ -103,9 +103,14 @@ class SQLiteTaskStore:
         with self._schema_lock:
             if self._schema_ready:
                 return
-            connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("PRAGMA synchronous = NORMAL")
-            connection.execute(
+            # Switching a brand-new database to WAL takes an exclusive lock.
+            # Multiple worker processes can reach the first connection at the
+            # same time, so retry the schema statements across that short
+            # initialization window instead of leaking ``database is locked``.
+            self._execute_schema_statement(connection, "PRAGMA journal_mode = WAL")
+            self._execute_schema_statement(connection, "PRAGMA synchronous = NORMAL")
+            self._execute_schema_statement(
+                connection,
                 """
                 CREATE TABLE IF NOT EXISTS web_task_state (
                     state_key TEXT PRIMARY KEY,
@@ -118,13 +123,26 @@ class SQLiteTaskStore:
                 )
                 """
             )
-            connection.execute(
+            self._execute_schema_statement(
+                connection,
                 """
                 CREATE INDEX IF NOT EXISTS web_task_state_group_idx
                 ON web_task_state (exclusive_group)
                 """
             )
             self._schema_ready = True
+
+    @staticmethod
+    def _execute_schema_statement(connection: sqlite3.Connection, statement: str) -> None:
+        delays = (0.01, 0.025, 0.05, 0.1, 0.2, 0.4, 0.8)
+        for attempt, delay in enumerate((*delays, None)):
+            try:
+                connection.execute(statement)
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).casefold() or delay is None:
+                    raise
+                time.sleep(delay)
 
     @staticmethod
     def _row_payload(row: sqlite3.Row) -> dict[str, Any]:

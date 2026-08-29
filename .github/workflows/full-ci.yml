@@ -50,6 +50,7 @@ jobs:
         run: >
           python tools/full_quality_gate.py
           --profile ci
+          --gate-set required
           --include-web-build
           --json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json
 
@@ -59,6 +60,7 @@ jobs:
           python tools/validate_full_gate_report.py
           output/tools/full_quality_gate/ci-${{ github.sha }}.json
           --expected-profile ci
+          --expected-gate-set required
           --expected-commit ${{ github.sha }}
           --require-web-build
 

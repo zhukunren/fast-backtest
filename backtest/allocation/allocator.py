@@ -28,9 +28,12 @@ from .state import (
     AllocationInputs,
     AllocationState,
     EmptyReentryController,
+    SelectionRecordState,
     _finalize_slot_for_day,
     _prepare_day_slots_for_assignment,
     _prime_slot_schedule,
+    filter_selection_rows,
+    resolve_group_values,
 )
 
 
@@ -553,85 +556,54 @@ def _selection_records_by_date(
     allowed_days = trade_days_idx.to_numpy(dtype="datetime64[ns]", copy=False)
     last_day = allowed_days[-1]
 
-    group_values = None
-    if use_group_cap:
-        group_name = _normalize_diversify_group_by(diversify_group_by)
-        if group_name.casefold() in {"", "none", "code_prefix", "market"}:
-            raise DataValidationError(
-                "portfolio.diversify_group_by 不再支持内置分组；"
-                "必须是 QuoteStore 中的自定义列。"
-            )
-        if group_name not in quote_store.columns:
-            raise DataValidationError(
-                f"portfolio.diversify_group_by={group_name!r} 不在 QuoteStore 中。"
-            )
-        group_values = quote_store.column(group_name)
-
-    def _filter_rows(raw_rows: np.ndarray, *, label: str) -> tuple[np.ndarray, int]:
-        rows = np.asarray(raw_rows, dtype=np.int64)
-        if rows.ndim != 1:
-            raise DataValidationError(f"{label} rows must be one-dimensional")
-        if len(rows) and (rows.min() < 0 or rows.max() >= quote_store.index.row_count):
-            raise DataValidationError(f"{label} rows contain an out-of-range position")
-        dates = quote_store.index.trade_dates[rows]
-        missing = np.unique(dates[~np.isin(dates, allowed_days)])
-        if len(missing):
-            sample = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in missing[:5]]
-            raise DataValidationError(f"{label} rows contain dates outside trade_days: {sample}")
-        if buy_timing != "next_open":
-            return rows, 0
-        terminal = dates == last_day
-        return rows[~terminal], int(terminal.sum())
-
-    selected_rows, selected_dropped = _filter_rows(
+    group_name = _normalize_diversify_group_by(diversify_group_by)
+    group_values = resolve_group_values(
+        quote_store,
+        use_group_cap=use_group_cap,
+        group_name=group_name,
+    )
+    selected = filter_selection_rows(
         selection.selected_rows,
         label="selected",
+        quote_store=quote_store,
+        allowed_days=allowed_days,
+        last_day=last_day,
+        buy_timing=buy_timing,
     )
     candidate_source = selection.candidate_rows[
         ~np.isin(selection.candidate_rows, selection.selected_rows)
     ]
-    candidate_rows, candidate_dropped = _filter_rows(
+    candidates = filter_selection_rows(
         candidate_source,
         label="candidate",
+        quote_store=quote_store,
+        allowed_days=allowed_days,
+        last_day=last_day,
+        buy_timing=buy_timing,
     )
-    if selected_dropped:
+    if selected.terminal_dropped:
         log_warn(
             "窗口末日信号无法 next_open 执行："
-            f"已过滤 {selected_dropped} 条 trade_date={pd.Timestamp(last_day).strftime('%Y-%m-%d')}。"
+            f"已过滤 {selected.terminal_dropped} 条 trade_date={pd.Timestamp(last_day).strftime('%Y-%m-%d')}。"
         )
-    if candidate_dropped:
+    if candidates.terminal_dropped:
         log_warn(
             "窗口末日候补信号无法 next_open 执行："
-            f"已过滤 {candidate_dropped} 条 trade_date={pd.Timestamp(last_day).strftime('%Y-%m-%d')}。"
+            f"已过滤 {candidates.terminal_dropped} 条 trade_date={pd.Timestamp(last_day).strftime('%Y-%m-%d')}。"
         )
 
-    records: dict[pd.Timestamp, list[tuple[str, str]]] = {}
-    seen: set[tuple[np.datetime64, str]] = set()
-    for source_rows in (selected_rows, candidate_rows):
-        for row in source_rows:
-            position = int(row)
-            date_np = quote_store.index.trade_dates[position]
-            code = str(quote_store.stock_code_by_row[position]).strip()
-            identity = (date_np, code)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            group_key = ""
-            if group_values is not None:
-                raw_group = group_values[position]
-                group_key = "" if pd.isna(raw_group) else str(raw_group).strip()
-                if not group_key:
-                    raise DataValidationError(
-                        f"portfolio.diversify_group_by={diversify_group_by!r} "
-                        f"contains an empty value for {code} on {pd.Timestamp(date_np).date()}"
-                    )
-            date = pd.Timestamp(date_np).normalize()
-            records.setdefault(date, []).append((code, group_key))
+    state = SelectionRecordState(
+        quote_store=quote_store,
+        diversify_group_by=diversify_group_by,
+        group_values=group_values,
+    )
+    state.append_rows(selected.rows)
+    state.append_rows(candidates.rows)
     return (
-        {date: tuple(values) for date, values in records.items()},
+        state.freeze(),
         trade_days_idx.to_list(),
-        selected_dropped,
-        candidate_dropped,
+        selected.terminal_dropped,
+        candidates.terminal_dropped,
     )
 
 

@@ -30,4 +30,14 @@ git show <commit>^:<original-path>
 | `docs/architecture/PROJECT_9_SCORE_READINESS.md` | 同 SHA full-gate 报告、当前架构和债务登记 |
 | `web/docs/WEB_CACHE_GENERATION_PLAN_2026-07-16.md` | `web/README.md`、`CURRENT_ARCHITECTURE.md`、2026-07-24 Web release 证据 |
 | `docs/agent/archive/README.md` | `docs/agent/README.md` |
+| `docs/agent/CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md` | `.agents/skills/strategy-research/SKILL.md`、`strategies/templates/README.md`、`strategies/API.md` |
+| `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` | `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` |
+| `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` | `docs/architecture/CURRENT_ARCHITECTURE.md` |
+| `docs/architecture/UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md` | `docs/architecture/CURRENT_ARCHITECTURE.md`、`docs/handbook.md` |
+| `docs/architecture/S8_DECISION_PROGRAM_MIGRATION_BOUNDARY_2026-08-25.md` | `docs/architecture/CURRENT_ARCHITECTURE.md`、`docs/validation/pydantic.md` |
+| `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` | `docs/README.md`、`docs/CHANGE_RECIPES.md`、`docs/handbook.md` |
+| `docs/claude改进计划/REFACTORING_INDEX.md` | `docs/README.md` |
+| `CLEANUP_GUIDE.md` | `tools/output_gc.py`、`docs/handbook.md` |
+| `docs/chinese_journal_submission/cas_zone3_manuscript.md` | `docs/chinese_journal_submission/chinese_journal_manuscript.md` |
+| `docs/chinese_journal_submission/DELIVERY_CHECKLIST.md` | `docs/chinese_journal_submission/submission_checklist.md` |
 | `web/frontend/UI_IMPROVEMENTS.md` | `web/frontend/` 当前实现和 `web/README.md` |

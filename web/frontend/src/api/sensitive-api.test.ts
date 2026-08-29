@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { storeAdminToken } from './admin-auth'
-import { fetchBacktestStatus, startBacktestRun } from './backtest'
+import {
+  fetchBacktestStatus,
+  loadTrackedStrategyRunId,
+  startBacktestRun,
+  storeTrackedStrategyRunId,
+  STRATEGY_RUN_TASK_STORAGE_KEY,
+} from './backtest'
 import { fetchLogFiles, fetchLogTail, sendClientLog } from './logs'
 
 function jsonResponse(payload: unknown): Response {
@@ -27,8 +33,8 @@ describe('sensitive Web APIs', () => {
 
   it('authenticates backtest status and submission with the shared session token', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ running: false }))
-    await fetchBacktestStatus()
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/backtest/status', {
+    await fetchBacktestStatus('task-1')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/strategy-runs/task-1', {
       headers: {
         Accept: 'application/json',
         'X-Web-Admin-Token': 'session-secret',
@@ -39,7 +45,7 @@ describe('sensitive Web APIs', () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'started' }))
     await startBacktestRun({ names: ['alpha'] })
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/backtest/run', {
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/strategy-runs', {
       method: 'POST',
       headers: {
         Accept: 'application/json',
@@ -62,5 +68,34 @@ describe('sensitive Web APIs', () => {
       const headers = (call[1]?.headers || {}) as Record<string, string>
       expect(headers['X-Web-Admin-Token']).toBe('session-secret')
     }
+  })
+
+  it('persists only a normalized strategy task id and tolerates unavailable storage', () => {
+    expect(loadTrackedStrategyRunId()).toBe('')
+
+    storeTrackedStrategyRunId('  task-1  ')
+    expect(window.sessionStorage.getItem(STRATEGY_RUN_TASK_STORAGE_KEY)).toBe('task-1')
+    expect(loadTrackedStrategyRunId()).toBe('task-1')
+
+    storeTrackedStrategyRunId('')
+    expect(window.sessionStorage.getItem(STRATEGY_RUN_TASK_STORAGE_KEY)).toBeNull()
+
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+      throw new Error('storage denied')
+    })
+    expect(loadTrackedStrategyRunId()).toBe('')
+    getItem.mockRestore()
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('storage denied')
+    })
+    expect(() => storeTrackedStrategyRunId('task-2')).not.toThrow()
+    setItem.mockRestore()
+
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementationOnce(() => {
+      throw new Error('storage denied')
+    })
+    expect(() => storeTrackedStrategyRunId('')).not.toThrow()
+    removeItem.mockRestore()
   })
 })

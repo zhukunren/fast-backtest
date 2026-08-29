@@ -63,11 +63,7 @@ def _configured_backtest_window(strat_cfg: dict[str, Any]) -> dict[str, str]:
 
 
 def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
-    segment_flag = (
-        strat_cfg.get("run.build_topn_trade_segments_report")
-        if strat_cfg.get("run.build_topn_trade_segments_report") is not None
-        else strat_cfg.get("run.build_trade_segments")
-    )
+    segment_flag = strat_cfg.get("run.build_topn_trade_segments_report")
     static = {
         "module": _normalize_module_id(strat_cfg.get("strategy.module")),
         "backtest": {

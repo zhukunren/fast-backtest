@@ -36,8 +36,6 @@ def test_full_quality_gate_dry_run_contains_expected_steps() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="quick",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
     )
     names = [step["name"] for step in payload["steps"]]
 
@@ -66,8 +64,6 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     payload = full_quality_gate.run_full_quality_gate(
         profile="ci",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
     )
     names = [step["name"] for step in payload["steps"]]
     full_v1 = next(step for step in payload["steps"] if step["name"] == "full_v1_tests")
@@ -96,8 +92,6 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
 def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() -> None:
     commands = full_quality_gate.build_gate_commands(
         profile="ci",
-        skip_perf=True,
-        skip_hotpath=True,
     )
     full_v1 = next(command for command in commands if command.name == "full_v1_tests")
     grouped = next(command for command in commands if command.name == "grouped_coverage_audit")
@@ -114,18 +108,14 @@ def test_full_quality_gate_reuses_full_pytest_coverage_json_for_group_audit() ->
 def test_full_quality_gate_topn_slice_is_opt_in_with_fixed_command() -> None:
     without_topn = full_quality_gate.build_gate_commands(
         profile="ci",
-        skip_perf=True,
-        skip_hotpath=True,
     )
     assert "topn_slice" not in {command.name for command in without_topn}
 
     payload = full_quality_gate.run_full_quality_gate(
         profile="ci",
+        gate_set="additional",
         dry_run=True,
-        skip_perf=True,
-        skip_hotpath=True,
         include_topn_slice=True,
-        include_web_build=True,
     )
     names = [step["name"] for step in payload["steps"]]
     topn = next(step for step in payload["steps"] if step["name"] == "topn_slice")
@@ -141,9 +131,8 @@ def test_full_quality_gate_topn_slice_is_opt_in_with_fixed_command() -> None:
     topn_json = Path(topn["command"][7])
     assert topn_json.name == "topn-slice.json"
     assert topn["command"][7].startswith("gate-tmp://")
-    assert names.index("v1_contract_type_check") < names.index("topn_slice")
-    assert names.index("topn_slice") < names.index("web_frontend_dependency_audit")
-    assert names.index("web_frontend_dependency_audit") < names.index("web_frontend_unit_tests")
+    assert names.index("external_evidence_tests") < names.index("topn_slice")
+    assert "web_frontend_dependency_audit" not in names
 
 
 def _clean_test_identity() -> dict:
@@ -254,8 +243,6 @@ def test_full_quality_gate_identity_failure_cannot_pass_stability(monkeypatch) -
 
     payload = full_quality_gate.run_full_quality_gate(
         profile="quick",
-        skip_perf=True,
-        skip_hotpath=True,
     )
 
     assert payload["ok"] is False

@@ -32,7 +32,7 @@ import {
   fetchLibraryTradeSummary,
   fetchLibraryTradeRecords,
   libraryReportUrl,
-} from '../../api/library'
+} from '../../api/strategies'
 import DetailHoldingsSection from './components/DetailHoldingsSection.vue'
 import DetailLedgerSection from './components/DetailLedgerSection.vue'
 import DetailMetricsDashboard from './components/DetailMetricsDashboard.vue'

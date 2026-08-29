@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import NetValueMergeResult, PositionAccountingResult
 from backtest.decisions import DecisionBatch, DecisionIdentity
+import backtest.engines.vectorized as vectorized_engine
 from backtest.engines.vectorized import VectorizedPreset
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.execution_policy import get_execution_policy
@@ -367,11 +368,13 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
         services=SimpleNamespace(net_value_runtime=None),
     )
     monkeypatch.setattr(
-        "backtest.engines.vectorized.build_trade_segments",
+        vectorized_engine,
+        "build_trade_segments",
         lambda **kwargs: SimpleNamespace(trading_dfs={"slot_1": pd.DataFrame()}, diagnostics={}),
     )
     monkeypatch.setattr(
-        "backtest.engines.vectorized.merge_net_value_result_from_trading_dfs",
+        vectorized_engine,
+        "merge_net_value_result_from_trading_dfs",
         lambda *args, **kwargs: merge_result,
     )
 

@@ -1,18 +1,26 @@
 from __future__ import annotations
 
 import configparser
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pytest
 
 from config.sections import build_run
 
 
-def test_run_mode_signal_alias_maps_to_single() -> None:
+pytestmark = pytest.mark.unit
+
+
+def test_run_mode_accepts_canonical_single_value() -> None:
     parser = configparser.ConfigParser()
-    parser.read_dict({"run": {"run_mode": "signal"}})
-    run_cfg = build_run(parser)
-    assert run_cfg.run_mode == "single"
+    parser.read_dict({"run": {"run_mode": "single"}})
+
+    assert build_run(parser).run_mode == "single"
+
+
+@pytest.mark.parametrize("run_mode", ["signal", "single_stock"])
+def test_run_mode_rejects_retired_aliases(run_mode: str) -> None:
+    parser = configparser.ConfigParser()
+    parser.read_dict({"run": {"run_mode": run_mode}})
+
+    with pytest.raises(ValueError, match="run.run_mode invalid"):
+        build_run(parser)

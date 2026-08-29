@@ -27,7 +27,6 @@ TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "DATA_MANIFEST_ROWS_MAX_MB",
     "DATA_MANIFEST_WRITE",
     "DATA_ROOT",
-    "DAILY_FIELDS",
     "DEBUG_STOCK_LIST",
     "DEFAULT_STOCK_CODE",
     "DIAGNOSTICS_ENABLED",
@@ -58,7 +57,6 @@ TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "FIXED_REBALANCE_TARGET_WEIGHTS",
     "JOBLIB_BACKEND",
     "LOCAL_DATA_DIR",
-    "LOOKBACK_DAYS",
     "MYSQL_ALLOW_LOCAL_AUTH_FALLBACK",
     "MYSQL_CHARSET",
     "MYSQL_DRIVER",
@@ -152,11 +150,6 @@ def compute_env_fingerprint(extra_keys: tuple[str, ...] = ()) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def _compute_env_fingerprint() -> str:
-    """兼容旧调用：仅使用静态环境变量集合。"""
-    return compute_env_fingerprint()
-
-
 class ConfigCache:
     """
     配置缓存 - 支持环境变量变更自动失效
@@ -192,7 +185,7 @@ class ConfigCache:
             AppConfig 实例
         """
         with self._lock:
-            current_fingerprint = (fingerprint_loader or _compute_env_fingerprint)()
+            current_fingerprint = (fingerprint_loader or compute_env_fingerprint)()
 
             # 三种情况需要重新加载：
             # 1. 显式要求 reload
@@ -236,7 +229,7 @@ class ConfigCache:
             self._cache = config
             # 更新指纹，避免下次 get 时被环境变量检测覆盖
             if config is not None:
-                self._env_fingerprint = (fingerprint_loader or _compute_env_fingerprint)()
+                self._env_fingerprint = (fingerprint_loader or compute_env_fingerprint)()
             else:
                 self._env_fingerprint = None
             return previous
@@ -246,7 +239,7 @@ class ConfigCache:
         with self._lock:
             if self._cache is None:
                 return True
-            current_fingerprint = (fingerprint_loader or _compute_env_fingerprint)()
+            current_fingerprint = (fingerprint_loader or compute_env_fingerprint)()
             return self._env_fingerprint != current_fingerprint
 
 

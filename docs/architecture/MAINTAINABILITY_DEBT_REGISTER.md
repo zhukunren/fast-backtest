@@ -13,8 +13,8 @@ Last verified: 2026-08-20
 | --- | ---: | --- |
 | 超过 1200 行的受控 Python 文件 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
-| 500 行存量 | 48 个 / 36,603 行 | 2026-08-20 删除 Agent/OpenClaw/MCP、backtest/tools 兼容面与更新 runner facade 后的精确基线；只能下降；不含 Codex 策略生产面 |
-| 复杂度 15 存量 | 40 个 / excess 139 / max 26 | 2026-08-20 删除 Agent/OpenClaw/MCP 兼容面后的精确基线；只能下降；不含 Codex 策略生产面 |
+| 500 行存量 | 48 个 / 36,088 行 | 2026-08-28 兼容退役与 gate/Web/trading 职责拆分后的精确基线；删除冗余运行时 owner 后继续下降；只能下降；不含 Codex 策略生产面 |
+| 复杂度 15 存量 | 38 个 / excess 134 / max 26 | 2026-08-28 allocator/broker 状态拆分后的精确基线；只能下降；不含 Codex 策略生产面 |
 | `legacy + curve` 本地运行时模块数 | 117 | 上限只能下降；可选模式 denylist 为零例外 |
 
 500 行存量、复杂度热点数和最大值由 `WP-00` 在 clean commit
@@ -137,6 +137,11 @@ rank/aggregate/cross-section、raw signal 三阶段所有权。策略不再自�
 `next_up_limit_ok`。静态 retirement gate 和逐策略顺序/隔离/prefix-causality 测试锁定该合同；有效
 本地数据窗口的真实 Web 执行结果为 `21 completed / 0 failed / 0 config_failed`。
 
+2026-08-28 继续删除配置/行情/Panel/Web task 兼容转发与旧 Web URL，`full_quality_gate` 的命令计划、
+Flask 页面/策略/运维/启动编排以及 allocator 选样和 broker 买单准备进入独立 owner。`web/server.py`
+降为 composition root，allocator 的 17/18 复杂度热点退出清单，broker `buy()` 退出低阈值诊断；精确棘轮
+收紧为 `48 / 36,089` 与 `38 / excess 134 / max 26`，硬红线仍为零。
+
 本轮完整 Python 套件为 `2429 passed / 2 skipped`，coverage 产品清单为
 `371 tracked / 315 grouped / 56 exclusions`。fresh overall statement/branch/combined 为
 `85.48 / 70.52 / 81.68`；活动 floor 保持
@@ -162,10 +167,8 @@ python -m pytest tests/test_runtime_import_footprint.py -q
 
 ## 当前优先级
 
-2026-07-24 V1 架构清债、2026-07-26 Artifact Schema / Engine Registry 计划、无新增数据源质量改进计划和
-`V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` 均已完成，不恢复为活动计划。其最初只覆盖 7 个
-manifest 产品的窄范围，后续独立迁移已把合同扩展并验证到全部 27 个活动 Web 策略和全部
-69 个活动 V1 运行模块。
+早期 V1 架构清债、Artifact Schema / Engine Registry 和 7-product cutover 计划均已完成并从活动树
+删除。后续独立迁移已把合同扩展并验证到全部 27 个活动 Web 策略和全部 69 个活动 V1 运行模块。
 
 当前未实现的策略能力不是旧版迁移缺口：PIT/reference 只有程序化 provider 可运行；
 `position_policy`、`portfolio_construction` 和策略 `build_target_weights` 仍仅有 schema/校验能力，标准

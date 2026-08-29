@@ -264,18 +264,18 @@ def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     assert "## 研究诊断" in report
 
     with app.test_client() as client:
-        health_response = client.get("/api/library/health")
+        health_response = client.get("/api/strategies/health")
         assert health_response.status_code == 200
         assert health_response.get_json()["overview"]["valid_cache"] == 1
 
-        analysis_response = client.get("/api/library/demo_strategy/analysis")
+        analysis_response = client.get("/api/strategies/demo_strategy/analysis")
         assert analysis_response.status_code == 200
         assert analysis_response.get_json()["name"] == "demo_strategy"
 
-        export_response = client.get("/api/library/export?format=csv")
+        export_response = client.get("/api/strategies/export?format=csv")
         assert export_response.status_code == 200
         assert "demo_strategy" in export_response.get_data(as_text=True)
 
-        report_response = client.get("/api/library/demo_strategy/report?format=json")
+        report_response = client.get("/api/strategies/demo_strategy/report?format=json")
         assert report_response.status_code == 200
         assert "## 研究诊断" in report_response.get_json()["content"]

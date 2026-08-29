@@ -14,11 +14,11 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200
 DEFAULT_LARGE_FILE_THRESHOLD = 500
-# Exact baseline for the unified full V1 workspace (2026-08-20).  The scope is
+# Exact baseline after compatibility retirement and gate/Web/trading splits (2026-08-28). The scope is
 # fixed by ``maintainability_scope``; subsequent runs may only reduce these
 # values.  Codex strategy production paths remain outside this ratchet.
-LARGE_FILE_COUNT_BUDGET = 49
-LARGE_FILE_LINES_BUDGET = 36_935
+LARGE_FILE_COUNT_BUDGET = 48
+LARGE_FILE_LINES_BUDGET = 36_088
 ACTIVE_SOURCE_ROOTS = {
     "app",
     "backtest",

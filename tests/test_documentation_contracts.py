@@ -31,10 +31,6 @@ ACTIVE_DOCS = (
     ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
     ROOT / "docs" / "architecture" / "README.md",
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_DEBT_REGISTER.md",
-    ROOT
-    / "docs"
-    / "architecture"
-    / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md",
     ROOT / "docs" / "validation" / "long_window.md",
     ROOT / "docs" / "validation" / "pydantic.md",
@@ -53,6 +49,10 @@ RETIRED_INTERNAL_DOCS = (
     ROOT / "docs" / "architecture" / "DATA_INDEPENDENT_QUALITY_IMPROVEMENT_PLAN_2026-07-26.md",
     ROOT / "docs" / "architecture" / "PROJECT_9_SCORE_READINESS.md",
     ROOT / "docs" / "architecture" / "REPOSITORY_SLIM_BOUNDARY_2026-05-26.md",
+    ROOT / "docs" / "architecture" / "PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md",
+    ROOT / "docs" / "architecture" / "S8_DECISION_PROGRAM_MIGRATION_BOUNDARY_2026-08-25.md",
+    ROOT / "docs" / "architecture" / "UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md",
+    ROOT / "docs" / "architecture" / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
     ROOT / "docs" / "architecture" / "V1_DEBT_ARCHITECTURE_IMPLEMENTATION_PLAN_2026-07-24.md",
     ROOT
     / "docs"
@@ -62,13 +62,18 @@ RETIRED_INTERNAL_DOCS = (
     / "docs"
     / "architecture"
     / "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
+    ROOT / "docs" / "agent" / "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
+    ROOT / "docs" / "claude改进计划" / "PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md",
+    ROOT / "docs" / "claude改进计划" / "REFACTORING_INDEX.md",
     ROOT / "web" / "docs" / "WEB_CACHE_GENERATION_PLAN_2026-07-16.md",
+    ROOT / "CLEANUP_GUIDE.md",
+    ROOT / "docs" / "chinese_journal_submission" / "cas_zone3_manuscript.md",
+    ROOT / "docs" / "chinese_journal_submission" / "DELIVERY_CHECKLIST.md",
 )
 ACTIVE_AGENT_DOC_NAMES = {
     "AGENT_STRATEGY_BACKTEST_RUNNER.md",
     "CODEX_ONLY_WORKFLOW.md",
     "CODEX_PLUGIN.md",
-    "CODEX_STRATEGY_ITERATION_REDESIGN_PROPOSAL.md",
     "README.md",
     "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md",
 }
@@ -101,7 +106,6 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     docs_index = _read(ROOT / "docs" / "README.md")
     handbook = _read(ROOT / "docs" / "handbook.md")
     architecture_index = _read(ROOT / "docs" / "architecture" / "README.md")
-    current_architecture = _read(ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md")
 
     for token in (
         "`docs/PRODUCT_BOUNDARY.md`",
@@ -117,15 +121,11 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "`projects/engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
-    plan_name = "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md"
     old_plan_names = (
         "V1_DESIGN_IMPROVEMENT_PLAN_2026-07-28.md",
         "V1_BREAKING_REFACTOR_EXECUTION_PLAN_2026-07-28.md",
         "PANEL_ONLY_STRATEGY_CUTOVER_PLAN_2026-07-28.md",
     )
-    assert f"`docs/architecture/{plan_name}`" in docs_index
-    assert f"`docs/architecture/{plan_name}`" in architecture_index
-    assert f"`docs/architecture/{plan_name}`" in current_architecture
     markdown_docs = sorted((ROOT / "docs").rglob("*.md"), key=lambda path: str(path).casefold())
     for old_plan_name in old_plan_names:
         assert old_plan_name not in docs_index
@@ -259,10 +259,6 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
         ROOT / "docs" / "handbook.md",
         ROOT / "docs" / "architecture" / "CURRENT_ARCHITECTURE.md",
         ROOT / "docs" / "architecture" / "README.md",
-        ROOT
-        / "docs"
-        / "architecture"
-        / "V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md",
         ROOT / "docs" / "validation" / "pydantic.md",
     )
     for path in allowed_files:
@@ -289,11 +285,19 @@ def test_web_docs_stay_within_product_boundary() -> None:
     assert "明文 HTTP" in readme
     assert "WEB_SERVE_MODE" in readme
     assert "Waitress" in readme
+    assert "`/strategies/<name>`" in readme
+    assert "`/strategies/compare?names=a,b`" in readme
+    assert "`/strategy/<name>`" not in readme
+    assert "`/compare?names=a,b`" not in readme
     assert "AI 终端" not in readme
     assert "V2 API" not in readme
     assert "CODEX_TERMINAL_BRIDGE" not in docs_index
     assert not (ROOT / "web" / "docs" / "CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md").exists()
     assert not (ROOT / "docs" / "ai").exists()
+
+    frontend_readme = _read(ROOT / "web" / "frontend" / "README.md")
+    assert "`/strategies/<name>`" in frontend_readme
+    assert "`/strategy/<name>`" not in frontend_readme
 
 
 def test_validation_docs_index_mentions_performance_budget_example() -> None:

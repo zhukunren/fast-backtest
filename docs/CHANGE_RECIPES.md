@@ -21,8 +21,9 @@ python tools/verify_changed.py --execute
 python tools/verify_changed.py --base origin/main
 ```
 
-每次有变更时，CI 仍运行 `.github/workflows/full-ci.yml` 的完整工作区门禁。路径规则不能让 required
-full CI check 消失；它们只负责降低本地反馈成本。
+每次有变更时，CI 仍运行 `.github/workflows/full-ci.yml` 的完整产品 `required` 门禁。路径规则不能让
+required CI check 消失；它们只负责降低本地反馈成本。canonical 性能和外部证据合同由独立
+`additional` 定时/手工工作流运行，不参与普通 push/PR 的产品阻塞结果。
 
 所有列出的 curve/assess smoke 都会物化本地价格、`stock_basic.csv` 和 `trade_calendar.csv` fixture，
 不要求 TuShare token。真实回测使用 panel 同目录的两个 sidecar；需要指数行情的策略还要求可访问
@@ -38,15 +39,15 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | --- | --- | --- |
 | `strategy_library/{generated,builtin,custom,validated}` 策略 | 本轮真实目标回测；Ruff 只作诊断 | full CI |
 | 模板、scaffold、authoring API、Codex 工具 | `llm_authoring_gate` + 定向测试 | full CI |
-| panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | full CI 的 canonical 性能协议 |
-| 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | full CI 的 canonical 性能协议 |
+| panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | required 产品 CI；additional canonical 性能协议 |
+| 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | required 产品 CI；additional canonical 性能协议 |
 | Web 后端/API/catalog | `web/tests` | full CI；前端发布时包含 build |
 | `web/frontend` | frontend unit | full CI；发布时包含 coverage/build/bundle audit |
 | 配置、schema、依赖约束 | 配置合同 + offline smoke | full CI |
 | active docs、handbook、架构和索引 | 文档合同测试 | full CI |
 | 测试文件 | changed test files | full suite + coverage |
-| release、rollback、正式快照 | 不作为普通日常步骤 | `full` profile、必要时 TopN/D4 |
-| 未映射路径 | fail closed，运行本地 `full_quality_gate --profile quick` | full CI |
+| release、rollback、论文或外部数据证据 | 不作为普通日常步骤 | additional gate；`full --gate-set all`、必要时 TopN/D4 |
+| 未映射路径 | fail closed，运行本地 `full_quality_gate --profile quick --gate-set required` | required 产品 CI |
 
 ## 不变量
 

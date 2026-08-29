@@ -1,0 +1,289 @@
+"""Canonical strategy catalog and task API routes."""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from flask import Blueprint, jsonify, request
+
+from web.api_request_support import parse_compare_names
+from web.backtest_request import BacktestRequestError, parse_backtest_submission
+from web.library_metadata import BacktestWindowError
+from web.library_route_support import (
+    library_config_response,
+    library_export_response,
+    library_json_response,
+    library_report_response,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyRouteServices:
+    valid_name: Callable[[object], bool]
+    catalog: Callable[[], dict[str, object]]
+    catalog_summary: Callable[[], dict[str, object]]
+    catalog_health: Callable[[], dict[str, object]]
+    catalog_names: Callable[[], set[str]]
+    strategy_dir: Callable[[str], Path]
+    strategy_root: Callable[[], Path]
+    strategy_config: Callable[[Path], Mapping[str, Any]]
+    redact_config: Callable[[str], str]
+    detail: Callable[[str], object]
+    net_value: Callable[[str], object]
+    trade_records: Callable[[str], object]
+    trade_summary: Callable[[str], object]
+    holdings_history: Callable[[str], object]
+    holdings_summary: Callable[[str], object]
+    metrics: Callable[[str], object]
+    analysis: Callable[[str], object]
+    market_states: Callable[[str], object]
+    review: Callable[[str], object]
+    report: Callable[[str], object]
+    clear_cache: Callable[[str], bool]
+    catalog_csv: Callable[[], str]
+    catalog_export: Callable[[], dict[str, object]]
+    compare: Callable[[list[str]], dict[str, object] | None]
+    reject_submission_if_busy: Callable[..., object]
+    is_backtest_running: Callable[[], bool]
+    start_backtest: Callable[..., bool]
+    backtest_progress: Callable[[], dict[str, object]]
+    log_event: Callable[..., None]
+
+
+def _comparison_response(payload: dict[str, object] | None):
+    if not isinstance(payload, dict):
+        return jsonify({"error": "no data"}), 404
+    usable_names = payload.get("names")
+    if not isinstance(usable_names, list) or len(usable_names) < 2:
+        error_payload = dict(payload)
+        error_payload["error"] = "at least 2 valid curves required"
+        return jsonify(error_payload), 404
+    return jsonify(payload)
+
+
+def _catalog(services: StrategyRouteServices):
+    response = jsonify(services.catalog_summary())
+    response.set_etag(hashlib.sha256(response.get_data()).hexdigest())
+    return response.make_conditional(request)
+
+
+def _export(services: StrategyRouteServices):
+    return library_export_response(
+        request.args.get("format"),
+        build_csv=services.catalog_csv,
+        build_json=services.catalog_export,
+    )
+
+
+def _strategy_json(
+    name: str,
+    *,
+    services: StrategyRouteServices,
+    loader: Callable[[str], object],
+    missing_error: str,
+):
+    return library_json_response(
+        name,
+        valid_name=services.valid_name,
+        loader=loader,
+        missing_error=missing_error,
+    )
+
+
+def _register_catalog_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
+    blueprint.add_url_rule(
+        "/api/strategies",
+        "catalog",
+        partial(_catalog, services),
+        methods=["GET"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategies/health",
+        "health",
+        lambda: jsonify(services.catalog_health()),
+        methods=["GET"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategies/export",
+        "export",
+        partial(_export, services),
+        methods=["GET"],
+    )
+
+
+def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
+    getters = (
+        ("detail", services.detail, "not found"),
+        ("net_value", services.net_value, "no data"),
+        ("trades/records", services.trade_records, "no data"),
+        ("trades/summary", services.trade_summary, "no data"),
+        ("holdings/history", services.holdings_history, "no data"),
+        ("holdings/summary", services.holdings_summary, "no data"),
+        ("metrics", services.metrics, "no data"),
+        ("analysis", services.analysis, "no data"),
+        ("market_states", services.market_states, "no data"),
+        ("review", services.review, "no data"),
+    )
+    for route, loader, missing_error in getters:
+        blueprint.add_url_rule(
+            f"/api/strategies/<name>/{route}",
+            f"strategy_{route.replace('/', '_')}",
+            partial(
+                _strategy_json,
+                services=services,
+                loader=loader,
+                missing_error=missing_error,
+            ),
+            methods=["GET"],
+        )
+
+    blueprint.add_url_rule(
+        "/api/strategies/<name>/report",
+        "report",
+        partial(_report, services=services),
+        methods=["GET"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategies/<name>/cache",
+        "clear_cache",
+        partial(_clear_cache, services=services),
+        methods=["DELETE"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategies/<name>/config",
+        "config",
+        partial(_config, services=services),
+        methods=["GET"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategies/compare/enhanced",
+        "compare",
+        partial(_compare, services),
+        methods=["GET"],
+    )
+
+
+def _report(name: str, *, services: StrategyRouteServices):
+    return library_report_response(
+        name,
+        valid_name=services.valid_name,
+        loader=services.report,
+        response_format=request.args.get("format"),
+    )
+
+
+def _clear_cache(name: str, *, services: StrategyRouteServices):
+    if not services.valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    return jsonify({"cleared": bool(services.clear_cache(name))})
+
+
+def _config(name: str, *, services: StrategyRouteServices):
+    return library_config_response(
+        name,
+        valid_name=services.valid_name,
+        library_root=services.strategy_root(),
+        redact=services.redact_config,
+    )
+
+
+def _compare(services: StrategyRouteServices):
+    try:
+        names = parse_compare_names(request.args.get("names", ""), valid_name=services.valid_name)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _comparison_response(services.compare(names))
+
+
+def _submit_run(services: StrategyRouteServices):
+    busy_response = services.reject_submission_if_busy(
+        backtest_running=services.is_backtest_running()
+    )
+    if busy_response is not None:
+        return busy_response
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "payload must be a JSON object"}), 400
+    try:
+        names, date_overrides = parse_backtest_submission(
+            data,
+            valid_name=services.valid_name,
+            known_names=services.catalog_names,
+            strategy_config=lambda name: services.strategy_config(
+                services.strategy_dir(name) / "config.ini"
+            ),
+        )
+    except BacktestRequestError as exc:
+        return jsonify({"error": str(exc)}), exc.status_code
+
+    try:
+        accepted = services.start_backtest(names, date_overrides=date_overrides)
+    except BacktestWindowError as exc:
+        services.log_event(
+            "WARNING",
+            "backtest_api",
+            "Backtest run rejected because the date window is invalid",
+            names=names,
+            error=str(exc),
+        )
+        return jsonify({"error": str(exc)}), exc.status_code
+    if not accepted:
+        services.log_event(
+            "WARNING",
+            "backtest_api",
+            "Backtest run rejected",
+            names=names,
+            date_override_count=len(date_overrides or {}),
+        )
+        return jsonify({"error": "no strategies or already running"}), 400
+    progress = services.backtest_progress()
+    services.log_event(
+        "INFO",
+        "backtest_api",
+        "Backtest run accepted",
+        names=names,
+        strategy_count=len(names),
+        date_override_count=len(date_overrides or {}),
+        task_id=str(progress.get("task_id") or ""),
+    )
+    return jsonify({"status": "started", "progress": progress}), 202
+
+
+def _run_status(task_id: str, *, services: StrategyRouteServices):
+    progress = services.backtest_progress()
+    current_task_id = str(progress.get("task_id") or "")
+    if not current_task_id or task_id != current_task_id:
+        return jsonify({"error": "strategy run not found"}), 404
+    return jsonify(progress)
+
+
+def _register_run_routes(blueprint: Blueprint, services: StrategyRouteServices) -> None:
+    blueprint.add_url_rule(
+        "/api/strategy-runs",
+        "submit_run",
+        partial(_submit_run, services),
+        methods=["POST"],
+    )
+    blueprint.add_url_rule(
+        "/api/strategy-runs/<task_id>",
+        "run_status",
+        partial(_run_status, services=services),
+        methods=["GET"],
+    )
+
+
+def create_strategy_blueprint(services: StrategyRouteServices) -> Blueprint:
+    blueprint = Blueprint("strategy_api", __name__)
+    _register_catalog_routes(blueprint, services)
+    _register_data_routes(blueprint, services)
+    _register_run_routes(blueprint, services)
+
+    return blueprint
+
+
+__all__ = ["StrategyRouteServices", "create_strategy_blueprint"]

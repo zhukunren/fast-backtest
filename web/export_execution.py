@@ -267,7 +267,7 @@ def _build_order_rows_from_portfolio_orders(result: RunResult) -> tuple[list[dic
     return rows, meta
 
 
-def _build_execution_rows_from_legacy_frames(result: RunResult) -> list[dict[str, Any]]:
+def _build_execution_rows_from_return_frames(result: RunResult) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for slot_name, df in _sorted_return_frames(result):
         if not isinstance(df, pd.DataFrame) or df.empty:
@@ -308,8 +308,8 @@ def _build_execution_rows_from_legacy_frames(result: RunResult) -> list[dict[str
                 if has_sell and isinstance(shares, pd.Series) and isinstance(prev_shares, pd.Series)
                 else None
             )
-            shared_cost_note = "；同日同时买卖，legacy 路径成本未拆分" if has_buy and has_sell else ""
-            missing_detail_note = "" if "shares" in work.columns else "legacy 路径未提供股数与费用明细"
+            shared_cost_note = "；同日同时买卖，处理后持仓帧成本未拆分" if has_buy and has_sell else ""
+            missing_detail_note = "" if "shares" in work.columns else "处理后持仓帧未提供股数与费用明细"
             combined_note = "；".join(part for part in (shared_cost_note.lstrip("；"), missing_detail_note) if part)
 
             if has_buy:
@@ -421,7 +421,7 @@ def _build_risk_adjustment_rows(result: RunResult) -> list[dict[str, Any]]:
 
 def _build_execution_payload(result: RunResult) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
     broker_rows = _build_execution_rows_from_broker_fills(result)
-    fill_rows = broker_rows if broker_rows else _build_execution_rows_from_legacy_frames(result)
+    fill_rows = broker_rows if broker_rows else _build_execution_rows_from_return_frames(result)
     risk_rows = _build_risk_adjustment_rows(result)
     all_rows = sorted(fill_rows + risk_rows, key=lambda row: signal_sort_key(row.get("日期")), reverse=True)
     if not all_rows:

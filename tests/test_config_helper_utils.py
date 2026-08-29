@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config.loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_raw, pick_text, split_csv_items
+from config.loader_utils import pick_bool, pick_float, pick_int, pick_raw, pick_text, split_csv_items
 from config.parsing import parse_bool, parse_float, parse_int, pick_env, resolve_path
 
 
@@ -39,16 +39,13 @@ def test_parse_helpers_preserve_defaults_and_errors() -> None:
         parse_float("abc", 0.0)
 
 
-def test_pick_env_and_aliases_follow_expected_priority(monkeypatch) -> None:
+def test_pick_env_follows_expected_priority(monkeypatch) -> None:
     monkeypatch.delenv("PRIMARY_ENV", raising=False)
-    monkeypatch.setenv("SECONDARY_ENV", "secondary")
 
     assert pick_env("PRIMARY_ENV", "fallback") == "fallback"
-    assert pick_env_aliases("PRIMARY_ENV", "SECONDARY_ENV", fallback="fallback") == "secondary"
 
     monkeypatch.setenv("PRIMARY_ENV", "primary")
     assert pick_env("PRIMARY_ENV", "fallback") == "primary"
-    assert pick_env_aliases("PRIMARY_ENV", "SECONDARY_ENV", fallback="fallback") == "primary"
 
 
 def test_pick_text_and_split_csv_items_trim_values() -> None:

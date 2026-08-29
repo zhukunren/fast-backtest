@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from data import market_data
-from data.market_data import DataSourceError, read_daily_from_mysql
+from core.exceptions import DataSourceError, DataValidationError, PriceDataError
+from data import market_data, market_data_frames, market_data_mysql
+from data.market_data import read_daily_from_mysql
 from tests_support.read_daily_aliases import make_cfg as _make_cfg
 from tests_support.read_daily_aliases import mysql_context as _mysql_context
-
 
 pytestmark = pytest.mark.unit
 
@@ -156,7 +156,7 @@ def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() 
 
 
 def test_build_daily_mysql_query_context_normalizes_columns_and_preserves_query_shape() -> None:
-    table_name, wanted_cols, query = market_data._build_daily_mysql_query_context(
+    table_name, wanted_cols, query = market_data_frames._build_daily_mysql_query_context(
         "AAA.SZ",
         columns=["close", "stock_code", "close"],
         where=["`trade_date` >= :start_date"],
@@ -174,14 +174,14 @@ def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> 
     nonempty = pd.DataFrame({"trade_date": ["20240102"]})
     context = _mysql_context()
 
-    assert market_data._ensure_nonempty_mysql_result(
+    assert market_data_mysql._ensure_nonempty_mysql_result(
         nonempty,
         context,
         table_name="AAA_SZ",
     ) is nonempty
 
-    with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
-        market_data._ensure_nonempty_mysql_result(
+    with pytest.raises(PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+        market_data_mysql._ensure_nonempty_mysql_result(
             pd.DataFrame(),
             context,
             table_name="AAA_SZ",
@@ -190,7 +190,7 @@ def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> 
 
 def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normalizes_order() -> None:
     context = _mysql_context()
-    df = market_data._finalize_nonempty_mysql_trade_date_frame(
+    df = market_data_mysql._finalize_nonempty_mysql_trade_date_frame(
         pd.DataFrame(
             {
                 "trade_date": ["2024-01-03", "2024-01-02"],
@@ -206,8 +206,8 @@ def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normali
     assert df["close"].tolist() == [10.0, 10.5]
     assert isinstance(df.index, pd.RangeIndex)
 
-    with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
-        market_data._finalize_nonempty_mysql_trade_date_frame(
+    with pytest.raises(PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+        market_data_mysql._finalize_nonempty_mysql_trade_date_frame(
             pd.DataFrame(),
             context,
             table_name="AAA_SZ",
@@ -258,7 +258,7 @@ def test_read_daily_mysql_promotes_vol_alias_to_volume() -> None:
 
 
 def test_finalize_daily_frame_normalizes_ts_code_and_promotes_volume() -> None:
-    df = market_data._finalize_daily_frame(
+    df = market_data_frames._finalize_daily_frame(
         pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02"]),
@@ -275,7 +275,7 @@ def test_finalize_daily_frame_normalizes_ts_code_and_promotes_volume() -> None:
 
 
 def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() -> None:
-    where, params = market_data._build_trade_date_where_clause(
+    where, params = market_data_frames._build_trade_date_where_clause(
         pd.Timestamp("2024-01-02"),
         pd.Timestamp("2024-01-31"),
     )
@@ -292,31 +292,31 @@ def test_build_trade_date_query_window_parses_supported_date_strings() -> None:
 
 
 def test_ensure_trade_date_requested_prepends_only_when_missing() -> None:
-    assert market_data._ensure_trade_date_requested(["close", "ts_code"]) == [
+    assert market_data_frames._ensure_trade_date_requested(["close", "ts_code"]) == [
         "trade_date",
         "close",
         "ts_code",
     ]
-    assert market_data._ensure_trade_date_requested(["trade_date", "close"]) == [
+    assert market_data_frames._ensure_trade_date_requested(["trade_date", "close"]) == [
         "trade_date",
         "close",
     ]
 
 
 def test_clean_requested_columns_strips_and_filters_blank_entries() -> None:
-    assert market_data._clean_requested_columns([" close ", "", None, " ts_code "]) == [
+    assert market_data_frames._clean_requested_columns([" close ", "", None, " ts_code "]) == [
         "close",
         "ts_code",
     ]
 
 
 def test_build_mysql_select_query_appends_where_clause_only_when_present() -> None:
-    assert market_data._build_mysql_select_query(
+    assert market_data_frames._build_mysql_select_query(
         table_ident="`AAA_SZ`",
         cols_sql="`trade_date`, `close`",
         where=[],
     ) == "SELECT `trade_date`, `close` FROM `AAA_SZ`"
-    assert market_data._build_mysql_select_query(
+    assert market_data_frames._build_mysql_select_query(
         table_ident="`AAA_SZ`",
         cols_sql="*",
         where=["`trade_date` >= :start_date", "`trade_date` < :end_excl"],
@@ -363,11 +363,11 @@ def test_try_read_local_market_daily_forwards_symbol_window_and_columns() -> Non
 
 
 def test_resolve_mysql_select_columns_handles_full_row_and_preserves_column_order() -> None:
-    wanted_cols, cols_sql = market_data._resolve_mysql_select_columns(None)
+    wanted_cols, cols_sql = market_data_frames._resolve_mysql_select_columns(None)
     assert wanted_cols is None
     assert cols_sql == "*"
 
-    wanted_cols, cols_sql = market_data._resolve_mysql_select_columns(
+    wanted_cols, cols_sql = market_data_frames._resolve_mysql_select_columns(
         ["trade_date", "close", "close", "ts_code"]
     )
     assert wanted_cols == ["trade_date", "close", "ts_code"]
@@ -375,29 +375,29 @@ def test_resolve_mysql_select_columns_handles_full_row_and_preserves_column_orde
 
 
 def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
-    assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
+    assert market_data_frames._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
         "`trade_date`, `close`, `ts_code`"
     )
 
 
 def test_mysql_error_helpers_match_missing_table_and_column_patterns() -> None:
-    assert market_data._is_mysql_table_missing_error("Table 'x' doesn't exist") is True
-    assert market_data._is_mysql_table_missing_error("Unknown table 'daily'") is True
-    assert market_data._is_mysql_table_missing_error("unknown database") is False
-    assert market_data._is_mysql_unknown_column_error("Unknown column 'volume' in field list") is True
-    assert market_data._is_mysql_unknown_column_error("unknown column 'volume' in field list") is True
-    assert market_data._is_mysql_unknown_column_error("Unknown table 'daily'") is False
+    assert market_data_mysql._is_mysql_table_missing_error("Table 'x' doesn't exist") is True
+    assert market_data_mysql._is_mysql_table_missing_error("Unknown table 'daily'") is True
+    assert market_data_mysql._is_mysql_table_missing_error("unknown database") is False
+    assert market_data_mysql._is_mysql_unknown_column_error("Unknown column 'volume' in field list") is True
+    assert market_data_mysql._is_mysql_unknown_column_error("unknown column 'volume' in field list") is True
+    assert market_data_mysql._is_mysql_unknown_column_error("Unknown table 'daily'") is False
 
 
 def test_missing_column_validation_error_helper_accepts_query_and_frame_messages() -> None:
-    assert market_data._is_missing_column_validation_error(
-        market_data.DataValidationError("MySQL 查询列不存在: wanted_cols=['volume']")
+    assert market_data_mysql._is_missing_column_validation_error(
+        DataValidationError("MySQL 查询列不存在: wanted_cols=['volume']")
     ) is True
-    assert market_data._is_missing_column_validation_error(
-        market_data.DataValidationError("行情缺少列: ['volume']")
+    assert market_data_mysql._is_missing_column_validation_error(
+        DataValidationError("行情缺少列: ['volume']")
     ) is True
-    assert market_data._is_missing_column_validation_error(
-        market_data.DataValidationError("trade_date 存在 NaT")
+    assert market_data_mysql._is_missing_column_validation_error(
+        DataValidationError("trade_date 存在 NaT")
     ) is False
 
 
@@ -406,7 +406,7 @@ def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic
     missing_table_exc = SQLAlchemyError()
     missing_table_exc.orig = Exception("Table 'stock_data.AAA_SZ' doesn't exist")
     with pytest.raises(FileNotFoundError, match=r"MySQL 表不存在: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
-        market_data._raise_mysql_query_error(
+        market_data_mysql._raise_mysql_query_error(
             stock_context,
             exc=missing_table_exc,
             table_name="AAA_SZ",
@@ -420,8 +420,8 @@ def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic
     )
     missing_col_exc = SQLAlchemyError()
     missing_col_exc.orig = Exception("Unknown column 'volume' in 'field list'")
-    with pytest.raises(market_data.DataValidationError, match=r"wanted_cols=\['trade_date', 'volume'\]"):
-        market_data._raise_mysql_query_error(
+    with pytest.raises(DataValidationError, match=r"wanted_cols=\['trade_date', 'volume'\]"):
+        market_data_mysql._raise_mysql_query_error(
             ths_context,
             exc=missing_col_exc,
             table_name="883300_TI",
@@ -432,7 +432,7 @@ def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic
         pass
 
     with pytest.raises(DataSourceError, match=r"MySQL 查询失败: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ' err=plain db failure"):
-        market_data._raise_mysql_query_error(
+        market_data_mysql._raise_mysql_query_error(
             stock_context,
             exc=_PlainSQLAlchemyError("plain db failure"),
             table_name="AAA_SZ",
@@ -471,23 +471,23 @@ def test_read_mysql_query_frame_forwards_query_engine_and_params() -> None:
 
 def test_raise_empty_mysql_result_preserves_context_labels_and_time_window() -> None:
     with pytest.raises(
-        market_data.PriceDataError,
+        PriceDataError,
         match=(
             r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' "
             r"symbol_code='AAA\.SZ' start_date='20240101' end_date='20240131'"
         ),
     ):
-        market_data._raise_empty_mysql_result(
+        market_data_mysql._raise_empty_mysql_result(
             _mysql_context(),
             table_name="AAA_SZ",
         )
 
 
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
-    assert market_data._missing_mysql_engine_message(
+    assert market_data_mysql._missing_mysql_engine_message(
         _mysql_context(),
     ) == "MySQL engine 为空: db='stock_data' symbol_code='AAA.SZ'"
-    assert market_data._empty_mysql_result_message(
+    assert market_data_mysql._empty_mysql_result_message(
         _mysql_context(
             db_name="ths_index_daily",
             code_label="ths_index_code",

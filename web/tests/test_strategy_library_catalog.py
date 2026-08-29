@@ -277,7 +277,7 @@ STRATEGY_META = {
     assert {"all", "completed", "idle"} <= statuses
 
     with app.test_client() as client:
-        response = client.get("/api/library")
+        response = client.get("/api/strategies")
         assert response.status_code == 200
         payload = response.get_json()
         assert payload["items"][0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
@@ -286,11 +286,11 @@ STRATEGY_META = {
         assert "buy_logic" not in payload["items"][0]
         assert response.headers["ETag"]
         conditional = client.get(
-            "/api/library",
+            "/api/strategies",
             headers={"If-None-Match": response.headers["ETag"]},
         )
         assert conditional.status_code == 304
-        detail_payload = client.get("/api/library/demo_alpha/detail").get_json()
+        detail_payload = client.get("/api/strategies/demo_alpha/detail").get_json()
         assert detail_payload["catalog_entry"]["strategy_description"]["schema_version"] == 2
         assert detail_payload["catalog_entry"]["description_status"] == "verified"
 
@@ -516,6 +516,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     catalog_polling_source = (root / "frontend" / "src" / "features" / "catalog" / "useCatalogBacktestPolling.ts").read_text(encoding="utf-8")
     workbench_style_source = (root / "frontend" / "src" / "features" / "detail" / "strategy-detail-workbench.css").read_text(encoding="utf-8")
     server_source = (root / "server.py").read_text(encoding="utf-8")
+    operations_routes_source = (root / "operations_routes.py").read_text(encoding="utf-8")
     server_runtime_source = (root / "server_runtime.py").read_text(encoding="utf-8")
 
     assert "BarChart" in echarts_source
@@ -602,7 +603,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
         root / "task_coordinator.py"
     ).read_text(encoding="utf-8")
     assert "WEB_CORS_ORIGINS" in server_source
-    assert "/api/logs/tail" in server_source
+    assert "create_operations_blueprint" in server_source
+    assert "/api/logs/tail" in operations_routes_source
 
     assert "summary_by_date?.[date]" in detail_source
     assert "summary?.position_value" in detail_source
@@ -706,7 +708,7 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
 
     with app.test_client() as client:
         response = client.post(
-            "/api/backtest/run",
+            "/api/strategy-runs",
             json={
                 "names": ["demo_alpha"],
                 "date_overrides": {
@@ -718,7 +720,7 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
             },
         )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     assert captured == {
         "names": ["demo_alpha"],
         "date_overrides": {"demo_alpha": {"start_time": "20240201", "end_time": "20240229"}},
@@ -748,7 +750,7 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
 
     with app.test_client() as client:
         response = client.post(
-            "/api/backtest/run",
+            "/api/strategy-runs",
             json={
                 "names": ["demo_alpha"],
                 "date_overrides": {
@@ -757,7 +759,7 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
             },
         )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     assert captured == {"names": ["demo_alpha"], "date_overrides": {}}
 
 
@@ -766,7 +768,7 @@ def test_api_backtest_run_rejects_unknown_strategy_name(monkeypatch):
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
 
     with app.test_client() as client:
-        response = client.post("/api/backtest/run", json={"names": ["missing_demo"]})
+        response = client.post("/api/strategy-runs", json={"names": ["missing_demo"]})
 
     assert response.status_code == 404
     assert response.get_json()["error"] == "unknown strategy: missing_demo"
@@ -786,7 +788,7 @@ def test_api_backtest_run_validates_single_sided_override_against_strategy_confi
 
     with app.test_client() as client:
         response = client.post(
-            "/api/backtest/run",
+            "/api/strategy-runs",
             json={
                 "names": ["demo_alpha"],
                 "date_overrides": {"demo_alpha": {"end_time": "20231231"}},
@@ -808,7 +810,7 @@ def test_api_library_config_redacts_sensitive_values(tmp_path, monkeypatch):
     monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
 
     with app.test_client() as client:
-        response = client.get("/api/library/demo_alpha/config")
+        response = client.get("/api/strategies/demo_alpha/config")
 
     assert response.status_code == 200
     content = response.get_json()["content"]

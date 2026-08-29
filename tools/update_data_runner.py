@@ -37,7 +37,6 @@ get_open_trade_dates: Any = None
 MISSING_SCAN_MAX_DAYS: Any = None
 preflight_mysql_for_symbol_types: Any = None
 prepare_bar_df: Any = None
-pro: Any = None
 PRO_BAR_ADJ: Any = None
 read_empty_daily_dates: Any = None
 read_existing_trade_dates: Any = None
@@ -81,7 +80,7 @@ class UpdateContext:
 @dataclass(frozen=True)
 class ExtendedDataSpec:
     name: str
-    api_fn: object
+    api_name: str
     fields: str
     columns: tuple[str, ...]
     required: bool = False
@@ -93,7 +92,7 @@ _RUNTIME_BINDING_NAMES = (
     "_joblib_parallel", "_log", "_NAME_MAPS", "_normalize_etf_basic_df", "_parse_tokens",
     "_resolve_ts_tokens", "_warm_symbol_meta", "API_MAX_CONCURRENCY", "CHECK_MISSING_GAPS",
     "DB_POOLS", "ETF_BASIC_FIELDS", "get_db_name", "get_effective_start_date", "get_open_trade_dates",
-    "MISSING_SCAN_MAX_DAYS", "preflight_mysql_for_symbol_types", "prepare_bar_df", "pro", "PRO_BAR_ADJ",
+    "MISSING_SCAN_MAX_DAYS", "preflight_mysql_for_symbol_types", "prepare_bar_df", "PRO_BAR_ADJ",
     "read_empty_daily_dates", "read_existing_trade_dates", "run_step", "safe_table_name", "tqdm",
     "TRADE_CAL_EXCHANGE", "ts_call", "ts_call_range", "TS_MAX_ROWS_EXT", "write_df_to_mysql",
     "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PWD", "MYSQL_CHARSET", "MYSQL_STOCK_DB",
@@ -221,7 +220,7 @@ def chunk_iter(seq, size: int):
 
 def get_stock_list():
     df = ts_call(
-        pro.stock_basic,
+        "stock_basic",
         exchange='',
         list_status='L',
         fields='ts_code,symbol,name,area,industry,list_date',
@@ -236,7 +235,7 @@ def get_stock_list():
 
 def get_etf_list():
     df = _normalize_etf_basic_df(
-        ts_call(pro.etf_basic, list_status='L', fields=ETF_BASIC_FIELDS)
+        ts_call("etf_basic", list_status='L', fields=ETF_BASIC_FIELDS)
     )
     if df is None or df.empty:
         return []
@@ -247,7 +246,7 @@ def get_etf_list():
 
 
 def get_index_list():
-    df = ts_call(pro.index_basic, fields='ts_code,name')
+    df = ts_call("index_basic", fields='ts_code,name')
     if df is None or df.empty:
         return []
     _apply_symbol_meta('index', df, mark_warm=True)
@@ -467,7 +466,7 @@ def _stock_extended_specs() -> list[ExtendedDataSpec]:
     return [
         ExtendedDataSpec(
             "daily_basic",
-            pro.daily_basic,
+            "daily_basic",
             basic_fields,
             ('ts_code', 'trade_date',
              'turnover_rate', 'turnover_rate_f', 'volume_ratio',
@@ -476,7 +475,7 @@ def _stock_extended_specs() -> list[ExtendedDataSpec]:
         ),
         ExtendedDataSpec(
             "moneyflow",
-            pro.moneyflow,
+            "moneyflow",
             mf_fields,
             ('ts_code', 'trade_date',
              'buy_sm_vol', 'buy_sm_amount', 'sell_sm_vol', 'sell_sm_amount',
@@ -487,33 +486,33 @@ def _stock_extended_specs() -> list[ExtendedDataSpec]:
         ),
         ExtendedDataSpec(
             "adj_factor",
-            pro.adj_factor,
+            "adj_factor",
             'trade_date,adj_factor',
             ('ts_code', 'trade_date', 'adj_factor'),
         ),
         ExtendedDataSpec(
             "stk_limit",
-            pro.stk_limit,
+            "stk_limit",
             'trade_date,up_limit,down_limit',
             ('ts_code', 'trade_date', 'up_limit', 'down_limit'),
         ),
         ExtendedDataSpec(
             "suspend_d",
-            pro.suspend_d,
+            "suspend_d",
             'trade_date,suspend_timing,suspend_type',
             ('ts_code', 'trade_date', 'suspend_timing', 'suspend_type'),
             fail_on_empty=False,
         ),
         ExtendedDataSpec(
             "margin_detail",
-            pro.margin_detail,
+            "margin_detail",
             'trade_date,rzye,rqye,rzmre,rqyl,rzche,rqchl,rqmcl,rzrqye',
             ('ts_code', 'trade_date', 'rzye', 'rqye', 'rzmre', 'rqyl', 'rzche', 'rqchl', 'rqmcl', 'rzrqye'),
             fail_on_empty=False,
         ),
         ExtendedDataSpec(
             "bak_daily",
-            pro.bak_daily,
+            "bak_daily",
             bak_fields,
             ('ts_code', 'trade_date',
              'pct_change', 'vol_ratio', 'turn_over', 'swing', 'selling', 'buying',
@@ -528,7 +527,7 @@ def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame,
                                   spec: ExtendedDataSpec) -> int:
     df_api = normalize_trade_date_df(
         ts_call_range(
-            spec.api_fn,
+            spec.api_name,
             ts_code=ctx.symbol_code,
             start_date=ctx.start_date,
             end_date=ctx.end_date,
@@ -877,7 +876,7 @@ def normalize_trade_date_df(dfx: pd.DataFrame) -> pd.DataFrame:
 def get_suspended_trade_dates(symbol_code: str, start_date: str, end_date: str) -> set[dt.date]:
     df_suspend = normalize_trade_date_df(
         ts_call_range(
-            pro.suspend_d,
+            "suspend_d",
             ts_code=symbol_code,
             start_date=start_date,
             end_date=end_date,

@@ -83,21 +83,13 @@ def set_last_task_kind(kind: str, *, task_lease: TaskLease | None = None) -> Non
     target.update_metadata(task_kind=str(kind))
 
 
-def start_maintenance_task(*, total: int) -> TaskLease | Any | None:
-    """Start maintenance work and return the task-bound progress writer."""
-    start_task = getattr(MAINTENANCE_PROGRESS, "start_task", None)
-    if callable(start_task):
-        return start_task(total=total)
-    if MAINTENANCE_PROGRESS.start(total=total):
-        return MAINTENANCE_PROGRESS
-    return None
+def start_maintenance_task(*, total: int) -> TaskLease | None:
+    return MAINTENANCE_PROGRESS.start_task(total=total)
 
 
-def checkpoint_task(task_lease: TaskLease | Any) -> None:
+def checkpoint_task(task_lease: TaskLease) -> None:
     """Stop a worker before it starts more work after lease loss."""
-    checkpoint = getattr(task_lease, "checkpoint", None)
-    if callable(checkpoint):
-        checkpoint()
+    task_lease.checkpoint()
 
 
 def get_maintenance_progress() -> dict[str, Any]:

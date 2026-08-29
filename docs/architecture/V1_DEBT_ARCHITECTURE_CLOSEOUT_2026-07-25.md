@@ -11,7 +11,7 @@ Last verified: 2026-07-26
 `v1-debt-architecture-closeout-2026-07-25` 的完整 annotation 中。该 tag 必须满足：
 
 - tag target 是报告 `identity.git.commit` 与 `identity_end.git.commit` 对应的同一 full SHA；
-- annotation 是 `profile=full`、通过 `validate_full_gate_report.py` 校验的完整 portable schema-v2
+- annotation 是 `profile=full`、`gate_set=all`、通过 `validate_full_gate_report.py` 校验的完整 portable schema-v2
   JSON 报告，不是摘要或可变路径引用；
 - 报告的起止 identity 均 clean、`identity_stable=true`，并包含 Web build 与 TopN 证据；
 - annotation 使用 Python 摘要 token、`gate-tmp://` 和 `repo://`，递归扫描不得包含宿主绝对路径；

@@ -8,48 +8,33 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
-from uuid import uuid4
 from typing import Any
 
 try:
-    from coverage_grouping import coverage_sources_from_manifest
+    from quality_gate_plan import build_gate_commands
     from quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from quality_gate_output import summarize_command_output as summarize_command_output
     from quality_gate_runtime import (
-        GateCommand,
+        GateCommand as GateCommand,
         collect_run_identity,
         identity_collection_ok,
         json_out_preflight_error,
         portable_command,
     )
 except ModuleNotFoundError:
-    from tools.coverage_grouping import coverage_sources_from_manifest
+    from tools.quality_gate_plan import build_gate_commands
     from tools.quality_gate_output import ANSI_ESCAPE_RE, summarize_gate_step
     from tools.quality_gate_output import summarize_command_output as summarize_command_output
     from tools.quality_gate_runtime import (
-        GateCommand,
+        GateCommand as GateCommand,
         collect_run_identity,
         identity_collection_ok,
         json_out_preflight_error,
         portable_command,
     )
 
+
 ROOT = Path(__file__).resolve().parents[1]
-ACTIVE_LINT_PATHS = (
-    "app",
-    "backtest",
-    "config",
-    "core",
-    "data",
-    "runtime_lifecycle",
-    "strategies",
-    "strategy_library",
-    "tests",
-    "tests_support",
-    "tools",
-    "trading",
-    "web",
-)
 
 
 def _utc_now() -> str:
@@ -68,233 +53,11 @@ def _emit_process_output(stdout: str, stderr: str) -> None:
         print(safe_value, end="" if safe_value.endswith("\n") else "\n")
 
 
-def build_gate_commands(
-    *,
-    profile: str,
-    skip_perf: bool = False,
-    skip_hotpath: bool = False,
-    include_topn_slice: bool = False,
-    include_web_build: bool = False,
-) -> list[GateCommand]:
-    gate_tmp_root = ROOT / "_pytest_tmp" / "full_quality_gate" / uuid4().hex
-    coverage_root = gate_tmp_root / "coverage"
-    coverage_data = coverage_root / ".coverage"
-    coverage_json = coverage_root / "coverage.json"
-    grouped_coverage_json = coverage_root / "grouped-coverage.json"
-    python_dependency_json = gate_tmp_root / "python-dependency-audit.json"
-    frontend_dependency_json = gate_tmp_root / "frontend-dependency-audit.json"
-    topn_json = gate_tmp_root / "topn-slice.json"
-    commands = [
-        GateCommand("full_release_audit", (sys.executable, "tools/audit_full_release.py")),
-        GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
-        GateCommand(
-            "python_dependency_audit",
-            (
-                sys.executable,
-                "tools/audit_python_dependencies.py",
-                "--json-out",
-                str(python_dependency_json),
-            ),
-        ),
-        GateCommand(
-            "syntax_check",
-            (
-                sys.executable,
-                "tools/syntax_check.py",
-                "app",
-                "backtest",
-                "config",
-                "core",
-                "data",
-                "runtime_lifecycle",
-                "strategies",
-                "strategy_library",
-                "tools",
-                "trading",
-                "web",
-            ),
-        ),
-        GateCommand(
-            "boundary_tests",
-            (
-                sys.executable,
-                "-m",
-                "pytest",
-                "tests/test_import_boundaries.py",
-                "tests/test_runtime_import_footprint.py",
-                "tests/test_layer_ownership_boundaries.py",
-                "tests/test_panel_native_contracts.py",
-                "tests/test_retired_panel_paths.py",
-                "tests/test_runtime_artifact_boundaries.py",
-                "tests/test_artifact_generation.py",
-                "tests/test_run_protocol_artifacts.py",
-                "tests/test_documentation_contracts.py",
-                "-q",
-            ),
-        ),
-        GateCommand(
-            "workspace_contract_tests",
-            (
-                sys.executable,
-                "-m",
-                "pytest",
-                "tests/test_basic.py",
-                "tests/test_offline_smoke.py",
-                "web/tests/test_strategy_description_contract.py",
-                "-q",
-            ),
-        ),
-        GateCommand(
-            "research_trust_tests",
-            (
-                sys.executable,
-                "tools/run_curated_regression.py",
-                "--group",
-                "research_trust",
-            ),
-        ),
-        GateCommand(
-            "llm_authoring_gate",
-            (
-                sys.executable,
-                "tools/llm_authoring_gate.py",
-                "--skip-offline-smoke",
-            ),
-        ),
-        GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", *ACTIVE_LINT_PATHS)),
-        GateCommand("offline_smoke", (sys.executable, "tests/test_offline_smoke.py")),
-        GateCommand(
-            "strategy_static",
-            (
-                sys.executable,
-                "tools/strategy_static_check.py",
-                "strategies/templates/template.py",
-                "strategy_library/builtin/offline_smoke.py",
-            ),
-        ),
-        GateCommand(
-            "data_quality_audit",
-            (sys.executable, "tools/data_quality_audit.py", "--target", "offline-smoke", "--sample-size", "200"),
-        ),
-        GateCommand("maintainability_audit", (sys.executable, "tools/audit_maintainability.py")),
-        GateCommand("complexity_audit", (sys.executable, "tools/audit_complexity.py")),
-    ]
-    performance_commands: list[GateCommand] = []
-    if not skip_perf:
-        repeat_args = ("--repeat-runs", "3") if profile in {"ci", "full"} else ()
-        performance_commands.append(
-            GateCommand(
-                "perf_smoke",
-                (sys.executable, "tools/perf_smoke.py", *repeat_args),
-                env={
-                    "PERF_SMOKE_TMP_ROOT": str(gate_tmp_root / "perf_tmp"),
-                    "PERF_SMOKE_OUTPUT_ROOT": str(gate_tmp_root / "perf_smoke"),
-                },
-            )
-        )
-    if not skip_hotpath:
-        performance_commands.append(GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py")))
-    commands[3:3] = performance_commands
-    if profile == "quick":
-        commands.append(
-            GateCommand(
-                "web_backend_regressions",
-                (sys.executable, "-m", "pytest", "web/tests", "-q"),
-            )
-        )
-    if profile in {"ci", "full"}:
-        coverage_args = tuple(f"--cov={source}" for source in coverage_sources_from_manifest())
-        commands.extend(
-            [
-                GateCommand(
-                    "full_v1_tests",
-                    (
-                        sys.executable,
-                        "-m",
-                        "pytest",
-                        "tests",
-                        "web/tests",
-                        "-q",
-                        "--cov-config=config/coverage-v1.ini",
-                        *coverage_args,
-                        "--cov-report=term:skip-covered",
-                        f"--cov-report=json:{coverage_json}",
-                        "--cov-fail-under=75",
-                    ),
-                    env={"COVERAGE_FILE": str(coverage_data)},
-                ),
-                GateCommand(
-                    "grouped_coverage_audit",
-                    (
-                        sys.executable,
-                        "tools/audit_grouped_coverage.py",
-                        "--manifest",
-                        "config/coverage-groups-v1.json",
-                        "--coverage-json",
-                        str(coverage_json),
-                        "--json-out",
-                        str(grouped_coverage_json),
-                    ),
-                ),
-                GateCommand(
-                    "v1_progressive_type_check",
-                    (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-progressive.ini"),
-                ),
-                GateCommand(
-                    "v1_contract_type_check",
-                    (sys.executable, "-m", "mypy", "--config-file", "mypy-v1-contracts.ini"),
-                ),
-            ]
-        )
-    if include_topn_slice:
-        commands.append(
-            GateCommand(
-                "topn_slice",
-                (
-                    sys.executable,
-                    "tools/check_topn_slice.py",
-                    "--date",
-                    "2025-05-16",
-                    "--top",
-                    "10",
-                    "--json-out",
-                    str(topn_json),
-                ),
-            )
-        )
-    if include_web_build:
-        npm_executable = "npm.cmd" if os.name == "nt" else "npm"
-        frontend_cwd = "web/frontend"
-        commands.extend(
-            (
-                GateCommand(
-                    "web_frontend_dependency_audit",
-                    (
-                        sys.executable,
-                        "tools/audit_frontend_dependencies.py",
-                        "--json-out",
-                        str(frontend_dependency_json),
-                    ),
-                ),
-                GateCommand("web_frontend_unit_tests", (npm_executable, "run", "test:unit"), cwd=frontend_cwd),
-                GateCommand(
-                    "web_frontend_all_source_coverage",
-                    (npm_executable, "run", "test:coverage:all"),
-                    cwd=frontend_cwd,
-                ),
-                GateCommand("web_frontend_build", (npm_executable, "run", "build"), cwd=frontend_cwd),
-                GateCommand("web_frontend_bundle_audit", (sys.executable, "tools/audit_frontend_bundle.py")),
-            )
-        )
-    return commands
-
-
 def run_full_quality_gate(
     *,
     profile: str,
+    gate_set: str = "required",
     dry_run: bool = False,
-    skip_perf: bool = False,
-    skip_hotpath: bool = False,
     include_topn_slice: bool = False,
     include_web_build: bool = False,
 ) -> dict[str, Any]:
@@ -303,8 +66,7 @@ def run_full_quality_gate(
     identity = collect_run_identity()
     commands = build_gate_commands(
         profile=profile,
-        skip_perf=skip_perf,
-        skip_hotpath=skip_hotpath,
+        gate_set=gate_set,
         include_topn_slice=include_topn_slice,
         include_web_build=include_web_build,
     )
@@ -358,6 +120,7 @@ def run_full_quality_gate(
             "ok": effective_ok,
             "status": effective_status,
             "profile": profile,
+            "gate_set": gate_set,
             "started_at": gate_started_at,
             "finished_at": _utc_now(),
             "duration_sec": round(perf_counter() - gate_started, 6),
@@ -371,17 +134,13 @@ def run_full_quality_gate(
         return payload
 
     if not identity_collection_ok(identity):
-        return finish(
-            ok=False,
-            status="failed",
-            failed_step="worktree_stability",
-        )
+        return finish(ok=False, status="failed", failed_step="worktree_stability")
     python_identity = identity.get("python")
     python_token = str(python_identity.get("executable") or "") if isinstance(python_identity, dict) else ""
 
     for spec in commands:
         cwd = ROOT / spec.cwd if spec.cwd else ROOT
-        print(f"[full-gate] {spec.name}: {spec.display}")
+        print(f"[{gate_set}-gate] {spec.name}: {spec.display}")
         if dry_run:
             results.append(
                 {
@@ -394,8 +153,7 @@ def run_full_quality_gate(
             )
             continue
         env = os.environ.copy()
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONUTF8"] = "1"
+        env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         if spec.env:
             env.update(spec.env)
         coverage_file = str(env.get("COVERAGE_FILE") or "").strip()
@@ -415,17 +173,18 @@ def run_full_quality_gate(
                 check=False,
             )
         except OSError as exc:
-            item = {
-                "name": spec.name,
-                "command": portable_command(spec.command, python_token=python_token),
-                "cwd": spec.cwd or ".",
-                "returncode": None,
-                "ok": False,
-                "started_at": step_started_at,
-                "duration_sec": round(perf_counter() - step_started, 6),
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-            results.append(item)
+            results.append(
+                {
+                    "name": spec.name,
+                    "command": portable_command(spec.command, python_token=python_token),
+                    "cwd": spec.cwd or ".",
+                    "returncode": None,
+                    "ok": False,
+                    "started_at": step_started_at,
+                    "duration_sec": round(perf_counter() - step_started, 6),
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
             if spec.required:
                 return finish(ok=False, status="failed", failed_step=spec.name)
             continue
@@ -460,16 +219,19 @@ def run_full_quality_gate(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run full workspace release and functionality gates.")
+    parser = argparse.ArgumentParser(description="Run required or additional workspace quality gates.")
     parser.add_argument("--profile", choices=("quick", "ci", "full"), default="quick")
+    parser.add_argument("--gate-set", choices=("required", "additional", "all"), default="required")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--skip-perf", action="store_true")
-    parser.add_argument("--skip-hotpath", action="store_true")
     parser.add_argument("--include-topn-slice", action="store_true")
     parser.add_argument("--include-web-build", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
 
+    if args.include_topn_slice and args.gate_set == "required":
+        parser.error("--include-topn-slice requires --gate-set additional or all")
+    if args.include_web_build and args.gate_set == "additional":
+        parser.error("--include-web-build requires --gate-set required or all")
     if args.json_out is not None:
         preflight_error = json_out_preflight_error(args.json_out)
         if preflight_error:
@@ -478,15 +240,17 @@ def main(argv: list[str] | None = None) -> int:
 
     payload = run_full_quality_gate(
         profile=args.profile,
+        gate_set=args.gate_set,
         dry_run=args.dry_run,
-        skip_perf=args.skip_perf,
-        skip_hotpath=args.skip_hotpath,
         include_topn_slice=args.include_topn_slice,
         include_web_build=args.include_web_build,
     )
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+        args.json_out.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
     print(json.dumps({"ok": payload["ok"], "status": payload["status"]}, ensure_ascii=True, sort_keys=True))
     return 0 if payload["ok"] else 1
 

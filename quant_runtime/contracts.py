@@ -223,15 +223,6 @@ class RunContract:
     def identity_hash(self) -> str:
         return stable_hash(self.to_dict())
 
-    @property
-    def factor_config_hash(self) -> str:
-        """Compatibility spelling for consumers that call it a factor hash."""
-        return self.config_canonical_hash
-
-    @property
-    def config_hash(self) -> str:
-        return self.config_canonical_hash
-
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any]) -> "RunContract":
         if not isinstance(payload, Mapping):

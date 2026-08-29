@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, Play, Search, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fetchLibraryCatalog } from '../../api/library'
+import { fetchLibraryCatalog } from '../../api/strategies'
 import type { LibraryCatalogResponse, StrategyLibraryItem } from '../../types/library'
 import {
   analyzeEvaluationComparability,

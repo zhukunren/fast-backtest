@@ -1,4 +1,4 @@
-"""Candidate typed task API blueprint."""
+"""Typed research-task status and cancellation routes."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -10,9 +10,7 @@ from .task_coordinator import ResearchTaskCoordinator, TaskNotFoundError
 
 DYNAMIC_API_PREFIXES = (
     "/api/strategies",
-    "/api/library",
-    "/api/backtest",
-    "/api/compare",
+    "/api/strategy-runs",
     "/api/factors",
     "/api/factor-runs",
     "/api/tasks",

@@ -346,11 +346,13 @@ Web 的主产品面仍是策略库：
 
 - 前端主信息架构为策略首页、回测详情、策略对比和受限维护台。
 - 策略研究 API 的 canonical namespace 是 `/api/strategies`，enhanced compare 使用
-  `/api/strategies/compare/enhanced`；`/api/library` 仅保留后端兼容路由，前端生产代码不再依赖旧前缀。
+  `/api/strategies/compare/enhanced`。旧 `/api/library*` 与 `/api/compare/enhanced` 已退役并返回 404。
+- 策略回测通过 `POST /api/strategy-runs` 提交，响应返回不可变 task id；状态只能通过
+  `GET /api/strategy-runs/<task_id>` 查询。旧全局 `/api/backtest/run` 和 `/api/backtest/status` 已退役。
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
 - 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
-- `/compare?names=a,b` 是主前端路由，展示 2-4 个策略的净值、超额、热力图、相关性和核心指标。
+- `/strategies/compare?names=a,b` 是主前端路由，展示 2-4 个策略的净值、超额、热力图、相关性和核心指标。
 - 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
@@ -360,7 +362,7 @@ Web 的主产品面仍是策略库：
 删除会先移入 `web/data/admin/deleted_strategies/`。静态筛查不是沙箱，上传代码必须来自可信管理员，
 运行时拥有 Web 服务进程的文件、网络和凭据权限；`WEB_ADMIN_TOKEN` 等价于代码执行凭据。维护面不
 提供通用命令或任意文件 API。未配置 `WEB_ADMIN_TOKEN` 时管理 API 只接受 loopback 绑定、调用方与请求 Host；本机
-反向代理若对外服务也必须配置 token。策略 config、cache、日志、run-event、回测启动与状态都使用同一
+反向代理若对外服务也必须配置 token。策略 config、cache、日志、run-event、回测提交与 task 状态都使用同一
 鉴权并返回 `no-store`。远程调用必须通过
 `X-Web-Admin-Token` 提供已配置 token。
 
@@ -487,11 +489,16 @@ python tools/verify_changed.py --execute
 `verify_changed.py` 读取 `config/change-impact.json`，合并 staged、工作树和可选 `--base` 差异，输出
 定向测试、专项 gate、权威文档和 required CI 计划。默认只规划，不启动重型命令；`--execute` 只运行可
 自动化的本地 gate，策略目标回测等手工项会明确列出。未映射路径 fail closed，要求本地
-`python tools/full_quality_gate.py --profile quick`。
+`python tools/full_quality_gate.py --profile quick --gate-set required`。
 
-完整 `full_quality_gate`、覆盖率、类型和前端全量测试默认由 `.github/workflows/full-ci.yml` 在每次 push/PR
-运行。发布候选仍必须使用同 SHA 的 `full` profile、必要的 TopN 和 release/D4 协议；CI full gate 不是
-本地规划器的替代品。
+`full_quality_gate` 有两个显式集合：`required` 固定包含产品正确性、全量产品测试、覆盖率、类型和前端
+发布检查，由 `.github/workflows/full-ci.yml` 在每次 push/PR 运行；`additional` 固定包含 canonical
+perf/hotpath 与带 `external_evidence` marker 的论文、D4、迁移和外部验证合同，只由定时/手工工作流运行。
+发布候选必须使用同 SHA 的 `full --gate-set all`、必要的 TopN 和 release/D4 协议；本地规划器不能替代 CI。
+
+pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
+`WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
+`tests_support.temporary_env` 显式声明所需值。会话结束后宿主环境原样恢复。
 
 常用专项命令仍可直接调用：
 
@@ -551,16 +558,23 @@ python tools/audit_python_dependencies.py --json-out output/tools/python_depende
 python -m mypy --config-file mypy-v1-progressive.ini
 python -m mypy --config-file mypy-v1-contracts.ini
 $fullGateSha = git rev-parse HEAD
-python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
-python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
+python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-gate-set required --expected-commit $fullGateSha --require-web-build
 ```
 
-需要把固定 `2025-05-16` TopN 纳入同 SHA 本地证据时，两端开关必须成对启用：
+additional 诊断/外部证据可独立运行：
+
+```powershell
+python tools/full_quality_gate.py --profile ci --gate-set additional
+```
+
+需要把固定 `2025-05-16` TopN 与 required Web 构建纳入同 SHA 本地证据时，使用 `all`，执行端和
+校验端开关必须成对启用：
 
 ```powershell
 $fullGateSha = git rev-parse HEAD
-python tools/full_quality_gate.py --profile ci --include-web-build --include-topn-slice --json-out "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json"
-python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools/full_quality_gate.py --profile ci --gate-set all --include-web-build --include-topn-slice --json-out "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-gate-set all --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
 TopN 输入来自本地运行时数据，因此只属于 offline engineering smoke；它不替代真实数据 A/B、

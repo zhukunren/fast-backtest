@@ -94,14 +94,14 @@ users. The worktree must be clean and the fixed TopN input must be available:
 python tools\audit_full_release.py
 $fullGateSha = git rev-parse HEAD
 $fullGateReport = "output/tools/full_quality_gate/full-$fullGateSha.json"
-python tools\full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
-python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools\full_quality_gate.py --profile full --gate-set all --include-web-build --include-topn-slice --json-out $fullGateReport
+python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-gate-set all --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
 For a faster CI or pre-commit check:
 
 ```powershell
-python tools\full_quality_gate.py --profile quick --skip-perf --skip-hotpath
+python tools\full_quality_gate.py --profile quick --gate-set required
 ```
 
 See also:

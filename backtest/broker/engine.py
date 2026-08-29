@@ -7,7 +7,13 @@ from typing import Dict, Literal, Optional
 
 from .order import Order, Fill, Position
 from ..costs import cost_from_config, is_cost_enabled, get_tc
-from trading.lot_rules import buy_qty_step, normalize_buy_qty, normalize_sell_qty
+from trading.lot_rules import normalize_sell_qty
+from .buy_execution import (
+    BuyOrderDecision,
+    PreparedBuy,
+    normalize_buy_request,
+    prepare_buy_execution,
+)
 from .engine_primitives import (
     execution_price as _execution_price,
     finite_positive_price as _finite_positive_price,
@@ -24,68 +30,6 @@ class BrokerConfig:
     allow_partial_fill: bool = True
     cash_buffer_pct: float = 0.0
     max_positions: int = 0
-
-
-def _buy_cost_breakdown(
-    cost_cfg: object,
-    *,
-    qty: int,
-    exec_price: float,
-) -> tuple[float, float, float, float]:
-    notional = float(qty) * float(exec_price)
-    if notional <= 0:
-        return 0.0, 0.0, 0.0, 0.0
-    if not is_cost_enabled(cost_cfg):
-        return notional, 0.0, 0.0, 0.0
-    breakdown = cost_from_config(
-        cost_cfg,
-        side="buy",
-        notional=notional,
-        slippage_cost=0.0,
-    )
-    return (
-        notional,
-        float(breakdown.commission),
-        float(breakdown.stamp_tax),
-        float(breakdown.total),
-    )
-
-
-def _max_affordable_buy_qty(
-    *,
-    cash: float,
-    qty_limit: int,
-    lot_size: int,
-    exec_price: float,
-    cost_cfg: object,
-    stock_code: str | None = None,
-) -> tuple[int, float, float, float, float]:
-    qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
-    if cash <= 0 or qty_limit <= 0 or exec_price <= 0:
-        return 0, 0.0, 0.0, 0.0, 0.0
-
-    best_qty = 0
-    best_tuple = (0.0, 0.0, 0.0, 0.0)
-    left = 1
-    step = buy_qty_step(stock_code, lot_size=lot_size)
-    right = qty_limit // step
-    while left <= right:
-        mid = (left + right) // 2
-        qty = normalize_buy_qty(stock_code, mid * step, lot_size=lot_size)
-        notional, commission, stamp_tax, total_cost = _buy_cost_breakdown(
-            cost_cfg,
-            qty=qty,
-            exec_price=exec_price,
-        )
-        needed = float(math.fsum([notional, total_cost]))
-        if needed <= cash:
-            best_qty = qty
-            best_tuple = (notional, commission, stamp_tax, total_cost)
-            left = mid + 1
-        else:
-            right = mid - 1
-
-    return (best_qty, *best_tuple)
 
 
 @dataclass
@@ -197,126 +141,56 @@ class SimpleBroker:
         price: float,
         qty: int,
     ) -> Optional[Fill]:
-        raw_price = _finite_positive_price(price)
-        if raw_price is None:
-            return None
-
-        if qty <= 0:
-            self._record_order(
-                Order(
-                    order_id=self._next_order_id(),
-                    trade_date=trade_date,
-                    stock_code=stock_code,
-                    side="buy",
-                    qty=0,
-                    price=raw_price,
-                    status="skipped",
-                    reason="qty<=0",
-                )
-            )
-            return None
-
-        lot = max(int(self.cfg.lot_size or 1), 1)
-        qty = normalize_buy_qty(stock_code, qty, lot_size=lot)
-        if qty <= 0:
-            self._record_order(
-                Order(
-                    order_id=self._next_order_id(),
-                    trade_date=trade_date,
-                    stock_code=stock_code,
-                    side="buy",
-                    qty=0,
-                    price=raw_price,
-                    status="skipped",
-                    reason="below_lot_size",
-                )
-            )
-            return None
-
-        max_positions = int(getattr(self.cfg, "max_positions", 0) or 0)
-        if max_positions > 0 and stock_code not in self.positions and len(self.positions) >= max_positions:
-            self._record_order(
-                Order(
-                    order_id=self._next_order_id(),
-                    trade_date=trade_date,
-                    stock_code=stock_code,
-                    side="buy",
-                    qty=qty,
-                    price=raw_price,
-                    status="rejected",
-                    reason="max_positions",
-                )
-            )
-            return None
-
-        tc = get_tc(self.cost_cfg)
-        slippage_bps = getattr(tc, "slippage_bps", None) if is_cost_enabled(self.cost_cfg) else 0.0
-        exec_price = _execution_price(raw_price, side="buy", slippage_bps=slippage_bps)
-        notional = float(qty) * float(exec_price)
-        slippage_cost = max(exec_price - raw_price, 0.0) * qty
-
-        if not math.isfinite(notional) or notional <= 0:
-            self._record_order(
-                Order(
-                    order_id=self._next_order_id(),
-                    trade_date=trade_date,
-                    stock_code=stock_code,
-                    side="buy",
-                    qty=0,
-                    price=float(exec_price),
-                    status="rejected",
-                    reason="notional<=0",
-                )
-            )
-            return None
-
-        notional, commission, stamp_tax, total_cost = _buy_cost_breakdown(
-            self.cost_cfg,
+        request = normalize_buy_request(
+            cfg=self.cfg,
+            stock_code=stock_code,
+            price=price,
             qty=qty,
-            exec_price=exec_price,
+            has_position=stock_code in self.positions,
+            position_count=len(self.positions),
+        )
+        if request is None:
+            return None
+        if isinstance(request, BuyOrderDecision):
+            self._record_buy_decision(trade_date, stock_code, request)
+            return None
+        prepared = prepare_buy_execution(
+            request,
+            cash=float(self.cash),
+            cost_cfg=self.cost_cfg,
+            allow_partial_fill=bool(self.cfg.allow_partial_fill),
+            stock_code=stock_code,
+        )
+        if isinstance(prepared, BuyOrderDecision):
+            self._record_buy_decision(trade_date, stock_code, prepared)
+            return None
+        return self._commit_buy(trade_date, stock_code, prepared)
+
+    def _record_buy_decision(
+        self,
+        trade_date: str,
+        stock_code: str,
+        decision: BuyOrderDecision,
+    ) -> None:
+        self._record_order(
+            Order(
+                order_id=self._next_order_id(),
+                trade_date=trade_date,
+                stock_code=stock_code,
+                side="buy",
+                qty=decision.qty,
+                price=decision.price,
+                status=decision.status,
+                reason=decision.reason,
+            )
         )
 
-        needed = float(math.fsum([notional, float(total_cost)]))
-        if needed > self.cash:
-            if not self.cfg.allow_partial_fill:
-                self._record_order(
-                    Order(
-                        order_id=self._next_order_id(),
-                        trade_date=trade_date,
-                        stock_code=stock_code,
-                        side="buy",
-                        qty=qty,
-                        price=float(exec_price),
-                        status="rejected",
-                        reason="insufficient_cash",
-                    )
-                )
-                return None
-            qty, notional, commission, stamp_tax, total_cost = _max_affordable_buy_qty(
-                cash=float(self.cash),
-                qty_limit=qty,
-                lot_size=lot,
-                exec_price=float(exec_price),
-                cost_cfg=self.cost_cfg,
-                stock_code=stock_code,
-            )
-            if qty <= 0:
-                self._record_order(
-                    Order(
-                        order_id=self._next_order_id(),
-                        trade_date=trade_date,
-                        stock_code=stock_code,
-                        side="buy",
-                        qty=0,
-                        price=float(exec_price),
-                        status="rejected",
-                        reason="insufficient_cash",
-                    )
-                )
-                return None
-            slippage_cost = max(exec_price - raw_price, 0.0) * qty
-            needed = float(math.fsum([notional, float(total_cost)]))
-
+    def _commit_buy(
+        self,
+        trade_date: str,
+        stock_code: str,
+        prepared: PreparedBuy,
+    ) -> Fill:
         order_id = self._next_order_id()
         self._record_order(
             Order(
@@ -324,23 +198,29 @@ class SimpleBroker:
                 trade_date=trade_date,
                 stock_code=stock_code,
                 side="buy",
-                qty=qty,
-                price=float(exec_price),
+                qty=prepared.qty,
+                price=prepared.exec_price,
                 status="filled",
             )
         )
-        self.cash = float(math.fsum([float(self.cash), -float(needed)]))
+        self.cash = float(math.fsum([float(self.cash), -prepared.cash_required]))
 
         pos = self.positions.get(stock_code)
         if pos is None:
-            pos = Position(stock_code=stock_code, qty=0, avg_cost=0.0, last_price=float(exec_price))
+            pos = Position(
+                stock_code=stock_code,
+                qty=0,
+                avg_cost=0.0,
+                last_price=prepared.exec_price,
+            )
             self.positions[stock_code] = pos
-        new_qty = pos.qty + qty
-        if new_qty > 0:
-            weighted_cost = math.fsum([float(pos.avg_cost) * float(pos.qty), float(exec_price) * float(qty)])
-            pos.avg_cost = float(weighted_cost / float(new_qty))
+        new_qty = pos.qty + prepared.qty
+        weighted_cost = math.fsum(
+            [float(pos.avg_cost) * float(pos.qty), prepared.exec_price * float(prepared.qty)]
+        )
+        pos.avg_cost = float(weighted_cost / float(new_qty))
         pos.qty = new_qty
-        pos.last_price = float(exec_price)
+        pos.last_price = prepared.exec_price
         pos.last_date = trade_date
 
         fill = Fill(
@@ -348,13 +228,13 @@ class SimpleBroker:
             trade_date=trade_date,
             stock_code=stock_code,
             side="buy",
-            qty=qty,
-            price=float(exec_price),
-            commission=float(commission),
-            stamp_tax=float(stamp_tax),
-            slippage_cost=float(slippage_cost),
-            total_cost=float(total_cost),
-            cash_delta=-float(needed),
+            qty=prepared.qty,
+            price=prepared.exec_price,
+            commission=prepared.commission,
+            stamp_tax=prepared.stamp_tax,
+            slippage_cost=prepared.slippage_cost,
+            total_cost=prepared.total_cost,
+            cash_delta=-prepared.cash_required,
         )
         self._record_fill(fill)
         return fill

@@ -77,18 +77,19 @@ def test_shared_progress_is_visible_across_coordinator_instances(tmp_path: Path)
     owner = _state(path, "backtest")
     observer = _state(path, "backtest")
 
-    assert owner.start(total=2, task_id="shared-task") is True
-    owner.set_current("demo")
-    owner.append_result({"name": "demo", "status": "completed"})
+    owner_lease = owner.start_task(total=2, task_id="shared-task")
+    assert owner_lease is not None
+    owner_lease.set_current("demo")
+    owner_lease.append_result({"name": "demo", "status": "completed"})
 
     snapshot = observer.snapshot(deep=True)
     assert snapshot["running"] is True
     assert snapshot["task_id"] == "shared-task"
     assert snapshot["current"] == "demo"
     assert snapshot["completed"] == 1
-    assert observer.start(total=1) is False
+    assert observer.start_task(total=1) is None
 
-    owner.finish()
+    owner_lease.finish()
     assert observer.snapshot()["running"] is False
 
 
@@ -142,8 +143,8 @@ def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path)
             "    state_key=state_key.name, current_key='current',",
             "    include_error=True, include_task_metadata=True, heartbeat_sec=1.0,",
             ")",
-            "started = state.start(total=1, task_id=f'{state_key.name}-task')",
-            "print(json.dumps({'started': started, 'state_key': state_key.name}))",
+            "lease = state.start_task(total=1, task_id=f'{state_key.name}-task')",
+            "print(json.dumps({'started': lease is not None, 'state_key': state_key.name}))",
         ]
     )
     root = Path(__file__).resolve().parents[1]
@@ -177,8 +178,9 @@ def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path)
 def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) -> None:
     path = tmp_path / "task-state.sqlite3"
     owner = _state(path, "backtest")
-    assert owner.start(total=1, task_id="cross-process-task") is True
-    owner.set_current("strategy_library.generated.demo")
+    owner_lease = owner.start_task(total=1, task_id="cross-process-task")
+    assert owner_lease is not None
+    owner_lease.set_current("strategy_library.generated.demo")
 
     script = "\n".join(
         [
@@ -202,7 +204,7 @@ def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) 
         check=False,
     )
 
-    owner.finish()
+    owner_lease.finish()
     assert completed.returncode == 0, completed.stderr
     payload = json.loads(completed.stdout)
     assert payload["running"] is True
@@ -224,20 +226,22 @@ def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path) -
         lease_timeout_sec=0.2,
         heartbeat_sec=0.01,
     )
-    assert stale_owner.start(total=1, task_id="stale-task") is True
+    stale_lease = stale_owner.start_task(total=1, task_id="stale-task")
+    assert stale_lease is not None
     time.sleep(0.25)
 
-    assert replacement.start(total=1, task_id="replacement-task") is True
+    replacement_lease = replacement.start_task(total=1, task_id="replacement-task")
+    assert replacement_lease is not None
     expired = _state(path, "backtest", lease_timeout_sec=0.2).snapshot()
     assert expired["running"] is False
     assert expired["cancelled"] is False
     assert expired["failed"] is True
     assert expired["error"] == "task owner lease expired"
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
-        stale_owner.set_current("must-not-overwrite")
+        stale_lease.set_current("must-not-overwrite")
 
     stale_owner.reset()
-    replacement.finish()
+    replacement_lease.finish()
 
 
 def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
@@ -254,17 +258,19 @@ def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path) -> None:
         lease_timeout_sec=0.2,
         heartbeat_sec=0.01,
     )
-    assert stale_owner.start(total=1, task_id="stale-task") is True
+    stale_lease = stale_owner.start_task(total=1, task_id="stale-task")
+    assert stale_lease is not None
     time.sleep(0.25)
-    assert replacement.start(total=1, task_id="replacement-task") is True
+    replacement_lease = replacement.start_task(total=1, task_id="replacement-task")
+    assert replacement_lease is not None
 
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
-        stale_owner.reset()
+        stale_lease.reset()
 
     active = replacement.snapshot()
     assert active["running"] is True
     assert active["task_id"] == "replacement-task"
-    replacement.finish()
+    replacement_lease.finish()
 
 
 @pytest.mark.parametrize("action", ("finish", "cancel", "reset"))

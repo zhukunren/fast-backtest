@@ -15,6 +15,7 @@ import pytest
 
 from tests_support.pytest_contract_probes import (
     CONCURRENT_TEMP_PROBE,
+    ENVIRONMENT_ISOLATION_PROBE,
     FAILED_CLOSE_PROBE,
     TEMP_PROBE,
 )
@@ -124,6 +125,33 @@ def _run_temp_probe(
     assert isinstance(payload, dict)
     assert set(payload) == {"basetemp", "tmp_path"}
     assert all(isinstance(value, str) for value in payload.values())
+    return payload
+
+
+def _run_environment_probe(probe_file: Path, output_path: Path) -> dict[str, object]:
+    completed = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", str(probe_file)],
+        cwd=str(ROOT),
+        env=_subprocess_env(
+            PORTFOLIO_ENGINE="broker",
+            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+            WEB_ADMIN_TOKEN="inherited-secret",
+            WEB_TASK_STATE_DB=str(output_path.parent / "inherited.sqlite3"),
+            WP02_TEMP_PROBE_OUT=str(output_path),
+        ),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert completed.returncode == 0, (
+        f"pytest environment probe failed with exit code {completed.returncode}\n"
+        f"stdout:\n{completed.stdout}\n"
+        f"stderr:\n{completed.stderr}"
+    )
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    assert isinstance(payload, dict)
     return payload
 
 
@@ -268,6 +296,24 @@ def test_explicit_basetemp_is_respected(
     Path(payload["tmp_path"]).relative_to(explicit_basetemp.resolve())
     assert set(_top_level_temp_names("run_")) - before_runs == set()
     assert set(_top_level_marker_names()) - before_markers == set()
+
+
+@pytest.mark.integration
+def test_pytest_clears_inherited_product_environment_before_test_imports(
+    tmp_path: Path,
+    repository_probe_file: Path,
+) -> None:
+    repository_probe_file.write_text(ENVIRONMENT_ISOLATION_PROBE, encoding="utf-8")
+    payload = _run_environment_probe(
+        repository_probe_file,
+        tmp_path / "environment-isolation.json",
+    )
+
+    assert payload["portfolio_engine"] is None
+    assert payload["web_admin_token"] is None
+    basetemp = Path(str(payload["basetemp"]))
+    task_state = Path(str(payload["task_state"]))
+    assert task_state == basetemp / "web_task_state.sqlite3"
 
 
 @pytest.mark.integration

@@ -48,7 +48,7 @@ $env:VITE_DEV_PROXY_TARGET='http://127.0.0.1:5000'
 $env:WEB_VUE_DEV_SERVER='http://127.0.0.1:5173'
 ```
 
-此时访问 Flask 的 `/`、`/strategy/<name>` 时，会直接注入 Vite 开发入口。
+此时访问 Flask 的 `/`、`/strategies/<name>` 时，会直接注入 Vite 开发入口。
 
 ## 验证与构建
 

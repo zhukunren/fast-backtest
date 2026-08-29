@@ -194,40 +194,11 @@ class SharedProgressState:
             f"task ownership lost for {self._state_key}:{lease.task_id}"
         )
 
-    def _ownership_lost_without_expiry(self, lease: TaskLease) -> TaskOwnershipError:
-        self._stop_heartbeat(lease)
-        self._clear_thread_lease(lease)
-        return TaskOwnershipError(
-            f"task ownership lost for {self._state_key}:{lease.task_id}"
-        )
-
-    def _lease_matches_current_record(self, lease: TaskLease) -> bool:
-        connection = self._store._connect()
-        try:
-            row = connection.execute(
-                "SELECT owner_token, task_id, payload_json FROM web_task_state WHERE state_key = ?",
-                (self._state_key,),
-            ).fetchone()
-        finally:
-            connection.close()
-        if row is None:
-            return False
-        payload = self._store._row_payload(row)
-        return (
-            bool(payload.get("running"))
-            and str(row["owner_token"]) == lease._owner_token
-            and str(row["task_id"]) == lease.task_id
-        )
-
     def _mutate_lease(
         self,
         lease: TaskLease,
         transform: Callable[[dict[str, Any]], None],
     ) -> dict[str, Any]:
-        # ``SQLiteTaskStore.mutate`` may expire an unrelated replacement while
-        # checking a stale lease. Reject that lease before invoking store logic.
-        if not self._lease_matches_current_record(lease):
-            raise self._ownership_lost_without_expiry(lease)
         payload = self._store.mutate(
             state_key=self._state_key,
             owner_token=lease._owner_token,
@@ -339,14 +310,6 @@ class SharedProgressState:
             return None
         self._start_heartbeat(lease)
         return lease
-
-    def start(self, *, total: int, task_id: str | None = None) -> bool:
-        """Compatibility entry point for synchronous, same-thread callers."""
-        lease = self.start_task(total=total, task_id=task_id)
-        if lease is None:
-            return False
-        self._bind_thread_lease(lease)
-        return True
 
     def set_current(self, current: str) -> None:
         self._require_thread_lease().set_current(current)

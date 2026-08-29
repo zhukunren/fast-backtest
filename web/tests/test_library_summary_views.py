@@ -187,12 +187,12 @@ def test_trade_and_holdings_summary_have_explicit_routes(monkeypatch) -> None:
     monkeypatch.setattr(server, "get_library_daily_holdings_summary", summary_holdings_loader)
 
     with server.app.test_client() as client:
-        full_trade_response = client.get("/api/library/demo/trades/records")
-        summary_trade_path_response = client.get("/api/library/demo/trades/summary")
-        full_holdings_response = client.get("/api/library/demo/holdings/history")
-        summary_holdings_path_response = client.get("/api/library/demo/holdings/summary")
-        legacy_trade_response = client.get("/api/library/demo/trades")
-        legacy_holdings_response = client.get("/api/library/demo/holdings")
+        full_trade_response = client.get("/api/strategies/demo/trades/records")
+        summary_trade_path_response = client.get("/api/strategies/demo/trades/summary")
+        full_holdings_response = client.get("/api/strategies/demo/holdings/history")
+        summary_holdings_path_response = client.get("/api/strategies/demo/holdings/summary")
+        legacy_trade_response = client.get("/api/strategies/demo/trades")
+        legacy_holdings_response = client.get("/api/strategies/demo/holdings")
 
     assert full_trade_response.get_json() == full_trades
     assert summary_trade_path_response.get_json() == summary_trades

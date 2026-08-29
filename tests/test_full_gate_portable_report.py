@@ -65,6 +65,7 @@ def _valid_report() -> dict:
         "ok": True,
         "status": "completed",
         "profile": "ci",
+        "gate_set": "required",
         "identity": {"git": dict(git_identity), "python": dict(python_identity)},
         "identity_end": {"git": dict(git_identity), "python": dict(python_identity)},
         "identity_stable": True,

@@ -47,7 +47,7 @@ def _check_web_app(*, require_frontend: bool) -> None:
     from web.server import app
 
     client = app.test_client()
-    library = client.get("/api/library")
+    library = client.get("/api/strategies")
     if library.status_code != 200:
         raise RuntimeError(f"Web library endpoint returned HTTP {library.status_code}")
     catalog = library.get_json(silent=True)
@@ -59,7 +59,7 @@ def _check_web_app(*, require_frontend: bool) -> None:
         raise RuntimeError("Web library exposed an unexpected release strategy")
     if item.get("description_status") != "verified":
         raise RuntimeError("Web release strategy description is not source-verified")
-    health = client.get("/api/library/health")
+    health = client.get("/api/strategies/health")
     if health.status_code != 200:
         raise RuntimeError(f"Web health endpoint returned HTTP {health.status_code}")
     frontend = client.get("/")

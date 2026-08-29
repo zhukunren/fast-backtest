@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-25
+Last verified: 2026-08-29
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -36,31 +36,11 @@ Last verified: 2026-08-25
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
   稳定 panel identity、immutable snapshot/current、分层 hash 校验、OHLCV 审计策略、Web 可配置线程、
   同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
-- `docs/architecture/UNIFIED_FACTOR_RESEARCH_RUNTIME_BREAKING_REFACTOR_PLAN_2026-08-25.md` -
-  `PROPOSED_NOT_IMPLEMENTED` 的统一因子研究运行时破坏性重构计划；S1-S7 合同、作者工具、因子只读
-  catalog/detail/compare、Web 双工作区和 server.py 入口已落地，因子 config schema/RunContract identity
-  已接入只读链路；27 个 Web owner 的 S8 typed runtime 迁移已完成，S9 engine-level `DecisionBatch`
-  correctness/mini audit 已提供受限验证入口，但因子评价执行接线、原子切换和正式性能验收仍未完成。
-- `docs/architecture/S8_DECISION_PROGRAM_MIGRATION_BOUNDARY_2026-08-25.md` - S8 策略 DecisionProgram
-  迁移边界和完整 digest 等价证据清单；`tools/strategy_migration_digest.py` 只提供离线四阶段快照
-  冻结/比较，默认 inventory 只覆盖 `scope=web_strategy_library` 的 27 个 Web strategy owner；根策略和
-  其他执行模式不属于本轮范围。`strategy_migration_web_pair.py` 单独验证 retired root 到 Web
-  canonical source 的真实 paired digest，`strategy_migration_web_runtime_pair.py` 验证 typed runtime
-  的逐 owner exact digest；S9 engine-level `DecisionBatch` audit 单独使用
-  `tools/benchmark_v1_panel_native.py correctness` / `mini-performance`。本轮 P1/P4 correctness exact
-  一致，但 mini no-regression 未通过；正式性能 A/B 仍不属于本轮完成项。
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
   外部进程/容器隔离等剩余风险。
-- `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` - `PARTIALLY_IMPLEMENTED` 的四周
-  V1 改进计划；记录 token-free 分发切片、独立 Web 策略所有权、迁移等价性与 sidecar 完整性门槛，
-  以及仍待执行的首次用户测试和 required CI。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
   `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
   门禁已落地，原冻结 panel 当前不能从 Git 恢复，独立 clean-worktree 正式配对 A/B 仍待完成。
-- `docs/architecture/PANEL_HYBRID_EXECUTION_IMPLEMENTATION_PLAN_2026-08-05.md` - `ABANDONED` 的混合执行
-  历史方案，仅记录被否决的逐股多进程和兼容路径设计。
-- `docs/architecture/V1_UNIFIED_BREAKING_CUTOVER_PLAN_2026-07-28.md` - 已以 `DONE` 关闭的初始短工期
-  代码计划，仅保留历史范围与预算，不描述当前执行合同，也不作为后续改进入口。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证
@@ -73,8 +53,10 @@ python tools/verify_changed.py --execute
 python tools/benchmark_v1_panel_native.py verify-inputs
 ```
 
-完整 `full_quality_gate`、覆盖率、类型和前端构建默认由 `.github/workflows/full-ci.yml` 在 push/PR 中运行；
-发布候选的 `full` / TopN / D4 协议仍按 `docs/handbook.md` 执行。
+`.github/workflows/full-ci.yml` 在 push/PR 中只运行产品 `required` gate（全量产品测试、覆盖率、类型和
+前端构建）。性能/hotpath 与论文、D4、外部验证合同由
+`.github/workflows/additional-quality-gates.yml` 的定时/手工 `additional` gate 承担；发布候选的
+`full --gate-set all` / TopN / D4 协议仍按 `docs/handbook.md` 执行。
 
 curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取股票池与执行日历，默认位置是
 `panel.path` 所在目录（单文件取父目录，分区目录取目录自身）。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 可覆盖整个本地数据目录，
@@ -119,7 +101,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `docs/validation/external_validation.md` - 未来外部行情、全引擎配对、券商对账与资源报告的严格状态协议。
 - `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引；目录内已实施
   proposal 仅作历史记录，并显式指向当前合同。
-- `docs/strategy_field_dictionary.md` - V1 日线策略字段、单位、加载声明、`fields` 查询和保留列口径。
+- `docs/strategy_field_dictionary.md` - V1 日线策略字段、单位、加载声明、canonical
+  `MYSQL_DAILY_FIELDS` 覆盖、`fields` 查询和保留列口径。
 - `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义，公共源码发布合同见 `docs/full/public_release.md`。
 - `tools/export_full_repo.py` - 只从 Git 已跟踪文件导出 V1 完整功能公共候选，不改写内部历史。
 - `tools/audit_full_public_surface.py` / `tools/smoke_full_public_repo.py` - 完整公共候选的卫生审计和离线/Web smoke。

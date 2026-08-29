@@ -24,16 +24,17 @@ switch commits while the gate is running.
 
 ```powershell
 python tools\audit_full_release.py
-python tools\full_quality_gate.py --profile full --include-web-build --include-topn-slice --json-out $fullGateReport
+python tools\full_quality_gate.py --profile full --gate-set all --include-web-build --include-topn-slice --json-out $fullGateReport
 ```
 
-The full profile must retain both required options. `--include-web-build` runs
+The full profile must use `--gate-set all` and retain both options. The required
+set owns product correctness, coverage, type checks, and Web publication; the
+additional set owns canonical performance/hotpath and external-evidence
+contracts. `--include-web-build` runs
 the frontend tests, both coverage gates, type check, production build, and
 bundle audit. `--include-topn-slice` verifies the resolved source and records
 the fixed TopN result plus a portable `repo://` input reference, input SHA256,
-size, row count, and preview. Performance and
-hotpath gates are mandatory; `--skip-perf` and `--skip-hotpath` invalidate a
-formal candidate.
+size, row count, and preview. There are no performance skip flags.
 
 Use a commit-specific JSON path as shown above. Do not promote a mutable
 `latest.json` or console transcript.
@@ -41,7 +42,7 @@ Use a commit-specific JSON path as shown above. Do not promote a mutable
 ## Validate Evidence
 
 ```powershell
-python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools\validate_full_gate_report.py $fullGateReport --expected-profile full --expected-gate-set all --expected-commit $fullGateSha --require-web-build --require-topn-slice
 git rev-parse HEAD
 git status --short
 ```
@@ -71,7 +72,8 @@ Faster profiles are useful before committing, but cannot become release
 evidence:
 
 ```powershell
-python tools\full_quality_gate.py --profile ci --skip-hotpath
+python tools\full_quality_gate.py --profile quick --gate-set required
+python tools\full_quality_gate.py --profile ci --gate-set additional
 ```
 
 ## Additional Real-Data Evidence

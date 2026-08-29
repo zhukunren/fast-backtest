@@ -19,7 +19,7 @@ import {
   fetchLibraryTradeSummary,
   libraryExportUrl,
   libraryReportUrl,
-} from './library'
+} from './strategies'
 import { fetchLogFiles, fetchLogTail, sendClientLog } from './logs'
 
 vi.mock('./http')
@@ -107,15 +107,15 @@ describe('API endpoint adapters', () => {
   })
 
   it('uses the shared transports for backtest and client-log mutations', () => {
-    fetchBacktestStatus()
-    expect(getJsonMock).toHaveBeenCalledWith('/api/backtest/status', undefined, true)
+    fetchBacktestStatus('task/1')
+    expect(getJsonMock).toHaveBeenCalledWith('/api/strategy-runs/task%2F1', undefined, true)
 
     const runPayload = {
       names: ['alpha'],
       date_overrides: { alpha: { start_time: '2025-01-01', end_time: '2025-01-31' } },
     }
     startBacktestRun(runPayload)
-    expect(postJsonMock).toHaveBeenCalledWith('/api/backtest/run', runPayload, true)
+    expect(postJsonMock).toHaveBeenCalledWith('/api/strategy-runs', runPayload, true)
 
     const logPayload = { level: 'warn', event: 'render', message: 'slow chart' }
     sendClientLog(logPayload)

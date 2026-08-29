@@ -154,21 +154,6 @@ def _resolve_calendar_runtime(
     return exchange or str(configured_exchange or ""), path, resolved_cfg
 
 
-def _resolve_tushare_runtime(
-    *,
-    cfg=None,
-    exchange: str = "",
-    config_loader: ConfigLoader | None = None,
-) -> tuple[str, str]:
-    """Compatibility alias returning the local calendar path instead of a token."""
-    exchange_val, path, _ = _resolve_calendar_runtime(
-        cfg=cfg,
-        exchange=exchange,
-        config_loader=config_loader,
-    )
-    return exchange_val, str(path)
-
-
 def _parse_calendar_dates(values: pd.Series, *, path: Path) -> pd.Series:
     raw = values.astype(str).str.strip()
     compact_mask = raw.str.fullmatch(r"\d{8}")

@@ -10,10 +10,15 @@ const libraryApi = vi.hoisted(() => ({
 
 const backtestApi = vi.hoisted(() => ({
   fetchBacktestStatus: vi.fn(),
+  loadTrackedStrategyRunId: vi.fn(() => window.sessionStorage.getItem('jshs.strategyRunTaskId') || ''),
   startBacktestRun: vi.fn(),
+  storeTrackedStrategyRunId: vi.fn((taskId: string) => {
+    if (taskId) window.sessionStorage.setItem('jshs.strategyRunTaskId', taskId)
+    else window.sessionStorage.removeItem('jshs.strategyRunTaskId')
+  }),
 }))
 
-vi.mock('../../api/library', () => libraryApi)
+vi.mock('../../api/strategies', () => libraryApi)
 vi.mock('../../api/backtest', () => backtestApi)
 
 const catalog: LibraryCatalogResponse = {
@@ -183,8 +188,10 @@ describe('StrategyLibraryPage catalog workflow', () => {
   })
 
   it('disables every run command while a server-side task is active', async () => {
+    window.sessionStorage.setItem('jshs.strategyRunTaskId', 'task-active')
     backtestApi.fetchBacktestStatus.mockResolvedValue({
       running: true,
+      task_id: 'task-active',
       total: 3,
       completed: 1,
       current: 'alpha',
@@ -205,9 +212,9 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const submitRequest = deferred<{ ok: boolean; status: number; data: BacktestRunResponse | null }>()
     backtestApi.startBacktestRun.mockReturnValueOnce(submitRequest.promise)
     backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: false,
+        task_id: 'task-alpha',
         total: 1,
         completed: 1,
         results: [{ name: 'alpha', status: 'completed' }],
@@ -224,7 +231,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     submitRequest.resolve({
       ok: true,
       status: 202,
-      data: { progress: { running: true, total: 1, completed: 0, current: 'alpha' } },
+      data: { progress: { running: true, task_id: 'task-alpha', total: 1, completed: 0, current: 'alpha' } },
     })
     await flushPromises()
 
@@ -278,12 +285,12 @@ describe('StrategyLibraryPage catalog workflow', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 202,
-        data: { progress: { running: true, total: 1, completed: 0, current: 'beta' } },
+        data: { progress: { running: true, task_id: 'task-beta', total: 1, completed: 0, current: 'beta' } },
       })
     backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: false,
+        task_id: 'task-beta',
         total: 1,
         completed: 1,
         results: [{ name: 'beta', status: 'completed' }],
@@ -318,7 +325,6 @@ describe('StrategyLibraryPage catalog workflow', () => {
       },
     })
     backtestApi.fetchBacktestStatus
-      .mockResolvedValueOnce({ running: false })
       .mockResolvedValueOnce({
         running: true,
         task_id: 'task-1',
@@ -374,6 +380,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
   })
 
   it('does not let an older status request stop a newly submitted task', async () => {
+    window.sessionStorage.setItem('jshs.strategyRunTaskId', 'task-old')
     const initialStatus = deferred<{ running: boolean }>()
     backtestApi.fetchBacktestStatus
       .mockReturnValueOnce(initialStatus.promise)

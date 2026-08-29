@@ -13,6 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data import market_data
+from data.market_data_frames import (
+    _build_ths_index_mysql_column_candidates,
+    _build_ths_index_volume_fallback_candidates,
+    _ths_index_daily_table_candidates,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -45,7 +50,7 @@ def _fake_read_sql(query, con=None, params=None):
 
 
 def test_build_thsindex_mysql_column_candidates_preserves_order_and_volume_fallback_chain() -> None:
-    candidates = market_data._build_ths_index_mysql_column_candidates(
+    candidates = _build_ths_index_mysql_column_candidates(
         ["ths_index_code", "close", "volume", "close", "VOLUME"]
     )
 
@@ -57,7 +62,7 @@ def test_build_thsindex_mysql_column_candidates_preserves_order_and_volume_fallb
 
 
 def test_build_thsindex_volume_fallback_candidates_preserves_replace_then_drop_order() -> None:
-    assert market_data._build_ths_index_volume_fallback_candidates(
+    assert _build_ths_index_volume_fallback_candidates(
         ["trade_date", "ts_code", "close", "volume"]
     ) == [
         ["trade_date", "ts_code", "close", "vol"],
@@ -66,12 +71,12 @@ def test_build_thsindex_volume_fallback_candidates_preserves_replace_then_drop_o
 
 
 def test_build_thsindex_mysql_column_candidates_returns_single_none_for_full_row_reads() -> None:
-    assert market_data._build_ths_index_mysql_column_candidates(None) == [None]
+    assert _build_ths_index_mysql_column_candidates(None) == [None]
 
 
 def test_thsindex_daily_table_candidates_preserve_primary_then_underscore_fallback() -> None:
-    assert market_data._ths_index_daily_table_candidates("883300.TI") == ["883300.TI", "883300_TI"]
-    assert market_data._ths_index_daily_table_candidates("883300_TI") == ["883300_TI"]
+    assert _ths_index_daily_table_candidates("883300.TI") == ["883300.TI", "883300_TI"]
+    assert _ths_index_daily_table_candidates("883300_TI") == ["883300_TI"]
 
 
 def test_read_thsindex_mysql_retries_underscore_table_after_primary_table_missing() -> None:

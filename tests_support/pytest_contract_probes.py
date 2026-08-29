@@ -18,6 +18,27 @@ def test_report_pytest_temp_paths(request, tmp_path):
     )
 """
 
+ENVIRONMENT_ISOLATION_PROBE = """\
+import json
+import os
+from pathlib import Path
+
+
+def test_report_isolated_environment(request):
+    basetemp = Path(request.config.option.basetemp).resolve()
+    task_state = Path(os.environ["WEB_TASK_STATE_DB"]).resolve()
+    payload = {
+        "portfolio_engine": os.environ.get("PORTFOLIO_ENGINE"),
+        "web_admin_token": os.environ.get("WEB_ADMIN_TOKEN"),
+        "task_state": str(task_state),
+        "basetemp": str(basetemp),
+    }
+    Path(os.environ["WP02_TEMP_PROBE_OUT"]).write_text(
+        json.dumps(payload),
+        encoding="utf-8",
+    )
+"""
+
 CONCURRENT_TEMP_PROBE = """\
 import json
 import os

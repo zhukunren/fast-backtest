@@ -6,7 +6,7 @@ from __future__ import annotations
 import configparser
 import os
 
-from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
+from .loader_utils import pick_bool, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, DiagnosticsConfig, MysqlConfig, TushareConfig
 
 
@@ -108,10 +108,13 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
         ),
         driver=_pick_section_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql"),
         daily_fields=split_csv_items(
-            pick_env_aliases(
-                "MYSQL_DAILY_FIELDS",
-                "DAILY_FIELDS",
-                fallback=parser.get("mysql", "daily_fields", fallback=""),
+            _pick_section_text(
+                parser,
+                "mysql",
+                "daily_fields",
+                env="MYSQL_DAILY_FIELDS",
+                fallback="",
+                default="",
             )
         ),
         allow_local_auth_fallback=_pick_section_bool(

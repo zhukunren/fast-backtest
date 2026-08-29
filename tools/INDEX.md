@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-08-25
 
-本页覆盖 133 个 Python 文件：84 个可直接执行入口和 49 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
+本页覆盖 134 个 Python 文件：84 个可直接执行入口和 50 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -26,7 +26,7 @@ Last verified: 2026-08-25
 | 审计数据质量 | [`data_quality_audit.py`](data_quality_audit.py) | local source、manifest、PIT 等检查 |
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
 | 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和 token-free 本地价格链门禁 |
-| 运行完整交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 发布级综合编排 |
+| 运行 required/additional 交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 显式 gate-set 综合编排 |
 | 运行候选因子门禁 | [`factor_research_gate.py`](factor_research_gate.py) | 因子 runtime 专项测试、作者入口和 token-free benchmark |
 | 冻结/比较 S8 Web owner 矩阵 | [`strategy_migration_matrix.py`](strategy_migration_matrix.py) | 默认 27 个 Web owner；scope、per-owner identity、覆盖和离线矩阵比较 |
 | 生成 S8 identity map 模板 | [`strategy_migration_identity_map.py`](strategy_migration_identity_map.py) | 生成空的逐 owner 合同骨架，不产生证据 |
@@ -98,7 +98,7 @@ Last verified: 2026-08-25
 | [`audit_grouped_coverage.py`](audit_grouped_coverage.py) | 门禁 | 按 manifest 分组审计语句和分支覆盖率 |
 | [`audit_maintainability.py`](audit_maintainability.py) | 门禁 | 检查活动 Python 文件体积债务 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
-| [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 编排 V1、Web、覆盖率、审计、性能和前端检查 |
+| [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 门禁 | 固定 Codex 策略生产能力回归 |
 | [`retired_panel_path_gate.py`](retired_panel_path_gate.py) | 门禁 | 拒绝已退役的逐股 panel 兼容路径回流 |
@@ -172,6 +172,7 @@ Last verified: 2026-08-25
 | [`panel_build_sources.py`](panel_build_sources.py) | panel 构建数据源和分区读取 |
 | [`panel_build_stats.py`](panel_build_stats.py) | panel 构建统计与质量摘要 |
 | [`panel_online_io.py`](panel_online_io.py) | online panel 更新的 I/O 支持 |
+| [`quality_gate_plan.py`](quality_gate_plan.py) | full-gate required/additional/all 步骤清单与选择规则 |
 | [`quality_gate_output.py`](quality_gate_output.py) | full-gate portable 输出实现 |
 | [`quality_gate_runtime.py`](quality_gate_runtime.py) | full-gate 运行时与步骤执行实现 |
 | [`summary_table_schema.py`](summary_table_schema.py) | summary table schema 与字段规范 |

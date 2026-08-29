@@ -32,6 +32,7 @@ validator = _load_tool("validate_full_gate_report")
 
 
 def _valid_report(*, require_topn_slice: bool = False) -> dict:
+    gate_set = "all" if require_topn_slice else "required"
     git_identity = {
         "collection_ok": True,
         "commit": EXPECTED_COMMIT,
@@ -49,6 +50,7 @@ def _valid_report(*, require_topn_slice: bool = False) -> dict:
     }
     required_specs = validator.required_step_specs(
         profile="ci",
+        gate_set=gate_set,
         require_web_build=True,
         require_topn_slice=require_topn_slice,
     )
@@ -92,6 +94,7 @@ def _valid_report(*, require_topn_slice: bool = False) -> dict:
         "ok": True,
         "status": "completed",
         "profile": "ci",
+        "gate_set": gate_set,
         "identity": {"git": dict(git_identity), "python": dict(python_identity)},
         "identity_end": {"git": dict(git_identity), "python": dict(python_identity)},
         "identity_stable": True,
@@ -107,6 +110,7 @@ def _validate(report: dict, *, require_topn_slice: bool = False) -> dict:
     return validator.validate_full_gate_report(
         report,
         expected_profile="ci",
+        expected_gate_set="all" if require_topn_slice else "required",
         expected_commit=EXPECTED_COMMIT,
         require_web_build=True,
         require_topn_slice=require_topn_slice,
@@ -408,6 +412,8 @@ def test_validate_full_gate_report_cli_accepts_required_topn_slice(tmp_path: Pat
             str(report_path),
             "--expected-profile",
             "ci",
+            "--expected-gate-set",
+            "all",
             "--expected-commit",
             EXPECTED_COMMIT,
             "--require-web-build",
@@ -430,6 +436,8 @@ def test_validate_full_gate_report_cli_rejects_missing_required_topn_slice(
             str(report_path),
             "--expected-profile",
             "ci",
+            "--expected-gate-set",
+            "all",
             "--expected-commit",
             EXPECTED_COMMIT,
             "--require-web-build",

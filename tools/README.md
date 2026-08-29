@@ -51,8 +51,14 @@ python tools/verify_changed.py --execute
 - `tools/audit_python_dependencies.py`：用 `pip-audit` 审计精确 CI 依赖闭包，并按零漏洞策略 fail closed。
 - `tools/audit_frontend_bundle.py`：读取 Vite manifest，拒绝超过 500 KB 或缺失的生产 JavaScript chunk。
 - `tools/audit_frontend_dependencies.py`：对完整及生产前端依赖树执行结构化 `npm audit`，并按机器可读策略拒绝新增漏洞。
-- `tools/full_quality_gate.py`：完整工作区发布/交付门禁，串起全量 V1/Web、覆盖率、类型、审计、性能和前端检查，并输出 Git 绑定的 portable schema-v2 报告；Python 由可执行文件 SHA256/大小绑定，临时路径使用 `gate-tmp://`。运行前后仓库身份不一致时硬失败。启用 TopN 后，父进程还会读取结构化产物并独立复算输入 SHA256，再写入 `repo://` 引用。
-- `tools/validate_full_gate_report.py`：校验 full-gate 报告的 profile、full Git SHA、起止 clean identity，以及 canonical step 顺序、命令语义、cwd 和严格整数返回码；拒绝 dirty、失败、不完整、包含宿主绝对路径及 `latest.json` 报告成为发布证据。`--require-topn-slice` 还要求报告绑定目标日期/TopN、`repo://` 输入引用、输入 SHA256、行数和 preview。
+- `tools/full_quality_gate.py`：显式编排 `required`（产品正确性/coverage/type/Web 发布）和 `additional`
+  （canonical perf/hotpath/外部证据）集合，并输出 Git 绑定的 portable schema-v2 报告；报告同时绑定
+  `gate_set`，不存在 skip-perf/hotpath 组合。Python 由可执行文件 SHA256/大小绑定，临时路径使用
+  `gate-tmp://`。启用 TopN 后父进程独立复算输入 SHA256 并写入 `repo://` 引用。
+- `tools/validate_full_gate_report.py`：校验 full-gate 报告的 profile、gate set、full Git SHA、起止 clean
+  identity，以及 canonical step 顺序、命令语义、cwd 和严格整数返回码；拒绝 dirty、失败、不完整、集合
+  混用、宿主绝对路径及 `latest.json`。`--require-topn-slice` 还要求目标日期/TopN、`repo://` 输入引用、
+  输入 SHA256、行数和 preview。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
@@ -99,10 +105,11 @@ python tools/audit_full_release.py
 python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python tools/audit_frontend_dependencies.py --json-out output/tools/frontend_dependency_audit.json
-python tools/full_quality_gate.py --profile quick --skip-perf --skip-hotpath
+python tools/full_quality_gate.py --profile quick --gate-set required
 $fullGateSha = git rev-parse HEAD
-python tools/full_quality_gate.py --profile ci --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
-python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build
+python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-gate-set required --expected-commit $fullGateSha --require-web-build
+python tools/full_quality_gate.py --profile ci --gate-set additional
 python tools/run_curated_regression.py --group unit
 python tools/run_curated_regression.py --group integration
 python tools/run_curated_regression.py --group e2e
@@ -115,8 +122,8 @@ python tools/llm_authoring_gate.py
 
 ```powershell
 $fullGateSha = git rev-parse HEAD
-python tools/full_quality_gate.py --profile ci --include-web-build --include-topn-slice --json-out "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json"
-python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-commit $fullGateSha --require-web-build --require-topn-slice
+python tools/full_quality_gate.py --profile ci --gate-set all --include-web-build --include-topn-slice --json-out "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json"
+python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-topn-$fullGateSha.json" --expected-profile ci --expected-gate-set all --expected-commit $fullGateSha --require-web-build --require-topn-slice
 ```
 
 ## 本地存储与清理

@@ -86,7 +86,7 @@ From the repository root, `--include-web-build` makes the full quality gate run
 both required coverage steps before the build and then audit the bundle:
 
 ```powershell
-python tools\full_quality_gate.py --profile ci --include-web-build
+python tools\full_quality_gate.py --profile ci --gate-set required --include-web-build
 ```
 
 Run `python tools/audit_frontend_dependencies.py` from the repository root to

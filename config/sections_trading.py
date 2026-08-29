@@ -60,15 +60,6 @@ def _pick_section_text(
     return pick_text(parser, section, option, env=env, fallback=fallback, default=fallback, lower=lower)
 
 
-def _portfolio_signal_allocation_section(
-    parser: configparser.ConfigParser,
-    option: str,
-) -> str:
-    if parser.has_option(_PORTFOLIO_SIGNAL_ALLOCATION_SECTION, option):
-        return _PORTFOLIO_SIGNAL_ALLOCATION_SECTION
-    return _PORTFOLIO_SECTION
-
-
 def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCostConfig:
     return TransactionCostConfig(
         enable=_pick_section_bool(parser, "transaction_cost", "enable", env="TC_ENABLE", fallback="0", default=False),
@@ -143,7 +134,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         slot_assignment_mode=_pick_section_text(
             parser,
-            _portfolio_signal_allocation_section(parser, "slot_assignment_mode"),
+            _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,
             "slot_assignment_mode",
             env="PORTFOLIO_SLOT_ASSIGNMENT_MODE",
             fallback="fixed",
@@ -151,7 +142,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         enable_group_diversify=_pick_section_bool(
             parser,
-            _portfolio_signal_allocation_section(parser, "enable_group_diversify"),
+            _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,
             "enable_group_diversify",
             env="PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
             fallback="0",
@@ -159,14 +150,14 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         diversify_group_by=_pick_section_text(
             parser,
-            _portfolio_signal_allocation_section(parser, "diversify_group_by"),
+            _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,
             "diversify_group_by",
             env="PORTFOLIO_DIVERSIFY_GROUP_BY",
             fallback="none",
         ),
         max_per_group_per_day=_pick_section_int(
             parser,
-            _portfolio_signal_allocation_section(parser, "max_per_group_per_day"),
+            _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,
             "max_per_group_per_day",
             env="PORTFOLIO_MAX_PER_GROUP_PER_DAY",
             fallback="0",
@@ -174,7 +165,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         group_cap_fallback=_pick_section_text(
             parser,
-            _portfolio_signal_allocation_section(parser, "group_cap_fallback"),
+            _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,
             "group_cap_fallback",
             env="PORTFOLIO_GROUP_CAP_FALLBACK",
             fallback="relax",

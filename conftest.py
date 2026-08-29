@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests_support.pytest_logging import close_file_handlers_under
+from tests_support.env import ProductEnvironmentIsolation, isolate_product_environment
 from tests_support.pytest_temp import (
     ManagedPytestRun,
     PytestTempCleanupError,
@@ -17,10 +18,15 @@ from tests_support.pytest_temp import (
 
 
 _MANAGED_RUN_ATTRIBUTE = "_repository_managed_pytest_run"
+_ENV_ISOLATION_ATTRIBUTE = "_repository_product_environment_isolation"
 
 
 def _managed_run(config) -> ManagedPytestRun | None:
     return getattr(config, _MANAGED_RUN_ATTRIBUTE, None)
+
+
+def _environment_isolation(config) -> ProductEnvironmentIsolation | None:
+    return getattr(config, _ENV_ISOLATION_ATTRIBUTE, None)
 
 
 def _configure_safe_dead_symlink_cleanup() -> None:
@@ -52,10 +58,11 @@ def _configure_safe_dead_symlink_cleanup() -> None:
 def pytest_configure(config) -> None:
     """Give each default pytest session one repository-owned temporary root."""
     _configure_safe_dead_symlink_cleanup()
+    isolation = isolate_product_environment(Path(config.rootpath))
+    setattr(config, _ENV_ISOLATION_ATTRIBUTE, isolation)
     if config.option.basetemp is not None:
-        os.environ.setdefault(
-            "WEB_TASK_STATE_DB",
-            str(Path(config.option.basetemp) / "web_task_state.sqlite3"),
+        os.environ["WEB_TASK_STATE_DB"] = str(
+            Path(config.option.basetemp) / "web_task_state.sqlite3"
         )
         return
     try:
@@ -69,9 +76,8 @@ def pytest_configure(config) -> None:
         ) from exc
     setattr(config, _MANAGED_RUN_ATTRIBUTE, managed_run)
     config.option.basetemp = str(managed_run.run_dir)
-    os.environ.setdefault(
-        "WEB_TASK_STATE_DB",
-        str(managed_run.run_dir / "web_task_state.sqlite3"),
+    os.environ["WEB_TASK_STATE_DB"] = str(
+        managed_run.run_dir / "web_task_state.sqlite3"
     )
 
 
@@ -115,13 +121,17 @@ def tmp_path(request) -> Path:
 @pytest.hookimpl(trylast=True)
 def pytest_unconfigure(config) -> None:
     managed_run = _managed_run(config)
-    if managed_run is None:
-        return
-    close_file_handlers_under(managed_run.run_dir)
     try:
-        managed_run.close(
-            warning_sink=lambda message: warnings.warn(message, pytest.PytestWarning)
-        )
-    except PytestTempCleanupError as exc:
-        warnings.warn(str(exc), pytest.PytestWarning, stacklevel=2)
-        raise pytest.UsageError(str(exc)) from exc
+        if managed_run is not None:
+            close_file_handlers_under(managed_run.run_dir)
+            try:
+                managed_run.close(
+                    warning_sink=lambda message: warnings.warn(message, pytest.PytestWarning)
+                )
+            except PytestTempCleanupError as exc:
+                warnings.warn(str(exc), pytest.PytestWarning, stacklevel=2)
+                raise pytest.UsageError(str(exc)) from exc
+    finally:
+        isolation = _environment_isolation(config)
+        if isolation is not None:
+            isolation.restore()

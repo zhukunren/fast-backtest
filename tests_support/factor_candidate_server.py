@@ -23,15 +23,10 @@ def build_candidate_app(root: Path) -> Flask:
     coordinator = ResearchTaskCoordinator(root / "tasks.sqlite3")
     app = Flask(__name__)
 
-    @app.get("/api/library")
+    @app.get("/api/strategies")
     def strategy_catalog():
         """Keep the existing strategy catalog readable in the candidate shell."""
         return jsonify(get_library_catalog_summary())
-
-    @app.get("/api/backtest/status")
-    def backtest_status():
-        """Expose an idle typed status for the read-only strategy workspace."""
-        return jsonify({"running": False, "status": "idle", "task_id": None, "results": []})
 
     app.register_blueprint(create_factor_blueprint(FactorLibrary(library_root), coordinator))
     app.register_blueprint(create_task_blueprint(coordinator))

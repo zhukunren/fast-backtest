@@ -36,11 +36,6 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
     }
 )
 
-_LIBRARY_KEY_ALIASES: dict[str, str] = {
-    "run.build_trade_segments": "run.build_topn_trade_segments_report",
-}
-
-
 def build_output_path_overrides(output_root: Path) -> dict[str, Any]:
     root = Path(output_root)
     return {
@@ -77,9 +72,8 @@ def build_library_run_overrides(
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for key, value in sorted(strat_cfg.items(), key=lambda item: item[0].casefold()):
-        mapped_key = _LIBRARY_KEY_ALIASES.get(key, key)
-        if mapped_key in _LIBRARY_OVERRIDE_KEYS:
-            overrides[mapped_key] = value
+        if key in _LIBRARY_OVERRIDE_KEYS:
+            overrides[key] = value
 
     if isinstance(date_overrides, dict):
         start_time = date_overrides.get("start_time")

@@ -9,6 +9,9 @@ from tools.strategy_migration_digest import freeze_snapshot
 from tools.strategy_migration_evidence import record_evidence
 
 
+pytestmark = pytest.mark.external_evidence
+
+
 RUN_IDENTITY = {
     "data_identity": {"dataset_id": "fixture", "panel_sha256": "1" * 64},
     "window": {"start": "2024-01-01", "end": "2024-01-05"},
