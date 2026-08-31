@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-08-25
+Last verified: 2026-08-31
 
-本页覆盖 134 个 Python 文件：84 个可直接执行入口和 50 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
+本页覆盖 141 个 Python 文件：84 个可直接执行入口和 57 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -84,7 +84,7 @@ Last verified: 2026-08-25
 | [`build_summary_table.py`](build_summary_table.py) | 入口 | 将 MySQL 单股表聚合为全市场 summary table |
 | [`data_quality_audit.py`](data_quality_audit.py) | 门禁 | 运行本地数据、manifest、PIT 等专项审计 |
 | [`manage_panel_snapshots.py`](manage_panel_snapshots.py) | 运维 | 冻结、检查并原子切换 immutable panel snapshot |
-| [`updata_data.py`](updata_data.py) | 入口 | TuShare 数据更新 CLI，文件名为保留兼容名称 |
+| [`updata_data.py`](updata_data.py) | 入口 | TuShare 数据更新 CLI，文件名为保留兼容名称；存储与缺口策略由相邻 owner 提供 |
 
 ## 回归、质量与报告校验
 
@@ -178,7 +178,11 @@ Last verified: 2026-08-25
 | [`summary_table_schema.py`](summary_table_schema.py) | summary table schema 与字段规范 |
 | [`summary_table_sources.py`](summary_table_sources.py) | summary table 数据源适配 |
 | [`summary_table_target.py`](summary_table_target.py) | summary table 目标表写入支持 |
-| [`update_data_runner.py`](update_data_runner.py) | 数据更新的唯一逐标的编排和 CLI 实现 |
+| [`update_data_client.py`](update_data_client.py) | 数据更新的 TuShare token pool、重试和区间拆分 owner |
+| [`update_data_gaps.py`](update_data_gaps.py) | 数据更新的缺口扫描、增量起点和回补确认 owner |
+| [`update_data_runner.py`](update_data_runner.py) | 数据更新的逐标的编排和 CLI 实现（不含存储与缺口 owner） |
+| [`update_data_runtime.py`](update_data_runtime.py) | 数据更新 runner 的 typed dependency/runtime container |
+| [`update_data_storage.py`](update_data_storage.py) | 数据更新的 MySQL schema、upsert、连接池和 preflight owner |
 | [`update_panel_online.py`](update_panel_online.py) | online panel 更新支持 |
 | [`verify_changed_commands.py`](verify_changed_commands.py) | `verify_changed.py` 的 gate 命令路由 |
 | [`v1_d4_probe.py`](v1_d4_probe.py) | D4 单 release 探针 |
@@ -229,6 +233,9 @@ Last verified: 2026-08-25
 | [`performance.py`](paper_experiments/performance.py) | 配对性能实验实现 |
 | [`replay.py`](paper_experiments/replay.py) | 确定性 replay 系列实现 |
 | [`synthetic.py`](paper_experiments/synthetic.py) | 论文实验合成输入生成器 |
+| [`workflow_comparison_contracts.py`](paper_experiments/workflow_comparison_contracts.py) | workflow comparison 的任务、目标和反馈合同 |
+| [`workflow_comparison_candidate.py`](paper_experiments/workflow_comparison_candidate.py) | workflow comparison 候选 worker 评估和失败记录 |
+| [`workflow_comparison_reports.py`](paper_experiments/workflow_comparison_reports.py) | workflow comparison arm/paired 结果汇总 |
 
 ## 策略作者内部模块
 

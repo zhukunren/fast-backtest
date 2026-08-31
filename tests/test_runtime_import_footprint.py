@@ -40,9 +40,13 @@ OPTIONAL_MODULES = {
     "backtest.slot_broker_risk_fills",
     "backtest.static_allocation",
 }
-# Canonical descriptor loading adds the public API, advanced contract, descriptor,
-# protocol, and runtime-requirement owners. Authoring-only tools remain lazy.
-LEGACY_RUNTIME_MODULE_BUDGET = 123
+# Canonical descriptor loading keeps authoring-only tools lazy.  The 2026-08-31
+# owner split adds panel-contract, allocation-transition, result-projection, and
+# mode-runner responsibilities to the real curve path while retiring the old
+# ledger-rejections and standalone timing modules; the resulting 125-module
+# budget is an explicit product-boundary change, not an exemption. Assessment
+# projection remains lazy and is absent from this legacy+curve footprint.
+LEGACY_RUNTIME_MODULE_BUDGET = 125
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 

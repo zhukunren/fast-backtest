@@ -33,6 +33,20 @@ FIXED_ENV_KEYS = (
     "PLOTLY_RENDERER",
     "PLOTLY_SHOW",
 )
+_APPLICATION_MODULE_PREFIXES = (
+    "app",
+    "backtest",
+    "config",
+    "core",
+    "data",
+    "factor_library",
+    "factor_runtime",
+    "quant_runtime",
+    "runtime_lifecycle",
+    "strategies",
+    "strategy_library",
+    "trading",
+)
 
 
 def _git(args: Sequence[str], *, repo_root: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -203,9 +217,15 @@ def _worker_command(
 ) -> list[str]:
     result_path = output_dir / "worker_result.json"
     marker_path = output_dir / "measurement_state.txt"
+    repo_entrypoint = Path(repo_root).resolve() / "tools" / "benchmark_v1_panel_native.py"
+    entrypoint = (
+        repo_entrypoint
+        if repo_entrypoint.is_file()
+        else Path(__file__).resolve().with_name("benchmark_v1_panel_native.py")
+    )
     command = [
         sys.executable,
-        str(Path(__file__).resolve().with_name("benchmark_v1_panel_native.py")),
+        str(entrypoint),
         "worker",
         "--repo-root",
         str(Path(repo_root).resolve()),
@@ -275,8 +295,18 @@ def _run_worker(
 
 def _worker_run(args: argparse.Namespace) -> dict[str, object]:
     repo_root = Path(args.repo_root).resolve()
-    if str(repo_root) in sys.path:
-        sys.path.remove(str(repo_root))
+    # The benchmark CLI itself is imported before the worker knows which
+    # worktree it will execute. Remove application packages imported from the
+    # harness worktree so an old baseline cannot accidentally reuse the
+    # candidate's ``core`` or ``backtest`` package from ``sys.modules``.
+    for name in tuple(sys.modules):
+        if name == "__main__" or not name:
+            continue
+        if name == "tools" or name.startswith("tools."):
+            continue
+        if any(name == prefix or name.startswith(f"{prefix}.") for prefix in _APPLICATION_MODULE_PREFIXES):
+            sys.modules.pop(name, None)
+    sys.path[:] = [entry for entry in sys.path if str(entry or "").casefold() != str(ROOT).casefold()]
     sys.path.insert(0, str(repo_root))
     spec_path = Path(args.spec).resolve()
     spec = _read_json(spec_path)

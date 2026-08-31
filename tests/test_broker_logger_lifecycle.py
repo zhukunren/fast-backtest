@@ -73,19 +73,18 @@ def test_run_broker_portfolio_preserves_success_when_owned_logger_close_fails(
 
     monkeypatch.setattr(core_logging, "close_run_logger", fail_close)
     prepared = SimpleNamespace(daily_position_snapshots=[])
-    frames = (pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
+    expected = _empty_result()
     monkeypatch.setattr(runner, "_prepare_broker_execution", lambda *args, **kwargs: prepared)
     monkeypatch.setattr(runner, "_run_broker_days", lambda value: None)
-    monkeypatch.setattr(runner, "_build_broker_frames", lambda value: frames)
     monkeypatch.setattr(
         runner,
-        "_apply_risk_overlay",
-        lambda value, df_out, fills_df: (df_out, fills_df, pd.DataFrame(), pd.DataFrame(), ()),
+        "BrokerResultProjector",
+        lambda value: SimpleNamespace(build=lambda: expected),
     )
 
     result = runner.run_broker_portfolio(**_run_kwargs(tmp_path))
 
-    assert isinstance(result, BrokerPortfolioResult)
+    assert result is expected
     assert close_calls == [owned_logger]
 
 

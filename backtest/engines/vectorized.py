@@ -7,9 +7,12 @@ from core.exceptions import DataValidationError
 
 from backtest.allocation.allocator import build_trade_segments
 from backtest.decisions import DecisionBatch
-from backtest.ledger_rejections import merge_ledger_rejections
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts
+from backtest.result import (
+    LedgerExecutionArtifacts,
+    VectorizedExecutionArtifacts,
+    merge_ledger_rejections,
+)
 
 from .contracts import EngineRequest, EngineResult, SegmentAssessmentSource
 

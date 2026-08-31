@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from backtest.slot_broker_risk_primitives import RiskDayContext, SlotShadowState
+
 
 RISK_FILL_COLUMNS = [
     "order_id",
@@ -105,4 +107,35 @@ def strategy_buy_fill(*, trade_date: str, qty: int, cash_delta: float) -> pd.Dat
                 "source": "strategy",
             }
         ]
+    )
+
+
+def primitive_day(
+    *,
+    ratio: float = 0.5,
+    positions: dict[str, dict[str, object]] | None = None,
+) -> RiskDayContext:
+    return RiskDayContext(
+        slot_id="slot_1",
+        trade_date=pd.Timestamp("2024-01-03"),
+        raw_positions=positions or {"AAA.SZ": {"qty": 100, "close": 10.0, "trade_price": 10.0}},
+        raw_ratio=1.0,
+        effective_ratio=ratio,
+        risk_state="REDUCE_50",
+        dd_state="",
+        risk_reason="净值风控",
+        note="净值风控；风控调仓",
+    )
+
+
+def primitive_state(
+    *,
+    cash: float = 1000.0,
+    qty: dict[str, int] | None = None,
+) -> SlotShadowState:
+    return SlotShadowState(
+        cash=cash,
+        initial_capital=1000.0,
+        next_order_idx=1,
+        quantities=dict(qty or {}),
     )

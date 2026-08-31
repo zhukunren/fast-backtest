@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime
 from typing import Any
 
 from config import get_config
 from web.cache_generation import WebCacheSnapshot
+from web.cache_payload_contracts import normalize_net_value_payload
 from web.library_cache import (
     _cache_current_for_config,
     _resolve_library_cache_snapshot,
@@ -55,91 +55,9 @@ def _round_curve_values(values: Any) -> list[float]:
     return rounded
 
 
-_ALIGNED_NET_VALUE_KEYS = {
-    "net_value",
-    "drawdown",
-    "utilization",
-    "benchmark_net_value",
-    "excess_net_value",
-}
-
-
-def _validate_net_value_payload(payload: Any) -> dict[str, Any] | None:
-    """Validate the current net-value artifact without repairing it."""
-    if not isinstance(payload, dict):
-        return None
-    dates = payload.get("dates")
-    raw_values = payload.get("net_value")
-    if not isinstance(dates, list) or not isinstance(raw_values, list):
-        return None
-    if not dates or len(dates) != len(raw_values):
-        return None
-
-    parsed_dates: list[datetime] = []
-    for value in dates:
-        if not isinstance(value, str):
-            return None
-        try:
-            parsed = datetime.strptime(value, "%Y-%m-%d")
-        except ValueError:
-            return None
-        parsed_dates.append(parsed)
-    if parsed_dates != sorted(set(parsed_dates)):
-        return None
-
-    values: list[float] = []
-    for value in raw_values:
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            return None
-        if not math.isfinite(number) or number <= 0:
-            return None
-        values.append(number)
-
-    validated: dict[str, Any] = dict(payload)
-    validated["dates"] = list(dates)
-    validated["net_value"] = values
-
-    row_count = len(dates)
-    for key in _ALIGNED_NET_VALUE_KEYS - {"net_value"}:
-        raw_series = payload.get(key)
-        if raw_series is None:
-            continue
-        if not isinstance(raw_series, list) or len(raw_series) != row_count:
-            return None
-        converted: list[float] = []
-        try:
-            for value in raw_series:
-                number = float(value)
-                if not math.isfinite(number):
-                    raise ValueError
-                converted.append(number)
-        except (TypeError, ValueError):
-            return None
-        validated[key] = converted
-
-    portfolios = payload.get("portfolios")
-    if isinstance(portfolios, dict):
-        normalized_portfolios: dict[str, list[float]] = {}
-        for key, raw_series in portfolios.items():
-            if not isinstance(raw_series, list) or len(raw_series) != row_count:
-                return None
-            converted: list[float] = []
-            try:
-                for value in raw_series:
-                    number = float(value)
-                    if not math.isfinite(number) or number <= 0:
-                        raise ValueError
-                    converted.append(number)
-            except (TypeError, ValueError):
-                return None
-            normalized_portfolios[str(key)] = converted
-        validated["portfolios"] = normalized_portfolios
-    elif portfolios is not None:
-        return None
-
-    return validated
+# Keep the historical private symbol for callers that patch this module in
+# Web regression tests; the contract owner is the shared payload module.
+_validate_net_value_payload = normalize_net_value_payload
 
 
 def _build_benchmark_curves(

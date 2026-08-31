@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -8,10 +10,12 @@ from backtest.result import (
     LedgerExecutionArtifacts,
     RUN_RESULT_SCHEMA_VERSION,
     compute_curve_metrics,
+    merge_ledger_rejections,
 )
 from tests_support.run_result_factory import curve_result, ledger_execution
 
 pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_curve_metrics_require_standard_sum_net_value_column() -> None:
@@ -87,3 +91,38 @@ def test_run_result_has_no_legacy_optional_container_accessors() -> None:
     assert not hasattr(result, "artifacts")
     assert not hasattr(result, "net_value_df_or_none")
     assert not hasattr(result, "portfolio_fills_df_or_none")
+
+
+def test_result_owner_merges_ledger_rejections_without_legacy_module() -> None:
+    assert not (ROOT / "backtest" / "ledger_rejections.py").exists()
+    orders = pd.DataFrame(
+        [
+            {
+                "order_id": "order_2",
+                "trade_date": "2024-01-03",
+                "status": "skipped",
+                "reason": "limit_locked",
+            },
+            {
+                "order_id": "order_1",
+                "trade_date": "2024-01-02",
+                "status": "filled",
+                "reason": "",
+            },
+        ]
+    )
+    shadow = pd.DataFrame(
+        [
+            {
+                "order_id": "order_3",
+                "trade_date": "2024-01-02",
+                "status": "rejected",
+                "reason": "risk_position_cap",
+            }
+        ]
+    )
+
+    merged = merge_ledger_rejections(orders, shadow)
+
+    assert merged["order_id"].tolist() == ["order_3", "order_2"]
+    assert merged["reason"].tolist() == ["risk_position_cap", "limit_locked"]

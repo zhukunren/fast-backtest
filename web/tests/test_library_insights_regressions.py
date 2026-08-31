@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.integration
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tests_support.library_owners import library
+from tests_support.web_cache import publish_web_cache_fixture
+from web.server import app
+
+def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+
+    def write_strategy(name: str, net_values: list[float]) -> None:
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (strategy_dir / "strategy.py").write_text("STRATEGY_META = {'top_n': 2}\n", encoding="utf-8")
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240108\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {"start_time": "20240101", "end_time": "20240108"},
+                    "extra": {"status": "completed"},
+                    "result": {"cum_return": net_values[-1] / net_values[0] - 1.0},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        dates = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+        (cache_dir / "net_value.json").write_text(
+            json.dumps(
+                {
+                    "dates": dates,
+                    "net_value": net_values,
+                    "benchmark_net_value": [1.0, 1.04, 1.02, 1.08, 1.01],
+                    "benchmark_label": "Demo Benchmark",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "trades.json").write_text(
+            json.dumps(
+                {
+                    "records": [
+                        {"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "pnl": 0.04, "side": "sell"},
+                        {"trade_date": "2024-01-05", "stock_code": "BBB.SZ", "pnl": -0.02, "side": "sell"},
+                    ],
+                    "execution_records": [
+                        {"日期": "2024-01-03", "股票代码": "AAA.SZ", "方向": "卖出", "来源": "策略"},
+                        {"日期": "2024-01-05", "股票代码": "BBB.SZ", "方向": "卖出", "来源": "风控"},
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "daily_holdings.json").write_text(
+            json.dumps(
+                {
+                    "dates": dates,
+                    "holdings_by_date": {
+                        "2024-01-03": [
+                            {
+                                "code": "AAA.SZ",
+                                "name": "Alpha",
+                                "holding_value": 2000.0,
+                                "unrealized_pnl": 120.0,
+                                "effective_position_ratio": 0.2,
+                            }
+                        ],
+                        "2024-01-05": [
+                            {
+                                "code": "BBB.SZ",
+                                "name": "Beta",
+                                "holding_value": 1500.0,
+                                "unrealized_pnl": -80.0,
+                                "effective_position_ratio": 0.15,
+                            }
+                        ],
+                    },
+                    "summary_by_date": {
+                        "2024-01-03": {"asset": 10000.0, "position_value": 2000.0},
+                        "2024-01-05": {"asset": 10000.0, "position_value": 1500.0},
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "position_changes.json").write_text(
+            json.dumps([{"trade_date": "2024-01-05", "reason": "risk"}], ensure_ascii=False),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(
+            strategy_dir,
+            flat_cache_dir=cache_dir,
+            generation_id=f"fixture-{name}",
+        )
+
+    write_strategy("demo_a", [1.0, 1.03, 1.01, 1.06, 1.04])
+    write_strategy("demo_b", [1.0, 0.99, 1.0, 1.01, 1.02])
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    market_state = library.compute_library_market_state_analysis("demo_a")
+    assert market_state is not None
+    assert market_state["states"]["trend"]
+    analysis = library.compute_library_strategy_analysis("demo_a")
+    assert analysis is not None
+    assert analysis["score"]["components"]["regime_robustness"] >= 0
+    assert analysis["market_state"]["benchmark_label"] == "Demo Benchmark"
+    review = library.compute_library_holding_trade_review("demo_a")
+    assert review is not None
+    assert review["overview"]["unique_stock_count"] == 2
+    assert review["overview"]["risk_event_count"] == 1
+    alpha_review = next(item for item in review["stocks"] if item["code"] == "AAA.SZ")
+    assert alpha_review["latest_holding_value"] is None
+    assert alpha_review["latest_unrealized_pnl"] is None
+    assert alpha_review["realized_pnl"] is None
+    assert alpha_review["realized_return_sum"] == 0.04
+    assert alpha_review["total_pnl"] is None
+    assert review["overview"]["position_change_count"] == 1
+    assert "top_trades" not in review
+    assert "daily_trades" not in review
+    assert "position_changes" not in review
+    compare = library.compute_enhanced_compare(["demo_a", "missing", "demo_b"])
+    assert compare is not None
+    assert compare["requested_names"] == ["demo_a", "missing", "demo_b"]
+    assert compare["names"] == ["demo_a", "demo_b"]
+    assert compare["omitted"] == ["missing"]
+    assert compare["errors"] == [
+        {
+            "name": "missing",
+            "code": "cache_unavailable",
+            "message": "no current cache generation is available",
+        }
+    ]
+    assert compare["evaluation_window"] == {
+        "basis": "shared_daily_returns",
+        "start_date": "2024-01-03",
+        "end_date": "2024-01-08",
+        "date_count": 4,
+    }
+    assert compare["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
+    assert len(compare["rankings"]) == 2
+
+    with app.test_client() as client:
+        response = client.get("/api/strategies/demo_a/review")
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["overview"]["unique_stock_count"] == 2
+
+        compare_response = client.get(
+            "/api/strategies/compare/enhanced?names=demo_a,missing,demo_b"
+        )
+        assert compare_response.status_code == 200
+        compare_payload = compare_response.get_json()
+        assert compare_payload["omitted"] == ["missing"]
+        assert compare_payload["errors"][0]["code"] == "cache_unavailable"
+        assert compare_payload["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
+        assert len(compare_payload["rankings"]) == 2
+
+
+def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    for name, values in (("zero", [1.0, 1.0]), ("loss", [1.0, 0.9])):
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True)
+        (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {"start_time": "20240101", "end_time": "20240103"},
+                    "extra": {"status": "completed"},
+                    "result": {
+                        "cum_return": values[-1] - 1.0,
+                        "max_drawdown": min(0.0, values[-1] - 1.0),
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "net_value.json").write_text(
+            json.dumps(
+                {
+                    "dates": ["2024-01-02", "2024-01-03"],
+                    "net_value": values,
+                }
+            ),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    result = library.compute_enhanced_compare(["zero", "loss"])
+
+    assert result is not None
+    assert result["best"]["return"]["name"] == "zero"
+    assert result["best"]["drawdown"]["name"] == "zero"
+
+
+def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cases = {
+        "early": (
+            ["2024-01-02", "2024-01-03", "2024-01-04"],
+            [1.0, 1.0, 2.0],
+        ),
+        "late": (
+            ["2024-01-03", "2024-01-04", "2024-01-05"],
+            [2.0, 2.0, 2.0],
+        ),
+    }
+    for name, (dates, values) in cases.items():
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True)
+        (strategy_dir / "strategy.py").write_text(
+            "STRATEGY_META = {}\n",
+            encoding="utf-8",
+        )
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n"
+            "[backtest]\nstart_time = 20240101\nend_time = 20240105\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {
+                        "start_time": "20240101",
+                        "end_time": "20240105",
+                    },
+                    "extra": {"status": "completed"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "net_value.json").write_text(
+            json.dumps({"dates": dates, "net_value": values}),
+            encoding="utf-8",
+        )
+        publish_web_cache_fixture(
+            strategy_dir,
+            flat_cache_dir=cache_dir,
+            generation_id=f"run-{name}",
+        )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    result = library.compute_enhanced_compare(["early", "late"])
+
+    assert result is not None
+    assert result["equal_weight"]["dates"] == ["2024-01-04"]
+    assert result["equal_weight"]["net_value"] == [1.5]
+    assert result["evaluation_window"] == {
+        "basis": "shared_daily_returns",
+        "start_date": "2024-01-04",
+        "end_date": "2024-01-04",
+        "date_count": 1,
+    }
+    assert result["correlation_matrix"]["values"][0][1] is None

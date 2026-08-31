@@ -8,7 +8,6 @@ import re
 import time
 import datetime as dt
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any
 
@@ -16,52 +15,11 @@ import pandas as pd
 import tushare as ts
 from joblib import delayed
 
-_apply_symbol_meta: Any = None
-_effective_max_workers: Any = None
-_format_date_list: Any = None
-_INDUSTRY_MAPS: Any = None
-_joblib_parallel: Any = None
-_log: Any = None
-_NAME_MAPS: Any = None
-_normalize_etf_basic_df: Any = None
-_parse_tokens: Any = None
-_resolve_ts_tokens: Any = None
-_warm_symbol_meta: Any = None
-API_MAX_CONCURRENCY: Any = None
-CHECK_MISSING_GAPS: Any = None
-DB_POOLS: Any = None
-ETF_BASIC_FIELDS: Any = None
-get_db_name: Any = None
-get_effective_start_date: Any = None
-get_open_trade_dates: Any = None
-MISSING_SCAN_MAX_DAYS: Any = None
-preflight_mysql_for_symbol_types: Any = None
-prepare_bar_df: Any = None
-PRO_BAR_ADJ: Any = None
-read_empty_daily_dates: Any = None
-read_existing_trade_dates: Any = None
-run_step: Any = None
-safe_table_name: Any = None
-tqdm: Any = None
-TRADE_CAL_EXCHANGE: Any = None
-ts_call: Any = None
-ts_call_range: Any = None
-TS_MAX_ROWS_EXT: Any = None
-write_df_to_mysql: Any = None
+from tools import update_data_gaps as _gaps
+from tools.update_data_runtime import UpdateRuntime
 
-MYSQL_HOST: Any = None
-MYSQL_PORT: Any = None
-MYSQL_USER: Any = None
-MYSQL_PWD: Any = None
-MYSQL_CHARSET: Any = None
-MYSQL_STOCK_DB: Any = None
-MYSQL_INDEX_DB: Any = None
-MYSQL_ETF_DB: Any = None
-_CLI_TS_TOKENS: Any = None
-TS_TOKENS: Any = None
-_TS_POOL: Any = None
-DRY_RUN: Any = None
-_BOUND_RUNTIME_NAMESPACE: dict[str, Any] | None = None
+
+_RUNTIME: UpdateRuntime | None = None
 
 
 @dataclass
@@ -87,114 +45,56 @@ class ExtendedDataSpec:
     fail_on_empty: bool = True
 
 
-_RUNTIME_BINDING_NAMES = (
-    "_apply_symbol_meta", "_effective_max_workers", "_format_date_list", "_INDUSTRY_MAPS",
-    "_joblib_parallel", "_log", "_NAME_MAPS", "_normalize_etf_basic_df", "_parse_tokens",
-    "_resolve_ts_tokens", "_warm_symbol_meta", "API_MAX_CONCURRENCY", "CHECK_MISSING_GAPS",
-    "DB_POOLS", "ETF_BASIC_FIELDS", "get_db_name", "get_effective_start_date", "get_open_trade_dates",
-    "MISSING_SCAN_MAX_DAYS", "preflight_mysql_for_symbol_types", "prepare_bar_df", "PRO_BAR_ADJ",
-    "read_empty_daily_dates", "read_existing_trade_dates", "run_step", "safe_table_name", "tqdm",
-    "TRADE_CAL_EXCHANGE", "ts_call", "ts_call_range", "TS_MAX_ROWS_EXT", "write_df_to_mysql",
-    "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PWD", "MYSQL_CHARSET", "MYSQL_STOCK_DB",
-    "MYSQL_INDEX_DB", "MYSQL_ETF_DB", "_CLI_TS_TOKENS", "TS_TOKENS", "_TS_POOL", "DRY_RUN",
-)
+def configure_runtime(runtime: UpdateRuntime) -> None:
+    global _RUNTIME
+    _RUNTIME = runtime
 
 
-def bind_runtime(namespace: dict[str, Any]) -> None:
-    """Bind data-service dependencies once before invoking the runner."""
-    missing = [name for name in _RUNTIME_BINDING_NAMES if name not in namespace]
-    if missing:
-        raise RuntimeError(f"update runner runtime bindings missing: {', '.join(missing)}")
-    for name in _RUNTIME_BINDING_NAMES:
-        globals()[name] = namespace[name]
-    global _BOUND_RUNTIME_NAMESPACE
-    _BOUND_RUNTIME_NAMESPACE = namespace
+def _runtime() -> UpdateRuntime:
+    if _RUNTIME is None:
+        raise RuntimeError("update runtime is not configured")
+    return _RUNTIME
+
+def _gap_runtime() -> _gaps.GapRuntime:
+    runtime = _runtime()
+    return _gaps.GapRuntime(
+        check_missing_gaps=runtime.check_missing_gaps,
+        missing_scan_max_days=runtime.missing_scan_max_days,
+        trade_cal_exchange=runtime.trade_cal_exchange,
+        read_existing_trade_dates=runtime.read_existing_trade_dates,
+        get_open_trade_dates=runtime.get_open_trade_dates,
+        read_empty_daily_dates=runtime.read_empty_daily_dates,
+        get_suspended_trade_dates=get_suspended_trade_dates,
+        db_pools=runtime.db_pools,
+        get_effective_start_date=runtime.get_effective_start_date,
+        log_gap_info=_log_gap_info,
+        format_date_list=runtime.format_date_list,
+        log=runtime.log,
+        dry_run=runtime.dry_run,
+    )
 
 
-def _publish_runtime(*names: str) -> None:
-    if _BOUND_RUNTIME_NAMESPACE is None:
-        return
-    _BOUND_RUNTIME_NAMESPACE.update({name: globals()[name] for name in names})
-
-def inspect_missing_trade_dates(conn, db_name: str, table: str, ts_code: str,
-                                symbol_type: str, user_start: str,
-                                end_date: str, latest_dt: dt.date | None) -> dict:
-    result = {
-        'scan_start': None,
-        'scan_end': None,
-        'expected_count': 0,
-        'existing_count': 0,
-        'missing_dates': [],
-        'empty_daily_dates': [],
-        'suspended_dates': [],
-    }
-    if latest_dt is None or not CHECK_MISSING_GAPS:
-        return result
-
-    user_start_dt = datetime.strptime(user_start, '%Y%m%d').date()
-    scan_end_dt = min(datetime.strptime(end_date, '%Y%m%d').date(), latest_dt)
-    if user_start_dt > scan_end_dt:
-        return result
-
-    if MISSING_SCAN_MAX_DAYS > 0:
-        lookback_start = scan_end_dt - timedelta(days=max(0, MISSING_SCAN_MAX_DAYS - 1))
-        user_start_dt = max(user_start_dt, lookback_start)
-
-    existing_dates = read_existing_trade_dates(
+def inspect_missing_trade_dates(
+    conn,
+    db_name: str,
+    table: str,
+    ts_code: str,
+    symbol_type: str,
+    user_start: str,
+    end_date: str,
+    latest_dt: dt.date | None,
+) -> dict[str, Any]:
+    return _gaps.inspect_missing_trade_dates(
         conn,
         db_name,
         table,
         ts_code,
-        user_start_dt.strftime('%Y%m%d'),
-        scan_end_dt.strftime('%Y%m%d'),
+        symbol_type,
+        user_start,
+        end_date,
+        latest_dt,
+        runtime=_gap_runtime(),
     )
-    if not existing_dates:
-        return result
-
-    scan_start_dt = max(user_start_dt, existing_dates[0])
-    existing_dates = [d for d in existing_dates if d >= scan_start_dt]
-    existing_set = set(existing_dates)
-
-    open_dates_all = get_open_trade_dates(user_start, end_date, exchange=TRADE_CAL_EXCHANGE)
-    open_dates = [d for d in open_dates_all if scan_start_dt <= d <= scan_end_dt]
-    if not open_dates:
-        return result
-
-    missing_dates = [d for d in open_dates if d not in existing_set]
-    empty_daily_dates = [
-        d for d in read_empty_daily_dates(
-            conn,
-            db_name,
-            table,
-            ts_code,
-            scan_start_dt.strftime('%Y%m%d'),
-            scan_end_dt.strftime('%Y%m%d'),
-        )
-        if d in existing_set and d in set(open_dates)
-    ]
-    suspended_dates: list[dt.date] = []
-    if missing_dates and symbol_type == 'stock':
-        suspended_set = get_suspended_trade_dates(
-            ts_code,
-            missing_dates[0].strftime('%Y%m%d'),
-            missing_dates[-1].strftime('%Y%m%d'),
-        )
-        if suspended_set:
-            suspended_dates = [d for d in missing_dates if d in suspended_set]
-            if suspended_dates:
-                suspended_lookup = set(suspended_dates)
-                missing_dates = [d for d in missing_dates if d not in suspended_lookup]
-
-    result.update({
-        'scan_start': scan_start_dt,
-        'scan_end': scan_end_dt,
-        'expected_count': len(open_dates),
-        'existing_count': len(existing_dates),
-        'missing_dates': sorted({*missing_dates, *empty_daily_dates}),
-        'empty_daily_dates': empty_daily_dates,
-        'suspended_dates': suspended_dates,
-    })
-    return result
 
 
 def merge_on_trade_date(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
@@ -219,7 +119,8 @@ def chunk_iter(seq, size: int):
 
 
 def get_stock_list():
-    df = ts_call(
+    runtime = _runtime()
+    df = runtime.ts_call(
         "stock_basic",
         exchange='',
         list_status='L',
@@ -227,29 +128,31 @@ def get_stock_list():
     )
     if df is None or df.empty:
         return []
-    _apply_symbol_meta('stock', df, mark_warm=True)
+    runtime.apply_symbol_meta('stock', df, mark_warm=True)
     df = df.dropna(subset=['ts_code']).copy()
     df['ts_code'] = df['ts_code'].astype(str)
     return df['ts_code'].tolist()
 
 
 def get_etf_list():
-    df = _normalize_etf_basic_df(
-        ts_call("etf_basic", list_status='L', fields=ETF_BASIC_FIELDS)
+    runtime = _runtime()
+    df = runtime.normalize_etf_basic_df(
+        runtime.ts_call("etf_basic", list_status='L', fields=runtime.etf_basic_fields)
     )
     if df is None or df.empty:
         return []
-    _apply_symbol_meta('etf', df, mark_warm=True)
+    runtime.apply_symbol_meta('etf', df, mark_warm=True)
     df = df.dropna(subset=['ts_code']).copy()
     df['ts_code'] = df['ts_code'].astype(str)
     return df['ts_code'].tolist()
 
 
 def get_index_list():
-    df = ts_call("index_basic", fields='ts_code,name')
+    runtime = _runtime()
+    df = runtime.ts_call("index_basic", fields='ts_code,name')
     if df is None or df.empty:
         return []
-    _apply_symbol_meta('index', df, mark_warm=True)
+    runtime.apply_symbol_meta('index', df, mark_warm=True)
     df = df.dropna(subset=['ts_code']).copy()
     df['ts_code'] = df['ts_code'].astype(str)
     return df['ts_code'].tolist()
@@ -273,6 +176,7 @@ def _asset_for_symbol_type(symbol_type: str) -> str:
 
 def _create_update_context(symbol_code: str, start_date: str, end_date: str,
                            symbol_type: str, week_freq: str) -> UpdateContext:
+    runtime = _runtime()
     symbol_type = str(symbol_type).lower()
     if symbol_type not in ('stock', 'index', 'etf'):
         raise ValueError("symbol_type 必须是 'stock'、'index' 或 'etf'")
@@ -286,8 +190,8 @@ def _create_update_context(symbol_code: str, start_date: str, end_date: str,
         start_date=str(start_date).strip(),
         end_date=str(end_date).strip(),
         symbol_type=symbol_type,
-        db_name=get_db_name(symbol_type),
-        table=safe_table_name(str(symbol_code).strip()),
+        db_name=runtime.get_db_name(symbol_type),
+        table=runtime.safe_table_name(str(symbol_code).strip()),
         end_ts=end_ts.normalize(),
         week_freq=week_freq,
         gap_info=_empty_gap_info(),
@@ -295,72 +199,34 @@ def _create_update_context(symbol_code: str, start_date: str, end_date: str,
 
 
 def _log_gap_info(symbol_code: str, gap_info: dict):
+    runtime = _runtime()
     gap_dates = gap_info.get('missing_dates') or []
     if gap_dates:
-        _log(
+        runtime.log(
             f"[{symbol_code}] 缺口扫描 {gap_info['scan_start']:%Y-%m-%d}~{gap_info['scan_end']:%Y-%m-%d}："
             f"交易日 {gap_info['expected_count']}，库内 {gap_info['existing_count']}，"
-            f"需回补 {len(gap_dates)} 个 -> {_format_date_list(gap_dates)}"
+            f"需回补 {len(gap_dates)} 个 -> {runtime.format_date_list(gap_dates)}"
         )
     empty_daily_dates = gap_info.get('empty_daily_dates') or []
     if empty_daily_dates:
-        _log(
+        runtime.log(
             f"[{symbol_code}] 发现主行情空值 {len(empty_daily_dates)} 个交易日 -> "
-            f"{_format_date_list(empty_daily_dates)}"
+            f"{runtime.format_date_list(empty_daily_dates)}"
         )
     suspended_dates = gap_info.get('suspended_dates') or []
     if suspended_dates:
-        _log(
+        runtime.log(
             f"[{symbol_code}] 缺口中有 {len(suspended_dates)} 个停牌日已排除："
-            f"{_format_date_list(suspended_dates)}"
+            f"{runtime.format_date_list(suspended_dates)}"
         )
 
 
 def _prepare_update_context(ctx: UpdateContext) -> UpdateContext | None:
-    if DRY_RUN:
-        return ctx
-
-    conn = None
-    try:
-        if ctx.db_name not in DB_POOLS.pools:
-            DB_POOLS.init_pool(ctx.db_name)
-        conn = DB_POOLS.get(ctx.db_name)
-
-        eff_start, latest_dt = get_effective_start_date(
-            conn, ctx.db_name, ctx.table, ctx.symbol_code, ctx.start_date, week_freq=ctx.week_freq
-        )
-        gap_info = inspect_missing_trade_dates(
-            conn, ctx.db_name, ctx.table, ctx.symbol_code, ctx.symbol_type,
-            ctx.start_date, ctx.end_date, latest_dt
-        )
-        ctx.gap_info = gap_info
-        gap_dates = gap_info.get('missing_dates') or []
-        _log_gap_info(ctx.symbol_code, gap_info)
-
-        if latest_dt is not None:
-            latest_ts = pd.to_datetime(latest_dt).normalize()
-            if latest_ts >= ctx.end_ts and not gap_dates:
-                _log(
-                    f"[{ctx.symbol_code}] 最新 trade_date={latest_ts:%Y-%m-%d} >= "
-                    f"目标 end_date={ctx.end_ts:%Y-%m-%d}，且未发现缺口，跳过"
-                )
-                return None
-
-        eff_start_dt = datetime.strptime(eff_start, '%Y%m%d').date()
-        if gap_dates:
-            eff_start_dt = min(eff_start_dt, gap_dates[0])
-            _log(
-                f"[{ctx.symbol_code}] 本次更新起点调整为 {eff_start_dt:%Y-%m-%d}"
-                f"（增量起点 {eff_start}，最早缺口 {gap_dates[0]:%Y-%m-%d}）"
-            )
-        ctx.start_date = eff_start_dt.strftime('%Y%m%d')
-        return ctx
-    finally:
-        if conn is not None:
-            DB_POOLS.put(ctx.db_name, conn)
+    return _gaps.prepare_update_context(ctx, runtime=_gap_runtime())
 
 
 def _fetch_main_daily(ctx: UpdateContext) -> pd.DataFrame:
+    runtime = _runtime()
     kwargs = {
         'ts_code': ctx.symbol_code,
         'start_date': ctx.start_date,
@@ -368,10 +234,10 @@ def _fetch_main_daily(ctx: UpdateContext) -> pd.DataFrame:
         'freq': 'D',
         'asset': _asset_for_symbol_type(ctx.symbol_type),
     }
-    if PRO_BAR_ADJ:
-        kwargs['adj'] = PRO_BAR_ADJ
+    if runtime.pro_bar_adj:
+        kwargs['adj'] = runtime.pro_bar_adj
 
-    df_daily = prepare_bar_df(ts_call_range(ts.pro_bar, **kwargs))
+    df_daily = runtime.prepare_bar_df(runtime.ts_call_range(ts.pro_bar, **kwargs))
     if df_daily.empty:
         return df_daily
 
@@ -382,62 +248,35 @@ def _fetch_main_daily(ctx: UpdateContext) -> pd.DataFrame:
 
 
 def _attach_symbol_meta(ctx: UpdateContext, df_daily: pd.DataFrame) -> pd.DataFrame:
-    _warm_symbol_meta(ctx.symbol_type)
+    runtime = _runtime()
+    runtime.warm_symbol_meta(ctx.symbol_type)
     df_daily = df_daily.rename(columns={'vol': 'volume'}).copy()
-    df_daily['name'] = _NAME_MAPS.get(ctx.symbol_type, {}).get(ctx.symbol_code, '未知')
-    df_daily['industry'] = _INDUSTRY_MAPS.get(ctx.symbol_type, {}).get(ctx.symbol_code)
+    df_daily['name'] = runtime.name_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code, '未知')
+    df_daily['industry'] = runtime.industry_maps.get(ctx.symbol_type, {}).get(ctx.symbol_code)
     df_daily['ts_code'] = ctx.symbol_code
     return df_daily
 
 
 def _write_main_daily(ctx: UpdateContext, df_daily: pd.DataFrame) -> int:
+    runtime = _runtime()
     base_cols = [
         'ts_code', 'name', 'trade_date',
         'industry',
         'open', 'high', 'low', 'close', 'pre_close', 'change', 'pct_chg',
         'volume', 'amount',
     ]
-    rows = run_step(
+    rows = runtime.run_step(
         ctx.symbol_code,
         "主行情写库",
-        lambda: write_df_to_mysql(ctx.symbol_code, ctx.db_name, ctx.table, df_daily, base_cols),
+        lambda: runtime.write_df_to_mysql(ctx.symbol_code, ctx.db_name, ctx.table, df_daily, base_cols),
         required=True,
     )
-    _log(f"[{ctx.symbol_code}] 主行情更新完成，共 {rows} 条")
+    runtime.log(f"[{ctx.symbol_code}] 主行情更新完成，共 {rows} 条")
     return int(rows or 0)
 
 
-def _verify_gap_backfill(ctx: UpdateContext):
-    gap_dates = (ctx.gap_info or {}).get('missing_dates') or []
-    if DRY_RUN or not gap_dates:
-        return
-
-    conn = None
-    try:
-        if ctx.db_name not in DB_POOLS.pools:
-            DB_POOLS.init_pool(ctx.db_name)
-        conn = DB_POOLS.get(ctx.db_name)
-        persisted_dates = set(
-            read_existing_trade_dates(
-                conn,
-                ctx.db_name,
-                ctx.table,
-                ctx.symbol_code,
-                gap_dates[0].strftime('%Y%m%d'),
-                gap_dates[-1].strftime('%Y%m%d'),
-            )
-        )
-        remaining = [d for d in gap_dates if d not in persisted_dates]
-        if remaining:
-            _log(
-                f"[{ctx.symbol_code}] 缺口回补后仍缺 {len(remaining)} 个交易日："
-                f"{_format_date_list(remaining)}；可能是停牌或 TuShare 无主行情返回"
-            )
-        else:
-            _log(f"[{ctx.symbol_code}] 检测到的 {len(gap_dates)} 个缺失交易日已补齐")
-    finally:
-        if conn is not None:
-            DB_POOLS.put(ctx.db_name, conn)
+def _verify_gap_backfill(ctx: UpdateContext) -> None:
+    _gaps.verify_gap_backfill(ctx, runtime=_gap_runtime())
 
 
 def _stock_extended_specs() -> list[ExtendedDataSpec]:
@@ -525,13 +364,14 @@ def _stock_extended_specs() -> list[ExtendedDataSpec]:
 
 def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame,
                                   spec: ExtendedDataSpec) -> int:
+    runtime = _runtime()
     df_api = normalize_trade_date_df(
-        ts_call_range(
+        runtime.ts_call_range(
             spec.api_name,
             ts_code=ctx.symbol_code,
             start_date=ctx.start_date,
             end_date=ctx.end_date,
-            max_rows=TS_MAX_ROWS_EXT,
+            max_rows=runtime.ts_max_rows_ext,
             fields=spec.fields,
         )
     )
@@ -542,13 +382,20 @@ def fetch_and_write_extended_data(ctx: UpdateContext, base_dates: pd.DataFrame,
 
     df_out = merge_on_trade_date(base_dates, df_api)
     df_out['ts_code'] = ctx.symbol_code
-    return write_df_to_mysql(ctx.symbol_code, ctx.db_name, ctx.table, df_out, list(spec.columns))
+    return runtime.write_df_to_mysql(
+        ctx.symbol_code,
+        ctx.db_name,
+        ctx.table,
+        df_out,
+        list(spec.columns),
+    )
 
 
 def _update_stock_extended_columns(ctx: UpdateContext, df_daily: pd.DataFrame):
+    runtime = _runtime()
     base_dates = df_daily[['trade_date']].copy()
     for spec in _stock_extended_specs():
-        run_step(
+        runtime.run_step(
             ctx.symbol_code,
             f"{spec.name} 写库",
             lambda spec=spec: fetch_and_write_extended_data(ctx, base_dates, spec),
@@ -564,13 +411,14 @@ def update_database(symbol_code, start_date, end_date, symbol_type='stock',
     2) 底表写入成功后，再按接口顺序补充其它日频列（每步带重试）
     """
     ctx = _create_update_context(symbol_code, start_date, end_date, symbol_type, week_freq)
-    ctx = _prepare_update_context(ctx)
-    if ctx is None:
+    prepared = _prepare_update_context(ctx)
+    if prepared is None:
         return
+    ctx = prepared
 
     df_daily = _fetch_main_daily(ctx)
     if df_daily is None or df_daily.empty:
-        _log(f"[{symbol_code}] 主行情为空")
+        _runtime().log(f"[{symbol_code}] 主行情为空")
         return
 
     df_daily = _attach_symbol_meta(ctx, df_daily)
@@ -583,23 +431,26 @@ def update_database(symbol_code, start_date, end_date, symbol_type='stock',
 
 def update_with_retry(code, retries, start_date, end_date, symbol_type, week_freq='W-FRI'):
     """带重试机制的更新封装"""
+    runtime = _runtime()
     for i in range(1, retries + 1):
         try:
             update_database(code, start_date, end_date, symbol_type, week_freq=week_freq, align_periods=True)
             return None
         except Exception as e:
-            _log(f"[{code}] 第{i}次失败：{e}，{5 * i}s后重试")
+            runtime.log(f"[{code}] 第{i}次失败：{e}，{5 * i}s后重试")
             time.sleep(5 * i)
     return code
 
 
 def main(start_date, end_date,
          update_stock=True, update_index=False, update_etf=False,
-         week_freq='W-FRI', max_workers=API_MAX_CONCURRENCY,
+         week_freq='W-FRI', max_workers: int | None = None,
          code_lists: dict[str, list[str]] | None = None):
     """
     主入口：并行更新所选标的类型，并显示进度条。
     """
+    runtime = _runtime()
+    worker_limit = runtime.api_max_concurrency if max_workers is None else int(max_workers)
     requested_types = list(code_lists.keys()) if code_lists is not None else []
     if code_lists is None:
         if update_stock:
@@ -608,17 +459,21 @@ def main(start_date, end_date,
             requested_types.append('index')
         if update_etf:
             requested_types.append('etf')
-    preflight_mysql_for_symbol_types(requested_types)
+    runtime.preflight_mysql_for_symbol_types(requested_types)
 
-    if CHECK_MISSING_GAPS:
-        cal_dates = get_open_trade_dates(start_date, end_date, exchange=TRADE_CAL_EXCHANGE)
+    if runtime.check_missing_gaps:
+        cal_dates = runtime.get_open_trade_dates(
+            start_date,
+            end_date,
+            exchange=runtime.trade_cal_exchange,
+        )
         if cal_dates:
-            _log(
+            runtime.log(
                 f"[trade_cal] 已缓存 {start_date}~{end_date} 交易日历，"
-                f"共 {len(cal_dates)} 个交易日（exchange={TRADE_CAL_EXCHANGE}）"
+                f"共 {len(cal_dates)} 个交易日（exchange={runtime.trade_cal_exchange}）"
             )
         else:
-            _log(
+            runtime.log(
                 f"[trade_cal] {start_date}~{end_date} 交易日历为空，"
                 "本轮将退化为仅按最新日期做增量更新"
             )
@@ -634,20 +489,26 @@ def main(start_date, end_date,
     for symbol_type, codes in lists.items():
         total = len(codes)
         if not total:
-            _log(f"\n{symbol_type}: 无代码，跳过")
+            runtime.log(f"\n{symbol_type}: 无代码，跳过")
             continue
 
-        _warm_symbol_meta(symbol_type)
-        effective_workers = _effective_max_workers(max_workers, total)
-        if effective_workers != max(1, int(max_workers)):
-            _log(
-                f"{symbol_type}: max_workers={max_workers} 已收敛到 {effective_workers} "
-                f"（任务数={total}，API_MAX_CONCURRENCY={API_MAX_CONCURRENCY}）"
+        runtime.warm_symbol_meta(symbol_type)
+        effective_workers = runtime.effective_max_workers(worker_limit, total)
+        if effective_workers != max(1, worker_limit):
+            runtime.log(
+                f"{symbol_type}: max_workers={worker_limit} 已收敛到 {effective_workers} "
+                f"（任务数={total}，API_MAX_CONCURRENCY={runtime.api_max_concurrency}）"
             )
 
-        _log(f"\n开始更新 {symbol_type} 数据，总数：{total}")
+        runtime.log(f"\n开始更新 {symbol_type} 数据，总数：{total}")
 
-        with tqdm(total=total, desc=f"{symbol_type} 更新中", unit="stk", dynamic_ncols=True, leave=True) as pbar:
+        with runtime.tqdm(
+            total=total,
+            desc=f"{symbol_type} 更新中",
+            unit="stk",
+            dynamic_ncols=True,
+            leave=True,
+        ) as pbar:
             pbar_lock = Lock()
 
             def _one(code):
@@ -656,7 +517,7 @@ def main(start_date, end_date,
                     pbar.update(1)
                 return res
 
-            results = _joblib_parallel(
+            results = runtime.joblib_parallel(
                 n_jobs=effective_workers,
                 tasks=[delayed(_one)(code) for code in codes],
             )
@@ -664,8 +525,14 @@ def main(start_date, end_date,
 
         # 对失败的再重试一次（也显示进度）
         if failed:
-            _log(f"{symbol_type}: 以下标的更新失败，正在重试（{len(failed)}）")
-            with tqdm(total=len(failed), desc=f"{symbol_type} 失败重试", unit="stk", dynamic_ncols=True, leave=True) as pbar2:
+            runtime.log(f"{symbol_type}: 以下标的更新失败，正在重试（{len(failed)}）")
+            with runtime.tqdm(
+                total=len(failed),
+                desc=f"{symbol_type} 失败重试",
+                unit="stk",
+                dynamic_ncols=True,
+                leave=True,
+            ) as pbar2:
                 pbar2_lock = Lock()
 
                 def _one_retry(code):
@@ -674,19 +541,19 @@ def main(start_date, end_date,
                         pbar2.update(1)
                     return res
 
-                retry_results = _joblib_parallel(
+                retry_results = runtime.joblib_parallel(
                     n_jobs=effective_workers,
                     tasks=[delayed(_one_retry)(code) for code in failed],
                 )
                 still_failed = [c for c in retry_results if c]
 
             if still_failed:
-                _log(f"{symbol_type}: 仍失败（{len(still_failed)}）-> 请手动排查：{still_failed}")
-                _log(still_failed)
+                runtime.log(f"{symbol_type}: 仍失败（{len(still_failed)}）-> 请手动排查：{still_failed}")
+                runtime.log(still_failed)
             else:
-                _log(f"{symbol_type}: 重试后全部成功 OK")
+                runtime.log(f"{symbol_type}: 重试后全部成功 OK")
         else:
-            _log(f"{symbol_type}: OK 全部成功")
+            runtime.log(f"{symbol_type}: OK 全部成功")
 
 def _parse_yyyymmdd(s: str) -> str:
     s = str(s).strip()
@@ -696,11 +563,17 @@ def _parse_yyyymmdd(s: str) -> str:
 
 
 def _dedupe_cli_tokens(values: list[str]) -> list[str]:
+    runtime = _runtime()
     tokens: list[str] = []
     for value in values:
-        tokens.extend(_parse_tokens(value))
+        tokens.extend(runtime.parse_tokens(value))
     seen: set[str] = set()
-    return [token for token in tokens if token and (token not in seen and not seen.add(token))]
+    deduped: list[str] = []
+    for token in tokens:
+        if token and token not in seen:
+            seen.add(token)
+            deduped.append(token)
+    return deduped
 
 
 def _read_required_env_secret(env_name: str | None, option_name: str) -> str:
@@ -714,31 +587,32 @@ def _read_required_env_secret(env_name: str | None, option_name: str) -> str:
 
 
 def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
-    global MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PWD, MYSQL_CHARSET
-    global MYSQL_STOCK_DB, MYSQL_INDEX_DB, MYSQL_ETF_DB
-    global _CLI_TS_TOKENS, TS_TOKENS, _TS_POOL
+    runtime = _runtime()
 
     if args.mysql_host:
-        MYSQL_HOST = str(args.mysql_host).strip()
+        runtime.mysql_host = str(args.mysql_host).strip()
     if args.mysql_port is not None:
-        MYSQL_PORT = int(args.mysql_port)
+        runtime.mysql_port = int(args.mysql_port)
     if args.mysql_user:
-        MYSQL_USER = str(args.mysql_user).strip()
+        runtime.mysql_user = str(args.mysql_user).strip()
     if args.mysql_charset:
-        MYSQL_CHARSET = str(args.mysql_charset).strip()
+        runtime.mysql_charset = str(args.mysql_charset).strip()
     if args.mysql_stock_db:
-        MYSQL_STOCK_DB = str(args.mysql_stock_db).strip()
+        runtime.mysql_stock_db = str(args.mysql_stock_db).strip()
     if args.mysql_index_db:
-        MYSQL_INDEX_DB = str(args.mysql_index_db).strip()
+        runtime.mysql_index_db = str(args.mysql_index_db).strip()
     if args.mysql_etf_db:
-        MYSQL_ETF_DB = str(args.mysql_etf_db).strip()
+        runtime.mysql_etf_db = str(args.mysql_etf_db).strip()
 
     if args.mysql_password is not None:
-        MYSQL_PWD = str(args.mysql_password)
+        runtime.mysql_password = str(args.mysql_password)
     elif args.mysql_password_env:
-        MYSQL_PWD = _read_required_env_secret(args.mysql_password_env, "--mysql-password-env")
+        runtime.mysql_password = _read_required_env_secret(
+            args.mysql_password_env,
+            "--mysql-password-env",
+        )
     elif args.mysql_password_prompt:
-        MYSQL_PWD = getpass.getpass("MySQL password: ")
+        runtime.mysql_password = getpass.getpass("MySQL password: ")
 
     token_values: list[str] | None = None
     if args.tushare_tokens is not None:
@@ -752,13 +626,13 @@ def _apply_cli_runtime_overrides(args: argparse.Namespace) -> None:
         tokens = _dedupe_cli_tokens(token_values)
         if not tokens:
             raise ValueError("TuShare token 为空")
-        _CLI_TS_TOKENS = tokens
-        TS_TOKENS = tokens
-        _TS_POOL = None
-    _publish_runtime(
-        "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PWD",
-        "MYSQL_CHARSET", "MYSQL_STOCK_DB", "MYSQL_INDEX_DB", "MYSQL_ETF_DB",
-        "_CLI_TS_TOKENS", "TS_TOKENS", "_TS_POOL",
+        runtime.cli_ts_tokens = tokens
+        runtime.ts_tokens = tokens
+        runtime.ts_pool = None
+    runtime.publish(
+        "mysql_host", "mysql_port", "mysql_user", "mysql_password",
+        "mysql_charset", "mysql_stock_db", "mysql_index_db", "mysql_etf_db",
+        "cli_ts_tokens", "ts_tokens", "ts_pool",
     )
 
 def cli_main(argv: list[str] | None = None) -> int:
@@ -767,7 +641,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     - 不传 `--codes` 时：按 stock/index/etf 列表更新（同 main）。
     - 传 `--codes` 时：只更新指定代码（需配合 `--symbol-type`）。
     """
-    global DRY_RUN
+    runtime = _runtime()
 
     p = argparse.ArgumentParser(prog="新版更新数据库.py")
     p.add_argument("--start-date", type=_parse_yyyymmdd, required=True, help="起始日期 YYYYMMDD")
@@ -776,8 +650,11 @@ def cli_main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--max-workers",
         type=int,
-        default=API_MAX_CONCURRENCY,
-        help=f"并发线程数（默认 {API_MAX_CONCURRENCY}，实际不会超过 API_MAX_CONCURRENCY）",
+        default=runtime.api_max_concurrency,
+        help=(
+            f"并发线程数（默认 {runtime.api_max_concurrency}，"
+            "实际不会超过 API_MAX_CONCURRENCY）"
+        ),
     )
     p.add_argument("--dry-run", action="store_true", help="只拉取，不写 MySQL（也跳过读库判断）")
 
@@ -822,8 +699,8 @@ def cli_main(argv: list[str] | None = None) -> int:
         p.error(str(exc))
 
     if args.dry_run:
-        DRY_RUN = True
-        _publish_runtime("DRY_RUN")
+        runtime.dry_run = True
+        runtime.publish("dry_run")
 
     if args.codes:
         code_lists = {args.symbol_type: [str(c).strip() for c in args.codes if c and str(c).strip()]}
@@ -874,13 +751,14 @@ def normalize_trade_date_df(dfx: pd.DataFrame) -> pd.DataFrame:
 
 
 def get_suspended_trade_dates(symbol_code: str, start_date: str, end_date: str) -> set[dt.date]:
+    runtime = _runtime()
     df_suspend = normalize_trade_date_df(
-        ts_call_range(
+        runtime.ts_call_range(
             "suspend_d",
             ts_code=symbol_code,
             start_date=start_date,
             end_date=end_date,
-            max_rows=TS_MAX_ROWS_EXT,
+            max_rows=runtime.ts_max_rows_ext,
             fields='trade_date',
         )
     )

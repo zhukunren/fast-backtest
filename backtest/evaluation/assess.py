@@ -8,7 +8,6 @@ from typing import Literal
 
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
-from core.logging import log_warn
 
 from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
@@ -19,6 +18,11 @@ from .trade_segment_summary import (
 )
 from .assess_broker_helpers import assess_nv_ratio as _assess_nv_ratio
 from .assess_broker_helpers import needs_broker_weight_rebuild as _needs_broker_weight_rebuild
+from . import assess_broker_projection as _assess_broker_projection
+
+build_assess_trades_from_broker_fills = _assess_broker_projection.build_assess_trades_from_broker_fills
+build_actual_trade_segments_from_broker = _assess_broker_projection.build_actual_trade_segments_from_broker
+load_assess_broker_fills = _assess_broker_projection.load_assess_broker_fills
 
 
 def _slot_initial_capital(ctx: BacktestContext) -> float:
@@ -278,189 +282,6 @@ def build_assess_summary_from_stock_results(
     )
 
 
-def load_assess_broker_fills(
-    *,
-    fills_df: pd.DataFrame | None = None,
-    risk_fills_df: pd.DataFrame | None = None,
-) -> pd.DataFrame:
-    if fills_df is None:
-        raise DataValidationError("broker assess 需要显式 fills_df。")
-    if not isinstance(fills_df, pd.DataFrame):
-        raise DataValidationError("broker assess fills_df 必须是 DataFrame。")
-    if risk_fills_df is not None and not isinstance(risk_fills_df, pd.DataFrame):
-        raise DataValidationError("broker assess risk_fills_df 必须是 DataFrame。")
-    base_df = fills_df.copy()
-    if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
-        source_series = base_df["source"].astype(str).str.strip().str.lower()
-        base_df = base_df.loc[~source_series.eq("risk")].copy()
-    frames = [df for df in (base_df, risk_fills_df.copy() if isinstance(risk_fills_df, pd.DataFrame) else None) if isinstance(df, pd.DataFrame)]
-    if not frames:
-        return pd.DataFrame()
-    if len(frames) == 1:
-        return frames[0].reset_index(drop=True)
-    return pd.concat(frames, ignore_index=True)
-
-
-def build_assess_trades_from_broker_fills(
-    fills_df: pd.DataFrame,
-    *,
-    risk_fills_df: pd.DataFrame | None = None,
-    logger=None,
-) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(
-        fills_df=fills_df,
-        risk_fills_df=risk_fills_df,
-    )
-    if fills_df.empty:
-        return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
-
-    required_cols = {"trade_date", "stock_code", "side", "qty", "price"}
-    if not required_cols.issubset(fills_df.columns):
-        missing = sorted(required_cols.difference(set(fills_df.columns)), key=str.casefold)
-        raise DataValidationError(f"broker assess 缺少 fills 列: {missing}")
-
-    norm = fills_df.copy()
-    norm = ensure_trade_date_normalized(norm, col="trade_date")
-    norm["stock_code"] = norm["stock_code"].astype(str).str.strip()
-    norm["side"] = norm["side"].astype(str).str.strip().str.lower()
-    norm["qty"] = pd.to_numeric(norm["qty"], errors="coerce").fillna(0.0)
-    norm["price"] = pd.to_numeric(norm["price"], errors="coerce").fillna(0.0)
-    if "total_cost" in norm.columns:
-        total_cost = pd.to_numeric(norm["total_cost"], errors="coerce")
-    else:
-        commission = (
-            pd.to_numeric(norm["commission"], errors="coerce").fillna(0.0)
-            if "commission" in norm.columns
-            else pd.Series(0.0, index=norm.index, dtype="float64")
-        )
-        stamp_tax = (
-            pd.to_numeric(norm["stamp_tax"], errors="coerce").fillna(0.0)
-            if "stamp_tax" in norm.columns
-            else pd.Series(0.0, index=norm.index, dtype="float64")
-        )
-        total_cost = commission + stamp_tax
-    total_cost = total_cost.fillna(0.0)
-    cash_delta = (
-        pd.to_numeric(norm["cash_delta"], errors="coerce")
-        if "cash_delta" in norm.columns
-        else pd.Series(float("nan"), index=norm.index, dtype="float64")
-    )
-    fallback_cash = pd.Series(0.0, index=norm.index, dtype="float64")
-    buy_mask = norm["side"].eq("buy")
-    sell_mask = norm["side"].eq("sell")
-    notional = norm["qty"] * norm["price"]
-    fallback_cash.loc[buy_mask] = -(notional.loc[buy_mask] + total_cost.loc[buy_mask])
-    fallback_cash.loc[sell_mask] = notional.loc[sell_mask] - total_cost.loc[sell_mask]
-    norm["fill_cash_flow"] = cash_delta.where(cash_delta.notna(), fallback_cash)
-    norm = norm.loc[
-        norm["stock_code"].ne("")
-        & norm["side"].isin(["buy", "sell"])
-        & (norm["qty"] > 0)
-        & (norm["price"] > 0)
-    ].copy()
-    if norm.empty:
-        return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
-
-    norm = norm.reset_index(drop=True)
-    norm["_seq"] = pd.Series(range(len(norm)), index=norm.index, dtype="int64")
-    if "order_id" in norm.columns:
-        order_num = norm["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
-        norm["_order_num"] = pd.to_numeric(order_num, errors="coerce")
-    else:
-        norm["_order_num"] = pd.Series(float("nan"), index=norm.index, dtype="float64")
-
-    trades: list[dict[str, object]] = []
-    qty_eps = 1e-8
-    for stock_code, grp in sorted(norm.groupby("stock_code", sort=False), key=lambda kv: str(kv[0]).casefold()):
-        grp = grp.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
-        open_qty = 0.0
-        open_cost_cash = 0.0
-        cycle_buy_cash = 0.0
-        cycle_sell_cash = 0.0
-        cycle_entry_date: pd.Timestamp | None = None
-
-        for row in grp.itertuples(index=False):
-            side = str(getattr(row, "side")).strip().lower()
-            qty = float(getattr(row, "qty"))
-            price = float(getattr(row, "price"))
-            trade_date = pd.Timestamp(getattr(row, "trade_date")).normalize()
-            cash_flow = float(getattr(row, "fill_cash_flow"))
-            if qty <= qty_eps or price <= qty_eps:
-                continue
-
-            if side == "buy":
-                buy_cash = -cash_flow
-                if buy_cash <= qty_eps:
-                    continue
-                if open_qty <= qty_eps:
-                    cycle_entry_date = trade_date
-                    cycle_buy_cash = 0.0
-                    cycle_sell_cash = 0.0
-                open_qty += qty
-                open_cost_cash += buy_cash
-                cycle_buy_cash += buy_cash
-                continue
-
-            if side != "sell" or open_qty <= qty_eps:
-                continue
-            sell_qty = qty if qty <= open_qty else open_qty
-            if sell_qty <= qty_eps:
-                continue
-            sell_cash = cash_flow
-            if sell_cash <= qty_eps:
-                continue
-            avg_cost_cash = (open_cost_cash / open_qty) if open_qty > qty_eps else 0.0
-            close_buy_cash = avg_cost_cash * sell_qty
-            close_sell_cash = sell_cash * (sell_qty / qty)
-
-            open_qty -= sell_qty
-            open_cost_cash -= close_buy_cash
-            cycle_sell_cash += close_sell_cash
-            if open_cost_cash < qty_eps:
-                open_cost_cash = 0.0
-            if open_qty <= qty_eps:
-                open_qty = 0.0
-                if cycle_entry_date is not None and cycle_buy_cash > qty_eps:
-                    trade_return = cycle_sell_cash / cycle_buy_cash - 1.0
-                    trades.append(
-                        {
-                            "stock_code": str(stock_code),
-                            "买入日": cycle_entry_date,
-                            "卖出日": trade_date,
-                            "盈亏": float(trade_return),
-                        }
-                    )
-                cycle_entry_date = None
-                cycle_buy_cash = 0.0
-                cycle_sell_cash = 0.0
-
-        if open_qty > qty_eps:
-            last_trade_date = pd.Timestamp(grp["trade_date"].iloc[-1]).normalize()
-            if cycle_entry_date is not None and cycle_buy_cash > qty_eps:
-                forced_sell_cash = cycle_sell_cash + open_cost_cash
-                trade_return = forced_sell_cash / cycle_buy_cash - 1.0
-                trades.append(
-                    {
-                        "stock_code": str(stock_code),
-                        "买入日": cycle_entry_date,
-                        "卖出日": last_trade_date,
-                        "盈亏": float(trade_return),
-                    }
-                )
-            log_warn(
-                f"assess broker: 存在未平仓成交，按成本价估算强平 stock_code={stock_code} qty={open_qty:.4f}",
-                logger,
-            )
-
-    if not trades:
-        return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
-    out = pd.DataFrame(trades)
-    out = ensure_trade_date_normalized(out, col="买入日")
-    out = ensure_trade_date_normalized(out, col="卖出日")
-    out["盈亏"] = pd.to_numeric(out["盈亏"], errors="coerce").fillna(0.0)
-    return out.sort_values(["买入日", "stock_code", "卖出日"], kind="mergesort").reset_index(drop=True)
-
-
 # Broker assessment starts from realized fills, preserving partial lots.
 # Risk control weights are keyed by the buy date of each completed roundtrip.
 # Runtime final_position_ratio remains authoritative when the merged frame has it.
@@ -601,21 +422,6 @@ def build_assess_summary_from_broker(
         weight_sum=weight_sum,
         stock_equal_avg_trade_return=stock_equal_avg_trade_return,
     )
-
-def build_actual_trade_segments_from_broker(
-    *,
-    fills_df: pd.DataFrame | None = None,
-    risk_fills_df: pd.DataFrame | None = None,
-    logger=None,
-) -> pd.DataFrame:
-    if fills_df is None:
-        raise DataValidationError("broker trade segments require fills_df")
-    return build_assess_trades_from_broker_fills(
-        fills_df,
-        risk_fills_df=risk_fills_df,
-        logger=logger,
-    )
-
 
 def build_actual_trade_segments_summary_from_broker(
     *,

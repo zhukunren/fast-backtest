@@ -7,13 +7,15 @@ import numpy as np
 import pandas as pd
 
 from backtest.allocation.allocator import (
-    _apply_assigned_candidate,
-    _build_trade_day_runtime,
-    _resolve_assignable_segment,
-    _resolve_assignable_price_meta,
     _resolve_segment_end,
     _selection_records_by_date,
     _should_show_progress,
+)
+from backtest.allocation.state import build_trade_day_runtime
+from backtest.allocation.transition import (
+    apply_assigned_candidate,
+    resolve_assignable_price_meta,
+    resolve_assignable_segment,
 )
 from tests_support.panel_native_fixtures import make_panel_selection
 
@@ -45,7 +47,7 @@ def test_resolve_assignable_price_meta_returns_assignment_indexes_for_valid_next
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, last_allowed_idx, skip_reason = _resolve_assignable_price_meta(
+    resolved_meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -63,7 +65,7 @@ def test_resolve_assignable_price_meta_marks_last_bar_next_open_as_no_next_bar()
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, last_allowed_idx, skip_reason = _resolve_assignable_price_meta(
+    resolved_meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
         "AAA.SZ",
         date_np=dates[1],
         buy_timing="next_open",
@@ -79,7 +81,7 @@ def test_resolve_assignable_price_meta_marks_last_bar_next_open_as_no_next_bar()
 
 def test_resolve_assignable_price_meta_keeps_fail_fast_when_missing_data_disallowed() -> None:
     try:
-        _resolve_assignable_price_meta(
+        resolve_assignable_price_meta(
             "AAA.SZ",
             date_np=np.datetime64("2024-01-02", "ns"),
             buy_timing="next_open",
@@ -93,7 +95,7 @@ def test_resolve_assignable_price_meta_keeps_fail_fast_when_missing_data_disallo
 
 
 def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data_allowed() -> None:
-    resolved_meta, idx, last_allowed_idx, skip_reason = _resolve_assignable_price_meta(
+    resolved_meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
         "AAA.SZ",
         date_np=np.datetime64("2024-01-02", "ns"),
         buy_timing="next_open",
@@ -125,7 +127,7 @@ def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() 
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -152,7 +154,7 @@ def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -176,7 +178,7 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
     dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
     meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
 
-    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
@@ -197,57 +199,98 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
 
 
 def test_apply_assigned_candidate_updates_group_count_and_relax_counter() -> None:
-    rows = []
+    dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
+    rows = [
+        {
+            "trade_date": pd.Timestamp(dates[0]),
+            "stock_code": None,
+            "open": np.nan,
+            "close": np.nan,
+            "high": np.nan,
+            "low": np.nan,
+            "direction": None,
+            "volume": np.nan,
+        }
+    ]
     group_assign_count = {"cluster-a": 1}
-    observed = {}
+    meta = {
+        "dates": dates,
+        "stock_codes": np.array(["AAA.SZ", "AAA.SZ"], dtype=object),
+        "open": np.array([10.0, 11.0]),
+        "close": np.array([10.5, 11.5]),
+        "high": np.array([10.8, 11.8]),
+        "low": np.array([9.8, 10.8]),
+        "dir": np.array(["", ""], dtype=object),
+        "volume": None,
+    }
 
-    relax_inc = _apply_assigned_candidate(
+    relax_inc = apply_assigned_candidate(
         rows=rows,
-        last_row={"seed": True},
-        meta={"code": "AAA.SZ"},
-        idx=2,
-        seg_end=4,
+        last_row=rows[0],
+        meta=meta,
+        idx=0,
+        seg_end=1,
         force_sell_end=True,
-        row_is_empty=False,
+        row_is_empty=True,
         group_key="cluster-a",
         relax_phase=True,
         check_group=lambda **_kwargs: (True, "ok"),
         group_assign_count=group_assign_count,
-        append_segment_rows=lambda *_args, **_kwargs: None,
-        write_assigned_segment=lambda **kwargs: observed.update(kwargs),
     )
 
     assert relax_inc == 1
     assert group_assign_count == {"cluster-a": 2}
-    assert observed["force_sell_at_end"] is True
-    assert observed["seg_end"] == 4
+    assert rows[0]["stock_code"] == "AAA.SZ"
+    assert rows[0]["direction"] == "buy"
+    assert rows[1]["direction"] == "sell"
+    assert pd.isna(rows[1]["volume"])
 
 
 def test_apply_assigned_candidate_skips_group_updates_when_group_cap_disabled() -> None:
-    rows = []
+    date = np.datetime64("2024-01-02", "ns")
+    rows = [
+        {
+            "trade_date": pd.Timestamp(date),
+            "stock_code": None,
+            "open": np.nan,
+            "close": np.nan,
+            "high": np.nan,
+            "low": np.nan,
+            "direction": None,
+            "volume": np.nan,
+        }
+    ]
     group_assign_count = {"cluster-a": 1}
-    calls = []
+    meta = {
+        "dates": np.array([date], dtype="datetime64[ns]"),
+        "stock_codes": np.array(["AAA.SZ"], dtype=object),
+        "open": np.array([10.0]),
+        "close": np.array([10.5]),
+        "high": np.array([10.8]),
+        "low": np.array([9.8]),
+        "dir": np.array([""], dtype=object),
+        "volume": np.array([100.0]),
+    }
 
-    relax_inc = _apply_assigned_candidate(
+    relax_inc = apply_assigned_candidate(
         rows=rows,
-        last_row={"seed": True},
-        meta={"code": "AAA.SZ"},
-        idx=1,
-        seg_end=1,
+        last_row=rows[0],
+        meta=meta,
+        idx=0,
+        seg_end=0,
         force_sell_end=False,
         row_is_empty=True,
         group_key="cluster-a",
         relax_phase=True,
         check_group=None,
         group_assign_count=group_assign_count,
-        append_segment_rows=lambda *_args, **_kwargs: None,
-        write_assigned_segment=lambda **kwargs: calls.append(kwargs),
     )
 
     assert relax_inc == 0
     assert group_assign_count == {"cluster-a": 1}
-    assert len(calls) == 1
-    assert calls[0]["row_is_empty"] is True
+    assert rows[0]["stock_code"] == "AAA.SZ"
+    assert rows[0]["direction"] == "buy"
+    assert rows[0]["volume"] == 100.0
 
 
 def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_marker() -> None:
@@ -257,7 +300,7 @@ def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_mark
         pd.Timestamp("2024-01-05"),
     ]
 
-    next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx = _build_trade_day_runtime(
+    next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx = build_trade_day_runtime(
         trade_days=trade_days,
         full_window_end_ts=pd.Timestamp("2024-01-05 15:00:00"),
     )

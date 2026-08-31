@@ -16,14 +16,41 @@ PROGRESSIVE_GROUPS = {
         "backtest/metrics/engine_metrics_trade_ops.py",
         "backtest/slot_broker_risk_fills.py",
     ),
+    "broker_execution": (
+        "backtest/broker/execution_contracts.py",
+        "backtest/broker/entry_execution.py",
+        "backtest/broker/exit_execution.py",
+        "backtest/broker/result.py",
+        "backtest/broker/risk_portfolio_overlay.py",
+        "backtest/broker/runner.py",
+    ),
     "batch_allocation": (
         "backtest/allocation/allocator.py",
         "backtest/allocation/state.py",
+        "backtest/allocation/transition.py",
+    ),
+    "evaluation_assess": (
+        "backtest/evaluation/assess_broker_projection.py",
+    ),
+    "orchestration_modes": (
+        "backtest/orchestration/mode_runners.py",
+    ),
+    "orchestration_projection": (
+        "backtest/orchestration/assessment_projection.py",
+        "backtest/orchestration/result_projection.py",
+    ),
+    "reporting_diagnostics": (
+        "backtest/reporting/diagnostic_projection.py",
+    ),
+    "web_library_runtime": (
+        "web/library_metadata_contract.py",
+        "web/library_runtime_batch.py",
     ),
     "data_readers": (
-        "data/market_data_frames.py",
-        "data/market_data_mysql.py",
-        "data/timing_readers.py",
+    "data/market_data_frames.py",
+    "data/market_data_mysql.py",
+    "data/panel_contract.py",
+    "data/timing_readers.py",
     ),
     "web_backend": (
         "web/export_holdings.py",

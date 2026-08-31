@@ -212,7 +212,7 @@ def test_group_cap_characterizes_priority_fallback_and_diagnostics(
         PORTFOLIO_GROUP_CAP_FALLBACK=fallback,
         PORTFOLIO_MAX_PER_GROUP_PER_DAY="1",
     ):
-        with patch("backtest.allocation.allocator.log_info") as log_info:
+        with patch("backtest.allocation.state.log_info") as log_info:
             result = _allocate(
                 strategy=ThreeSlotStrategy(),
                 signal_df=signal_df,
@@ -316,7 +316,7 @@ def test_constraint_fallback_records_no_next_bar_and_suspended_volume_reasons() 
     }
 
     with _allocator_env(TC_NO_TRADE_DAY="1"):
-        with patch("backtest.allocation.allocator.log_info") as log_info:
+        with patch("backtest.allocation.state.log_info") as log_info:
             result = _allocate(
                 strategy=OneSlotStrategy(),
                 signal_df=signal_df,

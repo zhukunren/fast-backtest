@@ -70,11 +70,12 @@ def _validate_numeric_series(
     key: str,
     expected_length: int,
     strictly_positive: bool = False,
-) -> None:
+) -> list[float]:
     if len(values) != expected_length:
         raise ArtifactGenerationError(
             f"Web cache {filename} field length mismatch: {key}"
         )
+    normalized: list[float] = []
     for value in values:
         try:
             number = float(value)
@@ -92,9 +93,12 @@ def _validate_numeric_series(
             raise ArtifactGenerationError(
                 f"Web cache {filename} field must be positive: {key}={value!r}"
             )
+        normalized.append(number)
+    return normalized
 
 
-def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
+def _normalize_net_value_payload_or_raise(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate and normalize one net-value artifact for all Web consumers."""
     filename = "net_value.json"
     dates = _require_list(payload, "dates", filename=filename)
     values = _require_list(payload, "net_value", filename=filename)
@@ -112,17 +116,21 @@ def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
         raise ArtifactGenerationError(
             "Web cache net_value dates must use canonical YYYY-MM-DD format"
         )
-    if normalized_dates != sorted(set(normalized_dates)):
+    canonical_dates = [value for value in normalized_dates if value is not None]
+    if canonical_dates != sorted(set(canonical_dates)):
         raise ArtifactGenerationError(
             "Web cache net_value dates must be unique and strictly increasing"
         )
-    _validate_numeric_series(
+    normalized_values = _validate_numeric_series(
         values,
         filename=filename,
         key="net_value",
         expected_length=len(dates),
         strictly_positive=True,
     )
+    normalized: dict[str, Any] = dict(payload)
+    normalized["dates"] = canonical_dates
+    normalized["net_value"] = normalized_values
     for key in (
         "drawdown",
         "utilization",
@@ -130,7 +138,7 @@ def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
         "excess_net_value",
     ):
         if key in payload:
-            _validate_numeric_series(
+            normalized[key] = _validate_numeric_series(
                 _require_list(payload, key, filename=filename),
                 filename=filename,
                 key=key,
@@ -140,18 +148,40 @@ def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
     if portfolios is not None:
         if not isinstance(portfolios, Mapping):
             raise ArtifactGenerationError("Web cache net_value portfolios must be an object")
+        normalized_portfolios: dict[str, list[float]] = {}
         for key, raw_series in portfolios.items():
             if not isinstance(raw_series, list):
                 raise ArtifactGenerationError(
                     f"Web cache net_value portfolio must be a list: {key}"
                 )
-            _validate_numeric_series(
+            normalized_portfolios[str(key)] = _validate_numeric_series(
                 raw_series,
                 filename=filename,
                 key=f"portfolios.{key}",
                 expected_length=len(dates),
                 strictly_positive=True,
             )
+        normalized["portfolios"] = normalized_portfolios
+    return normalized
+
+
+def normalize_net_value_payload(payload: Any) -> dict[str, Any] | None:
+    """Return a reader-safe net-value payload, or ``None`` when invalid.
+
+    The generation publisher uses the raising validator below; readers use
+    this boundary so both paths enforce exactly the same schema and numeric
+    normalization rules.
+    """
+    if not isinstance(payload, Mapping):
+        return None
+    try:
+        return _normalize_net_value_payload_or_raise(payload)
+    except ArtifactGenerationError:
+        return None
+
+
+def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
+    _normalize_net_value_payload_or_raise(payload)
 
 
 def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
@@ -237,6 +267,7 @@ def manifest_entries(snapshot: GenerationSnapshot) -> dict[str, dict[str, Any]]:
 __all__ = [
     "manifest_entries",
     "meta_status",
+    "normalize_net_value_payload",
     "read_payload",
     "validate_payload",
 ]

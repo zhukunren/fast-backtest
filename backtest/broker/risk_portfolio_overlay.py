@@ -1,6 +1,8 @@
 """Portfolio-level risk overlay for broker execution results."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+from collections.abc import Iterator
 from typing import Any
 
 import pandas as pd
@@ -14,21 +16,39 @@ from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_
 from .risk_overlay import risk_execution_flags as _risk_execution_flags
 
 
+@dataclass(frozen=True, slots=True)
+class RiskOverlayResult:
+    equity_curve: pd.DataFrame
+    strategy_fills_df: pd.DataFrame
+    risk_fills_df: pd.DataFrame
+    strategy_rejections_df: pd.DataFrame
+    daily_position_snapshots: tuple[dict[str, Any], ...]
+
+    def __iter__(self) -> Iterator[object]:
+        """Keep the historical five-value unpacking contract for callers."""
+
+        yield self.equity_curve
+        yield self.strategy_fills_df
+        yield self.risk_fills_df
+        yield self.strategy_rejections_df
+        yield self.daily_position_snapshots
+
+
 def apply_risk_overlay(
     run: Any,
     df_out: pd.DataFrame,
     fills_df: pd.DataFrame,
-) -> tuple[
-    pd.DataFrame,
-    pd.DataFrame,
-    pd.DataFrame,
-    pd.DataFrame,
-    tuple[dict[str, Any], ...],
-]:
+) -> RiskOverlayResult:
     risk_cfg = run.risk_cfg
     if risk_cfg is None or not bool(getattr(risk_cfg, "enabled", False)):
         snapshots = tuple(dict(item) for item in run.daily_position_snapshots)
-        return df_out, fills_df, pd.DataFrame(), pd.DataFrame(), snapshots
+        return RiskOverlayResult(
+            equity_curve=df_out,
+            strategy_fills_df=fills_df,
+            risk_fills_df=pd.DataFrame(),
+            strategy_rejections_df=pd.DataFrame(),
+            daily_position_snapshots=snapshots,
+        )
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
     raw_position_ratio = (
         pd.to_numeric(df_out["utilization_rate"], errors="coerce")
@@ -137,13 +157,13 @@ def apply_risk_overlay(
     df_out["invested_equity"] = df_out["position_value"] / initial_capital
     peak = df_out["net_value"].cummax()
     df_out["drawdown"] = df_out["net_value"] / peak - 1.0
-    return (
-        df_out,
-        risk_fill_result.strategy_fills_df,
-        risk_fills_df,
-        risk_fill_result.strategy_rejections_df,
-        risk_fill_result.daily_position_snapshots,
+    return RiskOverlayResult(
+        equity_curve=df_out,
+        strategy_fills_df=risk_fill_result.strategy_fills_df,
+        risk_fills_df=risk_fills_df,
+        strategy_rejections_df=risk_fill_result.strategy_rejections_df,
+        daily_position_snapshots=risk_fill_result.daily_position_snapshots,
     )
 
 
-__all__ = ["apply_risk_overlay"]
+__all__ = ["RiskOverlayResult", "apply_risk_overlay"]

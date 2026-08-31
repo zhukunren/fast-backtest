@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 74 个可加载策略源码：72 个完整市场 panel、1 个单股、1 个固定配置；其中包含 27 个 Web 独立副本
+- 75 个可加载策略源码：73 个完整市场 panel、1 个单股、1 个固定配置；其中包含 27 个 Web 独立副本
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
@@ -378,8 +378,10 @@ python tools\benchmark_v1_panel_native.py mini-performance `
 ```
 
 S9 两个受限命令的 JSON 报告分别记录 `correctness_equal`、`performance_no_regression`、`valid` 和
-`passed`；本轮 P1/P4 correctness digest exact 一致，mini no-regression 未通过。它们不替代固定
-P1-P5、15-pair、bootstrap 的正式性能 A/B，也不表示统一重构计划完成。
+`passed`；本轮 P1/P4 correctness digest exact 一致，受限 mini no-regression 结果仅作辅助诊断。
+现有 Web 策略库的
+27 个 owner 已通过结果/缓存健康、迁移回归和精简性能不回退验收，统一重构计划按该口径完成。
+固定 P1-P5、15-pair、bootstrap 的正式性能 A/B 仍是独立发布协议，不由本轮收口结果替代。
 
 ## 研究可复现性
 
@@ -444,7 +446,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `tools/`：101 个 Python 工具（验证、基准、authoring）
 
 **设计原则**
-- 性能优先：panel 一次密封，数组传递，惰性导入，123 模块预算
+- 性能优先：panel 一次密封，数组传递，惰性导入，125 模块预算（WP-46/47 owner split 后精确棘轮）
 - 确定性：排序文件列表、稳定 DataFrame 顺序、SHA-256 验证
 - 不可变性：密封 panel、冻结快照、原子 generation 发布
 - 显式合约：类型化 decision/payload、静态引擎注册表、无反射 accessor

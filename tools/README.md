@@ -34,6 +34,11 @@ python tools/benchmark_quant_runtime.py paired --repeat 1 --stocks 50 --dates 10
 FactorDefinition 重复声明不一致时返回 `Invalid`。该入口当前只用于 S1-S5 专项测试和 token-free 离线研究；
 因子结果不会自动进入成交引擎或 Web 策略库。
 
+论文 workflow comparison 保留 `workflow_comparison.py` 作为 session/CLI/report 编排入口；任务与目标
+分类、候选评估记录、arm/paired 汇总分别由同目录的 `workflow_comparison_contracts.py`、
+`workflow_comparison_candidate.py` 和 `workflow_comparison_reports.py` 拥有。四者共享冻结协议和
+schema，不复制实验结果或引入隐式 fallback。
+
 ## 本地验证入口
 
 ```powershell
@@ -299,7 +304,12 @@ $env:MYSQL_PASSWORD="..."
 
 所有在线 TuShare 入口都要求上述显式配置或工具自身的显式 token 参数；不会调用无参 `pro_api()`，
 也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
-`tools/updata_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。
+`tools/updata_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。入口的 MySQL schema、upsert、
+连接池和 preflight 由 `tools/update_data_storage.py` 拥有；缺口扫描、增量起点和回补确认由
+`tools/update_data_gaps.py` 拥有；TuShare token pool、重试和区间拆分由
+`tools/update_data_client.py` 拥有；runner 依赖与 CLI 状态由 `tools/update_data_runtime.py` 的
+typed runtime container 统一传递，不再复制跨模块 globals。上述 owner 均可在无真实 MySQL/TuShare
+的情况下做合同测试。
 
 `build_panel_parquet.py` 只保留默认用途：TuShare 用于完整 `stock_basic` 股票列表和 `trade_cal` 开放日历，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，并把两个 sidecar 写到同一目录；`--include` 和 `--stock-limit` 只限制 panel 行情，不截断分发用股票列表。panel 与 sidecar 均先写临时文件再替换。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
 

@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-08-29
+Last verified: 2026-08-31
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -34,13 +34,22 @@ Last verified: 2026-08-29
 - `docs/chinese_journal_submission/README.md` - 不绑定具体刊物模板的中文期刊备选投稿包；定位为 Codex 辅助规则策略开发的专用迭代工程系统，包含中英文摘要、六任务 28 候选与六次封存结果、162 样本窄基线、中文独立第三方复现协议、经逐页审计的 A4 Word 主稿、7 张表、4 幅正文中文图、完整 V1 快照边界和投稿前信息清单。
 - `docs/PRODUCT_BOUNDARY.md` - 产品保留面、排除面、Web 可信管理员威胁模型和防回潮规则。
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前架构、panel/single/fixed-rebalance 唯一执行合同、
-  稳定 panel identity、immutable snapshot/current、分层 hash 校验、OHLCV 审计策略、Web 可配置线程、
+  `backtest.orchestration.mode_runners` 的四种模式 owner、
+  WP-45/46 clean-worktree P1/P4 canonical financial digest correctness evidence、
+  Web 策略库精简收口验证、
+  `data.panel_contract.PanelContract` 的 panel 请求/键/OHLCV/manifest 合同、稳定 panel identity、
+  `backtest.reporting.diagnostic_projection` 的诊断投影 owner、`backtest.evaluation.assess_broker_projection`
+  的 broker 成交投影 owner、immutable snapshot/current、分层 hash 校验、
+  `web.library_metadata_contract` 与 `web.library_runtime_batch` 的 Web metadata/runtime owner、
+  `tools.paper_experiments` workflow comparison 的 contract/candidate/report owner、
+  OHLCV 审计策略、Web 可配置线程、
   同机 SQLite 协调边界与 Web catalog 目录级源码所有权合同。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已完成债务和
-  外部进程/容器隔离等剩余风险。
+- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已关闭 WP-44、
+  WP-45 broker/allocator 阶段性进展及 P1/P4 canonical digest correctness、WP-46 panel/diagnostic/orchestration owner 收口、WP-47～WP-48
+  后续治理路线和外部进程/容器隔离等剩余风险。
 - `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
-  `CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING` 的 V1 panel-native 性能破坏性重构记录；候选切换和本地
-  门禁已落地，原冻结 panel 当前不能从 Git 恢复，独立 clean-worktree 正式配对 A/B 仍待完成。
+  `DONE` 的 V1 panel-native 性能破坏性重构实施记录；按精简 Web 产品验收已收口，完整独立
+  clean-worktree 正式配对 A/B 仍作为发布协议维护。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证

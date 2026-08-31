@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-08-27
+**更新日期**: 2026-08-31
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -22,10 +22,23 @@ exact 一致，correctness 报告为 `valid=true, passed=true`；mini 报告为
 `correctness_equal=true, valid=true, performance_no_regression=false, passed=false`。因此本轮确认
 DecisionBatch 接线没有改变金融结果，但没有把受限 mini timing/RSS 结果解释为性能验收通过。
 
+2026-08-31 对本轮 WP-45/46 工作树生成了独立 clean-worktree correctness evidence：baseline 为
+`b3a719be8c5fb4b0a565ed82735cfe346b58c5c4`，candidate 为临时 detached commit
+`54b82eb5aefeebcd9d9c8c47c3f1656b4189fa07`，固定 P1/P4 的 canonical financial digest 均 exact
+一致，报告位于 `output/tools/v1_panel_native_correctness_wp45_wp46_final_20260831/report.json`。
+该报告仍是 `formal_eligible=false` 的 correctness-only evidence，不替代正式性能 A/B。
+
+本轮 Web 策略库产品收口采用精简验收口径：27 个现有 Web owner 的严格健康检查均为 `ok/valid`，
+Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke` 与 `hotpath_smoke` 均未
+出现性能回退；既有 Web 策略目录、配置和 current generation 未被重写。该结论满足本轮“Web 策略
+回测结果不变、性能不降低”的产品收口条件，不改变正式 panel-native 全量 A/B 协议的独立发布边界。
+
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
 `web/server.py` 只负责 app composition，页面、策略 API、日志/run-event 与 stale listener 启动编排分别归属
-独立模块。Web backend 定向回归为 `454 passed`，前端功能回归为 `184 passed`。
+独立模块；catalog 的条目构建与排序由 `web/library_catalog_entry.py` 拥有，筛选器、概览和评估由
+`web/library_catalog_views.py` 拥有，`web/library_catalog.py` 仅保留缓存 facade 与 detail 读取。
+当前 Web backend 回归为 `382 passed`；前端功能回归基线为 `184 passed`。
 
 ## 1. 边界
 
@@ -73,7 +86,10 @@ main.py
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
 - `strategy_library/`：CLI/研究侧具体策略实现，按 `builtin/generated/custom/validated` 分层；Web
   catalog 使用各目录独立的 `strategy.py`，不跨所有权边界引用这里的 dotted module。
-- `backtest/orchestration/`：`single/curve/assess` 路由、信号 pipeline 和 engine composition root。
+- `backtest/orchestration/`：`mode_runners.py` 分别拥有 `single/curve/assess/fixed_rebalance` 的模式执行，
+  `runner.py` 只保留模式路由、共享 pipeline/engine request、生命周期和稳定 facade；
+  `result_projection.py` 负责 execution/artifact/TopN 投影与净值日志，`assessment_projection.py` 负责
+  显式 assessment source 到 assess summary 的分派。
 - `backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
   `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
   最终 DataFrame 投影。
@@ -81,12 +97,28 @@ main.py
   `QuoteStore` 的 `TargetWeightDecision`。
 - `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance` 五个 preset 与不可变内置
   registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
-- `backtest/result/`：schema-v2 `RunResult`、discriminated payload 和显式 execution artifacts。
+- `backtest/result/`：schema-v2 `RunResult`、discriminated payload、显式 execution artifacts，以及
+  orders 与 shadow rejections 的确定性合并；旧 `backtest/ledger_rejections.py` 薄模块已退役。
 - `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
-- `backtest/reporting/`：诊断、benchmark、market state、artifact 写盘和成交账本投影。
+- `backtest/allocation/`：`state.py` 声明只读输入、slot/candidate 状态、诊断计数、trade-day runtime
+  和 `AllocationResultProjector`，
+  `transition.py` 的 `AllocationTransitionOwner` 单一拥有候选递延、可分配校验、segment 写入及 slot/day
+  状态迁移；`allocator.py` 保留输入/行情准备、状态初始化和进度编排 facade。
+- `backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
+  与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
+  `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
+  orders/fills/NAV/risk projection；`runner.py` 只保留按 open/close 时间顺序的日循环、日末快照和稳定 facade。
+- `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
+  投影；`diagnostics.py` 负责问题判定、execution 解包与稳定公共报告入口，其他 owner 负责 benchmark、
+  market state、artifact 写盘和成交账本投影。
+- `backtest/evaluation/`：`assess_broker_projection.py` 单一拥有 broker fills 的显式输入校验、现金流
+  规范化、部分成交重建和实际交易段投影；`assess.py` 保留风险权重与摘要聚合，并通过稳定 facade 导出
+  既有 assess API，避免成交重建与风险摘要互相复制。
 - `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
   generation staging/publish、完整性 reader 和 current 指针回切。
 - `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
+  `panel_contract.py` 的 `PanelContract` 单一拥有 panel 请求规范化、stock/date/OHLCV 不变量和
+  manifest fail-closed 校验，`market_panel.py` 只负责 Parquet IO、过滤和 preload 编排；
   `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
   policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
@@ -101,7 +133,15 @@ main.py
   因子运行时消费，不接入策略生产执行路径。
 - `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
   evaluate 或交易组合实验。
-- `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
+- `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
+  连接池和 preflight 由 `tools/update_data_storage.py` 拥有，缺口扫描与增量回补由
+  `tools/update_data_gaps.py` 拥有，TuShare token pool、重试和区间拆分由
+  `tools/update_data_client.py` 拥有；`tools/updata_data.py` 只保留运行时适配与 CLI 编排，
+  `tools/update_data_runtime.py` 以单一 typed runtime 向 runner 传递依赖和 CLI 状态，不再复制
+  跨模块 globals；WP-44 已关闭。论文 workflow comparison 由
+  `tools/paper_experiments/workflow_comparison.py` 编排，任务/目标合同、候选评估和结果汇总分别归属
+  `workflow_comparison_contracts.py`、`workflow_comparison_candidate.py` 和
+  `workflow_comparison_reports.py`。
 
 ## 3. 主调用链
 
@@ -163,10 +203,10 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 74 个可加载源码所有者：72 个 panel、1 个 single 和 1 个
-fixed-rebalance。72 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力实例计数为：73 个 time-series rules、
-72 个 panel features、72 个 panel signals、40 个 extra price columns、30 个 market features、
+当前活动 V1 清单包含 75 个可加载源码所有者：73 个 panel、1 个 single 和 1 个
+fixed-rebalance。73 个 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+只有 `feature_scope=stock` 额外执行单股特征隔离测试。能力实例计数为：74 个 time-series rules、
+73 个 panel features、73 个 panel signals、40 个 extra price columns、30 个 market features、
 30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
 drawdown risk 和 1 个 single signal。该计数包含 27 个由 Web 目录独立拥有的源码副本；它统计可加载
 所有者与测试面，不把副本解释成新的算法种类。
@@ -225,7 +265,9 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 - `AssessPayload` 持有 summary、decision artifacts 和 execution；
 - `SinglePayload` 持有单票 frame；
 - `VectorizedExecutionArtifacts` 显式持有 trading/processed frames、交易段、风控和成本表；
-- `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和 position snapshots；其中 `portfolio_rejections.csv` 是 orders 中所有非 `filled` 项的独立审计投影。
+- `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和
+  position snapshots；`backtest.result.contracts.merge_ledger_rejections` 统一合并普通未成交订单和
+  shadow rejection，`portfolio_rejections.csv` 是其独立审计投影。
 - `RebalanceExecutionArtifacts` 显式持有权益、订单、成交、日状态和持仓。
 
 读侧按 payload/execution 类型收窄后读取字段。运行结果不再使用可选容器、反射 accessor 或
@@ -271,6 +313,10 @@ SignalDecisionPipeline
   summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
+- direct broker 的买卖、风险和结果 owner 共享只读 `PriceMeta` 和最小 `BrokerExecutionState` Protocol；
+  限制条件拒绝只追加订单审计，不改变现金、持仓或 fills。accepted order 仍由 `SimpleBroker` 原子更新
+  现金、持仓、手续费和 fills；`BrokerResultProjector` 再按 typed `RiskOverlayResult` 投影风险账本，
+  runner 固定执行 open sell -> open buy -> close sell -> close buy -> intraday/window close。
 - batch orchestration 必须使用唯一受支持的 `panel.source=parquet`、同一 strategy/session descriptor 和两个 panel-native
   hooks；缺任一前置条件会明确失败。横截面 rank/aggregate 在已登记 feature 数组上按位置计算，之后
   统一进入 `SignalBatch`、`SelectionBatch`、TopN 和 `DecisionBatch`。旧 worker、backend plan、
@@ -281,7 +327,9 @@ SignalDecisionPipeline
   POSIX 通过独立进程组终止整棵进程树。每项结束后增量 flush `summary.csv` 并原子替换
   `checkpoint.json`，timeout 不阻断后续 target；默认传入 `ArtifactPolicy.NONE`。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
-  只读输入、slot/candidate 状态与计数；候选分配、单 slot、单交易日和结果投影分段执行。
+  只读输入、slot/candidate 状态与计数；`AllocationTransitionOwner` 按原始候选顺序执行递延、约束、
+  segment 写入和单 slot/单交易日迁移，`AllocationResultProjector` 统一投影 frame、诊断和约束摘要；
+  facade 只准备输入/行情并编排进度。
 - MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
   alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
@@ -320,7 +368,10 @@ snapshot freeze 先在 `<root>/.staging/<uuid>` 写完整 panel、manifest 和 R
 - 可选 engine 的包级公开 API 使用惰性导出；共享模块只允许在确认进入对应行为分支后导入
   可选实现，不能通过 `__init__.py` 重导出把整套实现带入默认路径。
 - `tests/test_runtime_import_footprint.py` 运行真实离线回测并检查禁入模块，同时把 V1 本地模块
-  数量门禁为 `123`。该预算只允许降低；提高预算必须先记录新增产品职责和不可复用现有边界的原因。
+  数量门禁为 `125`。2026-08-31 的 owner 拆分新增真实的 `data.panel_contract`、
+  `backtest.allocation.transition` 和 `backtest.orchestration.result_projection`，并退役
+  `backtest.ledger_rejections`；相对旧预算的净增 2 个模块已记录为产品职责变化，
+  `assessment_projection` 保持惰性且不进入 legacy+curve footprint，后续预算仍只允许降低。
 
 ## 7. Web 与输出
 
@@ -332,6 +383,12 @@ payload/execution 生成净值、交易、订单、持仓和 market-state JSON�
 `web/holdings/common.py`、`slot_like.py` 和 `broker.py` 分别拥有共享规范化/账户汇总、
 slot/legacy processed-frame 投影和 ledger snapshot/fill 投影。三个实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
+
+策略库元数据与运行时边界由两个 owner 组成：`web/library_metadata_contract.py` 负责本地源码
+identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_runtime_batch.py` 负责批量回测
+的日期预检、progress lease、stock-basic scope、worker 收尾和失败状态发布。`web/library_metadata.py`
+保留目录级 facade，`web/library_runtime.py` 保留单策略执行、缓存 identity 和稳定批量入口；二者通过
+显式 callback 接线，不复制 catalog/detail/health 或 schema-v2 缓存语义。
 
 策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，
 `strategy_analysis.py` 负责策略/市场态分析和增强比较，`holding_review.py` 负责持仓交易复盘，
@@ -366,7 +423,8 @@ Web 策略均提供当前 panel feature/signal hooks；V1 session owner 解析�
 服务进程的文件、网络和凭据权限，因此 token 等价于代码执行凭据。远程维护要求 TLS 或受控 VPN/
 可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
 
-回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；worker 只通过
+回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；
+`library_runtime_batch` worker 只通过
 `TaskLease` 写状态，策略状态读取必须携带提交时返回的 task id，不存在无 task id 的全局进度 API。
 该存储服务本地审计、stale-owner 恢复和写入所有权检查，
 不把线程并发解释为策略隔离。development 限制 loopback，启用 threaded Flask 并固定
@@ -433,13 +491,13 @@ D4 protocol 仍作为通用 CLI/全 engine release protocol 保留，不因本�
   `34913/42746 (81.68%)`，活动 overall floor 为 `84.70 / 70.30 / 81.05`；策略组实测
   `83.98 / 65.30 / 79.34`，floor 提高到 `83.80 / 65.10 / 79.10`。PIT、目标权重、行为因果性、
   trade segment 和不完整 OHLCV 均有直接契约测试，不再靠排除获得覆盖率。
-- 策略迁移：`test_web_strategy_panel_migration.py` 固定 74 个可加载源码所有者、模式/能力实例计数，以及每个
+- 策略迁移：`test_web_strategy_panel_migration.py` 固定 75 个可加载源码所有者、模式/能力实例计数，以及每个
   panel 策略的完整流水线、输入顺序不变和 prefix causality，并仅对 `feature_scope=stock` 执行单股
   特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，
   不替代这些确定性合同测试。
 - 类型：严格 V1 contract Mypy（当前 15 个合同文件），以及按 contracts/result、metrics/slot broker、
-  batch/allocation、data readers、Web backend 纳入的渐进 Mypy（当前 14 个文件）。
+  direct broker execution、batch/allocation、reporting diagnostics、data readers、Web backend 纳入的渐进 Mypy（当前 28 个文件）。
 - 维护性：一般框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）

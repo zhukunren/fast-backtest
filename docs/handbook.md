@@ -21,7 +21,7 @@ strategy_library/        # builtin / generated / custom / validated 具体策略
 quant_runtime/            # 候选共享量化运行时合同与 Feature/Label 研究组件
 factor_runtime/           # 因子定义、评价、配置 loader 和结构化结果
 factor_library/           # CLI/研究侧因子模块
-data/                    # 本地 CSV/MySQL 行情、本地交易日历/股票池、AkShare 指数、panel 读取
+data/                    # 本地 CSV/MySQL 行情、本地交易日历/股票池、AkShare 指数、panel 读取与合同校验
 backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
@@ -122,8 +122,8 @@ class Strategy(BaseStrategy):
 - `sort_spec` 所需列必须存在且可排序。
 - 策略只返回位置对齐的 raw bool 意图；finalization、预检、TopN 和交易状态机在框架内执行。
 
-当前活动清单为 74 个可加载 V1 源码所有者：72 个 panel、1 个 single、1 个 fixed-rebalance；其中
-27 个 panel 模块是 Web 目录独立拥有的策略副本，不代表新增 27 种算法。72 个 panel 模块
+当前活动清单为 75 个可加载 V1 源码所有者：73 个 panel、1 个 single、1 个 fixed-rebalance；其中
+27 个 panel 模块是 Web 目录独立拥有的策略副本，不代表新增 27 种算法。73 个 panel 模块
 全部经过完整流水线、输入顺序不变和 prefix causality 测试；只有 `feature_scope=stock` 额外执行单股
 特征隔离测试。`stock` 的 feature 阶段只生成股票内特征，`cross_section` 可以生成依赖完整 panel 的
 横截面状态；声明式市场源和框架 rank/aggregate/cross-section 输出仍由各自所有者生成。signal 阶段只组合已有列并返回
@@ -148,6 +148,20 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
 
 ## 5. 行情所有权和生命周期
 
+- `data.panel_contract.PanelContract` 统一拥有 panel 请求列/股票代码规范化、stock/date 主键排序唯一性、
+  OHLCV 数值与不完整行策略、manifest fail-closed 校验；`data.market_panel` 保留稳定 Parquet reader
+  facade、过滤和 preload 编排，不复制第二套 panel 合同。
+- `backtest.evaluation.assess_broker_projection` 统一拥有 broker fills 的输入校验、现金流规范化、部分
+  成交重建和实际交易段投影；`backtest.evaluation.assess` 只组合风险权重与评估摘要，旧 assess 导出位置
+  保持不变。
+- `backtest.orchestration.result_projection` 统一拥有 execution/artifact/TopN 投影和净值日志，
+  `assessment_projection` 统一拥有显式 assessment source 到 summary 的分派；`runner` 保留模式路由、
+  生命周期和输出发布顺序。
+- `web.library_metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
+  schema/hash fail-closed 校验；`web.library_runtime_batch` 统一拥有批量回测日期预检、progress lease、
+  stock-basic scope、worker 收尾和失败状态发布。`web.library_metadata`、`web.library_runtime` 保留
+  目录/单策略 facade 与稳定 API，并通过显式 callback 接线，不复制 catalog/detail/health 或 schema-v2
+  缓存语义。
 - `PricePanel` 在读取边界一次规范化并 seal 行情；`PanelIndex` 固定 stock/date offset、日期排列和同股
   next-row 关系。
 - `ColumnStore` 只登记与 panel 等长的只读派生数组；`QuoteStore` 在组合执行中复用相同索引，不再拆出
@@ -253,6 +267,11 @@ python tools/benchmark_v1_panel_native.py paired `
 任一工作树 dirty、输入/source hash 不符或 digest 不同都会在验收前失败。正式默认对 P1-P5 各预热
 3 次、采集 15 对交替顺序样本并按固定 seed bootstrap；当前 dirty worktree 只能保留
 `formal_eligible=false` 的 candidate 报告。
+
+2026-08-31 的本轮实现改造按批准的精简 Web 产品口径收口：现有 27 个 Web owner 的 cache/source
+健康检查、策略迁移回归和后端回归通过，Web 策略结果未被本轮重写，完整 `perf_smoke` 与
+`hotpath_smoke` 均未发现性能回退。该结论关闭本轮实现计划；完整全引擎 15-pair wall/RSS A/B
+仍是独立发布证据，不能由精简验收替代。
 
 采用新 panel 时先执行 `manage_panel_snapshots.py freeze` 形成 immutable version，再由维护者审阅并
 执行 benchmark 的显式 `freeze-inputs` 写入新的 spec、universe/calendar/board 及 raw/canonical

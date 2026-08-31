@@ -110,7 +110,6 @@
         "backtest/risk_fill_metadata.py",
         "backtest/risk_lot_rules.py",
         "backtest/signal/**",
-        "backtest/ledger_rejections.py",
         "backtest/slot_broker.py",
         "backtest/slot_broker_risk_execution.py",
         "backtest/slot_broker_risk_fills.py",

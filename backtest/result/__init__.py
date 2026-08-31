@@ -16,6 +16,7 @@ from .contracts import (
     VectorizedExecutionArtifacts,
     compute_curve_metrics,
     compute_max_drawdown,
+    merge_ledger_rejections,
 )
 
 __all__ = [
@@ -35,4 +36,5 @@ __all__ = [
     "VectorizedExecutionArtifacts",
     "compute_curve_metrics",
     "compute_max_drawdown",
+    "merge_ledger_rejections",
 ]

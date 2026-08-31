@@ -10,7 +10,10 @@ import pandas as pd
 from backtest.panel_native import QuoteStore
 from core.constants import COL_STOCK_CODE
 from core.exceptions import DataValidationError
+from core.logging import log_info
 from core.normalizers import is_empty_value
+
+from ..pipeline_result import AllocationBuildResult
 
 
 def _build_slot_groups(num_j: int, num_i: int) -> tuple[int, ...]:
@@ -264,6 +267,39 @@ def _finalize_slot_for_day(
         )
 
 
+def build_trade_day_runtime(
+    *,
+    trade_days: list[pd.Timestamp],
+    full_window_end_ts: pd.Timestamp,
+) -> tuple[
+    dict[pd.Timestamp, pd.Timestamp],
+    np.ndarray,
+    dict[np.datetime64, int],
+    np.datetime64,
+    list[list[int]],
+]:
+    next_date_map = {
+        trade_days[index]: trade_days[index + 1]
+        for index in range(len(trade_days) - 1)
+    }
+    trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
+    trade_day_index = {
+        trade_days_np[index]: index for index in range(len(trade_days_np))
+    }
+    full_window_end_np = np.datetime64(
+        pd.Timestamp(full_window_end_ts).normalize(),
+        "ns",
+    )
+    avail_by_day_idx: list[list[int]] = [[] for _ in trade_days_np]
+    return (
+        next_date_map,
+        trade_days_np,
+        trade_day_index,
+        full_window_end_np,
+        avail_by_day_idx,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AllocationInputs:
     cfg: Any
@@ -365,9 +401,71 @@ class AllocationDiagnostics:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class AllocationResultProjector:
+    """Project final allocation frames and diagnostics from typed runtime state."""
+
+    inputs: AllocationInputs
+    state: AllocationState
+    diagnostics: AllocationDiagnostics
+
+    def build(self) -> AllocationBuildResult:
+        out = {
+            name: pd.DataFrame(rows, columns=self.inputs.out_cols)
+            for name, rows in self.state.dfs_rows.items()
+        }
+        self._log_constraint_summary()
+        if self.inputs.use_group_cap:
+            self._log_group_cap_summary()
+        return AllocationBuildResult(
+            trading_dfs=out,
+            diagnostics=self.diagnostics.to_dict(),
+        )
+
+    def _log_constraint_summary(self) -> None:
+        diagnostics = self.diagnostics
+        skipped_total = (
+            diagnostics.skip_missing_price
+            + diagnostics.skip_no_next_bar
+            + diagnostics.skip_no_trade
+            + diagnostics.skip_limit
+        )
+        if skipped_total <= 0 and diagnostics.warn_missing_price <= 0:
+            return
+        parts: list[str] = []
+        if diagnostics.skip_missing_price:
+            parts.append(f"缺行情/异常过滤 {diagnostics.skip_missing_price}")
+        if diagnostics.skip_no_next_bar:
+            parts.append(f"无next_bar {diagnostics.skip_no_next_bar}")
+        if diagnostics.skip_no_trade:
+            parts.append(f"停牌/无量 {diagnostics.skip_no_trade}")
+        if diagnostics.skip_limit:
+            parts.append(f"涨跌停 {diagnostics.skip_limit}")
+        if diagnostics.warn_missing_price:
+            parts.append(f"缺行情/异常放行 {diagnostics.warn_missing_price}")
+        log_info("滚动分配约束结果：" + "，".join(parts) + "。")
+
+    def _log_group_cap_summary(self) -> None:
+        inputs = self.inputs
+        diagnostics = self.diagnostics
+        parts = [
+            f"group_by={inputs.diversify_group_by}",
+            f"max_per_group_per_day={inputs.max_per_group_per_day}",
+            f"fallback={inputs.group_cap_fallback}",
+        ]
+        if diagnostics.group_cap_deferred:
+            parts.append(f"分组限额递延 {diagnostics.group_cap_deferred}")
+        if diagnostics.group_cap_strict_reject:
+            parts.append(f"严格拒绝 {diagnostics.group_cap_strict_reject}")
+        if diagnostics.group_cap_relax_assign:
+            parts.append(f"放宽回补 {diagnostics.group_cap_relax_assign}")
+        log_info("滚动分散约束结果：" + "，".join(parts) + "。")
+
+
 __all__ = [
     "AllocationDiagnostics",
     "AllocationInputs",
+    "AllocationResultProjector",
     "AllocationState",
     "EmptyReentryController",
     "FilteredSelectionRows",
@@ -375,6 +473,7 @@ __all__ = [
     "_finalize_slot_for_day",
     "_prepare_day_slots_for_assignment",
     "_prime_slot_schedule",
+    "build_trade_day_runtime",
     "filter_selection_rows",
     "resolve_group_values",
 ]

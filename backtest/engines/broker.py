@@ -12,8 +12,7 @@ from backtest.evaluation.assess import (
     build_actual_trade_segments_from_broker,
     build_actual_trade_segments_summary_from_broker,
 )
-from backtest.ledger_rejections import merge_ledger_rejections
-from backtest.result import LedgerExecutionArtifacts
+from backtest.result import LedgerExecutionArtifacts, merge_ledger_rejections
 from backtest.slot_broker import build_slot_broker_risk_orders
 
 from .contracts import EngineRequest, EngineResult, LedgerAssessmentSource

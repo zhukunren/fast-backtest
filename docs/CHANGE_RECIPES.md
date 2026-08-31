@@ -41,7 +41,7 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | 模板、scaffold、authoring API、Codex 工具 | `llm_authoring_gate` + 定向测试 | full CI |
 | panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | required 产品 CI；additional canonical 性能协议 |
 | 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | required 产品 CI；additional canonical 性能协议 |
-| Web 后端/API/catalog | `web/tests` | full CI；前端发布时包含 build |
+| Web 后端/API/catalog | `web/tests`；metadata/runtime 还需 `perf_smoke --quick`、`hotpath_smoke --quick` | full CI；前端发布时包含 build |
 | `web/frontend` | frontend unit | full CI；发布时包含 coverage/build/bundle audit |
 | 配置、schema、依赖约束 | 配置合同 + offline smoke | full CI |
 | active docs、handbook、架构和索引 | 文档合同测试 | full CI |

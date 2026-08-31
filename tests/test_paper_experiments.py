@@ -58,11 +58,13 @@ from tools.paper_experiments.replay import run_replay_series
 from tools.paper_experiments.synthetic import build_synthetic_panel, generator_identity
 from tools.paper_experiments.workflow_comparison import (
     PREFORMAL_AMENDMENT_PATH,
-    _load_tasks,
+)
+from tools.paper_experiments.workflow_comparison_contracts import (
     arm_order_for_pair,
     build_direct_feedback,
     build_jshs_feedback,
     classify_summary,
+    load_tasks,
 )
 from tools.paper_experiments.workflow_trace_audit import (
     audit_workflow_trace,
@@ -641,8 +643,8 @@ def test_workflow_comparison_protocol_freezes_distinct_pilot_and_formal_tasks() 
         Path("tools/paper_experiments/protocol_workflow_comparison_20260813.json")
     )
 
-    pilot = _load_tasks(protocol, phase="pilot")
-    formal = _load_tasks(protocol, phase="formal")
+    pilot = load_tasks(protocol, phase="pilot")
+    formal = load_tasks(protocol, phase="formal")
 
     assert len(digest) == 64
     assert [task.source_round for task in pilot] == [13]

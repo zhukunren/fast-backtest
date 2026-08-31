@@ -14,7 +14,7 @@ from backtest.trade_calendar import normalize_trade_days_index
 from core.exceptions import DataValidationError
 from core.logging import log_warn
 
-from .timing import StageTimer
+from .mode_runners import StageTimer
 
 
 @dataclass(frozen=True, slots=True)

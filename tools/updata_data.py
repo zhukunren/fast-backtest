@@ -14,17 +14,12 @@
 """
 
 import os
-import re
 import sys
 import time
-import functools
-import io
 import warnings
-from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
-from queue import Queue, Empty, Full
-from threading import Semaphore, Lock, current_thread
+from threading import Lock
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -32,6 +27,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from config import get_config  # noqa: E402
 from data.tushare_client import create_tushare_client, redact_tushare_error  # noqa: E402
+from tools import update_data_client as _client  # noqa: E402
+from tools import update_data_storage as _storage  # noqa: E402
 from tools import update_data_runner as _update_runner  # noqa: E402
 
 # 过滤 TuShare 内部的 pandas FutureWarning（fillna method 参数已弃用）
@@ -84,18 +81,6 @@ def _log(msg: str):
             sys.stdout.write((text + "\n").encode(enc, errors="replace").decode(enc, errors="replace"))
 
 # =========================
-def _callable_name(fn) -> str:
-    if isinstance(fn, str):
-        return fn
-    name = getattr(fn, "__name__", None)
-    if name:
-        return str(name)
-    inner = getattr(fn, "func", None)  # functools.partial
-    inner_name = getattr(inner, "__name__", None)
-    if inner_name:
-        return str(inner_name)
-    return type(fn).__name__
-
 def _joblib_parallel(n_jobs: int, tasks):
     return Parallel(
         n_jobs=max(1, int(n_jobs)),
@@ -112,121 +97,12 @@ def _effective_max_workers(requested: int, total_tasks: int) -> int:
     api_cap = max(1, int(API_MAX_CONCURRENCY))
     return min(requested_n, total_n, api_cap)
 
-def _parse_tokens(raw: str | None) -> list[str]:
-    if not raw:
-        return []
-    parts = re.split(r"[,\s;]+", str(raw).strip())
-    return [p.strip() for p in parts if p and p.strip()]
-
-def _is_rate_limit_error(err: Exception) -> bool:
-    msg = str(err)
-    keyw = (
-        "频率", "限流", "访问过于频繁", "每分钟", "每秒", "次数限制", "超过限制",
-        "Too Many Requests", "429", "rate limit", "limit",
-    )
-    return any(k.lower() in msg.lower() for k in keyw)
-
-class _TsTokenCallError(Exception):
-    def __init__(self, token_index: int, original: Exception, *, token: str):
-        super().__init__(redact_tushare_error(original, token=token))
-        self.token_index = token_index
-        self.original = original
-
-class _TsTokenPool:
-    def __init__(self, tokens: list[str], per_token_concurrency: int, cooldown_seconds: int = 60):
-        self.tokens = tokens
-        self.pros = [create_tushare_client(t) for t in tokens]
-        self.sems = [Semaphore(max(1, int(per_token_concurrency))) for _ in tokens]
-        self.cooldown_until = [0.0 for _ in tokens]
-        self.cooldown_seconds = int(cooldown_seconds)
-        self._lock = Lock()
-        self._rr = 0
-
-    def _pick_index(self) -> int:
-        now = time.time()
-        with self._lock:
-            n = len(self.tokens)
-            for _ in range(n):
-                i = self._rr
-                self._rr = (self._rr + 1) % n
-                if self.cooldown_until[i] <= now:
-                    return i
-            return min(range(n), key=lambda j: self.cooldown_until[j])
-
-    def mark_rate_limited(self, token_index: int, cooldown_seconds: int | None = None):
-        cd = int(self.cooldown_seconds if cooldown_seconds is None else cooldown_seconds)
-        until = time.time() + max(1, cd)
-        with self._lock:
-            self.cooldown_until[token_index] = max(self.cooldown_until[token_index], until)
-
-    def call(self, method_name: str, **kwargs):
-        if not self.tokens:
-            raise RuntimeError("TS_TOKEN_POOL 未初始化")
-        idx = self._pick_index()
-        wait = self.cooldown_until[idx] - time.time()
-        if wait > 0:
-            time.sleep(min(wait, self.cooldown_seconds))
-        sem = self.sems[idx]
-        sem.acquire()
-        try:
-            try:
-                fn = getattr(self.pros[idx], method_name)
-                return idx, fn(**kwargs)
-            except Exception as e:
-                raise _TsTokenCallError(idx, e, token=self.tokens[idx]) from None
-        finally:
-            sem.release()
-
-    def call_query(self, api_name: str, **kwargs):
-        if not self.tokens:
-            raise RuntimeError("TS_TOKEN_POOL 未初始化")
-        idx = self._pick_index()
-        wait = self.cooldown_until[idx] - time.time()
-        if wait > 0:
-            time.sleep(min(wait, self.cooldown_seconds))
-        sem = self.sems[idx]
-        sem.acquire()
-        try:
-            try:
-                return idx, self.pros[idx].query(api_name, **kwargs)
-            except Exception as e:
-                raise _TsTokenCallError(idx, e, token=self.tokens[idx]) from None
-        finally:
-            sem.release()
-
-    def call_pro_bar(self, **kwargs):
-        if not self.tokens:
-            raise RuntimeError("TS_TOKEN_POOL 未初始化")
-        idx = self._pick_index()
-        wait = self.cooldown_until[idx] - time.time()
-        if wait > 0:
-            time.sleep(min(wait, self.cooldown_seconds))
-        sem = self.sems[idx]
-        sem.acquire()
-        buf = io.StringIO()
-        try:
-            try:
-                with redirect_stdout(buf):
-                    df = ts.pro_bar(api=self.pros[idx], **kwargs)
-                return idx, df
-            except Exception as e:
-                error = _ProBarError(e, buf.getvalue())
-                raise _TsTokenCallError(idx, error, token=self.tokens[idx]) from None
-        finally:
-            sem.release()
-
-# =========================
-class _ProBarError(Exception):
-    def __init__(self, original: Exception, output: str):
-        super().__init__(str(original))
-        self.original = original
-        self.output = output or ""
-
-    def __str__(self) -> str:
-        out = self.output.strip()
-        if out:
-            return f"{self.original} | pro_bar: {out}"
-        return str(self.original)
+_callable_name = _client.callable_name
+_parse_tokens = _client.parse_tokens
+_is_rate_limit_error = _client.is_rate_limit_error
+_TsTokenCallError = _client.TokenCallError
+_TsTokenPool = _client.TokenPool
+_ProBarError = _client.ProBarError
 
 # =========================
 # 全局配置（可通过环境变量覆盖）
@@ -304,38 +180,73 @@ STEP_RETRY_DELAY = float(os.getenv("STEP_RETRY_DELAY", "2.0"))
 _TS_POOL: _TsTokenPool | None = None
 
 
-def _ensure_tushare_runtime() -> _TsTokenPool:
-    """Initialize TuShare clients only when the tool actually needs them."""
-    global TS_TOKENS, _TS_POOL
-    tokens = _resolve_ts_tokens()
-    if not tokens:
-        raise RuntimeError(
-            "缺少 TuShare token：请按主项目配置提供 [tushare] token，"
-            "或设置 [tushare] token_env/token_env_alt 指向的环境变量"
-            "（默认 TUSHARE_TOKEN 或 TS_TOKEN）；"
-            "也可通过 --tushare-token、--tushare-token-env 或 --tushare-token-prompt 传入；"
-            "不要把 token 写入源码。"
-        )
-    if _TS_POOL is not None and TS_TOKENS == tokens:
-        return _TS_POOL
-    TS_TOKENS = tokens
-    _TS_POOL = _TsTokenPool(
-        tokens,
-        per_token_concurrency=API_MAX_CONCURRENCY_PER_TOKEN,
-        cooldown_seconds=TS_RATE_LIMIT_COOLDOWN,
+_CLIENT_RUNTIME: _client.ClientRuntime | None = None
+
+
+def _client_settings() -> _client.ClientSettings:
+    return _client.ClientSettings(
+        tokens=tuple(_resolve_ts_tokens()),
+        per_token_concurrency=int(API_MAX_CONCURRENCY_PER_TOKEN),
+        cooldown_seconds=int(TS_RATE_LIMIT_COOLDOWN),
+        retry_empty_response=bool(TS_RETRY_EMPTY_RESPONSE),
+        max_rows=int(TS_MAX_ROWS),
+        range_max_depth=int(TS_RANGE_MAX_DEPTH),
+        log_calls=bool(LOG_TUSHARE_CALLS),
     )
-    return _TS_POOL
+
+
+def _client_pool_factory(
+    tokens: tuple[str, ...],
+    per_token_concurrency: int,
+    cooldown_seconds: int,
+) -> _client.TokenPool:
+    return _client.TokenPool(
+        tokens,
+        per_token_concurrency,
+        cooldown_seconds,
+        client_factory=lambda token: create_tushare_client(token),
+        redact_error=lambda error, *, token="": redact_tushare_error(error, token=token),
+        ts_module=ts,
+    )
+
+
+def _client_runtime() -> _client.ClientRuntime:
+    global _CLIENT_RUNTIME
+    if _CLIENT_RUNTIME is None:
+        _CLIENT_RUNTIME = _client.ClientRuntime(
+            settings_provider=_client_settings,
+            logger=lambda message: _log(message),
+            client_factory=lambda token: create_tushare_client(token),
+            redact_error=lambda error, *, token="": redact_tushare_error(error, token=token),
+            ts_module=ts,
+            pool_factory=_client_pool_factory,
+        )
+    return _CLIENT_RUNTIME
+
+
+def _sync_client_state(pool: _client.TokenPool | None) -> None:
+    global TS_TOKENS, _TS_POOL
+    if pool is None:
+        return
+    TS_TOKENS = list(pool.tokens)
+    _TS_POOL = pool
+
+
+def _ensure_tushare_runtime() -> _client.TokenPool:
+    """Initialize or refresh the explicit client runtime on demand."""
+    runtime = _client_runtime()
+    if _TS_POOL is None:
+        runtime.reset()
+    pool = runtime.ensure_pool()
+    _sync_client_state(pool)
+    return pool
 
 
 # =========================
 # -------------------------
 # 工具函数
 # -------------------------
-def safe_table_name(symbol_code: str) -> str:
-    name = symbol_code.replace('.', '_').lower()
-    if not re.fullmatch(r'[a-z0-9_]+', name):
-        raise ValueError(f'非法表名: {name}')
-    return name
+safe_table_name = _storage.safe_table_name
 
 def get_db_name(symbol_type: str) -> str:
     symbol_type = symbol_type.lower()
@@ -416,167 +327,53 @@ def _warm_symbol_meta(symbol_type: str):
             return
         _apply_symbol_meta(symbol_type, df, mark_warm=True)
 
-def _is_pro_bar_fn(fn) -> bool:
-    if fn is ts.pro_bar:
-        return True
-    if isinstance(fn, functools.partial) and fn.func is ts.pro_bar:
-        return True
-    return False
+_is_pro_bar_fn = _client.is_pro_bar_fn
+_ts_api_name = _client.ts_api_name
+_format_ts_fields = _client.format_ts_fields
+_format_ts_call_context = _client.format_ts_call_context
+_split_date_range_by_year = _client.split_date_range_by_year
+_merge_ts_frames = _client.merge_frames
 
 
-def _ts_api_name(fn) -> str:
-    if isinstance(fn, str):
-        return fn
-    if _is_pro_bar_fn(fn):
-        return "pro_bar"
-    if isinstance(fn, functools.partial):
-        if fn.keywords and "api_name" in fn.keywords:
-            return str(fn.keywords["api_name"])
-        if fn.args:
-            return str(fn.args[0])
-    return _callable_name(fn)
-
-
-def _format_ts_fields(raw) -> str:
-    if raw is None:
-        return "默认字段"
-    text = str(raw).replace("\n", "").replace(" ", "")
-    max_len = 220
-    if len(text) <= max_len:
-        return text
-    return text[:max_len] + f"...(+{len(text) - max_len} chars)"
-
-
-def _format_ts_call_context(kwargs: dict) -> str:
-    parts = []
-    for key in ("ts_code", "start_date", "end_date", "trade_date", "exchange", "list_status", "market", "asset", "freq", "adj"):
-        value = kwargs.get(key)
-        if value is not None:
-            parts.append(f"{key}={value}")
-    parts.append(f"fields={_format_ts_fields(kwargs.get('fields'))}")
-    return ", ".join(parts)
-
-
-def _log_ts_call(api_name: str, kwargs: dict, attempt: int):
-    if not LOG_TUSHARE_CALLS:
-        return
-    _log(
-        f"[ts_call][pid={os.getpid()}][thread={current_thread().name}] "
-        f"第{attempt}次调用 {api_name}: {_format_ts_call_context(kwargs)}"
-    )
+def _log_ts_call(api_name: str, kwargs: dict, attempt: int) -> None:
+    _client_runtime()._log_call(_client_settings(), api_name, kwargs, attempt)
 
 
 def ts_call(fn, **kwargs) -> pd.DataFrame:
-    pool = _ensure_tushare_runtime()
-    last = pd.DataFrame()
-    fnn = _callable_name(fn)
-    api_log_name = _ts_api_name(fn)
-    for i in range(4):
-        try:
-            _log_ts_call(api_log_name, kwargs, i + 1)
-            api_name = None
-            if isinstance(fn, functools.partial):
-                if fn.keywords and "api_name" in fn.keywords:
-                    api_name = fn.keywords["api_name"]
-                elif fn.args:
-                    api_name = fn.args[0]
-
-            if isinstance(fn, str):
-                token_idx, df = pool.call(fn, **kwargs)
-            elif _is_pro_bar_fn(fn):
-                if "retry_count" not in kwargs or kwargs.get("retry_count") is None:
-                    kwargs["retry_count"] = 1
-                token_idx, df = pool.call_pro_bar(**kwargs)
-            elif api_name:
-                token_idx, df = pool.call_query(str(api_name), **kwargs)
-            else:
-                method_name = getattr(fn, "__name__", None) or getattr(getattr(fn, "func", None), "__name__", None)
-                if method_name and method_name != "query" and hasattr(pool.pros[0], method_name):
-                    token_idx, df = pool.call(method_name, **kwargs)
-                else:
-                    df = fn(**kwargs)
-            if df is None:
-                df = pd.DataFrame()
-            if not df.empty or not TS_RETRY_EMPTY_RESPONSE:
-                return df
-            last = df
-        except _TsTokenCallError as e:
-            if _is_rate_limit_error(e.original) and len(TS_TOKENS) > 1:
-                pool.mark_rate_limited(e.token_index)
-            last = pd.DataFrame()
-            _log(f"[ts_call] {fnn} 调用异常：{e}，退避 {0.5*(2**i):.1f}s 后重试")
-        except Exception as e:
-            last = pd.DataFrame()
-            _log(f"[ts_call] {fnn} 调用异常：{e}，退避 {0.5*(2**i):.1f}s 后重试")
-        time.sleep(0.5 * (2 ** i))
-    return last
+    _ensure_tushare_runtime()
+    runtime = _client_runtime()
+    result = runtime.call(fn, **kwargs)
+    _sync_client_state(runtime.pool)
+    return result
 
 
-def _split_date_range_by_year(start_date: str, end_date: str) -> list[tuple[str, str]]:
-    start_dt = datetime.strptime(start_date, '%Y%m%d').date()
-    end_dt = datetime.strptime(end_date, '%Y%m%d').date()
-    parts: list[tuple[str, str]] = []
-    for year in range(start_dt.year, end_dt.year + 1):
-        seg_start = max(start_dt, datetime(year, 1, 1).date())
-        seg_end = min(end_dt, datetime(year, 12, 31).date())
-        if seg_start <= seg_end:
-            parts.append((seg_start.strftime('%Y%m%d'), seg_end.strftime('%Y%m%d')))
-    return parts
-
-
-def _merge_ts_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
-    frames = [f for f in frames if f is not None and not f.empty]
-    if not frames:
-        return pd.DataFrame()
-    merged = pd.concat(frames, ignore_index=True)
-    for dedup_col in ('trade_date', 'cal_date'):
-        if dedup_col in merged.columns:
-            merged = merged.drop_duplicates(subset=[dedup_col], keep='last')
-            merged = merged.sort_values(dedup_col)
-            break
-    return merged
-
-
-def _ts_call_range_safe(fn, start_date: str, end_date: str, depth: int, max_rows: int, **kwargs) -> pd.DataFrame:
-    
-    df = ts_call(fn, start_date=start_date, end_date=end_date, **kwargs)
-    if df is None or df.empty:
-        return pd.DataFrame()
-    if len(df) < max_rows:
-        return df
-
-    if depth <= 0:
-        _log(f"[ts_call_range] {_callable_name(fn)} 返回 {len(df)} 行 >= {max_rows}，已达最大拆分深度：{start_date}~{end_date}")
-        return df
-
-    start_dt = datetime.strptime(start_date, '%Y%m%d').date()
-    end_dt = datetime.strptime(end_date, '%Y%m%d').date()
-    if start_dt >= end_dt:
-        _log(f"[ts_call_range] {_callable_name(fn)} 返回 {len(df)} 行 >= {max_rows}，且区间无法再拆分：{start_date}~{end_date}")
-        return df
-
-    if start_dt.year != end_dt.year:
-        frames: list[pd.DataFrame] = []
-        for seg_start, seg_end in _split_date_range_by_year(start_date, end_date):
-            frames.append(_ts_call_range_safe(fn, seg_start, seg_end, depth - 1, max_rows=max_rows, **kwargs))
-        return _merge_ts_frames(frames)
-
-    mid_dt = start_dt + (end_dt - start_dt) // 2
-    left_end = mid_dt.strftime('%Y%m%d')
-    right_start_dt = mid_dt + timedelta(days=1)
-    right_start = right_start_dt.strftime('%Y%m%d')
-    left = _ts_call_range_safe(fn, start_date, left_end, depth - 1, max_rows=max_rows, **kwargs)
-    right = _ts_call_range_safe(fn, right_start, end_date, depth - 1, max_rows=max_rows, **kwargs)
-    return _merge_ts_frames([left, right])
+def _ts_call_range_safe(
+    fn,
+    start_date: str,
+    end_date: str,
+    depth: int,
+    max_rows: int,
+    **kwargs,
+) -> pd.DataFrame:
+    return _client_runtime()._call_range_safe(
+        fn,
+        start_date,
+        end_date,
+        int(depth),
+        int(max_rows),
+        kwargs,
+    )
 
 
 def ts_call_range(fn, start_date: str, end_date: str, max_rows: int | None = None, **kwargs) -> pd.DataFrame:
-    """
-    TuShare 单次最多返回一定行数；若疑似触发行数上限则按日期区间拆分拉取并合并。
-    """
-    cap = TS_MAX_ROWS if max_rows is None else int(max_rows)
-    cap = max(1, cap)
-    return _ts_call_range_safe(fn, start_date, end_date, TS_RANGE_MAX_DEPTH, max_rows=cap, **kwargs)
+    """Fetch a bounded TuShare interval, recursively splitting full responses."""
+    return _client_runtime().call_range(
+        fn,
+        start_date,
+        end_date,
+        max_rows=max_rows,
+        **kwargs,
+    )
 
 
 def get_effective_start_date(conn, db_name: str, table: str, ts_code: str, user_start: str, week_freq='W-FRI'):
@@ -717,158 +514,30 @@ def read_empty_daily_dates(conn, db_name: str, table: str, ts_code: str,
         return []
 
 
-def dtype_for(col: str) -> str | None:
-    c = col.lower()
-    if c in ('ts_code',):
-        return 'VARCHAR(20)'
-    if c in ('name',):
-        return 'VARCHAR(100)'
-    if c in ('trade_date',):
-        return None  # DATE
-
-    if c in ('industry', 'area', 'suspend_type', 'suspend_timing'):
-        return 'VARCHAR(100)'
-
-    if c in ('adj_factor',):
-        return 'DECIMAL(20,6)'
-
-    if c in (
-        'volume', 'week_volume', 'month_volume',
-        'total_share', 'float_share', 'free_share',
-        'buy_sm_vol', 'sell_sm_vol',
-        'buy_md_vol', 'sell_md_vol',
-        'buy_lg_vol', 'sell_lg_vol',
-        'buy_elg_vol', 'sell_elg_vol',
-        'net_mf_vol',
-        'selling', 'buying',
-        'rqyl', 'rqchl', 'rqmcl',
-    ):
-        return 'BIGINT'
-    if c in (
-        'amount', 'total_mv', 'circ_mv',
-        'float_mv',
-        'net_mf_amount', 'net_amount',
-        'buy_sm_amount', 'sell_sm_amount',
-        'buy_md_amount', 'sell_md_amount',
-        'buy_lg_amount', 'sell_lg_amount',
-        'buy_elg_amount', 'sell_elg_amount',
-        'rzye', 'rqye', 'rzmre', 'rzche', 'rzrqye',
-    ):
-        return 'DECIMAL(20,2)'
-    return 'DECIMAL(20,4)'
+_DECIMAL_RE = _storage.DECIMAL_RE
+_TABLE_SCHEMA_CACHE = _storage.TABLE_SCHEMA_CACHE
+_base_sql_type = _storage.base_sql_type
+_need_type_upgrade = _storage.need_type_upgrade
+compose_upsert_sql = _storage.compose_upsert_sql
+df_to_db_values = _storage.df_to_db_values
+dtype_for = _storage.dtype_for
 
 
-# 表结构缓存：db.table -> {col: mysql_type}，避免频繁 SHOW COLUMNS
-_TABLE_SCHEMA_CACHE: dict[str, dict[str, str]] = {}
-
-
-# 用于解析 decimal(p,s) 的正则
-_DECIMAL_RE = re.compile(r"decimal\((\d+),(\d+)\)")
-
-
-def _base_sql_type(mysql_type: str) -> str:
-    return str(mysql_type).strip().lower().split('(')[0].split()[0]
-
-
-def _need_type_upgrade(current_type: str, desired_type: str) -> bool:
-    cur = str(current_type).strip().lower()
-    des = str(desired_type).strip().lower()
-    cur_base = _base_sql_type(cur)
-    des_base = _base_sql_type(des)
-
-    if des_base == 'bigint':
-        return cur_base != 'bigint'
-
-    if des_base == 'decimal':
-        if cur_base != 'decimal':
-            return True
-        m_cur = _DECIMAL_RE.search(cur)
-        m_des = _DECIMAL_RE.search(des)
-        if not m_cur or not m_des:
-            return True
-        p_cur, s_cur = int(m_cur.group(1)), int(m_cur.group(2))
-        p_des, s_des = int(m_des.group(1)), int(m_des.group(2))
-        return (p_cur < p_des) or (s_cur < s_des)
-
-    return False
-
-
-def ensure_table_and_columns(conn, db_name: str, table: str, save_cols: list[str]):
-    cache_key = f"{db_name}.{table}"
-    schema = _TABLE_SCHEMA_CACHE.get(cache_key)
-    if schema is None:
-        cur = conn.cursor()
-        try:
-            cur.execute(f"""
-                CREATE TABLE IF NOT EXISTS `{table}` (
-                    `ts_code` VARCHAR(20) NOT NULL,
-                    `name`    VARCHAR(100),
-                    `industry` VARCHAR(100),
-                    `trade_date` DATE NOT NULL,
-                    PRIMARY KEY (`ts_code`, `trade_date`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-            """)
-            cur.execute(f"SHOW COLUMNS FROM `{table}`;")
-            schema = {str(row[0]).lower(): str(row[1]).lower() for row in cur.fetchall()}
-            _TABLE_SCHEMA_CACHE[cache_key] = schema.copy()
-        finally:
-            cur.close()
-
-    to_add: list[tuple[str, str]] = []
-    to_modify: list[tuple[str, str]] = []
-    for col in save_cols:
-        col_l = col.lower()
-        dtp = dtype_for(col_l)
-        if col_l not in schema:
-            if dtp:
-                to_add.append((col_l, dtp))
-            continue
-        if not dtp:
-            continue
-        des_base = _base_sql_type(dtp)
-        if des_base not in ('bigint', 'decimal'):
-            continue
-        cur_t = schema.get(col_l, '')
-        if _need_type_upgrade(cur_t, dtp):
-            to_modify.append((col_l, dtp))
-
-    if not to_add and not to_modify:
-        return
-
-    cur = conn.cursor()
-    try:
-        for col, dtp in to_add:
-            cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` {dtp};")
-            schema[col] = dtp.lower()
-        for col, dtp in to_modify:
-            cur.execute(f"ALTER TABLE `{table}` MODIFY COLUMN `{col}` {dtp};")
-            schema[col] = dtp.lower()
-        conn.commit()
-        _TABLE_SCHEMA_CACHE[cache_key] = schema.copy()
-    finally:
-        cur.close()
-
-
-def compose_upsert_sql(table: str, cols: list[str], only_update_missing: bool) -> str:
-    cols_fmt = ', '.join(f'`{c}`' for c in cols)
-    vals_fmt = ', '.join(['%s'] * len(cols))
-    if only_update_missing:
-        update_fmt = ', '.join(
-            f'`{c}`=IFNULL(`{c}`, VALUES(`{c}`))'
-            for c in cols if c not in ('trade_date', 'ts_code')
-        )
-    else:
-        update_fmt = ', '.join(
-            f'`{c}`=IFNULL(VALUES(`{c}`), `{c}`)'
-            for c in cols if c not in ('trade_date', 'ts_code')
-        )
-    return f"INSERT INTO `{table}` ({cols_fmt}) VALUES ({vals_fmt}) ON DUPLICATE KEY UPDATE {update_fmt};"
-
-
-def df_to_db_values(df: pd.DataFrame, cols: list[str]) -> list[list]:
-    sub = df[cols].replace([float('inf'), float('-inf')], pd.NA)
-    sub = sub.astype(object).where(pd.notna(sub), None)
-    return sub.values.tolist()
+def ensure_table_and_columns(
+    conn,
+    db_name: str,
+    table: str,
+    save_cols: list[str],
+    *,
+    schema_cache=None,
+):
+    return _storage.ensure_table_and_columns(
+        conn,
+        db_name,
+        table,
+        save_cols,
+        schema_cache=_TABLE_SCHEMA_CACHE if schema_cache is None else schema_cache,
+    )
 
 def run_step(symbol_code: str, step_name: str, fn, retries: int = STEP_RETRY_TIMES, delay: float = STEP_RETRY_DELAY, required: bool = False):
     last_err: Exception | None = None
@@ -887,187 +556,75 @@ def run_step(symbol_code: str, step_name: str, fn, retries: int = STEP_RETRY_TIM
     return None
 
 
-def write_df_to_mysql(symbol_code: str, db_name: str, table: str, df: pd.DataFrame, cols: list[str],
-                      only_update_missing: bool | None = None) -> int:
-    """
-    将 df 中指定 cols 以 upsert 方式写入 MySQL。
-    - 自动补列/升精度（ensure_table_and_columns）
-    - 自动忽略“全为空”的非主键列，避免无意义更新
-    """
-    if df is None or df.empty:
-        return 0
-
-    df_reset = df.reset_index(drop=True)
-    available = [c for c in cols if c in df_reset.columns]
-    if not available:
-        return 0
-
-    key_cols = {'ts_code', 'trade_date'}
-    keep_cols: list[str] = []
-    for c in available:
-        if c in key_cols:
-            keep_cols.append(c)
-            continue
-        try:
-            if df_reset[c].isna().all():
-                continue
-        except Exception:
-            pass
-        keep_cols.append(c)
-
-    if set(keep_cols).issubset(key_cols):
-        return 0
-
-    df_reset = df_reset[keep_cols]
-    df_reset['trade_date'] = pd.to_datetime(df_reset['trade_date'], errors='coerce').dt.date
-    df_reset = df_reset.dropna(subset=['trade_date'])
-    if df_reset.empty:
-        return 0
-
-    if DRY_RUN:
-        _log(f"[{symbol_code}] DRY_RUN=1，跳过写库；列数={len(keep_cols)}")
-        try:
-            _log(f"[{symbol_code}] 列：{keep_cols}")
-            _log(df_reset.tail(3))
-        except Exception:
-            pass
-        return int(len(df_reset))
-
-    if db_name not in DB_POOLS.pools:
-        DB_POOLS.init_pool(db_name)
-    conn = DB_POOLS.get(db_name)
-    cursor = None
-    had_error = False
-    try:
-        cursor = conn.cursor()
-        ensure_table_and_columns(conn, db_name, table, keep_cols)
-        sql = compose_upsert_sql(table, keep_cols, only_update_missing=ONLY_UPDATE_MISSING if only_update_missing is None else bool(only_update_missing))
-        data = df_to_db_values(df_reset, keep_cols)
-        for batch in chunk_iter(data, BATCH_SIZE):
-            cursor.executemany(sql, batch)
-        conn.commit()
-        return int(len(data))
-    except Exception:
-        had_error = True
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        raise
-    finally:
-        try:
-            if cursor:
-                cursor.close()
-        except Exception:
-            pass
-        if had_error:
-            try:
-                conn.close()
-            except Exception:
-                pass
-            conn = None
-            try:
-                conn = DB_POOLS._create_conn(db_name)
-            except Exception as e:
-                _log(f"[{symbol_code}] 写库失败后重建数据库连接失败：{e}")
-        if conn is not None:
-            DB_POOLS.put(db_name, conn)
+def _storage_settings(*, only_update_missing: bool | None = None) -> _storage.StorageSettings:
+    return _storage.StorageSettings(
+        mysql_host=str(MYSQL_HOST),
+        mysql_port=int(MYSQL_PORT),
+        mysql_user=str(MYSQL_USER),
+        mysql_password=str(MYSQL_PWD or ""),
+        mysql_charset=str(MYSQL_CHARSET),
+        db_pool_get_timeout=float(DB_POOL_GET_TIMEOUT),
+        db_connect_timeout=float(DB_CONNECT_TIMEOUT),
+        batch_size=int(BATCH_SIZE),
+        only_update_missing=(
+            bool(ONLY_UPDATE_MISSING)
+            if only_update_missing is None
+            else bool(only_update_missing)
+        ),
+        dry_run=bool(DRY_RUN),
+    )
 
 
-class ConnPools:
+def _storage_connect(**kwargs):
+    """Resolve the entrypoint's patchable connector at call time."""
+    return connect(**kwargs)
+
+
+class ConnPools(_storage.ConnectionPools):
+    """Compatibility constructor backed by the focused storage owner."""
+
     def __init__(self, pool_size: int):
-        self.pool_size = pool_size
-        self._lock = Lock()
-        self.pools: dict[str, Queue] = {}  # db_name -> Queue[conn]
-
-    def _create_conn(self, db: str):
-        return connect(
-            host=MYSQL_HOST,
-            port=MYSQL_PORT,
-            user=MYSQL_USER,
-            password=MYSQL_PWD,
-            database=db,
-            charset=MYSQL_CHARSET,
-            autocommit=False,
-            connect_timeout=max(1, int(DB_CONNECT_TIMEOUT)),
-            read_timeout=30,
-            write_timeout=30,
+        super().__init__(
+            pool_size,
+            settings_provider=_storage_settings,
+            connect_fn=_storage_connect,
         )
 
-    def init_pool(self, db: str):
-        with self._lock:
-            if db in self.pools:
-                return
-            q: Queue = Queue(maxsize=self.pool_size)
-            for _ in range(self.pool_size):
-                q.put(self._create_conn(db))
-            self.pools[db] = q
 
-    def get(self, db: str, timeout: float = DB_POOL_GET_TIMEOUT):
-        try:
-            conn = self.pools[db].get(timeout=max(0.1, float(timeout)))
-        except Empty as e:
-            raise RuntimeError(f"数据库连接池耗尽：{db}，等待 {timeout}s 后仍无可用连接") from e
-
-        try:
-            conn.ping(reconnect=True)
-        except Exception:
-            try:
-                conn.close()
-            except Exception:
-                pass
-            conn = self._create_conn(db)
-        return conn
-
-    def put(self, db: str, conn):
-        if conn is None:
-            return
-        try:
-            self.pools[db].put_nowait(conn)
-        except Full:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
-
-# 数据库连接池（每个 db_name 一个 Queue）
 DB_POOLS = ConnPools(pool_size=DB_POOL_SIZE)
 
 
+def write_df_to_mysql(
+    symbol_code: str,
+    db_name: str,
+    table: str,
+    df: pd.DataFrame,
+    cols: list[str],
+    only_update_missing: bool | None = None,
+) -> int:
+    return _storage.write_df_to_mysql(
+        symbol_code,
+        db_name,
+        table,
+        df,
+        cols,
+        settings=_storage_settings(only_update_missing=only_update_missing),
+        db_pools=DB_POOLS,
+        schema_cache=_TABLE_SCHEMA_CACHE,
+        logger=_log,
+        ensure_schema=ensure_table_and_columns,
+        sql_builder=compose_upsert_sql,
+        values_builder=df_to_db_values,
+        chunker=chunk_iter,
+    )
+
+
 def assert_mysql_available(db_names):
-    if DRY_RUN:
-        return
-    for db_name in sorted({str(db).strip() for db in db_names if str(db).strip()}):
-        conn = None
-        try:
-            conn = connect(
-                host=MYSQL_HOST,
-                port=MYSQL_PORT,
-                user=MYSQL_USER,
-                password=MYSQL_PWD,
-                database=db_name,
-                charset=MYSQL_CHARSET,
-                autocommit=True,
-                connect_timeout=max(1, int(DB_CONNECT_TIMEOUT)),
-                read_timeout=10,
-                write_timeout=10,
-            )
-        except Exception as e:
-            raise RuntimeError(
-                f"无法连接 MySQL：{MYSQL_HOST}:{MYSQL_PORT}/{db_name}。"
-                "请确认 MySQL 服务已启动、端口和账号密码正确，并且目标数据库已创建；"
-                "连接参数来自主项目配置 config/config.ini、config/config.local.ini "
-                "以及 [mysql] password_env 指向的环境变量（默认 MYSQL_PASSWORD）；"
-                "也可通过 --mysql-password、--mysql-password-env 或 --mysql-password-prompt 传入密码。"
-                f" 原始错误：{e}"
-            ) from e
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+    return _storage.assert_mysql_available(
+        db_names,
+        settings=_storage_settings(),
+        connect_fn=_storage_connect,
+    )
 
 
 def preflight_mysql_for_symbol_types(symbol_types):
@@ -1100,7 +657,8 @@ def prepare_bar_df(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-_update_runner.bind_runtime(globals())
+_UPDATE_RUNTIME = _update_runner.UpdateRuntime.from_namespace(globals())
+_update_runner.configure_runtime(_UPDATE_RUNTIME)
 chunk_iter = _update_runner.chunk_iter
 main = _update_runner.main
 cli_main = _update_runner.cli_main

@@ -52,6 +52,9 @@ python tools/run_curated_regression.py --group gate
 
 - `config/coverage-groups-v1.json` 的六组 statement/branch/combined 棘轮和
   `mypy-v1-progressive.ini` 的渐进类型检查属于工程门禁，不受 `PYDANTIC_VALIDATE` 开关影响。
+  渐进清单当前还覆盖 direct broker 的 `execution_contracts`、买卖执行 owner、风险/结果 projector、
+  稳定 runner facade，以及 allocation transition owner；`PriceMeta`、执行状态 Protocol、拒绝不改
+  fills/现金、pending-exit 和 slot/day 迁移、allocation/broker 结果投影由类型与聚焦合同测试共同锁定。
   coverage inventory 必须对 tracked 产品 Python 文件唯一归组或具名排除；全局 combined 下一目标
   保持 82%，不能用降低现有 75% 门槛替代分组改善。2026-08-07 overall 实测
   statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 overall floor 为
@@ -253,8 +256,9 @@ python tools/run_curated_regression.py --group gate
   metadata fallback 并发 warning，不能 freeze 或用于 strict validation/benchmark；snapshot 控制面损坏、
   panel build、promotion/sealed 的严格 validation 和 benchmark `verify-inputs` 仍 fail closed 并执行完整内容 hash。SHA-256 用于复现与
   缓存完整性，不提供签名/HMAC 级恶意篡改保证。
-- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 定义的是尚待
-  实施的破坏性框架合同和 A/B 协议，不改变当前 Pydantic 行级开关。候选实现必须在计时范围外对 keys、
+- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 记录已按精简 Web
+  产品口径完成的破坏性框架合同；完整 A/B 协议仍是独立发布证据，不改变当前 Pydantic 行级开关。实现
+  必须在计时范围外对 keys、
   行位置、dtype、OHLCV、特征、rank、信号、TopN、成交、账本和净值生成 canonical digest；任一不一致
   都是 hard failure，不能通过打开/关闭 Pydantic、提高性能基线或放宽现有门禁处理。
 - `point-in-time` 审计要求 `available_at <= trade_date`，用于因子、财报、行业或股票池快照等

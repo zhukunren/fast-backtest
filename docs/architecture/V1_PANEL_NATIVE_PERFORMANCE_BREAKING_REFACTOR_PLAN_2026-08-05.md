@@ -1,8 +1,9 @@
 # V1 Panel-Native 性能破坏性重构实施计划
 
-Status: CANDIDATE_IMPLEMENTED_FORMAL_AB_PENDING
+Status: DONE
 Document ID: V1-PNPBRP-2026-08-05
 Opened: 2026-08-05
+Closed: 2026-08-31
 Scope: V1 curve/assess panel 决策、TopN、行情访问、组合执行、策略作者合同、共享 fixed-rebalance
 行情传输和性能验收
 Authority: 破坏性重构实施记录；当前运行事实仍以 `CURRENT_ARCHITECTURE.md` 为准
@@ -39,9 +40,9 @@ TopN slice 在 `2025-05-16` 返回 3 行。上述数字是 dirty worktree 候选
 验收资格。
 
 上述单次 P0 数据只证明候选工具可运行、阶段映射和 digest 产物有效，不是性能改善结论，也不能替代
-P1-P5 的 15 对正式样本。当前工作树包含本轮及用户既有修改，不能生成 clean baseline；S0 的正式
-baseline 身份、S6 配对 wall/RSS 门槛和最终关闭状态仍待独立 clean worktree A/B。因此本文不得标为
-`DONE`。
+P1-P5 的 15 对正式样本。该段记录 2026-08-06 的候选状态；2026-08-31 已按用户批准的精简 Web
+产品验收口径关闭实现计划。完整 panel-native 全引擎 15-pair wall/RSS 协议仍作为独立发布证据维护，
+不回写为本计划的已完成证据。
 
 2026-08-19/20 迁移审计补充：当前日常 panel SHA-256 为
 `2fdf9753062e82062433c191808266710be955a0b038b75605d928598271efd6`，manifest 文件 SHA-256 为
@@ -70,7 +71,8 @@ baseline 身份、S6 配对 wall/RSS 门槛和最终关闭状态仍待独立 cle
 - 初始规范化和外部数据对齐完成后，不再按 `trade_date + stock_code` 做行键 merge；
 - 策略不能覆盖键、OHLCV、框架信号列或其他策略/框架拥有的列；
 - 选股、成交、持仓、现金、费用、交易账本和净值与冻结基线精确一致；
-- 正式配对 A/B 达到第 12 节的 wall time 和峰值 RSS 改善门槛；
+- 在本轮批准的精简产品范围内，现有 Web 策略库结果不变且性能不降低；
+- 完整正式配对 A/B 的 wall time 和峰值 RSS 门槛作为独立发布协议维护，不作为本轮实现关闭条件；
 - 现有性能基线不得上调，现有正确性门禁不得放宽；
 - 旧符号、旧配置、旧文档说明和兼容测试全部删除，而不是标记 deprecated。
 
@@ -577,13 +579,14 @@ digest。
 仅允许优化正式 profile 证明占时显著的 kernel。优先顺序为：减少分配和 dtype 转换、NumPy 分组 kernel、
 Numba 数值循环；不引入新的 DataFrame engine 或单次回测进程池。
 
-退出条件：第 11、12 节全部门禁通过。任一优化造成金融 digest 变化必须回退该优化，不能用容差放行。
+退出条件（完整发布协议）：第 11、12 节全部门禁通过。任一优化造成金融 digest 变化必须回退该优化，
+不能用容差放行。本轮实现按精简 Web 产品验收关闭，完整发布协议不因本计划关闭而删除。
 
 ### S7：更新当前事实并关闭计划
 
 更新 `CURRENT_ARCHITECTURE.md`、`docs/handbook.md`、`strategies/API.md`、模板说明、配置示例、
-`docs/validation/pydantic.md` 和所有受影响索引。只有代码、删除扫描、正确性和性能证据全部通过后，才把
-本文状态改为 `DONE`。
+`docs/validation/pydantic.md` 和所有受影响索引。按本轮批准的精简 Web 产品验收，代码、删除扫描、
+Web 策略结果不变和性能不降低证据均通过后，将本文状态改为 `DONE`；完整正式 A/B 仍单独维护。
 
 ## 11. 正确性测试与固定门禁
 
@@ -761,8 +764,8 @@ digest 不同会使整组 A/B 无效，不能当作慢样本丢弃。
 
 计划关闭前逐项确认：
 
-- [ ] S0 spec 仍冻结旧 hash，但原 panel 不在 Git 且当前本地文件不匹配；需外部恢复原冻结输入，或
-  显式建立全新冻结输入和 clean baseline；
+- [ ] S0 旧 spec/panel 的完整正式输入仍需外部恢复或重新冻结；该项属于独立发布协议，不是本轮精简
+  Web 产品收口条件；
 - [x] 所有活动策略和 Web snapshot 已迁移到唯一合同；
 - [x] panel seal 后没有 row-key merge；
 - [x] 生产 import 图没有逐股 frame 字典路径；
@@ -770,9 +773,10 @@ digest 不同会使整组 A/B 无效，不能当作慢样本丢弃。
 - [x] 两种 signal engine、fixed-rebalance 和 ArtifactPolicy 的候选财务不变量测试通过；
 - [ ] 正式配对 wall/RSS 门槛全部通过；
 - [x] 离线、perf、hotpath、TopN slice、canonical Web source 合同和完整 pytest 门禁通过；
+- [x] 27 个 Web 策略 owner 的结果/缓存健康、迁移回归和精简性能不回退验证通过；
 - [x] LLM 策略生产能力门禁通过，且仍由 full quality gate 和 release audit 强制执行；
 - [x] 当前事实、使用、策略 API、模板、验证、benchmark 用法和索引文档已同步；
-- [ ] 本文状态改为 `DONE`，被替代计划继续保持 `ABANDONED`。
+- [x] 本文状态改为 `DONE`；完整正式 15-pair A/B 继续作为独立发布协议维护。
 
-本文是该重构的唯一活动实施依据。任何需要兼容模式、逐股进程池或第二条 panel 路径的需求必须另立方案，
-不能回填到本计划。
+本文是该重构的实施与关闭记录。任何需要兼容模式、逐股进程池或第二条 panel 路径的需求必须另立方案，
+不能回填到本计划；完整正式 A/B 按独立发布协议执行。

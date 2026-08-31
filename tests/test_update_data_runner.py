@@ -11,9 +11,9 @@ def test_cli_dry_run_state_is_published_to_data_owner(monkeypatch) -> None:
         seen.update(kwargs)
 
     monkeypatch.setattr(runner, "main", fake_main)
-    monkeypatch.setattr(runner, "DRY_RUN", False)
     monkeypatch.setattr(data_entry, "DRY_RUN", False)
-    runner.bind_runtime(vars(data_entry))
+    runtime = runner.UpdateRuntime.from_namespace(vars(data_entry))
+    runner.configure_runtime(runtime)
 
     assert runner.cli_main(
         [
@@ -28,12 +28,12 @@ def test_cli_dry_run_state_is_published_to_data_owner(monkeypatch) -> None:
     ) == 0
 
     assert seen["code_lists"] == {"stock": ["000001.SZ"]}
-    assert runner.DRY_RUN is True
+    assert runtime.dry_run is True
     assert data_entry.DRY_RUN is True
 
 
 def test_extended_data_specs_use_explicit_api_names() -> None:
-    runner.bind_runtime(vars(data_entry))
+    runner.configure_runtime(runner.UpdateRuntime.from_namespace(vars(data_entry)))
 
     specs = runner._stock_extended_specs()
 
@@ -47,3 +47,4 @@ def test_extended_data_specs_use_explicit_api_names() -> None:
         "bak_daily",
     ]
     assert not hasattr(data_entry, "pro")
+    assert not hasattr(runner, "bind_runtime")
