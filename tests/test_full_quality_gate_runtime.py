@@ -379,10 +379,9 @@ def test_full_ci_installs_dev_tools_and_runs_scoped_static_checks() -> None:
     assert "--json-out output/tools/full_quality_gate/ci-${{ github.sha }}.json" in workflow
     assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
     assert "TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}" not in workflow
-    assert "engine-v2" in workflow
-    assert "engine-v3" in workflow
-    assert workflow.count('python-version: ["3.11", "3.12"]') == 2
-    assert workflow.count("python-version: ${{ matrix.python-version }}") == 2
+    assert "engine-v2" not in workflow
+    assert "engine-v3" not in workflow
+    assert "working-directory: projects/engine_" not in workflow
 
 
 def test_additional_gates_are_decoupled_from_product_push_and_pr_ci() -> None:
@@ -402,8 +401,9 @@ def test_additional_gates_are_decoupled_from_product_push_and_pr_ci() -> None:
 def test_dependabot_covers_all_dependency_surfaces() -> None:
     config = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
 
-    for directory in ("/", "/projects/engine_v2", "/projects/engine_v3"):
-        assert f'directory: "{directory}"' in config
+    assert 'directory: "/"' in config
+    assert 'directory: "/projects/engine_v2"' not in config
+    assert 'directory: "/projects/engine_v3"' not in config
     assert 'package-ecosystem: "npm"' in config
     assert 'directory: "/web/frontend"' in config
 

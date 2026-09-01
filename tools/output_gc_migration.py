@@ -29,7 +29,7 @@ from tools.output_gc_safety import (
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / "output"
-_PROTECTED_EVIDENCE_ROOTS = {"paper_experiments", "paper_release"}
+_PROTECTED_EVIDENCE_ROOTS = {"paper_archive", "paper_experiments", "paper_release"}
 
 
 def _relative_output_name(path: Path, output_root: Path) -> str:

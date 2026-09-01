@@ -1,8 +1,0 @@
-{
-  "artifact_type": "artifact_generation_ready",
-  "generation_id": "fixture-run",
-  "manifest_sha256": "f81076c2ace76cd7d62d52660a5349d15a50b8e558eca3d7c9d6bf45ec945a69",
-  "protocol_version": 1,
-  "ready_at": "2026-08-18T04:10:27+00:00",
-  "release_id": "v1-schema-v2"
-}

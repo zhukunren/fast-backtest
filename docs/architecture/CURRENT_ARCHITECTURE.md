@@ -7,7 +7,7 @@
 V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允许的策略合同只以本文为准。
 
 当前代码 surface 已切换为 panel-native 数组合同；
-`docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节要求的
+已归档的 `docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节要求的
 独立 clean-worktree 正式配对性能 A/B 仍是发布验收项，不能用本文、单元测试或 smoke 结果替代。
 
 2026-08-26 已增加独立的 S9 engine-level `DecisionBatch` audit 路径，但不改变正式协议状态：
@@ -43,7 +43,7 @@ Web 策略迁移与后端回归为 `486 passed / 2 skipped`，完整 `perf_smoke
 ## 1. 边界
 
 - 主项目只运行 V1 回测引擎。
-- `projects/engine_v2/` 和 `projects/engine_v3/` 是独立项目，不由主项目 CLI、Web、配置或策略 loader 调用。
+- `../engine_v2/` 和 `../engine_v3/` 是位于上级目录的独立项目，不由主项目 CLI、Web、配置或策略 loader 调用。
 - 完整 V1 工作区是唯一实现；公共源码候选从该工作区裁剪，不复制领域代码。
 - Web 由 `server.py` 组合页面、策略、因子、运维和启动 owner，提供策略研究和因子研究两个独立工作区；
   策略 catalog/detail/compare 保持 V1 合同，因子 catalog/detail/compare 使用独立 schema、generation root

@@ -1,6 +1,6 @@
 """Manage legacy output migrations and disposable local storage.
 
-Evidence under ``output/paper_experiments`` and ``output/paper_release`` is
+Evidence under ``output/paper_archive``, ``output/paper_experiments`` and ``output/paper_release`` is
 deliberately outside the default migration set. This command only handles
 reconstructible caches and disposable workspaces, and is dry-run by default.
 """

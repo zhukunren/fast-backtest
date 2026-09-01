@@ -40,4 +40,9 @@ git show <commit>^:<original-path>
 | `CLEANUP_GUIDE.md` | `tools/output_gc.py`、`docs/handbook.md` |
 | `docs/chinese_journal_submission/cas_zone3_manuscript.md` | `docs/chinese_journal_submission/chinese_journal_manuscript.md` |
 | `docs/chinese_journal_submission/DELIVERY_CHECKLIST.md` | `docs/chinese_journal_submission/submission_checklist.md` |
+| `.cleanup_plan.md` | `tools/output_gc.py`、`docs/handbook.md` |
+| `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` | `docs/PRODUCT_BOUNDARY.md`、sibling `engine_v2`/`engine_v3` 项目 |
+| `docs/chinese_journal_submission/systematic_publication_plan.md` | `docs/chinese_journal_submission/submission_guide.md` |
+| `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` | `docs/architecture/CURRENT_ARCHITECTURE.md` |
+| `docs/paper_llm_agent_strategy_engine_draft.md` | `docs/paper_submission/softwarex_manuscript.md`、`docs/chinese_journal_submission/chinese_journal_manuscript.md` |
 | `web/frontend/UI_IMPROVEMENTS.md` | `web/frontend/` 当前实现和 `web/README.md` |

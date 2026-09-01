@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-08-31
 
-本页覆盖 141 个 Python 文件：84 个可直接执行入口和 57 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
+本页覆盖 140 个 Python 文件：83 个可直接执行入口和 57 个内部模块，包含 S8 迁移证据、因子研究、性能、发布和维护工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -112,7 +112,6 @@ Last verified: 2026-08-31
 
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
-| [`benchmark_panel_fastpath.py`](benchmark_panel_fastpath.py) | 探索 | 比较受支持 panel 数据源的旧探索性基准 |
 | [`benchmark_v1_panel_native.py`](benchmark_v1_panel_native.py) | 正式/审计入口 | 固定输入、candidate、S9 DecisionBatch correctness/mini audit、正式 paired A/B 和 digest 比较 |
 | [`benchmark_quant_runtime.py`](benchmark_quant_runtime.py) | 候选入口 | synthetic factor workload；只报告 candidate，不更新 canonical baseline |
 | [`hotpath_smoke.py`](hotpath_smoke.py) | 门禁 | 价格切片、缓存和 Parquet L2 热路径基线 |

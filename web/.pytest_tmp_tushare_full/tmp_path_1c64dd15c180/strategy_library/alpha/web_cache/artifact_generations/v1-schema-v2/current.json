@@ -1,8 +1,0 @@
-{
-  "activated_at": "2026-08-18T04:10:23+00:00",
-  "artifact_type": "artifact_generation_current",
-  "generation_id": "run-alpha",
-  "manifest_sha256": "26ba8d8f1651e2a7b10df54af43775c85c52d78779ac23a232f0ee0ddbe4934d",
-  "protocol_version": 1,
-  "release_id": "v1-schema-v2"
-}

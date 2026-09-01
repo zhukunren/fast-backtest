@@ -27,7 +27,6 @@ Last verified: 2026-08-31
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` - Codex 单策略生产、参数圆整、promotion、campaign 和 sealed holdout 的当前工作流。
 - `docs/CHANGE_RECIPES.md` - 按变更面选择本地最小验证和 CI/full gate 的路由表；机器规则见 `config/change-impact.json`。
 - `tools/output_gc.py` - `output` 历史缓存/临时目录迁移与共享 `.cache`、`.tmp` 过期项清理；所有变更默认 dry-run，研究证据目录默认排除。
-- `docs/paper_llm_agent_strategy_engine_draft.md` - Codex 驱动纯规则策略搜索与回测系统的 SoftwareX 中文初稿；已填写 22 轮首次达标轨迹、三次最终重放、合同基准、内部等价性能和真实命令扩展结果。
 - `docs/paper_submission/README.md` - SoftwareX 英文主稿、补充材料、22 轮纵向轨迹、无任务级上限的六任务 28 候选活动、六次 2024-2025 封存失败、双重审计、排除实验、敏感性与重放证据、投稿图和 Word 稿入口；三位作者顺序、共同一作、单位、邮箱、通讯地址、ORCID、CRediT、无利益冲突声明、公开 release 和真实归档 DOI 均已记录，597 文件候选已通过两轮清单审计、27 项专项测试、离线 smoke 和轨迹复算；2026-08-17 的 SoftwareX/Elsevier 政策与本地字段渲染核验已记录，仍需 Editorial Manager 转换检查。
 - `docs/paper_submission/research_snapshot_release.md` - 论文所评估 V1 软件的公开研究快照边界、候选构建、快照内测试、22 候选轨迹及六任务开放式活动复算命令，并记录 2026-08-17 的 597 文件最终候选验证结果、GitHub release `softwarex-v1.0.0` 和 Zenodo DOI `10.5281/zenodo.21979118`；同时记录官方 SoftwareX 模板哈希和投稿包政策核验。
 - `docs/paper_submission/independent_reproduction_protocol.md` - 独立第三方分阶段复现协议：先审计不可变 release，再以快照内置价格、股票列表和交易日历做禁用缓存的 token-free 检查及 162 样本合同基准，最后由有授权数据的复现者重放冻结策略；明确不把已知封存结果包装成新的封存验证。
@@ -47,9 +46,6 @@ Last verified: 2026-08-31
 - `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - V1 当前体积/复杂度/覆盖率棘轮、已关闭 WP-44、
   WP-45 broker/allocator 阶段性进展及 P1/P4 canonical digest correctness、WP-46 panel/diagnostic/orchestration owner 收口、WP-47～WP-48
   后续治理路线和外部进程/容器隔离等剩余风险。
-- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` -
-  `DONE` 的 V1 panel-native 性能破坏性重构实施记录；按精简 Web 产品验收已收口，完整独立
-  clean-worktree 正式配对 A/B 仍作为发布协议维护。
 - `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债最终分类和可恢复证据协议。
 
 ## 运行与验证
@@ -128,5 +124,5 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ## 历史与独立项目
 
 - `docs/archive/README.md` - 已删除历史文档的 Git 取回方法和替代入口。
-- `projects/engine_v2/README.md` - 独立 V2 项目，本轮不处理。
-- `projects/engine_v3/README.md` - 独立 V3 项目，本轮不处理。
+- `D:\项目\engine_v2\README.md` - 位于主项目上级目录的独立 V2 项目；其测试和发布在 sibling 项目内维护。
+- `D:\项目\engine_v3\README.md` - 位于主项目上级目录的独立 V3 项目；其测试和发布在 sibling 项目内维护。

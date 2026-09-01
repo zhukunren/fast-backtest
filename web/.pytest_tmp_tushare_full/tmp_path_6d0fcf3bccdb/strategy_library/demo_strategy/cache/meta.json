@@ -1,1 +1,0 @@
-{"strategy_module": "strategy.py", "backtest": {"start_time": "20210101", "end_time": "20231231"}, "extra": {"status": "completed"}, "result": {"cum_return": 1.23}}

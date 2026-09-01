@@ -118,7 +118,7 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
         assert token in docs_index
 
     assert "python main.py" in docs_index
-    assert "`projects/engine_v2/`" in handbook
+    assert "`../engine_v2/`" in handbook
     assert "`docs/archive/README.md`" in docs_index
     assert "`docs/architecture/CURRENT_ARCHITECTURE.md`" in architecture_index
     old_plan_names = (
@@ -265,7 +265,7 @@ def test_active_docs_preserve_v2_as_independent_project_only() -> None:
         text = _read(path)
         if "V2" in text:
             assert any(token in text for token in ("独立", "isolated", "independent"))
-            assert "projects/engine_v2" in text
+            assert any(token in text for token in ("../engine_v2", "D:\\项目\\engine_v2"))
 
 
 def test_web_docs_stay_within_product_boundary() -> None:
@@ -315,9 +315,9 @@ def test_validation_docs_index_mentions_performance_budget_example() -> None:
 
 
 def test_v2_project_does_not_import_main_project_packages() -> None:
-    v2_src = ROOT / "projects" / "engine_v2" / "src"
+    v2_src = ROOT.parent / "engine_v2" / "src"
     if not v2_src.is_dir():
-        pytest.skip("engine_v2 project not present")
+        pytest.skip("external engine_v2 project not present")
     forbidden_prefixes = (
         "app",
         "backtest",
@@ -346,5 +346,5 @@ def test_v2_project_does_not_import_main_project_packages() -> None:
             if any(module == prefix or module.startswith(f"{prefix}.") for prefix in forbidden_prefixes)
         ]
         if found:
-            violations.append(f"{path.relative_to(ROOT)} -> {found}")
+            violations.append(f"{path} -> {found}")
     assert violations == []

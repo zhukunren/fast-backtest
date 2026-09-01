@@ -243,7 +243,7 @@ python tools/run_curated_regression.py --group gate
 - `core.schema` 保持轻量，只保留 attrs、sort helper 和 `SignalSchema`。
 - pandas-heavy 规范化逻辑在 `core.dataframe_schema`。
 - `core.validation` 只在校验开关开启且实际调用 `maybe_validate_*()` 时加载 Pydantic 模型。
-- `projects/engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
+- `../engine_v2/` 独立项目不参与主项目 Pydantic 行级校验链。
 - 策略验真协议窗口必须落在当前数据 manifest 覆盖范围内；默认 full-window 起点使用
   `20240102`，避免早于 Parquet panel 最早交易日。
 - `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
@@ -256,7 +256,7 @@ python tools/run_curated_regression.py --group gate
   metadata fallback 并发 warning，不能 freeze 或用于 strict validation/benchmark；snapshot 控制面损坏、
   panel build、promotion/sealed 的严格 validation 和 benchmark `verify-inputs` 仍 fail closed 并执行完整内容 hash。SHA-256 用于复现与
   缓存完整性，不提供签名/HMAC 级恶意篡改保证。
-- `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 记录已按精简 Web
+- `docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 记录已按精简 Web
   产品口径完成的破坏性框架合同；完整 A/B 协议仍是独立发布证据，不改变当前 Pydantic 行级开关。实现
   必须在计时范围外对 keys、
   行位置、dtype、OHLCV、特征、rank、信号、TopN、成交、账本和净值生成 canonical digest；任一不一致

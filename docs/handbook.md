@@ -4,7 +4,7 @@
 
 本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，不再把研究脚本、生成式 Web 链路或 replacement 逻辑混入主执行链。
 
-V2、V3 分别位于 `projects/engine_v2/`、`projects/engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
+V2、V3 已迁移到主项目上级目录的 sibling 项目 `../engine_v2/`、`../engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
 
 ## 2. 目录
 
@@ -36,8 +36,8 @@ tools/                   # smoke、性能、数据、策略校验和运维脚本
 tools/strategy_authoring/ # 本地策略 authoring 工具
 strategies/code_security.py # 策略源码安全校验
 tests/                   # 回归与 smoke
-projects/engine_v2/      # 独立 V2 项目，不侵入主项目
-projects/engine_v3/      # 独立 V3 项目，不侵入主项目
+../engine_v2/           # 上级目录的独立 V2 项目，不侵入主项目
+../engine_v3/           # 上级目录的独立 V3 项目，不侵入主项目
 ```
 
 ## 3. 主调用链
@@ -302,8 +302,8 @@ python tools\output_gc.py logs --retention-days 30
 
 `migrate` 和 `prune` 默认只输出 JSON 计划，只有显式 `--apply` 才移动或删除；`prune` 还覆盖仓库
 白名单内的 pytest、build、Python 工具缓存和 `.tmp/` scratch；`PIN`/`ACTIVE`、
-未过期路径、链接和目标冲突均受保护。默认迁移不进入 `output/paper_experiments/` 或
-`output/paper_release/`，避免改变既有研究证据。`logs` 将旧 Web/进程日志集中到
+未过期路径、链接和目标冲突均受保护。默认迁移不进入 `output/paper_archive/`、
+`output/paper_experiments/` 或 `output/paper_release/`，避免改变既有研究证据。`logs` 将旧 Web/进程日志集中到
 `output/logs/<component>/`，并只把超过保留期的运维日志列为删除候选。
 
 写盘模式把 V1 后端产物发布到 release 隔离目录：

@@ -1,9 +1,0 @@
-__pycache__/
-.pytest_cache/
-*.pyc
-
-# Local validation / shadow artifacts.
-/out/
-/.tmp*/
-/tmp*/
-/manual_*/

@@ -1,2 +1,0 @@
-{"timestamp": "2026-08-18T12:10:30", "level": "INFO", "tag": "unit", "message": "first event", "pid": 40668, "value": 1, "password": "<redacted>", "logger": "web.log_service"}
-{"timestamp": "2026-08-18T12:10:30", "level": "ERROR", "tag": "unit", "message": "second event", "pid": 40668, "values": ["A", "B"], "logger": "web.log_service"}

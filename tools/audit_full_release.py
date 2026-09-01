@@ -60,8 +60,6 @@ EXCLUDED_PREFIXES = (
     "docs/archive",
     "output",
     "data/panel_cache",
-    "projects/engine_v2",
-    "projects/engine_v3",
     "web/data",
     "web/frontend/dist",
     "web/frontend/node_modules",

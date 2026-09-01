@@ -42,6 +42,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("tools/benchmark_v1_panel_native_worker.py", {"governance_tests", "full_local"}),
+        (".gitignore", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
         ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_unit"}),
     ),
@@ -116,6 +117,7 @@ def test_collection_excludes_known_runtime_artifacts(monkeypatch, tmp_path: Path
         if normalized_args[:2] == ("diff", "HEAD"):
             return (
                 "web/.pytest_tmp_tushare_full/fixture/strategy.py",
+                "web/.vite/deps/vue.js",
                 "web/strategy_library/demo/web_cache/cache.py",
                 "web/library_runtime.py",
             )

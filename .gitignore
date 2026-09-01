@@ -82,11 +82,6 @@ config.local.ini
 _codex_run/
 .codex_runtime/
 manual_validation/
-projects/engine_v2/.tmp*/
-projects/engine_v2/tmp*/
-projects/engine_v2/manual_pytest*/
-projects/engine_v2/manual_validation*/
-projects/engine_v2/projects/engine_v2/pytest-cache-files-*/
 
 # 日志
 *.log
@@ -104,6 +99,7 @@ data/panel_cache/
 # Full public release candidates and local verification artifacts
 libreoffice1.cab
 web/.pytest_tmp*/
+web/.vite/
 web/.codex_tmp*/
 web/frontend/.vite/
 web/frontend/output/

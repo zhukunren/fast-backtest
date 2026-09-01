@@ -1,8 +1,0 @@
-{
-  "activated_at": "2026-08-18T04:10:29+00:00",
-  "artifact_type": "artifact_generation_current",
-  "generation_id": "run-loss",
-  "manifest_sha256": "20f757209f86824eb216539280b2388cd7c2ba0bd2ebe71d5d2beaa9128235ad",
-  "protocol_version": 1,
-  "release_id": "v1-schema-v2"
-}

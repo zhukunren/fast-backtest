@@ -17,9 +17,9 @@ V1 includes:
 - `web/`
 - supported `tools/`
 
-`projects/engine_v2/` and `projects/engine_v3/` remain independent project
-tracks. They are not selected by the main CLI, Web routes, configuration, or
-strategy loader.
+`../engine_v2/` and `../engine_v3/` remain independent sibling project tracks.
+They are not selected by the main CLI, Web routes, configuration, or strategy
+loader.
 
 For user-facing documentation, describe the V1 flow first. Treat V2/V3 as
 experimental or independent unless a future release deliberately promotes them.

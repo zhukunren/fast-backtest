@@ -14,7 +14,7 @@ Last verified: 2026-08-18
 
 不属于主产品线的内容：
 
-- `projects/engine_v2/` 和 `projects/engine_v3/`；二者是独立项目，主项目不得 import、配置或调用。
+- `../engine_v2/` 和 `../engine_v3/`；二者位于主项目上级目录，是独立项目，主项目不得 import、配置或调用。
 - publication control plane、生成语料、review bundle 或外部实验编排。
 - 已移除的研究与生成式运行面。
 - 通用任意文件写入/命令执行 API 或非 fast-forward 版本切换；可信管理员上传并运行策略代码是下文

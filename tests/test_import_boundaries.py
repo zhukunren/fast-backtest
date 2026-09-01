@@ -153,7 +153,6 @@ print(json.dumps({
 }))
 """
     )
-
     assert state == {
         "backtest.netvalue.positions": False,
         "backtest.trade_state_machine": False,
@@ -208,7 +207,6 @@ def test_core_layer_has_no_dynamic_config_or_data_imports():
         )
         if any(token in text for token in forbidden_tokens):
             violations.append(str(path.relative_to(ROOT)))
-
     assert violations == []
 
 
@@ -480,7 +478,9 @@ def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
 
 
 def test_engine_v2_source_does_not_import_main_project_packages() -> None:
-    v2_src = ROOT / "projects" / "engine_v2" / "src"
+    v2_src = ROOT.parent / "engine_v2" / "src"
+    if not v2_src.is_dir():
+        pytest.skip("external engine_v2 project not present")
     forbidden_prefixes = (
         "app",
         "backtest",
@@ -500,7 +500,7 @@ def test_engine_v2_source_does_not_import_main_project_packages() -> None:
             if any(_module_matches_prefix(module, prefix) for prefix in forbidden_prefixes)
         )
         if forbidden:
-            violations.append(f"{path.relative_to(ROOT)} -> {forbidden}")
+            violations.append(f"{path} -> {forbidden}")
 
     assert violations == []
 

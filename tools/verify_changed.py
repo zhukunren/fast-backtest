@@ -276,6 +276,8 @@ def _is_known_runtime_artifact(path: str) -> bool:
     )
     if any(part.startswith(".pytest_tmp") for part in parts):
         return True
+    if len(parts) >= 2 and parts[0] == "web" and ".vite" in parts[1:]:
+        return True
     return "strategy_library" in parts and "web_cache" in parts
 
 

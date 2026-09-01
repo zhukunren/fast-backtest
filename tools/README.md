@@ -216,7 +216,6 @@ python tools/smoke_full_public_repo.py
   不构成正式性能证据，不读取或更新 canonical baseline。
 - `tools/strategy_migration_digest.py` / `tools/strategy_migration_matrix.py`：S8 离线 owner 与阶段证据
   工具，不执行策略、不启动回测、不提供生产 feature flag、shadow 或 fallback。
-- `tools/benchmark_panel_fastpath.py`：旧的探索性 panel profile；不构成本轮 breaking refactor 正式证据。
 - `tools/audit_maintainability.py`：1200 行硬红线和 500 行存量大文件的数量/总行数棘轮。
 - `tools/audit_complexity.py`：30 复杂度硬红线和 15 以上存量热点棘轮；覆盖 tracked/untracked 活动源码范围。
 
@@ -256,7 +255,7 @@ python tools/benchmark_v1_panel_native.py compare-digests `
 ```
 
 固定输入位于 `tools/benchmarks/v1_panel_native/`。正式验收阈值、计时边界和 bootstrap 定义见
-`docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节；单次
+`docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` 第 12 节；单次
 candidate、S9 correctness/mini audit 或 smoke 不能替代该协议。S9 两个 bounded 命令的 JSON 报告始终
 同时记录 `correctness_equal`、`performance_no_regression`、`valid`、`passed`；其中 `correctness` 的性能字段
 为 `null`，`mini-performance` 仅用既有 `1.03` no-regression budget。

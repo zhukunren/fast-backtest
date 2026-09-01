@@ -6,7 +6,7 @@
   "protocol_sha256": "fc44a67426d47aa0dd7d886fd0e84581ef836aea4b8fedfa090a02425749f5c4",
   "overlay_files": [
     "docs/README.md",
-    "docs/paper_llm_agent_strategy_engine_draft.md",
+    "docs/archive/paper_llm_agent_strategy_engine_draft.md",
     "tests/test_paper_experiments.py",
     "tests_support/fixtures/offline_smoke/prices/300001.SZ.csv",
     "tests_support/fixtures/offline_smoke/stock_basic.csv",

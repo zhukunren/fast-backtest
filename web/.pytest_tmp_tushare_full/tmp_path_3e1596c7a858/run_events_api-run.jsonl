@@ -1,2 +1,0 @@
-{"event": "run_start", "run_id": "api-run", "schema_version": 1, "timestamp": "2026-08-18T12:10:30.853"}
-{"event": "run_complete", "run_id": "api-run", "schema_version": 1, "status": "completed", "timestamp": "2026-08-18T12:10:30.854"}

@@ -25,7 +25,6 @@ def test_migration_plan_uses_safe_destinations_and_skips_paper_evidence(
     temp_root = tmp_path / "temp"
     monkeypatch.setenv("JSHS_CACHE_ROOT", str(cache_root))
     monkeypatch.setenv("JSHS_TMP_ROOT", str(temp_root))
-
     _make_file(
         output_root / "paper_models" / "Qwen2.5-Coder-1.5B-Instruct" / "weights.bin",
         "weights",
@@ -38,8 +37,8 @@ def test_migration_plan_uses_safe_destinations_and_skips_paper_evidence(
         output_root / "paper_experiments" / "run-1" / ".worker_cache" / "x",
         "evidence",
     )
+    _make_file(output_root / "paper_archive" / "2026-09-01" / "paper_release" / ".worker_cache" / "x", "archived evidence")
     output_root.mkdir(parents=True, exist_ok=True)
-
     report = output_gc.plan_migration(output_root, stale_seconds=0.0, now=2_000_000_000.0)
     sources = {item["relative_source"] for item in report["items"]}
     assert "paper_models/Qwen2.5-Coder-1.5B-Instruct" in sources
@@ -48,6 +47,7 @@ def test_migration_plan_uses_safe_destinations_and_skips_paper_evidence(
     assert "tools/perf_smoke/_tmp" in sources
     assert "public_repo_release_check" in sources
     assert "paper_experiments/run-1/.worker_cache" not in sources
+    assert "paper_archive/2026-09-01/paper_release/.worker_cache" not in sources
     assert all(
         not item["destination"]
         or Path(item["destination"]).resolve().is_relative_to(cache_root.resolve())
