@@ -260,6 +260,7 @@
         ".githooks/**",
         "tools/full_quality_gate.py",
         "tools/quality_gate_*.py",
+        "tools/test_run_metrics.py",
         "tools/smoke_full_public_repo.py",
         "tools/factor_research_gate.py",
         "tools/benchmark_quant_runtime.py",

@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-09-02
 
-本页覆盖 105 个 Python 文件：60 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 106 个 Python 文件：61 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -30,6 +30,7 @@ Last verified: 2026-09-02
 | 运行固定回归 | [`run_curated_regression.py`](run_curated_regression.py) | unit、integration、e2e、gate 分组 |
 | 验证策略作者能力 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 模板、scaffold、CLI 和 token-free 本地价格链门禁 |
 | 运行 required/additional 交付门禁 | [`full_quality_gate.py`](full_quality_gate.py) | 显式 gate-set 综合编排 |
+| 提取测试运行质量指标 | [`test_run_metrics.py`](test_run_metrics.py) | 从 JUnit XML 提取耗时、失败定位和多次运行 flaky case rate |
 | 运行候选因子门禁 | [`factor_research_gate.py`](factor_research_gate.py) | 因子 runtime 专项测试、作者入口和 token-free benchmark |
 | 按变更面规划验证 | [`verify_changed.py`](verify_changed.py) | 输出并可执行本地最小充分验证 |
 | 比较 Web 回测结果 | [`compare_web_result_digest.py`](compare_web_result_digest.py) | 比较稳定金融结果 digest，排除运行身份和非结果展示元数据 |
@@ -94,6 +95,7 @@ Last verified: 2026-09-02
 | [`audit_web_strategy_drift.py`](audit_web_strategy_drift.py) | 门禁 | 统计 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
+| [`test_run_metrics.py`](test_run_metrics.py) | 门禁 | 从 JUnit XML 提取测试耗时、失败定位、慢测试和多次运行波动率 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
 | [`llm_authoring_gate.py`](llm_authoring_gate.py) | 门禁 | 固定 Codex 策略生产能力回归 |
 | [`retired_panel_path_gate.py`](retired_panel_path_gate.py) | 门禁 | 拒绝已退役的逐股 panel 兼容路径回流 |

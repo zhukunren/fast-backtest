@@ -82,6 +82,17 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     assert any(arg.startswith("--cov-report=json:") for arg in full_v1["command"])
     coverage_arg = next(arg for arg in full_v1["command"] if arg.startswith("--cov-report=json:"))
     assert coverage_arg.startswith("--cov-report=json:gate-tmp://")
+    junit_arg_index = full_v1["command"].index("--junitxml")
+    assert full_v1["command"][junit_arg_index + 1].startswith("gate-tmp://")
+    assert Path(full_v1["command"][junit_arg_index + 1]).name == "full_v1_tests.xml"
+    metrics = next(step for step in payload["steps"] if step["name"] == "test_run_metrics")
+    assert metrics["command"][1:4] == [
+        "tools/test_run_metrics.py",
+        "--junitxml",
+        full_v1["command"][junit_arg_index + 1],
+    ]
+    assert metrics["command"][-2] == "--json-out"
+    assert metrics["command"][-1].startswith("gate-tmp://")
     planned_full_v1 = next(
         command
         for command in full_quality_gate.build_gate_commands(profile="ci")
@@ -95,6 +106,8 @@ def test_full_quality_gate_ci_includes_complete_workspace_checks() -> None:
     assert coverage_path.parts[-5:-3] == ("_pytest_tmp", "full_quality_gate")
     assert "web_backend_regressions" not in names
     assert names.index("full_v1_tests") < names.index("grouped_coverage_audit")
+    assert names.index("full_v1_tests") < names.index("test_run_metrics")
+    assert names.index("test_run_metrics") < names.index("grouped_coverage_audit")
     assert names.index("grouped_coverage_audit") < names.index("v1_progressive_type_check")
     assert names.index("v1_progressive_type_check") < names.index("v1_contract_type_check")
     progressive_type = next(step for step in payload["steps"] if step["name"] == "v1_progressive_type_check")

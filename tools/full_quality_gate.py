@@ -53,6 +53,21 @@ def _emit_process_output(stdout: str, stderr: str) -> None:
         print(safe_value, end="" if safe_value.endswith("\n") else "\n")
 
 
+def _required_failure_state(
+    spec: GateCommand,
+    *,
+    step_ok: bool,
+    deferred_failure: str | None,
+) -> tuple[str | None, str | None]:
+    if deferred_failure and spec.name == "test_run_metrics":
+        return deferred_failure, deferred_failure
+    if step_ok or not spec.required:
+        return deferred_failure, None
+    if spec.name == "full_v1_tests" and deferred_failure is None:
+        return spec.name, None
+    return deferred_failure, deferred_failure or spec.name
+
+
 def run_full_quality_gate(
     *,
     profile: str,
@@ -71,6 +86,7 @@ def run_full_quality_gate(
         include_web_build=include_web_build,
     )
     results: list[dict[str, Any]] = []
+    deferred_failure: str | None = None
 
     def finish(*, ok: bool, status: str, failed_step: str = "") -> dict[str, Any]:
         identity_check_started_at = _utc_now()
@@ -213,9 +229,18 @@ def run_full_quality_gate(
         if not step_ok:
             item["output_tail"] = ANSI_ESCAPE_RE.sub("", "\n".join((stdout, stderr)))[-4000:]
         results.append(item)
-        if not step_ok and spec.required:
-            return finish(ok=False, status="failed", failed_step=spec.name)
-    return finish(ok=True, status="dry_run" if dry_run else "completed")
+        deferred_failure, immediate_failure = _required_failure_state(
+            spec,
+            step_ok=step_ok,
+            deferred_failure=deferred_failure,
+        )
+        if immediate_failure:
+            return finish(ok=False, status="failed", failed_step=immediate_failure)
+    return finish(
+        ok=deferred_failure is None,
+        status="dry_run" if dry_run and deferred_failure is None else "completed",
+        failed_step=deferred_failure or "",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

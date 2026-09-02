@@ -496,6 +496,11 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
+测试运行质量指标由 `tools/test_run_metrics.py` 统一生成。CI/full 的 `full_v1_tests` 会写出 JUnit XML，
+随后 `test_run_metrics` 作为独立 required step 把总耗时、测试状态计数、最慢测试和失败定位写入
+portable gate summary；单份报告不会伪造 flaky rate，只有多次 JUnit 报告才标记
+`flakiness.status=measured` 并计算 flaky case rate。
+
 Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py --check-baseline` 生成并校验诊断报告，基线保存在
 `config/web_strategy_drift_baseline.json`。报告要求每个 Web owner
 都有 canonical 对照，区分字节同步、源码漂移和规范化信号逻辑漂移；`--fail-on-logic-drift` 只在人工确认
@@ -620,8 +625,8 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-最新本地非外部证据套件为 `2788 passed / 2 skipped / 9 deselected`，测试数量由
-`config/module_inventory.json` 维护；覆盖率门槛由 `config/coverage-groups-v1.json` 维护，当前 floor 为
+最新非外部套件结果和测试数量由 `config/module_inventory.json` 的机器清单维护；覆盖率门槛由
+`config/coverage-groups-v1.json` 维护，当前 floor 为
 `84.70 / 70.30 / 81.05`。2026-08-07 的历史覆盖率证据为 overall
 statement/branch/combined `85.48 / 70.52 / 81.68`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
 `86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration

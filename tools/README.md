@@ -39,6 +39,10 @@ FactorDefinition 重复声明不一致时返回 `Invalid`。该入口当前只�
 `workflow_comparison_candidate.py` 和 `workflow_comparison_reports.py` 拥有。四者共享冻结协议和
 schema，不复制实验结果或引入隐式 fallback。
 
+- `tools/test_run_metrics.py`：读取一个或多个 JUnit XML，输出测试总耗时、通过/失败/错误/跳过计数、
+  最慢测试和失败定位；只有至少两份报告时才计算 flaky case rate，单份报告明确标记为
+  `insufficient_replicates`。
+
 ## 本地验证入口
 
 ```powershell
@@ -104,6 +108,7 @@ python tools/audit_ci_constraints.py
 python tools/audit_python_dependencies.py --json-out output/tools/python_dependency_audit.json
 python tools/audit_frontend_dependencies.py --json-out output/tools/frontend_dependency_audit.json
 python tools/full_quality_gate.py --profile quick --gate-set required
+python tools/test_run_metrics.py --junitxml <junit.xml> --json-out output/tools/test_run_metrics.json
 $fullGateSha = git rev-parse HEAD
 python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build --json-out "output/tools/full_quality_gate/local-ci-$fullGateSha.json"
 python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-ci-$fullGateSha.json" --expected-profile ci --expected-gate-set required --expected-commit $fullGateSha --require-web-build

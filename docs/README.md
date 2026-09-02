@@ -30,6 +30,7 @@ Last verified: 2026-09-02
 - `tools/audit_module_inventory.py` - 校验 inventory 与当前工作区源码、策略 descriptor、测试树和覆盖率 manifest 一致。
 - `tools/audit_web_strategy_drift.py` - 统计 27 个 Web 策略与 canonical 源的 hash、逻辑相似度和漂移状态；不自动合并源码。
 - `tools/audit_dependency_graph.py` - 检查活动产品源码的本地 import graph，禁止新增依赖环。
+- `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
 - `config/web_strategy_drift_dispositions.json` - 5 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留、合并或退役决定。
 - `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。

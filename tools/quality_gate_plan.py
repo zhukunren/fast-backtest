@@ -133,6 +133,8 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
 def _coverage_commands(gate_tmp_root: Path) -> list[GateCommand]:
     coverage_root = gate_tmp_root / "coverage"
     coverage_json = coverage_root / "coverage.json"
+    junit_xml = gate_tmp_root / "full_v1_tests.xml"
+    metrics_json = gate_tmp_root / "test-run-metrics.json"
     coverage_args = tuple(f"--cov={source}" for source in coverage_sources_from_manifest())
     return [
         GateCommand(
@@ -151,8 +153,21 @@ def _coverage_commands(gate_tmp_root: Path) -> list[GateCommand]:
                 "--cov-report=term:skip-covered",
                 f"--cov-report=json:{coverage_json}",
                 "--cov-fail-under=75",
+                "--junitxml",
+                str(junit_xml),
             ),
             env={"COVERAGE_FILE": str(coverage_root / ".coverage")},
+        ),
+        GateCommand(
+            "test_run_metrics",
+            (
+                sys.executable,
+                "tools/test_run_metrics.py",
+                "--junitxml",
+                str(junit_xml),
+                "--json-out",
+                str(metrics_json),
+            ),
         ),
         GateCommand(
             "grouped_coverage_audit",

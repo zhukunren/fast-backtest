@@ -9,9 +9,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 if __package__:
-    from tools.quality_gate_runtime import GateCommand
+    from tools.quality_gate_runtime import GateCommand, host_path_locations
+    from tools.test_run_metrics import validate_metrics_payload
 else:
-    from quality_gate_runtime import GateCommand
+    from quality_gate_runtime import GateCommand, host_path_locations
+    from test_run_metrics import validate_metrics_payload
 
 _PYTEST_SUMMARY_RE = re.compile(
     r"(?P<count>\d+)\s+(?P<status>passed|failed|skipped|xfailed|xpassed|errors?)\b",
@@ -300,6 +302,21 @@ def _command_option(command: tuple[str, ...], option: str) -> str:
     return value
 
 
+def _load_test_run_metrics_summary(spec: GateCommand) -> dict[str, Any]:
+    json_out = Path(_command_option(spec.command, "--json-out"))
+    try:
+        payload = load_json_object(json_out)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"metrics JSON is unreadable: {type(exc).__name__}") from exc
+    if host_path_locations(payload):
+        raise ValueError("metrics JSON must not contain host paths")
+
+    errors = validate_metrics_payload(payload)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return payload
+
+
 def _load_topn_step_summary(spec: GateCommand) -> dict[str, Any]:
     trade_date = _command_option(spec.command, "--date")
     try:
@@ -356,11 +373,18 @@ def summarize_gate_step(
     stderr: str,
 ) -> tuple[dict[str, Any], str]:
     summary = summarize_command_output(stdout, stderr)
-    if returncode != 0 or spec.name != "topn_slice":
+    if returncode != 0:
         return summary, ""
-    try:
-        summary["topn_slice"] = _load_topn_step_summary(spec)
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
-        error = f"invalid structured TopN evidence: {type(exc).__name__}: {exc}"
-        return summary, error
+    if spec.name == "topn_slice":
+        try:
+            summary["topn_slice"] = _load_topn_step_summary(spec)
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            error = f"invalid structured TopN evidence: {type(exc).__name__}: {exc}"
+            return summary, error
+    elif spec.name == "test_run_metrics":
+        try:
+            summary["test_run_metrics"] = _load_test_run_metrics_summary(spec)
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            error = f"invalid structured test-run metrics: {type(exc).__name__}: {exc}"
+            return summary, error
     return summary, ""

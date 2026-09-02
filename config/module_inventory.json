@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-09-02",
+  "inventory_date": "2026-09-03",
   "status_values": [
     "core",
     "optional",
@@ -150,7 +150,7 @@
       "status": "optional",
       "owner": "tools and quality governance",
       "consumers": ["developers", "CI", "release operators"],
-      "tests": ["tests/test_tools_index.py", "tests/test_tool_entrypoints.py", "tests/test_full_release_tools.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
+      "tests": ["tests/test_tools_index.py", "tests/test_tool_entrypoints.py", "tests/test_full_release_tools.py", "tests/test_test_run_metrics.py", "tests/test_verify_changed.py", "tests/test_web_strategy_drift.py"],
       "notes": "Operational and quality tooling; top-level commands are not imported by the application layer."
     },
     {
@@ -211,8 +211,8 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 105,
-      "direct_entrypoints": 60,
+      "python_files": 106,
+      "direct_entrypoints": 61,
       "internal_modules": 45
     },
     "strategies": {
@@ -223,8 +223,8 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 307,
-      "root_tests": 269,
+      "python_files": 308,
+      "root_tests": 270,
       "web_tests": 38
     }
   },
@@ -290,6 +290,7 @@
         "tools/strategy_backtest_smoke.py",
         "tools/strategy_static_check.py",
         "tools/syntax_check.py",
+        "tools/test_run_metrics.py",
         "tools/validate_external_validation_report.py",
         "tools/validate_full_gate_report.py"
       ],
@@ -317,8 +318,8 @@
     "full_suite_command": "python -m pytest tests web/tests -m \"not external_evidence\" -q",
     "required_gate_command": "python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build",
     "last_full_non_external_run": {
-      "date": "2026-09-02",
-      "passed": 2794,
+      "date": "2026-09-03",
+      "passed": 2802,
       "skipped": 2,
       "deselected": 9
     }

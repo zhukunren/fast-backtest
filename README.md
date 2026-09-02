@@ -254,7 +254,7 @@ push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath 与外部验�
 commit-bound 证据中。
 
 当前门槛：
-- Python 测试：最新本地非外部证据套件为 2788 passed / 2 skipped / 9 deselected；测试数量以 `config/module_inventory.json` 为准
+- Python 测试：最新非外部套件结果和测试文件数量以 `config/module_inventory.json` 的 `quality_sources.last_full_non_external_run` 与 `counts.tests` 为准
 - 覆盖率门槛：statement 84.70% / branch 70.30% / combined 81.05%，来源为 `config/coverage-groups-v1.json`
 - 前端白名单：98.65% / 92.80%
 - 前端全源：77.52% / 65.62% / 74.25% / 80.64%
@@ -398,7 +398,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：105 个 Python 工具（验证、基准、authoring、研究证据）
+- `tools/`：106 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
 - 性能优先：panel 一次密封，数组传递，惰性导入，125 模块预算（WP-46/47 owner split 后精确棘轮）
@@ -413,7 +413,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（105 个 Python 文件分类）
+- **工具索引**：`tools/INDEX.md`（106 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
