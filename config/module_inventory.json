@@ -313,7 +313,7 @@
     "required_gate_command": "python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build",
     "last_full_non_external_run": {
       "date": "2026-09-02",
-      "passed": 2790,
+      "passed": 2791,
       "skipped": 2,
       "deselected": 9
     }
