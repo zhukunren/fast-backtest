@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.verify_changed_commands import runnable_gate as _runnable_gate_command
 from tools.verify_changed_commands import topn_input_available as _topn_input_available_command
+from tools.change_surface_metrics import build_change_surface_metrics
 
 FULL_CI_GATE = "full_ci"
 GATE_ORDER = (
@@ -418,42 +419,18 @@ def plan_payload(plan: ValidationPlan) -> dict[str, Any]:
 
 
 def _change_surface_metrics(plan: ValidationPlan) -> dict[str, Any]:
-    changed_tests = set(_changed_test_paths(plan.changed_paths))
-    changed_python = set(_python_paths(plan.changed_paths, existing_only=False))
-    module_paths = sorted(changed_python - changed_tests - {"conftest.py"}, key=str.casefold)
-    owners = sorted(
-        {
-            rule_id
-            for rule_ids in plan.matched_rules.values()
-            for rule_id in rule_ids
-            if rule_id != "unknown"
-        },
-        key=str.casefold,
+    changed_tests = _changed_test_paths(plan.changed_paths)
+    changed_python = _python_paths(plan.changed_paths, existing_only=False)
+    module_paths = tuple(path for path in changed_python if path not in changed_tests and path != "conftest.py")
+    return build_change_surface_metrics(
+        changed_paths=plan.changed_paths,
+        matched_rules=plan.matched_rules,
+        local_gates=plan.local_gates,
+        authority_docs=plan.authority_docs,
+        unknown_paths=plan.unknown_paths,
+        python_module_paths=module_paths,
+        test_file_paths=changed_tests,
     )
-    paths_by_owner = {
-        owner: sorted(
-            (
-                path
-                for path, rule_ids in plan.matched_rules.items()
-                if owner in rule_ids
-            ),
-            key=str.casefold,
-        )
-        for owner in owners
-    }
-    return {
-        "changed_path_count": len(plan.changed_paths),
-        "python_module_count": len(module_paths),
-        "python_module_paths": module_paths,
-        "test_file_count": len(changed_tests),
-        "test_file_paths": sorted(changed_tests, key=str.casefold),
-        "owner_count": len(owners),
-        "owner_ids": owners,
-        "paths_by_owner": paths_by_owner,
-        "local_gate_count": len(plan.local_gates),
-        "authority_doc_count": len(plan.authority_docs),
-        "unknown_path_count": len(plan.unknown_paths),
-    }
 
 
 def print_plan(plan: ValidationPlan) -> None:

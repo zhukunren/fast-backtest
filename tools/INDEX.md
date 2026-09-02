@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-09-02
 
-本页覆盖 102 个 Python 文件：59 个可直接执行入口和 43 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 103 个 Python 文件：59 个可直接执行入口和 44 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -160,6 +160,7 @@ Last verified: 2026-09-02
 
 | 模块 | 所属入口 |
 | --- | --- |
+| [`change_surface_metrics.py`](change_surface_metrics.py) | `verify_changed.py` 的变更面结构化指标 |
 | [`coverage_grouping.py`](coverage_grouping.py) | grouped coverage 清单和聚合实现 |
 | [`data_quality_targets.py`](data_quality_targets.py) | 离线数据质量目标和字段范围 |
 | [`hotpath_protocol.py`](hotpath_protocol.py) | `hotpath_smoke.py` 报告验证原语 |

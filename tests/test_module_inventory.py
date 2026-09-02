@@ -21,7 +21,7 @@ def test_module_inventory_matches_current_workspace() -> None:
     payload = audit_inventory(DEFAULT_INVENTORY, root=ROOT)
 
     assert payload["ok"], payload["failures"]
-    assert payload["counts"]["tools"]["python_files"] == 102
+    assert payload["counts"]["tools"]["python_files"] == 103
     assert payload["counts"]["strategies"]["loaded_owners"] == 75
     assert payload["counts"]["tests"]["python_files"] == 306
 

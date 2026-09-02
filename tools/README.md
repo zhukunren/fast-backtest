@@ -86,6 +86,7 @@ python tools/output_gc.py paths
   混用、宿主绝对路径及 `latest.json`。`--require-topn-slice` 还要求目标日期/TopN、`repo://` 输入引用、
   输入 SHA256、行数和 preview。
 - `tools/audit_complexity.py`：活动源码圈复杂度债务门禁；30 为硬红线，15 以上热点使用精确总量棘轮。
+- `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用，输出变更路径、模块、测试、owner、门禁和权威文档数量。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查，避免 Windows 缓存权限噪声。
 - `tools/run_curated_regression.py`：固定分组回归。
 - `tools/llm_authoring_gate.py`：固定检查模板/scaffold、capability、六个 Codex 策略命令、候选因子
