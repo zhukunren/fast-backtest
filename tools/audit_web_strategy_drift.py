@@ -11,11 +11,15 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Mapping
 
-from strategies.static_check import STRATEGY_CLUSTER_SIMILARITY_LIMIT, _logic_tokens
+from strategies.independence import (
+    STRATEGY_CLUSTER_SIMILARITY_LIMIT,
+    normalized_signal_logic_tokens,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "config" / "web_strategy_drift_baseline.json"
+DEFAULT_DISPOSITIONS = ROOT / "config" / "web_strategy_drift_dispositions.json"
 CANONICAL_ROOTS = (
     "strategy_library/validated",
     "strategy_library/generated",
@@ -47,7 +51,7 @@ def _source_metrics(path: Path, relative: str) -> dict[str, Any]:
     raw = path.read_bytes()
     source = raw.decode("utf-8")
     tree = ast.parse(source, filename=relative)
-    logic = _logic_tokens(tree)
+    logic = normalized_signal_logic_tokens(tree)
     return {
         "path": relative,
         "sha256": hashlib.sha256(raw).hexdigest(),
@@ -159,6 +163,57 @@ def _read_baseline(path: Path) -> Mapping[str, Any]:
     return payload
 
 
+def _validate_dispositions(report: Mapping[str, Any], path: Path) -> list[str]:
+    try:
+        payload = _read_baseline(path)
+    except ValueError as exc:
+        return [str(exc)]
+    if payload.get("schema_version") != 1:
+        return ["Web strategy drift dispositions schema_version must be 1"]
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        return ["Web strategy drift dispositions rows must be a list"]
+    allowed = {str(item) for item in payload.get("allowed_dispositions", [])}
+    by_name: dict[str, Mapping[str, Any]] = {}
+    failures: list[str] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            failures.append(f"dispositions.rows[{index}] must be an object")
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name or name in by_name:
+            failures.append(f"dispositions.rows[{index}].name must be unique and non-empty")
+        by_name[name] = row
+        if str(row.get("disposition") or "") not in allowed:
+            failures.append(f"dispositions.rows[{index}] has an unsupported disposition")
+        if not str(row.get("canonical_path") or "").strip():
+            failures.append(f"dispositions.rows[{index}].canonical_path must be non-empty")
+        if not str(row.get("rationale") or "").strip():
+            failures.append(f"dispositions.rows[{index}].rationale must be non-empty")
+        if not str(row.get("next_review") or "").strip():
+            failures.append(f"dispositions.rows[{index}].next_review must be non-empty")
+    logic_drift = {
+        str(row.get("name") or "")
+        for row in report.get("rows", [])
+        if isinstance(row, Mapping) and row.get("status") == "logic_drift"
+    }
+    missing = sorted(logic_drift - set(by_name), key=str.casefold)
+    stale = sorted(set(by_name) - logic_drift, key=str.casefold)
+    if missing:
+        failures.append(f"logic drift owners missing disposition: {missing}")
+    if stale:
+        failures.append(f"dispositions reference non-logic-drift owners: {stale}")
+    for name in sorted(logic_drift & set(by_name), key=str.casefold):
+        report_row = next(
+            row for row in report["rows"] if isinstance(row, Mapping) and row.get("name") == name
+        )
+        expected = str(report_row.get("canonical", {}).get("path") or "")
+        actual = str(by_name[name].get("canonical_path") or "")
+        if expected != actual:
+            failures.append(f"{name}: disposition canonical_path does not match drift report")
+    return failures
+
+
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -168,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit Web strategy source identity and canonical drift.")
     parser.add_argument("--threshold", type=float, default=STRATEGY_CLUSTER_SIMILARITY_LIMIT)
     parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument("--dispositions", type=Path, default=DEFAULT_DISPOSITIONS)
     parser.add_argument("--check-baseline", action="store_true")
     parser.add_argument("--update-baseline", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
@@ -185,6 +241,11 @@ def main(argv: list[str] | None = None) -> int:
             baseline_differences = compare_drift_baseline(report, _read_baseline(args.baseline))
         except ValueError as exc:
             print(f"[FAIL] {exc}")
+            return 1
+        disposition_failures = _validate_dispositions(report, args.dispositions)
+        if disposition_failures:
+            for failure in disposition_failures:
+                print(f"[FAIL] {failure}")
             return 1
     if args.json_out is not None:
         _write_json(args.json_out, report)

@@ -6,6 +6,8 @@ import pytest
 
 from tools.audit_web_strategy_drift import (
     DEFAULT_BASELINE,
+    DEFAULT_DISPOSITIONS,
+    _validate_dispositions,
     build_drift_report,
     compare_drift_baseline,
 )
@@ -40,6 +42,11 @@ def test_web_strategy_drift_report_matches_frozen_baseline() -> None:
     baseline = json.loads(DEFAULT_BASELINE.read_text(encoding="utf-8"))
 
     assert compare_drift_baseline(report, baseline) == []
+    dispositions = json.loads(DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
+    assert _validate_dispositions(report, DEFAULT_DISPOSITIONS) == []
+    assert {row["name"] for row in dispositions["rows"]} == {
+        row["name"] for row in report["rows"] if row["status"] == "logic_drift"
+    }
 
 
 def test_web_strategy_drift_baseline_comparison_detects_changed_rows() -> None:
@@ -48,3 +55,15 @@ def test_web_strategy_drift_baseline_comparison_detects_changed_rows() -> None:
     baseline["rows"][0] = {**baseline["rows"][0], "status": "in_sync"}
 
     assert compare_drift_baseline(report, baseline) == ["rows"]
+
+
+def test_web_strategy_drift_dispositions_reject_stale_owner(tmp_path) -> None:
+    report = build_drift_report()
+    payload = json.loads(DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
+    payload["rows"].append({**payload["rows"][0], "name": "stale_owner"})
+    path = tmp_path / "dispositions.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    failures = _validate_dispositions(report, path)
+
+    assert any("non-logic-drift owners" in failure for failure in failures)

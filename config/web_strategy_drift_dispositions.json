@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "baseline": "config/web_strategy_drift_baseline.json",
+  "review_scope": "source ownership and synchronization policy; not financial equivalence",
+  "reviewed_on": "2026-09-02",
+  "reviewed_by": "repository_maintainer",
+  "allowed_dispositions": [
+    "retain_independent_owner",
+    "merge_candidate",
+    "retire_web_owner"
+  ],
+  "rows": [
+    {
+      "name": "codex_2021_now_breadth_thrust_leaders_3x2",
+      "canonical_path": "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "Web source has explicit breadth-thrust regime and moderate-leader selection logic; do not synchronize it automatically with the canonical generated source.",
+      "next_review": "2026-12-01"
+    },
+    {
+      "name": "codex_2021_now_deep_gap_reversal_3x2",
+      "canonical_path": "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "Web source owns a deep opening-gap rejection variant with its own repair regime and holding semantics; source drift is intentional until a merge decision is approved.",
+      "next_review": "2026-12-01"
+    },
+    {
+      "name": "codex_2021_now_dormant_range_breakout_3x2",
+      "canonical_path": "strategy_library/generated/codex_2021_now_dormant_range_breakout_3x2.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "Web source owns a controlled-range breakout variant and is not a byte-for-byte mirror of the generated implementation; no automatic overwrite is permitted.",
+      "next_review": "2026-12-01"
+    },
+    {
+      "name": "codex_2021_now_dual_horizon_restart_3x2",
+      "canonical_path": "strategy_library/generated/codex_2021_now_dual_horizon_restart_3x2.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "Web source combines dual-horizon leadership restart rules with its own market repair path; the implementation difference requires an explicit owner decision before synchronization.",
+      "next_review": "2026-12-01"
+    },
+    {
+      "name": "codex_2021_now_failed_floor_reclaim_3x2",
+      "canonical_path": "strategy_library/generated/codex_2021_now_failed_floor_reclaim_3x2.py",
+      "disposition": "retain_independent_owner",
+      "rationale": "Web source owns floor-probe and reclaim-bar semantics that differ from the generated source; preserve both owners until a reviewed consolidation is approved.",
+      "next_review": "2026-12-01"
+    }
+  ]
+}

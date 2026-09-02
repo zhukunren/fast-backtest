@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from strategies.advanced import ADVANCED_CONTRACT_VERSION
+from strategies.independence import (
+    STRATEGY_CLUSTER_SIMILARITY_LIMIT,
+    normalized_signal_logic_tokens,
+)
 
 
 EXECUTION_HOOKS = {
@@ -72,29 +76,6 @@ COMPLETED_STRATEGY_NAMESPACES = (
     "strategy_library.validated",
     "web.strategy_library",
 )
-ALPHA_LOGIC_MARKERS = (
-    "buy",
-    "candidate",
-    "entry",
-    "priority",
-    "rank",
-    "score",
-    "sell",
-    "signal",
-)
-ALPHA_WRAPPER_NAMES = frozenset(
-    {
-        "build_board_time_ok",
-        "build_board_timing_signal",
-        "build_index_timing_signal",
-        "build_time_ok",
-        "compute_features",
-        "compute_signals",
-        "prepare_panel",
-        "restore_panel_order",
-    }
-)
-STRATEGY_CLUSTER_SIMILARITY_LIMIT = 0.92
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 INDEPENDENCE_REFERENCE_ROOTS = (
     REPOSITORY_ROOT / "strategy_library" / "builtin",
@@ -419,50 +400,6 @@ def _independence_meta(
     return family.casefold(), issues
 
 
-def _contains_alpha_marker(node: ast.AST) -> bool:
-    for child in ast.walk(node):
-        values: tuple[str, ...] = ()
-        if isinstance(child, ast.Name):
-            values = (child.id,)
-        elif isinstance(child, ast.Attribute):
-            values = (child.attr,)
-        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
-            values = (child.value,)
-        if any(
-            marker in value.casefold()
-            for value in values
-            for marker in ALPHA_LOGIC_MARKERS
-        ):
-            return True
-    return False
-
-
-def _logic_tokens(tree: ast.AST) -> tuple[str, ...]:
-    tokens: list[str] = []
-    functions = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name not in ALPHA_WRAPPER_NAMES
-        and _contains_alpha_marker(node)
-    ]
-    for function in sorted(functions, key=lambda node: int(node.lineno)):
-        for node in ast.walk(function):
-            tokens.append(type(node).__name__)
-            if isinstance(node, ast.Attribute):
-                tokens.append(f"attr:{node.attr.casefold()}")
-            elif isinstance(node, ast.Constant):
-                if isinstance(node.value, str):
-                    tokens.append(f"str:{node.value.casefold()}")
-                elif isinstance(node.value, bool) or node.value is None:
-                    tokens.append(f"literal:{node.value!r}")
-                elif isinstance(node.value, (int, float, complex)):
-                    tokens.append("number")
-            elif isinstance(node, ast.keyword):
-                tokens.append(f"keyword:{str(node.arg).casefold()}")
-    return tuple(tokens)
-
-
 def _strategy_independence_issues(
     parsed: list[tuple[str, ast.AST]],
 ) -> list[dict[str, str]]:
@@ -483,7 +420,7 @@ def _strategy_independence_issues(
                 )
             else:
                 families[family] = path
-        logic[path] = _logic_tokens(tree)
+        logic[path] = normalized_signal_logic_tokens(tree)
 
     ordered_paths = sorted(logic, key=str.casefold)
     for index, left_path in enumerate(ordered_paths):
@@ -559,7 +496,7 @@ def _completed_strategy_reference_issues(
         path: _independence_meta(tree, path=path)[0]
         for path, tree in targets
     }
-    target_logic = {path: _logic_tokens(tree) for path, tree in targets}
+    target_logic = {path: normalized_signal_logic_tokens(tree) for path, tree in targets}
     for reference in sorted((Path(path) for path in references), key=lambda item: str(item).casefold()):
         try:
             source = _read_source(reference)
@@ -576,7 +513,7 @@ def _completed_strategy_reference_issues(
         reference_count += 1
         reference_path = str(reference)
         reference_family, _ = _independence_meta(tree, path=reference_path)
-        reference_logic = _logic_tokens(tree)
+        reference_logic = normalized_signal_logic_tokens(tree)
         for target_path, _ in targets:
             family = target_families[target_path]
             if family and reference_family and family == reference_family:

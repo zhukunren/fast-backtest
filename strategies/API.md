@@ -259,5 +259,9 @@ python tools/strategy_static_check.py strategy_library/generated/<name>.py --enf
 与仓库中既有 canonical/Web 参考的归一化信号 AST 相似度限制在 0.92 以下；参数改名或阈值微调
 不能绕过该规则。研究只允许从原始 OHLCV/amount 重新构造信号逻辑。
 
+归一化信号逻辑 token 由 `strategies.independence` 统一提供，静态独立性检查和 Web owner drift 审计共享
+同一个实现。Web logic drift 必须在 `config/web_strategy_drift_dispositions.json` 中明确保留、合并或退役，
+不会自动用 canonical 源覆盖目录内 owner。
+
 `validate_strategy_module()`、`probe_strategy_behavior()` 和 runtime preflight 均从
 `strategies.api` 暴露。不存在第二套 spec validator 或可选 loader fallback。
