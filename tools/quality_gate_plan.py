@@ -42,6 +42,7 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
             "web_strategy_drift",
             (sys.executable, "tools/audit_web_strategy_drift.py", "--check-baseline"),
         ),
+        GateCommand("dependency_graph", (sys.executable, "tools/audit_dependency_graph.py")),
         GateCommand("ci_constraints_audit", (sys.executable, "tools/audit_ci_constraints.py")),
         GateCommand(
             "python_dependency_audit",

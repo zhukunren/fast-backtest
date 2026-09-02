@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from .protocol import (
+from .protocol_common import (
+    MULTIPLE_COMPARISON_METHODS,
     REQUIRED_BUDGETS,
+    REQUIRED_CONDITIONS,
     SUPPORTED_ENGINES,
     ProtocolError,
     _find_placeholders,
@@ -12,13 +14,132 @@ from .protocol import (
     _require_mapping,
     _require_sha256,
     _require_text,
-    _validate_conditions,
-    _validate_file_identity,
-    _validate_objectives,
-    _validate_pit_snapshot,
-    _validate_statistics,
-    _validate_windows,
 )
+
+
+def _validate_windows(raw: Any) -> dict[str, dict[str, str]]:
+    windows = _require_mapping(raw, path="windows")
+    required = ("is", "validation", "oos")
+    resolved: dict[str, dict[str, str]] = {}
+    for name in required:
+        item = _require_mapping(windows.get(name), path=f"windows.{name}")
+        start = _require_date(item.get("start"), path=f"windows.{name}.start")
+        end = _require_date(item.get("end"), path=f"windows.{name}.end")
+        if start > end:
+            raise ProtocolError(f"windows.{name} start must not be after end")
+        resolved[name] = {"start": start, "end": end}
+    if resolved["is"]["end"] >= resolved["validation"]["start"]:
+        raise ProtocolError("IS and validation windows overlap")
+    if resolved["validation"]["end"] >= resolved["oos"]["start"]:
+        raise ProtocolError("validation and OOS windows overlap")
+    return resolved
+
+
+def _validate_conditions(raw: Any) -> tuple[dict[str, Any], ...]:
+    if not isinstance(raw, list) or not raw:
+        raise ProtocolError("conditions must be a non-empty list")
+    conditions: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw):
+        condition = dict(_require_mapping(item, path=f"conditions[{index}]"))
+        condition_id = _require_text(condition.get("id"), path=f"conditions[{index}].id")
+        operator = _require_text(condition.get("operator"), path=f"conditions[{index}].operator")
+        if condition_id in seen:
+            raise ProtocolError(f"duplicate condition id: {condition_id}")
+        seen.add(condition_id)
+        condition["id"] = condition_id
+        condition["operator"] = operator
+        conditions.append(condition)
+    if not REQUIRED_CONDITIONS.issubset(seen):
+        missing = sorted(REQUIRED_CONDITIONS - seen, key=str.casefold)
+        raise ProtocolError(f"formal conditions are missing: {missing}")
+    return tuple(conditions)
+
+
+def _validate_objectives(raw: Any) -> tuple[dict[str, Any], ...]:
+    if not isinstance(raw, list) or not raw:
+        raise ProtocolError("objectives must be a non-empty list")
+    objectives: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    primary_count = 0
+    for index, item in enumerate(raw):
+        objective = dict(_require_mapping(item, path=f"objectives[{index}]"))
+        objective_id = _require_text(objective.get("id"), path=f"objectives[{index}].id")
+        if objective_id in seen:
+            raise ProtocolError(f"duplicate objective id: {objective_id}")
+        seen.add(objective_id)
+        _require_text(objective.get("category"), path=f"objectives[{index}].category")
+        _require_text(objective.get("metric"), path=f"objectives[{index}].metric")
+        operator = _require_text(objective.get("operator"), path=f"objectives[{index}].operator")
+        if operator not in {">=", ">", "<=", "<", "="}:
+            raise ProtocolError(f"objectives[{index}].operator is unsupported: {operator}")
+        try:
+            float(objective.get("target"))
+            gap_scale = float(objective.get("gap_scale"))
+            difficulty = float(objective.get("difficulty"))
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError(f"objectives[{index}] target/gap_scale/difficulty must be numeric") from exc
+        if gap_scale <= 0.0 or difficulty < 0.0:
+            raise ProtocolError(f"objectives[{index}] has invalid gap_scale or difficulty")
+        primary = bool(objective.get("primary", False))
+        primary_count += int(primary)
+        objective["id"] = objective_id
+        objective["target"] = float(objective["target"])
+        objective["gap_scale"] = gap_scale
+        objective["difficulty"] = difficulty
+        objective["primary"] = primary
+        objectives.append(objective)
+    if primary_count == 0:
+        raise ProtocolError("at least one objective must be primary")
+    return tuple(objectives)
+
+
+def _validate_file_identity(raw: Any, *, path: str, required: bool) -> dict[str, Any]:
+    item = dict(_require_mapping(raw, path=path))
+    file_path = str(item.get("path") or "").strip()
+    file_hash = str(item.get("sha256") or "").strip().lower()
+    if required and not file_path:
+        raise ProtocolError(f"{path}.path must be declared")
+    if required:
+        _require_sha256(file_hash, path=f"{path}.sha256")
+    elif file_hash:
+        _require_sha256(file_hash, path=f"{path}.sha256")
+    item["path"] = file_path
+    item["sha256"] = file_hash
+    return item
+
+
+def _validate_pit_snapshot(raw: Any) -> dict[str, Any]:
+    item = dict(_require_mapping(raw, path="data.pit_snapshot"))
+    item["root"] = _require_text(item.get("root"), path="data.pit_snapshot.root")
+    item["snapshot_id"] = _require_text(item.get("snapshot_id"), path="data.pit_snapshot.snapshot_id")
+    item["version"] = _require_text(item.get("version"), path="data.pit_snapshot.version")
+    item["manifest_sha256"] = _require_sha256(item.get("manifest_sha256"), path="data.pit_snapshot.manifest_sha256")
+    return item
+
+
+def _validate_statistics(raw: Any) -> dict[str, Any]:
+    stats = dict(_require_mapping(raw, path="statistics"))
+    endpoints = stats.get("primary_endpoints")
+    if not isinstance(endpoints, list) or not endpoints or any(not str(item).strip() for item in endpoints):
+        raise ProtocolError("statistics.primary_endpoints must be a non-empty list")
+    try:
+        primary_budget = int(stats.get("primary_budget"))
+        alpha = float(stats.get("alpha"))
+        bootstrap_reps = int(stats.get("bootstrap_reps"))
+    except (TypeError, ValueError) as exc:
+        raise ProtocolError("statistics primary_budget/alpha/bootstrap_reps are invalid") from exc
+    method = _require_text(stats.get("multiple_comparison"), path="statistics.multiple_comparison").lower()
+    if method not in MULTIPLE_COMPARISON_METHODS:
+        raise ProtocolError(f"unsupported multiple-comparison method: {method}")
+    if primary_budget <= 0 or not 0.0 < alpha < 1.0 or bootstrap_reps < 100:
+        raise ProtocolError("statistics contains an invalid budget, alpha, or bootstrap count")
+    stats["primary_endpoints"] = [str(item).strip() for item in endpoints]
+    stats["primary_budget"] = primary_budget
+    stats["alpha"] = alpha
+    stats["bootstrap_reps"] = bootstrap_reps
+    stats["multiple_comparison"] = method
+    return stats
 
 
 def _validate_header(payload: Mapping[str, Any]) -> tuple[str, int, int, tuple[int, ...]]:

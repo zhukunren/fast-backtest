@@ -55,7 +55,7 @@
       "status": "core",
       "owner": "core",
       "consumers": ["app", "backtest", "data", "strategies", "web"],
-      "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py"],
+      "tests": ["tests/test_core_invariants.py", "tests/test_import_boundaries.py", "tests/test_local_artifact_paths.py", "tests/test_dependency_graph.py"],
       "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives."
     },
     {
@@ -211,9 +211,9 @@
   ],
   "counts": {
     "tools": {
-      "python_files": 103,
-      "direct_entrypoints": 59,
-      "internal_modules": 44
+      "python_files": 105,
+      "direct_entrypoints": 60,
+      "internal_modules": 45
     },
     "strategies": {
       "loaded_owners": 75,
@@ -223,8 +223,8 @@
       "web_owners": 27
     },
     "tests": {
-      "python_files": 306,
-      "root_tests": 268,
+      "python_files": 307,
+      "root_tests": 269,
       "web_tests": 38
     }
   },
@@ -266,6 +266,7 @@
       "automation": [
         "tools/audit_ci_constraints.py",
         "tools/audit_complexity.py",
+        "tools/audit_dependency_graph.py",
         "tools/audit_frontend_bundle.py",
         "tools/audit_frontend_dependencies.py",
         "tools/audit_full_public_surface.py",
@@ -308,6 +309,10 @@
       "statement": 84.7,
       "branch": 70.3,
       "combined": 81.05
+    },
+    "dependency_graph": {
+      "command": "python tools/audit_dependency_graph.py",
+      "max_cycles": 0
     },
     "full_suite_command": "python -m pytest tests web/tests -m \"not external_evidence\" -q",
     "required_gate_command": "python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build",

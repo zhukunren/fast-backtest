@@ -20,9 +20,13 @@ from core.panel_identity import (
     source_config_hash,
     validate_manifest_identity_contract,
 )
+from core.panel_snapshot_paths import (
+    PANEL_SNAPSHOT_PROTOCOL_VERSION,
+    current_pointer_path,
+    version_path,
+)
 
 
-PANEL_SNAPSHOT_PROTOCOL_VERSION = 1
 _DATASET_ID_RE = re.compile(r"[0-9a-f]{64}\Z")
 _PANEL_NAME = "stock_daily.parquet"
 _MANIFEST_NAME = "stock_daily.manifest.json"
@@ -163,14 +167,6 @@ def _copy_and_hash(source: Path, destination: Path) -> str:
             dst.write(chunk)
     shutil.copystat(source, destination)
     return digest.hexdigest()
-
-
-def current_pointer_path(root: str | Path) -> Path:
-    return Path(root) / _CURRENT_NAME
-
-
-def version_path(root: str | Path, dataset_id: str) -> Path:
-    return Path(root) / "versions" / _validate_dataset_id(dataset_id)
 
 
 def _version_manifest(

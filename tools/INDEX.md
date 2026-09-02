@@ -3,7 +3,7 @@
 Status: active  
 Last verified: 2026-09-02
 
-本页覆盖 103 个 Python 文件：59 个可直接执行入口和 44 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
+本页覆盖 105 个 Python 文件：60 个可直接执行入口和 45 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -83,6 +83,7 @@ Last verified: 2026-09-02
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
 | [`audit_ci_constraints.py`](audit_ci_constraints.py) | 门禁 | 检查 CI 依赖闭包是否全部精确固定 |
+| [`audit_dependency_graph.py`](audit_dependency_graph.py) | 门禁 | 检查活动本地 Python import graph 是否存在依赖环 |
 | [`audit_complexity.py`](audit_complexity.py) | 门禁 | 检查活动 Python 源码圈复杂度棘轮 |
 | [`audit_frontend_bundle.py`](audit_frontend_bundle.py) | 门禁 | 检查生产 JavaScript chunk 体积 |
 | [`audit_frontend_dependencies.py`](audit_frontend_dependencies.py) | 门禁 | 审计前端完整和生产依赖树 |
@@ -138,6 +139,7 @@ Last verified: 2026-09-02
 | [`eswa_experiments/objectives.py`](eswa_experiments/objectives.py) | 目标函数和执行指标 |
 | [`eswa_experiments/operators.py`](eswa_experiments/operators.py) | one-shot、iterative 和随机 operator |
 | [`eswa_experiments/protocol.py`](eswa_experiments/protocol.py) | protocol 原始读取、hash 和文件身份 |
+| [`eswa_experiments/protocol_common.py`](eswa_experiments/protocol_common.py) | ESWA 共享常量和基础校验原语 |
 | [`eswa_experiments/protocol_validation.py`](eswa_experiments/protocol_validation.py) | 分段 protocol schema 校验和规范化 |
 | [`eswa_experiments/runner_execution.py`](eswa_experiments/runner_execution.py) | 候选评估和 matched-budget 执行循环 |
 | [`eswa_experiments/runner.py`](eswa_experiments/runner.py) | matched-budget 执行循环 |

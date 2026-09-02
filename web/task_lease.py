@@ -4,19 +4,36 @@ from __future__ import annotations
 import copy
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import Any, Callable, Mapping, Protocol
 
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
 
-if TYPE_CHECKING:
-    from web.task_coordinator import SharedProgressState
+
+class TaskLeaseState(Protocol):
+    _current_key: str
+
+    def _checkpoint_lease(self, lease: "TaskLease") -> None: ...
+
+    def _mutate_lease(
+        self,
+        lease: "TaskLease",
+        transform: Callable[[dict[str, Any]], None],
+    ) -> dict[str, Any]: ...
+
+    def _replace_lease(self, lease: "TaskLease", progress: Mapping[str, Any]) -> None: ...
+
+    def _reset_lease(self, lease: "TaskLease", *, deep: bool) -> dict[str, Any]: ...
+
+    def _stop_heartbeat(self, lease: "TaskLease") -> None: ...
+
+    def _clear_thread_lease(self, lease: "TaskLease") -> None: ...
 
 
 @dataclass(frozen=True)
 class TaskLease:
     """Immutable ownership handle for one background task execution."""
 
-    _state: "SharedProgressState" = field(repr=False, compare=False)
+    _state: TaskLeaseState = field(repr=False, compare=False)
     task_id: str
     _owner_token: str = field(repr=False, compare=False)
     _heartbeat_stop: threading.Event = field(repr=False, compare=False)
@@ -58,4 +75,4 @@ class TaskLease:
         return self._state._reset_lease(self, deep=deep)
 
 
-__all__ = ["TaskLease"]
+__all__ = ["TaskLease", "TaskLeaseState"]

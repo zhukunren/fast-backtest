@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from core.research_identity import sha256_file, stable_hash
+from core.panel_snapshot_paths import resolve_current_panel_path
 
 
 _VOLATILE_MANIFEST_KEYS = frozenset(
@@ -178,13 +179,8 @@ def _panel_manifest_path(panel_path: Path) -> Path:
 
 
 def _resolve_snapshot_current_path(path: Path) -> Path:
-    pointer_path = path / "current.json"
-    if not path.is_dir() or not pointer_path.is_file():
-        return path
     try:
-        from core.panel_snapshot import resolve_panel_snapshot
-
-        return resolve_panel_snapshot(path).panel_path
+        return resolve_current_panel_path(path)
     except Exception as exc:
         raise DataIdentityError(f"panel snapshot current pointer is invalid: {path}: {exc}") from None
 
