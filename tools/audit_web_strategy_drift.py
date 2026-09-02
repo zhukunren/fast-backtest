@@ -15,6 +15,7 @@ from strategies.static_check import STRATEGY_CLUSTER_SIMILARITY_LIMIT, _logic_to
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_BASELINE = ROOT / "config" / "web_strategy_drift_baseline.json"
 CANONICAL_ROOTS = (
     "strategy_library/validated",
     "strategy_library/generated",
@@ -134,6 +135,30 @@ def build_drift_report(root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER
     return report
 
 
+def compare_drift_baseline(
+    report: Mapping[str, Any],
+    baseline: Mapping[str, Any],
+) -> list[str]:
+    """Return stable, machine-readable differences from a frozen report."""
+
+    comparable_keys = ("schema_version", "threshold", "status", "counts", "similarity", "rows")
+    differences: list[str] = []
+    for key in comparable_keys:
+        if report.get(key) != baseline.get(key):
+            differences.append(key)
+    return differences
+
+
+def _read_baseline(path: Path) -> Mapping[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read Web strategy drift baseline {path}: {exc}") from exc
+    if not isinstance(payload, Mapping):
+        raise ValueError("Web strategy drift baseline must be an object")
+    return payload
+
+
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -142,10 +167,25 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit Web strategy source identity and canonical drift.")
     parser.add_argument("--threshold", type=float, default=STRATEGY_CLUSTER_SIMILARITY_LIMIT)
+    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument("--check-baseline", action="store_true")
+    parser.add_argument("--update-baseline", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
     parser.add_argument("--fail-on-logic-drift", action="store_true")
     args = parser.parse_args(argv)
     report = build_drift_report(ROOT, threshold=args.threshold)
+    baseline_differences: list[str] = []
+    if args.update_baseline:
+        if report["status"] != "ok":
+            print("[FAIL] cannot update a baseline with missing canonical Web strategies")
+            return 1
+        _write_json(args.baseline, report)
+    if args.check_baseline:
+        try:
+            baseline_differences = compare_drift_baseline(report, _read_baseline(args.baseline))
+        except ValueError as exc:
+            print(f"[FAIL] {exc}")
+            return 1
     if args.json_out is not None:
         _write_json(args.json_out, report)
     counts = report["counts"]
@@ -155,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
         f"source_drift={counts['source_drift']} logic_drift={counts['logic_drift']}"
     )
     if report["status"] != "ok":
+        return 1
+    if baseline_differences:
+        print(f"[FAIL] Web strategy drift baseline changed: {baseline_differences}")
         return 1
     if args.fail_on_logic_drift and counts["logic_drift"]:
         return 1

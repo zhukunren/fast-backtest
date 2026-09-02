@@ -496,9 +496,13 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
-Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py` 生成诊断报告。报告要求每个 Web owner
+Web 策略源码漂移由 `python tools/audit_web_strategy_drift.py --check-baseline` 生成并校验诊断报告，基线保存在
+`config/web_strategy_drift_baseline.json`。报告要求每个 Web owner
 都有 canonical 对照，区分字节同步、源码漂移和规范化信号逻辑漂移；`--fail-on-logic-drift` 只在人工确认
 策略所有权或迁移计划后使用，不能用自动复制覆盖现有 owner。
+
+确认策略迁移或 owner 变更后，才允许显式运行
+`python tools/audit_web_strategy_drift.py --update-baseline` 更新基线，并同步提交对应策略回归和说明。
 
 pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
 `WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
