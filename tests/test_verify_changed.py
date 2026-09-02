@@ -43,6 +43,7 @@ def test_change_impact_manifest_is_well_formed_and_unique() -> None:
         ("tools/check_topn_slice.py", {"governance_tests", "full_local"}),
         ("tools/benchmark_quant_runtime.py", {"governance_tests", "full_local"}),
         (".gitignore", {"governance_tests", "full_local"}),
+        ("cleanup_cache.ps1", {"governance_tests", "full_local"}),
         ("strategy_library/generated/demo.py", {"strategy_backtest"}),
         ("web/frontend/src/app/ResearchWorkspaceShell.vue", {"frontend_unit"}),
     ),

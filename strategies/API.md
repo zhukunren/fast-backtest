@@ -212,10 +212,10 @@ preflight 显式失败，而不是忽略数据合同。
 | PIT auxiliary / reference series | 无通用 provider | 支持传入 `StrategyDataInputs` | 标准 session preflight 拒绝 |
 | position / portfolio / target weight | 不支持 | schema 和校验工具可用 | 标准 session preflight 拒绝 |
 
-当前活动清单为 69 个 V1 运行模块：67 panel、1 single、1 fixed-rebalance。能力审计计数为
-68 time-series rules、67 panel features、67 panel signals、40 extra price columns、
-30 market features、30 market breadth、20 index timing、13 market rank、1 board membership、
-1 drawdown risk 和 1 single signal。全部 67 个 panel 模块接受完整流水线、输入顺序不变与 prefix
+当前活动清单为 75 个可加载 V1 源码所有者：73 个 panel、1 个 single、1 个 fixed-rebalance。能力审计计数为
+74 time-series rules、73 panel features、73 panel signals、40 extra price columns、
+30 market features、30 market breadth、23 index timing、13 market rank、1 board membership、
+2 drawdown risk 和 1 single signal。全部 73 个 panel 模块接受完整流水线、输入顺序不变与 prefix
 causality 测试；其中 `feature_scope=stock` 的模块还接受单股特征隔离测试，`cross_section` 模块则验证
 完整 panel 横截面合同，不宣称单股隔离。
 27 个活动 Web 策略还在有效本地数据窗口经真实 Web execution chain 全部完成。该清单证明现有能力已
