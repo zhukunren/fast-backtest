@@ -613,9 +613,10 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-2026-08-07 完整 Python 套件为 `2429 passed / 2 skipped`，实测 overall
-statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 floor 为
-`84.70 / 70.30 / 81.05`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
+最新本地非外部证据套件为 `2788 passed / 2 skipped / 9 deselected`，测试数量由
+`config/module_inventory.json` 维护；覆盖率门槛由 `config/coverage-groups-v1.json` 维护，当前 floor 为
+`84.70 / 70.30 / 81.05`。2026-08-07 的历史覆盖率证据为 overall
+statement/branch/combined `85.48 / 70.52 / 81.68`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
 `86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
 `87.50 / 70.90 / 83.30`、strategies `83.80 / 65.10 / 79.10`、Web
 `81.90 / 69.10 / 78.50`。类型门禁依次执行 14 文件渐进 Mypy和 15 文件严格 V1 contract Mypy。

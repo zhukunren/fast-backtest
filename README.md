@@ -254,7 +254,8 @@ push/PR 的产品 CI 只运行 `required` 集合。性能/hotpath 与外部验�
 commit-bound 证据中。
 
 当前门槛：
-- Python 测试：2429 passed, 85.48% statement / 70.52% branch
+- Python 测试：最新本地非外部证据套件为 2788 passed / 2 skipped / 9 deselected；测试数量以 `config/module_inventory.json` 为准
+- 覆盖率门槛：statement 84.70% / branch 70.30% / combined 81.05%，来源为 `config/coverage-groups-v1.json`
 - 前端白名单：98.65% / 92.80%
 - 前端全源：77.52% / 65.62% / 74.25% / 80.64%
 - 零 npm 漏洞
