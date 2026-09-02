@@ -49,6 +49,27 @@ python tools/verify_changed.py --execute
 `--execute` 对性能敏感路径使用 `perf_smoke.py --quick` 和 `hotpath_smoke.py --quick`；它们只验证
 本地测量链可完成，不比较或更新 canonical baseline。CI/release 的正式协议仍使用不带 `--quick` 的命令。
 
+## 存储维护
+
+```powershell
+# 立即释放空间（删除历史工作树和 prunable worktrees）
+.\tools\cleanup_immediate.ps1         # 预览
+.\tools\cleanup_immediate.ps1 -Execute # 实际执行，释放约 5.4 GB
+
+# 定期清理（7天+ 临时文件和 30天+ 日志）
+.\cleanup_cache.ps1                    # 预览
+.\cleanup_cache.ps1 -DryRun:$false     # 实际执行
+
+# 归档研究证据
+python tools/archive_research_evidence.py --keep-recent 5
+python tools/archive_research_evidence.py --archive-to E:\研究归档 --apply
+
+# 查看当前存储路径
+python tools/output_gc.py paths
+```
+
+详细治理策略见 `docs/STORAGE_GOVERNANCE.md`。
+
 ## 回归
 
 - `tools/audit_full_release.py`：完整工作区开源候选的安全、路径、体积和默认入口审计。
@@ -102,11 +123,12 @@ python tools/validate_full_gate_report.py "output/tools/full_quality_gate/local-
 
 ## 本地存储与清理
 
-- `tools/output_gc.py paths`：解析 `.cache/jshs` 与 `.tmp/jshs` 的共享路径；可用
-  `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT` 覆盖。
+- `tools/output_gc.py paths`：解析仓库外默认 cache/temp 根、pytest 根和共享工作区；可用
+  `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT` 覆盖。Windows 默认分别位于 `%LOCALAPPDATA%\jshs` 和
+  `%TEMP%\jshs`，Unix 按 XDG cache、`$TMPDIR` 和系统临时目录规则解析。
 - `tools/output_gc.py prune`：盘点过期临时工作区、显式源码包白名单内嵌套的 pytest/build/cache 目录和
   `.incomplete/.partial/.tmp` 缓存文件；`web/data` 证据与链接不递归触碰，`perf_smoke` 的逐次 scratch
-  位于 `.tmp/jshs/perf-smoke`。
+  位于外部临时根的 `perf-smoke` 命名空间。
 - `tools/manage_panel_snapshots.py`：对日常 flat panel 的 schema-v3 manifest 做显式完整内容校验，发布到
   `versions/<dataset_id>`，并原子切换 `current.json`；普通回测不会借此重复计算全 panel SHA-256。
   `freeze`、`inspect`、`activate` 分别负责发布、检查和切换；失败不会把 staging 半成品暴露为 current。
@@ -123,8 +145,8 @@ python tools/output_gc.py logs --retention-days 30
 ```
 
 `prune` 默认 dry-run；检查 JSON 后才显式追加 `--apply`。`PIN`、`ACTIVE`、新近路径、
-链接和冲突目标会被保护。`output/` 保留明确命名的运行/审计证据；可重建依赖进入 `.cache`，可丢弃
-worktree 和 scratch 进入 `.tmp`，非 run 运维日志进入 `output/logs`。三个根分别可用
+链接和冲突目标会被保护。`output/` 保留明确命名的运行/审计证据；可重建依赖和可丢弃
+worktree/scratch 默认进入仓库外的 cache/temp 根，非 run 运维日志进入 `output/logs`。三个根分别可用
 `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT` 覆盖。
 
 ## Artifact generation 运维
@@ -158,8 +180,10 @@ immutable hash 清单管理。`activate` 不切换 engine runtime，也不能作
 
 ```powershell
 python tools/export_full_repo.py --clean
-python tools/audit_full_public_surface.py --root .tmp/jshs/public-repos/full_public_repo
-Set-Location .tmp/jshs/public-repos/full_public_repo
+$artifactPaths = python tools/output_gc.py paths | ConvertFrom-Json
+$publicRepo = Join-Path $artifactPaths.temporary_workspaces.public_repos "full_public_repo"
+python tools/audit_full_public_surface.py --root $publicRepo
+Set-Location $publicRepo
 python tools/smoke_full_public_repo.py
 ```
 
@@ -256,6 +280,12 @@ typed runtime container 统一传递，不再复制跨模块 globals。上述 ow
   timeout（默认 1800 秒，0 为显式关闭），Windows 使用 `taskkill /T /F` 清理整个进程树。每个结果
   立即 flush 到 `summary.csv` 和原子 `checkpoint.json`；timeout 结构化记录后继续。默认
   `ArtifactPolicy.NONE`，只有 `--keep-artifacts` 才保留完整策略产物。
+- `tools/eswa_protocol_audit.py`：检查 ESWA pilot/formal protocol 的字段、输入 hash、PIT snapshot、
+  objectives、replicates 和 primary budget；formal protocol 的关键输入缺失时 fail closed。
+- `tools/eswa_experiment_runner.py`：按固定 candidate-evaluation budget 执行 one-shot、iterative、
+  random 或 external JSON operator，并写出 budget curve、trajectory 和 run summary。
+- `tools/eswa_freeze.py`：绑定 protocol、源码、数据和 universe identity，完成一次性候选 freeze 和 OOS claim。
+- `tools/eswa_result_extract.py`：从 append-only budget/trajectory 产物提取配对比较、bootstrap 和多重比较校正结果。
 - `tools/check_topn_slice.py`：检查指定交易日 TopN 切片；默认按确定性顺序查找 `SIGNAL_DATA_DIR`、主流程、compare 结果、`output/agent_strategy_runs/*/runtime/signal_data` 及 `output/tools/*/current/strategies/*` 的多策略产物；`--json-out` 记录 schema、目标日期/TopN、resolved 输入路径、输入 SHA256/大小、行数和 preview。
 
 ```powershell
@@ -281,6 +311,8 @@ python tools/codex_strategy.py validate --module strategy_library.builtin.offlin
 python tools/build_validation_protocol.py --start 20240102 --end 20260630 --train-days 250 --test-days 60 --step-days 60 --out docs/validation/generated_walk_forward.json
 python tools/multi_strategy_backtest.py --dir strategy_library/custom --timeout-sec 900
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tools/eswa_protocol_audit.py --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json
+python tools/eswa_experiment_runner.py --protocol docs/paper_submission/eswa_experiment_protocol_pilot.json --output-dir output/tools/eswa_pilot_plan --plan-only
 ```
 
 普通 OHLCV 策略直接从 `strategies/templates/iterative_template.py` 开始并运行固定 backtest，不要求

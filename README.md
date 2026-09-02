@@ -99,6 +99,23 @@ python tools\codex_strategy.py backtest `
 窗口/持有期/数量/金额使用整数。圆整不是只改报告显示，
 也不是把 `0.04` 直接变成整数 `0`；圆整后的源码必须重新完成样本外、成本和稳健性验证。
 
+**运行 ESWA V4 实验协议**
+
+ESWA 实验层复用 V1 回测主链，并额外冻结 protocol、预算、策略 DSL、目标函数、轨迹日志和 OOS claim：
+
+```powershell
+python tools\eswa_protocol_audit.py `
+  --protocol docs\paper_submission\eswa_experiment_protocol_pilot.json
+python tools\eswa_experiment_runner.py `
+  --protocol docs\paper_submission\eswa_experiment_protocol_pilot.json `
+  --output-dir output\tools\eswa_pilot_plan `
+  --plan-only
+```
+
+pilot 协议只验证工程链路，不构成正式金融研究证据。formal 协议必须提供真实 PIT snapshot、完整
+objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_audit.py`。详细边界见
+`docs\paper_submission\ESWA_EXECUTABLE_PROTOCOL.md`。
+
 **因子研究候选入口**
 
 因子 CLI 和 Web 只读工作区仍与策略执行隔离。因子目录的 `config.ini` 是 RunContract 的权威配置，
@@ -331,10 +348,12 @@ rebalance_frequency = month_start
 
 ```powershell
 python tools\export_full_repo.py --clean
-python tools\audit_full_public_surface.py --root .tmp/jshs/public-repos/full_public_repo
+$artifactPaths = python tools\output_gc.py paths | ConvertFrom-Json
+$publicRepo = Join-Path $artifactPaths.temporary_workspaces.public_repos "full_public_repo"
+python tools\audit_full_public_surface.py --root $publicRepo
 
 # 在导出的目录中验证
-cd .tmp/jshs/public-repos/full_public_repo
+Set-Location $publicRepo
 python tools\smoke_full_public_repo.py
 ```
 
@@ -355,8 +374,8 @@ python tools\smoke_full_public_repo.py
 - **性能测量**：7 个案例、20 对内部等价性声明的精确输出一致性
 
 冻结协议、终端源码和封存证据的 SHA-256 哈希值见 `docs/paper_submission/supplementary_material.md`。
-论文实验、D4 和 panel-native benchmark runner 属于已完成发布流程的历史工具，当前 checkout 仅保留其
-结果和说明，不再提供重放命令。
+SoftwareX release 的论文实验、D4 和 panel-native benchmark runner 属于历史工具，当前 checkout 仅保留其
+结果和说明；ESWA V4 使用上文所述的新 protocol runner，不宣称能够重放历史 SoftwareX 结果。
 
 ## 架构概览
 
@@ -378,7 +397,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照
 - `web/`：Flask 后端 + Vue 3 前端
-- `tools/`：101 个 Python 工具（验证、基准、authoring）
+- `tools/`：101 个 Python 工具（验证、基准、authoring、研究证据）
 
 **设计原则**
 - 性能优先：panel 一次密封，数组传递，惰性导入，125 模块预算（WP-46/47 owner split 后精确棘轮）
@@ -393,8 +412,9 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **策略 API**：`strategies/API.md`（公共合同、生命周期、能力）
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
-- **工具索引**：`tools/INDEX.md`（101 个工具分类）
+- **工具索引**：`tools/INDEX.md`（101 个 Python 文件分类）
 - **论文材料**：`docs/paper_submission/README.md`
+- **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
 ## 配置
 
@@ -431,11 +451,21 @@ slippage_bps = 5
 ## 本地存储
 
 - `output/`：命名运行结果、不可变 generations、审计报告、证据
-- `.cache/jshs/`：可重建依赖（模型、Numba 缓存）
-- `.tmp/jshs/`：临时工作树、公共仓库副本、对比 scratch
+- 默认 cache 根在仓库外：Windows 为 `%LOCALAPPDATA%\jshs`，macOS 为
+  `$HOME/Library/Caches/jshs`，Linux 优先使用 `$XDG_CACHE_HOME/jshs`，否则为
+  `$HOME/.cache/jshs`
+- 默认临时根在仓库外：Windows 为 `%TEMP%\jshs`，Unix 为 `$TMPDIR/jshs`（无该变量时使用
+  系统临时目录）；pytest 和 full gate 使用其下的 `_pytest_tmp/`
 - `output/logs/`：运维日志（运行日志随其产物保存）
 
-覆盖根目录：`JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT`
+覆盖根目录：`JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT`。建议使用绝对路径；相对覆盖值为
+兼容旧配置仍解析到仓库根目录下。
+
+查看解析后的实际路径：
+
+```powershell
+python tools\output_gc.py paths
+```
 
 **清理过期内容**
 

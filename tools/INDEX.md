@@ -1,9 +1,9 @@
 # 工具索引
 
 Status: active  
-Last verified: 2026-09-01
+Last verified: 2026-09-02
 
-本页覆盖 81 个 Python 文件：52 个可直接执行入口和 29 个内部模块，包含因子研究、性能、数据维护和质量门禁工具。
+本页覆盖 101 个 Python 文件：58 个可直接执行入口和 43 个内部模块，包含因子研究、性能、数据维护、研究证据和质量门禁工具。
 详细参数、协议说明和常用命令见 [`tools/README.md`](README.md)；具体参数以脚本的 `--help`
 为准。
 
@@ -20,6 +20,10 @@ Last verified: 2026-09-01
 | 创建、检查、回测策略 | [`codex_strategy.py`](codex_strategy.py) | 策略生产主入口 |
 | 创建、检查、评价候选因子 | [`codex_factor.py`](codex_factor.py) | 候选 Quant Runtime 作者入口；尚未接入生产回测 |
 | 批量回测策略 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 独立子进程、checkpoint 和汇总 |
+| 执行 ESWA V4 实验协议 | [`eswa_experiment_runner.py`](eswa_experiment_runner.py) | matched budget、DSL operator、trajectory 和汇总 |
+| 审计 ESWA V4 protocol | [`eswa_protocol_audit.py`](eswa_protocol_audit.py) | formal/pilot 输入身份和 Go/No-Go gate |
+| Freeze / OOS claim | [`eswa_freeze.py`](eswa_freeze.py) | 源码、protocol、数据和 universe 绑定的一次性 OOS |
+| 提取 ESWA 结果 | [`eswa_result_extract.py`](eswa_result_extract.py) | 从 JSONL 证据生成 budget/paired statistics |
 | 重建可分发数据包 | [`build_panel_parquet.py`](build_panel_parquet.py) | 构建 Parquet panel，并本地化股票列表和交易日历 |
 | 更新 TuShare/MySQL 数据 | [`update_data.py`](update_data.py) | TuShare 数据更新 CLI |
 | 审计数据质量 | [`data_quality_audit.py`](data_quality_audit.py) | local source、manifest、PIT 等检查 |
@@ -33,6 +37,7 @@ Last verified: 2026-09-01
 | 检查 mark-to-market 活动执行路径 | [`audit_mark_to_market_paths.py`](audit_mark_to_market_paths.py) | 检查旧窗口强平分支、`tradable_only` 回流和 TopN/净值结构 owner |
 | 检查运行产物 | [`inspect_run_artifacts.py`](inspect_run_artifacts.py) | run metadata 和 generation |
 | 盘点/清理本地存储 | [`output_gc.py`](output_gc.py) | 查看共享路径、集中日志并清理共享临时目录；默认 dry-run |
+| 归档研究证据 | [`archive_research_evidence.py`](archive_research_evidence.py) | 预览或归档论文证据和历史研究产物 |
 | 导出公共候选 | [`export_full_repo.py`](export_full_repo.py) | 完整 V1 公共源码唯一导出入口 |
 
 ## 策略与回测
@@ -45,6 +50,10 @@ Last verified: 2026-09-01
 | [`codex_campaign.py`](codex_campaign.py) | 入口 | 管理显式 sealed strategy campaign |
 | [`codex_strategy.py`](codex_strategy.py) | 主入口 | fields、capabilities、scaffold、check、backtest、validate |
 | [`multi_strategy_backtest.py`](multi_strategy_backtest.py) | 入口 | 顺序批量回测、超时隔离、checkpoint 和汇总 |
+| [`eswa_experiment_runner.py`](eswa_experiment_runner.py) | 入口 | 执行冻结 ESWA protocol，写 budget curve 和 trajectory |
+| [`eswa_protocol_audit.py`](eswa_protocol_audit.py) | 门禁 | 审计 ESWA protocol、输入 hash、PIT、objectives 和统计配置 |
+| [`eswa_freeze.py`](eswa_freeze.py) | 入口 | Freeze 候选源码并单次 claim OOS |
+| [`eswa_result_extract.py`](eswa_result_extract.py) | 入口 | 从实验产物提取论文统计摘要 |
 | [`run_static_allocation_backtest.py`](run_static_allocation_backtest.py) | 入口 | 运行声明式固定权重 ETF 配置回测 |
 | [`strategy_backtest_smoke.py`](strategy_backtest_smoke.py) | 门禁 | 用本地价格、股票列表和交易日历 fixture 验证完整回测链 |
 | [`strategy_static_check.py`](strategy_static_check.py) | 门禁 | 策略 AST、安全、独立性和合同静态检查 |
@@ -80,6 +89,7 @@ Last verified: 2026-09-01
 | [`audit_full_release.py`](audit_full_release.py) | 门禁 | 审计完整工作区 release candidate |
 | [`audit_grouped_coverage.py`](audit_grouped_coverage.py) | 门禁 | 按 manifest 分组审计语句和分支覆盖率 |
 | [`audit_maintainability.py`](audit_maintainability.py) | 门禁 | 检查活动 Python 文件体积债务 |
+| [`audit_module_inventory.py`](audit_module_inventory.py) | 门禁 | 校验模块状态、owner、消费者、测试和工作区数量清单 |
 | [`audit_python_dependencies.py`](audit_python_dependencies.py) | 门禁 | 审计 Python CI 依赖漏洞 |
 | [`full_quality_gate.py`](full_quality_gate.py) | 主门禁 | 分别编排 required 产品检查和 additional 支撑证据 |
 | [`git_path_guard.py`](git_path_guard.py) | 门禁 | 校验 staged 路径的项目轨道隔离规则 |
@@ -111,6 +121,28 @@ Last verified: 2026-09-01
 | [`list_experiments.py`](list_experiments.py) | 入口 | 列出标准化 experiment registry 记录 |
 | [`manage_artifact_generations.py`](manage_artifact_generations.py) | 运维 | 列出、检查、原子切换并保护性清理 immutable generation |
 | [`output_gc.py`](output_gc.py) | 运维 | 查看共享路径、集中日志并清理过期临时/partial 文件 |
+| [`archive_research_evidence.py`](archive_research_evidence.py) | 运维 | 安全预览或归档论文证据与历史研究产物 |
+
+## ESWA 实验内部模块
+
+这些模块只由 ESWA 顶层入口调用，不是 V1 回测运行时入口。
+
+| 模块 | 所属入口 |
+| --- | --- |
+| [`eswa_experiments/__init__.py`](eswa_experiments/__init__.py) | ESWA 实验公共聚合入口 |
+| [`eswa_experiments/analysis.py`](eswa_experiments/analysis.py) | `eswa_result_extract.py` 的结果提取 |
+| [`eswa_experiments/audit.py`](eswa_experiments/audit.py) | `eswa_protocol_audit.py` 的 Go/No-Go 检查 |
+| [`eswa_experiments/dsl.py`](eswa_experiments/dsl.py) | 策略 DSL 校验、采样和编译 |
+| [`eswa_experiments/freeze.py`](eswa_experiments/freeze.py) | `eswa_freeze.py` 的候选冻结和 OOS claim |
+| [`eswa_experiments/objectives.py`](eswa_experiments/objectives.py) | 目标函数和执行指标 |
+| [`eswa_experiments/operators.py`](eswa_experiments/operators.py) | one-shot、iterative 和随机 operator |
+| [`eswa_experiments/protocol.py`](eswa_experiments/protocol.py) | protocol 原始读取、hash 和文件身份 |
+| [`eswa_experiments/protocol_validation.py`](eswa_experiments/protocol_validation.py) | 分段 protocol schema 校验和规范化 |
+| [`eswa_experiments/runner_execution.py`](eswa_experiments/runner_execution.py) | 候选评估和 matched-budget 执行循环 |
+| [`eswa_experiments/runner.py`](eswa_experiments/runner.py) | matched-budget 执行循环 |
+| [`eswa_experiments/runner_support.py`](eswa_experiments/runner_support.py) | 输入身份、指标和 trajectory 辅助逻辑 |
+| [`eswa_experiments/statistics.py`](eswa_experiments/statistics.py) | 配对检验、bootstrap 和多重比较校正 |
+| [`eswa_experiments/trajectory.py`](eswa_experiments/trajectory.py) | append-only trajectory 事件写入 |
 
 ## 公共源码交付
 
@@ -165,6 +197,7 @@ Last verified: 2026-09-01
 - [`benchmarks/v1_panel_native/`](benchmarks/v1_panel_native/)：历史 panel-native 基准 spec 和冻结 universe，当前无对应 runner。
 - [`perf_baseline.json`](perf_baseline.json)：端到端性能基线。
 - [`hotpath_baseline.json`](hotpath_baseline.json)：热路径性能基线。
+- [`cleanup_immediate.ps1`](cleanup_immediate.ps1)：需要明确执行开关的立即清理脚本。
 - 历史论文协议、manifest 和重放环境不再随当前 `tools/` 源码发布；已生成的报告保留在 `output/`
   或对应的外部归档中。
 

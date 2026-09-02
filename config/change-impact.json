@@ -44,6 +44,12 @@
       "docs/handbook.md",
       "docs/CHANGE_RECIPES.md"
     ],
+    "eswa_experiment": [
+      "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
+      "docs/paper_submission/eswa_experiment_protocol_pilot.json",
+      "docs/handbook.md",
+      "docs/CHANGE_RECIPES.md"
+    ],
     "governance": [
       "docs/CHANGE_RECIPES.md",
       "docs/handbook.md",
@@ -232,6 +238,21 @@
       "notes": "Run changed test files first; CI still runs the complete suite and coverage floors."
     },
     {
+      "id": "eswa_experiment",
+      "label": "ESWA protocol, search runner, DSL, or research evidence tool",
+      "patterns": [
+        "tools/eswa_experiment_runner.py",
+        "tools/eswa_protocol_audit.py",
+        "tools/eswa_freeze.py",
+        "tools/eswa_result_extract.py",
+        "tools/eswa_experiments/**",
+        "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
+        "docs/paper_submission/eswa_experiment_protocol_pilot.json"
+      ],
+      "local_gates": ["ruff", "docs_contract", "offline_smoke", "strategy_backtest", "authoring", "perf"],
+      "notes": "Research runner changes require protocol tests, the real V1 offline chain, and authoring/performance diagnostics; pilot output is not financial evidence."
+    },
+    {
       "id": "governance",
       "label": "verification, dependency, or workflow governance",
       "patterns": [
@@ -281,10 +302,13 @@
         "data/pit_contract.py",
         "tools/git_path_guard.py",
         "tools/output_gc*.py",
+        "tools/archive_research_evidence.py",
+        "tools/cleanup_immediate.ps1",
         "tools/maintainability_scope.py",
         "tools/benchmark_panel_fastpath.py",
         "tools/audit_*.py",
         "tools/export_full_repo.py",
+        "cleanup_cache.ps1",
         "projects/engine_v2/**",
         "projects/engine_v3/**",
         "config/change-impact.json",

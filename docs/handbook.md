@@ -253,7 +253,7 @@ python tools/hotpath_smoke.py
 python tools/profile_backtest.py --case offline_smoke
 ```
 
-`perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用 `.tmp/jshs/perf-smoke/<run-id>/` 下的唯一 fixture 子目录，避免历史临时文件污染和 `output` 膨胀；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
+`perf_smoke.py` 默认正式采样 3 次，并优先比较 `profile.backtest_elapsed_sec` 中位数；同时用 `psutil` 轮询主进程及全部后代，比较每次运行的进程树峰值 RSS 中位数。时间回退预算保持 20%，RSS 增长预算为 5%，任一基线缺失或非法都会失败。每次调用使用仓库外临时根 `perf-smoke/<run-id>/` 下的唯一 fixture 子目录，避免历史临时文件污染和 `output` 膨胀；报告仍保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS，便于区分引擎回归与 Windows 文件系统/fixture 准备波动。full gate 在大规模 coverage 测试前运行微基准，预算与基线不因顺序调整而放宽。
 
 `hotpath_smoke.py` 的 canonical baseline 使用 schema version 2，固定 `rows=5000`、`benchmark_rounds=3`、`repeat=5`、`warmup=3`、每批最少 `100ms` 和 `price_normalize/price_slice/parquet_l2_roundtrip` 三个 case。每批先回收并暂停循环 GC，用 `perf_counter_ns` 记录单次调用墙钟均值，并保留 `process_time_ns` CPU 诊断；每轮取 5 个样本的最小值，再按 case 取 3 轮最小结果。缺失、非法、测量协议/参数或 case 集不一致、非正/非有限墙钟耗时均硬失败，不会自动创建 baseline。只有维护者明确执行 `python tools/hotpath_smoke.py --update-baseline` 才能刷新完整基线；canonical 路径拒绝局部 case 或非默认参数覆盖，`--json-out` 未获该显式授权时也不能指向 baseline。
 
@@ -275,15 +275,20 @@ panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence ser
 本机存储按职责拆分：
 
 - `output/`：调用方明确保留的回测结果、immutable generation、审计报告和研究证据。
-- `.cache/jshs/`：可重建、可跨运行复用的模型、LibreOffice/Poppler/文档 QA 依赖，以及按
-  Python/Numba 版本隔离的 Codex worker cache。
-- `.tmp/jshs/`：formal worktree、公共仓库 smoke 副本、comparison/replay scratch 等可丢弃工作区。
+- 默认 cache 根位于仓库外：Windows 为 `%LOCALAPPDATA%\jshs`，macOS 为
+  `$HOME/Library/Caches/jshs`，Linux 优先为 `$XDG_CACHE_HOME/jshs`，否则为
+  `$HOME/.cache/jshs`；其中保存可重建、可跨运行复用的模型、LibreOffice/Poppler/文档 QA
+  依赖，以及按 Python/Numba 版本隔离的 Codex worker cache。
+- 默认临时根位于仓库外：Windows 为 `%TEMP%\jshs`，Unix 为 `$TMPDIR/jshs`（无该变量时使用
+  系统临时目录）；formal worktree、公共仓库 smoke 副本、comparison/replay scratch、pytest
+  和 full gate 临时文件均位于该根下。
 - `output/logs/`：Web 服务、后台进程等运维日志；`<run-output>/run_meta/backtest_<run_id>.log`
   （默认 `output/pipeline/run_meta/`）是单次回测日志，随对应 run 保存，保持可追溯性，不参与运维日志
   保留期清理。
 
 缓存、临时和运维日志根可分别用 `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT` 覆盖。路径解析与版本命名由
-`core.local_artifact_paths` 统一拥有。查看路径、盘点旧 `output` 内容和清理过期临时文件：
+`core.local_artifact_paths` 统一拥有；建议使用绝对覆盖路径，相对覆盖值为兼容旧配置仍解析到仓库根目录下。
+查看路径、盘点旧 `output` 内容和清理过期临时文件：
 
 ```powershell
 python tools\output_gc.py paths
@@ -478,6 +483,10 @@ python tools/verify_changed.py --execute
 发布检查，由 `.github/workflows/full-ci.yml` 在每次 push/PR 运行；`additional` 固定包含 canonical
 perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定时/手工工作流运行。
 发布候选必须使用同 SHA 的 `full --gate-set all` 和必要的 TopN 证据；本地规划器不能替代 CI。
+
+模块责任和工作区数量以 `config/module_inventory.json` 为机器可读事实源，由
+`python tools/audit_module_inventory.py` 在 required gate 中校验。每个模块族必须声明状态、唯一 owner、
+消费者和测试入口；策略、工具和测试数量不得在文档中单独维护第二份事实。
 
 pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
 `WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
