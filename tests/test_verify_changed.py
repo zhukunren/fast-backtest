@@ -66,6 +66,37 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan_payload(plan)["status"] == "unmapped"
 
 
+def test_plan_payload_reports_change_surface_metrics() -> None:
+    payload = plan_payload(
+        build_plan(
+            [
+                "backtest/panel_native/selection.py",
+                "tests/test_verify_changed.py",
+                "docs/README.md",
+            ]
+        )
+    )
+
+    assert payload["change_surface"] == {
+        "changed_path_count": 3,
+        "python_module_count": 1,
+        "python_module_paths": ["backtest/panel_native/selection.py"],
+        "test_file_count": 1,
+        "test_file_paths": ["tests/test_verify_changed.py"],
+        "owner_count": 4,
+        "owner_ids": ["documentation", "framework_runtime", "hotpath_runtime", "tests"],
+        "paths_by_owner": {
+            "documentation": ["docs/README.md"],
+            "framework_runtime": ["backtest/panel_native/selection.py"],
+            "hotpath_runtime": ["backtest/panel_native/selection.py"],
+            "tests": ["tests/test_verify_changed.py"],
+        },
+        "local_gate_count": 7,
+        "authority_doc_count": 5,
+        "unknown_path_count": 0,
+    }
+
+
 def test_topn_gate_is_manual_when_no_local_signal_artifact_exists(monkeypatch) -> None:
     monkeypatch.setattr("tools.verify_changed._topn_input_available", lambda: False)
 

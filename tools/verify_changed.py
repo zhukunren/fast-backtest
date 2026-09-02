@@ -400,6 +400,7 @@ def execute_plan(plan: ValidationPlan) -> int:
 
 
 def plan_payload(plan: ValidationPlan) -> dict[str, Any]:
+    change_surface = _change_surface_metrics(plan)
     return {
         "schema_version": 1,
         "changed_paths": list(plan.changed_paths),
@@ -411,7 +412,47 @@ def plan_payload(plan: ValidationPlan) -> dict[str, Any]:
         "ci_gates": list(plan.ci_gates),
         "requires_local_full_gate": plan.requires_local_full_gate,
         "requires_full_ci": plan.requires_full_ci,
+        "change_surface": change_surface,
         "status": "unmapped" if plan.unknown_paths else "mapped",
+    }
+
+
+def _change_surface_metrics(plan: ValidationPlan) -> dict[str, Any]:
+    changed_tests = set(_changed_test_paths(plan.changed_paths))
+    changed_python = set(_python_paths(plan.changed_paths, existing_only=False))
+    module_paths = sorted(changed_python - changed_tests - {"conftest.py"}, key=str.casefold)
+    owners = sorted(
+        {
+            rule_id
+            for rule_ids in plan.matched_rules.values()
+            for rule_id in rule_ids
+            if rule_id != "unknown"
+        },
+        key=str.casefold,
+    )
+    paths_by_owner = {
+        owner: sorted(
+            (
+                path
+                for path, rule_ids in plan.matched_rules.items()
+                if owner in rule_ids
+            ),
+            key=str.casefold,
+        )
+        for owner in owners
+    }
+    return {
+        "changed_path_count": len(plan.changed_paths),
+        "python_module_count": len(module_paths),
+        "python_module_paths": module_paths,
+        "test_file_count": len(changed_tests),
+        "test_file_paths": sorted(changed_tests, key=str.casefold),
+        "owner_count": len(owners),
+        "owner_ids": owners,
+        "paths_by_owner": paths_by_owner,
+        "local_gate_count": len(plan.local_gates),
+        "authority_doc_count": len(plan.authority_docs),
+        "unknown_path_count": len(plan.unknown_paths),
     }
 
 
